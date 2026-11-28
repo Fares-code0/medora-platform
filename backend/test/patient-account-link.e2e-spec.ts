@@ -381,3 +381,41 @@ describe('staff unlink (DELETE /patients/:patientId/account-link)', () => {
     expect(again.status).toBe(409);
   });
 });
+
+describe('failed link attempts are audited (#80)', () => {
+  const failures = (publicId: string, outcome: string) =>
+    harness.prisma.auditEvent.findMany({
+      where: { eventType: 'patient.account.link_failed', target: `patient:${publicId}` },
+      orderBy: { occurredAt: 'desc' },
+    }).then((rows) => rows.filter((row) => JSON.stringify(row.payload).includes(outcome)));
+
+  it('writes an audit row with the outcome and never the code, for wrong, used and unreachable attempts', async () => {
+    await unlinkAll();
+    const pat = await patientAccount('failaudit');
+    const { code } = await issue(pat.token);
+
+    // Unknown code.
+    const wrong = 'ZZZZZZZZ';
+    expect((await link(adminA, records[0]!.publicId, wrong)).status).toBe(422);
+    expect((await failures(records[0]!.publicId, 'code_invalid')).length).toBeGreaterThanOrEqual(1);
+
+    // Spent code.
+    await link(adminA, records[0]!.publicId, code).expect(200);
+    expect((await link(adminA, records[1]!.publicId, code)).status).toBe(422);
+    const spent = await failures(records[1]!.publicId, 'code_invalid');
+    expect(spent.length).toBeGreaterThanOrEqual(1);
+
+    // Record this hospital does not hold: same 404, still audited.
+    expect((await link(adminA, records[2]!.publicId, code)).status).toBe(404);
+    expect((await failures(records[2]!.publicId, 'patient_not_reachable')).length).toBeGreaterThanOrEqual(1);
+
+    const all = await harness.prisma.auditEvent.findMany({ where: { eventType: 'patient.account.link_failed' } });
+    for (const row of all) {
+      const text = JSON.stringify(row);
+      expect(text).not.toContain(code);
+      expect(text).not.toContain(sha256(code));
+      expect(text).not.toContain(wrong);
+    }
+    expect(spent[0]!.actorId).not.toBeNull();
+  });
+});

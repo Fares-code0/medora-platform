@@ -58,6 +58,25 @@ export function assertPatientRole(user: AuthenticatedUser): void {
   }
 }
 
+/** What the contract's `policyNumberLast4` carries when the number is too short to show any of it. */
+const MASKED_POLICY_NUMBER = '****';
+/** Fewer characters than this and no part of the number is revealed. */
+const MIN_POLICY_LENGTH_TO_REVEAL = 8;
+
+/**
+ * The `policyNumberLast4` the patient sees (audit R-23).
+ *
+ * The last four characters are shown only when the number has at least
+ * eight, so what is hidden is never less than what is shown. A shorter
+ * number (`slice(-4)` of a four-character number is the whole number) is
+ * fully masked. Field name and type are unchanged: it stays a string, and
+ * the patient app renders whatever arrives.
+ */
+export function maskPolicyNumber(policyNumber: string): string {
+  const trimmed = policyNumber.trim();
+  return trimmed.length >= MIN_POLICY_LENGTH_TO_REVEAL ? trimmed.slice(-4) : MASKED_POLICY_NUMBER;
+}
+
 const notFound = (): AppException => AppException.notFound('Patient not found');
 
 const codeInvalid = (): AppException =>
@@ -127,10 +146,20 @@ export class PatientAccountLinkService {
     publicId: string,
     input: AccountLinkInput,
   ): Promise<AccountLinkedView> {
-    const { hospitalId, patient } = await this.reachable(user, publicId);
+    let reach;
+    try {
+      reach = await this.reachable(user, publicId);
+    } catch (error) {
+      await this.auditRefusal(user, publicId, null, 'patient_not_reachable');
+      throw error;
+    }
+    const { hospitalId, patient } = reach;
 
     const code = normalizeLinkCode(input.code);
-    if (code === null) throw codeInvalid();
+    if (code === null) {
+      await this.auditRefusal(user, patient.publicId, hospitalId, 'code_invalid');
+      throw codeInvalid();
+    }
 
     const now = new Date();
     let outcome;
@@ -161,6 +190,10 @@ export class PatientAccountLinkService {
       else throw error;
     }
 
+    if (outcome.kind !== 'linked') {
+      await this.auditRefusal(user, patient.publicId, hospitalId, outcome.kind);
+    }
+
     switch (outcome.kind) {
       case 'linked':
         return { patient: { id: patient.publicId }, linkedAt: outcome.linkedAt.toISOString() };
@@ -185,6 +218,29 @@ export class PatientAccountLinkService {
       case 'patient_gone':
         throw notFound();
     }
+  }
+
+  /**
+   * A refused link attempt (audit R-23 / #80): who tried, against which
+   * record, and an outcome category. Never the code or its digest, never
+   * what the caller typed, no PHI. Best-effort like `link_code_issued`: the
+   * request is being refused anyway, and a ledger outage must not turn a
+   * refusal into a 500.
+   */
+  private async auditRefusal(
+    user: AuthenticatedUser,
+    patientPublicId: string,
+    hospitalId: string | null,
+    outcome: string,
+  ): Promise<void> {
+    await this.audit.record({
+      action: 'patient.account.link_failed',
+      actor: { userId: user.id, role: user.role, sessionId: user.sessionId },
+      entityType: 'patient',
+      entityId: patientPublicId,
+      hospitalId,
+      metadata: { outcome },
+    });
   }
 
   /** `DELETE /patients/:patientId/account-link` — unlink and end the account's sessions. */
@@ -255,7 +311,7 @@ export class PatientAccountLinkService {
           : {
               providerName: row.provider.name,
               plan: row.plan,
-              policyNumberLast4: row.policyNumber.slice(-4),
+              policyNumberLast4: maskPolicyNumber(row.policyNumber),
               validUntil: row.validUntil === null ? null : row.validUntil.toISOString().slice(0, 10),
               isActive: row.isActive,
             },
