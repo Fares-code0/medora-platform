@@ -413,6 +413,10 @@ export class AppointmentService {
           startsAt: input.dateTime,
           durationMin,
           publishedSlotId,
+          // A slot that has moved invalidates any proposal the patient is
+          // still looking at, and any reschedule request they filed (#71):
+          // superseded inside this transaction, under the schedule lock.
+          supersedePending: true,
         },
         tx,
       );
@@ -433,10 +437,6 @@ export class AppointmentService {
     });
 
     if (result === null) throw staleWrite();
-
-    // A slot that has moved invalidates any proposal the patient is
-    // still looking at.
-    await this.appointments.expireProposals(previous.id);
 
     await this.afterWrite({
       user,
@@ -576,13 +576,12 @@ export class AppointmentService {
       reason: input.reason,
       ...(input.detail === undefined ? {} : { detail: input.detail }),
       ...(input.cancelledReason === undefined ? {} : { cancelledReason: input.cancelledReason }),
+      // #71: a terminal move supersedes pending proposals and patient
+      // requests in the same transaction (ADR-049).
+      supersedePending: appointmentStatusMachine.isTerminal(input.to),
     });
 
     if (result === null) throw staleWrite();
-
-    if (appointmentStatusMachine.isTerminal(input.to)) {
-      await this.appointments.expireProposals(current.id);
-    }
 
     await this.afterWrite({
       user: input.user,

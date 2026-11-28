@@ -194,7 +194,8 @@ export interface OccupancyRequest {
   readonly tx?: ScheduleTx | undefined;
 }
 
-function scheduleBusy(): AppException {
+/** 503 `service_unavailable`: a lock wait gave up; nothing was written. Also used by patient booking (#81). */
+export function scheduleBusy(): AppException {
   return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
     message: 'Service unavailable',
     code: 'service_unavailable',

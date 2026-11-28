@@ -67,10 +67,31 @@ export type PatientAction = 'cancel' | 'reschedule';
 export interface PatientActionFacts {
   readonly status: AppointmentStatus;
   readonly startsAt: Date;
-  /** Whether the appointment belongs to a hospital (legacy rows do not). */
+  /**
+   * Whether the appointment sits in a hospital book that can still take a
+   * move: stamped with a hospital and an employment (legacy rows are not)
+   * and that employment still current (#74) — see `bookOpen`.
+   */
   readonly hasHospital: boolean;
   /** Whether a reschedule request is already pending for it. */
   readonly hasPendingRequest: boolean;
+}
+
+/**
+ * #74: the one fact the read (`availableActions`) and the write (the
+ * reschedule request route) share. A reschedule must land on a slot of the
+ * same employment (`assertSameBook`), and an ended employment publishes no
+ * bookable slot, so its appointments cannot be moved by the patient.
+ */
+export function bookOpen(
+  row: { readonly hospitalId: string | null; readonly doctorEmploymentId: string | null },
+  currentEmployments: ReadonlySet<string>,
+): boolean {
+  return (
+    row.hospitalId !== null &&
+    row.doctorEmploymentId !== null &&
+    currentEmployments.has(row.doctorEmploymentId)
+  );
 }
 
 /** Strictly before the start: at `startsAt` the visit has begun. */

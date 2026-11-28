@@ -17,7 +17,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
-import { isUniqueViolation } from '../../../shared/database';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type {
@@ -32,8 +31,11 @@ import {
 } from '../repositories/patient-booking.repository';
 
 import { appointmentStatusMachine } from './appointment-status.machine';
+import { isDoctorOverlapViolation, isSlotUniqueViolation, isTransactionUnavailable } from './booking-errors';
+import { isSlotTriggerRefusal } from './patient-booking.service';
 import { PATIENT_RESCHEDULABLE } from './patient-appointment.policy';
 import { toRequestView } from './reschedule-request.projection';
+import { scheduleBusy } from './slot-conflict.checker';
 
 /** The appointment can no longer move: the request is superseded. */
 class AppointmentNotMovable extends Error {}
@@ -60,7 +62,7 @@ export class RescheduleRequestService {
   /** `GET /appointments/reschedule-requests?status=` — the caller's own book. */
   async list(user: AuthenticatedUser, query: RescheduleRequestListQuery): Promise<RescheduleRequestView[]> {
     const doctorId = await this.requireDoctor(user);
-    await this.requests.supersedeStale({});
+    await this.requests.supersedeStale({ doctorId });
     const rows = await this.requests.requestsForDoctor(doctorId, query.status);
     const slots = await this.requests.slotTimings(rows.map((row) => row.requestedSlotId));
     return rows.map((row) => toRequestView(row, slots));
@@ -88,7 +90,11 @@ export class RescheduleRequestService {
         assertMovable: (appointment: ActionAppointmentRow) => {
           if (
             !PATIENT_RESCHEDULABLE.includes(appointment.status) ||
-            appointment.startsAt.getTime() <= Date.now()
+            appointment.startsAt.getTime() <= Date.now() ||
+            // #71: the appointment no longer sits in the requested slot's
+            // book (an admin reassigned it to another doctor's employment).
+            appointment.hospitalId !== slot.hospitalId ||
+            appointment.doctorEmploymentId !== slot.doctorEmploymentId
           ) {
             throw new AppointmentNotMovable();
           }
@@ -98,11 +104,20 @@ export class RescheduleRequestService {
     } catch (error: unknown) {
       if (error instanceof AppointmentNotMovable) {
         await this.requests.supersede(request.id);
-        throw AppException.conflict(
-          'The appointment can no longer be moved; the request has been superseded',
-        );
+        throw notMovable();
       }
-      if (error instanceof SlotUnavailable || isUniqueViolation(error)) throw slotTaken();
+      // #81: a lock wait or transaction that gave up is a retryable 503;
+      // only the slot indexes, the phase-21 slot/employment trigger (#71)
+      // and the doctor-overlap exclusion are the slot being unavailable.
+      if (isTransactionUnavailable(error)) throw scheduleBusy();
+      if (
+        error instanceof SlotUnavailable ||
+        isSlotUniqueViolation(error) ||
+        isSlotTriggerRefusal(error) ||
+        isDoctorOverlapViolation(error)
+      ) {
+        throw slotTaken();
+      }
       throw error;
     }
 
@@ -154,7 +169,16 @@ export class RescheduleRequestService {
     if (request.status !== 'pending') throw notPending(request);
 
     const rejected = await this.requests.reject(request.id, user.id, input.reason);
-    if (rejected === null) throw notPending(request);
+    if (rejected === null) {
+      // #74: still pending means the appointment can no longer move (it
+      // started, or left the reschedulable statuses): the request is
+      // superseded, not declined, and the patient gets no "rejected" notice.
+      if ((await this.requests.pendingRequestFor(request.appointmentId))?.id === request.id) {
+        await this.requests.supersede(request.id);
+        throw notMovable();
+      }
+      throw notPending(request);
+    }
 
     const appointment = await this.requests.requestAppointment(rejected.appointmentId);
     await this.audit.record({
@@ -190,6 +214,10 @@ export class RescheduleRequestService {
     if (doctorId === null) throw AppException.notFound('No doctor profile for this account');
     return doctorId;
   }
+}
+
+function notMovable(): AppException {
+  return AppException.conflict('The appointment can no longer be moved; the request has been superseded');
 }
 
 function notPending(request: RequestRow): AppException {

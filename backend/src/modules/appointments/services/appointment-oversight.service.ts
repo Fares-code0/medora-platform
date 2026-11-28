@@ -454,6 +454,8 @@ export class AppointmentOversightService {
       reason: input.reason,
       cancelledReason: input.reason,
       detail: { administrative: true, category: input.category },
+      // #71 / ADR-049: superseded in the cancellation's own transaction.
+      supersedePending: true,
     });
 
     if (result === null) {
@@ -462,8 +464,6 @@ export class AppointmentOversightService {
         'stale_write',
       );
     }
-
-    await this.appointments.expireProposals(row.id);
 
     await this.audit.record({
       action: 'appointment.cancel_administratively',

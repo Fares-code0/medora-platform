@@ -1,0 +1,766 @@
+import { randomUUID } from 'node:crypto';
+
+import { Secret, TOTP } from 'otpauth';
+import request from 'supertest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { AppointmentRepository } from '../src/modules/appointments/repositories/appointment.repository';
+import { PatientBookingRepository } from '../src/modules/appointments/repositories/patient-booking.repository';
+import { mentionsConstraint } from '../src/modules/appointments/services/booking-errors';
+
+import {
+  type AuthHarness,
+  createAuthHarness,
+  dataOf,
+  errorBody,
+  fixtureHospital,
+  makeClinicalDoctor,
+  markVerified,
+  recordPatientAt,
+  registrationBody,
+  testEmail,
+  tokenFromLink,
+} from './support/auth-app';
+import {
+  createPatientRecords,
+  destroyPatientRecords,
+  type PatientRecord,
+} from './support/patient-fixture';
+import { body as mailBody } from './support/smtp-sink';
+
+/**
+ * Reschedule-request integrity and booking guards (#71, #72, #74, #76, #81).
+ *
+ *  - #71: every clinic-side move (doctor reschedule, admin reassign, doctor
+ *    / admin / time-off cancel) supersedes a pending patient request in its
+ *    own transaction (ADR-049), and approving a request whose appointment
+ *    left the requested slot's book answers 409, never 500.
+ *  - #74: reject after the appointment can no longer move supersedes (no
+ *    "rejected" notice); a request whose slot started or was withdrawn is
+ *    superseded before it is listed.
+ *  - #72: withdrawing a published slot supersedes requests naming it.
+ *  - #76: time off and off-grid bookings hide a slot; booking / approving a
+ *    slot inside time off is 409 `slot_taken` (the request stays pending).
+ *  - #81: a lock wait that gives up is 503; only the slot indexes and the
+ *    doctor-overlap exclusion are `slot_taken`.
+ *
+ * Every doctor here is this file's own, so the row locks the lock-timeout
+ * cases hold block nobody else.
+ */
+vi.setConfig({ testTimeout: 120_000 });
+
+let harness: AuthHarness;
+
+const PREFIX = '/api/v1';
+const REGISTER = `${PREFIX}/auth/register`;
+const LOGIN = `${PREFIX}/auth/login`;
+const VERIFY = `${PREFIX}/auth/verify-email`;
+const ME_APPOINTMENTS = `${PREFIX}/me/appointments`;
+const STAFF = `${PREFIX}/appointments`;
+const ADMIN = `${PREFIX}/admin/appointments`;
+const AVAILABILITY = `${PREFIX}/me/availability`;
+const TIME_OFF = `${PREFIX}/me/time-off`;
+const PASSWORD = 'Medora123!';
+const PATIENT_TAG = 'rri';
+const SPECIALTY = 'E2E Integrity Medicine';
+
+interface Session {
+  readonly token: string;
+  readonly userId: string;
+}
+
+interface Doctor {
+  readonly token: string;
+  readonly doctorId: string;
+  readonly hospitalId: string;
+  readonly employmentId: string;
+}
+
+interface RequestView {
+  id: string;
+  status: string;
+}
+
+let records: PatientRecord[];
+let doctorA: Doctor;
+let doctorB: Doctor;
+let admin: string;
+let weekIndex = 0;
+
+/** 2028-03-06 is a Monday; each case takes its own week. */
+function nextMonday(): (time: string) => Date {
+  weekIndex += 1;
+  const base = Date.parse('2028-03-06T00:00:00.000Z') + weekIndex * 7 * 86_400_000;
+  return (time: string) => {
+    const [h, m] = time.split(':').map(Number);
+    return new Date(base + (h! * 60 + m!) * 60_000);
+  };
+}
+
+function week(): unknown[] {
+  const open = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
+  return ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((weekday) => ({
+    weekday,
+    open: open.includes(weekday),
+    windows: open.includes(weekday) ? [{ start: '09:00', end: '17:00' }] : [],
+    breaks: [],
+  }));
+}
+
+beforeAll(async () => {
+  harness = await createAuthHarness('reschedule-request-integrity');
+  records = await createPatientRecords(harness.prisma, PATIENT_TAG, 3);
+  const hospitalId = await fixtureHospital(harness.prisma);
+  doctorA = await seedDoctor('rri-a', hospitalId);
+  doctorB = await seedDoctor('rri-b', hospitalId);
+  admin = await seedAdmin('rri-admin');
+}, 120_000);
+
+afterAll(async () => {
+  if (harness === undefined) return;
+  await destroyPatientRecords(harness.prisma, PATIENT_TAG);
+  await harness.reset();
+  await harness.close();
+}, 120_000);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+function currentCode(secret: string): string {
+  return new TOTP({
+    algorithm: 'SHA1',
+    digits: 6,
+    period: 30,
+    secret: Secret.fromBase32(secret),
+  }).generate();
+}
+
+async function seedDoctor(local: string, hospitalId: string): Promise<Doctor> {
+  const email = testEmail(local);
+  await request(harness.server).post(REGISTER).send(registrationBody({ email }));
+  await markVerified(harness.prisma, email);
+  const { doctorId } = await makeClinicalDoctor(harness.prisma, email, hospitalId);
+  await harness.prisma.doctor.update({ where: { id: doctorId }, data: { specialty: SPECIALTY } });
+  const employment = await harness.prisma.doctorEmployment.findFirstOrThrow({
+    where: { doctorId, endedAt: null },
+    select: { id: true },
+  });
+  const token = dataOf<{ accessToken: string }>(
+    await request(harness.server)
+      .post(LOGIN)
+      .send({ email, password: PASSWORD, rememberMe: false }),
+  ).accessToken;
+  await request(harness.server)
+    .put(AVAILABILITY)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ week: week(), defaultDurationMin: 30, bufferMin: 0 })
+    .expect(200);
+  return { token, doctorId, hospitalId, employmentId: employment.id };
+}
+
+/** A Hospital Admin of the fixture hospital, as `appointments-oversight` seeds one. */
+async function seedAdmin(local: string): Promise<string> {
+  const email = testEmail(local);
+  await request(harness.server).post(REGISTER).send(registrationBody({ email }));
+  await markVerified(harness.prisma, email);
+  const bootstrap = dataOf<{ accessToken: string }>(
+    await request(harness.server)
+      .post(LOGIN)
+      .send({ email, password: PASSWORD, rememberMe: false }),
+  ).accessToken;
+  const secret = dataOf<{ secret: string }>(
+    await request(harness.server)
+      .post(`${PREFIX}/me/2fa/setup`)
+      .set('Authorization', `Bearer ${bootstrap}`)
+      .send({ password: PASSWORD }),
+  ).secret;
+  await request(harness.server)
+    .post(`${PREFIX}/me/2fa/enable`)
+    .set('Authorization', `Bearer ${bootstrap}`)
+    .send({ code: currentCode(secret) });
+  const adminRole = await harness.prisma.role.findUniqueOrThrow({ where: { code: 'admin' } });
+  const user = await harness.prisma.user.update({
+    where: { email },
+    data: { roleId: adminRole.id },
+    select: { id: true },
+  });
+  await harness.prisma.hospitalRoleAssignment.create({
+    data: {
+      userId: user.id,
+      hospitalId: await fixtureHospital(harness.prisma),
+      roleId: adminRole.id,
+    },
+  });
+  await harness.prisma.doctor.deleteMany({ where: { user: { email } } });
+  const login = await request(harness.server)
+    .post(LOGIN)
+    .send({ email, password: PASSWORD, rememberMe: false });
+  return dataOf<{ accessToken: string }>(
+    await request(harness.server)
+      .post(`${PREFIX}/auth/otp/verify`)
+      .send({ otpToken: dataOf<{ otpToken: string }>(login).otpToken, code: currentCode(secret) }),
+  ).accessToken;
+}
+
+/** A patient account linked to record `index`. */
+async function patient(index: number): Promise<Session> {
+  const email = testEmail(`rri-p${index}-${randomUUID().slice(0, 6)}`);
+  await request(harness.server)
+    .post(REGISTER)
+    .send(registrationBody({ email, role: 'patient' }))
+    .expect(201);
+  await request(harness.server)
+    .post(VERIFY)
+    .send({ token: tokenFromLink(mailBody(harness.sink.lastTo(email)!)) })
+    .expect(204);
+  const login = await request(harness.server)
+    .post(LOGIN)
+    .send({ email, password: PASSWORD })
+    .expect(200);
+  const row = await harness.prisma.user.findUniqueOrThrow({ where: { email } });
+  await harness.prisma.patient.update({
+    where: { id: records[index]!.id },
+    data: { userId: row.id },
+  });
+  return { token: dataOf<{ accessToken: string }>(login).accessToken, userId: row.id };
+}
+
+async function publishSlot(doctor: Doctor, startsAt: Date, durationMinutes = 30): Promise<string> {
+  const slot = await harness.prisma.publishedSlot.create({
+    data: {
+      hospitalId: doctor.hospitalId,
+      doctorEmploymentId: doctor.employmentId,
+      startsAt,
+      durationMinutes,
+    },
+    select: { id: true },
+  });
+  return slot.id;
+}
+
+function book(session: Session, slotId: string) {
+  return request(harness.server)
+    .post(ME_APPOINTMENTS)
+    .set('Authorization', `Bearer ${session.token}`)
+    .set('Idempotency-Key', randomUUID())
+    .send({ slotId, reason: 'Routine check' });
+}
+
+/** Books `slotId`, the doctor confirms; returns the `APT-…` reference. */
+async function confirmed(
+  session: Session,
+  slotId: string,
+  doctor: Doctor = doctorA,
+): Promise<string> {
+  const response = await book(session, slotId);
+  expect(response.status, JSON.stringify(response.body)).toBe(201);
+  const reference = dataOf<{ id: string }>(response).id;
+  const approved = await request(harness.server)
+    .post(`${STAFF}/${reference}/approve`)
+    .set('Authorization', `Bearer ${doctor.token}`);
+  expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+  return reference;
+}
+
+async function fileRequest(session: Session, reference: string, slotId: string): Promise<string> {
+  const response = await request(harness.server)
+    .post(`${ME_APPOINTMENTS}/${reference}/reschedule-requests`)
+    .set('Authorization', `Bearer ${session.token}`)
+    .set('Idempotency-Key', randomUUID())
+    .send({ slotId });
+  expect(response.status, JSON.stringify(response.body)).toBe(201);
+  return dataOf<RequestView>(response).id;
+}
+
+function approve(doctor: Doctor, requestId: string) {
+  return request(harness.server)
+    .post(`${STAFF}/reschedule-requests/${requestId}/approve`)
+    .set('Authorization', `Bearer ${doctor.token}`);
+}
+
+function reject(doctor: Doctor, requestId: string) {
+  return request(harness.server)
+    .post(`${STAFF}/reschedule-requests/${requestId}/reject`)
+    .set('Authorization', `Bearer ${doctor.token}`)
+    .send({ reason: 'The doctor is away that morning' });
+}
+
+async function requestStatus(id: string): Promise<string> {
+  return (await harness.prisma.appointmentRescheduleRequest.findUniqueOrThrow({ where: { id } }))
+    .status;
+}
+
+function appointmentRow(reference: string) {
+  return harness.prisma.appointment.findUniqueOrThrow({
+    where: { publicId: reference },
+    select: {
+      id: true,
+      status: true,
+      startsAt: true,
+      doctorId: true,
+      doctorEmploymentId: true,
+      publishedSlotId: true,
+    },
+  });
+}
+
+/** Puts a superseded request back to `pending` — the state a race (or older code) could leave. */
+async function resurrect(id: string): Promise<void> {
+  await harness.prisma.appointmentRescheduleRequest.update({
+    where: { id },
+    data: { status: 'pending', decidedAt: null },
+  });
+}
+
+async function offered(session: Session, doctor: Doctor, from: Date, to: Date): Promise<string[]> {
+  const response = await request(harness.server)
+    .get(
+      `${PREFIX}/patient/doctors/${doctor.doctorId}/slots?from=${from.toISOString()}&to=${to.toISOString()}`,
+    )
+    .set('Authorization', `Bearer ${session.token}`)
+    .expect(200);
+  return dataOf<{ id: string }[]>(response).map((slot) => slot.id);
+}
+
+async function blockTime(
+  doctor: Doctor,
+  from: Date,
+  to: Date,
+): Promise<{ id: string; impacted: number }> {
+  const response = await request(harness.server)
+    .post(TIME_OFF)
+    .set('Authorization', `Bearer ${doctor.token}`)
+    .send({
+      from: from.toISOString(),
+      to: to.toISOString(),
+      kind: 'emergency-block',
+      mode: 'block-new',
+    });
+  expect(response.status, JSON.stringify(response.body)).toBe(201);
+  const body = dataOf<{ timeOff: { id: string }; impacted: unknown[] }>(response);
+  return { id: body.timeOff.id, impacted: body.impacted.length };
+}
+
+/** Records whether `expireProposals` ran inside a transaction (a `tx` argument). */
+function watchSupersede(): { inTransaction: () => boolean } {
+  const spy = vi.spyOn(AppointmentRepository.prototype, 'expireProposals');
+  return {
+    inTransaction: () =>
+      spy.mock.calls.length > 0 && spy.mock.calls.every((call) => call[1] !== undefined),
+  };
+}
+
+/** Holds `doctors` row `doctorId` `FOR UPDATE` for `ms`, on a connection of its own. */
+function holdDoctorLock(
+  doctorId: string,
+  ms: number,
+): { started: Promise<void>; done: Promise<void> } {
+  let signal!: () => void;
+  const started = new Promise<void>((resolve) => (signal = resolve));
+  const done = harness.prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctorId}::uuid FOR UPDATE`;
+      signal();
+      await new Promise((resolve) => setTimeout(resolve, ms));
+    },
+    { maxWait: 5_000, timeout: ms + 10_000 },
+  );
+  return { started, done };
+}
+
+describe('#71 — clinic moves supersede a pending request in their own transaction', () => {
+  it('admin reassign supersedes it; approving afterwards is 409 and leaves the appointment unchanged', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const requestId = await fileRequest(me, reference, await publishSlot(doctorA, at('11:00')));
+    const watch = watchSupersede();
+
+    const reassigned = await request(harness.server)
+      .post(`${ADMIN}/${reference}/reassign`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ doctorId: doctorB.doctorId, reason: 'Original doctor on emergency leave' });
+    expect(reassigned.status, JSON.stringify(reassigned.body)).toBe(200);
+    expect(await requestStatus(requestId)).toBe('superseded');
+    expect(watch.inTransaction()).toBe(true);
+    const before = await appointmentRow(reference);
+
+    const first = await approve(doctorB, requestId);
+    expect(first.status).toBe(409);
+
+    // The race older code left open: the request still pending after the
+    // reassign. Approval must refuse it as not movable — never reach the
+    // phase-21 trigger and answer 500 — and supersede it.
+    await resurrect(requestId);
+    const raced = await approve(doctorB, requestId);
+    expect(raced.status, JSON.stringify(raced.body)).toBe(409);
+    expect(await requestStatus(requestId)).toBe('superseded');
+    const after = await appointmentRow(reference);
+    expect(after).toEqual(before);
+    expect(after.doctorId).toBe(doctorB.doctorId);
+    expect(after.status).toBe('CONFIRMED');
+  });
+
+  it('doctor reschedule supersedes it inside the move', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const requestId = await fileRequest(me, reference, await publishSlot(doctorA, at('11:00')));
+    const watch = watchSupersede();
+
+    const moved = await request(harness.server)
+      .post(`${STAFF}/${reference}/reschedule`)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .send({ dateTime: at('14:00').toISOString(), reason: 'Doctor called into theatre' });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(await requestStatus(requestId)).toBe('superseded');
+    expect(watch.inTransaction()).toBe(true);
+
+    // The doctor's time stands: the older request cannot override it.
+    expect((await approve(doctorA, requestId)).status).toBe(409);
+    expect((await appointmentRow(reference)).startsAt.toISOString()).toBe(
+      at('14:00').toISOString(),
+    );
+  });
+
+  it('doctor cancel and admin cancel supersede it inside the transition', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const doctorCancelled = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const first = await fileRequest(me, doctorCancelled, await publishSlot(doctorA, at('11:00')));
+    const adminCancelled = await confirmed(me, await publishSlot(doctorA, at('12:00')));
+    const second = await fileRequest(me, adminCancelled, await publishSlot(doctorA, at('13:00')));
+    const watch = watchSupersede();
+
+    const byDoctor = await request(harness.server)
+      .post(`${STAFF}/${doctorCancelled}/cancel`)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .send({ reason: 'Clinic closed' });
+    expect(byDoctor.status, JSON.stringify(byDoctor.body)).toBe(200);
+    const byAdmin = await request(harness.server)
+      .post(`${ADMIN}/${adminCancelled}/cancel-administratively`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ category: 'clinic-closure', reason: 'Clinic closed for refurbishment' });
+    expect(byAdmin.status, JSON.stringify(byAdmin.body)).toBe(200);
+
+    expect(await requestStatus(first)).toBe('superseded');
+    expect(await requestStatus(second)).toBe('superseded');
+    expect(watch.inTransaction()).toBe(true);
+  });
+
+  it('a time-off cancel supersedes it inside the transition', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const requestId = await fileRequest(me, reference, await publishSlot(doctorA, at('15:00')));
+    const block = await blockTime(doctorA, at('09:00'), at('11:00'));
+    expect(block.impacted).toBe(1);
+    const watch = watchSupersede();
+
+    const resolved = await request(harness.server)
+      .post(`${TIME_OFF}/${block.id}/resolve`)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .send({ action: 'cancel-apology', confirmedCount: 1 });
+    expect(resolved.status, JSON.stringify(resolved.body)).toBe(200);
+    expect((await appointmentRow(reference)).status).toBe('CANCELLED');
+    expect(await requestStatus(requestId)).toBe('superseded');
+    expect(watch.inTransaction()).toBe(true);
+  });
+});
+
+describe('#74 — requests that can no longer resolve', () => {
+  it('reject after the appointment left the reschedulable statuses supersedes: 409, no "rejected" event', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const requestId = await fileRequest(me, reference, await publishSlot(doctorA, at('11:00')));
+    await request(harness.server)
+      .post(`${STAFF}/${reference}/cancel`)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .send({ reason: 'Clinic closed' })
+      .expect(200);
+    await resurrect(requestId);
+
+    const response = await reject(doctorA, requestId);
+    expect(response.status, JSON.stringify(response.body)).toBe(409);
+    expect(await requestStatus(requestId)).toBe('superseded');
+    const notices = await harness.prisma.domainEvent.count({
+      where: {
+        topic: 'appointment.reschedule_request.rejected',
+        payload: { path: ['appointmentId'], equals: reference },
+      },
+    });
+    expect(notices).toBe(0);
+  });
+
+  it('reject after the appointment started supersedes: 409, no "rejected" event', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const requestId = await fileRequest(me, reference, await publishSlot(doctorA, at('11:00')));
+    // The appointment's time passes (moved into the past, off its slot).
+    const row = await appointmentRow(reference);
+    await harness.prisma.appointment.update({
+      where: { id: row.id },
+      data: { startsAt: new Date(Date.now() - 3_600_000), publishedSlotId: null },
+    });
+
+    const response = await reject(doctorA, requestId);
+    expect(response.status, JSON.stringify(response.body)).toBe(409);
+    expect(await requestStatus(requestId)).toBe('superseded');
+    expect(
+      await harness.prisma.domainEvent.count({
+        where: {
+          topic: 'appointment.reschedule_request.rejected',
+          payload: { path: ['appointmentId'], equals: reference },
+        },
+      }),
+    ).toBe(0);
+  });
+
+  it('a request whose requested slot started or was withdrawn is superseded before it is listed', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const other = await patient(1);
+    const startedRef = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const startedSlot = await publishSlot(doctorA, at('11:00'));
+    const startedReq = await fileRequest(me, startedRef, startedSlot);
+    const withdrawnRef = await confirmed(other, await publishSlot(doctorA, at('12:00')));
+    const withdrawnSlot = await publishSlot(doctorA, at('13:00'));
+    const withdrawnReq = await fileRequest(other, withdrawnRef, withdrawnSlot);
+
+    await harness.prisma.publishedSlot.update({
+      where: { id: startedSlot },
+      data: { startsAt: new Date(Date.now() - 60_000) },
+    });
+    await harness.prisma.publishedSlot.update({
+      where: { id: withdrawnSlot },
+      data: { withdrawnAt: new Date() },
+    });
+
+    // The patient's own read supersedes its own row (patient scope cannot
+    // see published_slots: the slot facts come from a system lookup).
+    const detail = await request(harness.server)
+      .get(`${ME_APPOINTMENTS}/${startedRef}`)
+      .set('Authorization', `Bearer ${me.token}`)
+      .expect(200);
+    expect(
+      dataOf<{ pendingRescheduleRequest: unknown }>(detail).pendingRescheduleRequest,
+    ).toBeNull();
+    expect(await requestStatus(startedReq)).toBe('superseded');
+    expect(await requestStatus(withdrawnReq)).toBe('pending');
+
+    const queue = await request(harness.server)
+      .get(`${STAFF}/reschedule-requests?status=pending`)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .expect(200);
+    expect(dataOf<RequestView[]>(queue).map((r) => r.id)).not.toContain(withdrawnReq);
+    expect(await requestStatus(withdrawnReq)).toBe('superseded');
+  });
+
+  it("the staff list's stale write touches only the caller's own book", async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const slot = await publishSlot(doctorA, at('11:00'));
+    const requestId = await fileRequest(me, reference, slot);
+    await harness.prisma.publishedSlot.update({
+      where: { id: slot },
+      data: { withdrawnAt: new Date() },
+    });
+
+    await request(harness.server)
+      .get(`${STAFF}/reschedule-requests?status=pending`)
+      .set('Authorization', `Bearer ${doctorB.token}`)
+      .expect(200);
+    expect(await requestStatus(requestId)).toBe('pending');
+  });
+
+  it('does not offer reschedule when the appointment’s employment has ended', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const row = await appointmentRow(reference);
+    const before = dataOf<{ availableActions: string[] }>(
+      await request(harness.server)
+        .get(`${ME_APPOINTMENTS}/${reference}`)
+        .set('Authorization', `Bearer ${me.token}`),
+    );
+    expect(before.availableActions).toContain('reschedule');
+
+    // A separate, short-lived doctor so ending the employment does not touch the shared ones.
+    const leaver = await seedDoctor(`rri-leaver-${randomUUID().slice(0, 4)}`, doctorA.hospitalId);
+    await harness.prisma.$executeRaw`
+      UPDATE appointments SET doctor_id = ${leaver.doctorId}::uuid, doctor_employment_id = ${leaver.employmentId}::uuid,
+             published_slot_id = NULL
+       WHERE id = ${row.id}::uuid`;
+    await harness.prisma.doctorEmployment.update({
+      where: { id: leaver.employmentId },
+      data: { endedAt: new Date() },
+    });
+
+    const after = dataOf<{ availableActions: string[] }>(
+      await request(harness.server)
+        .get(`${ME_APPOINTMENTS}/${reference}`)
+        .set('Authorization', `Bearer ${me.token}`),
+    );
+    expect(after.availableActions).toEqual(['cancel']);
+    const list = dataOf<{ items: { id: string; availableActions: string[] }[] }>(
+      await request(harness.server).get(ME_APPOINTMENTS).set('Authorization', `Bearer ${me.token}`),
+    );
+    expect(list.items.find((item) => item.id === reference)?.availableActions).toEqual(['cancel']);
+    const write = await request(harness.server)
+      .post(`${ME_APPOINTMENTS}/${reference}/reschedule-requests`)
+      .set('Authorization', `Bearer ${me.token}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({ slotId: await publishSlot(doctorA, at('11:00')) });
+    expect(write.status).toBe(409);
+  });
+});
+
+describe('#72 — withdrawing a slot supersedes requests naming it', () => {
+  it('supersedes in the withdrawal itself', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const slot = await publishSlot(doctorA, at('11:00'));
+    const requestId = await fileRequest(me, reference, slot);
+
+    const response = await request(harness.server)
+      .delete(`${PREFIX}/me/published-slots/${slot}`)
+      .set('Authorization', `Bearer ${doctorA.token}`);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect(await requestStatus(requestId)).toBe('superseded');
+  });
+});
+
+describe('#76 — time off and off-grid bookings', () => {
+  it('time off hides the slot, booking it is 409 slot_taken, and approving it is 409 with the request pending', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const other = await patient(1);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const target = await publishSlot(doctorA, at('15:00'));
+    const free = await publishSlot(doctorA, at('16:00'));
+    const requestId = await fileRequest(me, reference, target);
+    const bookable = await publishSlot(doctorA, at('15:30'));
+
+    await blockTime(doctorA, at('14:50'), at('15:45'));
+
+    const slots = await offered(other, doctorA, at('09:00'), at('17:00'));
+    expect(slots).not.toContain(target);
+    expect(slots).not.toContain(bookable);
+    expect(slots).toContain(free);
+
+    const booking = await book(other, bookable);
+    expect(booking.status, JSON.stringify(booking.body)).toBe(409);
+    expect(errorBody(booking).code).toBe('slot_taken');
+
+    const approval = await approve(doctorA, requestId);
+    expect(approval.status, JSON.stringify(approval.body)).toBe(409);
+    expect(errorBody(approval).code).toBe('slot_taken');
+    expect(await requestStatus(requestId)).toBe('pending');
+    expect((await appointmentRow(reference)).startsAt.toISOString()).toBe(
+      at('10:00').toISOString(),
+    );
+  });
+
+  it('a slot overlapped by an off-grid booking of the doctor is not listed', async () => {
+    const at = nextMonday();
+    const me = await patient(2);
+    const overlapped = await publishSlot(doctorA, at('11:00'));
+    const clear = await publishSlot(doctorA, at('12:00'));
+    await recordPatientAt(harness.prisma, records[2]!.id, doctorA.hospitalId);
+
+    const offGrid = await request(harness.server)
+      .post(STAFF)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .send({
+        patientId: records[2]!.publicId,
+        dateTime: at('11:15').toISOString(),
+        visitType: 'Consultation',
+        reason: 'Follow-up',
+      });
+    expect(offGrid.status, JSON.stringify(offGrid.body)).toBe(201);
+
+    const slots = await offered(me, doctorA, at('09:00'), at('17:00'));
+    expect(slots).not.toContain(overlapped);
+    expect(slots).toContain(clear);
+  });
+});
+
+describe('#81 — error mapping on book and approve', () => {
+  it('a booking whose doctor lock times out answers 503 service_unavailable, not 500', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const slot = await publishSlot(doctorB, at('10:00'));
+    const lock = holdDoctorLock(doctorB.doctorId, 7_000);
+    await lock.started;
+
+    const response = await book(me, slot);
+    await lock.done;
+    expect(response.status, JSON.stringify(response.body)).toBe(503);
+    expect(errorBody(response).code).toBe('service_unavailable');
+    expect(await harness.prisma.appointment.count({ where: { publishedSlotId: slot } })).toBe(0);
+  });
+
+  it('an approval whose doctor lock times out answers 503 and leaves the request pending', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorB, at('10:00')), doctorB);
+    const requestId = await fileRequest(me, reference, await publishSlot(doctorB, at('11:00')));
+    const lock = holdDoctorLock(doctorB.doctorId, 7_000);
+    await lock.started;
+
+    const response = await approve(doctorB, requestId);
+    await lock.done;
+    expect(response.status, JSON.stringify(response.body)).toBe(503);
+    expect(errorBody(response).code).toBe('service_unavailable');
+    expect(await requestStatus(requestId)).toBe('pending');
+  });
+
+  it('a unique violation that is not a slot index is not answered slot_taken', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    // A genuine P2002 from the database, on `hospitals_public_id_key`.
+    const duplicate = await harness.prisma.hospital
+      .create({ data: { publicId: 'hsp_e2e_fixture', name: 'Duplicate' } })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(duplicate).not.toBeNull();
+    expect(mentionsConstraint(duplicate, ['hospitals_public_id_key'])).toBe(true);
+    vi.spyOn(PatientBookingRepository.prototype, 'book').mockRejectedValueOnce(duplicate);
+
+    const response = await book(me, await publishSlot(doctorA, at('10:00')));
+    expect(response.status).toBe(500);
+    expect(errorBody(response).code).not.toBe('slot_taken');
+  });
+
+  it('the doctor-overlap exclusion (as across hospitals) answers 409 slot_taken, not 500', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const other = await patient(1);
+    const first = await publishSlot(doctorA, at('10:00'));
+    const overlapping = await publishSlot(doctorA, at('10:15'));
+    await confirmed(me, first);
+
+    // Under the runtime role the booking scope cannot see the doctor's
+    // appointment at another hospital, so the application probe passes and
+    // only `appointments_no_overlap` stands. Reproduced here by skipping
+    // the probe: the insert then meets the real constraint (23P01).
+    vi.spyOn(
+      PatientBookingRepository.prototype as unknown as { assertSlotFree: () => Promise<void> },
+      'assertSlotFree',
+    ).mockResolvedValue(undefined);
+
+    const response = await book(other, overlapping);
+    expect(response.status, JSON.stringify(response.body)).toBe(409);
+    expect(errorBody(response).code).toBe('slot_taken');
+    expect(
+      await harness.prisma.appointment.count({ where: { publishedSlotId: overlapping } }),
+    ).toBe(0);
+  });
+});

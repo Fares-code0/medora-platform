@@ -36,7 +36,10 @@ import type { Prisma } from '../../../generated/prisma/client';
 import type { AppointmentStatus } from '../../../generated/prisma/enums';
 import { PrismaService, runAsSystem, runWithTenantContext } from '../../../shared/database';
 
-import type { RescheduleRequestStatus } from '../services/patient-appointment.policy';
+import { PATIENT_RESCHEDULABLE, type RescheduleRequestStatus } from '../services/patient-appointment.policy';
+import { findOccupancyConflict } from '../services/slot-conflict';
+
+import { LIVE_STATUSES } from './appointment.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -50,6 +53,9 @@ export const SLOT_HOLDING_STATUSES: readonly AppointmentStatus[] = [
 ];
 
 type Tx = Prisma.TransactionClient;
+
+/** How far back an existing booking can reach into a slot: a civil day (see `SlotConflictChecker`). */
+const LOOKBACK_MS = 24 * 60 * 60_000;
 
 export interface SlotRow {
   readonly id: string;
@@ -222,7 +228,14 @@ export class PatientBookingRepository {
   /**
    * A doctor's bookable slots in a window: published, not withdrawn, in
    * the future, not held by a live booking, under an active employment at
-   * an active hospital, for a patient-visible doctor.
+   * an active hospital, for a patient-visible doctor — and (#76) clear of
+   * the doctor's time off and of every other live appointment of the
+   * doctor (an off-grid booking not attached to the slot), buffer
+   * included. Those two use the scheduling code's own rule
+   * (`findOccupancyConflict`, which slot publishing runs) over the data
+   * `SlotConflictChecker.findOccupancy` reads, as the discovery
+   * `nextSlots` does; only times are read, never an appointment's identity
+   * beyond the rule's input.
    */
   async bookableSlots(
     doctorId: string,
@@ -253,18 +266,57 @@ export class PatientBookingRepository {
             id: true,
             startsAt: true,
             durationMinutes: true,
-            hospital: { select: { id: true, name: true } },
+            hospital: { select: { id: true, name: true, timezone: true } },
+            employment: { select: { doctor: { select: { bufferMin: true } } } },
           },
           orderBy: { startsAt: 'asc' },
           take: 500,
         }),
     );
+    if (rows.length === 0) return [];
 
-    return rows.map((row) => ({
+    const bufferMin = Math.max(0, ...rows.map((row) => row.employment.doctor.bufferMin));
+    const first = Math.min(...rows.map((row) => row.startsAt.getTime()));
+    const last = Math.max(...rows.map((row) => row.startsAt.getTime() + row.durationMinutes * 60_000));
+    const windowFrom = new Date(first - bufferMin * 60_000 - LOOKBACK_MS);
+    const windowTo = new Date(last + bufferMin * 60_000);
+
+    const [timeOff, booked] = await runAsSystem(
+      async () =>
+        await Promise.all([
+          this.prisma.doctorTimeOff.findMany({
+            where: { doctorId, startsAt: { lt: windowTo }, endsAt: { gt: windowFrom } },
+            select: { startsAt: true, endsAt: true },
+          }),
+          this.prisma.appointment.findMany({
+            where: {
+              deletedAt: null,
+              doctorId,
+              status: { in: [...LIVE_STATUSES] },
+              startsAt: { gte: windowFrom, lt: windowTo },
+            },
+            select: { publicId: true, startsAt: true, durationMin: true },
+          }),
+        ]),
+    );
+
+    const free = rows.filter((row) => {
+      const conflict = findOccupancyConflict({
+        candidate: { startsAt: row.startsAt, durationMin: row.durationMinutes },
+        timeZone: row.hospital.timezone,
+        bufferMin: row.employment.doctor.bufferMin,
+        timeOff,
+        booked,
+      });
+      // Only the occupancy rules decide, as in discovery's `nextSlots`.
+      return conflict?.rule !== 'inside-time-off' && conflict?.rule !== 'overlapping-appointment';
+    });
+
+    return free.map((row) => ({
       id: row.id,
       startsAt: row.startsAt,
       durationMin: row.durationMinutes,
-      hospital: row.hospital,
+      hospital: { id: row.hospital.id, name: row.hospital.name },
     }));
   }
 
@@ -390,6 +442,7 @@ export class PatientBookingRepository {
             await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${slot.doctorId}::uuid FOR NO KEY UPDATE`;
             await this.lockSlot(tx, slot.id, slot.doctorEmploymentId);
             await this.assertSlotFree(tx, slot);
+            await this.assertNoTimeOff(slot);
 
             const inserted = await tx.$queryRaw<{ id: string }[]>`
               INSERT INTO hospital_medical_records (patient_id, hospital_id, updated_at)
@@ -478,6 +531,28 @@ export class PatientBookingRepository {
                   AND starts_at + make_interval(mins => duration_min) > ${slot.startsAt}))
        LIMIT 1`;
     if (holders.length > 0) throw new SlotUnavailable('taken');
+  }
+
+  /**
+   * #76: the slot does not intersect the doctor's time off (ADR-005 §4
+   * rule 3, as `findOccupancyConflict` reads it: no buffer for time off).
+   *
+   * Called under the doctor's lock, after the slot lock. Time off belongs
+   * to the doctor, not to one hospital, so it is read under `system` —
+   * keyed to this doctor and interval, answering only yes or no — rather
+   * than in the booking transaction's hospital scope, which would hide a
+   * block recorded at the doctor's other hospital.
+   */
+  private async assertNoTimeOff(slot: SlotRow): Promise<void> {
+    const end = new Date(slot.startsAt.getTime() + slot.durationMin * 60_000);
+    const block = await runAsSystem(
+      async () =>
+        await this.prisma.doctorTimeOff.findFirst({
+          where: { doctorId: slot.doctorId, startsAt: { lt: end }, endsAt: { gt: slot.startsAt } },
+          select: { id: true },
+        }),
+    );
+    if (block !== null) throw new SlotUnavailable('taken');
   }
 
   // ── The caller's own appointment ──────────────────────────────────────
@@ -573,23 +648,62 @@ export class PatientBookingRepository {
   }
 
   /**
-   * Marks pending requests whose appointment has started, or left the
-   * reschedulable statuses, `superseded` — lazily, before they are read.
+   * Marks pending requests `superseded` — lazily, before they are read —
+   * when their appointment has started or left the reschedulable statuses,
+   * or (#74) their requested slot has started or been withdrawn.
+   *
+   * Always scoped to the caller's own rows: the appointments being read,
+   * or the doctor's own book (as `requestsForDoctor` reads it). The slot
+   * facts are a `system` lookup keyed to the pending requests' own slot
+   * ids, because a patient scope cannot see `published_slots`.
    */
-  async supersedeStale(where: { appointmentIds?: readonly string[]; hospitalId?: string }): Promise<void> {
+  async supersedeStale(
+    where: { readonly appointmentIds: readonly string[] } | { readonly doctorId: string },
+  ): Promise<void> {
+    const now = new Date();
+    const scope: Prisma.AppointmentRescheduleRequestWhereInput =
+      'appointmentIds' in where
+        ? { status: 'pending', appointmentId: { in: [...where.appointmentIds] } }
+        : {
+            status: 'pending',
+            appointment: { doctorId: where.doctorId, deletedAt: null, doctorEmployment: { is: { endedAt: null } } },
+          };
+    if ('appointmentIds' in where && where.appointmentIds.length === 0) return;
+
+    const pending = await this.prisma.db.appointmentRescheduleRequest.findMany({
+      where: scope,
+      select: { requestedSlotId: true },
+    });
+    if (pending.length === 0) return;
+
+    const deadSlots = await runAsSystem(
+      async () =>
+        await this.prisma.publishedSlot.findMany({
+          where: {
+            id: { in: [...new Set(pending.map((row) => row.requestedSlotId))] },
+            OR: [{ startsAt: { lte: now } }, { withdrawnAt: { not: null } }],
+          },
+          select: { id: true },
+        }),
+    );
+
     await this.prisma.db.appointmentRescheduleRequest.updateMany({
       where: {
-        status: 'pending',
-        ...(where.appointmentIds === undefined ? {} : { appointmentId: { in: [...where.appointmentIds] } }),
-        ...(where.hospitalId === undefined ? {} : { hospitalId: where.hospitalId }),
-        appointment: {
-          OR: [
-            { startsAt: { lte: new Date() } },
-            { status: { notIn: ['SCHEDULED', 'CONFIRMED', 'RESCHEDULED'] } },
-          ],
-        },
+        AND: [
+          scope,
+          {
+            OR: [
+              ...(deadSlots.length === 0 ? [] : [{ requestedSlotId: { in: deadSlots.map((row) => row.id) } }]),
+              {
+                appointment: {
+                  OR: [{ startsAt: { lte: now } }, { status: { notIn: [...PATIENT_RESCHEDULABLE] } }],
+                },
+              },
+            ],
+          },
+        ],
       },
-      data: { status: 'superseded', decidedAt: new Date() },
+      data: { status: 'superseded', decidedAt: now },
     });
   }
 
@@ -704,6 +818,7 @@ export class PatientBookingRepository {
 
         await this.lockSlot(tx, input.slot.id, input.slot.doctorEmploymentId);
         await this.assertSlotFree(tx, input.slot, appointment.id);
+        await this.assertNoTimeOff(input.slot);
 
         const updated = await tx.appointment.updateMany({
           where: { id: appointment.id, status: appointment.status },
@@ -768,10 +883,18 @@ export class PatientBookingRepository {
     });
   }
 
-  /** pending → rejected with its reason, compare-and-set. */
+  /**
+   * pending → rejected with its reason, compare-and-set — and (#74) only
+   * while the appointment can still move (reschedulable and not started).
+   * `null` when nothing was written; the caller tells the two apart.
+   */
   async reject(requestId: string, userId: string, reason: string): Promise<RequestRow | null> {
     const updated = await this.prisma.db.appointmentRescheduleRequest.updateMany({
-      where: { id: requestId, status: 'pending' },
+      where: {
+        id: requestId,
+        status: 'pending',
+        appointment: { status: { in: [...PATIENT_RESCHEDULABLE] }, startsAt: { gt: new Date() } },
+      },
       data: {
         status: 'rejected',
         decisionReason: reason,
@@ -787,12 +910,23 @@ export class PatientBookingRepository {
     return toRequestRow(row);
   }
 
-  /** Supersedes pending requests of an appointment (staff cancel/complete/move). */
-  async supersedeFor(appointmentId: string): Promise<void> {
-    await this.prisma.db.appointmentRescheduleRequest.updateMany({
-      where: { appointmentId, status: 'pending' },
-      data: { status: 'superseded', decidedAt: new Date() },
-    });
+  /**
+   * #74: the employments among `ids` that are still current. A patient
+   * scope cannot read `doctor_employments`, so this is a `system` lookup
+   * keyed to the caller's own appointments' employment ids; it answers
+   * only which are open.
+   */
+  async currentEmployments(ids: readonly (string | null)[]): Promise<ReadonlySet<string>> {
+    const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
+    if (wanted.length === 0) return new Set();
+    const rows = await runAsSystem(
+      async () =>
+        await this.prisma.doctorEmployment.findMany({
+          where: { id: { in: wanted }, endedAt: null },
+          select: { id: true },
+        }),
+    );
+    return new Set(rows.map((row) => row.id));
   }
 
   /** Hospital names by id, for the patient payloads. */

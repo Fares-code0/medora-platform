@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import type { AppointmentStatus } from '../../../generated/prisma/enums';
 
 import {
+  bookOpen,
   cancelRefusal,
   patientAvailableActions,
   patientCancelledReason,
@@ -114,6 +115,21 @@ describe('patientAvailableActions', () => {
         expect(actions.includes('reschedule')).toBe(rescheduleRefusal(f, NOW) === null);
       }
     }
+  });
+});
+
+describe('bookOpen (#74: the fact availableActions and the write route share)', () => {
+  const EMPLOYMENT = 'e-1';
+
+  it('is open only with a hospital and a current employment', () => {
+    expect(bookOpen({ hospitalId: 'h-1', doctorEmploymentId: EMPLOYMENT }, new Set([EMPLOYMENT]))).toBe(true);
+    expect(bookOpen({ hospitalId: null, doctorEmploymentId: null }, new Set([EMPLOYMENT]))).toBe(false);
+  });
+
+  it('is closed when the appointment’s employment has ended, so reschedule is not offered', () => {
+    const open = bookOpen({ hospitalId: 'h-1', doctorEmploymentId: EMPLOYMENT }, new Set());
+    expect(open).toBe(false);
+    expect(patientAvailableActions(facts({ hasHospital: open }), NOW)).toEqual(['cancel']);
   });
 });
 

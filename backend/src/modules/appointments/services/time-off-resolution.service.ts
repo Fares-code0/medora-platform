@@ -209,6 +209,10 @@ export class TimeOffResolutionService {
       reason: input.reason,
       detail: { resolution: input.action },
       ...(target === 'CANCELLED' ? { cancelledReason: input.reason } : {}),
+      // #71 / ADR-049: either target takes the appointment out of the
+      // patient-reschedulable statuses, so a pending patient request (and
+      // any clinic proposal) is superseded in this same transaction.
+      supersedePending: true,
     });
 
     // Lost the compare-and-set: someone moved this row between the

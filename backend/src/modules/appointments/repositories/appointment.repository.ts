@@ -542,6 +542,12 @@ export class AppointmentRepository {
        * new time and the new binding together.
        */
       readonly publishedSlotId?: string | null | undefined;
+      /**
+       * #71 / ADR-049: also expire pending proposals and supersede pending
+       * patient reschedule requests, in this same transaction. Opt-in, for
+       * the clinic-side moves that invalidate them.
+       */
+      readonly supersedePending?: boolean | undefined;
     },
     outer?: ScheduleTx,
   ): Promise<TransitionResult | null> {
@@ -580,6 +586,8 @@ export class AppointmentRepository {
           ...(input.detail === undefined ? {} : { detail: toJson(input.detail) }),
         },
       });
+
+      if (input.supersedePending === true) await this.expireProposals(input.appointmentId, tx);
 
       const row = await tx.appointment.findUniqueOrThrow({
         where: { id: input.appointmentId },
@@ -715,12 +723,16 @@ export class AppointmentRepository {
    * is `superseded` when the appointment is cancelled, completed or moved
    * by the clinic while it waits).
    */
-  async expireProposals(appointmentId: string): Promise<void> {
-    await this.prisma.db.appointmentRescheduleProposal.updateMany({
+  async expireProposals(appointmentId: string, tx?: ScheduleTx): Promise<void> {
+    // In the caller's transaction when it passes one (#71): ADR-049 applies
+    // the supersede in the same transaction as the move, so no approval can
+    // land between the clinic's commit and the supersede.
+    const client = tx ?? this.prisma.db;
+    await client.appointmentRescheduleProposal.updateMany({
       where: { appointmentId, status: 'pending' },
       data: { status: 'expired' },
     });
-    await this.prisma.db.appointmentRescheduleRequest.updateMany({
+    await client.appointmentRescheduleRequest.updateMany({
       where: { appointmentId, status: 'pending' },
       data: { status: 'superseded', decidedAt: new Date() },
     });
@@ -1087,6 +1099,11 @@ export class AppointmentRepository {
           detail: { fromDoctorId: input.fromDoctorId, toDoctorId: input.toDoctorId },
         },
       });
+
+      // #71 / ADR-049: a pending patient request names a slot of the
+      // previous doctor's employment and can no longer be approved; it and
+      // any clinic proposal are superseded in this same transaction.
+      await this.expireProposals(input.appointmentId, tx);
 
       return tx.appointment.findUniqueOrThrow({
         where: { id: input.appointmentId },

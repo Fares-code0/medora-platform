@@ -1,10 +1,12 @@
+import { Prisma } from '../../../generated/prisma/client';
+import { isLockNotGranted, isUniqueViolation } from '../../../shared/database';
+
 /**
  * Recognising a named database guard in a Prisma / driver-adapter error.
  *
- * Used by slot publishing (`published_slots_active_employment_check`).
- * Patient booking maps its own guards in `patient-booking.service.ts`
- * (ADR-049): any unique violation, including
- * `appointments_one_live_booking_per_slot`, is `409 slot_taken`.
+ * Used by slot publishing (`published_slots_active_employment_check`)
+ * and by patient booking / request approval (#81, below): only the slot
+ * indexes and the doctor-overlap exclusion are `409 slot_taken`.
  *
  * The constraint name reaches the application in different places
  * depending on the driver-adapter shape — `meta.target`, the adapter's
@@ -37,4 +39,34 @@ export function mentionsConstraint(error: unknown, names: readonly string[]): bo
   };
 
   return visit(error, 0);
+}
+
+/** The ADR-049 capacity-one indexes: a unique violation on these is the slot being taken. */
+export const SLOT_UNIQUE_INDEXES = [
+  'appointments_one_live_booking_per_slot',
+  'appointments_one_active_booking_per_slot',
+] as const;
+
+/** #81: a unique violation on one of the slot indexes — and no other. */
+export function isSlotUniqueViolation(error: unknown): boolean {
+  return isUniqueViolation(error) && mentionsConstraint(error, SLOT_UNIQUE_INDEXES);
+}
+
+/**
+ * #81: `appointments_no_overlap` (23P01) — the doctor already has a live
+ * appointment overlapping the interval, possibly at another hospital the
+ * booking's scope cannot see.
+ */
+export function isDoctorOverlapViolation(error: unknown): boolean {
+  return mentionsConstraint(error, ['appointments_no_overlap']);
+}
+
+/**
+ * #81: the booking transaction gave up without writing — a lock wait that
+ * timed out or deadlocked (`isLockNotGranted`), or Prisma's own
+ * interactive-transaction failure (P2028: `maxWait` / `timeout` expired).
+ */
+export function isTransactionUnavailable(error: unknown): boolean {
+  if (isLockNotGranted(error)) return true;
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028';
 }

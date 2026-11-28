@@ -33,7 +33,7 @@ import {
 } from '../repositories/patient-appointment.repository';
 import { PatientBookingRepository } from '../repositories/patient-booking.repository';
 import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
-import { patientAvailableActions } from './patient-appointment.policy';
+import { bookOpen, patientAvailableActions } from './patient-appointment.policy';
 import { toRequestView } from './reschedule-request.projection';
 
 /** What the projection needs beyond the row. */
@@ -41,6 +41,8 @@ interface Enrichment {
   readonly photo: PhotoUrlLookup;
   readonly hospitals: ReadonlyMap<string, string>;
   readonly pending: ReadonlySet<string>;
+  /** The page's employments that are still current (#74, `bookOpen`). */
+  readonly employments: ReadonlySet<string>;
   readonly now: Date;
 }
 
@@ -109,11 +111,12 @@ export class PatientAppointmentService {
     const photo = await this.photos.lookup(rows.map((row) => row.doctor.photoUrl));
     const ids = rows.map((row) => row.id);
     await this.bookings.supersedeStale({ appointmentIds: ids });
-    const [hospitals, pending] = await Promise.all([
+    const [hospitals, pending, employments] = await Promise.all([
       this.bookings.hospitalNames(rows.map((row) => row.hospitalId)),
       this.bookings.pendingAmong(ids),
+      this.bookings.currentEmployments(rows.map((row) => row.doctorEmploymentId)),
     ]);
-    const context: Enrichment = { photo, hospitals, pending, now: new Date() };
+    const context: Enrichment = { photo, hospitals, pending, employments, now: new Date() };
 
     return {
       items: rows.map((row) => toSummary(row, context)),
@@ -140,9 +143,10 @@ export class PatientAppointmentService {
 
     const photo = await this.photos.lookup([row.doctor.photoUrl]);
     await this.bookings.supersedeStale({ appointmentIds: [row.id] });
-    const [hospitals, request] = await Promise.all([
+    const [hospitals, request, employments] = await Promise.all([
       this.bookings.hospitalNames([row.hospitalId]),
       this.bookings.pendingRequestFor(row.id),
+      this.bookings.currentEmployments([row.doctorEmploymentId]),
     ]);
     const pendingRescheduleRequest =
       request === null
@@ -152,6 +156,7 @@ export class PatientAppointmentService {
       photo,
       hospitals,
       pending: new Set(request === null ? [] : [row.id]),
+      employments,
       now: new Date(),
     };
 
@@ -186,7 +191,7 @@ function toSummary(row: SummaryRow, context: Enrichment): PatientAppointmentSumm
       {
         status,
         startsAt: row.startsAt,
-        hasHospital: row.hospitalId !== null,
+        hasHospital: bookOpen(row, context.employments),
         hasPendingRequest: context.pending.has(row.id),
       },
       context.now,

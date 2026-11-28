@@ -39,8 +39,10 @@ import {
 } from '../repositories/patient-booking.repository';
 
 import { PatientAppointmentService } from './patient-appointment.service';
-import { cancelRefusal, patientCancelledReason, rescheduleRefusal } from './patient-appointment.policy';
+import { isDoctorOverlapViolation, isSlotUniqueViolation, isTransactionUnavailable } from './booking-errors';
+import { bookOpen, cancelRefusal, patientCancelledReason, rescheduleRefusal } from './patient-appointment.policy';
 import { toRequestView } from './reschedule-request.projection';
+import { scheduleBusy } from './slot-conflict.checker';
 
 const PATIENT_ROLE = 'patient';
 const DAY_MS = 86_400_000;
@@ -202,7 +204,14 @@ export class PatientBookingService {
         ? slotNotFound()
         : slotTaken(error.reason === 'started' ? 'The slot has already started' : undefined);
     }
-    if (isUniqueViolation(error) || isSlotTriggerRefusal(error)) return slotTaken();
+    // #81: a lock wait or transaction that gave up is a retryable 503;
+    // only the slot indexes, the phase-21 trigger and the doctor-overlap
+    // exclusion (another hospital's booking this scope cannot see) are the
+    // slot being taken. Any other unique violation is not, and surfaces.
+    if (isTransactionUnavailable(error)) return scheduleBusy();
+    if (isSlotUniqueViolation(error) || isSlotTriggerRefusal(error) || isDoctorOverlapViolation(error)) {
+      return slotTaken();
+    }
     return error;
   }
 
@@ -282,7 +291,7 @@ export class PatientBookingService {
       {
         status: appointment.status,
         startsAt: appointment.startsAt,
-        hasHospital: appointment.hospitalId !== null && appointment.doctorEmploymentId !== null,
+        hasHospital: bookOpen(appointment, await this.bookings.currentEmployments([appointment.doctorEmploymentId])),
         hasPendingRequest: await this.bookings.hasPendingRequest(appointment.id),
       },
       new Date(),
