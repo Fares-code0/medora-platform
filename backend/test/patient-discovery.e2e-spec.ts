@@ -9,7 +9,7 @@
  */
 
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   type AuthHarness,
@@ -50,14 +50,14 @@ interface Page<T> {
   totalItems: number;
 }
 
-const TAGS = ['dscA', 'dscB', 'dscC', 'dscS', 'dscT'] as const;
+const TAGS = ['dscA', 'dscB', 'dscC', 'dscS', 'dscT', 'dscO'] as const;
 const doctors = {} as Record<(typeof TAGS)[number], { id: string; employmentId: string }>;
-const hospitalIds = {} as Record<'A' | 'B' | 'C' | 'S', string>;
+const hospitalIds = {} as Record<'A' | 'B' | 'C' | 'S' | 'D', string>;
 const slots = {} as Record<string, string>;
 let providerId: string;
 let patientRecords: Awaited<ReturnType<typeof createPatientRecords>>;
 
-const HOSPITAL_PUBLIC_IDS = { A: 'hsp_dsc_a', B: 'hsp_dsc_b', C: 'hsp_dsc_c', S: 'hsp_dsc_s' } as const;
+const HOSPITAL_PUBLIC_IDS = { A: 'hsp_dsc_a', B: 'hsp_dsc_b', C: 'hsp_dsc_c', S: 'hsp_dsc_s', D: 'hsp_dsc_d' } as const;
 const PROVIDER_CODE = 'DSC-E2E';
 
 async function cleanup(): Promise<void> {
@@ -69,6 +69,7 @@ async function cleanup(): Promise<void> {
   });
   const ids = hospitals.map((hospital) => hospital.id);
   await prisma.appointment.deleteMany({ where: { hospitalId: { in: ids } } });
+  await prisma.doctorTimeOff.deleteMany({ where: { doctor: { licenseNumber: { endsWith: 'dscO' } } } });
   await prisma.publishedSlot.deleteMany({ where: { hospitalId: { in: ids } } });
   for (const tag of TAGS) await destroyTestDoctor(prisma, tag);
   await prisma.hospitalInsuranceCoverage.deleteMany({ where: { hospitalId: { in: ids } } });
@@ -78,7 +79,7 @@ async function cleanup(): Promise<void> {
   await prisma.insuranceProvider.deleteMany({ where: { code: PROVIDER_CODE } });
 }
 
-async function hospital(key: 'A' | 'B' | 'C' | 'S', name: string, status = 'ACTIVE'): Promise<string> {
+async function hospital(key: 'A' | 'B' | 'C' | 'S' | 'D', name: string, status = 'ACTIVE'): Promise<string> {
   const row = await harness.prisma.hospital.create({
     data: { publicId: HOSPITAL_PUBLIC_IDS[key], name, status, timezone: 'Asia/Riyadh' },
     select: { id: true },
@@ -390,6 +391,89 @@ describe('GET /patient/discovery/search', () => {
     expect(body).not.toContain('APT-TDSC');
 
     await harness.prisma.appointment.deleteMany({ where: { publicId: 'APT-TDSC3' } });
+  });
+
+  describe('occupancy beyond the slot itself (issue #76)', () => {
+    const slotIds = {} as Record<'first' | 'second', string>;
+    let firstStart: Date;
+
+    beforeAll(async () => {
+      hospitalIds.D = await hospital('D', 'Discovery Hospital D');
+      await employ('dscO', hospitalIds.D);
+      await harness.prisma.doctor.update({ where: { id: doctors.dscO.id }, data: { bufferMin: 10 } });
+      slotIds.first = await slot('dscO', hospitalIds.D, 10 * HOUR);
+      slotIds.second = await slot('dscO', hospitalIds.D, 11 * HOUR);
+      firstStart = (
+        await harness.prisma.publishedSlot.findUniqueOrThrow({ where: { id: slotIds.first } })
+      ).startsAt;
+    });
+
+    afterEach(async () => {
+      await harness.prisma.doctorTimeOff.deleteMany({ where: { doctorId: doctors.dscO.id } });
+      await harness.prisma.appointment.deleteMany({ where: { doctorId: doctors.dscO.id } });
+    });
+
+    async function nextSlotId(): Promise<string | undefined> {
+      const { token } = await patientToken();
+      const rows = await search(token, `&hospitalId=${hospitalIds.D}`);
+      expect(rows).toHaveLength(1);
+      return rows[0]!.nextAvailableSlot?.slotId;
+    }
+
+    async function offGrid(offsetMin: number, status: 'CONFIRMED' | 'CANCELLED'): Promise<void> {
+      const visitType = await harness.prisma.visitType.findFirstOrThrow();
+      const record = await recordPatientAt(harness.prisma, patientRecords[1]!.id, hospitalIds.D);
+      await harness.prisma.appointment.create({
+        data: {
+          publicId: 'APT-TDSCO1',
+          patientId: patientRecords[1]!.id,
+          doctorId: doctors.dscO.id,
+          hospitalId: hospitalIds.D,
+          hospitalMedicalRecordId: record,
+          doctorEmploymentId: doctors.dscO.employmentId,
+          visitTypeId: visitType.id,
+          startsAt: new Date(firstStart.getTime() + offsetMin * 60_000),
+          durationMin: 30,
+          status,
+          reason: 'Off-grid fixture booking',
+          ...(status === 'CANCELLED' ? { cancelledReason: 'Fixture cancellation' } : {}),
+        },
+      });
+    }
+
+    it('advertises the first slot when nothing else occupies it', async () => {
+      expect(await nextSlotId()).toBe(slotIds.first);
+    });
+
+    it('skips a slot inside the doctor time off', async () => {
+      await harness.prisma.doctorTimeOff.create({
+        data: {
+          doctorId: doctors.dscO.id,
+          startsAt: new Date(firstStart.getTime() + 10 * 60_000),
+          endsAt: new Date(firstStart.getTime() + 20 * 60_000),
+          kind: 'vacation',
+          autoBehavior: 'block-new',
+        },
+      });
+      expect(await nextSlotId()).toBe(slotIds.second);
+    });
+
+    it('skips a slot overlapped, buffer included, by an off-grid live appointment', async () => {
+      // Ends 5 minutes before the slot starts; the doctor's 10-minute buffer reaches it.
+      await offGrid(-35, 'CONFIRMED');
+      expect(await nextSlotId()).toBe(slotIds.second);
+    });
+
+    it('keeps a slot clear of an off-grid appointment by the buffer', async () => {
+      // Ends exactly 10 minutes before the slot starts: touching the buffer is no overlap.
+      await offGrid(-40, 'CONFIRMED');
+      expect(await nextSlotId()).toBe(slotIds.first);
+    });
+
+    it('frees the slot again when the off-grid appointment is cancelled', async () => {
+      await offGrid(-35, 'CANCELLED');
+      expect(await nextSlotId()).toBe(slotIds.first);
+    });
   });
 
   it('omits suspended hospitals and terminated employments', async () => {

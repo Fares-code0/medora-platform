@@ -38,6 +38,52 @@ import type { Coordinates } from './discovery.geo';
  */
 const RELEASED_STATUSES = ['CANCELLED', 'COMPLETED', 'NO_SHOW'] as const;
 
+/**
+ * How far back an existing booking may start and still run into a candidate:
+ * an appointment cannot exceed a civil day (`SlotConflictChecker`'s window).
+ */
+const LOOKBACK_MS = 24 * 60 * 60_000;
+
+function groupByDoctor<T extends { doctorId: string }>(rows: readonly T[]): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const row of rows) {
+    const list = grouped.get(row.doctorId);
+    if (list === undefined) grouped.set(row.doctorId, [row]);
+    else list.push(row);
+  }
+  return grouped;
+}
+
+/**
+ * ADR-005 §4 rules 3 and 4, copied from `findOccupancyConflict`
+ * (`appointments/services/slot-conflict.ts`) because modules are isolated
+ * (RM M2.2) and the appointments module cannot be imported. Keep in step:
+ * time off blocks on any overlap; an existing live booking is widened by the
+ * doctor's buffer on both sides, and any overlap with the candidate blocks.
+ */
+function isOccupied(
+  startsAt: Date,
+  durationMin: number,
+  bufferMin: number,
+  timeOff: readonly { startsAt: Date; endsAt: Date }[],
+  booked: readonly { startsAt: Date; durationMin: number }[],
+): boolean {
+  const start = startsAt.getTime();
+  const end = start + durationMin * 60_000;
+  const bufferMs = Math.max(0, bufferMin) * 60_000;
+
+  if (timeOff.some((block) => start < block.endsAt.getTime() && block.startsAt.getTime() < end)) {
+    return true;
+  }
+
+  return booked.some((other) => {
+    const otherStart = other.startsAt.getTime() - bufferMs;
+    const otherEnd = other.startsAt.getTime() + other.durationMin * 60_000 + bufferMs;
+
+    return start < otherEnd && otherStart < end;
+  });
+}
+
 const ACTIVE_HOSPITAL = { status: 'ACTIVE', deletedAt: null } as const;
 
 const VISIBLE_DOCTOR = {
@@ -165,7 +211,17 @@ export class DiscoveryRepository {
 
   /**
    * Earliest free published slot per employment: not withdrawn, in the
-   * future, and with no occupying appointment (existence check only).
+   * future, with no occupying appointment on the slot itself, and clear of
+   * the doctor's time off and of every other live appointment of the doctor
+   * (an off-grid booking not attached to the slot), buffer included.
+   *
+   * The last two apply `findOccupancyConflict`'s rules 3 and 4 (see
+   * `isOccupied`) over the same data `findOccupancy` reads:
+   * the doctor's `doctor_time_off` and live (`LIVE_STATUSES`), non-deleted
+   * appointments, widened by the doctor's `bufferMin` and a civil day of
+   * look-back. Three batched reads (slots, time off, appointments) however
+   * many employments are asked about; only times are selected — no patient
+   * or appointment identity ever leaves this method.
    */
   async nextSlots(
     employmentIds: readonly string[],
@@ -173,7 +229,7 @@ export class DiscoveryRepository {
   ): Promise<ReadonlyMap<string, SlotRow>> {
     if (employmentIds.length === 0) return new Map();
 
-    const rows = await runAsSystem(
+    const candidates = await runAsSystem(
       async () =>
         await this.prisma.db.publishedSlot.findMany({
           where: {
@@ -188,24 +244,76 @@ export class DiscoveryRepository {
             hospitalId: true,
             startsAt: true,
             durationMinutes: true,
+            hospital: { select: { timezone: true } },
+            employment: {
+              select: { doctorId: true, doctor: { select: { bufferMin: true } } },
+            },
           },
           orderBy: [{ doctorEmploymentId: 'asc' }, { startsAt: 'asc' }, { id: 'asc' }],
-          distinct: ['doctorEmploymentId'],
         }),
     );
 
-    return new Map(
-      rows.map((row) => [
-        row.doctorEmploymentId,
-        {
-          slotId: row.id,
-          employmentId: row.doctorEmploymentId,
-          hospitalId: row.hospitalId,
-          startsAt: row.startsAt,
-          durationMinutes: row.durationMinutes,
-        },
-      ]),
+    if (candidates.length === 0) return new Map();
+
+    const doctorIds = [...new Set(candidates.map((row) => row.employment.doctorId))];
+    const maxBufferMs =
+      Math.max(0, ...candidates.map((row) => row.employment.doctor.bufferMin)) * 60_000;
+    const first = Math.min(...candidates.map((row) => row.startsAt.getTime()));
+    const last = Math.max(
+      ...candidates.map((row) => row.startsAt.getTime() + row.durationMinutes * 60_000),
     );
+    const from = new Date(first - maxBufferMs - LOOKBACK_MS);
+    const to = new Date(last + maxBufferMs);
+
+    const [timeOffRows, bookedRows] = await runAsSystem(
+      async () =>
+        await Promise.all([
+          this.prisma.db.doctorTimeOff.findMany({
+            where: { doctorId: { in: doctorIds }, startsAt: { lt: to }, endsAt: { gt: from } },
+            select: { doctorId: true, startsAt: true, endsAt: true },
+          }),
+          this.prisma.db.appointment.findMany({
+            where: {
+              deletedAt: null,
+              doctorId: { in: doctorIds },
+              status: { notIn: [...RELEASED_STATUSES] },
+              startsAt: { gte: from, lt: to },
+            },
+            select: { doctorId: true, startsAt: true, durationMin: true },
+          }),
+        ]),
+    );
+
+    const timeOffBy = groupByDoctor(timeOffRows);
+    const bookedBy = groupByDoctor(bookedRows);
+
+    const result = new Map<string, SlotRow>();
+    for (const row of candidates) {
+      if (result.has(row.doctorEmploymentId)) continue;
+
+      const doctorId = row.employment.doctorId;
+      if (
+        isOccupied(
+          row.startsAt,
+          row.durationMinutes,
+          row.employment.doctor.bufferMin,
+          timeOffBy.get(doctorId) ?? [],
+          bookedBy.get(doctorId) ?? [],
+        )
+      ) {
+        continue;
+      }
+
+      result.set(row.doctorEmploymentId, {
+        slotId: row.id,
+        employmentId: row.doctorEmploymentId,
+        hospitalId: row.hospitalId,
+        startsAt: row.startsAt,
+        durationMinutes: row.durationMinutes,
+      });
+    }
+
+    return result;
   }
 
   async candidateDoctors(filters: CandidateFilters): Promise<readonly CandidateDoctor[]> {
