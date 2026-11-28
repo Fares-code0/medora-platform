@@ -177,10 +177,20 @@ export class ActionQueueRepository {
    * Scoped by **authorship**, not by care: `POST …/notes/{id}/sign`
    * refuses anyone but the author, so a colleague's unsigned note here
    * would be a row with no action behind it.
+   *
+   * A doctor's notes are also confined to their current hospital (F-01,
+   * #56): after a transfer the former hospital's drafts, and the patient
+   * names on them, leave the queue — the note is unreachable there anyway.
+   * An account with no `doctors` row keeps the authorship scope alone.
    */
-  unsignedNotes(userId: string): Promise<readonly UnsignedNoteRow[]> {
+  unsignedNotes(userId: string, doctorId: string | null = null): Promise<readonly UnsignedNoteRow[]> {
     return this.prisma.db.recordNote.findMany({
-      where: { signed: false, deletedAt: null, authorId: userId },
+      where: {
+        signed: false,
+        deletedAt: null,
+        authorId: userId,
+        ...(doctorId === null ? {} : { record: atPractice(doctorId) }),
+      },
       select: {
         title: true,
         authoredAt: true,
