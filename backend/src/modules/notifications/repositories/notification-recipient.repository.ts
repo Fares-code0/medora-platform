@@ -131,4 +131,45 @@ export class NotificationRecipientRepository {
 
     return rows.map((row) => row.id);
   }
+
+  /**
+   * The administrators who may act on something that belongs to one
+   * hospital: that hospital's Hospital Admin(s) and the Platform Admins
+   * (OD-07: a Hospital Admin is confined to their own hospital). A Hospital
+   * Admin of another hospital is not told about a row they cannot open.
+   * With no hospital (a legacy, unattributed row — #17) only Platform Admins.
+   */
+  async administratorsFor(hospitalId: string | null): Promise<readonly string[]> {
+    const rows = await this.prisma.db.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        role: { code: 'admin' },
+        OR: [
+          { platformAdminGrants: { some: { revokedAt: null } } },
+          ...(hospitalId === null
+            ? []
+            : [
+                {
+                  hospitalRoleAssignments: {
+                    some: { hospitalId, revokedAt: null, role: { is: { code: 'admin' } } },
+                  },
+                },
+              ]),
+        ],
+      },
+      select: { id: true },
+    });
+
+    return rows.map((row) => row.id);
+  }
+
+  /** The hospital a medical record belongs to (`null` if none, or no such record). */
+  async recordHospital(publicId: string): Promise<string | null> {
+    const row = await this.prisma.db.medicalRecord.findFirst({
+      where: { publicId },
+      select: { hospitalId: true },
+    });
+
+    return row?.hospitalId ?? null;
+  }
 }
