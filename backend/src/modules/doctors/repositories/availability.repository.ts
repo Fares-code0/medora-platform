@@ -20,6 +20,7 @@
 
 import { Injectable } from '@nestjs/common';
 
+import type { Prisma } from '../../../generated/prisma/client';
 import type { Weekday } from '../../../generated/prisma/enums';
 import { AppException } from '../../../common/errors/app.exception';
 import { PrismaService } from '../../../shared/database';
@@ -175,8 +176,31 @@ export class AvailabilityRepository {
     readonly kind: string;
     readonly autoBehavior: string;
   }): Promise<TimeOffRow> {
-    const employment = await currentEmployment(this.prisma.db, input.doctorId);
-    return this.prisma.db.doctorTimeOff.create({
+    // The doctor's schedule lock (the `doctors` row, `FOR NO KEY UPDATE`),
+    // the same one patient booking and request approval take first (#76):
+    // a booking either commits before this block exists — an existing
+    // appointment, which the time-off resolution flow handles — or waits
+    // for it and then refuses the slot. Without it a booking racing a new
+    // block could land inside it.
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${input.doctorId}::uuid FOR NO KEY UPDATE`;
+      return this.insertTimeOff(tx, input);
+    });
+  }
+
+  private async insertTimeOff(
+    db: Prisma.TransactionClient,
+    input: {
+      readonly doctorId: string;
+      readonly actorId: string;
+      readonly startsAt: Date;
+      readonly endsAt: Date;
+      readonly kind: string;
+      readonly autoBehavior: string;
+    },
+  ): Promise<TimeOffRow> {
+    const employment = await currentEmployment(db, input.doctorId);
+    return db.doctorTimeOff.create({
       data: {
         ...employment,
         doctorId: input.doctorId,
