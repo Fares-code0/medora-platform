@@ -1,0 +1,301 @@
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import { AI_GATEWAY, type AiDelta, type AiGatewayPort, type AiGenerationRequest } from '../src/shared/ai';
+import {
+  type AuthHarness,
+  createAuthHarness,
+  dataOf,
+  registrationBody,
+  testEmail,
+  tokenFromLink,
+} from './support/auth-app';
+import { body as mailBody } from './support/smtp-sink';
+
+/**
+ * Retrying a failed patient-AI turn (issue #89, audit R-22).
+ *
+ * The patient app retries by POSTing the same text again (the request shape
+ * has no retry key). The stored history must keep one USER and one ASSISTANT
+ * message, and the provider must never be sent an empty / failed turn or the
+ * repeated question.
+ */
+
+let harness: AuthHarness;
+
+const ME_AI = '/api/v1/me/ai/conversations';
+const PASSWORD = 'Medora123!';
+
+type Behaviour = 'fail' | 'ok' | 'slow';
+let behaviour: Behaviour = 'ok';
+let calls: AiGenerationRequest[] = [];
+
+const fakeGateway: AiGatewayPort = {
+  async *generate(req: AiGenerationRequest): AsyncIterable<AiDelta> {
+    calls.push(req);
+    await Promise.resolve();
+    if (behaviour === 'fail') {
+      yield { text: 'partial ' };
+      throw new Error('provider dropped the stream');
+    }
+    // `slow` keeps the first send in flight so a double submit overlaps it.
+    if (behaviour === 'slow') await new Promise((resolve) => setTimeout(resolve, 400));
+    yield { text: 'A complete ' };
+    yield { text: 'answer.' };
+  },
+  describe: () => ({ name: 'Fake', version: 'test', configured: true }),
+};
+
+interface Session {
+  readonly token: string;
+}
+
+let patientA: Session;
+let patientB: Session;
+
+async function signUp(local: string): Promise<Session> {
+  const email = testEmail(local);
+  await request(harness.server)
+    .post('/api/v1/auth/register')
+    .send(registrationBody({ email, role: 'patient' }))
+    .expect(201);
+  await request(harness.server)
+    .post('/api/v1/auth/verify-email')
+    .send({ token: tokenFromLink(mailBody(harness.sink.lastTo(email)!)) })
+    .expect(204);
+  const login = await request(harness.server)
+    .post('/api/v1/auth/login')
+    .send({ email, password: PASSWORD })
+    .expect(200);
+
+  return { token: dataOf<{ accessToken: string }>(login).accessToken };
+}
+
+async function thread(token: string): Promise<string> {
+  const response = await request(harness.server)
+    .post(ME_AI)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ mode: 'general' })
+    .expect(201);
+
+  return dataOf<{ id: string }>(response).id;
+}
+
+async function send(token: string, id: string, content: string): Promise<request.Response> {
+  return request(harness.server)
+    .post(`${ME_AI}/${id}/messages`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ content })
+    .buffer(true)
+    .parse((res, callback) => {
+      let raw = '';
+      res.on('data', (chunk: Buffer) => {
+        raw += chunk.toString('utf8');
+      });
+      res.on('end', () => {
+        callback(null, raw);
+      });
+    });
+}
+
+interface StoredMessage {
+  role: string;
+  content: string;
+  status: string;
+  error: string | null;
+  escalated: boolean;
+}
+
+async function history(token: string, id: string): Promise<StoredMessage[]> {
+  const response = await request(harness.server)
+    .get(`${ME_AI}/${id}`)
+    .set('Authorization', `Bearer ${token}`)
+    .expect(200);
+
+  return dataOf<{ messages: StoredMessage[] }>(response).messages;
+}
+
+const shape = (messages: StoredMessage[]): string[][] =>
+  messages.map((m) => [m.role, m.status, m.content]);
+
+beforeAll(async () => {
+  harness = await createAuthHarness('patient-ai-retry', {
+    overrides: [{ token: AI_GATEWAY, value: fakeGateway }],
+  });
+  patientA = await signUp('pair-a');
+  patientB = await signUp('pair-b');
+}, 120_000);
+
+afterAll(async () => {
+  if (harness === undefined) return;
+  await harness.reset();
+  await harness.close();
+});
+
+beforeEach(() => {
+  behaviour = 'ok';
+  calls = [];
+});
+
+describe('retrying a failed patient-AI turn', () => {
+  it('stores one question and one complete answer after fail then retry', async () => {
+    const id = await thread(patientA.token);
+    const question = 'What does a ferritin test measure?';
+
+    behaviour = 'fail';
+    const failed = await send(patientA.token, id, question);
+    expect(failed.status).toBe(200);
+    expect(String(failed.body)).toContain('"status":"error"');
+    const afterFailure = await history(patientA.token, id);
+    expect(afterFailure.map((m) => [m.role, m.status])).toEqual([
+      ['user', 'complete'],
+      ['assistant', 'error'],
+    ]);
+
+    behaviour = 'ok';
+    calls = [];
+    const retried = await send(patientA.token, id, question);
+    expect(retried.status).toBe(200);
+    expect(String(retried.body)).toContain('"status":"complete"');
+
+    const stored = await history(patientA.token, id);
+    expect(shape(stored)).toEqual([
+      ['user', 'complete', question],
+      ['assistant', 'complete', 'A complete answer.'],
+    ]);
+    expect(stored[1]?.error).toBeNull();
+
+    // The provider saw the question exactly once and no failed turn.
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.turns).toEqual([{ role: 'user', content: question }]);
+  });
+
+  it('keeps one pair across repeated failed retries and a double-submitted retry', async () => {
+    const id = await thread(patientA.token);
+    const question = 'How much water should I drink daily?';
+
+    behaviour = 'fail';
+    await send(patientA.token, id, question);
+    await send(patientA.token, id, question);
+    expect(await history(patientA.token, id)).toHaveLength(2);
+
+    behaviour = 'slow';
+    const [one, two] = await Promise.all([
+      send(patientA.token, id, question),
+      send(patientA.token, id, question),
+    ]);
+    expect([one.status, two.status]).toEqual([200, 200]);
+
+    const stored = await history(patientA.token, id);
+    expect(stored.map((m) => m.role)).toEqual(['user', 'assistant']);
+    expect(stored[1]?.status).toBe('complete');
+    expect(stored[1]?.content).toBe('A complete answer.');
+
+    // A third, later submission of the same text is a genuinely new question.
+    calls = [];
+    await send(patientA.token, id, question);
+    expect((await history(patientA.token, id)).map((m) => m.role)).toEqual([
+      'user',
+      'assistant',
+      'user',
+      'assistant',
+    ]);
+  });
+
+  it('never sends the provider empty, failed or duplicated turns on later questions', async () => {
+    const id = await thread(patientA.token);
+
+    behaviour = 'ok';
+    await send(patientA.token, id, 'First question');
+
+    behaviour = 'fail';
+    await send(patientA.token, id, 'Second question');
+
+    behaviour = 'ok';
+    await send(patientA.token, id, 'Second question');
+
+    calls = [];
+    await send(patientA.token, id, 'Third question');
+
+    expect(calls).toHaveLength(1);
+    expect(calls[0]!.turns).toEqual([
+      { role: 'user', content: 'First question' },
+      { role: 'assistant', content: 'A complete answer.' },
+      { role: 'user', content: 'Second question' },
+      { role: 'assistant', content: 'A complete answer.' },
+      { role: 'user', content: 'Third question' },
+    ]);
+  });
+
+  it('drops an abandoned failed turn (different question afterwards) from the provider context', async () => {
+    const id = await thread(patientA.token);
+
+    behaviour = 'fail';
+    await send(patientA.token, id, 'Abandoned question');
+
+    behaviour = 'ok';
+    calls = [];
+    await send(patientA.token, id, 'A different question');
+
+    // The failed pair stays visible in the stored history...
+    expect((await history(patientA.token, id)).map((m) => [m.role, m.status])).toEqual([
+      ['user', 'complete'],
+      ['assistant', 'error'],
+      ['user', 'complete'],
+      ['assistant', 'complete'],
+    ]);
+    // ...but neither half of it reaches the provider.
+    expect(calls[0]!.turns).toEqual([{ role: 'user', content: 'A different question' }]);
+  });
+
+  it('still escalates a red-flag question without calling the model, stored once', async () => {
+    const id = await thread(patientA.token);
+    const question = 'I have crushing chest pain right now';
+
+    const first = await send(patientA.token, id, question);
+    const second = await send(patientA.token, id, question);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(calls).toHaveLength(0);
+    expect(String(first.body)).toContain('"escalated":true');
+
+    // Two separate escalations are two separate exchanges, each complete.
+    const stored = await history(patientA.token, id);
+    expect(stored.map((m) => [m.role, m.escalated])).toEqual([
+      ['user', false],
+      ['assistant', true],
+      ['user', false],
+      ['assistant', true],
+    ]);
+  });
+
+  it("leaves another patient's threads untouched", async () => {
+    const mine = await thread(patientA.token);
+    const theirs = await thread(patientB.token);
+    const question = 'Same words in two threads';
+
+    behaviour = 'fail';
+    await send(patientB.token, theirs, question);
+    await send(patientA.token, mine, question);
+
+    behaviour = 'ok';
+    await send(patientA.token, mine, question);
+
+    expect(shape(await history(patientA.token, mine))).toEqual([
+      ['user', 'complete', question],
+      ['assistant', 'complete', 'A complete answer.'],
+    ]);
+    // B's failed turn was not repaired by A's retry.
+    expect((await history(patientB.token, theirs)).map((m) => [m.role, m.status])).toEqual([
+      ['user', 'complete'],
+      ['assistant', 'error'],
+    ]);
+    // And A cannot reach B's thread at all.
+    await request(harness.server)
+      .post(`${ME_AI}/${theirs}/messages`)
+      .set('Authorization', `Bearer ${patientA.token}`)
+      .send({ content: question })
+      .expect(404);
+  });
+});

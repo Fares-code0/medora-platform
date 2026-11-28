@@ -20,7 +20,8 @@
  *    the model is never faked.
  * 4. Personal mode only: the patient-facing context is re-read from the
  *    session and audited (`patient_ai.context.read`).
- * 5. The question is persisted, then the answer streams (`delta` frames,
+ * 5. The question is persisted (or, on a retry of a failed turn, reused),
+ *    then the answer streams (`delta` frames,
  *    then `done`), finishing as `complete` | `stopped` | `error` exactly as
  *    the clinician path does.
  *
@@ -213,21 +214,16 @@ export class PatientAiService {
         : buildGeneralPatientPrompt(locale);
 
     // 5. Persist the question, then stream.
-    await this.conversations.appendMessage({
+    //    A retry of a failed turn reuses the stored question and answer row
+    //    instead of inserting them again (see `beginTurn`).
+    const { assistant: answer } = await this.conversations.beginTurn({
       conversationId,
-      role: 'USER',
       content: input.content,
-      status: 'COMPLETE',
     });
     await this.nameThread(user.id, header, input.content);
 
-    const turns = await this.conversations.turnsFor(conversationId, TURN_WINDOW);
-    const answer = await this.conversations.appendMessage({
-      conversationId,
-      role: 'ASSISTANT',
-      content: '',
-      status: 'COMPLETE',
-    });
+    // Only answered turns reach the provider; the in-flight row is left out.
+    const turns = await this.conversations.turnsFor(conversationId, TURN_WINDOW, answer.id);
 
     let text = '';
     let status: 'COMPLETE' | 'STOPPED' | 'ERROR' = 'COMPLETE';
