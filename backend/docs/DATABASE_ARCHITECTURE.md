@@ -197,10 +197,15 @@ VACATION or an unverified doctor should yield clinical context is an open owner 
 
 ## Shadow query resource safety (condition C1, database side)
 
-**Verified:** nothing bounds a query on the application connection today — no `statement_timeout`,
-`lock_timeout` or `idle_in_transaction_session_timeout` in the server defaults, the Compose service, any
-role or database setting, any migration, or the `PrismaPg` options (`src/shared/database/prisma.service.ts`).
-`test/database-statement-timeout.e2e-spec.ts` asserts the connection starts with `statement_timeout = 0`.
+**Verified:** the application connection's `pg` pool is bounded by `pgPoolConfig`
+(`src/shared/database/prisma.service.ts`, OPS-03): the pool size and connect and idle timeouts come from
+`DATABASE_POOL_MAX` (default 10), `DATABASE_CONNECTION_TIMEOUT_MS` (5000) and `DATABASE_IDLE_TIMEOUT_MS`
+(30000), and `idle_in_transaction_session_timeout` from `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` (default
+60000). `statement_timeout` comes from `DATABASE_STATEMENT_TIMEOUT_MS`, which is opt-in and defaults to 0
+(off), so a statement is unbounded unless a deployment sets it. No role, database, Compose or migration
+setting sets a server-wide `statement_timeout` or `lock_timeout`; role-level settings remain a
+Database-team item (#57). `test/database-statement-timeout.e2e-spec.ts` asserts the connection starts with
+`statement_timeout = 0`, which holds at the default.
 
 **Recommendation: a transaction-local timeout on the shadow queries only.**
 
