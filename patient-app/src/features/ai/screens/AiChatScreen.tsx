@@ -274,7 +274,19 @@ function AiChatSession({
         value={draft}
         onChangeText={setDraft}
         onSend={send}
-        state={unavailable ? 'unavailable' : busy ? chat.turn : notLinked ? 'unavailable' : 'idle'}
+        // During a 429 wait the composer is held like a running turn: a new
+        // message now would only meet the limiter again (issue #97).
+        state={
+          unavailable
+            ? 'unavailable'
+            : busy
+              ? chat.turn
+              : waiting
+                ? 'rate_limited'
+                : notLinked
+                  ? 'unavailable'
+                  : 'idle'
+        }
       />
     </KeyboardAvoidingView>
   );

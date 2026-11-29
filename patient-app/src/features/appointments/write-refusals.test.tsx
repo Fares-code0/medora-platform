@@ -237,6 +237,22 @@ describe("booking in the clinic's zone", () => {
   });
 });
 
+describe('booking when the clinic zone cannot be read', () => {
+  it("still loads the slots, over the device's day", async () => {
+    jest.spyOn(appointmentService, 'list').mockRejectedValue(apiError('network'));
+    const listSlots = jest.spyOn(appointmentService, 'listSlots');
+    renderBooking();
+
+    fireEvent.press((await screen.findAllByTestId(/^booking-doctor-/))[0]);
+    fireEvent.press(await screen.findByTestId('booking-to-time'));
+    expect((await screen.findAllByTestId(/^booking-slot-/)).length).toBeGreaterThan(0);
+
+    const [, from, to] = listSlots.mock.calls[listSlots.mock.calls.length - 1] ?? [];
+    expect(from).toBe(startOfDayIn(1, null).toISOString());
+    expect(to).toBe(startOfDayIn(2, null).toISOString());
+  });
+});
+
 function detail(): AppointmentDetail {
   return {
     id: 'APT-1',

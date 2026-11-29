@@ -385,12 +385,18 @@ describe('429 rate_limited', () => {
     expect(screen.getByTestId('ai-chat-retry').props.accessibilityState?.disabled).toBe(true);
     fireEvent.press(screen.getByTestId('ai-chat-retry'));
     expect(send).toHaveBeenCalledTimes(1);
+    // A NEW message cannot be sent during the wait either.
+    expect(screen.getByTestId('ai-composer-input').props.editable).toBe(false);
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'two');
+    fireEvent.press(screen.getByTestId('ai-composer-send'));
+    expect(send).toHaveBeenCalledTimes(1);
 
     await waitFor(
       () =>
         expect(screen.getByTestId('ai-chat-retry').props.accessibilityState?.disabled).toBe(false),
       { timeout: 3000 },
     );
+    expect(screen.getByTestId('ai-composer-input').props.editable).toBe(true);
     fireEvent.press(screen.getByTestId('ai-chat-retry'));
     await waitFor(() => expect(screen.getByText('Here you go.')).toBeTruthy());
     expect(send).toHaveBeenCalledTimes(2);

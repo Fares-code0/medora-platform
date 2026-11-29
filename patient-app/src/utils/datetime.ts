@@ -244,7 +244,17 @@ export function startOfDayIn(
       const wall = Date.parse(`${day}T00:00:00Z`) + offsetDays * 86_400_000;
       if (!Number.isNaN(wall)) {
         const first = wall - zoneOffsetMs(wall, timeZone);
-        return new Date(wall - zoneOffsetMs(first, timeZone));
+        const second = wall - zoneOffsetMs(first, timeZone);
+        // Where the clinic's midnight does not exist (clocks jump 00:00 ->
+        // 01:00) and the zone is west of UTC, `second` reads as 23:00 on the
+        // PREVIOUS day there; `first` is then the jump itself, the first
+        // instant of the target day. Take the earlier candidate that is on
+        // the target day.
+        const target = new Date(wall).toISOString().slice(0, 10);
+        const onTarget = (instant: number) =>
+          dateFormatter('calendarDay', 'en-CA', timeZone).format(new Date(instant)) === target;
+        const candidates = [second, first].filter(onTarget).sort((x, y) => x - y);
+        return new Date(candidates[0] ?? second);
       }
     } catch {
       // An unknown zone name, or no `formatToParts`. Fall through to the device's.

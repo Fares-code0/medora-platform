@@ -394,6 +394,18 @@ describe("days in the clinic's zone (booking window)", () => {
     );
   });
 
+  it.each([
+    // Clocks jump 00:00 -> 01:00, so the day starts at 01:00 local.
+    ['America/Santiago', '2026-09-06T16:00:00.000Z', '2026-09-06T04:00:00.000Z'],
+    ['America/Havana', '2026-03-08T17:00:00.000Z', '2026-03-08T05:00:00.000Z'],
+    ['Asia/Beirut', '2026-03-29T10:00:00.000Z', '2026-03-28T22:00:00.000Z'],
+    ['Africa/Cairo', '2026-04-24T10:00:00.000Z', '2026-04-23T22:00:00.000Z'],
+  ])('starts a day whose midnight does not exist at its first instant (%s)', (zone, at, start) => {
+    const result = startOfDayIn(0, zone, new Date(at));
+    expect(result.toISOString()).toBe(start);
+    expect(dayOffsetIn(result.toISOString(), zone, new Date(at))).toBe(0);
+  });
+
   it('counts calendar days in that zone', () => {
     expect(dayOffsetIn('2026-09-15T22:00:00.000Z', 'Asia/Amman', now)).toBe(1);
     expect(dayOffsetIn('2026-09-14T21:30:00.000Z', 'Asia/Amman', now)).toBe(0);

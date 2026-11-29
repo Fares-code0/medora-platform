@@ -56,7 +56,9 @@ export function AiComposer({
 
   const unavailable = state === 'unavailable';
   const busy = state === 'sending' || state === 'responding';
-  const editable = !unavailable && !busy;
+  // A 429 wait (passed only while it runs) holds the composer without
+  // announcing it as busy: nothing is in flight.
+  const editable = !unavailable && !busy && state !== 'rate_limited';
   const canSend = editable && value.trim().length > 0;
   // Only near the limit: a counter on an empty box is noise.
   const nearLimit = value.length >= AI_MESSAGE_MAX_LENGTH * 0.9;
