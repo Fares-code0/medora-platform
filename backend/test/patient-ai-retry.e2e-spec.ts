@@ -28,7 +28,7 @@ let harness: AuthHarness;
 const ME_AI = '/api/v1/me/ai/conversations';
 const PASSWORD = 'Medora123!';
 
-type Behaviour = 'fail' | 'ok' | 'slow' | 'empty';
+type Behaviour = 'fail' | 'ok' | 'slow' | 'slower' | 'empty';
 let behaviour: Behaviour = 'ok';
 let calls: AiGenerationRequest[] = [];
 
@@ -43,6 +43,8 @@ const fakeGateway: AiGatewayPort = {
     if (behaviour === 'empty') return;
     // `slow` keeps the first send in flight so a double submit overlaps it.
     if (behaviour === 'slow') await new Promise((resolve) => setTimeout(resolve, 400));
+    // `slower` outlasts an aborted waiter's whole lifetime (abort ~300 ms).
+    if (behaviour === 'slower') await new Promise((resolve) => setTimeout(resolve, 1500));
     yield { text: 'A complete ' };
     yield { text: 'answer.' };
   },
@@ -396,4 +398,74 @@ describe('in-flight placeholders (M2 review follow-ups)', () => {
     ]);
     expect([...claims].sort()).toEqual(['claimed', 'lost']);
   });
+
+  /** Resolves once the assistant placeholder (empty COMPLETE row) exists. */
+  async function placeholderAppears(conversationId: string): Promise<Date> {
+    for (let i = 0; i < 100; i += 1) {
+      const row = await harness.prisma.aiMessage.findFirst({
+        where: { conversationId, role: 'ASSISTANT', content: '', status: 'COMPLETE' },
+      });
+      if (row !== null) return row.createdAt;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    throw new Error('the in-flight placeholder never appeared');
+  }
+
+  it('an aborted waiter writes nothing: the original answer is stored intact, one provider call', async () => {
+    const id = await thread(patientA.token);
+    const question = 'Can I take ibuprofen on an empty stomach?';
+
+    behaviour = 'slower';
+    const original = send(patientA.token, id, question);
+    await placeholderAppears(id);
+
+    // The second submit is a waiter (the same question is in flight); the
+    // client goes away while the original is still generating.
+    const waiter = request(harness.server)
+      .post(`${ME_AI}/${id}/messages`)
+      .set('Authorization', `Bearer ${patientA.token}`)
+      .send({ content: question });
+    waiter.then(
+      () => undefined,
+      () => undefined,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    waiter.abort();
+
+    const response = await original;
+    expect(response.status).toBe(200);
+    expect(String(response.body)).toContain('"status":"complete"');
+    // Give a (wrongly) surviving waiter time to write before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 600));
+
+    expect(calls).toHaveLength(1);
+    expect(shape(await history(patientA.token, id))).toEqual([
+      ['user', 'complete', question],
+      ['assistant', 'complete', 'A complete answer.'],
+    ]);
+  }, 10_000);
+
+  it('waits for a fresh in-flight placeholder instead of taking it over, and replays its answer', async () => {
+    const id = await thread(patientA.token);
+    const question = 'How often should I get my blood pressure checked?';
+
+    behaviour = 'slow';
+    const original = send(patientA.token, id, question);
+    const createdAt = await placeholderAppears(id);
+    // The placeholder is recent, far below the 120 s stale threshold.
+    expect(Date.now() - createdAt.getTime()).toBeLessThan(30_000);
+
+    const second = await send(patientA.token, id, question);
+    const first = await original;
+
+    expect(second.status).toBe(200);
+    expect(String(second.body)).toContain('"status":"complete"');
+    expect(String(second.body)).toContain('A complete ');
+    expect(first.status).toBe(200);
+    expect(calls).toHaveLength(1);
+    expect(shape(await history(patientA.token, id))).toEqual([
+      ['user', 'complete', question],
+      ['assistant', 'complete', 'A complete answer.'],
+    ]);
+  }, 10_000);
 });
