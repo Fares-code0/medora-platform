@@ -1,9 +1,21 @@
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { NotificationRecipientRepository } from '../src/modules/notifications/repositories/notification-recipient.repository';
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
-import { asJob, type AuthHarness, createAuthHarness } from './support/auth-app';
+import {
+  asJob,
+  type AuthHarness,
+  clinicalStampFor,
+  createAuthHarness,
+  makeClinicalDoctor,
+  markVerified,
+  recordPatientAt,
+  registrationBody,
+  testEmail,
+} from './support/auth-app';
 import { cleanupAdmins, makeHospital, seedAdminToken } from './support/hospital-admin-fixture';
+import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
 
 /**
  * #56 / OD-07 — an administrator notification about one hospital's record
@@ -22,6 +34,8 @@ let hospitalB = '';
 let adminA = '';
 let adminB = '';
 let platform = '';
+const TAG = 'NAA';
+const RECORD = 'MR-TNAA1';
 
 type Resolver = {
   forAudience(
@@ -39,11 +53,36 @@ beforeAll(async () => {
   adminA = (await seedAdminToken(harness, 'naa-admin-a', { hospitalId: hospitalA })).userId;
   adminB = (await seedAdminToken(harness, 'naa-admin-b', { hospitalId: hospitalB })).userId;
   platform = (await seedAdminToken(harness, 'naa-platform', { platform: true })).userId;
+
+  // A real record at hospital A (L3): the audience is resolved from the row
+  // itself, not from a mocked lookup.
+  const email = testEmail('naa-doctor');
+  await request(harness.server).post('/api/v1/auth/register').send(registrationBody({ email }));
+  await markVerified(harness.prisma, email);
+  const { doctorId } = await makeClinicalDoctor(harness.prisma, email, hospitalA);
+  const [patient] = await createPatientRecords(harness.prisma, TAG, 1);
+  await recordPatientAt(harness.prisma, patient!.id, hospitalA);
+  const stamp = await clinicalStampFor(harness.prisma, doctorId, patient!.id);
+  expect(stamp.hospitalId).toBe(hospitalA);
+  await harness.prisma.medicalRecord.create({
+    data: {
+      ...stamp,
+      publicId: RECORD,
+      patientId: patient!.id,
+      doctorId,
+      visitDate: new Date(),
+      visitType: 'Consultation',
+      chiefComplaint: 'Fixture',
+      historyOfPresentIllness: 'n/a',
+      physicalExamination: 'n/a',
+    },
+  });
 }, 120_000);
 
 afterAll(async () => {
   if (harness === undefined) return;
-  vi.restoreAllMocks();
+  await harness.prisma.medicalRecord.deleteMany({ where: { publicId: RECORD } });
+  await destroyPatientRecords(harness.prisma, TAG);
   await cleanupAdmins(harness);
   await harness.reset();
   await harness.close();
@@ -67,10 +106,9 @@ describe('administrators for one hospital (OD-07)', () => {
 
 describe('the record-issue notification audience', () => {
   it("follows the record's hospital", async () => {
-    vi.spyOn(recipients, 'recordHospital').mockResolvedValueOnce(hospitalA);
     const targets = await (dispatch as unknown as Resolver).forAudience('administrators', {
       issueId: 'issue-1',
-      recordId: 'MR-NAA1',
+      recordId: RECORD,
     });
     const users = targets.map((target) => target.userId);
 
