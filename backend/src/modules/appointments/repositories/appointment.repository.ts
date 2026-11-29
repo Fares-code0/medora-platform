@@ -56,8 +56,40 @@ import type {
   Weekday,
 } from '../../../generated/prisma/enums';
 import { hospitalStampFor, PrismaService } from '../../../shared/database';
+import { isTransactionUnavailable, scheduleBusy } from '../services/booking-errors';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The input of `AppointmentRepository.transition`. */
+export interface TransitionInput {
+  readonly appointmentId: string;
+  readonly from: AppointmentStatus;
+  readonly to: AppointmentStatus;
+  readonly action: AppointmentAction;
+  readonly actorId: string;
+  readonly actorName: string;
+  readonly reason: string | null;
+  readonly detail?: Readonly<Record<string, unknown>> | undefined;
+  /** Set on a cancellation — the column the P4 CHECK requires. */
+  readonly cancelledReason?: string | undefined;
+  /** Set on a reschedule, which moves the slot as it changes status. */
+  readonly startsAt?: Date | undefined;
+  readonly durationMin?: number | undefined;
+  readonly doctorId?: string | undefined;
+  /**
+   * Set on a reschedule (R-01): the published slot the appointment
+   * now occupies, or `null` to release the one it held. Written in the
+   * same statement as `startsAt`, so the phase-21 slot trigger sees the
+   * new time and the new binding together.
+   */
+  readonly publishedSlotId?: string | null | undefined;
+  /**
+   * #71 / ADR-049: also expire pending proposals and supersede pending
+   * patient reschedule requests, in this same transaction. Opt-in, for
+   * the clinic-side moves that invalidate them.
+   */
+  readonly supersedePending?: boolean | undefined;
+}
 
 /** The transaction `withDoctorScheduleLock` hands to its work. */
 export type ScheduleTx = Prisma.TransactionClient;
@@ -520,82 +552,80 @@ export class AppointmentRepository {
    * turns that into the 409 that says so.
    */
   async transition(
-    input: {
-      readonly appointmentId: string;
-      readonly from: AppointmentStatus;
-      readonly to: AppointmentStatus;
-      readonly action: AppointmentAction;
-      readonly actorId: string;
-      readonly actorName: string;
-      readonly reason: string | null;
-      readonly detail?: Readonly<Record<string, unknown>> | undefined;
-      /** Set on a cancellation — the column the P4 CHECK requires. */
-      readonly cancelledReason?: string | undefined;
-      /** Set on a reschedule, which moves the slot as it changes status. */
-      readonly startsAt?: Date | undefined;
-      readonly durationMin?: number | undefined;
-      readonly doctorId?: string | undefined;
-      /**
-       * Set on a reschedule (R-01): the published slot the appointment
-       * now occupies, or `null` to release the one it held. Written in the
-       * same statement as `startsAt`, so the phase-21 slot trigger sees the
-       * new time and the new binding together.
-       */
-      readonly publishedSlotId?: string | null | undefined;
-      /**
-       * #71 / ADR-049: also expire pending proposals and supersede pending
-       * patient reschedule requests, in this same transaction. Opt-in, for
-       * the clinic-side moves that invalidate them.
-       */
-      readonly supersedePending?: boolean | undefined;
-    },
+    input: TransitionInput,
     outer?: ScheduleTx,
   ): Promise<TransitionResult | null> {
-    return this.inTransaction(outer, async (tx) => {
-      const updated = await tx.appointment.updateMany({
-        where: { id: input.appointmentId, status: input.from },
-        data: {
-          status: input.to,
-          ...(input.cancelledReason === undefined
-            ? {}
-            : { cancelledReason: input.cancelledReason }),
-          ...(input.startsAt === undefined ? {} : { startsAt: input.startsAt }),
-          ...(input.durationMin === undefined ? {} : { durationMin: input.durationMin }),
-          ...(input.publishedSlotId === undefined
-            ? {}
-            : { publishedSlotId: input.publishedSlotId }),
-          ...(input.doctorId === undefined ? {} : { doctorId: input.doctorId }),
-          ...(UUID.test(input.actorId) ? { updatedBy: input.actorId } : {}),
-        },
-      });
+    // M1: a supersede writes the pending request after the appointment,
+    // while approval locks the doctor, then the request, then the
+    // appointment. Taking the appointment's doctor lock first here puts
+    // both behind the same lock, so they queue instead of deadlocking. A
+    // caller passing `outer` already runs under `withDoctorScheduleLock`.
+    if (input.supersedePending === true && outer === undefined) {
+      return this.prisma
+        .$transaction(async (tx) => {
+          await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(SCHEDULE_LOCK_TIMEOUT_MS)}, true)`;
+          await tx.$queryRaw`
+            SELECT d.id FROM doctors d
+              JOIN appointments a ON a.doctor_id = d.id
+             WHERE a.id = ${input.appointmentId}::uuid
+               FOR NO KEY UPDATE OF d`;
+          return this.transitionIn(input, tx);
+        }, SCHEDULE_TX_OPTIONS)
+        .catch((error: unknown) => {
+          if (isTransactionUnavailable(error)) throw scheduleBusy();
+          throw error;
+        });
+    }
+    return this.inTransaction(outer, (tx) => this.transitionIn(input, tx));
+  }
 
-      // Lost the race. Nothing was written, and nothing is written now:
-      // an event row for a transition that did not happen is a lie in
-      // the history.
-      if (updated.count === 0) return null;
-
-      await tx.appointmentEvent.create({
-        data: {
-          appointmentId: input.appointmentId,
-          action: input.action,
-          fromStatus: input.from,
-          toStatus: input.to,
-          ...(UUID.test(input.actorId) ? { actorId: input.actorId } : {}),
-          actorName: input.actorName,
-          reason: input.reason,
-          ...(input.detail === undefined ? {} : { detail: toJson(input.detail) }),
-        },
-      });
-
-      if (input.supersedePending === true) await this.expireProposals(input.appointmentId, tx);
-
-      const row = await tx.appointment.findUniqueOrThrow({
-        where: { id: input.appointmentId },
-        select: BOOK_SELECT,
-      });
-
-      return { row };
+  private async transitionIn(
+    input: TransitionInput,
+    tx: ScheduleTx,
+  ): Promise<TransitionResult | null> {
+    const updated = await tx.appointment.updateMany({
+      where: { id: input.appointmentId, status: input.from },
+      data: {
+        status: input.to,
+        ...(input.cancelledReason === undefined
+          ? {}
+          : { cancelledReason: input.cancelledReason }),
+        ...(input.startsAt === undefined ? {} : { startsAt: input.startsAt }),
+        ...(input.durationMin === undefined ? {} : { durationMin: input.durationMin }),
+        ...(input.publishedSlotId === undefined
+          ? {}
+          : { publishedSlotId: input.publishedSlotId }),
+        ...(input.doctorId === undefined ? {} : { doctorId: input.doctorId }),
+        ...(UUID.test(input.actorId) ? { updatedBy: input.actorId } : {}),
+      },
     });
+
+    // Lost the race. Nothing was written, and nothing is written now:
+    // an event row for a transition that did not happen is a lie in
+    // the history.
+    if (updated.count === 0) return null;
+
+    await tx.appointmentEvent.create({
+      data: {
+        appointmentId: input.appointmentId,
+        action: input.action,
+        fromStatus: input.from,
+        toStatus: input.to,
+        ...(UUID.test(input.actorId) ? { actorId: input.actorId } : {}),
+        actorName: input.actorName,
+        reason: input.reason,
+        ...(input.detail === undefined ? {} : { detail: toJson(input.detail) }),
+      },
+    });
+
+    if (input.supersedePending === true) await this.expireProposals(input.appointmentId, tx);
+
+    const row = await tx.appointment.findUniqueOrThrow({
+      where: { id: input.appointmentId },
+      select: BOOK_SELECT,
+    });
+
+    return { row };
   }
 
   /**

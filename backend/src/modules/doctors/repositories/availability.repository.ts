@@ -25,6 +25,12 @@ import type { Weekday } from '../../../generated/prisma/enums';
 import { AppException } from '../../../common/errors/app.exception';
 import { PrismaService } from '../../../shared/database';
 
+/**
+ * How long creating time off waits for the doctor's schedule lock — the
+ * same bound appointments' `withDoctorScheduleLock` uses (5 s).
+ */
+const TIME_OFF_LOCK_TIMEOUT_MS = 5_000;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface AvailabilityRow {
@@ -182,10 +188,17 @@ export class AvailabilityRepository {
     // appointment, which the time-off resolution flow handles — or waits
     // for it and then refuses the slot. Without it a booking racing a new
     // block could land inside it.
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${input.doctorId}::uuid FOR NO KEY UPDATE`;
-      return this.insertTimeOff(tx, input);
-    });
+    // L1: bounded like the booking side — a lock wait gives up after
+    // `TIME_OFF_LOCK_TIMEOUT_MS` (lock_not_available) instead of hanging;
+    // the service answers it 503.
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(TIME_OFF_LOCK_TIMEOUT_MS)}, true)`;
+        await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${input.doctorId}::uuid FOR NO KEY UPDATE`;
+        return this.insertTimeOff(tx, input);
+      },
+      { maxWait: 5_000, timeout: 15_000 },
+    );
   }
 
   private async insertTimeOff(

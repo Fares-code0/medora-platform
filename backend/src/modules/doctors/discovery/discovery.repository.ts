@@ -57,28 +57,28 @@ function groupByDoctor<T extends { doctorId: string }>(rows: readonly T[]): Map<
 /**
  * ADR-005 §4 rules 3 and 4, copied from `findOccupancyConflict`
  * (`appointments/services/slot-conflict.ts`) because modules are isolated
- * (RM M2.2) and the appointments module cannot be imported. Keep in step:
- * time off blocks on any overlap; an existing live booking is widened by the
- * doctor's buffer on both sides, and any overlap with the candidate blocks.
+ * (RM M2.2) and the appointments module cannot be imported. Time off blocks
+ * on any overlap; so does any other live booking of the doctor. Plain
+ * overlap, no buffer: the listing offers exactly what booking accepts
+ * (`PatientBookingRepository.assertSlotFree`); the buffer is enforced when
+ * slots are published.
  */
 function isOccupied(
   startsAt: Date,
   durationMin: number,
-  bufferMin: number,
   timeOff: readonly { startsAt: Date; endsAt: Date }[],
   booked: readonly { startsAt: Date; durationMin: number }[],
 ): boolean {
   const start = startsAt.getTime();
   const end = start + durationMin * 60_000;
-  const bufferMs = Math.max(0, bufferMin) * 60_000;
 
   if (timeOff.some((block) => start < block.endsAt.getTime() && block.startsAt.getTime() < end)) {
     return true;
   }
 
   return booked.some((other) => {
-    const otherStart = other.startsAt.getTime() - bufferMs;
-    const otherEnd = other.startsAt.getTime() + other.durationMin * 60_000 + bufferMs;
+    const otherStart = other.startsAt.getTime();
+    const otherEnd = otherStart + other.durationMin * 60_000;
 
     return start < otherEnd && otherStart < end;
   });
@@ -213,13 +213,12 @@ export class DiscoveryRepository {
    * Earliest free published slot per employment: not withdrawn, in the
    * future, with no occupying appointment on the slot itself, and clear of
    * the doctor's time off and of every other live appointment of the doctor
-   * (an off-grid booking not attached to the slot), buffer included.
+   * (an off-grid booking not attached to the slot), by plain overlap.
    *
    * The last two apply `findOccupancyConflict`'s rules 3 and 4 (see
    * `isOccupied`) over the same data `findOccupancy` reads:
    * the doctor's `doctor_time_off` and live (`LIVE_STATUSES`), non-deleted
-   * appointments, widened by the doctor's `bufferMin` and a civil day of
-   * look-back. Three batched reads (slots, time off, appointments) however
+   * appointments, with a civil day of look-back. Three batched reads (slots, time off, appointments) however
    * many employments are asked about; only times are selected — no patient
    * or appointment identity ever leaves this method.
    */
@@ -245,9 +244,7 @@ export class DiscoveryRepository {
             startsAt: true,
             durationMinutes: true,
             hospital: { select: { timezone: true } },
-            employment: {
-              select: { doctorId: true, doctor: { select: { bufferMin: true } } },
-            },
+            employment: { select: { doctorId: true } },
           },
           orderBy: [{ doctorEmploymentId: 'asc' }, { startsAt: 'asc' }, { id: 'asc' }],
         }),
@@ -256,14 +253,12 @@ export class DiscoveryRepository {
     if (candidates.length === 0) return new Map();
 
     const doctorIds = [...new Set(candidates.map((row) => row.employment.doctorId))];
-    const maxBufferMs =
-      Math.max(0, ...candidates.map((row) => row.employment.doctor.bufferMin)) * 60_000;
     const first = Math.min(...candidates.map((row) => row.startsAt.getTime()));
     const last = Math.max(
       ...candidates.map((row) => row.startsAt.getTime() + row.durationMinutes * 60_000),
     );
-    const from = new Date(first - maxBufferMs - LOOKBACK_MS);
-    const to = new Date(last + maxBufferMs);
+    const from = new Date(first - LOOKBACK_MS);
+    const to = new Date(last);
 
     const [timeOffRows, bookedRows] = await runAsSystem(
       async () =>
@@ -296,7 +291,6 @@ export class DiscoveryRepository {
         isOccupied(
           row.startsAt,
           row.durationMinutes,
-          row.employment.doctor.bufferMin,
           timeOffBy.get(doctorId) ?? [],
           bookedBy.get(doctorId) ?? [],
         )

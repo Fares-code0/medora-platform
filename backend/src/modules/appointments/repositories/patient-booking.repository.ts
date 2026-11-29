@@ -230,12 +230,16 @@ export class PatientBookingRepository {
    * the future, not held by a live booking, under an active employment at
    * an active hospital, for a patient-visible doctor — and (#76) clear of
    * the doctor's time off and of every other live appointment of the
-   * doctor (an off-grid booking not attached to the slot), buffer
-   * included. Those two use the scheduling code's own rule
-   * (`findOccupancyConflict`, which slot publishing runs) over the data
+   * doctor (an off-grid booking not attached to the slot). Those two use
+   * the scheduling code's own rule (`findOccupancyConflict`) over the data
    * `SlotConflictChecker.findOccupancy` reads, as the discovery
    * `nextSlots` does; only times are read, never an appointment's identity
    * beyond the rule's input.
+   *
+   * Plain overlap, no buffer: the listing must offer exactly what booking
+   * accepts. `assertSlotFree` refuses only a real overlap, so widening
+   * here by `bufferMin` hid slots a patient could still book. The buffer
+   * is enforced once, when slots are published.
    */
   async bookableSlots(
     doctorId: string,
@@ -267,7 +271,6 @@ export class PatientBookingRepository {
             startsAt: true,
             durationMinutes: true,
             hospital: { select: { id: true, name: true, timezone: true } },
-            employment: { select: { doctor: { select: { bufferMin: true } } } },
           },
           orderBy: { startsAt: 'asc' },
           take: 500,
@@ -275,11 +278,10 @@ export class PatientBookingRepository {
     );
     if (rows.length === 0) return [];
 
-    const bufferMin = Math.max(0, ...rows.map((row) => row.employment.doctor.bufferMin));
     const first = Math.min(...rows.map((row) => row.startsAt.getTime()));
     const last = Math.max(...rows.map((row) => row.startsAt.getTime() + row.durationMinutes * 60_000));
-    const windowFrom = new Date(first - bufferMin * 60_000 - LOOKBACK_MS);
-    const windowTo = new Date(last + bufferMin * 60_000);
+    const windowFrom = new Date(first - LOOKBACK_MS);
+    const windowTo = new Date(last);
 
     const [timeOff, booked] = await runAsSystem(
       async () =>
@@ -304,7 +306,7 @@ export class PatientBookingRepository {
       const conflict = findOccupancyConflict({
         candidate: { startsAt: row.startsAt, durationMin: row.durationMinutes },
         timeZone: row.hospital.timezone,
-        bufferMin: row.employment.doctor.bufferMin,
+        bufferMin: 0,
         timeOff,
         booked,
       });

@@ -27,12 +27,13 @@
  * point at a specific row.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
+import { isLockNotGranted } from '../../../shared/database';
 import type { Weekday } from '../../../generated/prisma/enums';
 import type {
   AvailabilityDay,
@@ -189,16 +190,24 @@ export class AvailabilityService {
     const startsAt = new Date(input.from);
     const endsAt = new Date(input.to);
 
-    const impacted = await this.availability.impactedAppointments(doctorId, startsAt, endsAt);
+    const created = await this.availability
+      .createTimeOff({
+        doctorId,
+        actorId: user.id,
+        startsAt,
+        endsAt,
+        kind: input.kind,
+        autoBehavior: input.mode,
+      })
+      .catch((error: unknown) => {
+        if (isLockNotGranted(error)) throw scheduleBusy();
+        throw error;
+      });
 
-    const created = await this.availability.createTimeOff({
-      doctorId,
-      actorId: user.id,
-      startsAt,
-      endsAt,
-      kind: input.kind,
-      autoBehavior: input.mode,
-    });
+    // L1: read after the block commits. A booking either committed before
+    // it (and is listed here) or waited on the schedule lock and was then
+    // refused, so the list cannot miss one that landed in the window.
+    const impacted = await this.availability.impactedAppointments(doctorId, startsAt, endsAt);
 
     await this.audit.record({
       action: 'doctor.time_off_create',
@@ -414,3 +423,12 @@ const WEEKDAY_TO_WIRE: Record<Weekday, WeekdayWire> = {
   SAT: 'Sat',
   SUN: 'Sun',
 };
+
+/** 503 `service_unavailable`: the schedule lock wait gave up; nothing was written (L1). */
+function scheduleBusy(): AppException {
+  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+    message: 'Service unavailable',
+    code: 'service_unavailable',
+    detail: "The doctor's schedule is being changed by another request. Try again.",
+  });
+}

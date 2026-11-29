@@ -24,10 +24,11 @@
  * guarding, whereas one that ignores an exception does not exist.
  */
 
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import { isLockNotGranted } from '../../../shared/database';
+import { scheduleBusy } from './booking-errors';
 import {
   AppointmentRepository,
   type ScheduleTx,
@@ -194,11 +195,5 @@ export interface OccupancyRequest {
   readonly tx?: ScheduleTx | undefined;
 }
 
-/** 503 `service_unavailable`: a lock wait gave up; nothing was written. Also used by patient booking (#81). */
-export function scheduleBusy(): AppException {
-  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
-    message: 'Service unavailable',
-    code: 'service_unavailable',
-    detail: "The doctor's schedule is being changed by another request. Try again.",
-  });
-}
+/** Moved to `booking-errors.ts` (no import cycle with the repository); re-exported for existing callers. */
+export { scheduleBusy } from './booking-errors';

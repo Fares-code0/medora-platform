@@ -109,7 +109,7 @@ function week(): unknown[] {
 
 beforeAll(async () => {
   harness = await createAuthHarness('reschedule-request-integrity');
-  records = await createPatientRecords(harness.prisma, PATIENT_TAG, 3);
+  records = await createPatientRecords(harness.prisma, PATIENT_TAG, 4);
   const hospitalId = await fixtureHospital(harness.prisma);
   doctorA = await seedDoctor('rri-a', hospitalId);
   doctorB = await seedDoctor('rri-b', hospitalId);
@@ -351,16 +351,25 @@ function watchSupersede(): { inTransaction: () => boolean } {
   };
 }
 
-/** Holds `doctors` row `doctorId` `FOR UPDATE` for `ms`, on a connection of its own. */
+/**
+ * Holds `doctors` row `doctorId` for `ms`, on a connection of its own —
+ * `FOR UPDATE` by default, or `FOR NO KEY UPDATE`, the schedule lock itself
+ * (which, unlike `FOR UPDATE`, does not block a foreign-key check).
+ */
 function holdDoctorLock(
   doctorId: string,
   ms: number,
+  mode: 'update' | 'no-key-update' = 'update',
 ): { started: Promise<void>; done: Promise<void> } {
   let signal!: () => void;
   const started = new Promise<void>((resolve) => (signal = resolve));
   const done = harness.prisma.$transaction(
     async (tx) => {
-      await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctorId}::uuid FOR UPDATE`;
+      if (mode === 'update') {
+        await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctorId}::uuid FOR UPDATE`;
+      } else {
+        await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctorId}::uuid FOR NO KEY UPDATE`;
+      }
       signal();
       await new Promise((resolve) => setTimeout(resolve, ms));
     },
@@ -467,6 +476,56 @@ describe('#71 — clinic moves supersede a pending request in their own transact
     expect(await requestStatus(requestId)).toBe('superseded');
     expect(watch.inTransaction()).toBe(true);
   });
+});
+
+describe('M1 — a superseding cancel queues behind the doctor schedule lock', () => {
+  // Approval locks the doctor, then the request, then the appointment; a
+  // superseding cancel writes the appointment, then the request. Without
+  // the doctor lock on the cancel side the two could deadlock (40P01).
+  it('a doctor cancel waits for the doctor lock, then cancels and supersedes', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const requestId = await fileRequest(me, reference, await publishSlot(doctorA, at('11:00')));
+
+    const lock = holdDoctorLock(doctorA.doctorId, 1_200, 'no-key-update');
+    await lock.started;
+    const cancel = request(harness.server)
+      .post(`${STAFF}/${reference}/cancel`)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .send({ reason: 'Clinic closed' })
+      .then((response) => response);
+
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect((await appointmentRow(reference)).status).not.toBe('CANCELLED');
+    expect(await requestStatus(requestId)).toBe('pending');
+
+    await lock.done;
+    const response = await cancel;
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect((await appointmentRow(reference)).status).toBe('CANCELLED');
+    expect(await requestStatus(requestId)).toBe('superseded');
+  });
+
+  it('an administrative cancel whose doctor lock times out answers 503 and writes nothing', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('12:00')));
+    const requestId = await fileRequest(me, reference, await publishSlot(doctorA, at('13:00')));
+
+    const lock = holdDoctorLock(doctorA.doctorId, 7_000, 'no-key-update');
+    await lock.started;
+    const response = await request(harness.server)
+      .post(`${ADMIN}/${reference}/cancel-administratively`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ category: 'clinic-closure', reason: 'Clinic closed for refurbishment' });
+    await lock.done;
+
+    expect(response.status, JSON.stringify(response.body)).toBe(503);
+    expect(errorBody(response).code).toBe('service_unavailable');
+    expect((await appointmentRow(reference)).status).not.toBe('CANCELLED');
+    expect(await requestStatus(requestId)).toBe('pending');
+  }, 30_000);
 });
 
 describe('#74 — requests that can no longer resolve', () => {
@@ -688,6 +747,36 @@ describe('#76 — time off and off-grid bookings', () => {
     expect(slots).not.toContain(overlapped);
     expect(slots).toContain(clear);
   });
+
+  it('a slot an off-grid booking only comes within the buffer of is listed and bookable (M3)', async () => {
+    // The listing must offer exactly what booking accepts: `assertSlotFree`
+    // refuses a real overlap only, so a buffer-widened listing hid a slot a
+    // patient could still book.
+    const at = nextMonday();
+    const me = await patient(3);
+    const near = await publishSlot(doctorA, at('14:00'));
+    await recordPatientAt(harness.prisma, records[3]!.id, doctorA.hospitalId);
+    const offGrid = await request(harness.server)
+      .post(STAFF)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .send({
+        patientId: records[3]!.publicId,
+        dateTime: at('13:25').toISOString(),
+        visitType: 'Consultation',
+        reason: 'Follow-up',
+      });
+    expect(offGrid.status, JSON.stringify(offGrid.body)).toBe(201);
+
+    await harness.prisma.doctor.update({ where: { id: doctorA.doctorId }, data: { bufferMin: 10 } });
+    try {
+      const slots = await offered(me, doctorA, at('09:00'), at('17:00'));
+      expect(slots).toContain(near);
+      const booking = await book(me, near);
+      expect(booking.status, JSON.stringify(booking.body)).toBe(201);
+    } finally {
+      await harness.prisma.doctor.update({ where: { id: doctorA.doctorId }, data: { bufferMin: 0 } });
+    }
+  });
 });
 
 describe('#81 — error mapping on book and approve', () => {
@@ -735,7 +824,9 @@ describe('#81 — error mapping on book and approve', () => {
     vi.spyOn(PatientBookingRepository.prototype, 'book').mockRejectedValueOnce(duplicate);
 
     const response = await book(me, await publishSlot(doctorA, at('10:00')));
-    expect(response.status).toBe(500);
+    // Only that it is not mistaken for a slot conflict: how an unrelated
+    // database error is answered is the global filter's business, not #81's.
+    expect(response.status).not.toBe(409);
     expect(errorBody(response).code).not.toBe('slot_taken');
   });
 

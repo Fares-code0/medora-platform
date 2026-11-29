@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AvailabilityRepository } from '../src/modules/doctors/repositories/availability.repository';
+import { isLockNotGranted } from '../src/shared/database';
 import {
   asJob,
   type AuthHarness,
@@ -85,4 +86,35 @@ describe('time off and the doctor schedule lock', () => {
       await holder.end();
     }
   });
+
+  it('gives up after the lock timeout instead of hanging, and writes nothing (L1)', async () => {
+    const holder = new Client({ connectionString: OWNER_URL });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT id FROM doctors WHERE id = $1 FOR NO KEY UPDATE', [doctorId]);
+      const before = await harness.prisma.doctorTimeOff.count({ where: { doctorId } });
+
+      const startsAt = new Date(Date.now() + 14 * 24 * 3_600_000);
+      const outcome = await availability
+        .createTimeOff({
+          doctorId,
+          actorId: 'system',
+          startsAt,
+          endsAt: new Date(startsAt.getTime() + 3_600_000),
+          kind: 'vacation',
+          autoBehavior: 'block-new',
+        })
+        .then(
+          () => null,
+          (error: unknown) => error,
+        );
+
+      expect(isLockNotGranted(outcome)).toBe(true);
+      expect(await harness.prisma.doctorTimeOff.count({ where: { doctorId } })).toBe(before);
+    } finally {
+      await holder.query('ROLLBACK').catch(() => undefined);
+      await holder.end();
+    }
+  }, 30_000);
 });

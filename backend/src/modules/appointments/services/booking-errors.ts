@@ -1,3 +1,6 @@
+import { HttpStatus } from '@nestjs/common';
+
+import { AppException } from '../../../common/errors/app.exception';
 import { Prisma } from '../../../generated/prisma/client';
 import { isLockNotGranted, isUniqueViolation } from '../../../shared/database';
 
@@ -69,4 +72,13 @@ export function isDoctorOverlapViolation(error: unknown): boolean {
 export function isTransactionUnavailable(error: unknown): boolean {
   if (isLockNotGranted(error)) return true;
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028';
+}
+
+/** 503 `service_unavailable`: a lock wait gave up; nothing was written. Also used by patient booking (#81). */
+export function scheduleBusy(): AppException {
+  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+    message: 'Service unavailable',
+    code: 'service_unavailable',
+    detail: "The doctor's schedule is being changed by another request. Try again.",
+  });
 }
