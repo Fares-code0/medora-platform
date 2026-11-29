@@ -507,6 +507,31 @@ describe('M1 — a superseding cancel queues behind the doctor schedule lock', (
     expect(await requestStatus(requestId)).toBe('superseded');
   });
 
+  it('a patient cancel waits for the doctor lock too, then cancels and supersedes (H1)', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('15:00')));
+    const requestId = await fileRequest(me, reference, await publishSlot(doctorA, at('16:00')));
+
+    const lock = holdDoctorLock(doctorA.doctorId, 1_200, 'no-key-update');
+    await lock.started;
+    const cancel = request(harness.server)
+      .post(`${ME_APPOINTMENTS}/${reference}/cancel`)
+      .set('Authorization', `Bearer ${me.token}`)
+      .send({ reasonCode: 'schedule_conflict', note: 'Work trip' })
+      .then((response) => response);
+
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect((await appointmentRow(reference)).status).not.toBe('CANCELLED');
+    expect(await requestStatus(requestId)).toBe('pending');
+
+    await lock.done;
+    const response = await cancel;
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    expect((await appointmentRow(reference)).status).toBe('CANCELLED');
+    expect(await requestStatus(requestId)).toBe('superseded');
+  });
+
   it('an administrative cancel whose doctor lock times out answers 503 and writes nothing', async () => {
     const at = nextMonday();
     const me = await patient(0);
@@ -525,6 +550,31 @@ describe('M1 — a superseding cancel queues behind the doctor schedule lock', (
     expect(errorBody(response).code).toBe('service_unavailable');
     expect((await appointmentRow(reference)).status).not.toBe('CANCELLED');
     expect(await requestStatus(requestId)).toBe('pending');
+  }, 30_000);
+});
+
+describe('M-c — a busy schedule during time-off resolution', () => {
+  it('skips the busy appointment with a reason instead of failing the whole resolution', async () => {
+    const at = nextMonday();
+    const me = await patient(1);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('08:00')));
+    const block = await blockTime(doctorA, at('07:30'), at('08:45'));
+    expect(block.impacted).toBe(1);
+
+    const lock = holdDoctorLock(doctorA.doctorId, 7_000, 'no-key-update');
+    await lock.started;
+    const resolved = await request(harness.server)
+      .post(`${TIME_OFF}/${block.id}/resolve`)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .send({ action: 'cancel-apology', confirmedCount: 1 });
+    await lock.done;
+
+    expect(resolved.status, JSON.stringify(resolved.body)).toBe(200);
+    const result = dataOf<{ resolved: string[]; skipped: { id: string; reason: string }[] }>(resolved);
+    expect(result.resolved).toEqual([]);
+    expect(result.skipped.map((row) => row.id)).toEqual([reference]);
+    expect(result.skipped[0]?.reason).toContain('busy');
+    expect((await appointmentRow(reference)).status).not.toBe('CANCELLED');
   }, 30_000);
 });
 
@@ -767,6 +817,10 @@ describe('#76 — time off and off-grid bookings', () => {
       });
     expect(offGrid.status, JSON.stringify(offGrid.body)).toBe(201);
 
+    const { bufferMin: original } = await harness.prisma.doctor.findUniqueOrThrow({
+      where: { id: doctorA.doctorId },
+      select: { bufferMin: true },
+    });
     await harness.prisma.doctor.update({ where: { id: doctorA.doctorId }, data: { bufferMin: 10 } });
     try {
       const slots = await offered(me, doctorA, at('09:00'), at('17:00'));
@@ -774,7 +828,10 @@ describe('#76 — time off and off-grid bookings', () => {
       const booking = await book(me, near);
       expect(booking.status, JSON.stringify(booking.body)).toBe(201);
     } finally {
-      await harness.prisma.doctor.update({ where: { id: doctorA.doctorId }, data: { bufferMin: 0 } });
+      await harness.prisma.doctor.update({
+        where: { id: doctorA.doctorId },
+        data: { bufferMin: original },
+      });
     }
   });
 });

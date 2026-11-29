@@ -56,6 +56,8 @@ beforeAll(async () => {
 
   // A real record at hospital A (L3): the audience is resolved from the row
   // itself, not from a mocked lookup.
+  // A run killed before `afterAll` leaves the fixed reference behind.
+  await harness.prisma.medicalRecord.deleteMany({ where: { publicId: RECORD } });
   const email = testEmail('naa-doctor');
   await request(harness.server).post('/api/v1/auth/register').send(registrationBody({ email }));
   await markVerified(harness.prisma, email);

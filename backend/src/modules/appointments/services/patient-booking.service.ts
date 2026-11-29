@@ -232,13 +232,19 @@ export class PatientBookingService {
 
     const patient = await this.bookings.patient(patientPublicId, principal.userId);
     const cancelledReason = patientCancelledReason(input.reasonCode, input.note);
-    const done = await this.bookings.cancel({
-      appointment,
-      userId: principal.userId,
-      actorName: patient?.actorName ?? 'Patient',
-      cancelledReason,
-      reasonCode: input.reasonCode,
-    });
+    const done = await this.bookings
+      .cancel({
+        appointment,
+        userId: principal.userId,
+        actorName: patient?.actorName ?? 'Patient',
+        cancelledReason,
+        reasonCode: input.reasonCode,
+      })
+      .catch((error: unknown) => {
+        // H1: the doctor lock wait gave up (or the deadlock it prevents).
+        if (isTransactionUnavailable(error)) throw scheduleBusy();
+        throw error;
+      });
     if (!done) {
       throw AppException.conflict(
         'The appointment changed while this request was in flight; reload and try again',

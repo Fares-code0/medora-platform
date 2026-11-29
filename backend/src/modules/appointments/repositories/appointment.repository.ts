@@ -564,11 +564,18 @@ export class AppointmentRepository {
       return this.prisma
         .$transaction(async (tx) => {
           await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(SCHEDULE_LOCK_TIMEOUT_MS)}, true)`;
-          await tx.$queryRaw`
-            SELECT d.id FROM doctors d
-              JOIN appointments a ON a.doctor_id = d.id
-             WHERE a.id = ${input.appointmentId}::uuid
-               FOR NO KEY UPDATE OF d`;
+          // Read the doctor, lock it, then re-read (L-a): a reassignment
+          // committing meanwhile would leave this transaction holding the
+          // previous doctor's lock, so a changed doctor is a lost race.
+          const doctorOf = async (): Promise<string | null> =>
+            (
+              await tx.$queryRaw<{ doctor_id: string }[]>`
+                SELECT doctor_id::text AS doctor_id FROM appointments WHERE id = ${input.appointmentId}::uuid`
+            )[0]?.doctor_id ?? null;
+          const doctorId = await doctorOf();
+          if (doctorId === null) return null;
+          await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${doctorId}::uuid FOR NO KEY UPDATE`;
+          if ((await doctorOf()) !== doctorId) return null;
           return this.transitionIn(input, tx);
         }, SCHEDULE_TX_OPTIONS)
         .catch((error: unknown) => {
@@ -757,15 +764,21 @@ export class AppointmentRepository {
     // In the caller's transaction when it passes one (#71): ADR-049 applies
     // the supersede in the same transaction as the move, so no approval can
     // land between the clinic's commit and the supersede.
-    const client = tx ?? this.prisma.db;
-    await client.appointmentRescheduleProposal.updateMany({
-      where: { appointmentId, status: 'pending' },
-      data: { status: 'expired' },
-    });
-    await client.appointmentRescheduleRequest.updateMany({
-      where: { appointmentId, status: 'pending' },
-      data: { status: 'superseded', decidedAt: new Date() },
-    });
+    // Two typed calls rather than `tx ?? this.prisma.db`: the union of the
+    // extended and the transaction client exceeds tsc's comparison depth
+    // under `nest build` (TS2321).
+    const proposals = { where: { appointmentId, status: 'pending' as const }, data: { status: 'expired' as const } };
+    const requests = {
+      where: { appointmentId, status: 'pending' as const },
+      data: { status: 'superseded' as const, decidedAt: new Date() },
+    };
+    if (tx === undefined) {
+      await this.prisma.db.appointmentRescheduleProposal.updateMany(proposals);
+      await this.prisma.db.appointmentRescheduleRequest.updateMany(requests);
+    } else {
+      await tx.appointmentRescheduleProposal.updateMany(proposals);
+      await tx.appointmentRescheduleRequest.updateMany(requests);
+    }
   }
 
   /** When the row last changed status — the oversight age-in-state anchor. */

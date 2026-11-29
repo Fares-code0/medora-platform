@@ -33,6 +33,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
+import { Prisma } from '../../../generated/prisma/client';
 import { isLockNotGranted } from '../../../shared/database';
 import type { Weekday } from '../../../generated/prisma/enums';
 import type {
@@ -200,7 +201,14 @@ export class AvailabilityService {
         autoBehavior: input.mode,
       })
       .catch((error: unknown) => {
-        if (isLockNotGranted(error)) throw scheduleBusy();
+        // L-c: also Prisma's own transaction unavailability (P2028: pool
+        // wait or transaction timeout), as appointments' mapping does.
+        if (
+          isLockNotGranted(error) ||
+          (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028')
+        ) {
+          throw scheduleBusy();
+        }
         throw error;
       });
 

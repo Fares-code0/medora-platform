@@ -122,12 +122,19 @@ export class TimeOffResolutionService {
     const skipped: { id: string; reason: string }[] = [];
 
     for (const row of selected) {
+      // M-c: a schedule-lock timeout on one appointment is reported for
+      // that row, never thrown — the rows already resolved stay audited.
       const outcome = await this.applyTo({
         row,
         action: input.action,
         actorId: user.id,
         actorName,
         reason,
+      }).catch((error: unknown) => {
+        if (error instanceof AppException && error.code === 'service_unavailable') {
+          return "the doctor's schedule was busy; try this appointment again";
+        }
+        throw error;
       });
 
       if (outcome === null) resolved.push(row.publicId);

@@ -580,8 +580,19 @@ export class PatientBookingRepository {
   }): Promise<boolean> {
     const { appointment } = input;
     return this.prisma.$transaction(async (tx) => {
+      // H1: the doctor's schedule lock first, as approval takes it before
+      // the request and the appointment. This cancel writes the appointment
+      // and then the request; without the lock the two could deadlock.
+      await tx.$queryRaw`SELECT set_config('lock_timeout', '5000', true)`;
+      await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${appointment.doctorId}::uuid FOR NO KEY UPDATE`;
       const updated = await tx.appointment.updateMany({
-        where: { id: appointment.id, status: appointment.status, startsAt: { gt: new Date() } },
+        where: {
+          id: appointment.id,
+          status: appointment.status,
+          // Still this doctor's: a reassignment meanwhile is a lost race.
+          doctorId: appointment.doctorId,
+          startsAt: { gt: new Date() },
+        },
         data: {
           status: 'CANCELLED',
           cancelledReason: input.cancelledReason,
@@ -613,7 +624,7 @@ export class PatientBookingRepository {
         data: { status: 'expired' },
       });
       return true;
-    });
+    }, { maxWait: 5_000, timeout: 15_000 });
   }
 
   // ── Reschedule requests ───────────────────────────────────────────────
