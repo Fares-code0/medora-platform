@@ -170,6 +170,13 @@ export const doctorNavigation: NavigationConfig = {
               labelKey: 'nav.appointmentsBlockTimeOff',
               path: routes.doctor.blockTimeOff,
             },
+            {
+              // Patients' reschedule requests (ADR-049); the API's capability.
+              id: 'appointments-reschedule-requests',
+              labelKey: 'nav.appointmentsRescheduleRequests',
+              path: routes.doctor.rescheduleRequests,
+              requiredPermission: 'appointments.manageOwn',
+            },
           ],
         },
         {

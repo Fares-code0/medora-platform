@@ -1,5 +1,6 @@
 import type { RouteObject } from 'react-router-dom';
 
+import { RequirePermission } from '@/app/router/guards';
 import type { RouteHandle } from '@/layouts';
 import { routes } from '@/routes';
 
@@ -49,6 +50,25 @@ export const appointmentsRoutes: readonly RouteObject[] = [
       const { BlockTimeOffPage } = await import('./pages/BlockTimeOffPage');
       return { Component: BlockTimeOffPage };
     },
+  },
+  {
+    /*
+     * The reschedule-request queue needs `appointments.manageOwn` — the
+     * capability `RescheduleRequestController` requires. The guard renders
+     * 403 in place, so a direct link is refused, not merely hidden. A static
+     * segment, declared before `:appointmentId` for the same reason as above.
+     */
+    element: <RequirePermission permission="appointments.manageOwn" />,
+    children: [
+      {
+        path: routes.doctor.rescheduleRequests,
+        handle: { titleKey: 'route.rescheduleRequests' } satisfies RouteHandle,
+        lazy: async () => {
+          const { RescheduleRequestsPage } = await import('./pages/RescheduleRequestsPage');
+          return { Component: RescheduleRequestsPage };
+        },
+      },
+    ],
   },
   {
     path: `${routes.doctor.appointments}/:appointmentId`,

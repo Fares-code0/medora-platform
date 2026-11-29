@@ -843,6 +843,118 @@ export const en = {
   'notifications.row.pinned': 'Pinned',
   'notifications.row.starred': 'Starred',
   'notifications.row.patient': 'Patient:',
+  /* ── Reschedule requests (ADR-049) and patient account linking (ADR-048) ── */
+  'nav.appointmentsRescheduleRequests': 'Reschedule Requests',
+  'route.rescheduleRequests': 'Reschedule requests',
+  'rescheduleRequests.caption':
+    'Patients asking, from the app, to move an appointment to another time.',
+  'rescheduleRequests.loading': 'Loading reschedule requests',
+  'rescheduleRequests.error': "Couldn't load reschedule requests",
+  'rescheduleRequests.empty': 'No pending reschedule requests',
+  'rescheduleRequests.emptyHint':
+    'When a patient asks to move an appointment from the app, the request appears here.',
+  'rescheduleRequests.listLabel': 'Pending reschedule requests',
+  'rescheduleRequests.unknownPatient': 'Appointment {reference}',
+  'rescheduleRequests.unavailable': 'Not available',
+  'rescheduleRequests.field.current': 'Current time',
+  'rescheduleRequests.field.requested': 'Requested time',
+  'rescheduleRequests.field.received': 'Received',
+  'rescheduleRequests.field.note': "Patient's note",
+  'rescheduleRequests.requestedValue': '{time} · {minutes} min',
+  'rescheduleRequests.status.pending': 'Pending',
+  'rescheduleRequests.status.approved': 'Approved',
+  'rescheduleRequests.status.rejected': 'Rejected',
+  'rescheduleRequests.status.withdrawn': 'Withdrawn',
+  'rescheduleRequests.status.superseded': 'Superseded',
+  'rescheduleRequests.approve': 'Approve',
+  'rescheduleRequests.approveLabel': 'Approve the reschedule request for {patient}',
+  'rescheduleRequests.reject': 'Reject',
+  'rescheduleRequests.rejectLabel': 'Reject the reschedule request for {patient}',
+  'rescheduleRequests.confirmApprove.title': 'Move this appointment?',
+  'rescheduleRequests.confirmApprove.body':
+    "{patient}'s appointment moves to {requested}. Its current time is freed.",
+  'rescheduleRequests.confirmApprove.confirm': 'Approve and move',
+  'rescheduleRequests.confirmApprove.keep': 'Not now',
+  'rescheduleRequests.rejectDialog.title': 'Reject this reschedule request?',
+  'rescheduleRequests.rejectDialog.body':
+    'The appointment stays at its current time. Your reason is kept with the request.',
+  'rescheduleRequests.rejectDialog.reasonLabel': 'Reason',
+  'rescheduleRequests.rejectDialog.reasonHint': 'Between {min} and {max} characters.',
+  'rescheduleRequests.rejectDialog.reasonTooShort': 'Enter at least {min} characters.',
+  'rescheduleRequests.rejectDialog.confirm': 'Reject request',
+  'rescheduleRequests.rejectDialog.cancel': 'Keep pending',
+  'rescheduleRequests.slotTaken.title': 'The requested time is no longer free',
+  'rescheduleRequests.slotTaken.body':
+    'That slot was taken while the request waited, so the appointment was not moved. The request stays pending: reject it with a reason so the patient can choose another time.',
+  'rescheduleRequests.toast.approved': 'Appointment moved',
+  'rescheduleRequests.toast.rejected': 'Request rejected',
+  'rescheduleRequests.toast.failed': 'The request was not decided',
+  'rescheduleRequests.error.notPending':
+    'This request is no longer pending: the patient withdrew it, the appointment changed, or it was already decided. The list has been refreshed.',
+  'rescheduleRequests.error.notFound':
+    'This request is no longer in your book. The list has been refreshed.',
+  'rescheduleRequests.error.stale':
+    'The appointment changed while you were deciding. The list has been refreshed; try again.',
+  'rescheduleRequests.error.generic': 'Nothing was changed. Try again.',
+  'accountLink.title': 'Patient app account',
+  'accountLink.description':
+    "Link this record to the patient's Medora app account, at the desk, with the code the app shows and an identity document checked in person.",
+  'accountLink.stateUnknown':
+    'This page cannot show whether an app account is already linked; the server answers that when you link or unlink.',
+  'accountLink.link': 'Link app account',
+  'accountLink.unlink': 'Unlink app account',
+  'accountLink.linked.title': 'App account linked',
+  'accountLink.linked.body': 'Linked {time}.',
+  'accountLink.unlinked.title': 'App account unlinked',
+  'accountLink.linkDialog.title': 'Link a patient app account',
+  'accountLink.linkDialog.body':
+    'Ask the patient to open the Medora app and show their linking code. Check an identity document in person before you link.',
+  'accountLink.linkDialog.confirm': 'Link account',
+  'accountLink.linkDialog.cancel': 'Cancel',
+  'accountLink.linkDialog.failed': 'Nothing was linked',
+  'accountLink.code.label': 'Linking code',
+  'accountLink.code.placeholder': 'e.g. ABCD-EFGH',
+  'accountLink.code.hint':
+    "8 characters, as shown in the patient's app. A code lasts 15 minutes and works once.",
+  'accountLink.code.invalid': 'Enter the 8-character code exactly as the app shows it.',
+  'accountLink.document.label': 'Identity document checked',
+  'accountLink.document.placeholder': 'Select the document…',
+  'accountLink.document.nationalId': 'National ID card',
+  'accountLink.document.passport': 'Passport',
+  'accountLink.document.residencePermit': 'Residence permit',
+  'accountLink.document.drivingLicence': 'Driving licence',
+  'accountLink.attest.label':
+    'I checked this document in person, and its holder is the patient on this record.',
+  'accountLink.attest.description': 'Only the document type is recorded, never its number.',
+  'accountLink.unlinkDialog.title': 'Unlink the patient app account?',
+  'accountLink.unlinkDialog.body':
+    'The app account loses this record and is signed out on every device at once. Its personal assistant conversations are deleted. The patient can link again at the desk with a new code.',
+  'accountLink.unlinkDialog.confirm': 'Unlink and sign out',
+  'accountLink.unlinkDialog.cancel': 'Keep linked',
+  'accountLink.toast.linked': 'Account linked',
+  'accountLink.toast.unlinked': 'Account unlinked',
+  'accountLink.toast.unlinkFailed': 'Nothing was unlinked',
+  'accountLink.error.codeInvalid':
+    'The code is unknown, expired or already used. Ask the patient to issue a new code in the app.',
+  'accountLink.error.notPatientAccount': 'That code does not belong to a patient account.',
+  'accountLink.error.accountAlreadyLinked':
+    'The account showing this code is already linked to another patient record.',
+  'accountLink.error.patientAlreadyLinked':
+    'This record is already linked to an app account. Unlink it first if it is the wrong account.',
+  'accountLink.error.notFound':
+    'Your hospital does not hold this patient record, or it no longer exists.',
+  'accountLink.error.rateLimited': 'Too many attempts. Wait a moment, then try again.',
+  'accountLink.error.forbidden': 'Your account is not allowed to manage patient accounts.',
+  'accountLink.error.linkGeneric': 'The server did not link the account. Try again.',
+  'accountLink.error.notLinked': 'This record is not linked to an app account.',
+  'accountLink.error.unlinkGeneric': 'The server did not unlink the account. Try again.',
+  'accountLink.unlinked.body': {
+    one: 'Unlinked {time}. {count} session was signed out.',
+    other: 'Unlinked {time}. {count} sessions were signed out.',
+  },
+  'admin.refusal.hospitalScopeRequired':
+    'This is a hospital function. Your account is not scoped to a single hospital, so it cannot open it here — sign in with a hospital administrator account for that hospital.',
+  'rescheduleRequests.openAppointment': 'Open appointment {reference}',
 } as const;
 
 /**

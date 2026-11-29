@@ -54,6 +54,11 @@ export const routes = {
      */
     upcomingTimeOff: '/doctor/appointments/time-off',
     blockTimeOff: '/doctor/appointments/time-off/new',
+    /**
+     * Patients' reschedule requests awaiting the clinic's decision (ADR-049).
+     * A static segment under the book's path, ranked above `:appointmentId`.
+     */
+    rescheduleRequests: '/doctor/appointments/reschedule-requests',
     medicalRecords: '/doctor/medical-records',
     medicalRecord: (recordId: string) => `/doctor/medical-records/${recordId}`,
     /**

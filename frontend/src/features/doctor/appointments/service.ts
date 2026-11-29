@@ -2,12 +2,15 @@ import { selectService } from '@/api/seam';
 
 import { httpAppointmentService } from './http/http-appointment-service';
 import { httpAvailabilityService } from './http/http-availability-service';
+import { httpRescheduleRequestService } from './http/http-reschedule-request-service';
 import { httpTimeOffService } from './http/http-time-off-service';
 import { mockAppointmentService } from './mock/mock-appointment-service';
 import { mockAvailabilityService } from './mock/mock-availability-service';
+import { mockRescheduleRequestService } from './mock/mock-reschedule-request-service';
 import { mockTimeOffService } from './mock/mock-time-off-service';
 import type { AppointmentService } from './model/appointment-service';
 import type { AvailabilityService } from './model/availability';
+import type { RescheduleRequestService } from './model/reschedule-request-service';
 import type { TimeOffService } from './model/time-off-service';
 
 /**
@@ -30,4 +33,10 @@ export const availabilityService: AvailabilityService = selectService({
 export const timeOffService: TimeOffService = selectService({
   mock: mockTimeOffService,
   http: httpTimeOffService,
+});
+
+/** Patients' reschedule requests on the doctor's own book (ADR-049). */
+export const rescheduleRequestService: RescheduleRequestService = selectService({
+  mock: mockRescheduleRequestService,
+  http: httpRescheduleRequestService,
 });

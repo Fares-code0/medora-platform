@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { NETWORK_WRITE_OUTCOME_UNKNOWN } from '@/api/errors';
 import { notConnected } from '@/api/http';
+import { loadCatalogue, setFormatLocale } from '@/i18n';
 import type { ApiError } from '@/types/api';
 
 import { adminRefusal, loadFailureDescription } from './refusal';
@@ -68,5 +69,33 @@ describe('loadFailureDescription', () => {
     expect(loadFailureDescription(apiError({ kind: 'auth' }))).toMatch(/Sign in/);
     expect(loadFailureDescription(apiError({ kind: 'network' }))).toBeUndefined();
     expect(loadFailureDescription(new Error('x'))).toBeUndefined();
+  });
+});
+
+describe('hospital_scope_required (403)', () => {
+  const scoped = () => apiError({ kind: 'forbidden', code: 'hospital_scope_required' });
+
+  it('says the route is a hospital function, not that a permission is missing', () => {
+    for (const text of [adminRefusal(scoped()), loadFailureDescription(scoped())]) {
+      expect(text).toMatch(/hospital function/);
+      expect(text).toMatch(/not scoped to a single hospital/);
+      expect(text).not.toMatch(/permission/);
+    }
+  });
+
+  it('keeps the permission wording for every other 403', () => {
+    expect(adminRefusal(apiError({ kind: 'forbidden', code: 'forbidden' }))).toMatch(/permission/);
+    expect(loadFailureDescription(apiError({ kind: 'forbidden' }))).toMatch(/permission/);
+  });
+
+  it('is worded in the active locale', async () => {
+    await loadCatalogue('ar');
+    setFormatLocale('ar');
+    try {
+      expect(adminRefusal(scoped())).toMatch(/وظيفة خاصة بالمستشفى/);
+      expect(loadFailureDescription(scoped())).toMatch(/وظيفة خاصة بالمستشفى/);
+    } finally {
+      setFormatLocale('en');
+    }
   });
 });

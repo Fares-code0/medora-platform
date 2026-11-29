@@ -1,0 +1,296 @@
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, Outlet, RouterProvider } from 'react-router-dom';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { AppProviders } from '@/app/providers';
+import type * as ProvidersModule from '@/app/providers';
+import { doctorNavigation } from '@/layouts/navigation';
+import { routes } from '@/routes';
+import type { Permission } from '@/types/auth';
+
+import { MOCK_APPOINTMENTS } from '../model/mock-data';
+import type { RescheduleRequest } from '../model/reschedule-request-service';
+import type { Appointment } from '../model/types';
+import { appointmentsRoutes } from '../routes';
+import { appointmentService, rescheduleRequestService } from '../service';
+
+/**
+ * The reschedule-request queue (ADR-049), through the feature's real route
+ * config, with the ports stubbed per case so each test states what the
+ * server answered.
+ */
+
+const LOAD = { timeout: 10_000 };
+
+const granted = { current: new Set<Permission>(['appointments.manageOwn']) };
+
+vi.mock('@/app/providers', async (importOriginal) => {
+  const actual = await importOriginal<typeof ProvidersModule>();
+  return {
+    ...actual,
+    useAuth: () => ({ user: { id: 'u-doctor-test' } }),
+    useCan: () => (permission: Permission) => granted.current.has(permission),
+  };
+});
+
+beforeAll(() => {
+  const proto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+  proto['showModal'] = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  proto['close'] = function close(this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
+
+beforeEach(() => {
+  granted.current = new Set<Permission>(['appointments.manageOwn']);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+const BASE = MOCK_APPOINTMENTS[0] as Appointment;
+const APPOINTMENT: Appointment = {
+  ...BASE,
+  id: 'APT-9001',
+  patient: { ...BASE.patient, name: 'Layla Haddad' },
+  dateTime: '2099-10-05T09:00:00.000Z',
+  status: 'confirmed',
+};
+
+const REQUEST: RescheduleRequest = {
+  id: 'rr-1',
+  appointmentId: 'APT-9001',
+  status: 'pending',
+  requestedSlot: { id: 'slot-9', startsAt: '2099-10-06T10:00:00.000Z', durationMin: 30 },
+  note: 'Mornings are hard for me',
+  decisionReason: null,
+  createdAt: '2099-10-01T08:00:00.000Z',
+  decidedAt: null,
+};
+
+function stubBook(appointments: readonly Appointment[] = [APPOINTMENT]) {
+  return vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue(appointments);
+}
+
+function renderQueue() {
+  const router = createMemoryRouter(
+    [
+      {
+        element: (
+          <AppProviders>
+            <Outlet />
+          </AppProviders>
+        ),
+        children: [...appointmentsRoutes],
+      },
+    ],
+    { initialEntries: [routes.doctor.rescheduleRequests] },
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+async function findRow() {
+  const list = await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD);
+  return within(list).getAllByRole('listitem')[0] as HTMLElement;
+}
+
+describe('route and navigation', () => {
+  it('opens by URL as its own page, not as an appointment id', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([]);
+    const router = renderQueue();
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Reschedule requests' }, LOAD),
+    ).toBeInTheDocument();
+    expect(router.state.matches.at(-1)?.route.path).toBe(
+      '/doctor/appointments/reschedule-requests',
+    );
+  });
+
+  it('is refused without appointments.manageOwn, and never asks the server', async () => {
+    granted.current = new Set();
+    stubBook();
+    const list = vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    renderQueue();
+
+    expect(await screen.findByText(/403/, undefined, LOAD)).toBeInTheDocument();
+    expect(list).not.toHaveBeenCalled();
+  });
+
+  it('has a sidebar entry gated on the API capability', () => {
+    const appointments = doctorNavigation.sections
+      .flatMap((section) => section.items)
+      .find((item) => item.id === 'appointments');
+    const entry = appointments?.children?.find(
+      (child) => child.id === 'appointments-reschedule-requests',
+    );
+    expect(entry).toMatchObject({
+      path: routes.doctor.rescheduleRequests,
+      requiredPermission: 'appointments.manageOwn',
+    });
+  });
+});
+
+describe('the queue', () => {
+  it('lists the pending requests with the patient and both times', async () => {
+    stubBook();
+    const list = vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    renderQueue();
+
+    const row = await findRow();
+    expect(list).toHaveBeenCalledWith('pending');
+    expect(within(row).getByText('Layla Haddad')).toBeInTheDocument();
+    expect(within(row).getByRole('link', { name: 'Open appointment APT-9001' })).toHaveAttribute(
+      'href',
+      routes.doctor.appointment('APT-9001'),
+    );
+    expect(within(row).getByText('Current time')).toBeInTheDocument();
+    expect(within(row).getByText('Requested time')).toBeInTheDocument();
+    expect(within(row).getByText(/30 min/)).toBeInTheDocument();
+    expect(within(row).getByText('Mornings are hard for me')).toBeInTheDocument();
+    expect(within(row).getByText('Pending')).toBeInTheDocument();
+  });
+
+  it('names the appointment by reference when the book does not hold it', async () => {
+    stubBook([]);
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    renderQueue();
+
+    const row = await findRow();
+    expect(within(row).getByText('Appointment APT-9001')).toBeInTheDocument();
+    expect(within(row).getByText('Not available')).toBeInTheDocument();
+  });
+
+  it('shows the empty state', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([]);
+    renderQueue();
+
+    expect(
+      await screen.findByRole('heading', { name: 'No pending reschedule requests' }, LOAD),
+    ).toBeInTheDocument();
+  });
+
+  it('shows an error state with a retry', async () => {
+    stubBook();
+    const list = vi
+      .spyOn(rescheduleRequestService, 'list')
+      .mockRejectedValue(Object.assign(new Error('x'), { kind: 'server', ref: 'ERR-1' }));
+    renderQueue();
+
+    expect(
+      await screen.findByRole('heading', { name: "Couldn't load reschedule requests" }, LOAD),
+    ).toBeInTheDocument();
+    list.mockResolvedValue([]);
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(
+      await screen.findByRole('heading', { name: 'No pending reschedule requests' }, LOAD),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('deciding', () => {
+  it('approves after confirmation and re-reads the queue and the book', async () => {
+    const book = stubBook();
+    const list = vi
+      .spyOn(rescheduleRequestService, 'list')
+      .mockResolvedValueOnce([REQUEST])
+      .mockResolvedValue([]);
+    const approve = vi
+      .spyOn(rescheduleRequestService, 'approve')
+      .mockResolvedValue({ ...REQUEST, status: 'approved' });
+    renderQueue();
+
+    const row = await findRow();
+    await userEvent.click(
+      within(row).getByRole('button', {
+        name: 'Approve the reschedule request for Layla Haddad',
+      }),
+    );
+    const dialog = await screen.findByRole('alertdialog', { name: 'Move this appointment?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and move' }));
+
+    await waitFor(() => expect(approve).toHaveBeenCalledWith('rr-1'));
+    expect(await screen.findByText('Appointment moved', undefined, LOAD)).toBeInTheDocument();
+    await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(book.mock.calls.length).toBeGreaterThanOrEqual(2));
+  });
+
+  it('explains 409 slot_taken and keeps the request pending, offering Reject', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    vi.spyOn(rescheduleRequestService, 'approve').mockRejectedValue(
+      Object.assign(new Error('conflict'), {
+        kind: 'conflict',
+        code: 'slot_taken',
+        detail: 'The requested slot is no longer available; reject the request instead',
+      }),
+    );
+    renderQueue();
+
+    const row = await findRow();
+    await userEvent.click(within(row).getByRole('button', { name: /^Approve the/ }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Move this appointment?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and move' }));
+
+    const current = await findRow();
+    expect(
+      await within(current).findByText('The requested time is no longer free', undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(within(current).getByText('Pending')).toBeInTheDocument();
+    expect(within(current).queryByRole('button', { name: /^Approve the/ })).toBeNull();
+    expect(within(current).getByRole('button', { name: /^Reject the/ })).toBeInTheDocument();
+  });
+
+  it('rejects with a required reason of at least three characters', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    const reject = vi
+      .spyOn(rescheduleRequestService, 'reject')
+      .mockResolvedValue({ ...REQUEST, status: 'rejected' });
+    renderQueue();
+
+    const row = await findRow();
+    await userEvent.click(within(row).getByRole('button', { name: /^Reject the/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject this reschedule request?' });
+
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'no');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject request' }));
+    expect(within(dialog).getByText('Enter at least 3 characters.')).toBeInTheDocument();
+    expect(reject).not.toHaveBeenCalled();
+
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), ' slots left');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject request' }));
+
+    await waitFor(() => expect(reject).toHaveBeenCalledWith('rr-1', 'no slots left'));
+    expect(await screen.findByText('Request rejected', undefined, LOAD)).toBeInTheDocument();
+  });
+
+  it('keeps a refused rejection in the dialog with its reason', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    vi.spyOn(rescheduleRequestService, 'reject').mockRejectedValue(
+      Object.assign(new Error('conflict'), {
+        kind: 'conflict',
+        detail: 'The reschedule request is withdrawn, not pending',
+      }),
+    );
+    renderQueue();
+
+    const row = await findRow();
+    await userEvent.click(within(row).getByRole('button', { name: /^Reject the/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject this reschedule request?' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Fully booked');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject request' }));
+
+    expect(
+      await within(dialog).findByText(/no longer pending/, undefined, LOAD),
+    ).toBeInTheDocument();
+  });
+});
