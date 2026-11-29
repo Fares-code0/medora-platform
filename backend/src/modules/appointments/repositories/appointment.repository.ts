@@ -55,7 +55,7 @@ import type {
   Gender,
   Weekday,
 } from '../../../generated/prisma/enums';
-import { hospitalStampFor, PrismaService } from '../../../shared/database';
+import { hospitalStampFor, PrismaService, runAsSystem } from '../../../shared/database';
 import { isTransactionUnavailable, scheduleBusy } from '../services/booking-errors';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -331,17 +331,30 @@ export class AppointmentRepository {
     });
   }
 
-  /** ADR-005 §4 rule 3 — time off overlapping a candidate interval. */
+  /**
+   * ADR-005 §4 rule 3 — time off overlapping a candidate interval.
+   *
+   * Time off belongs to the doctor, not to one hospital, so it is read
+   * under `system`, keyed to this doctor and interval, times only — the
+   * caller's hospital scope would hide a block recorded at the doctor's
+   * other hospital (review MEDIUM 1). Read on its own connection: every
+   * writer of the doctor's schedule holds the doctor lock the caller holds,
+   * so the committed rows are the whole picture. `_tx` is kept for the
+   * call shape.
+   */
   timeOffOverlapping(
     doctorId: string,
     from: Date,
     to: Date,
-    tx?: ScheduleTx,
+    _tx?: ScheduleTx,
   ): Promise<readonly { startsAt: Date; endsAt: Date }[]> {
-    return this.client(tx).doctorTimeOff.findMany({
-      where: { doctorId, startsAt: { lt: to }, endsAt: { gt: from } },
-      select: { startsAt: true, endsAt: true },
-    });
+    return runAsSystem(
+      async () =>
+        await this.prisma.doctorTimeOff.findMany({
+          where: { doctorId, startsAt: { lt: to }, endsAt: { gt: from } },
+          select: { startsAt: true, endsAt: true },
+        }),
+    );
   }
 
   /**
@@ -356,7 +369,7 @@ export class AppointmentRepository {
    * not carry the soft-delete extension; outside one it is exactly what
    * the extension would have added.
    */
-  bookedBetween(
+  async bookedBetween(
     input: {
       readonly doctorId: string;
       readonly from: Date;
@@ -365,17 +378,38 @@ export class AppointmentRepository {
     },
     tx?: ScheduleTx,
   ): Promise<readonly { publicId: string; startsAt: Date; durationMin: number }[]> {
-    return this.client(tx).appointment.findMany({
-      where: {
-        deletedAt: null,
-        doctorId: input.doctorId,
-        status: { in: [...LIVE_STATUSES] },
-        startsAt: { gte: input.from, lt: input.to },
-        ...(input.excludeId === undefined ? {} : { NOT: { id: input.excludeId } }),
-      },
-      select: { publicId: true, startsAt: true, durationMin: true },
-      orderBy: { startsAt: 'asc' },
-    });
+    const where = {
+      deletedAt: null,
+      doctorId: input.doctorId,
+      status: { in: [...LIVE_STATUSES] },
+      startsAt: { gte: input.from, lt: input.to },
+      ...(input.excludeId === undefined ? {} : { NOT: { id: input.excludeId } }),
+    };
+
+    // Review MEDIUM 1: the doctor's live appointments at every hospital
+    // occupy the doctor, but the caller's scope shows only its own. The
+    // occupancy is read under `system`, keyed to this doctor and window,
+    // times only; the caller's own read supplies the references it may
+    // see. A clash with an appointment it cannot see carries no reference
+    // (an empty `publicId`), so the 409 discloses nothing about it.
+    const [visible, all] = await Promise.all([
+      this.client(tx).appointment.findMany({ where, select: { id: true, publicId: true } }),
+      runAsSystem(
+        async () =>
+          await this.prisma.appointment.findMany({
+            where,
+            select: { id: true, startsAt: true, durationMin: true },
+            orderBy: { startsAt: 'asc' },
+          }),
+      ),
+    ]);
+    const references = new Map(visible.map((row) => [row.id, row.publicId]));
+
+    return all.map((row) => ({
+      publicId: references.get(row.id) ?? '',
+      startsAt: row.startsAt,
+      durationMin: row.durationMin,
+    }));
   }
 
   /** API §5.1 — the doctor's book. */

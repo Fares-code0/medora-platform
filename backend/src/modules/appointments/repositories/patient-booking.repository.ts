@@ -523,30 +523,58 @@ export class PatientBookingRepository {
    *
    * The buffer is the doctor's configured value, read here under the
    * doctor's lock, so a booking or approval cannot race a concurrent one on
-   * a stale value. Booking and approval both come through here.
+   * a stale value. Booking and approval both come through here. The rule is
+   * `findOccupancyConflict`'s rule 4, the same one listing and discovery
+   * apply.
    */
   private async assertSlotFree(tx: Tx, slot: SlotRow, exceptAppointmentId?: string): Promise<void> {
     const except = exceptAppointmentId ?? '00000000-0000-0000-0000-000000000000';
-    const end = new Date(slot.startsAt.getTime() + slot.durationMin * 60_000);
-    // A scalar subquery, never a join: were the doctor row unreadable the
-    // check would fall back to a plain overlap, not silently match nothing.
+
+    // The slot itself: held by a live booking (any hospital's slot is its
+    // own hospital's, so the transaction's scope sees its holder).
     const holders = await tx.$queryRaw<{ id: string }[]>`
-      SELECT a.id::text AS id
-        FROM appointments a
-        CROSS JOIN (
-          SELECT make_interval(mins => COALESCE(
-                   (SELECT GREATEST(buffer_min, 0) FROM doctors WHERE id = ${slot.doctorId}::uuid),
-                   0)::int) AS pad
-        ) b
-       WHERE a.id <> ${except}::uuid
-         AND a.deleted_at IS NULL
-         AND a.status::text IN ('pending', 'scheduled', 'confirmed', 'rescheduled', 'awaiting-patient')
-         AND (a.published_slot_id = ${slot.id}::uuid
-              OR (a.doctor_id = ${slot.doctorId}::uuid
-                  AND a.starts_at - b.pad < ${end}
-                  AND a.starts_at + make_interval(mins => a.duration_min) + b.pad > ${slot.startsAt}))
+      SELECT id::text AS id FROM appointments
+       WHERE id <> ${except}::uuid
+         AND deleted_at IS NULL
+         AND status::text IN ('pending', 'scheduled', 'confirmed', 'rescheduled', 'awaiting-patient')
+         AND published_slot_id = ${slot.id}::uuid
        LIMIT 1`;
     if (holders.length > 0) throw new SlotUnavailable('taken');
+
+    // The doctor's buffer, under the doctor lock this transaction holds.
+    const doctor = await tx.doctor.findUnique({
+      where: { id: slot.doctorId },
+      select: { bufferMin: true },
+    });
+    const bufferMs = Math.max(0, doctor?.bufferMin ?? 0) * 60_000;
+    const start = slot.startsAt.getTime();
+    const end = start + slot.durationMin * 60_000;
+
+    // Every live appointment of the doctor near the slot — at every hospital
+    // (review MEDIUM 1: the booking's hospital scope would hide the doctor's
+    // appointments elsewhere). Read under `system`, keyed to this doctor and
+    // window, times only, on its own connection: every writer of the
+    // doctor's schedule holds the doctor lock this transaction holds, so the
+    // committed rows are the whole picture.
+    const nearby = await runAsSystem(
+      async () =>
+        await this.prisma.appointment.findMany({
+          where: {
+            deletedAt: null,
+            doctorId: slot.doctorId,
+            status: { in: [...LIVE_STATUSES] },
+            startsAt: { gte: new Date(start - bufferMs - LOOKBACK_MS), lt: new Date(end + bufferMs) },
+            ...(exceptAppointmentId === undefined ? {} : { NOT: { id: exceptAppointmentId } }),
+          },
+          select: { startsAt: true, durationMin: true },
+        }),
+    );
+    const clash = nearby.some((other) => {
+      const otherStart = other.startsAt.getTime() - bufferMs;
+      const otherEnd = other.startsAt.getTime() + other.durationMin * 60_000 + bufferMs;
+      return start < otherEnd && otherStart < end;
+    });
+    if (clash) throw new SlotUnavailable('taken');
   }
 
   /**

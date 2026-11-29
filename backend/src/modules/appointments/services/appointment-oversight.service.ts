@@ -36,6 +36,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { TenantContextResolver } from '../../../shared/authz';
 import { runAsSystem } from '../../../shared/database';
+import { isDoctorOverlapViolation } from './booking-errors';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { AppointmentStatus } from '../../../generated/prisma/enums';
 import { appointmentStatusToWire, STATUS_FROM_WIRE } from '../dto/appointment-enums';
@@ -383,6 +384,14 @@ export class AppointmentOversightService {
             { doctorId: ['The receiving doctor does not practise at this appointment’s hospital'] },
             'Reassignment cannot cross hospitals; cancel and rebook instead',
             'cross_hospital_reassignment',
+          );
+        }
+        // The doctor-overlap exclusion: the receiving doctor is booked at
+        // that time somewhere this overseer cannot see. A 409, not a 500.
+        if (isDoctorOverlapViolation(error)) {
+          throw AppException.conflict(
+            'The receiving doctor is already booked at that time',
+            'slot_conflict',
           );
         }
         throw error;

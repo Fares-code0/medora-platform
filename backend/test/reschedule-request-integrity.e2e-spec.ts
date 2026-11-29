@@ -916,6 +916,99 @@ describe('booking buffer — enforced at booking and approval', () => {
   });
 });
 
+/**
+ * Review MEDIUM 1–2: the doctor's appointments at a hospital the caller's
+ * scope cannot see still occupy the doctor. After a transfer the doctor keeps
+ * a live appointment at the hospital they left; at the new hospital neither a
+ * patient booking nor the doctor's own booking may land inside its buffer
+ * (or on it), and the refusal is a 409 that names nothing it cannot see.
+ * Meaningful under the restricted runtime role (`test:e2e:runtime-role`),
+ * where RLS confines each request to its hospital.
+ */
+describe("booking buffer — the doctor's appointments at another hospital", () => {
+  it('after a transfer, a slot inside the buffer of an appointment at the old hospital is refused, and so is an off-grid clash', async () => {
+    const at = nextMonday();
+    const moving = await seedDoctor(`rri-move-${randomUUID().slice(0, 6)}`, doctorA.hospitalId);
+
+    // A live appointment at the old hospital, 13:25–13:55.
+    await recordPatientAt(harness.prisma, records[2]!.id, moving.hospitalId);
+    const kept = await request(harness.server)
+      .post(STAFF)
+      .set('Authorization', `Bearer ${moving.token}`)
+      .send({
+        patientId: records[2]!.publicId,
+        dateTime: at('13:25').toISOString(),
+        visitType: 'Consultation',
+        reason: 'Follow-up',
+      });
+    expect(kept.status, JSON.stringify(kept.body)).toBe(201);
+
+    // Transferred: the old employment ends, a new one starts elsewhere.
+    const elsewhere = await fixtureHospital(harness.prisma, `rri_move_${randomUUID().slice(0, 6)}`);
+    await harness.prisma.doctorEmployment.update({
+      where: { id: moving.employmentId },
+      data: { endedAt: new Date() },
+    });
+    const employment = await harness.prisma.doctorEmployment.create({
+      data: { doctorId: moving.doctorId, hospitalId: elsewhere },
+      select: { id: true },
+    });
+    await harness.prisma.doctor.update({
+      where: { id: moving.doctorId },
+      data: { bufferMin: 10 },
+    });
+    const user = await harness.prisma.doctor.findUniqueOrThrow({
+      where: { id: moving.doctorId },
+      select: { userId: true, user: { select: { email: true } } },
+    });
+    await harness.prisma.user.update({
+      where: { id: user.userId },
+      data: { authzVersion: { increment: 1 } },
+    });
+    const token = dataOf<{ accessToken: string }>(
+      await request(harness.server)
+        .post(LOGIN)
+        .send({ email: user.user.email, password: PASSWORD, rememberMe: false }),
+    ).accessToken;
+    await request(harness.server)
+      .put(AVAILABILITY)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ week: week(), defaultDurationMin: 30, bufferMin: 10 })
+      .expect(200);
+    const moved: Doctor = { token, doctorId: moving.doctorId, hospitalId: elsewhere, employmentId: employment.id };
+
+    // A patient booking 14:00 at the new hospital: five minutes after the
+    // kept appointment ends, inside the 10-minute buffer.
+    const me = await patient(3);
+    const near = await publishSlot(moved, at('14:00'));
+    expect(await offered(me, moved, at('09:00'), at('17:00'))).not.toContain(near);
+    const booking = await book(me, near);
+    expect(booking.status, JSON.stringify(booking.body)).toBe(409);
+    expect(errorBody(booking).code).toBe('slot_taken');
+
+    // The doctor's own off-grid booking on top of the kept appointment:
+    // a 409, never a 500, and it does not name the appointment it cannot see.
+    await recordPatientAt(harness.prisma, records[3]!.id, elsewhere);
+    const clash = await request(harness.server)
+      .post(STAFF)
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        patientId: records[3]!.publicId,
+        dateTime: at('13:30').toISOString(),
+        visitType: 'Consultation',
+        reason: 'Follow-up',
+      });
+    expect(clash.status, JSON.stringify(clash.body)).toBe(409);
+    expect(errorBody(clash).code).toBe('slot_conflict');
+    // Under the runtime role (RLS on) the old hospital's appointment is not
+    // the caller's to see, so its reference must not appear; the owner role
+    // bypasses RLS and legitimately sees it.
+    if ((process.env['E2E_RUNTIME_DATABASE_URL'] ?? '') !== '') {
+      expect(JSON.stringify(clash.body)).not.toMatch(/APT-/);
+    }
+  }, 30_000);
+});
+
 describe('#81 — error mapping on book and approve', () => {
   it('a booking whose doctor lock times out answers 503 service_unavailable, not 500', async () => {
     const at = nextMonday();
