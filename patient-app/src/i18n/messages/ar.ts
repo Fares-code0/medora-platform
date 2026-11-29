@@ -715,6 +715,11 @@ export const ar: Messages = {
   'appointment.error.offline':
     'تعذّر الوصول إلى ميدورا. لم يضع شيء — تحقق من اتصالك وحاول مرة أخرى.',
   'appointment.error.linkAction': 'ربط حسابك',
+  'appointment.error.slotNotEligible':
+    'يجب أن يكون الوقت الجديد مع الطبيب نفسه في المستشفى نفسه. اختر وقتًا آخر.',
+  'appointment.error.busy': 'يجري تحديث جدول الطبيب. لم يتغيّر شيء — حاول مرة أخرى بعد قليل.',
+  'appointment.error.rateLimited': 'طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد {seconds} ثانية.',
+  'appointment.error.rateLimitedNoWait': 'طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد قليل.',
   'appointment.cancel.reasonLabel': 'سبب الإلغاء',
   'appointment.cancel.noteLabel': 'أضف ملاحظة (اختياري)',
   'appointment.cancel.noteHint': '{used} من {max} حرفًا.',
@@ -1028,6 +1033,8 @@ export const ar: Messages = {
     'مثلًا: متى موعدي القادم، أو أين وصل فحص ما. لا يستطيع إخبارك بأي نتيجة.',
   'ai.chat.replyArrived': 'ردّ المساعد.',
   'ai.chat.failed': 'لم تكتمل العملية، أو انقطع الرد قبل أن ينتهي.',
+  'ai.chat.rateLimited': 'رسائل كثيرة في وقت قصير. يمكنك المحاولة مرة أخرى بعد {seconds} ثانية.',
+  'ai.chat.rateLimitedNoWait': 'رسائل كثيرة في وقت قصير. حاول مرة أخرى بعد قليل.',
   'ai.chat.escalation.title': 'يُرجى طلب المساعدة الآن',
   'ai.chat.escalation.note': 'هذه رسالة سلامة من ميدورا، وليست ردًّا من المساعد.',
   'ai.chat.escalation.a11y': 'رسالة سلامة. {body}',

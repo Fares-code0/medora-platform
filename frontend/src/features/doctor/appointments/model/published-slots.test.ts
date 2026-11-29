@@ -102,6 +102,10 @@ describe('publishRefusal', () => {
     ],
     ['The doctor is unavailable at that time', 'publishedSlots.conflict.timeOff'],
     ['The slot overlaps appointment APT-77', 'publishedSlots.conflict.appointment'],
+    [
+      'The slot overlaps another appointment of the doctor',
+      'publishedSlots.conflict.otherAppointment',
+    ],
     ['The slot overlaps one of your published slots', 'publishedSlots.conflict.ownSlot'],
     ['Two slots in the request overlap each other', 'publishedSlots.conflict.withinRequest'],
     ['Something new', 'publishedSlots.conflict.generic'],
@@ -140,6 +144,24 @@ describe('publishRefusal', () => {
       },
       slotNumber: 3,
     });
+  });
+});
+
+describe('publishRefusal — a schedule being changed', () => {
+  it('reads 503 service_unavailable as "try again in a moment"', () => {
+    expect(
+      publishRefusal({ kind: 'server', ref: 'HTTP-503', code: 'service_unavailable' }).key,
+    ).toBe('appointments.error.scheduleBusy');
+  });
+
+  it('does not name an unseen appointment, even in a numbered slot', () => {
+    expect(
+      publishRefusal({
+        kind: 'conflict',
+        code: 'slot_conflict',
+        detail: 'Slot 2: The slot overlaps another appointment of the doctor',
+      }),
+    ).toEqual({ key: 'publishedSlots.conflict.otherAppointment', slotNumber: 2 });
   });
 });
 

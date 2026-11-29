@@ -63,6 +63,39 @@ describe('adminRefusal', () => {
   });
 });
 
+describe('the active locale', () => {
+  it('words every refusal of its own in Arabic, keeping the numbers it carries', async () => {
+    await loadCatalogue('ar');
+    setFormatLocale('ar');
+    try {
+      const cases: ApiError[] = [
+        { kind: 'forbidden' },
+        { kind: 'not_found' },
+        { kind: 'auth' },
+        { kind: 'validation', fieldErrors: {} },
+        { kind: 'server', ref: 'ERR-9' },
+      ];
+      for (const error of cases) {
+        expect(adminRefusal(apiError(error))).toMatch(/\p{Script=Arabic}/u);
+      }
+      const limited = adminRefusal(apiError({ kind: 'rate_limited', retryAfterSeconds: 30 }));
+      expect(limited).toMatch(/\p{Script=Arabic}/u);
+      expect(limited).toContain('30');
+      expect(adminRefusal(apiError({ kind: 'server', ref: 'ERR-9' }))).toContain('ERR-9');
+      expect(adminRefusal('???')).toMatch(/\p{Script=Arabic}/u);
+      expect(loadFailureDescription(apiError({ kind: 'forbidden' }))).toMatch(/\p{Script=Arabic}/u);
+    } finally {
+      setFormatLocale('en');
+    }
+  });
+
+  it('keeps the English wording in English', () => {
+    expect(adminRefusal(apiError({ kind: 'rate_limited', retryAfterSeconds: 30 }))).toBe(
+      'Too many attempts. Try again in 30 seconds.',
+    );
+  });
+});
+
 describe('loadFailureDescription', () => {
   it('explains the failures Retry cannot fix', () => {
     expect(loadFailureDescription(apiError({ kind: 'forbidden' }))).toMatch(/permission/);

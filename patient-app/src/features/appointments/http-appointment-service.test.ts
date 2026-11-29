@@ -178,6 +178,9 @@ describe('list', () => {
 
     await expect(httpAppointmentService.list('upcoming')).resolves.toEqual({
       items: [],
+      // The page's zone is kept even with no items: the booking flow
+      // builds its days in it (`useClinicTimezone`).
+      clinicTimezone: 'Asia/Amman',
       totalItems: 0,
       hasMore: false,
     });

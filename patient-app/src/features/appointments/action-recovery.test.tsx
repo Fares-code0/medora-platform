@@ -320,6 +320,7 @@ describe('what a 404 is about', () => {
       kind: 'not_found',
       messageKey: 'appointment.error.notFound',
       detail: null,
+      retryAfterSeconds: null,
     });
   });
 });

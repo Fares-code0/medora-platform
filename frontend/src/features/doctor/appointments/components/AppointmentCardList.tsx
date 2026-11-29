@@ -3,8 +3,8 @@ import type { ReactNode } from 'react';
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Card } from '@/components/ui';
-import { formatDate, formatTime } from '@/utils/dates';
 
+import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import type { Appointment, AppointmentAction } from '../model/types';
 
 import {
@@ -27,6 +27,8 @@ export interface AppointmentCardListProps {
   loading: boolean;
   error?: { readonly title?: string; readonly onRetry?: () => void } | undefined;
   emptyState: ReactNode;
+  /** The clinic's zone the times are shown in; `null` (default) for the device's. */
+  timeZone?: string | null;
 }
 
 export function AppointmentCardList({
@@ -36,6 +38,7 @@ export function AppointmentCardList({
   loading,
   error,
   emptyState,
+  timeZone = null,
 }: AppointmentCardListProps) {
   if (loading) {
     return (
@@ -88,7 +91,8 @@ export function AppointmentCardList({
                 <span className="font-mono">{appointment.patient.mrn}</span>
               </Fact>
               <Fact label="When">
-                {formatDate(appointment.dateTime)} · {formatTime(appointment.dateTime)}
+                {formatDateIn(appointment.dateTime, timeZone)} ·{' '}
+                {formatTimeIn(appointment.dateTime, timeZone)}
               </Fact>
               <Fact label="Duration">
                 <span dir="ltr">{appointment.durationMin} min</span>

@@ -1064,6 +1064,82 @@ export const en = {
   },
   'publishedSlots.toast.withdrawn': 'Slot withdrawn',
   'publishedSlots.toast.withdrawFailed': 'The slot was not withdrawn',
+  /* ── Appointment book: reschedule, propose, refusals ── */
+  'appointments.dialog.cancel': 'Cancel',
+  'appointments.reschedule.title': 'Reschedule {reference}',
+  'appointments.reschedule.current': 'Currently {date} at {time} with {patient}.',
+  'appointments.reschedule.review': 'Review new time',
+  'appointments.reschedule.newDate': 'New date',
+  'appointments.reschedule.newTime': 'New time: {date} at {time}',
+  'appointments.reschedule.reason': 'Reason',
+  'appointments.reschedule.reasonPlaceholder': 'Sent to the patient with the new time.',
+  'appointments.reschedule.confirmTitle': 'Confirm reschedule',
+  'appointments.reschedule.confirmBody':
+    "Move {patient}'s appointment to {date} at {time}? The patient will be asked to re-confirm.",
+  'appointments.reschedule.confirm': 'Reschedule appointment',
+  'appointments.propose.title': 'Propose other times for {reference}',
+  'appointments.propose.description':
+    '{patient} asked for {date} at {time}. Offer up to {max} alternatives; the patient picks one.',
+  'appointments.propose.review': 'Review proposal',
+  'appointments.propose.date': 'Date',
+  'appointments.propose.heading': 'Proposed times ({chosen} of {max})',
+  'appointments.propose.empty': 'Pick a slot above. You can choose times on different days.',
+  'appointments.propose.slotLabel': '{date} at {time}',
+  'appointments.propose.remove': 'Remove {slot}',
+  'appointments.propose.note': 'Note to the patient (optional)',
+  'appointments.propose.notePlaceholder': 'Sent to the patient with the proposed times.',
+  'appointments.propose.send': 'Send proposal',
+  'appointments.propose.confirmBody': {
+    one: 'Offer {patient} this time instead of the requested one: {times}? The request waits for the patient to choose.',
+    other:
+      'Offer {patient} these {count} times instead of the requested one: {times}? The request waits for the patient to choose.',
+  },
+  'appointments.toast.updateFailed': "Couldn't update the appointment",
+  'appointments.toast.rescheduled': '{reference} rescheduled',
+  'appointments.toast.proposed': {
+    one: 'Proposed {count} time to {patient}',
+    other: 'Proposed {count} times to {patient}',
+  },
+  'appointments.refusal.slotConflict':
+    'That time is not free: it is outside your working hours, in your time off, or overlaps another appointment. Nothing was changed.',
+  'appointments.refusal.stale':
+    'This appointment was changed in another session. Refresh to see it, then try again.',
+  'appointments.refusal.conflict':
+    'This appointment can no longer be changed that way. Refresh to see where it stands.',
+  'appointments.refusal.validation': 'Some details were refused. Check them and try again.',
+  'appointments.refusal.generic': 'Nothing was changed — try again.',
+  'appointments.error.scheduleBusy':
+    'Your schedule is being changed right now. Try again in a moment.',
+  'publishedSlots.conflict.otherAppointment':
+    'It overlaps another of your appointments, including your buffer time.',
+  'rescheduleRequests.bookError.title': "Couldn't load your appointment book",
+  'rescheduleRequests.bookError.body':
+    'Patient names and current times are shown once it loads. You can still decide each request.',
+  'rescheduleRequests.bookError.retry': 'Try again',
+  'accountLink.error.rateLimitedFor': 'Too many attempts. Try again in {seconds} seconds.',
+  'admin.refusal.notAccepted': 'The platform did not accept that change. Nothing was altered.',
+  'admin.refusal.validation': 'The server did not accept those details. Check them and try again.',
+  'admin.refusal.forbidden':
+    'Your account does not hold the permission this needs. Nothing was changed.',
+  'admin.refusal.notFound': 'That record is no longer on the platform. Refresh and try again.',
+  'admin.refusal.sessionEnded': 'Your session has ended. Sign in again to continue.',
+  'admin.refusal.rateLimited': 'Too many attempts. Try again in {seconds} seconds.',
+  'admin.refusal.notConnected': 'This is not connected to the Medora server yet.',
+  'admin.refusal.server': 'The server could not complete this ({ref}). Nothing was changed.',
+  'admin.refusal.loadForbidden': 'Your account does not hold the permission this section needs.',
+  'admin.refusal.refused': 'The platform refused that change. Nothing was altered.',
+  'errorPage.forbidden.title': "You don't have access to this page",
+  'errorPage.forbidden.description':
+    "Your account doesn't include permission to view this area. If you believe this is a mistake, contact your administrator.",
+  'appointmentStatus.scheduled': 'Scheduled',
+  'appointmentStatus.confirmed': 'Confirmed',
+  'appointmentStatus.pending': 'Pending',
+  'appointmentStatus.completed': 'Completed',
+  'appointmentStatus.cancelled': 'Cancelled',
+  'appointmentStatus.rescheduled': 'Rescheduled',
+  'appointmentStatus.noShow': 'No-show',
+  'appointmentStatus.awaitingPatient': 'Awaiting patient',
+  'oversight.status.all': 'All statuses',
 } as const;
 
 /**

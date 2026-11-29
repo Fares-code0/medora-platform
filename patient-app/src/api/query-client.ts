@@ -119,3 +119,27 @@ export function clearPhiCache(client: QueryClient): void {
   }
   client.clear();
 }
+
+/** The one PHI domain a link change keeps: it is what reported the change. */
+const LINK_STATE_DOMAIN = 'patient-link';
+
+/**
+ * Removes every cached byte of the PREVIOUS linked record's PHI, when the
+ * desk unlinks the account or links it to a different record while the
+ * patient stays signed in.
+ *
+ * The same `PHI_QUERY_DOMAINS` list the sign-out sweep walks, minus
+ * `patient-link` itself — the session goes on, so the link state that
+ * just arrived is the one thing in the cache that is current. Unlike a
+ * sign-out the screens stay mounted, so a query a screen is showing is
+ * RESET (its data dropped, its in-flight fetch cancelled, then asked
+ * again for the record linked now) rather than only removed: a removed
+ * query leaves its observer holding the old data until a remount.
+ */
+export function clearLinkedPhiCache(client: QueryClient): void {
+  for (const domain of PHI_QUERY_DOMAINS) {
+    if (domain === LINK_STATE_DOMAIN) continue;
+    client.removeQueries({ queryKey: [domain], type: 'inactive' });
+    void client.resetQueries({ queryKey: [domain] });
+  }
+}

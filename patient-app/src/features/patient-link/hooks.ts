@@ -1,8 +1,9 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AppState, type AppStateStatus } from 'react-native';
 
+import { clearLinkedPhiCache } from '@/api/query-client';
 import { createKeyFactory } from '@/api/query-keys';
 import { useOptionalSession } from '@/features/auth/SessionProvider';
 import { isApiError } from '@/types/api';
@@ -86,6 +87,40 @@ export function usePollLinkWhileCodeShown(active: boolean): void {
 export function useIsLinked(): boolean | null {
   const { data } = usePatientLink();
   return data === undefined ? null : data.linked;
+}
+
+/**
+ * The linked record's id: a string when linked, `null` when not linked,
+ * `undefined` while the state is not known yet.
+ */
+export function useLinkedPatientId(): string | null | undefined {
+  const { data } = usePatientLink();
+  if (data === undefined) return undefined;
+  return data.linked ? (data.patient?.id ?? null) : null;
+}
+
+/**
+ * Clears the previous record's cached PHI when the link changes under a
+ * signed-in session — the desk unlinked the account (linked → not), or
+ * linked it to a different record. Without this, appointments, health
+ * and lab-order status, insurance and AI conversations read for the old
+ * record stayed on screen and in the cache for the new state.
+ *
+ * Nothing is cleared on the first answer of a session, nor when a re-read
+ * reports the same record: only a real change in `patient.id` (null when
+ * unlinked) counts. Mounted once, by `PatientLinkProbe`.
+ */
+export function useClearPhiOnLinkChange(): void {
+  const queryClient = useQueryClient();
+  const linkedId = useLinkedPatientId();
+  const last = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (linkedId === undefined) return;
+    const previous = last.current;
+    last.current = linkedId;
+    if (previous === undefined || previous === linkedId) return;
+    clearLinkedPhiCache(queryClient);
+  }, [linkedId, queryClient]);
 }
 
 /** Whether a failure is the route's `409 already_linked`. */

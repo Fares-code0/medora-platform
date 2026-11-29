@@ -24,10 +24,12 @@ import { useDoctorSearch } from '@/features/doctors/hooks';
 import { useT, useDateFormat } from '@/i18n';
 import type { RootStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
+import { dayOffsetIn, startOfDayIn } from '@/utils/datetime';
+import { useRetryWait } from '@/utils/useRetryWait';
 
 import { ActionFailureCard } from '../components/ActionFailureCard';
 import { classifyActionError, type ActionFailure } from '../errors';
-import { useBookAppointment, useSlots, useVisitTypes } from '../hooks';
+import { useBookAppointment, useClinicTimezone, useSlots, useVisitTypes } from '../hooks';
 import { openPatientLink } from '../link-account';
 import type { BookableSlot } from '../model/types';
 
@@ -58,10 +60,12 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Booking'>;
  *    under the SAME idempotency key (`useBookAppointment`), so a lost
  *    response cannot become two appointments. Nothing here signs anyone out.
  *
- * The date strip is 14 days of local dates — a display convenience for
- * choosing which day to ASK about. It is not an availability calculation:
- * a day with no slots comes back empty from the server and renders as an
- * empty state.
+ * The date strip is 14 days of the CLINIC's dates (`useClinicTimezone`;
+ * the device's only when the server names no zone) — a display
+ * convenience for choosing which day to ASK about, and every time on
+ * screen is rendered in that same zone. It is not an availability
+ * calculation: a day with no slots comes back empty from the server and
+ * renders as an empty state.
  */
 
 type Step = 'doctor' | 'date' | 'time' | 'reason' | 'confirm';
@@ -71,13 +75,6 @@ const REASON_MIN = 3;
 const REASON_MAX = 300;
 const DATE_STRIP_DAYS = 14;
 
-function startOfDay(offsetDays: number): Date {
-  const date = new Date();
-  date.setDate(date.getDate() + offsetDays);
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
-
 /**
  * Which day of the strip an ISO time falls on, or `null` if it is not on
  * it at all — in the past, or further out than the strip reaches.
@@ -86,13 +83,9 @@ function startOfDay(offsetDays: number): Date {
  * the patient chooses. A stale link must not be able to put this screen
  * on a day it cannot show.
  */
-function dayOffsetOf(iso: string): number | null {
-  const target = new Date(iso);
-  if (Number.isNaN(target.getTime())) return null;
-  const midnight = new Date(target);
-  midnight.setHours(0, 0, 0, 0);
-  const offset = Math.round((midnight.getTime() - startOfDay(0).getTime()) / 86_400_000);
-  return offset >= 0 && offset < DATE_STRIP_DAYS ? offset : null;
+function dayOffsetOf(iso: string, timeZone: string | null): number | null {
+  const offset = dayOffsetIn(iso, timeZone);
+  return offset !== null && offset >= 0 && offset < DATE_STRIP_DAYS ? offset : null;
 }
 
 interface HospitalGroup {
@@ -134,7 +127,10 @@ export function BookingFlow({ route }: Props) {
    * moment old and somebody else may have taken it.
    */
   const requestedStartsAt = route.params?.startsAt;
-  const requestedOffset = requestedStartsAt === undefined ? null : dayOffsetOf(requestedStartsAt);
+  const clinic = useClinicTimezone();
+  const zone = clinic.zone;
+  const requestedOffset =
+    requestedStartsAt === undefined ? null : dayOffsetOf(requestedStartsAt, zone);
 
   const [step, setStep] = useState<Step>(
     preselectedDoctorId === undefined ? 'doctor' : requestedOffset === null ? 'date' : 'time',
@@ -149,11 +145,36 @@ export function BookingFlow({ route }: Props) {
   const [visitTypeId, setVisitTypeId] = useState<string | null>(null);
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
+  /**
+   * A 429's wait: Send request stays disabled until it ends (issue #97).
+   * Held apart from `failure`, which Back clears.
+   */
+  const [limited, setLimited] = useState<ActionFailure | null>(null);
+  const waiting = useRetryWait(limited, limited?.retryAfterSeconds ?? null);
+
+  /**
+   * The requested time's day, re-read in the clinic's zone once that zone
+   * is known — the first render could only use the device's. Once only:
+   * after that the day is the patient's choice.
+   */
+  const adoptedZone = useRef(false);
+  useEffect(() => {
+    if (!clinic.settled || adoptedZone.current) return;
+    adoptedZone.current = true;
+    if (requestedOffset !== null) setDayOffset(requestedOffset);
+  }, [clinic.settled, requestedOffset]);
 
   const doctors = useDoctorSearch({});
-  const from = startOfDay(dayOffset).toISOString();
-  const to = startOfDay(dayOffset + 1).toISOString();
-  const slots = useSlots(doctorId ?? '', from, to, doctorId !== undefined && step !== 'doctor');
+  const from = startOfDayIn(dayOffset, zone).toISOString();
+  const to = startOfDayIn(dayOffset + 1, zone).toISOString();
+  // Not asked until the zone is known, so the day window is the clinic's
+  // and does not move (a new query) a moment later.
+  const slots = useSlots(
+    doctorId ?? '',
+    from,
+    to,
+    doctorId !== undefined && step !== 'doctor' && clinic.settled,
+  );
   const booking = useBookAppointment();
   const visitTypes = useVisitTypes();
   /** A second press before the first settles must not send a second request. */
@@ -216,8 +237,11 @@ export function BookingFlow({ route }: Props) {
     } catch (error) {
       const classified = classifyActionError(error);
       setFailure(classified);
+      setLimited(classified.kind === 'rate_limited' ? classified : null);
       announce(
-        classified.kind === 'slot_taken' ? t('booking.slotTaken.a11y') : t(classified.messageKey),
+        classified.kind === 'slot_taken'
+          ? t('booking.slotTaken.a11y')
+          : t(classified.messageKey, classified.messageParams),
       );
       if (classified.kind === 'slot_taken' || classified.kind === 'conflict') {
         // A taken slot sends the patient back one step with their reason
@@ -231,8 +255,9 @@ export function BookingFlow({ route }: Props) {
       } else if (classified.kind === 'visit_type') {
         setStep('reason');
       }
-      // insurance, not-linked, offline and generic stay on Confirm with
-      // everything entered; Send request is the retry.
+      // insurance, not-linked, offline, busy, rate-limited and generic
+      // stay on Confirm with everything entered; Send request is the retry
+      // (after the wait, for a 429).
     } finally {
       inFlight.current = false;
     }
@@ -326,7 +351,7 @@ export function BookingFlow({ route }: Props) {
               <Chip
                 key={offset}
                 testID={`booking-day-${offset}`}
-                label={formatDate(startOfDay(offset).toISOString())}
+                label={formatDate(startOfDayIn(offset, zone).toISOString(), zone)}
                 selected={dayOffset === offset}
                 onPress={() => setDayOffset(offset)}
               />
@@ -381,9 +406,9 @@ export function BookingFlow({ route }: Props) {
                         <Chip
                           key={slot.id}
                           testID={`booking-slot-${slot.id}`}
-                          label={formatTime(slot.startsAt)}
+                          label={formatTime(slot.startsAt, zone)}
                           accessibilityLabel={t('booking.slot.a11y', {
-                            when: formatDateTime(slot.startsAt),
+                            when: formatDateTime(slot.startsAt, zone),
                             hospital: isolate(slot.hospital.name),
                           })}
                           selected={slotId === slot.id}
@@ -504,7 +529,9 @@ export function BookingFlow({ route }: Props) {
             <Text variant="label" color="textTertiary">
               {t('booking.confirm.when')}
             </Text>
-            <Text variant="body">{slotStartsAt === null ? '' : formatDateTime(slotStartsAt)}</Text>
+            <Text variant="body">
+              {slotStartsAt === null ? '' : formatDateTime(slotStartsAt, zone)}
+            </Text>
             <Divider />
             <Text variant="label" color="textTertiary">
               {t('booking.confirm.reason')}
@@ -553,6 +580,7 @@ export function BookingFlow({ route }: Props) {
             size="lg"
             fullWidth
             loading={booking.isPending}
+            disabled={waiting}
             testID="booking-submit"
             onPress={() => void submit()}
           />

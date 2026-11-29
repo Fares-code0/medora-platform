@@ -32,6 +32,8 @@ export type KeyFactory = ReturnType<typeof createKeyFactory>;
  * clearing") asserts the sweep removes every listed prefix.
  */
 export const PHI_QUERY_DOMAINS: readonly string[] = [
+  // Home's recent activity: events about the patient's own care.
+  'activity',
   'ai-conversations',
   'appointments',
   'health-records',

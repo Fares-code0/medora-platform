@@ -1,5 +1,5 @@
 import { NETWORK_WRITE_OUTCOME_UNKNOWN } from '@/api/errors';
-import { formatLocale, translate } from '@/i18n';
+import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { isApiError, type ApiError } from '@/types/api';
 
 /**
@@ -14,8 +14,10 @@ function isHospitalScopeRequired(error: ApiError): boolean {
   return error.kind === 'forbidden' && error.code === 'hospital_scope_required';
 }
 
-const hospitalScopeRequired = () =>
-  translate(formatLocale(), 'admin.refusal.hospitalScopeRequired');
+/** Every sentence here is in the active UI locale; these helpers run outside React. */
+const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
+
+const hospitalScopeRequired = () => say('admin.refusal.hospitalScopeRequired');
 
 /**
  * Why an administrator's request was refused, in words they can act on
@@ -34,7 +36,7 @@ export function adminRefusal(error: unknown): string {
   if (!isApiError(error)) {
     return error instanceof Error && error.message.length > 0
       ? error.message
-      : 'The platform did not accept that change. Nothing was altered.';
+      : say('admin.refusal.notAccepted');
   }
   switch (error.kind) {
     case 'conflict':
@@ -42,24 +44,24 @@ export function adminRefusal(error: unknown): string {
     case 'validation': {
       const first = Object.values(error.fieldErrors)[0]?.[0];
       return first === undefined
-        ? 'The server did not accept those details. Check them and try again.'
+        ? say('admin.refusal.validation')
         : sentence(first);
     }
     case 'forbidden':
       if (isHospitalScopeRequired(error)) return hospitalScopeRequired();
-      return 'Your account does not hold the permission this needs. Nothing was changed.';
+      return say('admin.refusal.forbidden');
     case 'not_found':
-      return 'That record is no longer on the platform. Refresh and try again.';
+      return say('admin.refusal.notFound');
     case 'auth':
-      return 'Your session has ended. Sign in again to continue.';
+      return say('admin.refusal.sessionEnded');
     case 'rate_limited':
-      return `Too many attempts. Try again in ${String(error.retryAfterSeconds)} seconds.`;
+      return say('admin.refusal.rateLimited', { seconds: error.retryAfterSeconds });
     case 'network':
       return NETWORK_WRITE_OUTCOME_UNKNOWN;
     case 'server':
       return error.code === 'not_connected'
-        ? 'This is not connected to the Medora server yet.'
-        : `The server could not complete this (${error.ref}). Nothing was changed.`;
+        ? say('admin.refusal.notConnected')
+        : say('admin.refusal.server', { ref: error.ref });
   }
 }
 
@@ -72,15 +74,15 @@ export function loadFailureDescription(error: unknown): string | undefined {
   if (!isApiError(error)) return undefined;
   if (isHospitalScopeRequired(error)) return hospitalScopeRequired();
   if (error.kind === 'forbidden') {
-    return 'Your account does not hold the permission this section needs.';
+    return say('admin.refusal.loadForbidden');
   }
-  if (error.kind === 'auth') return 'Your session has ended. Sign in again to continue.';
+  if (error.kind === 'auth') return say('admin.refusal.sessionEnded');
   return undefined;
 }
 
 /** Server details are written as clauses; the dialogs print them as sentences. */
 function sentence(text: string): string {
   const trimmed = text.trim();
-  if (trimmed.length === 0) return 'The platform refused that change. Nothing was altered.';
+  if (trimmed.length === 0) return say('admin.refusal.refused');
   return /[.!?]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }

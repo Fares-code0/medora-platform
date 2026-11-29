@@ -790,6 +790,12 @@ export const en = {
   'appointment.error.offline':
     'Medora could not be reached. Nothing was lost — check your connection and try again.',
   'appointment.error.linkAction': 'Link your account',
+  'appointment.error.slotNotEligible':
+    'A new time has to be with the same doctor at the same hospital. Choose another time.',
+  'appointment.error.busy':
+    "The doctor's schedule is being updated. Nothing was changed — try again in a moment.",
+  'appointment.error.rateLimited': 'Too many requests just now. Try again in {seconds}s.',
+  'appointment.error.rateLimitedNoWait': 'Too many requests just now. Try again in a moment.',
   'appointment.cancel.reasonLabel': 'Reason for cancelling',
   'appointment.cancel.noteLabel': 'Add a note (optional)',
   'appointment.cancel.noteHint': '{used} of {max} characters.',
@@ -1143,6 +1149,8 @@ export const en = {
     'For example, when your next appointment is, or where a test has got to. It cannot tell you any result.',
   'ai.chat.replyArrived': 'The assistant has replied.',
   'ai.chat.failed': 'That did not go through, or the reply was cut short.',
+  'ai.chat.rateLimited': 'Too many messages just now. You can try again in {seconds}s.',
+  'ai.chat.rateLimitedNoWait': 'Too many messages just now. Try again in a moment.',
   'ai.chat.escalation.title': 'Please get help now',
   'ai.chat.escalation.note':
     'This is a safety message from Medora, not an answer from the assistant.',

@@ -1,6 +1,7 @@
 import { Link, useRouteError } from 'react-router-dom';
 
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { Logo } from '@/shared/components/branding';
 
@@ -10,8 +11,10 @@ import { Logo } from '@/shared/components/branding';
  * codes appear as secondary captions only.
  *
  * The shell names the browser tab from the same `title` it renders as the
- * `h1`, so a 404 in history is distinguishable from a 403 (WCAG 2.4.2). These
- * three strings are English literals, unlike the auth branch's: they belong to
+ * `h1`, so a 404 in history is distinguishable from a 403 (WCAG 2.4.2). The
+ * 403 is translated (`errorPage.forbidden.*`): every staff role meets it on a
+ * URL of another role's area. The 404 and route-error strings are still
+ * English literals, unlike the auth branch's: they belong to
  * the ~2,045 untranslated feature-interior strings `docs/handoff/i18n.md` §6
  * tracks, and inventing translations for them here would put four unverified
  * clinical-adjacent renderings in the catalogue for no gain.
@@ -55,11 +58,12 @@ export function NotFoundPage() {
 }
 
 export function ForbiddenPage() {
+  const t = useT();
   return (
     <ErrorPageShell
       code="403"
-      title="You don't have access to this page"
-      description="Your account doesn't include permission to view this area. If you believe this is a mistake, contact your administrator."
+      title={t('errorPage.forbidden.title')}
+      description={t('errorPage.forbidden.description')}
     />
   );
 }

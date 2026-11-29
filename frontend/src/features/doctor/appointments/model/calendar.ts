@@ -1,4 +1,5 @@
 import { hashString } from '@/features/shared-domain/patient-identity';
+import { wallClockIn } from '@/i18n';
 
 import type { Appointment } from './types';
 
@@ -81,17 +82,28 @@ export function monthGrid(key: DateKey): ReadonlyArray<readonly MonthCell[]> {
   return weeks;
 }
 
-export function appointmentDateKey(appointment: Appointment): DateKey {
-  return toDateKey(new Date(appointment.dateTime));
+/**
+ * The appointment's civil day. With `timeZone` (the clinic's; `null` for the
+ * device's) it is read on that zone's wall clock — the reschedule and
+ * propose dialogs, whose slots are clinic-clock times. Without it, the
+ * device's local day, as the calendar views read it.
+ */
+export function appointmentDateKey(appointment: Appointment, timeZone?: string | null): DateKey {
+  const instant = new Date(appointment.dateTime);
+  return timeZone === undefined ? toDateKey(instant) : wallClockIn(instant, timeZone).date;
 }
 
-/** Group (already filtered) appointments per day, sorted by start time. */
+/**
+ * Group (already filtered) appointments per day, sorted by start time; the
+ * day read in `timeZone` when one is given (see `appointmentDateKey`).
+ */
 export function groupByDate(
   appointments: readonly Appointment[],
+  timeZone?: string | null,
 ): ReadonlyMap<DateKey, readonly Appointment[]> {
   const map = new Map<DateKey, Appointment[]>();
   for (const appointment of appointments) {
-    const key = appointmentDateKey(appointment);
+    const key = appointmentDateKey(appointment, timeZone);
     const bucket = map.get(key);
     if (bucket) bucket.push(appointment);
     else map.set(key, [appointment]);
@@ -124,18 +136,27 @@ export interface SlotAvailability {
  * different days look organically different; over HTTP it is off, because
  * a slot marked busy by a seed would be invented unavailability, and the
  * server alone decides what its working hours allow.
+ *
+ * With `timeZone` (the clinic's; `null` for the device's) a booking's slot is
+ * read on that zone's wall clock, matching the clinic-clock slot labels;
+ * without it, on the device's clock as before.
  */
 export function slotAvailabilityFor(
   dateKey: DateKey,
   dayAppointments: readonly Appointment[],
   simulateBusy = true,
+  timeZone?: string | null,
 ): readonly SlotAvailability[] {
+  const slotOf = (hours: number, minutes: number) =>
+    `${String(hours).padStart(2, '0')}:${minutes < 30 ? '00' : '30'}`;
   const booked = new Set(
     dayAppointments
       .filter((a) => a.status !== 'cancelled' && a.status !== 'no-show')
       .map((a) => {
         const date = new Date(a.dateTime);
-        return `${String(date.getHours()).padStart(2, '0')}:${date.getMinutes() < 30 ? '00' : '30'}`;
+        if (timeZone === undefined) return slotOf(date.getHours(), date.getMinutes());
+        const { minutes } = wallClockIn(date, timeZone);
+        return slotOf(Math.floor(minutes / 60), minutes % 60);
       }),
   );
   const seed = hashString(dateKey);

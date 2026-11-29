@@ -4,8 +4,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider, LocaleSwitcher, setFormatLocale } from '@/i18n';
 import type { Permission } from '@/types/auth';
 
 import { PhiAccessProvider } from '../phi';
@@ -105,9 +106,9 @@ describe('the table', () => {
     expect(
       screen.queryByRole('button', { name: /^Reveal patient name for APT-/ }),
     ).not.toBeInTheDocument();
-    expect(
-      screen.getAllByText(/Revealing is not permitted for your role/).length,
-    ).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Revealing is not permitted for your role/).length).toBeGreaterThan(
+      0,
+    );
   });
 
   it('offers the justified reveal once the role holds it (ADM-10)', async () => {
@@ -182,10 +183,7 @@ describe('capability gating', () => {
     renderPage();
     await screen.findByText('APT-2404');
 
-    expect(await openRowMenu(user, 'APT-2404')).toEqual([
-      'View detail',
-      'Cancel administratively',
-    ]);
+    expect(await openRowMenu(user, 'APT-2404')).toEqual(['View detail', 'Cancel administratively']);
   });
 
   it('never offers an intervention on a closed appointment, whatever the role holds', async () => {
@@ -244,9 +242,54 @@ describe('bulk actions', () => {
       const stored: unknown = JSON.parse(
         window.localStorage.getItem('medora.admin.appointments.v1') ?? '{}',
       );
-      const appointments = (stored as { appointments?: { reference: string; lastNudgedAt: string | null }[] })
-        .appointments;
-      expect(appointments?.find((entry) => entry.reference === 'APT-2401')?.lastNudgedAt).not.toBeNull();
+      const appointments = (
+        stored as { appointments?: { reference: string; lastNudgedAt: string | null }[] }
+      ).appointments;
+      expect(
+        appointments?.find((entry) => entry.reference === 'APT-2401')?.lastNudgedAt,
+      ).not.toBeNull();
     });
+  });
+});
+
+describe('the status filter', () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    setFormatLocale('en');
+  });
+
+  it('follows a language switch without a reload, "All statuses" included', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    const user = userEvent.setup();
+    render(
+      <LocaleProvider>
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/admin/appointments']}>
+            <PhiAccessProvider>
+              <LocaleSwitcher />
+              <AppointmentOversightSection />
+            </PhiAccessProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </LocaleProvider>,
+    );
+    await screen.findByText('APT-2401');
+
+    const filter = () => screen.getByRole('combobox', { name: 'Filter by status' });
+    expect(filter()).toHaveTextContent('All statuses');
+
+    await user.click(screen.getByRole('combobox', { name: 'Language' }));
+    await user.click(screen.getByRole('option', { name: 'العربية' }));
+    await waitFor(() => {
+      expect(filter()).toHaveTextContent('كل الحالات');
+    });
+
+    await user.click(filter());
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    const labels = options.map((option) => option.textContent?.trim() ?? '');
+    expect(labels).toContain('قيد الانتظار');
+    expect(labels).toContain('بانتظار المريض');
+    expect(labels).not.toContain('Pending');
+    expect(labels).not.toContain('All statuses');
   });
 });

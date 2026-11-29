@@ -11,7 +11,7 @@
  *
  * Both need `patients.manageAccounts` at hospital scope; a record the
  * caller's hospital does not hold is a 404. Refusals carry a stable `code`:
- * `link_code_invalid` and `account_not_patient` (400), `account_already_linked`,
+ * `link_code_invalid` and `account_not_patient` (422), `account_already_linked`,
  * `patient_already_linked` and `patient_account_not_linked` (409).
  *
  * The patient payloads do not say whether a record is linked, so this

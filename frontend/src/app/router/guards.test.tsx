@@ -70,7 +70,12 @@ function LoginPad() {
  * forever.
  */
 function renderGuard(guard: React.ReactElement, initialPath = '/doctor/labs') {
-  return render(
+  return render(guardTree(guard, initialPath));
+}
+
+/** The tree `renderGuard` mounts — re-rendered as is to show the guard a changed session. */
+function guardTree(guard: React.ReactElement, initialPath = '/doctor/labs') {
+  return (
     <MemoryRouter
       initialEntries={[initialPath]}
       future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
@@ -86,7 +91,7 @@ function renderGuard(guard: React.ReactElement, initialPath = '/doctor/labs') {
         <Route path="/doctor/patients/:id" element={<h1>Patient record</h1>} />
         <Route path="/admin" element={<h1>Admin area</h1>} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
 }
 
@@ -167,6 +172,31 @@ describe('RequireRole', () => {
     renderGuard(<RequireRole role="doctor" />);
 
     expect(screen.getByText(/403/i)).toBeInTheDocument();
+  });
+
+  it('takes a user whose role changed mid-session to the new role home, still signed in', () => {
+    signedInAs('doctor');
+    const view = renderGuard(<RequireRole role="doctor" />);
+    expect(screen.getByRole('heading', { name: 'Labs' })).toBeInTheDocument();
+
+    // An administrator changed the role; the session was adopted, not ended.
+    signedInAs('admin');
+    view.rerender(guardTree(<RequireRole role="doctor" />));
+
+    expect(screen.getByRole('heading', { name: 'Admin area' })).toBeInTheDocument();
+    expect(screen.queryByText(/403/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Login' })).not.toBeInTheDocument();
+  });
+
+  it('still answers 403 to a role that was never let in on this route', () => {
+    signedInAs('admin');
+    const view = renderGuard(<RequireRole role="doctor" />);
+    expect(screen.getByText(/403/i)).toBeInTheDocument();
+
+    view.rerender(guardTree(<RequireRole role="doctor" />));
+
+    expect(screen.getByText(/403/i)).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Admin area' })).not.toBeInTheDocument();
   });
 });
 

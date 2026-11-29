@@ -16,7 +16,7 @@ import {
   Textarea,
   type BadgeVariant,
 } from '@/components/ui';
-import { formatDate, formatTime, useT, type MessageKey, type TranslateFn } from '@/i18n';
+import { useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 
@@ -25,6 +25,8 @@ import {
   useRescheduleRequestDecisionMutation,
   useRescheduleRequestsQuery,
 } from '../api/useAppointmentsQuery';
+import { useClinicZone } from '../hooks/useClinicZone';
+import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import {
   REJECT_REASON_MAX,
   REJECT_REASON_MIN,
@@ -48,6 +50,9 @@ import type { Appointment } from '../model/types';
  * Approving can meet `409 slot_taken`: someone took the requested slot while
  * the request waited. The server then moves nothing and the request stays
  * pending — the row says so and keeps offering Reject.
+ *
+ * Times are shown on the clinic's wall clock (`clinicTimezone`), as the
+ * published slots they were requested from are.
  */
 
 const STATUS_KEY: Readonly<Record<RescheduleRequestStatus, MessageKey>> = {
@@ -66,7 +71,8 @@ const STATUS_VARIANT: Readonly<Record<RescheduleRequestStatus, BadgeVariant>> = 
   superseded: 'neutral',
 };
 
-const at = (iso: string) => `${formatDate(iso)} ${formatTime(iso)}`;
+const atIn = (iso: string, zone: string | null) =>
+  `${formatDateIn(iso, zone)} ${formatTimeIn(iso, zone)}`;
 
 function isSlotTaken(error: unknown): boolean {
   return isApiError(error) && error.kind === 'conflict' && error.code === 'slot_taken';
@@ -75,6 +81,8 @@ function isSlotTaken(error: unknown): boolean {
 /** The sentence for a refusal other than `slot_taken`. */
 function refusalMessage(t: TranslateFn, error: unknown): string {
   if (isApiError(error)) {
+    // 503 `service_unavailable`: the doctor's schedule is locked mid-change.
+    if (error.code === 'service_unavailable') return t('appointments.error.scheduleBusy');
     if (error.kind === 'not_found') return t('rescheduleRequests.error.notFound');
     if (error.kind === 'conflict') {
       return error.code === 'stale_write'
@@ -103,6 +111,8 @@ export function RescheduleRequestsPage() {
   const query = useRescheduleRequestsQuery('pending');
   const book = useAppointmentsQuery();
   const decide = useRescheduleRequestDecisionMutation();
+  const clinic = useClinicZone();
+  const at = (iso: string) => atIn(iso, clinic.zone);
 
   const [approving, setApproving] = useState<RescheduleRequest | null>(null);
   const [rejecting, setRejecting] = useState<RescheduleRequest | null>(null);
@@ -208,6 +218,25 @@ export function RescheduleRequestsPage() {
             </Button>
           }
         />
+
+        {/*
+         * The book names each request's patient and current time. A failed
+         * read would otherwise leave every row saying "Not available" with
+         * no reason given, so it is reported once, with a retry.
+         */}
+        {book.isError && !query.isPending && !query.isError && query.data.length > 0 ? (
+          <Alert
+            variant="warning"
+            title={t('rescheduleRequests.bookError.title')}
+            actions={
+              <Button size="sm" variant="secondary" onClick={() => void book.refetch()}>
+                {t('rescheduleRequests.bookError.retry')}
+              </Button>
+            }
+          >
+            {t('rescheduleRequests.bookError.body')}
+          </Alert>
+        ) : null}
 
         <Card>
           {query.isPending ? (

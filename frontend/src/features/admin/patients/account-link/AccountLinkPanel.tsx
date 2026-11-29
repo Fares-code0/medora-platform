@@ -58,7 +58,12 @@ function linkFailure(t: TranslateFn, error: unknown): string {
         return t('accountLink.error.patientAlreadyLinked');
     }
     if (error.kind === 'not_found') return t('accountLink.error.notFound');
-    if (error.kind === 'rate_limited') return t('accountLink.error.rateLimited');
+    if (error.kind === 'rate_limited') {
+      // `Retry-After` when the server sent one; without it, "a moment".
+      return error.retryAfterSeconds > 0
+        ? t('accountLink.error.rateLimitedFor', { seconds: error.retryAfterSeconds })
+        : t('accountLink.error.rateLimited');
+    }
     if (error.kind === 'forbidden') return t('accountLink.error.forbidden');
   }
   return t('accountLink.error.linkGeneric');

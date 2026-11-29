@@ -193,6 +193,25 @@ describe('the queue', () => {
       await screen.findByRole('heading', { name: 'No pending reschedule requests' }, LOAD),
     ).toBeInTheDocument();
   });
+
+  it('says so, with a retry, when the book cannot be read — not only "Not available"', async () => {
+    const book = vi
+      .spyOn(appointmentService, 'listAppointments')
+      .mockRejectedValue(Object.assign(new Error('x'), { kind: 'server', ref: 'ERR-2' }));
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    renderQueue();
+
+    expect(
+      await screen.findByText("Couldn't load your appointment book", undefined, LOAD),
+    ).toBeInTheDocument();
+    const row = await findRow();
+    expect(within(row).getByText('Not available')).toBeInTheDocument();
+
+    book.mockResolvedValue([APPOINTMENT]);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await within(row).findByText('Layla Haddad', undefined, LOAD)).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load your appointment book")).not.toBeInTheDocument();
+  });
 });
 
 describe('deciding', () => {
@@ -291,6 +310,29 @@ describe('deciding', () => {
 
     expect(
       await within(dialog).findByText(/no longer pending/, undefined, LOAD),
+    ).toBeInTheDocument();
+  });
+
+  it('asks for a moment while the schedule is being changed (503 service_unavailable)', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    vi.spyOn(rescheduleRequestService, 'reject').mockRejectedValue(
+      Object.assign(new Error('busy'), {
+        kind: 'server',
+        ref: 'HTTP-503',
+        code: 'service_unavailable',
+      }),
+    );
+    renderQueue();
+
+    const row = await findRow();
+    await userEvent.click(within(row).getByRole('button', { name: /^Reject the/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject this reschedule request?' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Fully booked');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject request' }));
+
+    expect(
+      await within(dialog).findByText(/Try again in a moment/, undefined, LOAD),
     ).toBeInTheDocument();
   });
 });

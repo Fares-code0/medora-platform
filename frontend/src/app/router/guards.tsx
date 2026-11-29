@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react';
+
 import { Navigate, Outlet, useLocation, useSearchParams } from 'react-router-dom';
 
 import { useAuth, useCan } from '@/app/providers';
@@ -49,11 +51,34 @@ export function RequireAuth() {
   return <Outlet />;
 }
 
-/** Layer 2 — role. Wrong role renders 403 (in place, no redirect loop). */
+/**
+ * Layer 2 — role.
+ *
+ * A role change mid-session never signs the user out (the session is adopted,
+ * `AuthProvider`): when the account this guard has already let in comes back
+ * with another role, it is taken to the new role's home instead of being left
+ * on a 403 for an area it was using a moment ago. A wrong role that was never
+ * let in here — a URL typed or followed into another role's area — still
+ * renders the 403 in place (no redirect loop, and the user is told why).
+ *
+ * "Let in" is remembered per account *and* per role, so the same guard
+ * instance reused by the router for another role's branch does not turn a
+ * typed URL into a redirect.
+ */
 export function RequireRole({ role }: { role: Role }) {
   const { user } = useAuth();
+  const admits = user?.role === role;
+  const admission = user === null ? null : `${user.id}:${role}`;
+  const [admitted, setAdmitted] = useState<string | null>(null);
 
-  if (user?.role !== role) {
+  useEffect(() => {
+    if (admits) setAdmitted(admission);
+  }, [admits, admission]);
+
+  if (!admits) {
+    if (user !== null && admitted === admission) {
+      return <Navigate to={workspaceFor(user.role).home} replace />;
+    }
     return <ForbiddenPage />;
   }
 
