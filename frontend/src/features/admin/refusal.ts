@@ -1,5 +1,21 @@
 import { NETWORK_WRITE_OUTCOME_UNKNOWN } from '@/api/errors';
-import { isApiError } from '@/types/api';
+import { formatLocale, translate } from '@/i18n';
+import { isApiError, type ApiError } from '@/types/api';
+
+/**
+ * 403 `hospital_scope_required`: the caller holds the capability, but the
+ * route is a hospital function and the session is not scoped to one hospital
+ * (a Platform Admin) — `appointment-oversight.service.ts`,
+ * `operations.service.ts`, `record-issue.service.ts`. Saying "you lack a
+ * permission" would send them to the permission matrix, which cannot help.
+ * Translated in the active UI locale; these helpers are called outside React.
+ */
+function isHospitalScopeRequired(error: ApiError): boolean {
+  return error.kind === 'forbidden' && error.code === 'hospital_scope_required';
+}
+
+const hospitalScopeRequired = () =>
+  translate(formatLocale(), 'admin.refusal.hospitalScopeRequired');
 
 /**
  * Why an administrator's request was refused, in words they can act on
@@ -30,6 +46,7 @@ export function adminRefusal(error: unknown): string {
         : sentence(first);
     }
     case 'forbidden':
+      if (isHospitalScopeRequired(error)) return hospitalScopeRequired();
       return 'Your account does not hold the permission this needs. Nothing was changed.';
     case 'not_found':
       return 'That record is no longer on the platform. Refresh and try again.';
@@ -53,6 +70,7 @@ export function adminRefusal(error: unknown): string {
  */
 export function loadFailureDescription(error: unknown): string | undefined {
   if (!isApiError(error)) return undefined;
+  if (isHospitalScopeRequired(error)) return hospitalScopeRequired();
   if (error.kind === 'forbidden') {
     return 'Your account does not hold the permission this section needs.';
   }

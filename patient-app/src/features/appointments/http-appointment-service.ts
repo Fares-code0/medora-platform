@@ -63,6 +63,7 @@ function toEvent(wire: WireAppointmentEvent, index: number): AppointmentEvent {
     at: wire.occurredAt,
     fromStatus: wire.fromStatus,
     toStatus: wire.toStatus,
+    action: wire.action,
     actor: wire.actor,
     reason: wire.reason,
   };

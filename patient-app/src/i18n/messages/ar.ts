@@ -639,7 +639,7 @@ export const ar: Messages = {
   'department.empty.title': 'لا يوجد أطباء مدرجون هنا بعد',
   'department.empty.body': 'جرّب قسمًا آخر، أو ابحث بالاسم من صفحة البحث عن طبيب.',
   'clinic.singleClinicNote':
-    'يخدم ميدورا عيادة واحدة. البحث في مستشفيات أخرى وعرض المسافة إليها ليسا جزءًا من هذه النسخة.',
+    'عرض المسافة إلى المستشفى ليس جزءًا من هذه النسخة.',
   // The backend sends `Weekday` as a lowercase literal. An unrecognised
   // value falls back to the server's own string rather than to a guess.
   'weekday.sunday': 'الأحد',
@@ -692,6 +692,9 @@ export const ar: Messages = {
   'appointment.history': 'السجل',
   'appointment.event.a11y': 'قام {actor} بتحديث هذا في {when}',
   'appointment.event.a11yStatus': 'غيّر {actor} الحالة إلى {status} في {when}',
+  'appointment.event.actor.patient': 'أنت',
+  'appointment.event.actor.clinic': 'العيادة',
+  'appointment.event.actor.system': 'ميدورا',
 
   'appointment.action.reschedule': 'طلب إعادة الجدولة',
   'appointment.action.cancel': 'إلغاء الموعد',
@@ -703,6 +706,7 @@ export const ar: Messages = {
   'appointment.error.slotTaken': 'حجز شخص آخر هذا الوقت. ما أدخلته محفوظ — اختر وقتًا آخر.',
   'appointment.error.requestPending':
     'لديك طلب لتغيير الموعد بانتظار المستشفى. اسحبه أولًا قبل أن تطلب وقتًا مختلفًا.',
+  'appointment.error.notFound': 'لم يعد هذا الموعد أو الطلب متاحًا. وتم تحديث الشاشة.',
   'appointment.error.conflict': 'تغيّر هذا الموعد أثناء عملك عليه. وتم تحديثه.',
   'appointment.error.insurance': 'التأمين المسجَّل لديك لا يغطي هذا الحجز في هذا المستشفى.',
   'appointment.error.visitType': 'اختر نوع الزيارة للمتابعة.',

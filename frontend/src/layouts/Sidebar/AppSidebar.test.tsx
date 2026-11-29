@@ -513,6 +513,9 @@ describe('AppSidebar Appointments group', () => {
       ['Add Appointment', '/doctor/appointments/new'],
       ['Upcoming Time Off', '/doctor/appointments/time-off'],
       ['Block Time Off', '/doctor/appointments/time-off/new'],
+      // Shown because the rendered doctor holds `appointments.manageOwn`.
+      ['Reschedule Requests', '/doctor/appointments/reschedule-requests'],
+      ['Published Slots', '/doctor/appointments/published-slots'],
     ]);
     expect(screen.queryByRole('link', { name: /book=/ })).not.toBeInTheDocument();
   });

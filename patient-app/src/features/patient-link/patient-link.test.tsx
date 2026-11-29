@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 
 import { useQuery, QueryClientProvider, type QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
-import { AccessibilityInfo, Text } from 'react-native';
+import { AccessibilityInfo, AppState, Text, type AppStateStatus } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { apiClient } from '@/api/client';
@@ -14,12 +14,18 @@ import { SessionProvider, useSession } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
 import { LocaleProvider, type Locale } from '@/i18n';
 import { createInMemorySecureStore } from '@/storage/secure-store';
+import { renderWithProviders } from '@/test/render';
 import { ThemeProvider } from '@/theme';
 import type { ApiError } from '@/types/api';
 
 import { formatCountdown, groupCode, secondsUntil, spokenCode } from './code';
 import { LinkRecordBanner } from './components/LinkRecordBanner';
 import { PatientLinkProbe } from './components/PatientLinkProbe';
+import {
+  LINK_POLL_WHILE_CODE_SHOWN_MS,
+  usePollLinkWhileCodeShown,
+  useRefetchLinkOnForeground,
+} from './hooks';
 import { httpPatientLinkService } from './http-patient-link-service';
 import type { PatientLinkState } from './model/types';
 import { LinkRecordScreen } from './screens/LinkRecordScreen';
@@ -348,6 +354,41 @@ describe('the link screen', () => {
     await waitFor(() => expect(issue).toHaveBeenCalledTimes(2));
   });
 
+  it('keeps the code on screen when a background re-read of the state fails', async () => {
+    const getState = track(
+      jest.spyOn(patientLinkService, 'getState').mockResolvedValue(UNLINKED),
+    );
+    track(
+      jest.spyOn(patientLinkService, 'issueCode').mockResolvedValue({
+        code: 'K7XM2PQR',
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+      }),
+    );
+    const t = await mount(
+      <SignedIn>
+        <LinkRecordScreen />
+      </SignedIn>,
+    );
+    fireEvent.press(await t.view.findByTestId('link-code-generate'));
+    expect(await t.view.findByTestId('link-code-value')).toBeTruthy();
+
+    // A refusal the query client does not retry, so the error lands at once
+    // (a network failure is retried with back-off, then lands the same way).
+    getState.mockRejectedValue(apiError({ kind: 'rate_limited', retryAfterSeconds: 30 }));
+    await act(async () => {
+      await t.queryClient.invalidateQueries({ queryKey: ['patient-link'] });
+    });
+    await waitFor(() =>
+      expect(t.queryClient.getQueryState(['patient-link'])?.status).toBe('error'),
+    );
+    // Let the observer's batched notification re-render the screen.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(t.view.getByTestId('link-code-value').props.children).toBe('K7XM 2PQR');
+    expect(t.view.queryByTestId('link-record-state-error')).toBeNull();
+  });
+
   it('shows an expired code as expired and offers a new one', async () => {
     const announce = track(jest.spyOn(AccessibilityInfo, 'announceForAccessibility'));
     track(jest.spyOn(patientLinkService, 'getState').mockResolvedValue(UNLINKED));
@@ -470,5 +511,54 @@ describe('switching accounts', () => {
     });
     await waitFor(() => expect(t.queryClient.getQueryData(['patient-link'])).toBeUndefined());
     expect(t.status()).toBe('authenticated');
+  });
+});
+
+describe('a desk link made while the app sat idle is picked up (R-22)', () => {
+  function Foreground() {
+    useRefetchLinkOnForeground();
+    return null;
+  }
+  function Poll({ active }: { active: boolean }) {
+    usePollLinkWhileCodeShown(active);
+    return null;
+  }
+
+  it('re-reads the link state when the app returns to the foreground', () => {
+    let handler: ((next: AppStateStatus) => void) | undefined;
+    const remove = jest.fn();
+    track(
+      jest.spyOn(AppState, 'addEventListener').mockImplementation((_type, listener) => {
+        handler = listener;
+        return { remove };
+      }),
+    );
+    const view = renderWithProviders(<Foreground />);
+    const invalidate = track(jest.spyOn(view.queryClient, 'invalidateQueries'));
+
+    act(() => handler?.('background'));
+    expect(invalidate).not.toHaveBeenCalled();
+    act(() => handler?.('active'));
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['patient-link'] });
+    view.unmount();
+    expect(remove).toHaveBeenCalled();
+  });
+
+  it('polls while a live code is on screen, and stops when it is not', () => {
+    jest.useFakeTimers();
+    try {
+      const view = renderWithProviders(<Poll active />);
+      const invalidate = track(jest.spyOn(view.queryClient, 'invalidateQueries'));
+      act(() => jest.advanceTimersByTime(LINK_POLL_WHILE_CODE_SHOWN_MS));
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: ['patient-link'] });
+
+      invalidate.mockClear();
+      view.rerender(<Poll active={false} />);
+      act(() => jest.advanceTimersByTime(LINK_POLL_WHILE_CODE_SHOWN_MS * 3));
+      expect(invalidate).not.toHaveBeenCalled();
+      view.unmount();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

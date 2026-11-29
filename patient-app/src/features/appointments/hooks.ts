@@ -149,11 +149,19 @@ export function useBookAppointment() {
   });
 }
 
+/**
+ * Cancelling. The cache is refetched on EVERY outcome, not only success
+ * (audit R-22): a 409 means the appointment changed under the patient and
+ * a 404 that it is gone, and in both the cached `availableActions` are
+ * wrong — the failure copy says "It has been refreshed", so it must be.
+ * The same rule `useBookAppointment` and `useWithdrawRescheduleRequest`
+ * already keep.
+ */
 export function useCancelAppointment(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (request: CancelRequest) => appointmentService.cancel(id, request),
-    onSuccess: () => {
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: appointmentKeys.all });
     },
   });

@@ -80,7 +80,7 @@ export function RescheduleRequestPanel({
       announce(t('reschedule.withdraw.done'));
     } catch (error) {
       setConfirmOpen(false);
-      const failure = classifyActionError(error);
+      const failure = classifyActionError(error, 'appointment');
       const message =
         failure.detail === null
           ? t(failure.messageKey)

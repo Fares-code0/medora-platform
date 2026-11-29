@@ -13,8 +13,9 @@ import type { HealthService, LabTest } from './model/types';
  *
  * `results` on a wire lab order (`{ available: false, reason }`) is
  * dropped here rather than mapped: the domain `LabTest` has no result
- * slot, and the endpoint schema is strict, so a server that began to send
- * one would be refused before it got this far.
+ * slot. Undeclared keys are stripped by the endpoint schema before they
+ * get this far, and `results.available` is `literal(false)`, so a server
+ * that began to release one is refused at the seam.
  */
 function toLabTest(wire: WireLabOrder): LabTest {
   return {

@@ -843,6 +843,227 @@ export const en = {
   'notifications.row.pinned': 'Pinned',
   'notifications.row.starred': 'Starred',
   'notifications.row.patient': 'Patient:',
+  /* ── Reschedule requests (ADR-049) and patient account linking (ADR-048) ── */
+  'nav.appointmentsRescheduleRequests': 'Reschedule Requests',
+  'route.rescheduleRequests': 'Reschedule requests',
+  'rescheduleRequests.caption':
+    'Patients asking, from the app, to move an appointment to another time.',
+  'rescheduleRequests.loading': 'Loading reschedule requests',
+  'rescheduleRequests.error': "Couldn't load reschedule requests",
+  'rescheduleRequests.empty': 'No pending reschedule requests',
+  'rescheduleRequests.emptyHint':
+    'When a patient asks to move an appointment from the app, the request appears here.',
+  'rescheduleRequests.listLabel': 'Pending reschedule requests',
+  'rescheduleRequests.unknownPatient': 'Appointment {reference}',
+  'rescheduleRequests.unavailable': 'Not available',
+  'rescheduleRequests.field.current': 'Current time',
+  'rescheduleRequests.field.requested': 'Requested time',
+  'rescheduleRequests.field.received': 'Received',
+  'rescheduleRequests.field.note': "Patient's note",
+  'rescheduleRequests.requestedValue': '{time} · {minutes} min',
+  'rescheduleRequests.status.pending': 'Pending',
+  'rescheduleRequests.status.approved': 'Approved',
+  'rescheduleRequests.status.rejected': 'Rejected',
+  'rescheduleRequests.status.withdrawn': 'Withdrawn',
+  'rescheduleRequests.status.superseded': 'Superseded',
+  'rescheduleRequests.approve': 'Approve',
+  'rescheduleRequests.approveLabel': 'Approve the reschedule request for {patient}',
+  'rescheduleRequests.reject': 'Reject',
+  'rescheduleRequests.rejectLabel': 'Reject the reschedule request for {patient}',
+  'rescheduleRequests.confirmApprove.title': 'Move this appointment?',
+  'rescheduleRequests.confirmApprove.body':
+    "{patient}'s appointment moves to {requested}. Its current time is freed.",
+  'rescheduleRequests.confirmApprove.confirm': 'Approve and move',
+  'rescheduleRequests.confirmApprove.keep': 'Not now',
+  'rescheduleRequests.rejectDialog.title': 'Reject this reschedule request?',
+  'rescheduleRequests.rejectDialog.body':
+    'The appointment stays at its current time. Your reason is kept with the request.',
+  'rescheduleRequests.rejectDialog.reasonLabel': 'Reason',
+  'rescheduleRequests.rejectDialog.reasonHint': 'Between {min} and {max} characters.',
+  'rescheduleRequests.rejectDialog.reasonTooShort': 'Enter at least {min} characters.',
+  'rescheduleRequests.rejectDialog.confirm': 'Reject request',
+  'rescheduleRequests.rejectDialog.cancel': 'Keep pending',
+  'rescheduleRequests.slotTaken.title': 'The requested time is no longer free',
+  'rescheduleRequests.slotTaken.body':
+    'That slot was taken while the request waited, so the appointment was not moved. The request stays pending: reject it with a reason so the patient can choose another time.',
+  'rescheduleRequests.toast.approved': 'Appointment moved',
+  'rescheduleRequests.toast.rejected': 'Request rejected',
+  'rescheduleRequests.toast.failed': 'The request was not decided',
+  'rescheduleRequests.error.notPending':
+    'This request is no longer pending: the patient withdrew it, the appointment changed, or it was already decided. The list has been refreshed.',
+  'rescheduleRequests.error.notFound':
+    'This request is no longer in your book. The list has been refreshed.',
+  'rescheduleRequests.error.stale':
+    'The appointment changed while you were deciding. The list has been refreshed; try again.',
+  'rescheduleRequests.error.generic': 'Nothing was changed. Try again.',
+  'accountLink.title': 'Patient app account',
+  'accountLink.description':
+    "Link this record to the patient's Medora app account, at the desk, with the code the app shows and an identity document checked in person.",
+  'accountLink.stateUnknown':
+    'This page cannot show whether an app account is already linked; the server answers that when you link or unlink.',
+  'accountLink.link': 'Link app account',
+  'accountLink.unlink': 'Unlink app account',
+  'accountLink.linked.title': 'App account linked',
+  'accountLink.linked.body': 'Linked {time}.',
+  'accountLink.unlinked.title': 'App account unlinked',
+  'accountLink.linkDialog.title': 'Link a patient app account',
+  'accountLink.linkDialog.body':
+    'Ask the patient to open the Medora app and show their linking code. Check an identity document in person before you link.',
+  'accountLink.linkDialog.confirm': 'Link account',
+  'accountLink.linkDialog.cancel': 'Cancel',
+  'accountLink.linkDialog.failed': 'Nothing was linked',
+  'accountLink.code.label': 'Linking code',
+  'accountLink.code.placeholder': 'e.g. ABCD-EFGH',
+  'accountLink.code.hint':
+    "8 characters, as shown in the patient's app. A code lasts 15 minutes and works once.",
+  'accountLink.code.invalid': 'Enter the 8-character code exactly as the app shows it.',
+  'accountLink.document.label': 'Identity document checked',
+  'accountLink.document.placeholder': 'Select the document…',
+  'accountLink.document.nationalId': 'National ID card',
+  'accountLink.document.passport': 'Passport',
+  'accountLink.document.residencePermit': 'Residence permit',
+  'accountLink.document.drivingLicence': 'Driving licence',
+  'accountLink.attest.label':
+    'I checked this document in person, and its holder is the patient on this record.',
+  'accountLink.attest.description': 'Only the document type is recorded, never its number.',
+  'accountLink.unlinkDialog.title': 'Unlink the patient app account?',
+  'accountLink.unlinkDialog.body':
+    'The app account loses this record and is signed out on every device at once. Its personal assistant conversations are deleted. The patient can link again at the desk with a new code.',
+  'accountLink.unlinkDialog.confirm': 'Unlink and sign out',
+  'accountLink.unlinkDialog.cancel': 'Keep linked',
+  'accountLink.toast.linked': 'Account linked',
+  'accountLink.toast.unlinked': 'Account unlinked',
+  'accountLink.toast.unlinkFailed': 'Nothing was unlinked',
+  'accountLink.error.codeInvalid':
+    'The code is unknown, expired or already used. Ask the patient to issue a new code in the app.',
+  'accountLink.error.notPatientAccount': 'That code does not belong to a patient account.',
+  'accountLink.error.accountAlreadyLinked':
+    'The account showing this code is already linked to another patient record.',
+  'accountLink.error.patientAlreadyLinked':
+    'This record is already linked to an app account. Unlink it first if it is the wrong account.',
+  'accountLink.error.notFound':
+    'Your hospital does not hold this patient record, or it no longer exists.',
+  'accountLink.error.rateLimited': 'Too many attempts. Wait a moment, then try again.',
+  'accountLink.error.forbidden': 'Your account is not allowed to manage patient accounts.',
+  'accountLink.error.linkGeneric': 'The server did not link the account. Try again.',
+  'accountLink.error.notLinked': 'This record is not linked to an app account.',
+  'accountLink.error.unlinkGeneric': 'The server did not unlink the account. Try again.',
+  'accountLink.unlinked.body': {
+    one: 'Unlinked {time}. {count} session was signed out.',
+    other: 'Unlinked {time}. {count} sessions were signed out.',
+  },
+  'admin.refusal.hospitalScopeRequired':
+    'This is a hospital function. Your account is not scoped to a single hospital, so it cannot open it here — sign in with a hospital administrator account for that hospital.',
+  'rescheduleRequests.openAppointment': 'Open appointment {reference}',
+  /* ── Published slots (DR-10, OD-08) ── */
+  'nav.appointmentsPublishedSlots': 'Published Slots',
+  'route.publishedSlots': 'Published slots',
+  'publishedSlots.caption':
+    'The online times you offer patients at your hospital. Patients book them from the app.',
+  'publishedSlots.zone.loading': 'Loading the clinic time zone',
+  'publishedSlots.zone.error': "Couldn't load the clinic time zone",
+  'publishedSlots.zone.clinic': "Times are in the clinic's time zone ({zone}).",
+  'publishedSlots.zone.device':
+    "Times are in this device's time zone — the server did not report the clinic's.",
+  'publishedSlots.form.title': 'Publish slots',
+  'publishedSlots.form.date': 'Date',
+  'publishedSlots.form.firstStart': 'Start time',
+  'publishedSlots.form.duration': 'Duration (minutes)',
+  'publishedSlots.form.durationHint': 'Between {min} and {max} minutes.',
+  'publishedSlots.form.mode': 'How many slots',
+  'publishedSlots.form.mode.single': 'One slot',
+  'publishedSlots.form.mode.until': 'A series until a last start time',
+  'publishedSlots.form.mode.count': 'A series of a set number',
+  'publishedSlots.form.lastStart': 'Last start time',
+  'publishedSlots.form.count': 'Number of slots',
+  'publishedSlots.form.countHint': 'At most {max} in one request.',
+  'publishedSlots.form.seriesHint':
+    'Slots follow one another back to back, with your {buffer}-minute buffer between them.',
+  'publishedSlots.form.submit': 'Publish slot',
+  'publishedSlots.form.submitMany': {
+    one: 'Publish {count} slot',
+    other: 'Publish {count} slots',
+  },
+  'publishedSlots.preview.label': 'Slots to publish',
+  'publishedSlots.preview.count': {
+    one: '{count} slot will be published:',
+    other: '{count} slots will be published:',
+  },
+  'publishedSlots.preview.overCapTitle': 'Too many slots for one request',
+  'publishedSlots.preview.overCap': {
+    one: 'These settings describe {count} slot; one request publishes at most {max}. Choose a later start, an earlier last start or a smaller number.',
+    other:
+      'These settings describe {count} slots; one request publishes at most {max}. Choose a later start, an earlier last start or a smaller number.',
+  },
+  'publishedSlots.issue.date': 'Choose a date.',
+  'publishedSlots.issue.time': 'Enter a time.',
+  'publishedSlots.issue.duration': 'Enter a whole number of minutes between 5 and 480.',
+  'publishedSlots.issue.count': 'Enter a whole number of at least 1.',
+  'publishedSlots.issue.lastBeforeFirst': 'The last start time must not be before the first.',
+  'publishedSlots.issue.pastMidnight': 'A slot cannot run past midnight in the clinic time zone.',
+  'publishedSlots.issue.skippedTime':
+    'That time does not exist on this date in the clinic time zone (a clock change skips it).',
+  'publishedSlots.issue.past': 'A slot must start in the future.',
+  'publishedSlots.error.publishTitle': 'Nothing was published',
+  'publishedSlots.conflict.pastMidnight':
+    'A slot cannot run past midnight in the clinic time zone.',
+  'publishedSlots.conflict.timeOff': 'It falls in your time off.',
+  'publishedSlots.conflict.appointment':
+    'It overlaps appointment {reference}, including your buffer time.',
+  'publishedSlots.conflict.ownSlot': 'It overlaps one of your published slots.',
+  'publishedSlots.conflict.withinRequest':
+    'Two slots in this request overlap each other, including your buffer time.',
+  'publishedSlots.conflict.generic':
+    'It conflicts with your schedule. Check your time off and appointments, then try again.',
+  'publishedSlots.conflict.inSlot': 'Slot {number}: {reason}',
+  'publishedSlots.conflict.atTime': 'The slot at {time}: {reason}',
+  'publishedSlots.error.fields': 'Some details were refused. They are marked above.',
+  'publishedSlots.error.validation':
+    'The server could not accept these slots. Check them and try again.',
+  'publishedSlots.error.inProgress':
+    'These slots are still being published. Wait a moment, then check the list before trying again.',
+  'publishedSlots.error.employmentEnded':
+    'You have no active employment at this hospital, so no slot can be published.',
+  'publishedSlots.error.noEmployment':
+    'Your account has no active clinical employment, so slots cannot be published or withdrawn.',
+  'publishedSlots.error.forbidden': 'Your account does not have permission to manage your slots.',
+  'publishedSlots.error.network':
+    'The connection was lost. Check the list before trying again; a repeat of the same slots is not published twice.',
+  'publishedSlots.error.publishGeneric': 'The server could not publish the slots. Try again.',
+  'publishedSlots.error.booked':
+    'A patient has booked this slot. Cancel or reschedule the appointment instead. The list has been refreshed.',
+  'publishedSlots.error.withdrawNotFound':
+    'This slot is no longer in your list. The list has been refreshed.',
+  'publishedSlots.error.withdrawGeneric': 'The slot was not withdrawn. Try again.',
+  'publishedSlots.list.title': 'Your slots',
+  'publishedSlots.list.from': 'From',
+  'publishedSlots.list.to': 'To',
+  'publishedSlots.list.windowInvalid': 'Choose an end date on or after the start date.',
+  'publishedSlots.list.loading': 'Loading your slots',
+  'publishedSlots.list.error': "Couldn't load your slots",
+  'publishedSlots.list.empty': 'No slots in these dates',
+  'publishedSlots.list.emptyHint': 'Publish a slot above, or choose other dates.',
+  'publishedSlots.list.label': 'Your published slots',
+  'publishedSlots.list.when': '{date} · {time}',
+  'publishedSlots.list.duration': '{minutes} min',
+  'publishedSlots.list.durationBooked': '{minutes} min · appointment {reference}',
+  'publishedSlots.status.published': 'Open',
+  'publishedSlots.status.booked': 'Booked',
+  'publishedSlots.status.withdrawn': 'Withdrawn',
+  'publishedSlots.status.past': 'Past',
+  'publishedSlots.withdraw': 'Withdraw',
+  'publishedSlots.withdrawLabel': 'Withdraw the slot on {date} at {time}',
+  'publishedSlots.confirmWithdraw.title': 'Withdraw this slot?',
+  'publishedSlots.confirmWithdraw.body':
+    'Patients can no longer book {date} at {time}. Nothing else changes.',
+  'publishedSlots.confirmWithdraw.confirm': 'Withdraw slot',
+  'publishedSlots.confirmWithdraw.keep': 'Keep it open',
+  'publishedSlots.toast.published': {
+    one: '{count} slot published',
+    other: '{count} slots published',
+  },
+  'publishedSlots.toast.withdrawn': 'Slot withdrawn',
+  'publishedSlots.toast.withdrawFailed': 'The slot was not withdrawn',
 } as const;
 
 /**

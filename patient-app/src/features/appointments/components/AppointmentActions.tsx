@@ -79,7 +79,7 @@ export function AppointmentActions({
       toast.show(t('appointment.cancel.done'), 'success');
       announce(t('appointment.cancel.done'));
     } catch (error) {
-      const classified = classifyActionError(error);
+      const classified = classifyActionError(error, 'appointment');
       setFailure(classified);
       announce(t(classified.messageKey));
     } finally {

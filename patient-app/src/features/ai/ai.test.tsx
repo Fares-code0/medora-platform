@@ -246,6 +246,41 @@ describe('turn safety', () => {
   });
 });
 
+describe('the UI locale travels with every turn (R-12)', () => {
+  it.each(['en', 'ar'] as const)(
+    'sends locale %s on the message, never on the create',
+    async (locale) => {
+      const create = jest.spyOn(aiService, 'createConversation').mockResolvedValue({
+        id: 'c1',
+        mode: 'general',
+        title: null,
+        createdAt: '2026-11-01T00:00:00Z',
+      });
+      const send = jest
+        .spyOn(aiService, 'sendMessage')
+        .mockReturnValue(stream([{ type: 'delta', text: 'ok' }, done()]));
+      renderWithProviders(chat('general'), { locale });
+      fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'one');
+      fireEvent.press(screen.getByTestId('ai-composer-send'));
+      await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
+      expect(send.mock.calls[0]?.[3]).toBe(locale);
+      expect(create).toHaveBeenCalledWith('general');
+    },
+  );
+
+  it('puts the locale in the message body the server schema defines', async () => {
+    const open = jest
+      .spyOn(apiClient, 'openStream')
+      .mockResolvedValue({ body: null, text: () => Promise.resolve('') } as unknown as Response);
+    for await (const _ of patientAiEndpoints.sendMessage('c1', 'hi', undefined, 'ar')) void _;
+    expect(open).toHaveBeenCalledWith(
+      'me/ai/conversations/c1/messages',
+      { content: 'hi', locale: 'ar' },
+      {},
+    );
+  });
+});
+
 describe('endpoints', () => {
   it('uses the five patient routes and parses the SSE frames', async () => {
     const post = jest.spyOn(apiClient, 'post').mockResolvedValue({

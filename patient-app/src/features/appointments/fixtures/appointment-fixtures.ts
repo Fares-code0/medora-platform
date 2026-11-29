@@ -159,7 +159,7 @@ const PAST: readonly Appointment[] = [
     visitType: 'Follow-up',
     reason: 'Mole check',
     notes: null,
-    cancelledReason: 'Cancelled by the patient',
+    cancelledReason: 'patient:schedule_conflict',
     clinicTimezone: FIXTURE_CLINIC_TIMEZONE,
     hospital: MEDORA_HOSPITAL,
     availableActions: [],
@@ -217,7 +217,10 @@ function detailOf(appointment: Appointment): AppointmentDetail {
         at: appointment.startsAt,
         fromStatus: null,
         toStatus: 'pending',
-        actor: 'You',
+        // The wire's tokens, as a server sends them — not display words,
+        // which would hide a screen that printed the token (audit R-22).
+        action: 'created',
+        actor: 'patient' as const,
         reason: null,
       },
       ...(appointment.status === 'pending'
@@ -228,7 +231,12 @@ function detailOf(appointment: Appointment): AppointmentDetail {
               at: appointment.startsAt,
               fromStatus: 'pending' as const,
               toStatus: appointment.status,
-              actor: 'The clinic',
+              action: appointment.status === 'cancelled' ? 'cancel' : 'approve',
+              // A `patient:` reason is the patient's own cancellation.
+              actor:
+                appointment.cancelledReason?.startsWith('patient:') === true
+                  ? ('patient' as const)
+                  : ('clinic' as const),
               reason: appointment.cancelledReason,
             },
           ]),
