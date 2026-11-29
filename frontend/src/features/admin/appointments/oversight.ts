@@ -12,7 +12,7 @@
 
 import type { StatusKind } from '@/components/patterns';
 import type { BadgeVariant } from '@/components/ui';
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, formatLocale, translate } from '@/i18n';
 
 import type {
   CancelCategory,
@@ -375,15 +375,32 @@ export const HEATMAP_MIN_APPOINTMENTS = 4;
 
 /* ── Labels & badge variants ──────────────────────────────────── */
 
+/** Each label is read in the active UI locale every time it is read (getters). */
 export const STATUS_LABEL: Record<OversightStatus, string> = {
-  pending: 'Pending',
-  scheduled: 'Scheduled',
-  confirmed: 'Confirmed',
-  rescheduled: 'Rescheduled',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  'no-show': 'No-show',
-  'awaiting-patient': 'Awaiting patient',
+  get pending() {
+    return translate(formatLocale(), 'appointmentStatus.pending');
+  },
+  get scheduled() {
+    return translate(formatLocale(), 'appointmentStatus.scheduled');
+  },
+  get confirmed() {
+    return translate(formatLocale(), 'appointmentStatus.confirmed');
+  },
+  get rescheduled() {
+    return translate(formatLocale(), 'appointmentStatus.rescheduled');
+  },
+  get completed() {
+    return translate(formatLocale(), 'appointmentStatus.completed');
+  },
+  get cancelled() {
+    return translate(formatLocale(), 'appointmentStatus.cancelled');
+  },
+  get 'no-show'() {
+    return translate(formatLocale(), 'appointmentStatus.noShow');
+  },
+  get 'awaiting-patient'() {
+    return translate(formatLocale(), 'appointmentStatus.awaitingPatient');
+  },
 };
 
 /**

@@ -175,6 +175,10 @@ function slotConflictKey(detail: string): Refusal {
       params: { reference: appointment[1] ?? '' },
     };
   }
+  // PR #93: an appointment the caller cannot see (another hospital's) is not named.
+  if (/overlaps another appointment of the doctor/i.test(detail)) {
+    return { key: 'publishedSlots.conflict.otherAppointment' };
+  }
   if (/overlaps one of your published slots/i.test(detail)) {
     return { key: 'publishedSlots.conflict.ownSlot' };
   }
@@ -207,6 +211,8 @@ function fieldsFrom(fieldErrors: Readonly<Record<string, readonly string[]>>): R
 
 export function publishRefusal(error: unknown): Refusal {
   if (!isApiError(error)) return { key: 'publishedSlots.error.publishGeneric' };
+  // 503 `service_unavailable`: the doctor's schedule is locked mid-change.
+  if (error.code === 'service_unavailable') return { key: 'appointments.error.scheduleBusy' };
   switch (error.kind) {
     case 'validation':
       return fieldsFrom(error.fieldErrors);

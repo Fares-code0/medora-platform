@@ -1,6 +1,7 @@
 import { type DataTableColumn } from '@/components/ui';
-import { formatDate, formatTime, relativeDayLabel } from '@/utils/dates';
+import { relativeDayLabel } from '@/utils/dates';
 
+import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import { type Appointment, type AppointmentAction } from '../model/types';
 
 import {
@@ -31,7 +32,10 @@ import { AppointmentRowActions } from './AppointmentRowActions';
 export function buildAppointmentColumns(callbacks: {
   onOpenDetails: (appointment: Appointment) => void;
   onAction: (action: AppointmentAction, appointment: Appointment) => void;
+  /** The clinic's zone dates and times are shown in; `null`/absent for the device's. */
+  timeZone?: string | null;
 }): ReadonlyArray<DataTableColumn<Appointment>> {
+  const zone = callbacks.timeZone ?? null;
   return [
     {
       id: 'id',
@@ -77,7 +81,7 @@ export function buildAppointmentColumns(callbacks: {
       // it rather than below it.
       cell: (a) => (
         <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-          <span className="text-body-sm tabular-nums">{formatDate(a.dateTime)}</span>
+          <span className="text-body-sm tabular-nums">{formatDateIn(a.dateTime, zone)}</span>
           <span className="text-caption text-text-tertiary">{relativeDayLabel(a.dateTime)}</span>
         </span>
       ),
@@ -85,7 +89,7 @@ export function buildAppointmentColumns(callbacks: {
     {
       id: 'time',
       header: 'Time',
-      cell: (a) => <span className="whitespace-nowrap tabular-nums">{formatTime(a.dateTime)}</span>,
+      cell: (a) => <span className="whitespace-nowrap tabular-nums">{formatTimeIn(a.dateTime, zone)}</span>,
     },
     {
       id: 'duration',

@@ -11,6 +11,7 @@ import {
 
 import type { StatusKind } from '@/components/patterns';
 import type { Gender } from '@/features/shared-domain/patient-identity';
+import { formatLocale, translate, type MessageKey } from '@/i18n';
 import { dayDiffFromToday } from '@/utils/dates';
 
 /**
@@ -35,24 +36,37 @@ export type AppointmentStatus =
 
 export type AppointmentPriority = 'low' | 'normal' | 'high' | 'urgent';
 
+/**
+ * A status's badge kind, and its label read in the active UI locale each time
+ * it is read (a getter), so every consumer of `.label` is translated as is.
+ */
+function statusMeta(key: MessageKey, kind: StatusKind) {
+  return {
+    get label(): string {
+      return translate(formatLocale(), key);
+    },
+    kind,
+  } as const;
+}
+
 export const APPOINTMENT_STATUS_META: Record<
   AppointmentStatus,
   { readonly label: string; readonly kind: StatusKind }
 > = {
-  scheduled: { label: 'Scheduled', kind: 'scheduled' },
-  confirmed: { label: 'Confirmed', kind: 'confirmed' },
-  pending: { label: 'Pending', kind: 'pending' },
-  completed: { label: 'Completed', kind: 'completed' },
-  cancelled: { label: 'Cancelled', kind: 'cancelled' },
+  scheduled: statusMeta('appointmentStatus.scheduled', 'scheduled'),
+  confirmed: statusMeta('appointmentStatus.confirmed', 'confirmed'),
+  pending: statusMeta('appointmentStatus.pending', 'pending'),
+  completed: statusMeta('appointmentStatus.completed', 'completed'),
+  cancelled: statusMeta('appointmentStatus.cancelled', 'cancelled'),
   /*
    * `scheduled`, not `awaiting`. A rescheduled appointment is not waiting on
    * anyone — the move already happened — and mapping it to `awaiting` painted
    * it the same amber as Pending in the column right beside it, so the one
    * status that needs a decision looked identical to one that does not.
    */
-  rescheduled: { label: 'Rescheduled', kind: 'scheduled' },
-  'no-show': { label: 'No-show', kind: 'rejected' },
-  'awaiting-patient': { label: 'Awaiting patient', kind: 'awaiting' },
+  rescheduled: statusMeta('appointmentStatus.rescheduled', 'scheduled'),
+  'no-show': statusMeta('appointmentStatus.noShow', 'rejected'),
+  'awaiting-patient': statusMeta('appointmentStatus.awaitingPatient', 'awaiting'),
 };
 
 export const APPOINTMENT_PRIORITY_META: Record<

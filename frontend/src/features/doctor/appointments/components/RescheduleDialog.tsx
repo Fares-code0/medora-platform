@@ -3,15 +3,12 @@ import { useMemo, useState } from 'react';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, ConfirmationDialog, Modal, Textarea } from '@/components/ui';
-import { formatDate, formatTime } from '@/utils/dates';
+import { useT } from '@/i18n';
 
-import {
-  addDays,
-  groupByDate,
-  parseDateKey,
-  slotAvailabilityFor,
-  todayKey,
-} from '../model/calendar';
+import { useClinicZone } from '../hooks/useClinicZone';
+import { instantForWallClock } from '../model/booking';
+import { addDays, groupByDate, slotAvailabilityFor, todayKey } from '../model/calendar';
+import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import type { Appointment } from '../model/types';
 
 import { SlotPicker } from './SlotPicker';
@@ -25,6 +22,10 @@ import { SlotPicker } from './SlotPicker';
  * page reports. The API requires a reason, which the patient is sent
  * (API §5.6). The commit is always owned by a ConfirmationDialog (drag
  * alternatives rule).
+ *
+ * The picked date and `HH:MM` are the clinic's wall clock (`clinicTimezone`,
+ * BR-DEC-005), as in the booking flow: `instantForWallClock` turns them into
+ * the instant sent, so a device in another zone books the hour it shows.
  */
 export interface RescheduleDialogProps {
   open: boolean;
@@ -47,6 +48,8 @@ export function RescheduleDialog({
   onConfirm,
   onClose,
 }: RescheduleDialogProps) {
+  const t = useT();
+  const clinic = useClinicZone();
   const [date, setDate] = useState(() => addDays(todayKey(), 1));
   const [slot, setSlot] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
@@ -66,13 +69,14 @@ export function RescheduleDialog({
     onClose();
   };
 
-  const selectedIso = (() => {
-    if (slot === null) return null;
-    const [hour = 9, minute = 0] = slot.split(':').map(Number);
-    const target = parseDateKey(date);
-    target.setHours(hour, minute, 0, 0);
-    return target.toISOString();
-  })();
+  // Not until the clinic's zone is known: a time read in the wrong zone
+  // would be sent as the wrong instant.
+  const selectedIso =
+    slot === null || !clinic.ready
+      ? null
+      : (instantForWallClock(date, slot, clinic.zone)?.toISOString() ?? null);
+  const dateOf = (iso: string) => formatDateIn(iso, clinic.zone);
+  const timeOf = (iso: string) => formatTimeIn(iso, clinic.zone);
 
   return (
     <>
@@ -80,28 +84,30 @@ export function RescheduleDialog({
         open={open && !confirming}
         onClose={close}
         size="md"
-        title={`Reschedule ${appointment.id}`}
-        description={`Currently ${formatDate(appointment.dateTime)} at ${formatTime(
-          appointment.dateTime,
-        )} with ${appointment.patient.name}.`}
+        title={t('appointments.reschedule.title', { reference: appointment.id })}
+        description={t('appointments.reschedule.current', {
+          date: dateOf(appointment.dateTime),
+          time: timeOf(appointment.dateTime),
+          patient: appointment.patient.name,
+        })}
         dismissible={!loading}
         footer={
           <>
             <Button variant="ghost" onClick={close} disabled={loading}>
-              Cancel
+              {t('appointments.dialog.cancel')}
             </Button>
             <Button
-              disabled={slot === null || reason.trim() === ''}
+              disabled={selectedIso === null || reason.trim() === ''}
               onClick={() => setConfirming(true)}
             >
-              Review new time
+              {t('appointments.reschedule.review')}
             </Button>
           </>
         }
       >
         <Stack gap={4}>
           <SlotPicker
-            dateLabel="New date"
+            dateLabel={t('appointments.reschedule.newDate')}
             date={date}
             onDateChange={(next) => {
               setDate(next);
@@ -114,32 +120,37 @@ export function RescheduleDialog({
           />
 
           {slot !== null && selectedIso !== null ? (
-            <Alert variant="info" title={`New time: ${formatDate(selectedIso)} at ${slot}`} />
+            <Alert
+              variant="info"
+              title={t('appointments.reschedule.newTime', { date: dateOf(selectedIso), time: slot })}
+            />
           ) : null}
 
           <Textarea
-            label="Reason"
+            label={t('appointments.reschedule.reason')}
             required
             rows={2}
             maxLength={300}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="Sent to the patient with the new time."
+            placeholder={t('appointments.reschedule.reasonPlaceholder')}
           />
         </Stack>
       </Modal>
 
       <ConfirmationDialog
         open={confirming && selectedIso !== null}
-        title="Confirm reschedule"
+        title={t('appointments.reschedule.confirmTitle')}
         description={
           selectedIso !== null
-            ? `Move ${appointment.patient.name}'s appointment to ${formatDate(selectedIso)} at ${formatTime(
-                selectedIso,
-              )}? The patient will be asked to re-confirm.`
+            ? t('appointments.reschedule.confirmBody', {
+                patient: appointment.patient.name,
+                date: dateOf(selectedIso),
+                time: timeOf(selectedIso),
+              })
             : ''
         }
-        confirmLabel="Reschedule appointment"
+        confirmLabel={t('appointments.reschedule.confirm')}
         tone="primary"
         loading={loading}
         onConfirm={() => {

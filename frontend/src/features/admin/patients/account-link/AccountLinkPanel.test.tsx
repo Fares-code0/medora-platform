@@ -125,7 +125,8 @@ describe('linking', () => {
       /not belong to a patient/,
     ],
     [{ kind: 'not_found' }, /does not hold this patient record/],
-    [{ kind: 'rate_limited', retryAfterSeconds: 30 }, /Too many attempts/],
+    [{ kind: 'rate_limited', retryAfterSeconds: 30 }, /Too many attempts. Try again in 30 seconds/],
+    [{ kind: 'rate_limited', retryAfterSeconds: 0 }, /Too many attempts. Wait a moment/],
   ])('keeps a refusal in the dialog, worded for the desk (%o)', async (error, message) => {
     vi.spyOn(accountLinkService, 'link').mockRejectedValue(
       Object.assign(new Error('refused'), error),

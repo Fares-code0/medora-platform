@@ -2,17 +2,19 @@ import { useMemo, useState } from 'react';
 
 import { Stack } from '@/components/layout';
 import { Button, Chip, ConfirmationDialog, Modal, Textarea } from '@/components/ui';
-import { formatDate, formatTime } from '@/utils/dates';
+import { useT } from '@/i18n';
 
+import { useClinicZone } from '../hooks/useClinicZone';
 import { MAX_PROPOSED_SLOTS } from '../model/appointment-service';
+import { instantForWallClock } from '../model/booking';
 import {
   addDays,
   groupByDate,
-  parseDateKey,
   slotAvailabilityFor,
   todayKey,
   type DateKey,
 } from '../model/calendar';
+import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import type { Appointment } from '../model/types';
 
 import { SlotPicker } from './SlotPicker';
@@ -28,6 +30,10 @@ import { SlotPicker } from './SlotPicker';
  * a booking the alternatives collide with. Every alternative is checked
  * against working hours by the server before any is offered, and a refusal
  * comes back as an error the page reports.
+ *
+ * Each alternative's day and `HH:MM` are the clinic's wall clock
+ * (`clinicTimezone`, BR-DEC-005), turned into the instant sent by
+ * `instantForWallClock` as in the booking flow.
  */
 export interface ProposeSlotsDialogProps {
   open: boolean;
@@ -49,11 +55,9 @@ interface ProposedSlot {
 
 const keyOf = (slot: ProposedSlot) => `${slot.date}T${slot.time}`;
 
-function toIso(slot: ProposedSlot): string {
-  const [hour = 9, minute = 0] = slot.time.split(':').map(Number);
-  const target = parseDateKey(slot.date);
-  target.setHours(hour, minute, 0, 0);
-  return target.toISOString();
+/** The instant the clinic's wall clock reads `slot` at; `null` in a skipped (DST) hour. */
+function toIso(slot: ProposedSlot, zone: string | null): string | null {
+  return instantForWallClock(slot.date, slot.time, zone)?.toISOString() ?? null;
 }
 
 export function ProposeSlotsDialog({
@@ -65,6 +69,8 @@ export function ProposeSlotsDialog({
   onConfirm,
   onClose,
 }: ProposeSlotsDialogProps) {
+  const t = useT();
+  const clinic = useClinicZone();
   const [date, setDate] = useState(() => addDays(todayKey(), 1));
   const [chosen, setChosen] = useState<readonly ProposedSlot[]>([]);
   const [confirming, setConfirming] = useState(false);
@@ -101,7 +107,18 @@ export function ProposeSlotsDialog({
     );
 
   const full = chosen.length >= MAX_PROPOSED_SLOTS;
-  const label = (slot: ProposedSlot) => `${formatDate(toIso(slot))} at ${slot.time}`;
+  const label = (slot: ProposedSlot) => {
+    const iso = toIso(slot, clinic.zone);
+    return t('appointments.propose.slotLabel', {
+      date: iso === null ? slot.date : formatDateIn(iso, clinic.zone),
+      time: slot.time,
+    });
+  };
+  // Every alternative as an instant — only once the clinic's zone is known,
+  // and only when each one exists in it.
+  const chosenIso = chosen.map((slot) => toIso(slot, clinic.zone));
+  const sendable: readonly string[] | null =
+    clinic.ready && chosenIso.every((iso) => iso !== null) ? chosenIso : null;
 
   return (
     <>
@@ -109,25 +126,31 @@ export function ProposeSlotsDialog({
         open={open && !confirming}
         onClose={close}
         size="md"
-        title={`Propose other times for ${appointment.id}`}
-        description={`${appointment.patient.name} asked for ${formatDate(appointment.dateTime)} at ${formatTime(
-          appointment.dateTime,
-        )}. Offer up to ${String(MAX_PROPOSED_SLOTS)} alternatives; the patient picks one.`}
+        title={t('appointments.propose.title', { reference: appointment.id })}
+        description={t('appointments.propose.description', {
+          patient: appointment.patient.name,
+          date: formatDateIn(appointment.dateTime, clinic.zone),
+          time: formatTimeIn(appointment.dateTime, clinic.zone),
+          max: MAX_PROPOSED_SLOTS,
+        })}
         dismissible={!loading}
         footer={
           <>
             <Button variant="ghost" onClick={close} disabled={loading}>
-              Cancel
+              {t('appointments.dialog.cancel')}
             </Button>
-            <Button disabled={chosen.length === 0} onClick={() => setConfirming(true)}>
-              Review proposal
+            <Button
+              disabled={chosen.length === 0 || sendable === null}
+              onClick={() => setConfirming(true)}
+            >
+              {t('appointments.propose.review')}
             </Button>
           </>
         }
       >
         <Stack gap={4}>
           <SlotPicker
-            dateLabel="Date"
+            dateLabel={t('appointments.propose.date')}
             date={date}
             onDateChange={setDate}
             slots={slots}
@@ -139,11 +162,14 @@ export function ProposeSlotsDialog({
 
           <section aria-labelledby="proposed-times-heading">
             <h3 id="proposed-times-heading" className="text-body-sm font-medium text-text-primary">
-              Proposed times ({chosen.length} of {MAX_PROPOSED_SLOTS})
+              {t('appointments.propose.heading', {
+                chosen: chosen.length,
+                max: MAX_PROPOSED_SLOTS,
+              })}
             </h3>
             {chosen.length === 0 ? (
               <p className="mt-0.5 text-caption text-text-secondary">
-                Pick a slot above. You can choose times on different days.
+                {t('appointments.propose.empty')}
               </p>
             ) : (
               <ul className="mt-2 flex flex-wrap gap-2" aria-live="polite">
@@ -154,7 +180,7 @@ export function ProposeSlotsDialog({
                       onRemove={() =>
                         setChosen((current) => current.filter((s) => keyOf(s) !== keyOf(slot)))
                       }
-                      removeLabel={`Remove ${label(slot)}`}
+                      removeLabel={t('appointments.propose.remove', { slot: label(slot) })}
                     />
                   </li>
                 ))}
@@ -163,26 +189,30 @@ export function ProposeSlotsDialog({
           </section>
 
           <Textarea
-            label="Note to the patient (optional)"
+            label={t('appointments.propose.note')}
             rows={2}
             maxLength={300}
             value={reason}
             onChange={(event) => setReason(event.target.value)}
-            placeholder="Sent to the patient with the proposed times."
+            placeholder={t('appointments.propose.notePlaceholder')}
           />
         </Stack>
       </Modal>
 
       <ConfirmationDialog
-        open={confirming}
-        title="Send proposal"
-        description={`Offer ${appointment.patient.name} ${
-          chosen.length === 1 ? 'this time' : `these ${String(chosen.length)} times`
-        } instead of the requested one: ${chosen.map(label).join('; ')}? The request waits for the patient to choose.`}
-        confirmLabel="Send proposal"
+        open={confirming && sendable !== null}
+        title={t('appointments.propose.send')}
+        description={t('appointments.propose.confirmBody', {
+          count: chosen.length,
+          patient: appointment.patient.name,
+          times: chosen.map(label).join('; '),
+        })}
+        confirmLabel={t('appointments.propose.send')}
         tone="primary"
         loading={loading}
-        onConfirm={() => onConfirm(appointment, chosen.map(toIso), reason.trim())}
+        onConfirm={() => {
+          if (sendable !== null) onConfirm(appointment, sendable, reason.trim());
+        }}
         onClose={() => setConfirming(false)}
       />
     </>
