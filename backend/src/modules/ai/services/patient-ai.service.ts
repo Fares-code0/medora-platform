@@ -67,12 +67,12 @@ const TURN_WINDOW = 20;
 const TEMPERATURE = 0.3;
 const MAX_OUTPUT_TOKENS = 1_000;
 /**
- * M2 — how long a double submit waits for the in-flight answer to the same
- * question before taking the row over (a crash can leave a placeholder that
- * nothing will finish), and how often it looks. Technical bounds, not a
- * product rule: the wait only ever replays an answer that was being made.
+ * M2 — a placeholder whose turn started (its `createdAt`, moved on a
+ * claim) longer ago than this is treated as abandoned (a crash, or a stream that outlived any
+ * provider call) and taken over; a younger one is waited for and replayed.
+ * How often the wait looks. Technical bounds, not a product rule.
  */
-const IN_FLIGHT_WAIT_MS = 120_000;
+const IN_FLIGHT_STALE_MS = 120_000;
 const IN_FLIGHT_POLL_MS = 250;
 
 /** One SSE frame. `done.escalated` is true on the red-flag answer. */
@@ -232,10 +232,14 @@ export class PatientAiService {
     await this.nameThread(user.id, header, input.content);
 
     // M2: a double submit of a question another request is answering waits
-    // for that answer and replays it — one provider call, one writer.
+    // for that answer and replays it — one provider call, one writer. A
+    // stale placeholder is claimed by exactly one taker (L-b), which then
+    // generates; an aborted waiter leaves without writing (M-a).
     if (inFlight) {
-      const settled = await this.awaitAnswer(conversationId, answer.id, signal);
-      if (settled !== null) {
+      const outcome = await this.awaitAnswer(conversationId, answer.id, signal);
+      if (outcome.kind === 'aborted') return;
+      if (outcome.kind === 'settled') {
+        const settled = outcome.message;
         if (settled.content !== '') yield { type: 'delta', text: settled.content };
         yield {
           type: 'done',
@@ -246,7 +250,6 @@ export class PatientAiService {
         };
         return;
       }
-      // Still empty after the bound: nothing is answering it; take it over.
     }
 
     // Only answered turns reach the provider; the in-flight row is left out.
@@ -287,6 +290,12 @@ export class PatientAiService {
       // See `AiMessageService.send`: a generator returned at a suspended
       // `yield` resumes only its `finally`.
       if (signal.aborted && status === 'COMPLETE') status = 'STOPPED';
+      // M-b: a COMPLETE empty row is the in-flight placeholder; an empty
+      // answer is stored as a failure the patient can retry instead.
+      if (status === 'COMPLETE' && text.trim() === '') {
+        status = 'ERROR';
+        error = 'The assistant could not answer. Try again.';
+      }
 
       const finished = await this.conversations.finishMessage({
         messageId: answer.id,
@@ -318,26 +327,47 @@ export class PatientAiService {
   }
 
   /**
-   * Polls an in-flight assistant row until it is finished, the request is
-   * aborted, or `IN_FLIGHT_WAIT_MS` passes. `null` when it never finished
-   * (the caller takes it over) — or when the request was aborted, in which
-   * case the caller's stream is already gone.
+   * Waits on an in-flight assistant row until it is finished (`settled`),
+   * the request is aborted, or the turn is stale and this caller won the
+   * claim on it (`claimed` — the caller generates into the row).
    */
   private async awaitAnswer(
     conversationId: string,
     messageId: string,
     signal: AbortSignal,
-  ): Promise<{ id: string; content: string; status: string; error: string | null } | null> {
-    const deadline = Date.now() + IN_FLIGHT_WAIT_MS;
-    while (Date.now() < deadline && !signal.aborted) {
-      await new Promise((resolve) => setTimeout(resolve, IN_FLIGHT_POLL_MS));
-      const row = await this.conversations.message(conversationId, messageId);
-      if (row === null) return null;
-      if (!isInFlight(row)) {
-        return { id: row.id, content: row.content, status: row.status, error: row.error };
+  ): Promise<
+    | { readonly kind: 'settled'; readonly message: PatientMessageRow }
+    | { readonly kind: 'aborted' }
+    | { readonly kind: 'claimed' }
+  > {
+    for (;;) {
+      if (signal.aborted) return { kind: 'aborted' };
+      const message = await this.conversations.message(conversationId, messageId);
+      // The thread or row went away (deleted meanwhile): nothing to replay.
+      if (message === null) return { kind: 'aborted' };
+      if (!isInFlight(message)) return { kind: 'settled', message };
+      if (Date.now() - message.createdAt.getTime() >= IN_FLIGHT_STALE_MS) {
+        const claim = await this.conversations.claimStaleTurn(
+          conversationId,
+          messageId,
+          message.createdAt,
+        );
+        if (claim === 'claimed') return { kind: 'claimed' };
+        // A later question moved on: this turn is abandoned, so close it
+        // as a retryable failure rather than answer it out of order.
+        if (claim === 'superseded') {
+          const closed = await this.conversations.finishMessage({
+            messageId,
+            content: '',
+            status: 'ERROR',
+            error: 'The assistant could not answer. Try again.',
+          });
+          return { kind: 'settled', message: closed };
+        }
+        // `lost`: another waiter claimed it; the turn is live again.
       }
+      await new Promise((resolve) => setTimeout(resolve, IN_FLIGHT_POLL_MS));
     }
-    return null;
   }
 
   private async preferredLocale(userId: string): Promise<PatientAiLocale> {

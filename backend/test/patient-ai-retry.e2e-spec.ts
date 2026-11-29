@@ -1,8 +1,10 @@
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { PatientAiConversationRepository } from '../src/modules/ai/repositories/patient-ai-conversation.repository';
 import { AI_GATEWAY, type AiDelta, type AiGatewayPort, type AiGenerationRequest } from '../src/shared/ai';
 import {
+  asJob,
   type AuthHarness,
   createAuthHarness,
   dataOf,
@@ -26,7 +28,7 @@ let harness: AuthHarness;
 const ME_AI = '/api/v1/me/ai/conversations';
 const PASSWORD = 'Medora123!';
 
-type Behaviour = 'fail' | 'ok' | 'slow';
+type Behaviour = 'fail' | 'ok' | 'slow' | 'empty';
 let behaviour: Behaviour = 'ok';
 let calls: AiGenerationRequest[] = [];
 
@@ -38,6 +40,7 @@ const fakeGateway: AiGatewayPort = {
       yield { text: 'partial ' };
       throw new Error('provider dropped the stream');
     }
+    if (behaviour === 'empty') return;
     // `slow` keeps the first send in flight so a double submit overlaps it.
     if (behaviour === 'slow') await new Promise((resolve) => setTimeout(resolve, 400));
     yield { text: 'A complete ' };
@@ -305,5 +308,92 @@ describe('retrying a failed patient-AI turn', () => {
       .set('Authorization', `Bearer ${patientA.token}`)
       .send({ content: question })
       .expect(404);
+  });
+});
+
+describe('in-flight placeholders (M2 review follow-ups)', () => {
+  it('takes over a stale placeholder at once (a crash), with one provider call', async () => {
+    const id = await thread(patientA.token);
+    const question = 'Is it fine to take vitamin D with breakfast?';
+    const old = new Date(Date.now() - 10 * 60_000);
+    await harness.prisma.aiMessage.create({
+      data: { conversationId: id, role: 'USER', content: question, status: 'COMPLETE', createdAt: old },
+    });
+    await harness.prisma.aiMessage.create({
+      data: {
+        conversationId: id,
+        role: 'ASSISTANT',
+        content: '',
+        status: 'COMPLETE',
+        createdAt: new Date(old.getTime() + 1),
+      },
+    });
+    // Named already, as by the crashed first attempt (naming touches the thread).
+    await harness.prisma.aiConversation.update({
+      where: { id },
+      data: { title: 'Vitamin D', updatedAt: old },
+    });
+    const started = Date.now();
+    const response = await send(patientA.token, id, question);
+    expect(response.status).toBe(200);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(calls).toHaveLength(1);
+    expect(shape(await history(patientA.token, id))).toEqual([
+      ['user', 'complete', question],
+      ['assistant', 'complete', 'A complete answer.'],
+    ]);
+  });
+
+  it('stores an empty provider answer as a retryable error, never as the placeholder', async () => {
+    const id = await thread(patientA.token);
+    behaviour = 'empty';
+    const response = await send(patientA.token, id, 'What is a normal resting heart rate?');
+    expect(String(response.body)).toContain('"status":"error"');
+    expect((await history(patientA.token, id)).map((m) => [m.role, m.status])).toEqual([
+      ['user', 'complete'],
+      ['assistant', 'error'],
+    ]);
+  });
+
+  it('finishes an answer once: a second writer cannot overwrite it', async () => {
+    const id = await thread(patientA.token);
+    await send(patientA.token, id, 'How long does a flu last?');
+    const [, answer] = await harness.prisma.aiMessage.findMany({
+      where: { conversationId: id },
+      orderBy: [{ createdAt: 'asc' }, { role: 'asc' }],
+    });
+    // The semantics under test are the compare-and-set, not RLS: run as a job.
+    const repo = asJob(harness.app.get(PatientAiConversationRepository));
+    const row = await repo.finishMessage({
+      messageId: answer!.id,
+      content: '',
+      status: 'STOPPED',
+      error: null,
+    });
+    expect([row.status, row.content]).toEqual(['COMPLETE', 'A complete answer.']);
+  });
+
+  it('lets only one waiter claim a stale turn', async () => {
+    const id = await thread(patientA.token);
+    const old = new Date(Date.now() - 10 * 60_000);
+    await harness.prisma.aiMessage.create({
+      data: { conversationId: id, role: 'USER', content: 'Q', status: 'COMPLETE', createdAt: old },
+    });
+    const placeholder = await harness.prisma.aiMessage.create({
+      data: {
+        conversationId: id,
+        role: 'ASSISTANT',
+        content: '',
+        status: 'COMPLETE',
+        createdAt: new Date(old.getTime() + 1),
+      },
+    });
+    // The semantics under test are the compare-and-set, not RLS: run as a job.
+    const repo = asJob(harness.app.get(PatientAiConversationRepository));
+    const claims = await Promise.all([
+      repo.claimStaleTurn(id, placeholder.id, placeholder.createdAt),
+      repo.claimStaleTurn(id, placeholder.id, placeholder.createdAt),
+    ]);
+    expect([...claims].sort()).toEqual(['claimed', 'lost']);
   });
 });

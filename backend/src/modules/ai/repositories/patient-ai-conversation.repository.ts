@@ -147,15 +147,24 @@ export class PatientAiConversationRepository {
     });
   }
 
-  finishMessage(input: {
+  /**
+   * Finishes an in-flight answer — once (M-a / L-b). The write applies only
+   * while the row is still the empty placeholder, so a second writer (a
+   * takeover racing a slow original) cannot overwrite an answer already
+   * stored; it gets the stored row back instead.
+   */
+  async finishMessage(input: {
     readonly messageId: string;
     readonly content: string;
     readonly status: AiMessageStatus;
     readonly error: string | null;
   }): Promise<PatientMessageRow> {
-    return this.prisma.db.aiMessage.update({
-      where: { id: input.messageId },
+    await this.prisma.db.aiMessage.updateMany({
+      where: { id: input.messageId, status: 'COMPLETE', content: '' },
       data: { content: input.content, status: input.status, error: input.error },
+    });
+    return this.prisma.db.aiMessage.findUniqueOrThrow({
+      where: { id: input.messageId },
       select: MESSAGE_SELECT,
     });
   }
@@ -257,7 +266,10 @@ export class PatientAiConversationRepository {
             })
           : await tx.aiMessage.update({
               where: { id: failed.id },
-              data: { content: '', status: 'COMPLETE', error: null },
+              // `createdAt` is when the placeholder's turn started — what the
+              // in-flight wait measures staleness by (M-b); it stays after
+              // the question it answers, and it is the thread's newest row.
+              data: { content: '', status: 'COMPLETE', error: null, createdAt: new Date(now + 1) },
               select: MESSAGE_SELECT,
             });
 
@@ -275,6 +287,39 @@ export class PatientAiConversationRepository {
     return this.prisma.db.aiMessage.findFirst({
       where: { id: messageId, conversationId },
       select: MESSAGE_SELECT,
+    });
+  }
+
+  /**
+   * Claims a stale in-flight placeholder for one taker (L-b), under the
+   * thread lock `beginTurn` takes: a compare-and-set on its `createdAt` (the
+   * turn start) as last read, moved to now — so of two waiters only one
+   * wins, and the claimed turn is live again for the other. `superseded`
+   * when a newer message exists: a later question has moved on, and moving
+   * this row's `createdAt` would reorder the history.
+   */
+  claimStaleTurn(
+    conversationId: string,
+    messageId: string,
+    seenCreatedAt: Date,
+  ): Promise<'claimed' | 'lost' | 'superseded'> {
+    return this.prisma.$transaction(async (tx) => {
+      await tx.aiConversation.update({
+        where: { id: conversationId },
+        data: { updatedAt: new Date() },
+      });
+      const newest = await tx.aiMessage.findFirst({
+        where: { conversationId },
+        select: { id: true },
+        orderBy: [{ createdAt: 'desc' }, { role: 'desc' }],
+      });
+      if (newest?.id !== messageId) return 'superseded';
+
+      const claimed = await tx.aiMessage.updateMany({
+        where: { id: messageId, status: 'COMPLETE', content: '', createdAt: seenCreatedAt },
+        data: { createdAt: new Date() },
+      });
+      return claimed.count === 1 ? 'claimed' : 'lost';
     });
   }
 
