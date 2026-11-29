@@ -17,11 +17,21 @@ import { apiClient } from '../client';
  * record, physician notes, or unrestricted history, and **results stay
  * unexposed** until a release policy is approved (ADR-031, still open).
  * So the lab-order payload has no result, value, flag, interpretation,
- * clinical indication, reviewer or critical marker — and **this schema
- * is `.strict()`**: a server that started sending one would fail loudly
- * at the seam instead of a screen quietly rendering it. The one
- * results-related field is `results: { available: false, reason }`,
- * which says "not released" and carries nothing.
+ * clinical indication, reviewer or critical marker.
+ *
+ * **Unknown keys are stripped, not refused** (zod's default `.object()`;
+ * these schemas were `.strict()` until the PR-68 audit noted that any
+ * field the backend adds later would break the screen). Stripping is the
+ * safe direction here: zod drops every key not declared below, so an
+ * unexpected field never reaches a mapper or a screen, and both screens
+ * render only the declared keys. `health-info.test.tsx` proves a payload
+ * carrying a value, a flag and an interpretation renders none of them.
+ * The tripwire that matters stays strict: `results.available` and
+ * `authorizations.available` are `z.literal(false)`, so a server that
+ * began releasing results or authorization decisions fails loudly at the
+ * seam rather than being silently half-shown. The one results-related
+ * field is `results: { available: false, reason }`, which says "not
+ * released" and carries nothing.
  *
  * `status` is the four-value patient vocabulary the server maps to
  * (ORDERED → awaiting_collection, COLLECTED/PROCESSING → in_progress,
@@ -38,37 +48,31 @@ export const LAB_ORDER_STATUSES = [
 
 const placeSchema = z.object({ id: z.string().min(1), name: z.string() });
 
-const labOrderSchema = z
-  .object({
-    id: z.string().min(1),
-    testName: z.string(),
-    category: z.string().nullable(),
-    specimenType: z.string().nullable(),
-    status: z.enum(LAB_ORDER_STATUSES),
-    requestedAt: z.string().min(1),
-    collectedAt: z.string().nullable(),
-    completedAt: z.string().nullable(),
-    hospital: placeSchema.nullable(),
-    results: z.object({ available: z.literal(false), reason: z.string() }).strict(),
-  })
-  .strict();
+const labOrderSchema = z.object({
+  id: z.string().min(1),
+  testName: z.string(),
+  category: z.string().nullable(),
+  specimenType: z.string().nullable(),
+  status: z.enum(LAB_ORDER_STATUSES),
+  requestedAt: z.string().min(1),
+  collectedAt: z.string().nullable(),
+  completedAt: z.string().nullable(),
+  hospital: placeSchema.nullable(),
+  results: z.object({ available: z.literal(false), reason: z.string() }),
+});
 
-const insuranceSchema = z
-  .object({
-    providerName: z.string(),
-    plan: z.string().nullable(),
-    policyNumberLast4: z.string(),
-    validUntil: z.string().nullable(),
-    isActive: z.boolean(),
-  })
-  .strict();
+const insuranceSchema = z.object({
+  providerName: z.string(),
+  plan: z.string().nullable(),
+  policyNumberLast4: z.string(),
+  validUntil: z.string().nullable(),
+  isActive: z.boolean(),
+});
 
-const insuranceResponseSchema = z
-  .object({
-    insurance: insuranceSchema.nullable(),
-    authorizations: z.object({ available: z.literal(false), reason: z.string() }).strict(),
-  })
-  .strict();
+const insuranceResponseSchema = z.object({
+  insurance: insuranceSchema.nullable(),
+  authorizations: z.object({ available: z.literal(false), reason: z.string() }),
+});
 
 export type WireLabOrder = z.infer<typeof labOrderSchema>;
 export type WireInsuranceView = z.infer<typeof insuranceResponseSchema>;

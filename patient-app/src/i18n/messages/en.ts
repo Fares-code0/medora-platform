@@ -706,8 +706,7 @@ export const en = {
   'department.doctors': 'Doctors in this department',
   'department.empty.title': 'No doctors listed here yet',
   'department.empty.body': 'Try another department, or search by name on Find a doctor.',
-  'clinic.singleClinicNote':
-    'Medora serves one clinic. Searching other hospitals, and showing distance to them, is not part of this version.',
+  'clinic.singleClinicNote': 'Showing the distance to a hospital is not part of this version.',
   // The backend sends `Weekday` as a lowercase literal. An unrecognised
   // value falls back to the server's own string rather than to a guess.
   'weekday.sunday': 'Sunday',
@@ -763,6 +762,9 @@ export const en = {
   'appointment.history': 'History',
   'appointment.event.a11y': '{actor} updated this on {when}',
   'appointment.event.a11yStatus': '{actor} set this to {status} on {when}',
+  'appointment.event.actor.patient': 'You',
+  'appointment.event.actor.clinic': 'The clinic',
+  'appointment.event.actor.system': 'Medora',
 
   'appointment.action.reschedule': 'Ask to reschedule',
   'appointment.action.cancel': 'Cancel appointment',
@@ -776,6 +778,8 @@ export const en = {
     'Someone else booked that time. What you entered is kept — choose another time.',
   'appointment.error.requestPending':
     'You already have a reschedule request waiting for the hospital. Withdraw it before asking for a different time.',
+  'appointment.error.notFound':
+    'This appointment or request is no longer available. The screen has been refreshed.',
   'appointment.error.conflict':
     'This appointment changed while you were working on it. It has been refreshed.',
   'appointment.error.insurance':

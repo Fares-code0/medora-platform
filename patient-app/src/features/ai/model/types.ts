@@ -78,8 +78,16 @@ export interface AiService {
   listConversations(): Promise<readonly AiConversationSummary[]>;
   getConversation(id: string): Promise<AiConversation>;
   deleteConversation(id: string): Promise<void>;
-  /** Yields the reply as it arrives; rejects before the first yield on a refusal. */
-  sendMessage(conversationId: string, content: string, signal?: AbortSignal): AsyncIterable<AiTurnEvent>;
+  /**
+   * Yields the reply as it arrives; rejects before the first yield on a refusal.
+   * `locale` is the UI language: the server answers, and escalates, in it (R-12).
+   */
+  sendMessage(
+    conversationId: string,
+    content: string,
+    signal?: AbortSignal,
+    locale?: 'en' | 'ar',
+  ): AsyncIterable<AiTurnEvent>;
 }
 
 /**

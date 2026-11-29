@@ -279,11 +279,13 @@ describe('departments (H-03)', () => {
 });
 
 describe('what this screen says it is not', () => {
-  it('states that Medora serves one clinic, so a patient stops looking for a switcher', async () => {
+  it('states only the limitation that is still true: no distance (#49)', async () => {
     const view = await renderClinic();
 
-    expect(view.getByText(/Medora serves one clinic/i)).toBeTruthy();
-    expect(view.getByText(/showing distance to them, is not part of this version/i)).toBeTruthy();
+    expect(view.getByText(/distance to a hospital is not part of this version/i)).toBeTruthy();
+    // Other hospitals ARE searchable now (the Hospitals tab), so the note
+    // must not claim otherwise.
+    expect(view.queryByText(/one clinic|other hospitals/i)).toBeNull();
   });
 });
 

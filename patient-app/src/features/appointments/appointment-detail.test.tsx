@@ -34,9 +34,20 @@ const EVENT = (overrides: Partial<AppointmentEvent> = {}): AppointmentEvent => (
   at: '2026-09-20T09:00:00.000Z',
   fromStatus: 'pending',
   toStatus: 'confirmed',
-  actor: 'The clinic',
+  // The wire's tokens, as the server sends them (audit R-22).
+  action: 'approve',
+  actor: 'clinic',
   reason: null,
   ...overrides,
+});
+
+/** The `created` event of an appointment the PATIENT booked. */
+const BOOKED_BY_PATIENT = EVENT({
+  id: 'EV-0',
+  action: 'created',
+  actor: 'patient',
+  fromStatus: null,
+  toStatus: 'pending',
 });
 
 const DETAIL = (overrides: Partial<AppointmentDetail> = {}): AppointmentDetail => ({
@@ -61,7 +72,7 @@ const DETAIL = (overrides: Partial<AppointmentDetail> = {}): AppointmentDetail =
   hospital: null,
   availableActions: [],
   pendingRescheduleRequest: null,
-  events: [EVENT()],
+  events: [BOOKED_BY_PATIENT, EVENT()],
   ...overrides,
 });
 
@@ -105,6 +116,17 @@ describe('the appointment itself (I-06)', () => {
     expect(view.getAllByText('Cardiology').length).toBeGreaterThan(0);
   });
 
+  it('shows the hospital when there is one, and nothing when there is none (#41)', async () => {
+    const withHospital = await renderDetail(
+      DETAIL({ hospital: { id: 'HOS-1', name: 'North Hospital' } }),
+    );
+    expect(withHospital.getByTestId('appointment-hospital').props.children).toBe('North Hospital');
+    withHospital.unmount();
+
+    const without = await renderDetail(DETAIL({ hospital: null }));
+    expect(without.queryByTestId('appointment-hospital')).toBeNull();
+  });
+
   it('omits the department rather than inventing one', async () => {
     const view = await renderDetail(DETAIL({ departmentName: null }));
 
@@ -117,24 +139,23 @@ describe('the appointment itself (I-06)', () => {
     expect(view.getByText('Chest tightness when walking uphill')).toBeTruthy();
   });
 
-  it('shows notes only when the clinic wrote some', async () => {
+  it('shows the note the patient added when booking, and no heading when there is none', async () => {
     const without = await renderDetail(DETAIL({ notes: null }));
     expect(without.queryByText('Notes')).toBeNull();
 
-    const withNotes = await renderDetail(DETAIL({ notes: 'Bring your inhaler.' }));
+    const withNotes = await renderDetail(DETAIL({ notes: 'I use a wheelchair.' }));
     expect(withNotes.getByText('Notes')).toBeTruthy();
-    expect(withNotes.getByText('Bring your inhaler.')).toBeTruthy();
+    expect(withNotes.getByText('I use a wheelchair.')).toBeTruthy();
   });
 
-  it('says why an appointment was cancelled, in error tone, when the server gave a reason', async () => {
-    // "Cancelled" without a reason is the version of this screen a patient
-    // rings the clinic about.
+  it('says why the patient cancelled, in their language, with the note they wrote', async () => {
     const view = await renderDetail(
-      DETAIL({ status: 'cancelled', cancelledReason: 'The clinician was called to theatre.' }),
+      DETAIL({ status: 'cancelled', cancelledReason: 'patient:cost — too far this month' }),
     );
 
     expect(view.getByText('Cancelled because')).toBeTruthy();
-    expect(view.getByText('The clinician was called to theatre.')).toBeTruthy();
+    expect(view.getByText('Cost — too far this month')).toBeTruthy();
+    expect(view.queryByText(/patient:cost/)).toBeNull();
   });
 
   it('does not show a cancellation section for an appointment that was not cancelled', async () => {
@@ -178,7 +199,7 @@ describe('the server owns every transition (I-07, audit §6)', () => {
 describe('the history timeline (I-06)', () => {
   it('names the actor and the time, and reads as one sentence to a screen reader', async () => {
     const view = await renderDetail(
-      DETAIL({ events: [EVENT({ actor: 'The clinic', toStatus: 'confirmed' })] }),
+      DETAIL({ events: [EVENT({ actor: 'clinic', toStatus: 'confirmed' })] }),
     );
 
     // "Confirmed" is the patient-facing label from `statusPresentation`,
@@ -191,12 +212,49 @@ describe('the history timeline (I-06)', () => {
     // Dropping the row would edit a clinical history to suit a component.
     const view = await renderDetail(
       DETAIL({
-        events: [EVENT({ id: 'EV-2', toStatus: null, actor: 'Dr Haddad', reason: 'Added a note' })],
+        events: [EVENT({ id: 'EV-2', action: 'nudged', toStatus: null, actor: 'clinic' })],
       }),
     );
 
-    expect(await view.findByLabelText(/Dr Haddad updated this on .+/)).toBeTruthy();
-    expect(view.getByText('Added a note')).toBeTruthy();
+    expect(await view.findByLabelText(/The clinic updated this on .+/)).toBeTruthy();
+  });
+
+  it('names the actor in words, never the wire token (R-22)', async () => {
+    const view = await renderDetail(
+      DETAIL({
+        events: [
+          EVENT({ id: 'EV-1', actor: 'patient' }),
+          EVENT({ id: 'EV-2', actor: 'clinic' }),
+          EVENT({ id: 'EV-3', actor: 'system' }),
+        ],
+      }),
+    );
+
+    expect(view.getByText('You')).toBeTruthy();
+    expect(view.getByText('The clinic')).toBeTruthy();
+    expect(view.getByText('Medora')).toBeTruthy();
+    for (const token of ['patient', 'clinic', 'system']) {
+      expect(view.queryByText(token)).toBeNull();
+    }
+  });
+
+  it("shows the patient's own cancellation reason in words, not `patient:<code>` (R-22)", async () => {
+    const view = await renderDetail(
+      DETAIL({
+        events: [
+          EVENT({
+            id: 'EV-2',
+            action: 'cancel',
+            actor: 'patient',
+            toStatus: 'cancelled',
+            reason: 'patient:cost — note',
+          }),
+        ],
+      }),
+    );
+
+    expect(view.getByText('Cost — note')).toBeTruthy();
+    expect(view.queryByText(/patient:cost/)).toBeNull();
   });
 
   it('shows the reason when the server gave one, and no blank when it did not', async () => {
@@ -210,9 +268,9 @@ describe('the history timeline (I-06)', () => {
     const view = await renderDetail(
       DETAIL({
         events: [
-          EVENT({ id: 'EV-1', actor: 'You', toStatus: 'pending' }),
-          EVENT({ id: 'EV-2', actor: 'The clinic', toStatus: 'confirmed' }),
-          EVENT({ id: 'EV-3', actor: 'The clinic', toStatus: 'cancelled' }),
+          EVENT({ id: 'EV-1', action: 'created', actor: 'patient', toStatus: 'pending' }),
+          EVENT({ id: 'EV-2', actor: 'clinic', toStatus: 'confirmed' }),
+          EVENT({ id: 'EV-3', action: 'cancel', actor: 'clinic', toStatus: 'cancelled' }),
         ],
       }),
     );
@@ -242,8 +300,8 @@ describe('the history timeline (I-06)', () => {
     const view = await renderDetail(
       DETAIL({
         events: [
-          EVENT({ id: 'EV-1', actor: 'The clinic', toStatus: 'awaiting-patient' }),
-          EVENT({ id: 'EV-2', actor: 'You', toStatus: 'no-show' }),
+          EVENT({ id: 'EV-1', actor: 'clinic', toStatus: 'awaiting-patient' }),
+          EVENT({ id: 'EV-2', action: 'no-show', actor: 'system', toStatus: 'no-show' }),
         ],
       }),
     );
@@ -257,8 +315,8 @@ describe('the history timeline (I-06)', () => {
     for (const label of labels) expect(label).not.toMatch(/-/);
   });
 
-  it('names no actor id — the projection sends a display string', async () => {
-    const view = await renderDetail(DETAIL({ events: [EVENT({ actor: 'The clinic' })] }));
+  it('names no actor id — the projection sends a coarse category', async () => {
+    const view = await renderDetail(DETAIL({ events: [EVENT({ actor: 'clinic' })] }));
 
     expect(view.queryByText(/usr_|DR-1001|user_id/i)).toBeNull();
   });
@@ -267,6 +325,74 @@ describe('the history timeline (I-06)', () => {
     const view = await renderDetail(DETAIL({ events: [] }));
 
     expect(view.getByText('History')).toBeTruthy();
+  });
+});
+
+/**
+ * Staff notes are never shown — owner rule, audit R-06.
+ *
+ * The patient app is status-level only. `reason` and `notes` are written
+ * once, at creation, by whoever created the appointment: the patient's
+ * own words when they booked, the clinic's when staff did. Event reasons
+ * and a non-`patient:` cancellation reason are typed by staff. The server
+ * still sends all of them (a backend issue); this client renders none of
+ * the staff-authored ones.
+ */
+describe('staff-authored text is not rendered (R-06)', () => {
+  const STAFF_NOTE = 'Discussed ECG findings with Dr Haddad; consider beta blocker.';
+  const STAFF_REASON = 'Follow-up on abnormal troponin';
+
+  it('hides reason and notes on an appointment the clinic created', async () => {
+    const view = await renderDetail(
+      DETAIL({
+        reason: STAFF_REASON,
+        notes: STAFF_NOTE,
+        events: [EVENT({ action: 'created', actor: 'clinic', fromStatus: null })],
+      }),
+    );
+
+    expect(view.queryByText(STAFF_NOTE)).toBeNull();
+    expect(view.queryByText(STAFF_REASON)).toBeNull();
+    expect(view.queryByText('Notes')).toBeNull();
+    expect(view.queryByTestId('appointment-notes')).toBeNull();
+    expect(view.queryByTestId('appointment-reason')).toBeNull();
+  });
+
+  it('hides them when it cannot tell who created the appointment', async () => {
+    // No `created` event, or a seeded one: not provably the patient's.
+    for (const events of [[], [EVENT({ action: 'created', actor: 'system', fromStatus: null })]]) {
+      const view = await renderDetail(DETAIL({ reason: STAFF_REASON, notes: STAFF_NOTE, events }));
+      expect(view.queryByText(STAFF_NOTE)).toBeNull();
+      expect(view.queryByText(STAFF_REASON)).toBeNull();
+      view.unmount();
+    }
+  });
+
+  it('hides a cancellation reason the clinic typed', async () => {
+    const view = await renderDetail(
+      DETAIL({ status: 'cancelled', cancelledReason: 'Clinician called to theatre; see chart.' }),
+    );
+
+    expect(view.queryByText('Cancelled because')).toBeNull();
+    expect(view.queryByText(/theatre/)).toBeNull();
+    // The status still says what happened.
+    expect(view.getByTestId('appointment-detail-status')).toBeTruthy();
+  });
+
+  it('hides every staff-typed event reason, and a spoofed code from a clinic actor', async () => {
+    const view = await renderDetail(
+      DETAIL({
+        events: [
+          EVENT({ id: 'EV-1', action: 'reject', toStatus: 'cancelled', reason: STAFF_NOTE }),
+          EVENT({ id: 'EV-2', action: 'nudged', toStatus: null, reason: 'Added a note' }),
+          EVENT({ id: 'EV-3', action: 'cancel', toStatus: 'cancelled', reason: 'patient:cost' }),
+        ],
+      }),
+    );
+
+    expect(view.queryByText(STAFF_NOTE)).toBeNull();
+    expect(view.queryByText('Added a note')).toBeNull();
+    expect(view.queryByText('Cost')).toBeNull();
   });
 });
 

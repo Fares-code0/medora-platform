@@ -150,6 +150,26 @@ describe('the three states of the list (I-01, R-01…R-03)', () => {
     expect(view.getByTestId('appointment-card-APT-2')).toBeTruthy();
   });
 
+  it('names each hospital on its own card, and none on a card without one (#41)', async () => {
+    const view = await renderAppointments(() =>
+      Promise.resolve([
+        appointment({ id: 'APT-1', hospital: { id: 'HOS-1', name: 'North Hospital' } }),
+        appointment({ id: 'APT-2', hospital: { id: 'HOS-2', name: 'South Hospital' } }),
+        appointment({ id: 'APT-3', hospital: null }),
+      ]),
+    );
+    await settled(view);
+
+    expect(view.getByTestId('appointment-card-APT-1-hospital').props.children).toBe(
+      'North Hospital',
+    );
+    expect(view.getByTestId('appointment-card-APT-2-hospital').props.children).toBe(
+      'South Hospital',
+    );
+    expect(view.getByTestId('appointment-card-APT-3')).toBeTruthy();
+    expect(view.queryByTestId('appointment-card-APT-3-hospital')).toBeNull();
+  });
+
   it('offers a way to book from the empty upcoming list (R-02)', async () => {
     const view = await renderAppointments(() => Promise.resolve([]));
     await settled(view);

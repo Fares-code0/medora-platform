@@ -14,6 +14,7 @@ import { isApiError } from '@/types/api';
  * | kind | meaning | the screen should |
  * |---|---|---|
  * | `slot_taken` | the time went (409, or 404 on the slot) | refresh the slots, keep the form |
+ * | `not_found` | 404 on the appointment or the request itself (cancel, withdraw) | say it is gone; the cache is refreshed |
  * | `request_pending` | one reschedule request is already open | refresh the appointment |
  * | `conflict` | the appointment changed under the patient | show the server's `detail`, refresh |
  * | `insurance` | 422 `insurance_not_covered` | show the server's `detail`; the form is kept |
@@ -27,6 +28,7 @@ import { isApiError } from '@/types/api';
  */
 export type ActionFailureKind =
   | 'slot_taken'
+  | 'not_found'
   | 'request_pending'
   | 'conflict'
   | 'insurance'
@@ -44,6 +46,7 @@ export interface ActionFailure {
 
 const MESSAGE: Readonly<Record<ActionFailureKind, MessageKey>> = {
   slot_taken: 'appointment.error.slotTaken',
+  not_found: 'appointment.error.notFound',
   request_pending: 'appointment.error.requestPending',
   conflict: 'appointment.error.conflict',
   insurance: 'appointment.error.insurance',
@@ -53,8 +56,16 @@ const MESSAGE: Readonly<Record<ActionFailureKind, MessageKey>> = {
   generic: 'appointment.action.failed',
 };
 
-export function classifyActionError(error: unknown): ActionFailure {
-  const kind = kindOf(error);
+/**
+ * What a 404 is about. A booking or a reschedule request names a SLOT, so
+ * its 404 means the time is gone. A cancel or a withdraw names the
+ * appointment or the request itself, and its 404 must not say "someone
+ * else booked that time" (audit R-22).
+ */
+export type ActionTarget = 'slot' | 'appointment';
+
+export function classifyActionError(error: unknown, target: ActionTarget = 'slot'): ActionFailure {
+  const kind = kindOf(error, target);
   const detail =
     (kind === 'conflict' || kind === 'insurance') &&
     isApiError(error) &&
@@ -66,7 +77,7 @@ export function classifyActionError(error: unknown): ActionFailure {
   return { kind, messageKey: MESSAGE[kind], detail };
 }
 
-function kindOf(error: unknown): ActionFailureKind {
+function kindOf(error: unknown, target: ActionTarget): ActionFailureKind {
   if (!isApiError(error)) return 'generic';
   switch (error.code) {
     case 'slot_taken':
@@ -86,8 +97,9 @@ function kindOf(error: unknown): ActionFailureKind {
     case 'conflict':
       return 'conflict';
     // An unknown slot id: the slot is gone as far as the patient can tell.
+    // An unknown appointment or request: it is gone, whatever the reason.
     case 'not_found':
-      return 'slot_taken';
+      return target === 'slot' ? 'slot_taken' : 'not_found';
     case 'network':
     case 'timeout':
       return 'offline';

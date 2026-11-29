@@ -87,6 +87,7 @@ describe('search', () => {
     // Absent filters must not become empty ones — `?departmentId=` is a
     // filter, not the absence of a filter.
     expect(url.searchParams.has('departmentId')).toBe(false);
+    expect(url.searchParams.has('hospitalId')).toBe(false);
     // Out-of-range values are rejected rather than clamped (contract
     // §3.1), and this client has no UI for either, so it sends neither.
     expect(url.searchParams.has('pageSize')).toBe(false);
@@ -250,9 +251,24 @@ describe('getById', () => {
 
     expect(doctor?.biography).toBeNull();
     expect(doctor?.education).toEqual([]);
-    // No patient-facing projection carries `hospital`. Deriving one from
+    // The server sent no `hospital` here. Deriving one from
     // `departmentName` would print a hospital name no source states.
     expect(doctor?.hospital).toBeNull();
+  });
+
+  it("maps the server's hospital through, on a search result", async () => {
+    const hospital = { id: 'HOS-2', name: 'North Hospital' };
+    stubFetch([json(200, page([{ ...SUMMARY, hospital }]))]);
+    const [doctor] = (await httpDoctorService.search({})).items;
+    expect(doctor?.hospital).toEqual(hospital);
+  });
+
+  it('sends ?hospitalId= when the patient filtered by hospital', async () => {
+    const { calls } = stubFetch([json(200, page([]))]);
+
+    await httpDoctorService.search({ hospitalId: 'HOS-2' });
+
+    expect(new URL(calls[0]?.url ?? '').searchParams.get('hospitalId')).toBe('HOS-2');
   });
 
   it('surfaces an unknown or unverified doctor as not_found, not as a crash', async () => {

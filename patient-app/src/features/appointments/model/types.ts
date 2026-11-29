@@ -156,10 +156,28 @@ export interface AppointmentEvent {
    * from a clinical history to keep a type tidy.
    */
   readonly toStatus: AppointmentStatus | null;
-  /** "You", "Dr Haddad", "The clinic" — a display string, never an id. */
-  readonly actor: string;
+  /**
+   * The server's action word (`created`, `approve`, `cancel`, …), passed
+   * through. Read to tell who created the appointment
+   * (`isPatientAuthored`), never rendered.
+   */
+  readonly action: string;
+  /**
+   * The wire's coarse category — never a name or an id. Rendered through
+   * `appointment.event.actor.*` ("You", "The clinic", "Medora"), never as
+   * the raw token (audit R-22).
+   */
+  readonly actor: AppointmentEventActor;
+  /**
+   * Free text as stored. Only a patient's own coded cancellation reason is
+   * ever rendered; anything else may be staff-typed and is not shown
+   * (R-06, `cancel-reasons.ts`).
+   */
   readonly reason: string | null;
 }
+
+export const APPOINTMENT_EVENT_ACTORS = ['patient', 'clinic', 'system'] as const;
+export type AppointmentEventActor = (typeof APPOINTMENT_EVENT_ACTORS)[number];
 
 export interface AppointmentDetail extends Appointment {
   readonly events: readonly AppointmentEvent[];

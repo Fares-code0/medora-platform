@@ -21,7 +21,7 @@ import type { AppointmentsStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
 import { isDeviceTimeZone } from '@/utils/datetime';
 
-import { describeCancelledReason } from '../cancel-reasons';
+import { describeCancelledReason, EVENT_ACTOR_KEYS, isPatientAuthored } from '../cancel-reasons';
 import { AppointmentActions } from '../components/AppointmentActions';
 import { RescheduleRequestPanel } from '../components/RescheduleRequestPanel';
 import { useAppointment } from '../hooks';
@@ -84,6 +84,14 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
             data.doctor.title === null
               ? data.doctor.fullName
               : `${data.doctor.title} ${data.doctor.fullName}`;
+          /*
+            Staff notes are never shown (owner rule, audit R-06). `reason`
+            and `notes` are the patient's own words only when the patient
+            booked; on a clinic-created appointment they are the clinic's.
+          */
+          const ownWords = isPatientAuthored(data.events);
+          const cancelledBecause =
+            data.cancelledReason === null ? null : describeCancelledReason(data.cancelledReason, t);
           return (
             <View style={{ rowGap: theme.space[5] }}>
               <View style={{ rowGap: theme.space[2] }}>
@@ -144,28 +152,36 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
                   </Text>
                   {/* The server's own vocabulary, rendered verbatim. */}
                   <Text variant="body">{data.visitType}</Text>
-                  <Divider />
-                  <Text variant="label" color="textTertiary">
-                    {t('appointment.reason')}
-                  </Text>
-                  <Text variant="body">{data.reason}</Text>
-                  {data.notes === null ? null : (
+                  {ownWords ? (
+                    <>
+                      <Divider />
+                      <Text variant="label" color="textTertiary">
+                        {t('appointment.reason')}
+                      </Text>
+                      <Text variant="body" testID="appointment-reason">
+                        {data.reason}
+                      </Text>
+                    </>
+                  ) : null}
+                  {!ownWords || data.notes === null ? null : (
                     <>
                       <Divider />
                       <Text variant="label" color="textTertiary">
                         {t('appointment.notes')}
                       </Text>
-                      <Text variant="body">{data.notes}</Text>
+                      <Text variant="body" testID="appointment-notes">
+                        {data.notes}
+                      </Text>
                     </>
                   )}
-                  {data.cancelledReason === null ? null : (
+                  {cancelledBecause === null ? null : (
                     <>
                       <Divider />
                       <Text variant="label" color="error">
                         {t('appointment.cancelledBecause')}
                       </Text>
                       <Text variant="body" testID="appointment-cancelled-reason">
-                        {describeCancelledReason(data.cancelledReason, t)}
+                        {cancelledBecause}
                       </Text>
                     </>
                   )}
@@ -187,20 +203,27 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
 
               <Section title={t('appointment.history')}>
                 <Card padded={false}>
-                  {data.events.map((event, index) => (
-                    <View key={event.id}>
-                      {index === 0 ? null : <Divider />}
-                      <View
-                        accessible
-                        accessibilityLabel={
-                          event.toStatus === null
-                            ? t('appointment.event.a11y', {
-                                actor: event.actor,
-                                when: formatDateTime(event.at, data.clinicTimezone),
-                              })
-                            : t('appointment.event.a11yStatus', {
-                                actor: event.actor,
-                                /*
+                  {data.events.map((event, index) => {
+                    const actor = t(EVENT_ACTOR_KEYS[event.actor]);
+                    // Only the patient's own coded reason; staff text is not shown (R-06).
+                    const reason =
+                      event.actor === 'patient' && event.reason !== null
+                        ? describeCancelledReason(event.reason, t)
+                        : null;
+                    return (
+                      <View key={event.id}>
+                        {index === 0 ? null : <Divider />}
+                        <View
+                          accessible
+                          accessibilityLabel={
+                            event.toStatus === null
+                              ? t('appointment.event.a11y', {
+                                  actor,
+                                  when: formatDateTime(event.at, data.clinicTimezone),
+                                })
+                              : t('appointment.event.a11yStatus', {
+                                  actor,
+                                  /*
                                   The patient-facing word, not the
                                   database literal. This passed
                                   `event.toStatus` straight through, so a
@@ -212,33 +235,36 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
                                   cannot be seen. `statusPresentation` is
                                   exported for this.
                                 */
-                                status: t(statusPresentation(event.toStatus).labelKey),
-                                when: formatDateTime(event.at, data.clinicTimezone),
-                              })
-                        }
-                        style={{ padding: theme.space[4], rowGap: theme.space[1] }}
-                      >
-                        <View style={[styles.row, { columnGap: theme.space[2] }]}>
-                          <Icon name="clock" size={14} color="textTertiary" />
-                          <Text variant="bodySm" style={styles.grow}>
-                            {event.actor}
-                          </Text>
-                          {/* Null for an event that changed no status. The row
+                                  status: t(statusPresentation(event.toStatus).labelKey),
+                                  when: formatDateTime(event.at, data.clinicTimezone),
+                                })
+                          }
+                          style={{ padding: theme.space[4], rowGap: theme.space[1] }}
+                        >
+                          <View style={[styles.row, { columnGap: theme.space[2] }]}>
+                            <Icon name="clock" size={14} color="textTertiary" />
+                            <Text variant="bodySm" style={styles.grow}>
+                              {actor}
+                            </Text>
+                            {/* Null for an event that changed no status. The row
                               still renders — dropping it would edit a clinical
                               history to suit a component. */}
-                          {event.toStatus === null ? null : <StatusBadge status={event.toStatus} />}
-                        </View>
-                        <Text variant="caption" color="textTertiary">
-                          {formatDateTime(event.at, data.clinicTimezone)}
-                        </Text>
-                        {event.reason === null ? null : (
-                          <Text variant="caption" color="textSecondary">
-                            {event.reason}
+                            {event.toStatus === null ? null : (
+                              <StatusBadge status={event.toStatus} />
+                            )}
+                          </View>
+                          <Text variant="caption" color="textTertiary">
+                            {formatDateTime(event.at, data.clinicTimezone)}
                           </Text>
-                        )}
+                          {reason === null ? null : (
+                            <Text variant="caption" color="textSecondary">
+                              {reason}
+                            </Text>
+                          )}
+                        </View>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </Card>
               </Section>
             </View>

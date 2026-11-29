@@ -251,6 +251,21 @@ describe('status on the appointment detail', () => {
     expect(await view.findByText('Request withdrawn')).toBeTruthy();
   });
 
+  it('says the request is no longer available when the withdraw answers 404 (R-22)', async () => {
+    jest
+      .spyOn(appointmentService, 'withdrawRescheduleRequest')
+      .mockRejectedValue(Object.assign(new Error('x'), { kind: 'not_found' as const }));
+    const view = renderDetail(detail({ pendingRescheduleRequest: request() }));
+
+    fireEvent.press(await view.findByTestId('reschedule-withdraw'));
+    await act(async () => {
+      fireEvent.press(view.getByTestId('reschedule-withdraw-sheet-confirm'));
+    });
+
+    expect(await view.findByText(/no longer available/)).toBeTruthy();
+    expect(view.queryByText(/Someone else booked that time/)).toBeNull();
+  });
+
   it('offers the reschedule button only because availableActions says so', async () => {
     const view = renderDetail(detail());
     expect(await view.findByTestId('appointment-reschedule')).toBeTruthy();
@@ -271,12 +286,8 @@ describe('describing a stored cancellation reason', () => {
     );
     expect(describeCancelledReason('patient:transport', t as never)).toBe('I cannot get there');
   });
-  it('shows anything else verbatim', () => {
-    expect(describeCancelledReason('Cancelled by the clinic', t as never)).toBe(
-      'Cancelled by the clinic',
-    );
-    expect(describeCancelledReason('patient:unknown_code', t as never)).toBe(
-      'patient:unknown_code',
-    );
+  it('returns nothing for anything else — it may be staff-typed (R-06)', () => {
+    expect(describeCancelledReason('Cancelled by the clinic', t as never)).toBeNull();
+    expect(describeCancelledReason('patient:unknown_code', t as never)).toBeNull();
   });
 });

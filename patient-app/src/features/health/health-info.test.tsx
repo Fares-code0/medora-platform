@@ -8,6 +8,7 @@ import { patientInfoEndpoints } from '@/api/endpoints/patient-info';
 import { renderWithProviders } from '@/test/render';
 
 import { fixtureHealthService } from './fixtures/health-fixtures';
+import { httpHealthService } from './http-health-service';
 import { InsuranceScreen } from './screens/InsuranceScreen';
 import { TestsScreen } from './screens/TestsScreen';
 import { healthService } from './service';
@@ -60,10 +61,81 @@ describe('patient info endpoints', () => {
     expect(get.mock.calls[0]?.[1]).toEqual({ params: { page: 2 } });
   });
 
-  it('refuses a payload that carries a result, value or flag', async () => {
+  it('strips an unknown field — a value, a flag, an interpretation — and never renders it', async () => {
+    // Strip, not strict: a field the backend adds later must not break the
+    // screen, and must not reach it either.
+    jest.spyOn(apiClient, 'get').mockResolvedValue(
+      page([
+        {
+          ...ORDER,
+          status: 'completed',
+          value: '12.4 mmol/L',
+          flag: 'critical',
+          interpretation: 'Consistent with anaemia',
+          results: { ...ORDER.results, values: ['12.4 mmol/L'] },
+        },
+      ]),
+    );
+    const { data } = await patientInfoEndpoints.labOrders();
+    const item = data.items[0] as Record<string, unknown>;
+    expect(Object.keys(item).sort()).toEqual(
+      [
+        'category',
+        'collectedAt',
+        'completedAt',
+        'hospital',
+        'id',
+        'requestedAt',
+        'results',
+        'specimenType',
+        'status',
+        'testName',
+      ].sort(),
+    );
+    expect(item.results).toEqual({ available: false, reason: 'release_policy_pending' });
+
+    jest.spyOn(healthService, 'listLabTests').mockImplementation(httpHealthService.listLabTests);
+    renderWithProviders(<TestsScreen />);
+    await waitFor(() => expect(screen.getByTestId('test-status-LO-1')).toBeTruthy());
+    expect(screen.queryByText(/12\.4|mmol|critical|anaemia/i)).toBeNull();
+  });
+
+  it('strips an unknown insurance field and never renders it', async () => {
+    jest.spyOn(apiClient, 'get').mockResolvedValue({
+      data: {
+        insurance: {
+          providerName: 'Example Cover',
+          plan: null,
+          policyNumberLast4: '4821',
+          validUntil: null,
+          isActive: true,
+          policyNumber: 'FULL-99994821',
+          coverageNotes: 'Pre-existing cardiac condition excluded',
+        },
+        authorizations: {
+          available: false,
+          reason: 'authorization_workflow_undecided',
+          items: [1],
+        },
+      },
+    });
+    const { data } = await patientInfoEndpoints.insurance();
+    expect(data.insurance).not.toHaveProperty('policyNumber');
+    expect(data.insurance).not.toHaveProperty('coverageNotes');
+    expect(data.authorizations).not.toHaveProperty('items');
+
+    jest.spyOn(healthService, 'getInsurance').mockImplementation(httpHealthService.getInsurance);
+    renderWithProviders(<InsuranceScreen />);
+    await waitFor(() => expect(screen.getByText('Example Cover')).toBeTruthy());
+    expect(screen.queryByText(/FULL-9999|cardiac/)).toBeNull();
+  });
+
+  it('still refuses a payload that says results are available', async () => {
     jest
       .spyOn(apiClient, 'get')
-      .mockResolvedValue(page([{ ...ORDER, status: 'completed', value: '12.4', flag: 'high' }]));
+      .mockResolvedValue(
+        page([{ ...ORDER, status: 'completed', results: { available: true, reason: 'released' } }]),
+      );
     await expect(patientInfoEndpoints.labOrders()).rejects.toThrow();
   });
 

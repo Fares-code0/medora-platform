@@ -12,7 +12,7 @@ import { readSseFrames } from '../sse';
  *   GET    /me/ai/conversations               the caller's own
  *   GET    /me/ai/conversations/{id}          one, with its messages
  *   DELETE /me/ai/conversations/{id}          soft delete
- *   POST   /me/ai/conversations/{id}/messages { content } → text/event-stream
+ *   POST   /me/ai/conversations/{id}/messages { content, locale? } → text/event-stream
  *
  * These are NOT the doctor's `/ai/conversations`: patients hold no
  * `ai.use` permission and never reach that tree.
@@ -38,6 +38,16 @@ import { readSseFrames } from '../sse';
 
 export const AI_MODES = ['general', 'personal'] as const;
 export type WireAiMode = (typeof AI_MODES)[number];
+
+/**
+ * The UI language, sent with every turn (audit R-12). The server's
+ * `sendPatientMessageSchema` takes `locale: 'en' | 'ar'` (optional, and
+ * `.strict()`, so nothing else) and uses it for the answer and for the
+ * fixed escalation copy; without it an Arabic-UI patient got English.
+ * The create route takes `{ mode }` only and is `.strict()`, so the
+ * locale is never sent there.
+ */
+export type WireAiLocale = 'en' | 'ar';
 
 const conversationSchema = z.object({
   id: z.string().min(1),
@@ -141,10 +151,11 @@ export const patientAiEndpoints = {
     conversationId: string,
     content: string,
     signal?: AbortSignal,
+    locale?: WireAiLocale,
   ): AsyncGenerator<AiStreamEvent> {
     const response = await apiClient.openStream(
       `me/ai/conversations/${encodeURIComponent(conversationId)}/messages`,
-      { content },
+      locale === undefined ? { content } : { content, locale },
       signal === undefined ? {} : { signal },
     );
 

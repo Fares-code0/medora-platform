@@ -67,7 +67,12 @@ export function AppointmentCard({
             {appointment.departmentName === null ? '' : ` · ${appointment.departmentName}`}
           </Text>
           {appointment.hospital === null ? null : (
-            <Text variant="caption" color="textTertiary" numberOfLines={1}>
+            <Text
+              variant="caption"
+              color="textTertiary"
+              numberOfLines={1}
+              testID={`${testID ?? 'appointment'}-hospital`}
+            >
               {appointment.hospital.name}
             </Text>
           )}

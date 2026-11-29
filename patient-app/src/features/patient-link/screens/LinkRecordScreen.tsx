@@ -11,7 +11,12 @@ import { useTheme } from '@/theme';
 import { isApiError } from '@/types/api';
 
 import { formatCountdown, groupCode, secondsUntil, spokenCode } from '../code';
-import { isAlreadyLinked, useIssueLinkCode, usePatientLink } from '../hooks';
+import {
+  isAlreadyLinked,
+  useIssueLinkCode,
+  usePatientLink,
+  usePollLinkWhileCodeShown,
+} from '../hooks';
 import type { PatientLinkCode } from '../model/types';
 
 /**
@@ -41,7 +46,19 @@ export function LinkRecordScreen() {
 
   return (
     <Screen testID="link-record-screen">
-      <AsyncBoundary query={link} testID="link-record-state" loading={<SkeletonCard />}>
+      {/*
+        `keepDataOnRefreshError`: the state is re-read every 10 s while a
+        code is on screen and on every foreground (R-22). A transient
+        network or 5xx failure on one of those re-reads must not swap the
+        screen for an error state — that unmounts `UnlinkedContent` and
+        loses the code the patient is showing at the desk.
+      */}
+      <AsyncBoundary
+        query={link}
+        testID="link-record-state"
+        loading={<SkeletonCard />}
+        keepDataOnRefreshError
+      >
         {(state) =>
           state.linked && state.patient !== null ? (
             <Card tone="success" testID="link-record-linked">
@@ -160,6 +177,8 @@ function IssuedCode({ code }: { readonly code: PatientLinkCode }) {
   const [now, setNow] = useState(() => Date.now());
   const remaining = secondsUntil(code.expiresAt, now);
   const expired = remaining === 0;
+  // The desk links while this code is on screen; pick that up (R-22).
+  usePollLinkWhileCodeShown(!expired);
 
   useEffect(() => {
     if (expired) return undefined;
