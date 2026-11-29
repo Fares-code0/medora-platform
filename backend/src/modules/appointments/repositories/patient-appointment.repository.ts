@@ -46,6 +46,7 @@ const DOCTOR_SELECT = {
 const SUMMARY_SELECT = {
   id: true,
   hospitalId: true,
+  doctorEmploymentId: true,
   publicId: true,
   startsAt: true,
   durationMin: true,
@@ -138,6 +139,8 @@ export interface SummaryRow {
   /** Internal; never projected — used to join reschedule requests. */
   readonly id: string;
   readonly hospitalId: string | null;
+  /** Internal; never projected — decides `availableActions` (#74). */
+  readonly doctorEmploymentId: string | null;
   readonly publicId: string;
   readonly startsAt: Date;
   readonly durationMin: number;

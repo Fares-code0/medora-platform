@@ -296,7 +296,15 @@ export class NotificationDispatchService {
       return userId === null ? [] : [{ userId, ...base }];
     }
 
-    const admins = await this.recipients.administrators();
+    // An event about a medical record (`medical_record.issue_reported`)
+    // belongs to that record's hospital: only its Hospital Admin(s) and the
+    // Platform Admins hear of it (OD-07, #56). An event with no hospital
+    // anchor keeps the platform-wide administrator audience.
+    const recordPublicId = str(payload['recordId']);
+    const admins =
+      recordPublicId === null
+        ? await this.recipients.administrators()
+        : await this.recipients.administratorsFor(await this.recipients.recordHospital(recordPublicId));
 
     return admins.map((userId) => ({ userId, ...base }));
   }

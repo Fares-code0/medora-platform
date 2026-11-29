@@ -23,11 +23,17 @@ export const ACTIVE_HOSPITAL_FILTER = {
  * (audit F4, issue #22). An allow-list for the same reason as the hospital
  * filter: `SUSPENDED`, and any state a later migration adds, fail closed.
  *
- * `VACATION` stays on the list only because it is on the Database reference
- * rule (`app_rls.effective_doctor_hospital` in
- * `prisma/rls-proposal/phase22-rls-proposal.sql`) and resolved today; the
- * owner decision on vacation and verification is still open (#18). This list
- * and that function must change together when #18 is decided.
+ * The owner decision on the doctor lifecycle (#18,
+ * `docs/multi-hospital/OWNER_DECISIONS.md`) settles the list: a doctor on
+ * vacation keeps login and clinical access, so `VACATION` is on it; a
+ * suspended doctor keeps only their own profile, so `SUSPENDED` is not.
+ *
+ * Verification, the other half of #18 ("unverified: login, no clinical
+ * access"), is deliberately not a term here: this context is also the
+ * session's displayed `activeHospital`, which an unverified doctor still has.
+ * Clinical access requires `VERIFIED` where it is decided — clinical reach
+ * (`clinicalEmployment`), clinical standing, and the request's RLS tenant
+ * scope (`TenantContextResolver`).
  */
 export const CLINICAL_PRACTICE_STATUSES: readonly DoctorPracticeStatus[] = [
   DoctorPracticeStatus.ACTIVE,

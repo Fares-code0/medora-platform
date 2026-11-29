@@ -12,6 +12,7 @@ export {
   conflictingFields,
   isLastPlatformAdminViolation,
   isLockNotGranted,
+  isPoolExhausted,
   isUniqueViolation,
 } from './prisma-errors';
 export { PrismaService } from './prisma.service';

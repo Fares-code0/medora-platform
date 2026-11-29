@@ -71,6 +71,7 @@ import { assertSlotDateArrived, appointmentStatusMachine } from './appointment-s
 import { civilDate, civilMoment } from './clinic-calendar';
 import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
 import { toDetailView, toView } from './appointment-projection';
+import { isDoctorOverlapViolation } from './booking-errors';
 import { isSlotTriggerRefusal } from './patient-booking.service';
 import { SlotConflictChecker } from './slot-conflict.checker';
 
@@ -227,6 +228,12 @@ export class AppointmentService {
           'The appointment cannot be booked: the doctor has no clinical hospital holding this patient’s record',
           'conflict',
         );
+      }
+      // The database's doctor-overlap exclusion (`appointments_no_overlap`):
+      // the time clashes with one of the doctor's appointments this caller
+      // cannot see (another hospital's). A 409, never a 500.
+      if (isDoctorOverlapViolation(error)) {
+        throw AppException.conflict('The doctor is already booked at that time', 'slot_conflict');
       }
       throw error;
     });
@@ -413,6 +420,10 @@ export class AppointmentService {
           startsAt: input.dateTime,
           durationMin,
           publishedSlotId,
+          // A slot that has moved invalidates any proposal the patient is
+          // still looking at, and any reschedule request they filed (#71):
+          // superseded inside this transaction, under the schedule lock.
+          supersedePending: true,
         },
         tx,
       );
@@ -423,7 +434,7 @@ export class AppointmentService {
       // index (23505) and the phase-21 slot/employment trigger (23514) —
       // refused the move. Nothing was written (the transaction rolled
       // back), so this is the new time being unavailable, not a 500.
-      if (isUniqueViolation(error) || isSlotTriggerRefusal(error)) {
+      if (isUniqueViolation(error) || isSlotTriggerRefusal(error) || isDoctorOverlapViolation(error)) {
         throw AppException.conflict(
           'The new time is no longer available for this doctor; choose another',
           'slot_conflict',
@@ -433,10 +444,6 @@ export class AppointmentService {
     });
 
     if (result === null) throw staleWrite();
-
-    // A slot that has moved invalidates any proposal the patient is
-    // still looking at.
-    await this.appointments.expireProposals(previous.id);
 
     await this.afterWrite({
       user,
@@ -576,13 +583,12 @@ export class AppointmentService {
       reason: input.reason,
       ...(input.detail === undefined ? {} : { detail: input.detail }),
       ...(input.cancelledReason === undefined ? {} : { cancelledReason: input.cancelledReason }),
+      // #71: a terminal move supersedes pending proposals and patient
+      // requests in the same transaction (ADR-049).
+      supersedePending: appointmentStatusMachine.isTerminal(input.to),
     });
 
     if (result === null) throw staleWrite();
-
-    if (appointmentStatusMachine.isTerminal(input.to)) {
-      await this.appointments.expireProposals(current.id);
-    }
 
     await this.afterWrite({
       user: input.user,

@@ -95,8 +95,8 @@ export class ActionQueueService {
         : this.queue.criticalLabs(doctorId),
       // Keyed by the **user**, not the doctor: authorship is a user fact
       // (`record_notes.author_id` references `users`), and only the
-      // author may sign.
-      this.queue.unsignedNotes(user.id),
+      // author may sign. A doctor's are confined to their current hospital.
+      this.queue.unsignedNotes(user.id, doctorId),
       this.queue.staleMessages(user.id, now),
     ]);
 

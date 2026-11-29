@@ -31,6 +31,7 @@ function row(publicId: string, photoUrl: string | null): DetailRow {
   return {
     id: `id-${publicId}`,
     hospitalId: null,
+    doctorEmploymentId: null,
     publicId,
     startsAt: new Date('2026-11-02T09:00:00.000Z'),
     durationMin: 30,
@@ -79,6 +80,7 @@ function serviceWith(rows: DetailRow[], options: { signingFails?: boolean } = {}
       supersedeStale: vi.fn().mockResolvedValue(undefined),
       hospitalNames: vi.fn().mockResolvedValue(new Map()),
       pendingAmong: vi.fn().mockResolvedValue(new Set()),
+      currentEmployments: vi.fn().mockResolvedValue(new Set()),
       pendingRequestFor: vi.fn().mockResolvedValue(null),
       slotTimings: vi.fn().mockResolvedValue(new Map()),
     } as unknown as PatientBookingRepository,

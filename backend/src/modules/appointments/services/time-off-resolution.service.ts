@@ -122,12 +122,19 @@ export class TimeOffResolutionService {
     const skipped: { id: string; reason: string }[] = [];
 
     for (const row of selected) {
+      // M-c: a schedule-lock timeout on one appointment is reported for
+      // that row, never thrown — the rows already resolved stay audited.
       const outcome = await this.applyTo({
         row,
         action: input.action,
         actorId: user.id,
         actorName,
         reason,
+      }).catch((error: unknown) => {
+        if (error instanceof AppException && error.code === 'service_unavailable') {
+          return "the doctor's schedule was busy; try this appointment again";
+        }
+        throw error;
       });
 
       if (outcome === null) resolved.push(row.publicId);
@@ -209,6 +216,10 @@ export class TimeOffResolutionService {
       reason: input.reason,
       detail: { resolution: input.action },
       ...(target === 'CANCELLED' ? { cancelledReason: input.reason } : {}),
+      // #71 / ADR-049: either target takes the appointment out of the
+      // patient-reschedulable statuses, so a pending patient request (and
+      // any clinic proposal) is superseded in this same transaction.
+      supersedePending: true,
     });
 
     // Lost the compare-and-set: someone moved this row between the

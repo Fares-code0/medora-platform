@@ -177,6 +177,16 @@ export class DashboardRepository {
         AND deleted_at IS NULL
         AND starts_at >= ${from}
         AND starts_at < ${to}
+        -- atPractice (F-01, #56): the patient's record at a hospital where
+        -- the doctor practises now; a former hospital's book is not counted.
+        AND EXISTS (
+          SELECT 1
+            FROM hospital_medical_records hmr
+            JOIN doctor_employments de ON de.hospital_id = hmr.hospital_id
+           WHERE hmr.id = appointments.hospital_medical_record_id
+             AND de.doctor_id = ${doctorId}::uuid
+             AND de.ended_at IS NULL
+        )
       GROUP BY 1
       ORDER BY 1
     `;
@@ -186,7 +196,8 @@ export class DashboardRepository {
   async satisfaction(doctorId: string, from: Date): Promise<SatisfactionRow[]> {
     const rows = await this.prisma.db.satisfactionSurvey.groupBy({
       by: ['rating'],
-      where: { doctorId, submittedAt: { gte: from } },
+      // The survey's appointment at the doctor's current hospital (F-01, #56).
+      where: { doctorId, submittedAt: { gte: from }, appointment: { is: atPractice(doctorId) } },
       _count: { _all: true },
     });
 

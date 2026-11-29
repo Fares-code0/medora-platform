@@ -206,6 +206,9 @@ const SEVERITY_BY_ACTION: Readonly<Record<string, AuditSeverity>> = {
   // Staff-mediated account linking (ADR-048): who an account *is* changes.
   'patient.account.link': 'warning',
   'patient.account.unlink': 'warning',
+  // A refused link attempt (wrong, spent or expired code; record out of reach):
+  // repeated ones are what a code-guessing attempt looks like (#80).
+  'patient.account.link_failed': 'warning',
   'appointment.cancel_administratively': 'warning',
   'medical_record.report_issue': 'warning',
   'file.delete': 'warning',

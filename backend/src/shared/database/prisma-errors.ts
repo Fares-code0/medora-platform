@@ -194,3 +194,14 @@ export function isLastPlatformAdminViolation(error: unknown): boolean {
   };
   return visit(error, 0);
 }
+
+/**
+ * The `pg` pool could not hand out a connection in time
+ * (`DATABASE_CONNECTION_TIMEOUT_MS`): node-postgres rejects with a plain
+ * `Error`, which Prisma passes through unwrapped. Nothing was written by the
+ * query that asked; a caller holding a schedule lock answers it as busy
+ * (503) rather than 500.
+ */
+export function isPoolExhausted(error: unknown): boolean {
+  return error instanceof Error && error.message.includes('timeout exceeded when trying to connect');
+}

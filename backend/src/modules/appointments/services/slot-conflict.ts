@@ -207,7 +207,12 @@ function occupancyConflict(
       // The reference, never the patient on it: a 409 that named who
       // else is in the slot would disclose an appointment to whoever
       // guessed at the time (MG §11.6).
-      detail: `The slot overlaps appointment ${clash.publicId}`,
+      // An empty reference is an appointment the caller cannot see (another
+      // hospital's): it occupies the doctor, and is not named.
+      detail:
+        clash.publicId === ''
+          ? 'The slot overlaps another appointment of the doctor'
+          : `The slot overlaps appointment ${clash.publicId}`,
     };
   }
 

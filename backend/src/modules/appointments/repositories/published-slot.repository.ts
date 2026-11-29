@@ -185,6 +185,13 @@ export class PublishedSlotRepository {
       },
     });
 
+    // #72 / ADR-049: a pending patient request naming this slot can never
+    // be approved now; it is superseded in the withdrawal's transaction.
+    await tx.appointmentRescheduleRequest.updateMany({
+      where: { requestedSlotId: slotId, status: 'pending' },
+      data: { status: 'superseded', decidedAt: now },
+    });
+
     return { ...row, bookedBy: null };
   }
 
