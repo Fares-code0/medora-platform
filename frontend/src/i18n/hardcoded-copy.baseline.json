@@ -13,7 +13,7 @@
   "features/admin/api/admin-settings.api.ts": 22,
   "features/admin/appointments/api/oversight.api.ts": 6,
   "features/admin/appointments/AppointmentDetailDrawer.tsx": 16,
-  "features/admin/appointments/AppointmentOversightSection.tsx": 39,
+  "features/admin/appointments/AppointmentOversightSection.tsx": 38,
   "features/admin/appointments/CancelDialog.tsx": 8,
   "features/admin/appointments/NudgeDialog.tsx": 3,
   "features/admin/appointments/oversight.ts": 12,

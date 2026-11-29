@@ -7,6 +7,8 @@ import { AppProviders } from '@/app/providers';
 import { wallClockIn } from '@/i18n';
 
 import { WEEKDAYS, type WeeklyAvailability } from '../model/availability';
+import { clinicToday, instantForWallClock } from '../model/booking';
+import { addDays } from '../model/calendar';
 import type { Appointment } from '../model/types';
 import { appointmentService, availabilityService } from '../service';
 
@@ -474,6 +476,51 @@ describe('AppointmentsPage — the clinic’s time zone', () => {
     renderBook();
 
     expect(await screen.findByText(/22:00/, undefined, LOAD)).toBeInTheDocument();
+  });
+
+  it('opens on tomorrow by the clinic’s clock and blocks the slot a booking holds on it', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
+    // Seeded busy slots off, so the only unavailable chip is the real booking.
+    const capabilities = appointmentService.capabilities;
+    Object.defineProperty(appointmentService, 'capabilities', {
+      value: { ...capabilities, simulatedBusySlots: false },
+      configurable: true,
+    });
+    try {
+      const tomorrow = addDays(clinicToday(new Date(), ZONE), 1);
+      const held = instantForWallClock(tomorrow, '10:00', ZONE);
+      if (held === null) throw new Error('no such wall time');
+      vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
+        appointment({ status: 'confirmed', allowedActions: ['reschedule'] }),
+        appointment({
+          id: 'APT-3002',
+          status: 'confirmed',
+          dateTime: held.toISOString(),
+          allowedActions: [],
+        }),
+      ]);
+      renderBook();
+
+      await userEvent.click(
+        within(await openRowMenu('APT-3001')).getByRole('menuitem', { name: /Reschedule/ }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: /Reschedule APT-3001/ }, LOAD);
+      await waitFor(() => {
+        expect(within(dialog).getByLabelText<HTMLInputElement>('New date').value).toBe(tomorrow);
+      }, LOAD);
+      await waitFor(() => {
+        const blocked = within(dialog)
+          .getAllByRole('button', { name: /^\d{2}:\d{2}$/ })
+          .filter((button) => (button as HTMLButtonElement).disabled)
+          .map((button) => button.textContent?.trim());
+        expect(blocked).toEqual(['10:00']);
+      }, LOAD);
+    } finally {
+      Object.defineProperty(appointmentService, 'capabilities', {
+        value: capabilities,
+        configurable: true,
+      });
+    }
   });
 
   it('reschedules to a picked slot as that time on the clinic’s clock', async () => {

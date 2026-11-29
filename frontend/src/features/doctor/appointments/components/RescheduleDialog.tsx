@@ -6,8 +6,8 @@ import { Button, ConfirmationDialog, Modal, Textarea } from '@/components/ui';
 import { useT } from '@/i18n';
 
 import { useClinicZone } from '../hooks/useClinicZone';
-import { instantForWallClock } from '../model/booking';
-import { addDays, groupByDate, slotAvailabilityFor, todayKey } from '../model/calendar';
+import { clinicToday, instantForWallClock } from '../model/booking';
+import { addDays, groupByDate, slotAvailabilityFor, type DateKey } from '../model/calendar';
 import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import type { Appointment } from '../model/types';
 
@@ -50,15 +50,22 @@ export function RescheduleDialog({
 }: RescheduleDialogProps) {
   const t = useT();
   const clinic = useClinicZone();
-  const [date, setDate] = useState(() => addDays(todayKey(), 1));
+  // `null` until the doctor picks one: the default — tomorrow on the clinic's
+  // clock — is read once the clinic's zone is known, not at mount.
+  const [pickedDate, setDate] = useState<DateKey | null>(null);
+  const date = pickedDate ?? addDays(clinicToday(new Date(), clinic.zone), 1);
   const [slot, setSlot] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
 
-  const byDate = useMemo(() => groupByDate(allAppointments), [allAppointments]);
+  // Days and booked slots read on the clinic's clock, as the slot labels are.
+  const byDate = useMemo(
+    () => groupByDate(allAppointments, clinic.zone),
+    [allAppointments, clinic.zone],
+  );
   const slots = useMemo(
-    () => slotAvailabilityFor(date, byDate.get(date) ?? [], simulateBusy),
-    [date, byDate, simulateBusy],
+    () => slotAvailabilityFor(date, byDate.get(date) ?? [], simulateBusy, clinic.zone),
+    [date, byDate, simulateBusy, clinic.zone],
   );
   if (!appointment) return null;
 
@@ -122,7 +129,10 @@ export function RescheduleDialog({
           {slot !== null && selectedIso !== null ? (
             <Alert
               variant="info"
-              title={t('appointments.reschedule.newTime', { date: dateOf(selectedIso), time: slot })}
+              title={t('appointments.reschedule.newTime', {
+                date: dateOf(selectedIso),
+                time: slot,
+              })}
             />
           ) : null}
 

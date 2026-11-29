@@ -1175,4 +1175,5 @@ export const ar: Messages = {
   'appointmentStatus.rescheduled': 'أُعيدت جدولته',
   'appointmentStatus.noShow': 'لم يحضر',
   'appointmentStatus.awaitingPatient': 'بانتظار المريض',
+  'oversight.status.all': 'كل الحالات',
 };

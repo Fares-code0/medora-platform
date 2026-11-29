@@ -6,14 +6,8 @@ import { useT } from '@/i18n';
 
 import { useClinicZone } from '../hooks/useClinicZone';
 import { MAX_PROPOSED_SLOTS } from '../model/appointment-service';
-import { instantForWallClock } from '../model/booking';
-import {
-  addDays,
-  groupByDate,
-  slotAvailabilityFor,
-  todayKey,
-  type DateKey,
-} from '../model/calendar';
+import { clinicToday, instantForWallClock } from '../model/booking';
+import { addDays, groupByDate, slotAvailabilityFor, type DateKey } from '../model/calendar';
 import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import type { Appointment } from '../model/types';
 
@@ -71,19 +65,27 @@ export function ProposeSlotsDialog({
 }: ProposeSlotsDialogProps) {
   const t = useT();
   const clinic = useClinicZone();
-  const [date, setDate] = useState(() => addDays(todayKey(), 1));
+  // `null` until the doctor picks one: the default — tomorrow on the clinic's
+  // clock — is read once the clinic's zone is known, not at mount.
+  const [pickedDate, setDate] = useState<DateKey | null>(null);
+  const date = pickedDate ?? addDays(clinicToday(new Date(), clinic.zone), 1);
   const [chosen, setChosen] = useState<readonly ProposedSlot[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
 
   const appointmentId = appointment?.id ?? null;
   const byDate = useMemo(
-    () => groupByDate(allAppointments.filter((row) => row.id !== appointmentId)),
-    [allAppointments, appointmentId],
+    // Days and booked slots read on the clinic's clock, as the slot labels are.
+    () =>
+      groupByDate(
+        allAppointments.filter((row) => row.id !== appointmentId),
+        clinic.zone,
+      ),
+    [allAppointments, appointmentId, clinic.zone],
   );
   const slots = useMemo(
-    () => slotAvailabilityFor(date, byDate.get(date) ?? [], simulateBusy),
-    [date, byDate, simulateBusy],
+    () => slotAvailabilityFor(date, byDate.get(date) ?? [], simulateBusy, clinic.zone),
+    [date, byDate, simulateBusy, clinic.zone],
   );
 
   if (!appointment) return null;

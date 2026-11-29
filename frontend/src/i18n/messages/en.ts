@@ -1139,6 +1139,7 @@ export const en = {
   'appointmentStatus.rescheduled': 'Rescheduled',
   'appointmentStatus.noShow': 'No-show',
   'appointmentStatus.awaitingPatient': 'Awaiting patient',
+  'oversight.status.all': 'All statuses',
 } as const;
 
 /**

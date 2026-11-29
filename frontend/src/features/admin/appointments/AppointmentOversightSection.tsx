@@ -27,6 +27,7 @@ import {
   SearchInput,
   Select,
 } from '@/components/ui';
+import { useT, type TranslateFn } from '@/i18n';
 import type { ExportDataset } from '@/utils/export';
 
 import { AsyncSection, GridEmpty, Panel } from '../components/primitives';
@@ -105,10 +106,17 @@ const OVERSIGHT_STATUSES = [
   'awaiting-patient',
 ] as const;
 
-const STATUS_OPTIONS = [
-  { value: 'all', label: 'All statuses' },
-  ...OVERSIGHT_STATUSES.map((status) => ({ value: status, label: STATUS_LABEL[status] })),
-];
+/**
+ * Built at render, not at import: `STATUS_LABEL` reads the active language
+ * each time it is read, and a module-level array would keep the words of the
+ * language the module first loaded in.
+ */
+function statusOptions(t: TranslateFn) {
+  return [
+    { value: 'all', label: t('oversight.status.all') },
+    ...OVERSIGHT_STATUSES.map((status) => ({ value: status, label: STATUS_LABEL[status] })),
+  ];
+}
 
 /** The flags the toolbar filters on — and so the only ones `?flag=` may seed. */
 const OVERSIGHT_FLAGS = ['stuck-pending', 'repeated-reschedules', 'complaint-attached'] as const;
@@ -130,6 +138,9 @@ export function AppointmentOversightSection() {
   const { user } = useAuth();
   const can = useCan();
   const { toast } = useToast();
+  const t = useT();
+  // `t` changes with the language, so the labels are re-read on a switch.
+  const statusFilterOptions = useMemo(() => statusOptions(t), [t]);
 
   /**
    * `?doctor=<id>` narrows the table on arrival, so "reassign their
@@ -542,7 +553,7 @@ export function AppointmentOversightSection() {
             />
           </ToolbarGrow>
           <Select
-            options={STATUS_OPTIONS}
+            options={statusFilterOptions}
             value={filters.status}
             onChange={(value) =>
               setFilters({ ...filters, status: value as OversightStatus | 'all' })
