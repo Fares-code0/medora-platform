@@ -238,7 +238,10 @@ export class PatientAiConversationRepository {
         failed = newest;
       }
 
-      const now = Date.now();
+      // Never before the thread's newest row (LOW-2): `createdAt` comes from
+      // this instance's clock, and one running behind another must not sort
+      // a new turn before an earlier one.
+      const now = Math.max(Date.now(), (newest?.createdAt.getTime() ?? 0) + 1);
       user ??= await tx.aiMessage.create({
         data: {
           conversationId: input.conversationId,
@@ -317,7 +320,7 @@ export class PatientAiConversationRepository {
 
       const claimed = await tx.aiMessage.updateMany({
         where: { id: messageId, status: 'COMPLETE', content: '', createdAt: seenCreatedAt },
-        data: { createdAt: new Date() },
+        data: { createdAt: new Date(Math.max(Date.now(), seenCreatedAt.getTime() + 1)) },
       });
       return claimed.count === 1 ? 'claimed' : 'lost';
     });

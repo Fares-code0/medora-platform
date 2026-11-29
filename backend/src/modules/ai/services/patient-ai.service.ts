@@ -258,6 +258,7 @@ export class PatientAiService {
     let text = '';
     let status: 'COMPLETE' | 'STOPPED' | 'ERROR' = 'COMPLETE';
     let error: string | null = null;
+    let stored: PatientMessageRow | undefined;
 
     try {
       const stream = this.gateway.generate(
@@ -303,6 +304,7 @@ export class PatientAiService {
         status,
         error,
       });
+      stored = finished;
 
       this.transcript.record({
         conversationId,
@@ -317,11 +319,15 @@ export class PatientAiService {
       });
     }
 
+    // The frame reports what is stored (LOW-1): when another writer finished
+    // this row first (a takeover of a slow turn), what this caller streamed
+    // is not the stored answer, so it is told to reload rather than "complete".
+    const superseded = stored !== undefined && (stored.content !== text || stored.status !== status);
     yield {
       type: 'done',
       messageId: answer.id,
-      status: status.toLowerCase(),
-      error,
+      status: superseded ? 'error' : status.toLowerCase(),
+      error: superseded ? 'This answer was replaced. Reload the conversation.' : error,
       escalated: false,
     };
   }

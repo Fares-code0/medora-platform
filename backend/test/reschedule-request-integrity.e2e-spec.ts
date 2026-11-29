@@ -561,7 +561,9 @@ describe('M-c — a busy schedule during time-off resolution', () => {
     const block = await blockTime(doctorA, at('07:30'), at('08:45'));
     expect(block.impacted).toBe(1);
 
-    const lock = holdDoctorLock(doctorA.doctorId, 7_000, 'no-key-update');
+    // Held well past the 5 s lock timeout (LOW-3), so a slow request still
+    // meets the lock rather than arriving after it is released.
+    const lock = holdDoctorLock(doctorA.doctorId, 12_000, 'no-key-update');
     await lock.started;
     const resolved = await request(harness.server)
       .post(`${TIME_OFF}/${block.id}/resolve`)
