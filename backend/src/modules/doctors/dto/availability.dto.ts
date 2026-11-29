@@ -53,8 +53,14 @@ export interface AvailabilityView {
    * The IANA zone the grid's times are read in — the clinic's,
    * `platform_settings.localization.timezone` (BR-DEC-005). Served so the
    * client compares appointment instants in the right zone.
+   *
+   * D8: the zone of the hospital the doctor is employed at (the grid is
+   * that hospital's wall clock); the platform's zone only when the doctor
+   * has no active employment (`timezoneSource: 'platform_fallback'`). The
+   * name is kept for compatibility.
    */
   readonly clinicTimezone: string;
+  readonly timezoneSource: 'hospital' | 'platform_fallback';
 }
 
 /**

@@ -20,6 +20,7 @@ import {
   destroyPatientRecords,
   type PatientRecord,
 } from './support/patient-fixture';
+import { retireOpenAppointments } from './support/open-appointments';
 import { body as mailBody } from './support/smtp-sink';
 
 /**
@@ -119,6 +120,8 @@ afterAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
+  // D1: five open future appointments per patient — each case starts clear.
+  await retireOpenAppointments(harness.prisma, records.map((r) => r.id));
   // Unlink this file's patient records from the previous test's accounts
   // (the accounts are deleted by `reset()` below; `user_id` is SET NULL).
   await harness.prisma.patientInsurance.deleteMany({

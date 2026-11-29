@@ -4,13 +4,22 @@
  * Modules import from `shared/rate-limit`, never from a file inside it.
  */
 export { RATE_LIMIT_BUCKET, RateLimited } from './rate-limit.decorator';
-export { PrincipalRateLimitGuard, RateLimitGuard } from './rate-limit.guard';
+export {
+  PrincipalRateLimitGuard,
+  RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
+  RateLimitGuard,
+} from './rate-limit.guard';
 export { RateLimitKernelModule } from './rate-limit.module';
 export {
   PRINCIPAL_KEYED_BUCKETS,
+  PROTECTED_BUCKETS,
   RATE_LIMITER,
+  type CounterStore,
   type RateLimitBucket,
   type RateLimitHit,
   type RateLimiter,
+  type RateLimitResult,
 } from './rate-limit.types';
+export { MEMORY_RATE_LIMIT_MAX_KEYS, MemoryRateLimiter } from './memory-rate-limiter';
 export { RATE_LIMIT_KEY_PREFIX, RedisRateLimiter } from './redis-rate-limiter';
+export { ResilientRateLimiter, type RateLimitObserver } from './resilient-rate-limiter';

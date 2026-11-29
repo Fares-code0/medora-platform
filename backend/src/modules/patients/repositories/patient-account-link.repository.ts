@@ -15,8 +15,8 @@
 
 import { Injectable } from '@nestjs/common';
 
-import type { Prisma } from '../../../generated/prisma/client';
-import { PrismaService } from '../../../shared/database';
+import { Prisma } from '../../../generated/prisma/client';
+import { PrismaService, runAsSystem } from '../../../shared/database';
 
 export interface LinkTarget {
   readonly id: string;
@@ -30,7 +30,15 @@ export type LinkOutcome =
   | { readonly kind: 'account_not_patient' }
   | { readonly kind: 'account_already_linked' }
   | { readonly kind: 'patient_already_linked' }
-  | { readonly kind: 'patient_gone' };
+  | { readonly kind: 'patient_gone' }
+  /**
+   * D4 under the lock: the record is still there, but the caller's hospital
+   * no longer has a genuine clinical relationship with it (it was removed
+   * between `findAtHospital` and the transaction). Answered like
+   * `patient_gone` (the code is consumed; 422 `link_code_invalid`
+   * externally); it has its own audit outcome.
+   */
+  | { readonly kind: 'no_clinical_relationship' };
 
 export type UnlinkOutcome =
   | {
@@ -43,6 +51,42 @@ export type UnlinkOutcome =
   | { readonly kind: 'patient_gone' };
 
 const PATIENT_ROLE = 'patient';
+
+/**
+ * A genuine clinical relationship between a patient and a hospital (D4),
+ * as a SQL predicate over `patientColumn` and the hospital id.
+ *
+ * Linking or unlinking an account is an identity decision about a person:
+ * it must not be open to a hospital that merely holds a Hospital Medical
+ * Record, because a patient's own booking creates one. The relationship
+ * exists when the patient has at that hospital ANY of:
+ *
+ * - a doctor assignment (written at staff registration; a booking never
+ *   writes one; revoked or not — it was a real relationship),
+ * - a COMPLETED appointment (a pending or confirmed booking is not enough),
+ * - an encounter (`medical_records`), a lab order or a prescription.
+ *
+ * Rows with a null `hospital_id` never match, and soft-deleted rows do not
+ * count. No migration: every table already carries `hospital_id`.
+ */
+export function clinicalRelationshipAt(patientColumn: Prisma.Sql, hospitalId: string): Prisma.Sql {
+  return Prisma.sql`(
+    EXISTS (SELECT 1 FROM public.patient_doctor_assignments r
+             WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid)
+    OR EXISTS (SELECT 1 FROM public.appointments r
+                WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid
+                  AND r.status = 'completed'::public.appointment_status AND r.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM public.medical_records r
+                WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid
+                  AND r.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM public.lab_orders r
+                WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid
+                  AND r.deleted_at IS NULL)
+    OR EXISTS (SELECT 1 FROM public.prescriptions r
+                WHERE r.patient_id = ${patientColumn} AND r.hospital_id = ${hospitalId}::uuid
+                  AND r.deleted_at IS NULL)
+  )`;
+}
 
 @Injectable()
 export class PatientAccountLinkRepository {
@@ -77,12 +121,31 @@ export class PatientAccountLinkRepository {
     });
   }
 
-  /** A record by its handle, provided it holds a Hospital Medical Record at `hospitalId`. */
-  findAtHospital(publicId: string, hospitalId: string): Promise<LinkTarget | null> {
-    return this.prisma.db.patient.findFirst({
+  /**
+   * A record by its handle, provided `hospitalId` holds it (a Hospital
+   * Medical Record, visible under the caller's own scope) **and** has a
+   * genuine clinical relationship with the patient (D4,
+   * `clinicalRelationshipAt`). A booking alone is not one.
+   *
+   * The relationship is read under `system` scope: the caller's RLS would
+   * narrow each clinical table by its own rules, and a desk role that
+   * cannot read, say, lab orders must not be told "no relationship" for
+   * that reason. Every statement is keyed on the patient id just found
+   * and on the hospital id resolved from the caller's staffing.
+   */
+  async findAtHospital(publicId: string, hospitalId: string): Promise<LinkTarget | null> {
+    const patient = await this.prisma.db.patient.findFirst({
       where: { publicId, hospitalMedicalRecords: { some: { hospitalId } } },
       select: { id: true, publicId: true, userId: true },
     });
+    if (patient === null) return null;
+
+    const related = await runAsSystem(
+      async () =>
+        await this.prisma.$queryRaw<{ related: boolean }[]>`
+          SELECT ${clinicalRelationshipAt(Prisma.sql`${patient.id}::uuid`, hospitalId)} AS related`,
+    );
+    return related[0]?.related === true ? patient : null;
   }
 
   /**
@@ -110,6 +173,8 @@ export class PatientAccountLinkRepository {
   async link(input: {
     readonly codeHash: string;
     readonly patientId: string;
+    /** The caller's hospital, from `reachable()`; re-checked under the lock (D4). */
+    readonly hospitalId: string;
     readonly actorId: string;
     readonly now: Date;
     readonly audit: (tx: Prisma.TransactionClient) => Promise<void>;
@@ -145,7 +210,34 @@ export class PatientAccountLinkRepository {
          WHERE id = ${input.patientId}::uuid AND deleted_at IS NULL
          FOR UPDATE`;
       const patient = patients[0];
-      if (patient === undefined) return { kind: 'patient_gone' };
+      if (patient === undefined) {
+        // The code matched and its holder is a patient account: consume it
+        // like every other refusal after a match (D3), so it cannot be
+        // replayed against other records. The caller answers it
+        // `link_code_invalid`, as for any refused code.
+        await consume();
+        return { kind: 'patient_gone' };
+      }
+      // D4, re-checked under the patient's row lock exactly as `unlink` does:
+      // the record must still be held by the caller's hospital with a genuine
+      // clinical relationship (same predicate, same keys: the patient id and
+      // the caller's hospital id). This transaction runs under the caller's
+      // scope, whose RLS would narrow each clinical table, so the yes/no is
+      // read under `system` (as `findAtHospital` does) and returns a boolean
+      // only. A relationship removed since `reachable()` consumes the code
+      // like every other refusal after a match (D3, R-17).
+      const related = await runAsSystem(
+        async () =>
+          await this.prisma.$queryRaw<{ related: boolean }[]>`
+            SELECT EXISTS (SELECT 1 FROM public.hospital_medical_records m
+                            WHERE m.patient_id = ${input.patientId}::uuid
+                              AND m.hospital_id = ${input.hospitalId}::uuid)
+                   AND ${clinicalRelationshipAt(Prisma.sql`${input.patientId}::uuid`, input.hospitalId)} AS related`,
+      );
+      if (related[0]?.related !== true) {
+        await consume();
+        return { kind: 'no_clinical_relationship' };
+      }
       if (patient.user_id !== null) {
         await consume();
         return { kind: 'patient_already_linked' };
@@ -206,12 +298,14 @@ export class PatientAccountLinkRepository {
     return this.prisma.$transaction(async (tx) => {
       // Reach is re-checked under the lock: the transaction runs under
       // `system` scope (R-04), so the caller's RLS no longer narrows this
-      // select — the record must still be held by the caller's hospital.
+      // select — the record must still be held by the caller's hospital,
+      // with the same genuine clinical relationship `findAtHospital` needs (D4).
       const patients = await tx.$queryRaw<{ user_id: string | null }[]>`
         SELECT p.user_id FROM public.patients p
          WHERE p.id = ${input.patientId}::uuid AND p.deleted_at IS NULL
-           AND EXISTS (SELECT 1 FROM public.hospital_medical_records r
-                        WHERE r.patient_id = p.id AND r.hospital_id = ${input.hospitalId}::uuid)
+           AND EXISTS (SELECT 1 FROM public.hospital_medical_records m
+                        WHERE m.patient_id = p.id AND m.hospital_id = ${input.hospitalId}::uuid)
+           AND ${clinicalRelationshipAt(Prisma.sql`p.id`, input.hospitalId)}
          FOR UPDATE OF p`;
       const patient = patients[0];
       if (patient === undefined) return { kind: 'patient_gone' };

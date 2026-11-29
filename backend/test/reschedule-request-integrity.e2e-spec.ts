@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppointmentRepository } from '../src/modules/appointments/repositories/appointment.repository';
 import { PatientBookingRepository } from '../src/modules/appointments/repositories/patient-booking.repository';
@@ -26,6 +26,7 @@ import {
   destroyPatientRecords,
   type PatientRecord,
 } from './support/patient-fixture';
+import { retireOpenAppointments } from './support/open-appointments';
 import { body as mailBody } from './support/smtp-sink';
 
 /**
@@ -122,6 +123,11 @@ afterAll(async () => {
   await harness.reset();
   await harness.close();
 }, 120_000);
+
+// D1: five open future appointments per patient — each case starts clear.
+beforeEach(async () => {
+  await retireOpenAppointments(harness.prisma, records.map((record) => record.id));
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

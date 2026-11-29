@@ -66,6 +66,10 @@ export interface ConflictInputs {
 /** Which rule refused, so the 409 can say. */
 export type ConflictRule =
   | 'duration'
+  // Its own rule (it was 'outside-working-hours'): a slot cannot cross the
+  // hospital's local midnight, and a working window cannot either (the
+  // `doctor_availability_end_after_start` CHECK forbids overnight shifts).
+  | 'crosses-midnight'
   | 'outside-working-hours'
   | 'inside-break'
   | 'inside-time-off'
@@ -99,7 +103,7 @@ export function findSlotConflict(inputs: ConflictInputs): SlotConflict | null {
 
   if (!staysWithinOneDay(candidate.startsAt, candidate.durationMin, timeZone)) {
     return {
-      rule: 'outside-working-hours',
+      rule: 'crosses-midnight',
       detail: 'An appointment cannot run past midnight in the clinic timezone',
     };
   }
@@ -163,7 +167,7 @@ export function findOccupancyConflict(inputs: OccupancyInputs): SlotConflict | n
 
   if (!staysWithinOneDay(candidate.startsAt, candidate.durationMin, timeZone)) {
     return {
-      rule: 'outside-working-hours',
+      rule: 'crosses-midnight',
       detail: 'An appointment cannot run past midnight in the clinic timezone',
     };
   }

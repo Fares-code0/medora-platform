@@ -49,7 +49,7 @@ import {
  * than a failure — a patient with no account is an ordinary case
  * (ADR-030 links the two, it does not require the link).
  */
-export type Audience = 'patient' | 'doctor' | 'administrators';
+export type Audience = 'patient' | 'doctor' | 'administrators' | 'reception';
 
 export interface NotificationRule {
   readonly category: NotificationCategory;
@@ -174,6 +174,22 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
    */
   'lab_order.completed': PATIENT_TEST_COMPLETED,
   'lab_order.critical_released': PATIENT_TEST_COMPLETED,
+
+  /**
+   * D7 (ADR-049): a patient filed a reschedule request. The people who can
+   * answer it are told — the appointment's doctor and the reception staff of
+   * the doctor's hospital (owner decision D6) — and nobody else. The body is
+   * the appointment reference alone: the patient's free-text note never
+   * leaves the request.
+   */
+  'appointment.reschedule_request.created': {
+    category: APPOINTMENTS,
+    priority: NORMAL,
+    kind: UPDATE,
+    audiences: ['doctor', 'reception'],
+    title: 'Reschedule request',
+    source: 'ADR-049 + owner decisions D6/D7 (2026-11) — the clinic that must answer within 48 hours is told',
+  },
 
   'appointment.reschedule_request.approved': {
     category: APPOINTMENTS,
@@ -304,10 +320,6 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
 export const UNSOURCED_TOPICS: readonly string[] = [
   'appointment.completed',
   'appointment.no_show',
-  // ADR-049: a patient filed a reschedule request. The clinic sees it in
-  // its queue (`GET /appointments/reschedule-requests`); no source yet says
-  // the doctor is paged for it.
-  'appointment.reschedule_request.created',
   'medical_record.created',
   'medical_record.updated',
   'medical_record.status_changed',

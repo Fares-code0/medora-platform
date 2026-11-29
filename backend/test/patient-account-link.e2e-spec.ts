@@ -19,6 +19,7 @@ import {
   errorBody,
   fixtureHospital,
   grantPlatformAdmin,
+  clinicalStampFor,
   makeClinicalDoctor,
   markVerified,
   recordPatientAt,
@@ -50,6 +51,8 @@ let adminA: string;
 let adminB: string;
 let platformAdmin: string;
 let doctor: string;
+let doctorAId: string;
+let doctorBId: string;
 
 const as = (token: string) => ({ Authorization: `Bearer ${token}` });
 /** The stored digest, computed exactly as the service does (R-18: HMAC under the server key). */
@@ -164,12 +167,11 @@ async function unlinkAll(): Promise<void> {
 
 beforeAll(async () => {
   harness = await createAuthHarness('patient-account-link');
-  records = await createPatientRecords(harness.prisma, TAG, 3);
+  records = await createPatientRecords(harness.prisma, TAG, 7);
   hospitalA = await fixtureHospital(harness.prisma, 'lnka');
   hospitalB = await fixtureHospital(harness.prisma, 'lnkb');
-  await recordPatientAt(harness.prisma, records[0]!.id, hospitalA);
-  await recordPatientAt(harness.prisma, records[1]!.id, hospitalA);
-  await recordPatientAt(harness.prisma, records[2]!.id, hospitalB);
+  for (const index of [0, 1, 4, 5, 6]) await recordPatientAt(harness.prisma, records[index]!.id, hospitalA);
+  for (const index of [2, 3]) await recordPatientAt(harness.prisma, records[index]!.id, hospitalB);
 
   adminA = await admin('admin-a', { hospitalId: hospitalA });
   adminB = await admin('admin-b', { hospitalId: hospitalB });
@@ -180,11 +182,83 @@ beforeAll(async () => {
     .post(`${PREFIX}/auth/register`)
     .send(registrationBody({ email: doctorEmail }));
   await markVerified(harness.prisma, doctorEmail);
-  await makeClinicalDoctor(harness.prisma, doctorEmail, hospitalA);
+  doctorAId = (await makeClinicalDoctor(harness.prisma, doctorEmail, hospitalA)).doctorId;
   doctor = await login(doctorEmail);
+
+  const doctorBEmail = testEmail('doctor-b');
+  await request(harness.server)
+    .post(`${PREFIX}/auth/register`)
+    .send(registrationBody({ email: doctorBEmail }));
+  await markVerified(harness.prisma, doctorBEmail);
+  doctorBId = (await makeClinicalDoctor(harness.prisma, doctorBEmail, hospitalB)).doctorId;
+
+  // D4: the records the happy-path tests link need a GENUINE clinical
+  // relationship, not just the Hospital Medical Record a booking creates.
+  //   0, 1  doctor assignment at A (what staff registration writes)
+  //   2     doctor assignment at B
+  //   3     booking-only Hospital Medical Record at B  (no relationship)
+  //   4     COMPLETED appointment at A
+  //   5     encounter (medical record) at A
+  //   6     PENDING appointment only at A              (no relationship)
+  for (const [index, doctorId] of [[0, doctorAId], [1, doctorAId], [2, doctorBId]] as const) {
+    await harness.prisma.patientDoctorAssignment.create({
+      data: {
+        ...(await clinicalStampFor(harness.prisma, doctorId, records[index]!.id)),
+        patientId: records[index]!.id,
+        doctorId,
+      },
+    });
+  }
+  await appointmentAt(records[4]!.id, 'COMPLETED');
+  await appointmentAt(records[6]!.id, 'PENDING');
+  await harness.prisma.medicalRecord.create({
+    data: {
+      ...(await clinicalStampFor(harness.prisma, doctorAId, records[5]!.id)),
+      publicId: `MR-T${TAG}5`,
+      patientId: records[5]!.id,
+      doctorId: doctorAId,
+      visitDate: new Date(),
+      visitType: 'Consultation',
+      chiefComplaint: 'Fixture',
+      historyOfPresentIllness: 'n/a',
+      physicalExamination: 'n/a',
+    },
+  });
 }, 120_000);
 
+async function appointmentAt(patientId: string, status: 'COMPLETED' | 'PENDING'): Promise<void> {
+  const doctorRow = await harness.prisma.doctor.findUniqueOrThrow({
+    where: { id: doctorAId },
+    select: { id: true, departmentId: true },
+  });
+  const visitType = await harness.prisma.visitType.findUniqueOrThrow({
+    where: { name: 'Consultation' },
+    select: { id: true },
+  });
+  const sequence = await harness.prisma.$queryRaw<Array<{ value: bigint }>>`
+    SELECT nextval('appointment_reference_seq') AS value
+  `;
+  await harness.prisma.appointment.create({
+    data: {
+      ...(await clinicalStampFor(harness.prisma, doctorAId, patientId)),
+      publicId: `APT-${String(sequence[0]?.value ?? 0n)}`,
+      patientId,
+      doctorId: doctorRow.id,
+      departmentId: doctorRow.departmentId,
+      visitTypeId: visitType.id,
+      startsAt: new Date(Date.now() - 86_400_000),
+      durationMin: 30,
+      status,
+      reason: 'Fixture',
+    },
+  });
+}
+
 afterAll(async () => {
+  const owned = { patientId: { in: records.map((record) => record.id) } };
+  await harness.prisma.appointment.deleteMany({ where: owned });
+  await harness.prisma.medicalRecord.deleteMany({ where: owned });
+  await harness.prisma.patientDoctorAssignment.deleteMany({ where: owned });
   await unlinkAll();
   await harness.prisma.patientAccountLinkCode.deleteMany({
     where: { user: { is: { email: { endsWith: `@${harness.domain}` } } } },
@@ -361,7 +435,7 @@ describe('staff link (POST /patients/:patientId/account-link)', () => {
     expect(remote.status).toBe(422);
   });
 
-  it('answers the generic 422 link_refused for a record that already has an account', async () => {
+  it('answers the same 422 link_code_invalid for a record that already has an account', async () => {
     await unlinkAll();
     const first = await patientAccount('owner');
     await link(adminA, records[0]!.publicId, (await issue(first.token)).code).expect(200);
@@ -370,12 +444,12 @@ describe('staff link (POST /patients/:patientId/account-link)', () => {
     const claimantCode = (await issue(second.token)).code;
     const response = await link(adminA, records[0]!.publicId, claimantCode);
     expect(response.status).toBe(422);
-    expect(errorBody(response).code).toBe('link_refused');
+    expect(errorBody(response).code).toBe('link_code_invalid');
     await expectConsumed(claimantCode);
     await expectRefusalAudit(records[0]!.publicId, 'patient_already_linked');
   });
 
-  it('answers the generic 422 link_refused for an account linked to another record', async () => {
+  it('answers the same 422 link_code_invalid for an account linked to another record', async () => {
     await unlinkAll();
     const pat = await patientAccount('twice');
     await link(adminA, records[0]!.publicId, (await issue(pat.token)).code).expect(200);
@@ -390,12 +464,12 @@ describe('staff link (POST /patients/:patientId/account-link)', () => {
     });
     const response = await link(adminA, records[1]!.publicId, 'QRSTUVWX');
     expect(response.status).toBe(422);
-    expect(errorBody(response).code).toBe('link_refused');
+    expect(errorBody(response).code).toBe('link_code_invalid');
     await expectConsumed('QRSTUVWX');
     await expectRefusalAudit(records[1]!.publicId, 'account_already_linked');
   });
 
-  it('answers the generic 422 link_refused for a code held by a non-patient account', async () => {
+  it('answers the same 422 link_code_invalid for a code held by a non-patient account', async () => {
     await unlinkAll();
     const doctorRow = await harness.prisma.user.findUniqueOrThrow({
       where: { email: testEmail('doctor') },
@@ -409,7 +483,7 @@ describe('staff link (POST /patients/:patientId/account-link)', () => {
     });
     const response = await link(adminA, records[0]!.publicId, 'MNPQRSTU');
     expect(response.status).toBe(422);
-    expect(errorBody(response).code).toBe('link_refused');
+    expect(errorBody(response).code).toBe('link_code_invalid');
     await expectConsumed('MNPQRSTU');
     await expectRefusalAudit(records[0]!.publicId, 'account_not_patient');
   });
@@ -442,7 +516,7 @@ describe('staff link (POST /patients/:patientId/account-link)', () => {
 
     const response = await link(adminA, records[0]!.publicId, code);
     expect(response.status).toBe(422);
-    expect(errorBody(response).code).toBe('link_refused');
+    expect(errorBody(response).code).toBe('link_code_invalid');
     expect(
       (await harness.prisma.patient.findUniqueOrThrow({ where: { id: records[0]!.id } })).userId,
     ).toBeNull();
@@ -486,7 +560,7 @@ describe('staff link (POST /patients/:patientId/account-link)', () => {
     try {
       const response = await link(adminA, records[0]!.publicId, code);
       expect(response.status).toBe(422);
-      expect(errorBody(response).code).toBe('link_refused');
+      expect(errorBody(response).code).toBe('link_code_invalid');
       expect(consume).toHaveBeenCalledTimes(1);
       // A new refusal row was written despite the failed consume.
       expect(await auditCount()).toBe(before + 1);
@@ -585,5 +659,144 @@ describe('failed link attempts are audited (#80)', () => {
       expect(text).not.toContain(wrong);
     }
     expect(spent[0]!.actorId).not.toBeNull();
+  });
+});
+
+describe('a refused code is indistinguishable from an unknown one (D3)', () => {
+  it('has no link_refused answer left: every refusal after reachability is 422 link_code_invalid with one body', async () => {
+    await unlinkAll();
+    const unknown = await link(adminA, records[0]!.publicId, 'ABCDEFGH');
+    expect(unknown.status).toBe(422);
+
+    const owner = await patientAccount('d3-owner');
+    await link(adminA, records[0]!.publicId, (await issue(owner.token)).code).expect(200);
+    const claimant = await patientAccount('d3-claimant');
+    const refused = await link(adminA, records[0]!.publicId, (await issue(claimant.token)).code);
+
+    expect(refused.status).toBe(unknown.status);
+    expect(refused.body).toEqual(unknown.body);
+    // The precise reason stays in the audit row.
+    await expectRefusalAudit(records[0]!.publicId, 'patient_already_linked');
+  });
+
+  it('consumes the code when the record vanishes under the lock (patient_gone) instead of leaving it live', async () => {
+    const pat = await patientAccount('d3-gone');
+    const { code } = await issue(pat.token);
+    const repository = harness.app.get(PatientAccountLinkRepository);
+
+    const outcome = await repository.link({
+      codeHash: sha256(code),
+      patientId: '00000000-0000-4000-8000-000000000000',
+      hospitalId: '00000000-0000-4000-8000-000000000000',
+      actorId: pat.userId,
+      now: new Date(),
+      audit: () => Promise.resolve(),
+    });
+
+    expect(outcome).toEqual({ kind: 'patient_gone' });
+    await expectConsumed(code);
+  });
+
+  it('answers 422 link_code_invalid, not 404, when the service meets patient_gone', async () => {
+    const pat = await patientAccount('d3-gone-http');
+    const { code } = await issue(pat.token);
+    const repository = harness.app.get(PatientAccountLinkRepository);
+    const spy = vi.spyOn(repository, 'link').mockResolvedValueOnce({ kind: 'patient_gone' });
+    try {
+      const response = await link(adminA, records[0]!.publicId, code);
+      expect(response.status).toBe(422);
+      expect(errorBody(response).code).toBe('link_code_invalid');
+      await expectRefusalAudit(records[0]!.publicId, 'patient_gone');
+    } finally {
+      spy.mockRestore();
+    }
+  });
+});
+
+describe('genuine clinical relationship required to link and unlink (D4)', () => {
+  const unlinkRequest = (token: string, publicId: string) =>
+    request(harness.server).delete(`${PREFIX}/patients/${publicId}/account-link`).set(as(token));
+
+  it.each([
+    ['a registration doctor assignment', 0],
+    ['a completed appointment', 4],
+    ['an encounter', 5],
+  ] as const)('links and unlinks on the strength of %s', async (_what, index) => {
+    await unlinkAll();
+    const pat = await patientAccount(`d4-pos-${String(index)}`);
+    const { code } = await issue(pat.token);
+    await link(adminA, records[index]!.publicId, code).expect(200);
+    await unlinkRequest(adminA, records[index]!.publicId).expect(200);
+  });
+
+  it('answers 404 for a booking-only Hospital Medical Record, on link and on unlink, and consumes nothing', async () => {
+    await unlinkAll();
+    const pat = await patientAccount('d4-bookingonly');
+    const { code } = await issue(pat.token);
+
+    const attempt = await link(adminB, records[3]!.publicId, code);
+    expect(attempt.status).toBe(404);
+    expect(errorBody(attempt).code).toBe('not_found');
+    expect((await unlinkRequest(adminB, records[3]!.publicId)).status).toBe(404);
+
+    // Even if it were linked some other way, hospital B's admin cannot unlink it.
+    await harness.prisma.patient.update({ where: { id: records[3]!.id }, data: { userId: pat.userId } });
+    expect((await unlinkRequest(adminB, records[3]!.publicId)).status).toBe(404);
+    expect(
+      (await harness.prisma.patient.findUniqueOrThrow({ where: { id: records[3]!.id } })).userId,
+    ).toBe(pat.userId);
+    await harness.prisma.patient.update({ where: { id: records[3]!.id }, data: { userId: null } });
+
+    // The code was never touched by the unreachable attempts.
+    await link(adminB, records[2]!.publicId, code).expect(200);
+  });
+
+  it('refuses, consumes and audits when the relationship is removed between reachable() and the transaction (TOCTOU)', async () => {
+    await unlinkAll();
+    const pat = await patientAccount('d4-toctou');
+    const { code } = await issue(pat.token);
+    const repository = harness.app.get(PatientAccountLinkRepository);
+    // records[1]'s only relationship with hospital A is its doctor assignment.
+    const assignment = await harness.prisma.patientDoctorAssignment.findFirstOrThrow({
+      where: { patientId: records[1]!.id },
+    });
+    const original = repository.findAtHospital.bind(repository);
+    const spy = vi.spyOn(repository, 'findAtHospital').mockImplementation(async (publicId, hospitalId) => {
+      const found = await original(publicId, hospitalId);
+      // The desk's reach check has passed; the relationship goes before the link transaction.
+      await harness.prisma.patientDoctorAssignment.delete({ where: { id: assignment.id } });
+      return found;
+    });
+    try {
+      const response = await link(adminA, records[1]!.publicId, code);
+      expect(response.status).toBe(422);
+      expect(errorBody(response).code).toBe('link_code_invalid');
+      await expectConsumed(code);
+      await expectRefusalAudit(records[1]!.publicId, 'no_clinical_relationship');
+      expect(
+        (await harness.prisma.patient.findUniqueOrThrow({ where: { id: records[1]!.id } })).userId,
+      ).toBeNull();
+    } finally {
+      spy.mockRestore();
+      const { id: _id, ...data } = assignment;
+      await harness.prisma.patientDoctorAssignment.create({ data });
+    }
+  });
+
+  it('answers 404 for a pending appointment alone', async () => {
+    await unlinkAll();
+    const pat = await patientAccount('d4-pending');
+    const { code } = await issue(pat.token);
+    expect((await link(adminA, records[6]!.publicId, code)).status).toBe(404);
+    expect((await unlinkRequest(adminA, records[6]!.publicId)).status).toBe(404);
+  });
+
+  it('answers 404 for another hospital’s relationship', async () => {
+    await unlinkAll();
+    const pat = await patientAccount('d4-otherhosp');
+    const { code } = await issue(pat.token);
+    // records[0] is related to hospital A only.
+    expect((await link(adminB, records[0]!.publicId, code)).status).toBe(404);
+    expect((await unlinkRequest(adminB, records[0]!.publicId)).status).toBe(404);
   });
 });

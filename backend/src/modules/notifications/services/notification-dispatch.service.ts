@@ -30,6 +30,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
 
+import { PermissionResolver } from '../../../shared/authz';
 import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { PrismaService } from '../../../shared/database';
 import { DomainEventRepository, type ClaimedEvent } from '../repositories/domain-event.repository';
@@ -64,6 +65,7 @@ export class NotificationDispatchService {
     private readonly events: DomainEventRepository,
     private readonly recipients: NotificationRecipientRepository,
     private readonly cache: CacheService,
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async drain(limit: number = BATCH): Promise<DrainResult> {
@@ -294,6 +296,21 @@ export class NotificationDispatchService {
       const userId = await this.recipients.doctorUser(doctorId);
 
       return userId === null ? [] : [{ userId, ...base }];
+    }
+
+    // D7: the reception staff who may answer a reschedule request — their
+    // hospital's, with the capability in force today. The appointment row is
+    // the authority; the payload only names it.
+    if (audience === 'reception') {
+      if (appointmentPublicId === null) return [];
+      const userIds = await this.recipients.receptionCandidatesFor(appointmentPublicId);
+      const allowed: Target[] = [];
+      for (const userId of userIds) {
+        if (await this.permissions.can({ userId, roleCode: 'reception' }, 'appointments.manageOwn')) {
+          allowed.push({ userId, ...base });
+        }
+      }
+      return allowed;
     }
 
     // An event about a medical record (`medical_record.issue_reported`)

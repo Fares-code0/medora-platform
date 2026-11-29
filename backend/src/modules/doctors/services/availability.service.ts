@@ -84,7 +84,7 @@ export class AvailabilityService {
       doctor.availability,
       doctor.defaultDurationMin,
       doctor.bufferMin,
-      await this.clinicTimezone(),
+      await this.gridZone(doctor.id),
     );
   }
 
@@ -120,11 +120,11 @@ export class AvailabilityService {
       bufferMin: input.bufferMin,
     });
 
-    const clinicTimezone = await this.clinicTimezone();
+    const zone = await this.gridZone(doctorId);
     const stranded = strandedBy(
       input.week,
       await this.availability.liveAppointmentsFrom(doctorId, new Date()),
-      clinicTimezone,
+      zone.timeZone,
     );
 
     await this.audit.record({
@@ -155,13 +155,30 @@ export class AvailabilityService {
     if (saved === null) throw notADoctor();
 
     return {
-      ...toView(saved.availability, saved.defaultDurationMin, saved.bufferMin, clinicTimezone),
+      ...toView(saved.availability, saved.defaultDurationMin, saved.bufferMin, zone),
       stranded: stranded.map(toImpacted),
     };
   }
 
-  /** The clinic's zone, or `FALLBACK_TIMEZONE` when it is unset or unusable. */
-  private async clinicTimezone(): Promise<string> {
+  /**
+   * D8: the grid is the wall clock of the hospital the doctor is employed at
+   * now, so that hospital's `timezone` is the zone it is read in (and the
+   * zone stranded appointments are detected in). A doctor with no active
+   * employment, or an unusable stored zone, falls back to the platform
+   * zone — flagged `platform_fallback` — and `UTC` only if that is unset or
+   * unusable too. Never the server's zone.
+   */
+  private async gridZone(doctorId: string): Promise<GridZone> {
+    const hospital = await this.availability.currentHospitalTimezone(doctorId);
+    if (hospital !== null && isKnownTimeZone(hospital)) {
+      return { timeZone: hospital, source: 'hospital' };
+    }
+
+    return { timeZone: await this.platformTimezone(), source: 'platform_fallback' };
+  }
+
+  /** The platform's zone, or `FALLBACK_TIMEZONE` when it is unset or unusable. */
+  private async platformTimezone(): Promise<string> {
     const stored = await this.availability.clinicTimezone();
 
     return stored !== null && isKnownTimeZone(stored) ? stored : FALLBACK_TIMEZONE;
@@ -345,11 +362,16 @@ function toClock(value: Date): string {
   return value.toISOString().slice(11, 16);
 }
 
+interface GridZone {
+  readonly timeZone: string;
+  readonly source: 'hospital' | 'platform_fallback';
+}
+
 function toView(
   rows: readonly AvailabilityRow[],
   defaultDurationMin: number,
   bufferMin: number,
-  clinicTimezone: string,
+  zone: GridZone,
 ): AvailabilityView {
   const week: AvailabilityDay[] = WEEKDAYS.map((weekday) => {
     const forDay = rows.filter((row) => WEEKDAY_TO_WIRE[row.weekday] === weekday);
@@ -359,7 +381,13 @@ function toView(
     return { weekday, open: windows.length > 0, windows, breaks };
   });
 
-  return { week, defaultDurationMin, bufferMin, clinicTimezone };
+  return {
+    week,
+    defaultDurationMin,
+    bufferMin,
+    clinicTimezone: zone.timeZone,
+    timezoneSource: zone.source,
+  };
 }
 
 function toRange(row: AvailabilityRow): TimeRange {

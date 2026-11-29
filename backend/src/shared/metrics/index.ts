@@ -14,3 +14,9 @@ export {
   type CacheCounterRow,
   type JobCounters,
 } from './metrics.registry';
+export {
+  RateLimitMetrics,
+  renderRateLimitMetrics,
+  type RateLimitBackendState,
+  type RateLimitSnapshot,
+} from './rate-limit-metrics';

@@ -59,6 +59,10 @@ export interface PaginatedAppointments {
    * than computes. "Today" is a question about the clinic's timezone, not
    * the device's — a patient who travels changes their device zone, not
    * their appointment.
+   *
+   * D8: kept for compatibility. On a list it is the platform zone — a page
+   * spans hospitals, so each item's `hospital.timezone` is the source of
+   * truth; on a detail it is that appointment's hospital's zone.
    */
   readonly clinicTimezone: string;
 }
@@ -160,10 +164,16 @@ export class PatientAppointmentService {
       now: new Date(),
     };
 
+    // D8: for one appointment the zone is its hospital's (the same value as
+    // `hospital.timezone` in the payload); only a legacy row with no hospital
+    // falls back to the platform zone. The list keeps the platform value: it
+    // spans hospitals, and each item carries its own `hospital.timezone`.
+    const hospitalZone = row.hospitalId === null ? undefined : hospitals.get(row.hospitalId);
+
     return {
       ...toDetail(row, context),
       pendingRescheduleRequest,
-      clinicTimezone: await this.timezone.current(),
+      clinicTimezone: hospitalZone?.timezone ?? (await this.timezone.current()),
     };
   }
 }

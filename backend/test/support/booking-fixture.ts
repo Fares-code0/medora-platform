@@ -59,8 +59,46 @@ export async function bookingDoctor(
   await markVerified(harness.prisma, email);
   const hospital = await fixtureHospital(harness.prisma, hospitalKey);
   const { doctorId, hospitalId } = await makeClinicalDoctor(harness.prisma, email, hospital);
+  // D5: publishing enforces working hours, so a fixture doctor works every
+  // day, all day (the hospital is UTC unless a suite sets its zone).
+  await seedWorkingHours(harness, doctorId, ALL_WEEK);
 
   return { token: await login(harness, email), doctorId, hospitalId, email };
+}
+
+export interface WorkingWindow {
+  readonly weekday: 'MON' | 'TUE' | 'WED' | 'THU' | 'FRI' | 'SAT' | 'SUN';
+  readonly start: string;
+  readonly end: string;
+  readonly isBreak?: boolean;
+}
+
+export const ALL_WEEK: readonly WorkingWindow[] = (
+  ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const
+).map((weekday) => ({ weekday, start: '00:00', end: '23:59' }));
+
+/** Replaces the doctor's grid, stamped with the current employment (as `replaceGrid` does). */
+export async function seedWorkingHours(
+  harness: AuthHarness,
+  doctorId: string,
+  windows: readonly WorkingWindow[],
+): Promise<void> {
+  const employment = await harness.prisma.doctorEmployment.findFirstOrThrow({
+    where: { doctorId, endedAt: null },
+    select: { id: true, hospitalId: true },
+  });
+  await harness.prisma.doctorAvailability.deleteMany({ where: { doctorId } });
+  await harness.prisma.doctorAvailability.createMany({
+    data: windows.map((window) => ({
+      doctorId,
+      hospitalId: employment.hospitalId,
+      doctorEmploymentId: employment.id,
+      weekday: window.weekday,
+      startTime: new Date(`1970-01-01T${window.start}:00.000Z`),
+      endTime: new Date(`1970-01-01T${window.end}:00.000Z`),
+      isBreak: window.isBreak ?? false,
+    })),
+  });
 }
 
 /**

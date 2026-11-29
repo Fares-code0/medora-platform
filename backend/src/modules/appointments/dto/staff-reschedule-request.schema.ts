@@ -2,6 +2,9 @@ import { z } from 'zod';
 
 import { RESCHEDULE_REQUEST_STATUSES } from '../services/patient-appointment.policy';
 
+/** A sane ceiling on `page` (no other list bounds it; a bare 10^9 is an OFFSET scan). */
+export const MAX_QUEUE_PAGE = 10_000;
+
 /**
  * Staff: `GET /appointments/reschedule-requests?status=&page=&pageSize=`.
  * `page` / `pageSize` are the bounds every other list uses (1-based,
@@ -15,7 +18,7 @@ import { RESCHEDULE_REQUEST_STATUSES } from '../services/patient-appointment.pol
  */
 export const staffRescheduleRequestListSchema = z.object({
   status: z.enum(RESCHEDULE_REQUEST_STATUSES).default('pending'),
-  page: z.coerce.number().int().min(1).optional(),
+  page: z.coerce.number().int().min(1).max(MAX_QUEUE_PAGE).optional(),
   pageSize: z.coerce.number().int().min(1).max(100).optional(),
 });
 

@@ -14,7 +14,9 @@ import {
   publish,
   publishOne,
   PUBLISHED_SLOTS,
+  seedWorkingHours,
   useServer,
+  type WorkingWindow,
 } from './support/booking-fixture';
 import { AppException } from '../src/common/errors/app.exception';
 import { translatePublishError } from '../src/modules/appointments/services/published-slot.service';
@@ -296,6 +298,151 @@ describe('POST /me/published-slots — 409 reasons and slotIndex (#91)', () => {
     ]);
     expect(response.status).toBe(422);
     expect(Object.keys(errorBody(response).fieldErrors ?? {})).toEqual(['1.startsAt']);
+  });
+});
+
+/** The first UTC date (`YYYY-MM-DD`) at least `minDays` ahead falling on UTC weekday `weekday` (0 = Sunday). */
+function utcDateOn(weekday: number, minDays: number): string {
+  const day = new Date(Date.now() + minDays * 86_400_000);
+  while (day.getUTCDay() !== weekday) day.setUTCDate(day.getUTCDate() + 1);
+  return day.toISOString().slice(0, 10);
+}
+
+const DAYS = ['MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT', 'SUN'] as const;
+/** 09:00-17:00 with a 12:00-13:00 break, every day. */
+const OFFICE: readonly WorkingWindow[] = DAYS.flatMap((weekday) => [
+  { weekday, start: '09:00', end: '17:00' },
+  { weekday, start: '12:00', end: '13:00', isBreak: true },
+]);
+
+describe('POST /me/published-slots — working hours (D5)', () => {
+  let worker: DoctorSession;
+
+  beforeAll(async () => {
+    worker = await bookingDoctor(harness, 'slot-hours', 'pslotw');
+    await seedWorkingHours(harness, worker.doctorId, OFFICE);
+  });
+
+  const at = (date: string, time: string): string => `${date}T${time}:00.000Z`;
+
+  it('publishes inside the window, ending exactly at the end of it', async () => {
+    const date = utcDateOn(2, 60);
+    expect((await publish(worker, { startsAt: at(date, '09:00'), durationMin: 30 })).status).toBe(201);
+    expect((await publish(worker, { startsAt: at(date, '16:30'), durationMin: 30 })).status).toBe(201);
+    // Touching the break at both ends is fine.
+    expect((await publish(worker, { startsAt: at(date, '11:30'), durationMin: 30 })).status).toBe(201);
+    expect((await publish(worker, { startsAt: at(date, '13:00'), durationMin: 30 })).status).toBe(201);
+  });
+
+  it.each([
+    ['before the start', '08:30', 30],
+    ['after the end', '16:45', 30],
+    ['starting after the end', '18:00', 30],
+    ['in a break', '12:15', 30],
+    ['across the start of a break', '11:45', 30],
+  ])('outside_working_hours: %s', async (_name, time, durationMin) => {
+    const response = await publish(worker, { startsAt: at(utcDateOn(3, 61), time), durationMin });
+    expect(response.status).toBe(409);
+    expect(conflictOf(response)).toMatchObject({
+      code: 'slot_conflict',
+      fieldErrors: { reason: ['outside_working_hours'], slotIndex: ['0'] },
+    });
+  });
+
+  it('names the offending slot of a batch and writes nothing', async () => {
+    const date = utcDateOn(4, 62);
+    const before = await harness.prisma.publishedSlot.count({
+      where: { employment: { doctorId: worker.doctorId } },
+    });
+    const response = await publish(worker, [
+      { startsAt: at(date, '09:00'), durationMin: 30 },
+      { startsAt: at(date, '10:00'), durationMin: 30 },
+      { startsAt: at(date, '17:30'), durationMin: 30 },
+    ]);
+    expect(response.status).toBe(409);
+    expect(conflictOf(response).fieldErrors).toEqual({
+      reason: ['outside_working_hours'],
+      slotIndex: ['2'],
+    });
+    expect(
+      await harness.prisma.publishedSlot.count({ where: { employment: { doctorId: worker.doctorId } } }),
+    ).toBe(before);
+  });
+
+  it('past_midnight stays its own reason (not outside_working_hours)', async () => {
+    const date = utcDateOn(5, 63);
+    await seedWorkingHours(harness, worker.doctorId, DAYS.map((weekday) => ({ weekday, start: '00:00', end: '23:59' })));
+    const response = await publish(worker, { startsAt: at(date, '23:45'), durationMin: 30 });
+    expect(conflictOf(response).fieldErrors?.reason).toEqual(['past_midnight']);
+    await seedWorkingHours(harness, worker.doctorId, OFFICE);
+  });
+
+  it('a doctor with no working hours has no working window: every slot is refused', async () => {
+    const empty = await bookingDoctor(harness, 'slot-nohours', 'pslotw');
+    await seedWorkingHours(harness, empty.doctorId, []);
+    const response = await publish(empty, { startsAt: at(utcDateOn(2, 64), '10:00'), durationMin: 30 });
+    expect(response.status).toBe(409);
+    expect(conflictOf(response).fieldErrors?.reason).toEqual(['outside_working_hours']);
+  });
+
+  it('ignores legacy grid rows that belong to no employment', async () => {
+    const legacy = await bookingDoctor(harness, 'slot-legacy', 'pslotw');
+    await harness.prisma.doctorAvailability.deleteMany({ where: { doctorId: legacy.doctorId } });
+    await harness.prisma.doctorAvailability.createMany({
+      data: DAYS.map((weekday) => ({
+        doctorId: legacy.doctorId,
+        weekday,
+        startTime: new Date('1970-01-01T00:00:00.000Z'),
+        endTime: new Date('1970-01-01T23:59:00.000Z'),
+      })),
+    });
+    const response = await publish(legacy, { startsAt: at(utcDateOn(2, 65), '10:00'), durationMin: 30 });
+    expect(response.status).toBe(409);
+    expect(conflictOf(response).fieldErrors?.reason).toEqual(['outside_working_hours']);
+  });
+});
+
+describe('POST /me/published-slots — the hospital zone decides (D5, D8)', () => {
+  let tokyo: DoctorSession;
+
+  beforeAll(async () => {
+    tokyo = await bookingDoctor(harness, 'slot-tokyo', 'pslottokyo');
+    await harness.prisma.hospital.update({
+      where: { id: tokyo.hospitalId },
+      data: { timezone: 'Asia/Tokyo' },
+    });
+    // Monday only (Tokyo, UTC+9): an early shift 00:00-08:00 and 20:00-23:59.
+    await seedWorkingHours(harness, tokyo.doctorId, [
+      { weekday: 'MON', start: '00:00', end: '08:00' },
+      { weekday: 'MON', start: '20:00', end: '23:59' },
+    ]);
+  });
+
+  const at = (date: string, time: string): string => `${date}T${time}:00.000Z`;
+
+  it('reads the weekday and clock in the hospital zone: Sunday evening UTC is Monday in Tokyo', async () => {
+    const sunday = utcDateOn(0, 70);
+    // 16:00Z Sunday = 01:00 Monday JST: inside Monday 00:00-08:00.
+    const ok = await publish(tokyo, { startsAt: at(sunday, '16:00'), durationMin: 30 });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+    // 12:00Z Sunday = 21:00 Sunday JST; Sunday has no hours (UTC would say Sunday too,
+    // but 21:00 is the point: it is not Monday).
+    const closed = await publish(tokyo, { startsAt: at(sunday, '12:00'), durationMin: 30 });
+    expect(conflictOf(closed).fieldErrors?.reason).toEqual(['outside_working_hours']);
+    // Monday 00:30Z = 09:30 Monday JST: after the early shift, though a UTC reading
+    // (Monday 00:30) would be inside it.
+    const monday = utcDateOn(1, 71);
+    const late = await publish(tokyo, { startsAt: at(monday, '00:30'), durationMin: 30 });
+    expect(late.status).toBe(409);
+    expect(conflictOf(late).fieldErrors?.reason).toEqual(['outside_working_hours']);
+  });
+
+  it('past_midnight uses the hospital midnight, not UTC', async () => {
+    const monday = utcDateOn(1, 72);
+    // 14:50Z = 23:50 JST: crosses Tokyo midnight though nowhere near UTC midnight.
+    const response = await publish(tokyo, { startsAt: at(monday, '14:50'), durationMin: 30 });
+    expect(response.status).toBe(409);
+    expect(conflictOf(response).fieldErrors?.reason).toEqual(['past_midnight']);
   });
 });
 

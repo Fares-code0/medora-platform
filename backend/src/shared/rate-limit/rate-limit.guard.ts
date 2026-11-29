@@ -1,4 +1,4 @@
-import { type CanActivate, type ExecutionContext, Inject, Injectable } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 
@@ -9,6 +9,7 @@ import { ConfigService } from '../../config';
 import { RATE_LIMIT_BUCKET } from './rate-limit.decorator';
 import {
   PRINCIPAL_KEYED_BUCKETS,
+  PROTECTED_BUCKETS,
   RATE_LIMITER,
   type RateLimitBucket,
   type RateLimiter,
@@ -39,9 +40,37 @@ function limitFor(
 }
 
 /**
+ * Whether a bucket is counted at all. `RATE_LIMIT_ENABLED` switches every
+ * bucket on; **in production the protected buckets are counted regardless**
+ * (owner decision D2), so a deployment that never turned the flag on is not
+ * left with unthrottled booking and account-link routes. Outside production
+ * the flag keeps its meaning, so the e2e suites are not throttled.
+ */
+function isEnforced(config: ConfigService, bucket: RateLimitBucket, flag: boolean): boolean {
+  if (flag) return true;
+  return config.env.APP_ENV === 'production' && PROTECTED_BUCKETS.includes(bucket);
+}
+
+/** Seconds a client is told to wait when no counter can enforce. */
+export const RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS = 5;
+
+/**
+ * 503 `rate_limit_unavailable`: a protected bucket could not be counted
+ * anywhere (Redis down and the in-memory fallback unable to enforce).
+ * Refusing is the safe answer: the alternative is unlimited writes.
+ */
+export const rateLimitUnavailable = (): AppException =>
+  new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+    message: 'This action is temporarily unavailable. Try again shortly.',
+    code: 'rate_limit_unavailable',
+    retryAfterSeconds: RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
+  });
+
+/**
  * Enforces `@RateLimited(bucket)` (M37.2). A global guard that is a no-op
- * on every route without the decorator, and on every route while
- * `RATE_LIMIT_ENABLED` is off.
+ * on every route without the decorator, and on every bucket that is not
+ * enforced: `RATE_LIMIT_ENABLED` off, except the protected buckets in
+ * production (see `isEnforced`).
  *
  * ## Keyed on `req.ip`, which is only as true as `TRUST_PROXY`
  *
@@ -52,12 +81,24 @@ function limitFor(
  * the limit ships disabled until the deployment's proxy is verified
  * (`docs/RATE_LIMITING.md`).
  *
- * ## An unavailable counter lets the request through
+ * ## An unavailable Redis no longer means no limit (D2)
  *
- * Failing closed would turn a Redis outage into a sign-in outage for
- * everyone. The controls that protect a single account — the login
- * lockout, the OTP attempt cap, the mail cooldowns — are in PostgreSQL and
- * do not depend on this counter. The outage is logged once.
+ * The limiter counts in Redis and, when Redis cannot answer, in this
+ * instance's memory with the same max and window (`ResilientRateLimiter`).
+ * Memory counters are per instance: N instances allow up to N x the limit
+ * while Redis is down. Nothing in this repository sits in front of the API
+ * (the compose file is a development stack; `frontend/vercel.json` proxies
+ * nothing), so there is no gateway-level limit behind this one.
+ *
+ * Only when neither store can count (`source: 'unavailable'`) does the
+ * bucket's policy apply:
+ * - `PROTECTED_BUCKETS` (`patient_booking`, `account_link`) answer 503
+ *   `rate_limit_unavailable` + `Retry-After`. Never unlimited.
+ * - the address-keyed buckets (`auth`, `patient_ai`) let the request through
+ *   — the single remaining fail-open, kept so a total counter failure cannot
+ *   become a sign-in outage. The controls that protect one account (login
+ *   lockout, OTP attempt cap, mail cooldowns) live in PostgreSQL and do not
+ *   depend on this counter.
  */
 abstract class BucketRateLimitGuard implements CanActivate {
   protected abstract readonly principalKeyed: boolean;
@@ -89,11 +130,15 @@ abstract class BucketRateLimitGuard implements CanActivate {
 
     for (const bucket of buckets) {
       const { enabled, max, windowSeconds } = limitFor(this.config, bucket);
-      if (!enabled) continue;
+      if (!isEnforced(this.config, bucket, enabled)) continue;
 
-      const hit = await this.limiter.hit(`${bucket}:${subject}`, windowSeconds);
-      if (hit !== null && hit.count > max) {
-        throw AppException.rateLimited(hit.resetSeconds, 'Too many requests. Try again shortly.');
+      const result = await this.limiter.hit(bucket, subject, windowSeconds);
+      if (result.source === 'unavailable') {
+        if (PROTECTED_BUCKETS.includes(bucket)) throw rateLimitUnavailable();
+        continue;
+      }
+      if (result.hit.count > max) {
+        throw AppException.rateLimited(result.hit.resetSeconds, 'Too many requests. Try again shortly.');
       }
     }
     return true;
@@ -118,7 +163,7 @@ export class RateLimitGuard extends BucketRateLimitGuard {
  * The per-user buckets (#78). Registered in `AuthModule` after the access
  * token and authorization guards, so the principal exists and a request
  * refused on authentication or authorization is not charged to the user's
- * allowance. Same fail-open behaviour on an unavailable counter.
+ * allowance. Its buckets are the protected ones: no counter means 503.
  */
 @Injectable()
 export class PrincipalRateLimitGuard extends BucketRateLimitGuard {

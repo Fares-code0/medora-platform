@@ -417,7 +417,12 @@ export const envSchema = z.object({
   RATE_LIMIT_AUTH_WINDOW_SECONDS: positiveInt.default(60),
 
   /**
-   * Per-**user** limits (#78), counted only while `RATE_LIMIT_ENABLED`:
+   * Per-**user** limits (#78), counted while `RATE_LIMIT_ENABLED` is on and,
+   * for these two buckets, **always in `APP_ENV=production`** (D2): the flag
+   * cannot leave booking and account-link unthrottled in production. Redis
+   * is the primary counter; if it is down a per-instance in-memory counter
+   * with the same max/window takes over, and when neither can count the
+   * route answers 503 `rate_limit_unavailable` (never unlimited):
    * a patient's book / cancel / reschedule-request / withdraw actions
    * (`patient_booking`), and the desk's account-link route per staff
    * account (`account_link`). Guardrails like the numbers above; the

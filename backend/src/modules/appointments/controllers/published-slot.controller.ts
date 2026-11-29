@@ -62,8 +62,11 @@ export class PublishedSlotController {
    * - 422 — `fieldErrors` keys are `startsAt` for a single-object body and
    *   `<index>.startsAt` for an array.
    * - 409 `slot_conflict` — `fieldErrors.reason[0]` is one of
-   *   `past_midnight`, `time_off`, `overlaps_appointment`, `overlaps_slot`,
-   *   `overlaps_in_batch`, and `fieldErrors.slotIndex[0]` is the offending
+   *   `past_midnight` (the slot would cross the hospital's local midnight),
+   *   `outside_working_hours` (not inside one of the doctor's working windows
+   *   on that weekday in the hospital's timezone, or in a break; also the
+   *   answer when the doctor has no working hours set), `time_off`,
+   *   `overlaps_appointment`, `overlaps_slot`, `overlaps_in_batch`, and `fieldErrors.slotIndex[0]` is the offending
    *   slot's 0-based index (`"0"` for a single-object body; for
    *   `overlaps_in_batch`, the later-starting slot of the clashing pair).
    *   The English `detail` is unchanged and still says "Slot <index + 1>:"

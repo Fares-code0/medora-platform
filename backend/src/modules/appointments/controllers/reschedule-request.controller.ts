@@ -22,7 +22,9 @@ import { RescheduleRequestService } from '../services/reschedule-request.service
 /**
  * The clinic's queue of patient reschedule requests (ADR-049).
  *
- * Same capability and same doctor scope as the appointment book. Registered
+ * Same capability as the appointment book, but answered only by the
+ * appointment's doctor (their own book) and by reception staff of that
+ * doctor's hospital (its desk) — every other role is 403 (D6). Registered
  * **before** `AppointmentController` in the module, so
  * `GET /appointments/reschedule-requests` is matched here rather than read
  * as `GET /appointments/:appointmentId`.
@@ -33,7 +35,7 @@ export class RescheduleRequestController {
   constructor(private readonly requests: RescheduleRequestService) {}
 
   /**
-   * The doctor's queue, filtered by `?status=` (default `pending`). With
+   * The caller's queue (the doctor's own, or the reception desk's), filtered by `?status=` (default `pending`). With
    * `?page=` and/or `?pageSize=` it answers one page: `{ items, page,
    * pageSize, totalItems, totalPages }`. With neither it keeps the original
    * contract — a bare array, newest first, at most 200 rows — until the web

@@ -10,7 +10,7 @@ import { toRequestView } from './reschedule-request.projection';
 export function toStaffRequestView(
   row: StaffRequestRow,
   slots: ReadonlyMap<string, SlotTiming>,
-  hospitalName: string,
+  hospital: { readonly name: string; readonly timezone: string },
   now: Date,
 ): StaffRescheduleRequestView {
   const { patient, doctor } = row.appointment;
@@ -32,6 +32,6 @@ export function toStaffRequestView(
       status: appointmentStatusToWire(row.appointment.status),
     },
     doctor: { id: doctor.id, name: doctor.fullName },
-    hospital: { id: row.hospitalId, name: hospitalName },
+    hospital: { id: row.hospitalId, name: hospital.name, timezone: hospital.timezone },
   };
 }

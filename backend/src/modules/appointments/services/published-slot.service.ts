@@ -11,12 +11,19 @@
  *
  * Publishing refuses — under the doctor's schedule lock (BE-1), so a
  * concurrent booking or publish cannot slip between check and insert —
- * a slot that is not in the future, that overlaps the doctor's time off
- * or a live appointment (ADR-005 §4 rules 3–4, buffer included), or that
- * overlaps one of the doctor's own live published slots. It does **not**
- * require the slot to fall inside the weekly working-hours grid: DR-10
- * makes working hours internal planning data and the published slot the
- * doctor's explicit offer, and no source states that the two must agree.
+ * a slot that is not in the future, that falls outside the doctor's
+ * working hours or in a break (D5, `outside_working_hours`: the grid of the
+ * doctor's CURRENT employment, evaluated in the HOSPITAL's timezone), that
+ * crosses the hospital's local midnight (`past_midnight`), that overlaps the
+ * doctor's time off or a live appointment (ADR-005 §4 rules 3–4, buffer
+ * included), or that overlaps one of the doctor's own live published slots.
+ * The requested time is never adjusted.
+ *
+ * A doctor with no working-hours rows has no working window, so every slot
+ * is refused `outside_working_hours` — the same answer staff booking gives
+ * for an empty grid. Overnight shifts are not representable: the
+ * `doctor_availability_end_after_start` CHECK forbids a window that ends
+ * before it starts, and a slot cannot cross local midnight.
  *
  * Capacity is always 1 (OD-08): a slot is a single appointment-sized
  * interval; the database's partial unique index on
@@ -42,7 +49,7 @@ import {
   type OwnSlotRow,
 } from '../repositories/published-slot.repository';
 
-import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
+import { HospitalTimezoneResolver } from './hospital-timezone';
 import { mentionsConstraint } from './booking-errors';
 import { SlotConflictChecker } from './slot-conflict.checker';
 import type { ConflictRule } from './slot-conflict';
@@ -57,6 +64,12 @@ import type { ConflictRule } from './slot-conflict';
  */
 export const PUBLISH_CONFLICT_REASONS = [
   'past_midnight',
+  /**
+   * D5: the slot is not inside one of the doctor's working windows on that
+   * weekday in the hospital's zone, or it overlaps a break. A doctor with
+   * no working-hours rows at all has no working window, so every slot is.
+   */
+  'outside_working_hours',
   'time_off',
   'overlaps_appointment',
   'overlaps_slot',
@@ -94,7 +107,7 @@ export class PublishedSlotService {
     private readonly appointments: AppointmentRepository,
     private readonly conflicts: SlotConflictChecker,
     private readonly scope: PatientScopeService,
-    @Inject(CLINIC_TIMEZONE) private readonly timezone: ClinicTimezoneSource,
+    private readonly zones: HospitalTimezoneResolver,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
@@ -115,11 +128,16 @@ export class PublishedSlotService {
       throw AppException.validation(fieldErrors, 'A slot must start in the future');
     }
 
-    const timeZone = await this.timezone.current();
+    // D8: the hospital's own zone decides the weekday, the clock time and
+    // the midnight limit — not the platform's, not the server's.
+    const { timeZone } = await this.zones.forHospital(employment.hospitalId);
 
     const created = await this.conflicts
       .underScheduleLock([employment.doctorId], async (tx) => {
-        const scheduling = await this.appointments.schedulingFor(employment.doctorId, tx);
+        // D5: the grid of the CURRENT employment only.
+        const scheduling = await this.appointments.schedulingFor(employment.doctorId, tx, {
+          employmentId: employment.doctorEmploymentId,
+        });
         const bufferMin = scheduling?.bufferMin ?? 0;
 
         assertNoOverlapWithinBatch(input, bufferMin);
@@ -128,11 +146,12 @@ export class PublishedSlotService {
           const label = input.length === 1 ? '' : `Slot ${String(index + 1)}: `;
           const candidate = { startsAt: slot.startsAt, durationMin: slot.durationMin };
 
-          const conflict = await this.conflicts.findOccupancy({
+          const conflict = await this.conflicts.findBookability({
             doctorId: employment.doctorId,
             bufferMin,
             timeZone,
             candidate,
+            windows: scheduling?.availability ?? [],
             tx,
           });
           if (conflict !== null) {
@@ -336,11 +355,14 @@ function reasonOfRule(rule: ConflictRule): PublishConflictReason {
       return 'time_off';
     case 'overlapping-appointment':
       return 'overlaps_appointment';
-    default:
-      // `findOccupancyConflict` yields the midnight limit as
-      // 'outside-working-hours'; it is the only one of the remaining rules
-      // reachable without the weekly grid (`duration` is a 422 first).
+    case 'crosses-midnight':
       return 'past_midnight';
+    case 'outside-working-hours':
+    case 'inside-break':
+      return 'outside_working_hours';
+    case 'duration':
+      // Answered as a 422 before this is asked; never a 409 reason.
+      throw new Error('A duration conflict has no publish reason');
   }
 }
 

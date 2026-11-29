@@ -23,7 +23,8 @@ export interface StaffRescheduleRequestView extends RescheduleRequestView {
     readonly status: string;
   };
   readonly doctor: { readonly id: string; readonly name: string };
-  readonly hospital: { readonly id: string; readonly name: string };
+  /** `timezone` is the hospital's served IANA zone, for rendering `startsAt` (M3). */
+  readonly hospital: { readonly id: string; readonly name: string; readonly timezone: string };
 }
 
 /** The standard list envelope (`PaginatedAppointments` and the other lists). */

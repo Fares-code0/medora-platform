@@ -16,9 +16,12 @@
  *
  * ## Hospital reach
  *
- * Staff link only records their own hospital holds — the masked
- * directory's reach (F-08, OD-07): a Hospital Medical Record at the
- * caller's hospital. Anything else, including a record that does not
+ * Staff link or unlink only records their own hospital holds **and** has a
+ * genuine clinical relationship with (D4): a Hospital Medical Record at the
+ * caller's hospital plus a doctor assignment, a completed appointment, an
+ * encounter, a lab order or a prescription there
+ * (`clinicalRelationshipAt`). A booking alone creates a Hospital Medical
+ * Record and is not enough. Anything else, including a record that does not
  * exist, is the same 404. A Platform Admin holds no patient reach at all
  * (OD-07, §2.1) and gets the same 404.
  *
@@ -86,25 +89,27 @@ export function maskPolicyNumber(policyNumber: string): string {
 
 const notFound = (): AppException => AppException.notFound('Patient not found');
 
+/**
+ * 422 `link_code_invalid` — the one answer for every code that cannot link
+ * this record (D3): unknown, malformed, expired, used, held by a non-patient
+ * account, an account or record that is already linked (possibly at another
+ * hospital), or a record that vanished mid-request. Which of those it was is
+ * in the audit row (`patient.account.link_failed`, `outcome`), never in the
+ * response: a hospital's staff must not learn another hospital's linked
+ * state, or whether a guessed code belongs to a live account.
+ *
+ * Residual: an unknown code is answered after one read, a matched-then-
+ * refused code after the locking transaction, so a very precise timing
+ * measurement could in principle tell them apart. That is bounded by the
+ * 10 requests / minute / staff account `account_link` rate limit (D2) and
+ * by the code's 40-bit space and 15-minute life; equalising it was judged
+ * not worth a second locked read on every miss.
+ */
 const codeInvalid = (): AppException =>
   AppException.validation(
     { code: ['The code is unknown, expired or already used'] },
     'The linking code is not valid',
     'link_code_invalid',
-  );
-
-/**
- * 422 `link_refused` (R-17 / #80): the one answer once a code matched but the
- * link cannot be made — the account is not a patient account, or the account
- * or the record is already linked (possibly at another hospital). Which of
- * those it was is in the audit row, never in the response: a hospital's staff
- * must not learn another hospital's linked state.
- */
-const linkRefused = (): AppException =>
-  AppException.validation(
-    { code: ['This code cannot be used to link this record'] },
-    'The account could not be linked to this record',
-    'link_refused',
   );
 
 @Injectable()
@@ -195,6 +200,7 @@ export class PatientAccountLinkService {
       outcome = await this.links.link({
         codeHash: hashLinkCode(code, this.codeKey),
         patientId: patient.id,
+        hospitalId,
         actorId: user.id,
         now,
         audit: (tx) =>
@@ -240,13 +246,12 @@ export class PatientAccountLinkService {
       case 'linked':
         return { patient: { id: patient.publicId }, linkedAt: outcome.linkedAt.toISOString() };
       case 'code_invalid':
-        throw codeInvalid();
       case 'account_not_patient':
       case 'account_already_linked':
       case 'patient_already_linked':
-        throw linkRefused();
       case 'patient_gone':
-        throw notFound();
+      case 'no_clinical_relationship':
+        throw codeInvalid();
     }
   }
 

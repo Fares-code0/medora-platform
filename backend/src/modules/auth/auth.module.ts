@@ -126,16 +126,18 @@ import { VerificationTokenService } from './services/verification-token.service'
     // `@Roles(...)` or `@Can(...)` (RM M7.1, API §0.4).
     { provide: APP_GUARD, useClass: AuthorizationGuard },
 
-    // Per-user rate limits (#78) need the principal, so they are counted
-    // here, after authentication and authorization, rather than in the
-    // shared kernel's per-address guard that runs before both.
-    { provide: APP_GUARD, useClass: PrincipalRateLimitGuard },
-
     // Maintenance mode (RM M38.3, API §19.7) reads the principal the two
-    // guards above established, so it is registered after them. Running
-    // last also means a request refused on authorization is not charged a
-    // policy read first.
+    // guards above established, so it is registered after them. It runs
+    // *before* the per-user rate limit (audit L1): a request answered 503
+    // for maintenance did no work and must not spend the user's allowance.
+    // The order is safe because neither guard depends on the other: the
+    // limiter needs only the principal, which `AccessTokenGuard` set.
     { provide: APP_GUARD, useClass: MaintenanceModeGuard },
+
+    // Per-user rate limits (#78) need the principal, so they are counted
+    // here, after authentication, authorization and maintenance, rather than
+    // in the shared kernel's per-address guard that runs before all three.
+    { provide: APP_GUARD, useClass: PrincipalRateLimitGuard },
   ],
 })
 export class AuthModule {}
