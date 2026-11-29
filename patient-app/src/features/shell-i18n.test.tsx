@@ -87,8 +87,12 @@ describe('Profile (P-01)', () => {
 
     renderInNavigator(ProfileScreen as React.ComponentType<never>);
 
-    await waitFor(() => expect(screen.getByText(ar['profile.section.health'])).toBeTruthy());
+    // The section titles render on the first commit; `profile.notLinked`
+    // renders only once the profile query settles. Wait for that query's
+    // own content, not for static text, or the assertions below race it.
+    expect(await screen.findByText('Amina Yusuf')).toBeTruthy();
     for (const key of [
+      'profile.section.health',
       'profile.section.account',
       'profile.healthRecords',
       'profile.personalDetails',
