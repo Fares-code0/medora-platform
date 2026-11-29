@@ -82,3 +82,15 @@ describe('isTransactionUnavailable', () => {
     );
   });
 });
+
+describe('isTransactionUnavailable — pool exhaustion', () => {
+  it('reads a pg pool connect timeout as unavailable (503), not as a 500', () => {
+    // The exact rejection node-postgres raises when the pool has no
+    // connection within `connectionTimeoutMillis` (observed through Prisma 7).
+    expect(isTransactionUnavailable(new Error('timeout exceeded when trying to connect'))).toBe(true);
+  });
+
+  it('does not read an unrelated error as unavailable', () => {
+    expect(isTransactionUnavailable(new Error('something else'))).toBe(false);
+  });
+});

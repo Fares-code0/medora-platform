@@ -2,7 +2,7 @@ import { HttpStatus } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import { Prisma } from '../../../generated/prisma/client';
-import { isLockNotGranted, isUniqueViolation } from '../../../shared/database';
+import { isLockNotGranted, isPoolExhausted, isUniqueViolation } from '../../../shared/database';
 
 /**
  * Recognising a named database guard in a Prisma / driver-adapter error.
@@ -71,6 +71,8 @@ export function isDoctorOverlapViolation(error: unknown): boolean {
  */
 export function isTransactionUnavailable(error: unknown): boolean {
   if (isLockNotGranted(error)) return true;
+  // The pool had no connection for a read the locked transaction needed.
+  if (isPoolExhausted(error)) return true;
   return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028';
 }
 

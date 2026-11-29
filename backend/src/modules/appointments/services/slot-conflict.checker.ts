@@ -27,8 +27,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
-import { isLockNotGranted } from '../../../shared/database';
-import { scheduleBusy } from './booking-errors';
+import { isTransactionUnavailable, scheduleBusy } from './booking-errors';
 import {
   AppointmentRepository,
   type ScheduleTx,
@@ -93,7 +92,9 @@ export class SlotConflictChecker {
     try {
       return await this.appointments.withDoctorScheduleLock(doctorIds, work);
     } catch (error) {
-      if (isLockNotGranted(error)) throw scheduleBusy();
+      // Lock timeout or deadlock, Prisma's own transaction failure (P2028),
+      // or no pooled connection for an occupancy read: busy, never a 500.
+      if (isTransactionUnavailable(error)) throw scheduleBusy();
       throw error;
     }
   }
@@ -164,23 +165,24 @@ export class SlotConflictChecker {
     const start = request.candidate.startsAt.getTime();
     const end = start + Math.max(0, request.candidate.durationMin) * 60_000;
 
-    const [timeOff, booked] = await Promise.all([
-      this.appointments.timeOffOverlapping(
-        request.doctorId,
-        new Date(start - bufferMs),
-        new Date(end + bufferMs),
-        request.tx,
-      ),
-      this.appointments.bookedBetween(
-        {
-          doctorId: request.doctorId,
-          from: new Date(start - bufferMs - LOOKBACK_MINUTES * 60_000),
-          to: new Date(end + bufferMs),
-          excludeId: request.excludeAppointmentId,
-        },
-        request.tx,
-      ),
-    ]);
+    // One after the other: each reads on a pooled connection of its own
+    // while the caller's transaction holds the doctor lock, so at most one
+    // extra connection is in use at a time (pool starvation under a burst).
+    const timeOff = await this.appointments.timeOffOverlapping(
+      request.doctorId,
+      new Date(start - bufferMs),
+      new Date(end + bufferMs),
+      request.tx,
+    );
+    const booked = await this.appointments.bookedBetween(
+      {
+        doctorId: request.doctorId,
+        from: new Date(start - bufferMs - LOOKBACK_MINUTES * 60_000),
+        to: new Date(end + bufferMs),
+        excludeId: request.excludeAppointmentId,
+      },
+      request.tx,
+    );
 
     return { timeOff, booked };
   }

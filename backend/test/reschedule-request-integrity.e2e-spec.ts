@@ -926,7 +926,7 @@ describe('booking buffer — enforced at booking and approval', () => {
  * where RLS confines each request to its hospital.
  */
 describe("booking buffer — the doctor's appointments at another hospital", () => {
-  it('after a transfer, a slot inside the buffer of an appointment at the old hospital is refused, and so is an off-grid clash', async () => {
+  it('after a transfer, a slot inside the buffer of an appointment at the old hospital is refused, and so is a doctor-side clash with it', async () => {
     const at = nextMonday();
     const moving = await seedDoctor(`rri-move-${randomUUID().slice(0, 6)}`, doctorA.hospitalId);
 
@@ -1003,8 +1003,12 @@ describe("booking buffer — the doctor's appointments at another hospital", () 
     // Under the runtime role (RLS on) the old hospital's appointment is not
     // the caller's to see, so its reference must not appear; the owner role
     // bypasses RLS and legitimately sees it.
+    // Rule 4 fired (the overlapping-appointment rule), not grid or time off.
     if ((process.env['E2E_RUNTIME_DATABASE_URL'] ?? '') !== '') {
       expect(JSON.stringify(clash.body)).not.toMatch(/APT-/);
+      expect(JSON.stringify(clash.body)).toContain('The slot overlaps another appointment of the doctor');
+    } else {
+      expect(JSON.stringify(clash.body)).toMatch(/The slot overlaps appointment APT-/);
     }
   }, 30_000);
 });

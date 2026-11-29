@@ -34,7 +34,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { Prisma } from '../../../generated/prisma/client';
-import { isLockNotGranted } from '../../../shared/database';
+import { isLockNotGranted, isPoolExhausted } from '../../../shared/database';
 import type { Weekday } from '../../../generated/prisma/enums';
 import type {
   AvailabilityDay,
@@ -205,6 +205,7 @@ export class AvailabilityService {
         // wait or transaction timeout), as appointments' mapping does.
         if (
           isLockNotGranted(error) ||
+          isPoolExhausted(error) ||
           (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028')
         ) {
           throw scheduleBusy();

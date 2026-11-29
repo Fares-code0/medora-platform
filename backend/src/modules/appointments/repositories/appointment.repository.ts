@@ -392,17 +392,18 @@ export class AppointmentRepository {
     // times only; the caller's own read supplies the references it may
     // see. A clash with an appointment it cannot see carries no reference
     // (an empty `publicId`), so the 409 discloses nothing about it.
-    const [visible, all] = await Promise.all([
-      this.client(tx).appointment.findMany({ where, select: { id: true, publicId: true } }),
-      runAsSystem(
-        async () =>
-          await this.prisma.appointment.findMany({
-            where,
-            select: { id: true, startsAt: true, durationMin: true },
-            orderBy: { startsAt: 'asc' },
-          }),
-      ),
-    ]);
+    const visible = await this.client(tx).appointment.findMany({
+      where,
+      select: { id: true, publicId: true },
+    });
+    const all = await runAsSystem(
+      async () =>
+        await this.prisma.appointment.findMany({
+          where,
+          select: { id: true, startsAt: true, durationMin: true },
+          orderBy: { startsAt: 'asc' },
+        }),
+    );
     const references = new Map(visible.map((row) => [row.id, row.publicId]));
 
     return all.map((row) => ({

@@ -30,7 +30,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/hospitals/repositories/patient-hospital.repository.ts':
     'the patient-facing hospital directory: active hospitals and their organisational names only (no PHI)',
   'modules/appointments/repositories/patient-booking.repository.ts':
-    "patient booking (ADR-049): published slots and their doctor's employment (organisational rows, filtered to the slot or doctor named), a yes/no on whether a slot is held, and the caller's own insurance against the hospital's coverage; the booking write itself runs in the slot's hospital scope",
+    "patient booking (ADR-049): published slots and their doctor's employment (organisational rows, filtered to the slot or doctor named), a yes/no on whether a slot is held, the booked doctor's live appointment times across hospitals for the buffer check (times only), and the caller's own insurance against the hospital's coverage; the booking write itself runs in the slot's hospital scope",
   'modules/appointments/services/appointment-oversight.service.ts': "the overseer's own hospital, from their staffing",
   'modules/appointments/repositories/appointment.repository.ts':
     "the scheduling conflict check's occupancy of one doctor across their hospitals: time off and live appointments in a window, times only (no reference to a row the caller cannot see)",

@@ -870,6 +870,11 @@ export class PatientBookingRepository {
           select: ACTION_SELECT,
         });
         input.assertMovable(appointment);
+        // The lock taken above is the approving doctor's; the occupancy check
+        // below reads the slot's doctor. They are the same doctor by
+        // construction (the slot is on the appointment's employment, the
+        // request is the caller's) — made explicit, as the check relies on it.
+        if (input.slot.doctorId !== input.doctorId) throw new SlotUnavailable('taken');
 
         await this.lockSlot(tx, input.slot.id, input.slot.doctorEmploymentId);
         await this.assertSlotFree(tx, input.slot, appointment.id);
