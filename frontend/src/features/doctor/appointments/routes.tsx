@@ -68,6 +68,15 @@ export const appointmentsRoutes: readonly RouteObject[] = [
           return { Component: RescheduleRequestsPage };
         },
       },
+      {
+        // `PublishedSlotController` needs the same capability.
+        path: routes.doctor.publishedSlots,
+        handle: { titleKey: 'route.publishedSlots' } satisfies RouteHandle,
+        lazy: async () => {
+          const { PublishedSlotsPage } = await import('./pages/PublishedSlotsPage');
+          return { Component: PublishedSlotsPage };
+        },
+      },
     ],
   },
   {

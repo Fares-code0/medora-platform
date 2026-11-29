@@ -76,13 +76,22 @@ describe('doctorNavigation Appointments group', () => {
         'nav.appointmentsRescheduleRequests',
         '/doctor/appointments/reschedule-requests',
       ],
+      [
+        'appointments-published-slots',
+        'nav.appointmentsPublishedSlots',
+        '/doctor/appointments/published-slots',
+      ],
     ]);
   });
 
   it('gates the time-off children exactly as their siblings (no permission of their own)', () => {
     expect(
       appointments?.children
-        ?.filter((child) => child.id !== 'appointments-reschedule-requests')
+        ?.filter(
+          (child) =>
+            child.id !== 'appointments-reschedule-requests' &&
+            child.id !== 'appointments-published-slots',
+        )
         .every((child) => child.requiredPermission === undefined),
     ).toBe(true);
   });
@@ -90,6 +99,13 @@ describe('doctorNavigation Appointments group', () => {
   it('gates the reschedule-request queue on the capability its API requires', () => {
     expect(
       appointments?.children?.find((child) => child.id === 'appointments-reschedule-requests')
+        ?.requiredPermission,
+    ).toBe('appointments.manageOwn');
+  });
+
+  it('gates the published slots on the capability their API requires', () => {
+    expect(
+      appointments?.children?.find((child) => child.id === 'appointments-published-slots')
         ?.requiredPermission,
     ).toBe('appointments.manageOwn');
   });
@@ -109,6 +125,7 @@ describe('doctorNavigation Appointments group', () => {
     expect(lit('/doctor/appointments/reschedule-requests')).toEqual([
       'appointments-reschedule-requests',
     ]);
+    expect(lit('/doctor/appointments/published-slots')).toEqual(['appointments-published-slots']);
   });
 
   it('stays in the bottom bar under its own path', () => {

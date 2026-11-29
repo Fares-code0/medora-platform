@@ -2,14 +2,17 @@ import { selectService } from '@/api/seam';
 
 import { httpAppointmentService } from './http/http-appointment-service';
 import { httpAvailabilityService } from './http/http-availability-service';
+import { httpPublishedSlotService } from './http/http-published-slot-service';
 import { httpRescheduleRequestService } from './http/http-reschedule-request-service';
 import { httpTimeOffService } from './http/http-time-off-service';
 import { mockAppointmentService } from './mock/mock-appointment-service';
 import { mockAvailabilityService } from './mock/mock-availability-service';
+import { mockPublishedSlotService } from './mock/mock-published-slot-service';
 import { mockRescheduleRequestService } from './mock/mock-reschedule-request-service';
 import { mockTimeOffService } from './mock/mock-time-off-service';
 import type { AppointmentService } from './model/appointment-service';
 import type { AvailabilityService } from './model/availability';
+import type { PublishedSlotService } from './model/published-slot-service';
 import type { RescheduleRequestService } from './model/reschedule-request-service';
 import type { TimeOffService } from './model/time-off-service';
 
@@ -39,4 +42,10 @@ export const timeOffService: TimeOffService = selectService({
 export const rescheduleRequestService: RescheduleRequestService = selectService({
   mock: mockRescheduleRequestService,
   http: httpRescheduleRequestService,
+});
+
+/** The doctor's published online slots (DR-10, OD-08). */
+export const publishedSlotService: PublishedSlotService = selectService({
+  mock: mockPublishedSlotService,
+  http: httpPublishedSlotService,
 });

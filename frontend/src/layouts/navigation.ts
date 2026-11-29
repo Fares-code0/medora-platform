@@ -177,6 +177,13 @@ export const doctorNavigation: NavigationConfig = {
               path: routes.doctor.rescheduleRequests,
               requiredPermission: 'appointments.manageOwn',
             },
+            {
+              // The doctor's published online slots (DR-10); the API's capability.
+              id: 'appointments-published-slots',
+              labelKey: 'nav.appointmentsPublishedSlots',
+              path: routes.doctor.publishedSlots,
+              requiredPermission: 'appointments.manageOwn',
+            },
           ],
         },
         {

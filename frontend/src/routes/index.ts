@@ -59,6 +59,11 @@ export const routes = {
      * A static segment under the book's path, ranked above `:appointmentId`.
      */
     rescheduleRequests: '/doctor/appointments/reschedule-requests',
+    /**
+     * The doctor's published online slots (DR-10): list, publish, withdraw.
+     * A static segment under the book's path, ranked above `:appointmentId`.
+     */
+    publishedSlots: '/doctor/appointments/published-slots',
     medicalRecords: '/doctor/medical-records',
     medicalRecord: (recordId: string) => `/doctor/medical-records/${recordId}`,
     /**

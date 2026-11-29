@@ -955,6 +955,115 @@ export const en = {
   'admin.refusal.hospitalScopeRequired':
     'This is a hospital function. Your account is not scoped to a single hospital, so it cannot open it here — sign in with a hospital administrator account for that hospital.',
   'rescheduleRequests.openAppointment': 'Open appointment {reference}',
+  /* ── Published slots (DR-10, OD-08) ── */
+  'nav.appointmentsPublishedSlots': 'Published Slots',
+  'route.publishedSlots': 'Published slots',
+  'publishedSlots.caption':
+    'The online times you offer patients at your hospital. Patients book them from the app.',
+  'publishedSlots.zone.loading': 'Loading the clinic time zone',
+  'publishedSlots.zone.error': "Couldn't load the clinic time zone",
+  'publishedSlots.zone.clinic': "Times are in the clinic's time zone ({zone}).",
+  'publishedSlots.zone.device':
+    "Times are in this device's time zone — the server did not report the clinic's.",
+  'publishedSlots.form.title': 'Publish slots',
+  'publishedSlots.form.date': 'Date',
+  'publishedSlots.form.firstStart': 'Start time',
+  'publishedSlots.form.duration': 'Duration (minutes)',
+  'publishedSlots.form.durationHint': 'Between {min} and {max} minutes.',
+  'publishedSlots.form.mode': 'How many slots',
+  'publishedSlots.form.mode.single': 'One slot',
+  'publishedSlots.form.mode.until': 'A series until a last start time',
+  'publishedSlots.form.mode.count': 'A series of a set number',
+  'publishedSlots.form.lastStart': 'Last start time',
+  'publishedSlots.form.count': 'Number of slots',
+  'publishedSlots.form.countHint': 'At most {max} in one request.',
+  'publishedSlots.form.seriesHint':
+    'Slots follow one another back to back, with your {buffer}-minute buffer between them.',
+  'publishedSlots.form.submit': 'Publish slot',
+  'publishedSlots.form.submitMany': {
+    one: 'Publish {count} slot',
+    other: 'Publish {count} slots',
+  },
+  'publishedSlots.preview.label': 'Slots to publish',
+  'publishedSlots.preview.count': {
+    one: '{count} slot will be published:',
+    other: '{count} slots will be published:',
+  },
+  'publishedSlots.preview.overCapTitle': 'Too many slots for one request',
+  'publishedSlots.preview.overCap': {
+    one: 'These settings describe {count} slot; one request publishes at most {max}. Choose a later start, an earlier last start or a smaller number.',
+    other:
+      'These settings describe {count} slots; one request publishes at most {max}. Choose a later start, an earlier last start or a smaller number.',
+  },
+  'publishedSlots.issue.date': 'Choose a date.',
+  'publishedSlots.issue.time': 'Enter a time.',
+  'publishedSlots.issue.duration': 'Enter a whole number of minutes between 5 and 480.',
+  'publishedSlots.issue.count': 'Enter a whole number of at least 1.',
+  'publishedSlots.issue.lastBeforeFirst': 'The last start time must not be before the first.',
+  'publishedSlots.issue.pastMidnight': 'A slot cannot run past midnight in the clinic time zone.',
+  'publishedSlots.issue.skippedTime':
+    'That time does not exist on this date in the clinic time zone (a clock change skips it).',
+  'publishedSlots.issue.past': 'A slot must start in the future.',
+  'publishedSlots.error.publishTitle': 'Nothing was published',
+  'publishedSlots.conflict.pastMidnight':
+    'A slot cannot run past midnight in the clinic time zone.',
+  'publishedSlots.conflict.timeOff': 'It falls in your time off.',
+  'publishedSlots.conflict.appointment':
+    'It overlaps appointment {reference}, including your buffer time.',
+  'publishedSlots.conflict.ownSlot': 'It overlaps one of your published slots.',
+  'publishedSlots.conflict.withinRequest':
+    'Two slots in this request overlap each other, including your buffer time.',
+  'publishedSlots.conflict.generic':
+    'It conflicts with your schedule. Check your time off and appointments, then try again.',
+  'publishedSlots.conflict.inSlot': 'Slot {number}: {reason}',
+  'publishedSlots.conflict.atTime': 'The slot at {time}: {reason}',
+  'publishedSlots.error.fields': 'Some details were refused. They are marked above.',
+  'publishedSlots.error.validation':
+    'The server could not accept these slots. Check them and try again.',
+  'publishedSlots.error.inProgress':
+    'These slots are still being published. Wait a moment, then check the list before trying again.',
+  'publishedSlots.error.employmentEnded':
+    'You have no active employment at this hospital, so no slot can be published.',
+  'publishedSlots.error.noEmployment':
+    'Your account has no active clinical employment, so slots cannot be published or withdrawn.',
+  'publishedSlots.error.forbidden': 'Your account does not have permission to manage your slots.',
+  'publishedSlots.error.network':
+    'The connection was lost. Check the list before trying again; a repeat of the same slots is not published twice.',
+  'publishedSlots.error.publishGeneric': 'The server could not publish the slots. Try again.',
+  'publishedSlots.error.booked':
+    'A patient has booked this slot. Cancel or reschedule the appointment instead. The list has been refreshed.',
+  'publishedSlots.error.withdrawNotFound':
+    'This slot is no longer in your list. The list has been refreshed.',
+  'publishedSlots.error.withdrawGeneric': 'The slot was not withdrawn. Try again.',
+  'publishedSlots.list.title': 'Your slots',
+  'publishedSlots.list.from': 'From',
+  'publishedSlots.list.to': 'To',
+  'publishedSlots.list.windowInvalid': 'Choose an end date on or after the start date.',
+  'publishedSlots.list.loading': 'Loading your slots',
+  'publishedSlots.list.error': "Couldn't load your slots",
+  'publishedSlots.list.empty': 'No slots in these dates',
+  'publishedSlots.list.emptyHint': 'Publish a slot above, or choose other dates.',
+  'publishedSlots.list.label': 'Your published slots',
+  'publishedSlots.list.when': '{date} · {time}',
+  'publishedSlots.list.duration': '{minutes} min',
+  'publishedSlots.list.durationBooked': '{minutes} min · appointment {reference}',
+  'publishedSlots.status.published': 'Open',
+  'publishedSlots.status.booked': 'Booked',
+  'publishedSlots.status.withdrawn': 'Withdrawn',
+  'publishedSlots.status.past': 'Past',
+  'publishedSlots.withdraw': 'Withdraw',
+  'publishedSlots.withdrawLabel': 'Withdraw the slot on {date} at {time}',
+  'publishedSlots.confirmWithdraw.title': 'Withdraw this slot?',
+  'publishedSlots.confirmWithdraw.body':
+    'Patients can no longer book {date} at {time}. Nothing else changes.',
+  'publishedSlots.confirmWithdraw.confirm': 'Withdraw slot',
+  'publishedSlots.confirmWithdraw.keep': 'Keep it open',
+  'publishedSlots.toast.published': {
+    one: '{count} slot published',
+    other: '{count} slots published',
+  },
+  'publishedSlots.toast.withdrawn': 'Slot withdrawn',
+  'publishedSlots.toast.withdrawFailed': 'The slot was not withdrawn',
 } as const;
 
 /**

@@ -8,12 +8,14 @@ import { isApiError } from '@/types/api';
 
 import type { AppointmentCommand, CreateAppointmentInput } from '../model/appointment-service';
 import type { WeeklyAvailability } from '../model/availability';
+import type { PublishedSlotListQuery, PublishSlotInput } from '../model/published-slot-service';
 import type { RescheduleRequestStatus } from '../model/reschedule-request-service';
 import { settleRefused, settleSaved, startSaving } from '../model/time-off-follow-up';
 import type { ResolutionAction, TimeOffBlock, TimeOffKind } from '../model/time-off-service';
 import {
   appointmentService,
   availabilityService,
+  publishedSlotService,
   rescheduleRequestService,
   timeOffService,
 } from '../service';
@@ -258,5 +260,47 @@ export function useRescheduleRequestDecisionMutation() {
         ? rescheduleRequestService.approve(decision.requestId)
         : rescheduleRequestService.reject(decision.requestId, decision.reason),
     onSettled: () => invalidateAfterAppointmentChange(queryClient),
+  });
+}
+
+/**
+ * The doctor's published slots (DR-10). Under `appointmentKeys.all`, so an
+ * appointment change — a booking cancelled, a visit moved — re-reads the
+ * slots it frees or takes too.
+ */
+export const publishedSlotsKey = [...appointmentKeys.all, 'published-slots'] as const;
+
+export function usePublishedSlotsQuery(query: PublishedSlotListQuery, enabled = true) {
+  return useQuery({
+    queryKey: [...publishedSlotsKey, query] as const,
+    queryFn: () => publishedSlotService.list(query),
+    // An invalid window is not read at all — never as an unbounded one.
+    enabled,
+    staleTime: 30_000,
+    placeholderData: (previous) => previous,
+  });
+}
+
+/** Publishes one slot or a series, all or nothing — pessimistic. */
+export function usePublishSlotsMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: {
+      readonly slots: readonly PublishSlotInput[];
+      readonly idempotencyKey: string;
+    }) => publishedSlotService.publish(input.slots, { idempotencyKey: input.idempotencyKey }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: publishedSlotsKey }),
+  });
+}
+
+/**
+ * Withdraws one slot. Re-read whatever the outcome: a `409 slot_booked`
+ * means the list showed a slot as open that a patient has since taken.
+ */
+export function useWithdrawSlotMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (slotId: string) => publishedSlotService.withdraw(slotId),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: publishedSlotsKey }),
   });
 }
