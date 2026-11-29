@@ -7,6 +7,7 @@ import { Button, Input, Text, useToast } from '@/components';
 import { BottomSheet } from '@/components/layout/BottomSheet';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
+import { useRetryWait } from '@/utils/useRetryWait';
 
 import { classifyActionError, type ActionFailure } from '../errors';
 import { useCancelAppointment } from '../hooks';
@@ -57,6 +58,12 @@ export function AppointmentActions({
   const [note, setNote] = useState('');
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const cancel = useCancelAppointment(appointment.id);
+  /**
+   * A 429's wait: the confirm button stays disabled until it ends (issue
+   * #97). Held apart from `failure`, which reopening the sheet clears.
+   */
+  const [limited, setLimited] = useState<ActionFailure | null>(null);
+  const waiting = useRetryWait(limited, limited?.retryAfterSeconds ?? null);
   /** A second press before the first settles must not send a second request. */
   const inFlight = useRef(false);
 
@@ -73,6 +80,7 @@ export function AppointmentActions({
         reasonCode,
         ...(trimmed === '' ? {} : { note: trimmed }),
       });
+      setLimited(null);
       setCancelOpen(false);
       setReasonCode(null);
       setNote('');
@@ -81,7 +89,8 @@ export function AppointmentActions({
     } catch (error) {
       const classified = classifyActionError(error, 'appointment');
       setFailure(classified);
-      announce(t(classified.messageKey));
+      setLimited(classified.kind === 'rate_limited' ? classified : null);
+      announce(t(classified.messageKey, classified.messageParams));
     } finally {
       inFlight.current = false;
     }
@@ -141,7 +150,7 @@ export function AppointmentActions({
           tone="destructive"
           size="lg"
           fullWidth
-          disabled={reasonCode === null}
+          disabled={reasonCode === null || waiting}
           loading={cancel.isPending}
           testID="appointment-cancel-confirm"
           onPress={() => void submitCancel()}

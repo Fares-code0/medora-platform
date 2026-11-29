@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { useLocale } from '@/i18n';
+import { isApiError } from '@/types/api';
 
 import { isAssistantUnavailable, isCancelled } from './errors';
 import { aiKeys } from './hooks';
@@ -188,6 +189,11 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         ) {
           dropUnsent();
           setTurn('idle');
+        } else if (isApiError(caught) && caught.kind === 'rate_limited') {
+          // Kept, like a failed turn, so Retry re-sends it — but only
+          // after the server's wait, which the screen reads off `error`.
+          failedPatientId.current = patientId;
+          setTurn('rate_limited');
         } else {
           failedPatientId.current = patientId;
           setTurn('failed');

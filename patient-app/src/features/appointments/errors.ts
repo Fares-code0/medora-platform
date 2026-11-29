@@ -1,4 +1,4 @@
-import type { MessageKey } from '@/i18n';
+import type { MessageKey, MessageParams } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 /**
@@ -16,9 +16,12 @@ import { isApiError } from '@/types/api';
  * | `slot_taken` | the time went (409, or 404 on the slot) | refresh the slots, keep the form |
  * | `not_found` | 404 on the appointment or the request itself (cancel, withdraw) | say it is gone; the cache is refreshed |
  * | `request_pending` | one reschedule request is already open | refresh the appointment |
- * | `conflict` | the appointment changed under the patient | show the server's `detail`, refresh |
- * | `insurance` | 422 `insurance_not_covered` | show the server's `detail`; the form is kept |
+ * | `conflict` | the appointment changed under the patient | show the server's `detail` (English UI only), refresh |
+ * | `insurance` | 422 `insurance_not_covered` | show the server's `detail` (English UI only); the form is kept |
  * | `visit_type` | 422 `visit_type_required` | ask for a visit type |
+ * | `slot_not_eligible` | 422 `slot_not_eligible` (reschedule to another doctor or hospital) | ask for another time |
+ * | `busy` | 503 `service_unavailable` (the schedule is being changed) | say try again in a moment; the form and the idempotency key are kept |
+ * | `rate_limited` | 429 `rate_limited` | say how long to wait; the action stays disabled until then, the idempotency key is kept |
  * | `not_linked` | 409 `patient_not_linked` | point at account linking |
  * | `offline` | network or timeout | offer a retry — never sign out |
  * | `generic` | anything else | say it did not go through |
@@ -33,6 +36,9 @@ export type ActionFailureKind =
   | 'conflict'
   | 'insurance'
   | 'visit_type'
+  | 'slot_not_eligible'
+  | 'busy'
+  | 'rate_limited'
   | 'not_linked'
   | 'offline'
   | 'generic';
@@ -40,8 +46,16 @@ export type ActionFailureKind =
 export interface ActionFailure {
   readonly kind: ActionFailureKind;
   readonly messageKey: MessageKey;
-  /** The server's own sentence, shown as sent — only where the contract says to. */
+  /** Interpolation values for `messageKey` (the wait, on `rate_limited`). */
+  readonly messageParams?: MessageParams;
+  /**
+   * The server's own sentence, shown as sent — only where the contract
+   * says to. It is English (the backend writes no other language), so a
+   * screen shows it only while the patient is reading English.
+   */
   readonly detail: string | null;
+  /** On `rate_limited`, the server's wait (`Retry-After`); otherwise null. */
+  readonly retryAfterSeconds: number | null;
 }
 
 const MESSAGE: Readonly<Record<ActionFailureKind, MessageKey>> = {
@@ -51,6 +65,9 @@ const MESSAGE: Readonly<Record<ActionFailureKind, MessageKey>> = {
   conflict: 'appointment.error.conflict',
   insurance: 'appointment.error.insurance',
   visit_type: 'appointment.error.visitType',
+  slot_not_eligible: 'appointment.error.slotNotEligible',
+  busy: 'appointment.error.busy',
+  rate_limited: 'appointment.error.rateLimited',
   not_linked: 'appointment.error.notLinked',
   offline: 'appointment.error.offline',
   generic: 'appointment.action.failed',
@@ -74,7 +91,27 @@ export function classifyActionError(error: unknown, target: ActionTarget = 'slot
     error.detail.trim() !== ''
       ? error.detail
       : null;
-  return { kind, messageKey: MESSAGE[kind], detail };
+  if (kind === 'rate_limited') {
+    const seconds =
+      isApiError(error) && error.kind === 'rate_limited' ? error.retryAfterSeconds : null;
+    if (seconds !== null && Number.isFinite(seconds) && seconds > 0) {
+      const whole = Math.ceil(seconds);
+      return {
+        kind,
+        messageKey: MESSAGE[kind],
+        messageParams: { seconds: whole },
+        detail,
+        retryAfterSeconds: whole,
+      };
+    }
+    return {
+      kind,
+      messageKey: 'appointment.error.rateLimitedNoWait',
+      detail,
+      retryAfterSeconds: null,
+    };
+  }
+  return { kind, messageKey: MESSAGE[kind], detail, retryAfterSeconds: null };
 }
 
 function kindOf(error: unknown, target: ActionTarget): ActionFailureKind {
@@ -90,12 +127,21 @@ function kindOf(error: unknown, target: ActionTarget): ActionFailureKind {
       return 'insurance';
     case 'visit_type_required':
       return 'visit_type';
+    case 'slot_not_eligible':
+      return 'slot_not_eligible';
+    // A lock wait gave up (`scheduleBusy`) or maintenance: nothing was
+    // written, and the same request may succeed in a moment.
+    case 'service_unavailable':
+      return 'busy';
     default:
       break;
   }
   switch (error.kind) {
     case 'conflict':
       return 'conflict';
+    // The standard 429 shape, with or without the `rate_limited` code.
+    case 'rate_limited':
+      return 'rate_limited';
     // An unknown slot id: the slot is gone as far as the patient can tell.
     // An unknown appointment or request: it is gone, whatever the reason.
     case 'not_found':

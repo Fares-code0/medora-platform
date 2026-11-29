@@ -99,5 +99,8 @@ export interface AiService {
  * - `failed` — the turn did not complete and can be retried.
  * - `unavailable` — the server answered 503: no assistant is configured.
  *   Not an error to retry past, and deliberately its own state.
+ * - `rate_limited` — the server answered 429. Retryable, but only once
+ *   its `Retry-After` has passed; the screen says how long.
  */
-export type AiTurnState = 'idle' | 'sending' | 'responding' | 'failed' | 'unavailable';
+export type AiTurnState =
+  'idle' | 'sending' | 'responding' | 'failed' | 'unavailable' | 'rate_limited';

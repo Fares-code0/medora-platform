@@ -60,13 +60,22 @@
  * installed late, or a test removing `Intl`), so a cached formatter never
  * outlives the runtime that produced it.
  */
-type DateKind = 'date' | 'longDate' | 'time' | 'calendarDay';
+type DateKind = 'date' | 'longDate' | 'time' | 'calendarDay' | 'wallClock';
 
 const DATE_OPTIONS: Record<DateKind, Intl.DateTimeFormatOptions> = {
   date: { weekday: 'short', day: 'numeric', month: 'short' },
   longDate: { day: 'numeric', month: 'long', year: 'numeric' },
   time: { hour: '2-digit', minute: '2-digit' },
   calendarDay: { year: 'numeric', month: '2-digit', day: '2-digit' },
+  wallClock: {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  },
 };
 
 const dateFormatters = new Map<string, Intl.DateTimeFormat>();
@@ -194,6 +203,72 @@ function startOfLocalDay(date: Date, timeZone?: string): number {
     }
   }
   return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+}
+
+/** How far a zone's wall clock is ahead of UTC at an instant, in ms. */
+function zoneOffsetMs(instant: number, timeZone: string): number {
+  const parts = dateFormatter('wallClock', 'en-CA', timeZone).formatToParts(new Date(instant));
+  const part = (type: Intl.DateTimeFormatPartTypes) =>
+    Number(parts.find((entry) => entry.type === type)?.value);
+  const hour = part('hour');
+  const asUtc = Date.UTC(
+    part('year'),
+    part('month') - 1,
+    part('day'),
+    hour === 24 ? 0 : hour,
+    part('minute'),
+    part('second'),
+  );
+  if (Number.isNaN(asUtc)) throw new RangeError('unreadable wall clock');
+  return asUtc - Math.floor(instant / 1000) * 1000;
+}
+
+/**
+ * The instant a calendar day begins, `offsetDays` after today's, in a
+ * named zone — or the device's when the zone is null or unknown.
+ *
+ * Used to choose which day to ASK the server about (the booking date
+ * strip and its slot window), never to decide what is bookable. "Today"
+ * is a question about the clinic's zone (R-12): a patient travelling two
+ * zones away still books the clinic's Tuesday. The offset is read twice
+ * so a day that starts beside a DST change lands on its real midnight.
+ */
+export function startOfDayIn(
+  offsetDays: number,
+  timeZone: string | null,
+  now: Date = new Date(),
+): Date {
+  if (timeZone !== null) {
+    try {
+      const day = dateFormatter('calendarDay', 'en-CA', timeZone).format(now);
+      const wall = Date.parse(`${day}T00:00:00Z`) + offsetDays * 86_400_000;
+      if (!Number.isNaN(wall)) {
+        const first = wall - zoneOffsetMs(wall, timeZone);
+        return new Date(wall - zoneOffsetMs(first, timeZone));
+      }
+    } catch {
+      // An unknown zone name, or no `formatToParts`. Fall through to the device's.
+    }
+  }
+  const date = new Date(now);
+  date.setDate(date.getDate() + offsetDays);
+  date.setHours(0, 0, 0, 0);
+  return date;
+}
+
+/**
+ * How many calendar days after today an instant falls, in a named zone
+ * or the device's. `null` for an unreadable time.
+ */
+export function dayOffsetIn(
+  iso: string,
+  timeZone: string | null,
+  now: Date = new Date(),
+): number | null {
+  const date = safeDate(iso);
+  if (date === null) return null;
+  const zone = timeZone ?? undefined;
+  return Math.round((startOfLocalDay(date, zone) - startOfLocalDay(now, zone)) / 86_400_000);
 }
 
 /**

@@ -5,6 +5,7 @@ import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { apiClient } from '@/api/client';
 import { patientAiEndpoints } from '@/api/endpoints/patient-ai';
+import { patientLinkService } from '@/features/patient-link/service';
 import { renderWithProviders } from '@/test/render';
 
 import type { AiTurnEvent } from './model/types';
@@ -348,5 +349,123 @@ describe('honesty', () => {
   it('has no symptom-checker or image screen', () => {
     expect(fs.existsSync(path.join(dir, 'screens', 'AiSymptomsScreen.tsx'))).toBe(false);
     expect(fs.existsSync(path.join(dir, 'screens', 'AiImageScreen.tsx'))).toBe(false);
+  });
+});
+
+describe('429 rate_limited', () => {
+  const limited = (seconds: number) =>
+    Object.assign(new Error('API error: rate_limited'), {
+      kind: 'rate_limited' as const,
+      code: 'rate_limited',
+      retryAfterSeconds: seconds,
+    });
+  // eslint-disable-next-line require-yield
+  async function* refused(error: unknown): AsyncGenerator<AiTurnEvent> {
+    throw error;
+  }
+
+  it('says how long to wait, and Retry is disabled until then', async () => {
+    jest.spyOn(aiService, 'createConversation').mockResolvedValue({
+      id: 'c1',
+      mode: 'general',
+      title: null,
+      createdAt: '2026-11-01T00:00:00Z',
+    });
+    const send = jest
+      .spyOn(aiService, 'sendMessage')
+      .mockReturnValueOnce(refused(limited(1)))
+      .mockReturnValueOnce(stream([{ type: 'delta', text: 'Here you go.' }, done()]));
+    renderWithProviders(chat('general'));
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'one');
+    fireEvent.press(screen.getByTestId('ai-composer-send'));
+
+    expect(await screen.findByTestId('ai-chat-rate-limited')).toBeTruthy();
+    expect(screen.queryByTestId('ai-chat-failed')).toBeNull();
+    expect(screen.getByText('Too many messages just now. You can try again in 1s.')).toBeTruthy();
+    expect(screen.getByTestId('ai-chat-retry').props.accessibilityState?.disabled).toBe(true);
+    fireEvent.press(screen.getByTestId('ai-chat-retry'));
+    expect(send).toHaveBeenCalledTimes(1);
+
+    await waitFor(
+      () =>
+        expect(screen.getByTestId('ai-chat-retry').props.accessibilityState?.disabled).toBe(false),
+      { timeout: 3000 },
+    );
+    fireEvent.press(screen.getByTestId('ai-chat-retry'));
+    await waitFor(() => expect(screen.getByText('Here you go.')).toBeTruthy());
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads in Arabic', async () => {
+    jest.spyOn(aiService, 'createConversation').mockResolvedValue({
+      id: 'c1',
+      mode: 'general',
+      title: null,
+      createdAt: '2026-11-01T00:00:00Z',
+    });
+    jest.spyOn(aiService, 'sendMessage').mockReturnValueOnce(refused(limited(30)));
+    renderWithProviders(chat('general'), { locale: 'ar' });
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'one');
+    fireEvent.press(screen.getByTestId('ai-composer-send'));
+    expect(
+      await screen.findByText('رسائل كثيرة في وقت قصير. يمكنك المحاولة مرة أخرى بعد 30 ثانية.'),
+    ).toBeTruthy();
+  });
+});
+
+describe('a link change while a conversation is open', () => {
+  const linkedTo = (id: string) => ({ linked: true, patient: { id, fullName: 'Rana' } });
+
+  it('drops the old thread from the screen and does not reopen it', async () => {
+    jest.spyOn(patientLinkService, 'getState').mockResolvedValue(linkedTo('P-1'));
+    const get = jest.spyOn(aiService, 'getConversation').mockResolvedValue({
+      id: 'old',
+      mode: 'personal',
+      title: null,
+      createdAt: '2026-11-01T00:00:00Z',
+      messages: [
+        { id: 'm1', author: 'patient', body: 'When is my visit?', at: '2026-11-01T00:00:00Z' },
+      ],
+    });
+    const view = renderWithProviders(chat('personal', 'old'));
+    expect(await screen.findByText('When is my visit?')).toBeTruthy();
+    await waitFor(() => expect(view.queryClient.getQueryData(['patient-link'])).toBeTruthy());
+    // Let the screen observe P-1 first: TanStack delivers cache updates on
+    // a later tick, and two updates in one tick would reach the screen as
+    // one first answer (P-2), which is not a change.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    await act(async () => {
+      view.queryClient.setQueryData(['patient-link'], linkedTo('P-2'));
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    await waitFor(() => expect(screen.queryByText('When is my visit?')).toBeNull());
+    expect(screen.getByTestId('ai-chat-empty')).toBeTruthy();
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the thread when a re-read reports the same record', async () => {
+    jest.spyOn(patientLinkService, 'getState').mockResolvedValue(linkedTo('P-1'));
+    jest.spyOn(aiService, 'getConversation').mockResolvedValue({
+      id: 'old',
+      mode: 'personal',
+      title: null,
+      createdAt: '2026-11-01T00:00:00Z',
+      messages: [
+        { id: 'm1', author: 'patient', body: 'When is my visit?', at: '2026-11-01T00:00:00Z' },
+      ],
+    });
+    const view = renderWithProviders(chat('personal', 'old'));
+    expect(await screen.findByText('When is my visit?')).toBeTruthy();
+    await waitFor(() => expect(view.queryClient.getQueryData(['patient-link'])).toBeTruthy());
+
+    act(() => {
+      view.queryClient.setQueryData(['patient-link'], linkedTo('P-1'));
+    });
+
+    expect(screen.getByText('When is my visit?')).toBeTruthy();
   });
 });

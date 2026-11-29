@@ -7,7 +7,9 @@ import {
   formatLongDate,
   formatRelative,
   formatTime,
+  dayOffsetIn,
   isDeviceTimeZone,
+  startOfDayIn,
 } from './datetime';
 
 /**
@@ -369,5 +371,40 @@ describe('what this file must not grow (A-08, R-12)', () => {
     expect(formatRelative(INSTANT, 'en', { now: new Date(INSTANT), timeZone: 'Not/AZone' })).toBe(
       'today',
     );
+  });
+});
+
+describe("days in the clinic's zone (booking window)", () => {
+  // 01:30 on 15 September in Amman (UTC+3), still the 14th in UTC.
+  const now = new Date('2026-09-14T22:30:00.000Z');
+
+  it("starts a day at the clinic's midnight, not the device's", () => {
+    expect(startOfDayIn(0, 'Asia/Amman', now).toISOString()).toBe('2026-09-14T21:00:00.000Z');
+    expect(startOfDayIn(1, 'Asia/Amman', now).toISOString()).toBe('2026-09-15T21:00:00.000Z');
+  });
+
+  it('lands on the real midnight either side of a DST change', () => {
+    // New York springs forward on 8 March 2026: EST before, EDT after.
+    const noon = new Date('2026-03-07T17:00:00.000Z');
+    expect(startOfDayIn(1, 'America/New_York', noon).toISOString()).toBe(
+      '2026-03-08T05:00:00.000Z',
+    );
+    expect(startOfDayIn(2, 'America/New_York', noon).toISOString()).toBe(
+      '2026-03-09T04:00:00.000Z',
+    );
+  });
+
+  it('counts calendar days in that zone', () => {
+    expect(dayOffsetIn('2026-09-15T22:00:00.000Z', 'Asia/Amman', now)).toBe(1);
+    expect(dayOffsetIn('2026-09-14T21:30:00.000Z', 'Asia/Amman', now)).toBe(0);
+    expect(dayOffsetIn('not a date', 'Asia/Amman', now)).toBeNull();
+  });
+
+  it("falls back to the device's day for no zone or an unknown one", () => {
+    const device = new Date(now);
+    device.setDate(device.getDate() + 1);
+    device.setHours(0, 0, 0, 0);
+    expect(startOfDayIn(1, null, now).getTime()).toBe(device.getTime());
+    expect(startOfDayIn(1, 'Not/AZone', now).getTime()).toBe(device.getTime());
   });
 });

@@ -243,7 +243,13 @@ export interface RescheduleSubmission {
  * with more than one page of history simply could not reach it, and
  * nothing on the screen said so.
  */
-export type AppointmentPage = PagedResult<Appointment>;
+export type AppointmentPage = PagedResult<Appointment> & {
+  /**
+   * The page's own `clinicTimezone`, sent on every page including an
+   * empty one. Absent where a source has none to give (the fixtures).
+   */
+  readonly clinicTimezone?: string | null;
+};
 
 export interface AppointmentService {
   /** `page` is 1-based, as the contract's `page` parameter is. */

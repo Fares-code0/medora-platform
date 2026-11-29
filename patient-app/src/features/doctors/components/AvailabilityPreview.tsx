@@ -4,9 +4,10 @@ import { StyleSheet, View } from 'react-native';
 
 import { Button, Card, Chip, Text } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
-import { useSlots } from '@/features/appointments/hooks';
+import { useClinicTimezone, useSlots } from '@/features/appointments/hooks';
 import { useT, useDateFormat } from '@/i18n';
 import { useTheme } from '@/theme';
+import { startOfDayIn } from '@/utils/datetime';
 
 /** How far ahead the preview asks. A week is what "soon" means here. */
 const PREVIEW_DAYS = 7;
@@ -54,19 +55,19 @@ export interface AvailabilityPreviewProps {
   readonly onPick: (startsAt?: string) => void;
 }
 
-function startOfToday(): Date {
-  const date = new Date();
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
-
 export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewProps) {
   const theme = useTheme();
   const { formatDate, formatTime } = useDateFormat();
   const t = useT();
+  /**
+   * The clinic's zone (the device's when the server names none): the week
+   * ends at the clinic's midnight and every time below reads in its zone,
+   * as the booking flow it opens does.
+   */
+  const { zone, settled } = useClinicTimezone();
 
   /**
-   * The window is computed ONCE per mount, not per render.
+   * The window is computed ONCE per mount and zone, not per render.
    *
    * `new Date()` inline would put a new millisecond in the query key on
    * every render, and a key that changes every render is a query that
@@ -77,16 +78,18 @@ export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewPro
   const { from, to } = useMemo(
     () => ({
       from: new Date().toISOString(),
-      to: new Date(startOfToday().getTime() + PREVIEW_DAYS * 86_400_000).toISOString(),
+      to: startOfDayIn(PREVIEW_DAYS, zone).toISOString(),
     }),
-    // Empty on purpose: the window is fixed for the life of the mount.
-    // It does not depend on `doctorId` — `useSlots` keys on that itself,
-    // so a different doctor is a different query over the same week.
-    [],
+    // Only the zone: the window is otherwise fixed for the life of the
+    // mount, and the slots are not asked until the zone has settled, so it
+    // is built once. It does not depend on `doctorId` — `useSlots` keys on
+    // that itself, so a different doctor is a different query over the
+    // same week.
+    [zone],
   );
-  const slots = useSlots(doctorId, from, to);
+  const slots = useSlots(doctorId, from, to, settled);
 
-  if (slots.isPending) return <SkeletonCard testID="doctor-availability-loading" />;
+  if (!settled || slots.isPending) return <SkeletonCard testID="doctor-availability-loading" />;
   // An addition to the profile, not part of it. See the table above.
   if (slots.isError) return null;
 
@@ -117,8 +120,8 @@ export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewPro
             key={slot.id}
             testID={`doctor-availability-${slot.id}`}
             label={t('doctor.availability.slot', {
-              date: formatDate(slot.startsAt),
-              time: formatTime(slot.startsAt),
+              date: formatDate(slot.startsAt, zone),
+              time: formatTime(slot.startsAt, zone),
             })}
             onPress={() => onPick(slot.startsAt)}
           />

@@ -76,7 +76,10 @@ export async function normalizeHttpError(response: Response): Promise<ApiError &
       return toThrowable({
         ...code,
         kind: 'conflict',
-        detail: body.detail ?? 'This was changed somewhere else. Reload and try again.',
+        // No invented sentence when the server sent none: an English
+        // literal here reached the screen in Arabic too. Empty reads as
+        // "no detail" to every consumer (`classifyActionError`).
+        detail: body.detail ?? '',
       });
     case 429: {
       const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
