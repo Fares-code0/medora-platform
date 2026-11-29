@@ -45,6 +45,7 @@ import type {
   SendPatientMessageInput,
 } from '../dto/patient-ai.schema';
 import {
+  isInFlight,
   PatientAiConversationRepository,
   type PatientAiMode,
   type PatientMessageRow,
@@ -65,6 +66,14 @@ const PATIENT_ROLE = 'patient';
 const TURN_WINDOW = 20;
 const TEMPERATURE = 0.3;
 const MAX_OUTPUT_TOKENS = 1_000;
+/**
+ * M2 — how long a double submit waits for the in-flight answer to the same
+ * question before taking the row over (a crash can leave a placeholder that
+ * nothing will finish), and how often it looks. Technical bounds, not a
+ * product rule: the wait only ever replays an answer that was being made.
+ */
+const IN_FLIGHT_WAIT_MS = 120_000;
+const IN_FLIGHT_POLL_MS = 250;
 
 /** One SSE frame. `done.escalated` is true on the red-flag answer. */
 export type PatientAiStreamEvent =
@@ -216,11 +225,29 @@ export class PatientAiService {
     // 5. Persist the question, then stream.
     //    A retry of a failed turn reuses the stored question and answer row
     //    instead of inserting them again (see `beginTurn`).
-    const { assistant: answer } = await this.conversations.beginTurn({
+    const { assistant: answer, inFlight } = await this.conversations.beginTurn({
       conversationId,
       content: input.content,
     });
     await this.nameThread(user.id, header, input.content);
+
+    // M2: a double submit of a question another request is answering waits
+    // for that answer and replays it — one provider call, one writer.
+    if (inFlight) {
+      const settled = await this.awaitAnswer(conversationId, answer.id, signal);
+      if (settled !== null) {
+        if (settled.content !== '') yield { type: 'delta', text: settled.content };
+        yield {
+          type: 'done',
+          messageId: settled.id,
+          status: settled.status.toLowerCase(),
+          error: settled.error,
+          escalated: false,
+        };
+        return;
+      }
+      // Still empty after the bound: nothing is answering it; take it over.
+    }
 
     // Only answered turns reach the provider; the in-flight row is left out.
     const turns = await this.conversations.turnsFor(conversationId, TURN_WINDOW, answer.id);
@@ -288,6 +315,29 @@ export class PatientAiService {
       error,
       escalated: false,
     };
+  }
+
+  /**
+   * Polls an in-flight assistant row until it is finished, the request is
+   * aborted, or `IN_FLIGHT_WAIT_MS` passes. `null` when it never finished
+   * (the caller takes it over) — or when the request was aborted, in which
+   * case the caller's stream is already gone.
+   */
+  private async awaitAnswer(
+    conversationId: string,
+    messageId: string,
+    signal: AbortSignal,
+  ): Promise<{ id: string; content: string; status: string; error: string | null } | null> {
+    const deadline = Date.now() + IN_FLIGHT_WAIT_MS;
+    while (Date.now() < deadline && !signal.aborted) {
+      await new Promise((resolve) => setTimeout(resolve, IN_FLIGHT_POLL_MS));
+      const row = await this.conversations.message(conversationId, messageId);
+      if (row === null) return null;
+      if (!isInFlight(row)) {
+        return { id: row.id, content: row.content, status: row.status, error: row.error };
+      }
+    }
+    return null;
   }
 
   private async preferredLocale(userId: string): Promise<PatientAiLocale> {

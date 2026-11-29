@@ -180,11 +180,19 @@ describe('retrying a failed patient-AI turn', () => {
     expect(await history(patientA.token, id)).toHaveLength(2);
 
     behaviour = 'slow';
+    calls = [];
     const [one, two] = await Promise.all([
       send(patientA.token, id, question),
       send(patientA.token, id, question),
     ]);
     expect([one.status, two.status]).toEqual([200, 200]);
+    // M2: the overlapping submit waits for the in-flight answer and replays
+    // it; the provider is called once, and both callers receive the answer.
+    expect(calls).toHaveLength(1);
+    for (const response of [one, two]) {
+      expect(String(response.body)).toContain('"status":"complete"');
+      expect(String(response.body)).toContain('A complete ');
+    }
 
     const stored = await history(patientA.token, id);
     expect(stored.map((m) => m.role)).toEqual(['user', 'assistant']);

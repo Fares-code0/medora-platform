@@ -173,6 +173,12 @@ export class PatientAiConversationRepository {
    * inserted. The stored history therefore keeps one USER and one ASSISTANT
    * message, however many times the retry is submitted. A question with no
    * assistant row at all (a crash between the two writes) is reused too.
+   *
+   * **In flight (M2).** An assistant row that is `COMPLETE` and still empty
+   * is being streamed into by another request (a double submit). It is
+   * neither reset nor reused for a second generation: it is returned with
+   * `inFlight: true`, and the caller waits for it instead of calling the
+   * provider again — so two overlapping submits never race to write one row.
    */
   beginTurn(input: {
     readonly conversationId: string;
@@ -181,6 +187,7 @@ export class PatientAiConversationRepository {
     readonly user: PatientMessageRow;
     readonly assistant: PatientMessageRow;
     readonly reused: boolean;
+    readonly inFlight: boolean;
   }> {
     return this.prisma.$transaction(async (tx) => {
       // The module issues no raw SQL (ai-containment.spec), so the lock is an
@@ -198,6 +205,15 @@ export class PatientAiConversationRepository {
         take: 2,
       });
       const [newest, previous] = latest;
+
+      if (
+        newest?.role === 'ASSISTANT' &&
+        isInFlight(newest) &&
+        previous?.role === 'USER' &&
+        previous.content === input.content
+      ) {
+        return { user: previous, assistant: newest, reused: true, inFlight: true };
+      }
 
       let user: PatientMessageRow | undefined;
       let failed: PatientMessageRow | undefined;
@@ -245,7 +261,20 @@ export class PatientAiConversationRepository {
               select: MESSAGE_SELECT,
             });
 
-      return { user, assistant, reused: failed !== undefined || user.id === newest?.id };
+      return {
+        user,
+        assistant,
+        reused: failed !== undefined || user.id === newest?.id,
+        inFlight: false,
+      };
+    });
+  }
+
+  /** One message of the thread, or `null` — the in-flight wait's poll. */
+  message(conversationId: string, messageId: string): Promise<PatientMessageRow | null> {
+    return this.prisma.db.aiMessage.findFirst({
+      where: { id: messageId, conversationId },
+      select: MESSAGE_SELECT,
     });
   }
 
@@ -286,4 +315,13 @@ export class PatientAiConversationRepository {
 /** An assistant row that finished and said something. */
 function isAnswered(row: PatientMessageRow): boolean {
   return row.status === 'COMPLETE' && row.content.trim() !== '';
+}
+
+/**
+ * The placeholder `beginTurn` opens a turn with, before `finishMessage`:
+ * `COMPLETE` and empty. A row a crash left this way looks the same; the
+ * caller's bounded wait takes such a row over.
+ */
+export function isInFlight(row: PatientMessageRow): boolean {
+  return row.status === 'COMPLETE' && row.content === '';
 }
