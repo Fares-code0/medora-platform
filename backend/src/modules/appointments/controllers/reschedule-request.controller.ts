@@ -7,10 +7,16 @@ import { Can, PhiRead } from '../../../shared/authz';
 import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import {
   rejectRescheduleRequestSchema,
-  rescheduleRequestListSchema,
   type RejectRescheduleRequestInput,
-  type RescheduleRequestListQuery,
 } from '../dto/patient-appointment.schema';
+import type {
+  StaffRescheduleRequestPage,
+  StaffRescheduleRequestView,
+} from '../dto/staff-reschedule-request.dto';
+import {
+  staffRescheduleRequestListSchema,
+  type StaffRescheduleRequestListQuery,
+} from '../dto/staff-reschedule-request.schema';
 import { RescheduleRequestService } from '../services/reschedule-request.service';
 
 /**
@@ -26,12 +32,21 @@ import { RescheduleRequestService } from '../services/reschedule-request.service
 export class RescheduleRequestController {
   constructor(private readonly requests: RescheduleRequestService) {}
 
+  /**
+   * The doctor's queue, filtered by `?status=` (default `pending`). With
+   * `?page=` and/or `?pageSize=` it answers one page: `{ items, page,
+   * pageSize, totalItems, totalPages }`. With neither it keeps the original
+   * contract — a bare array, newest first, at most 200 rows — until the web
+   * client moves to the page envelope (#83). Each item is a
+   * `StaffRescheduleRequestView` — the patient view plus patient, current
+   * appointment, doctor and hospital.
+   */
   @PhiRead('appointment_reschedule_requests')
   @Get()
   list(
     @CurrentUser() user: AuthenticatedUser,
-    @Query(zodQuery(rescheduleRequestListSchema)) query: RescheduleRequestListQuery,
-  ): Promise<RescheduleRequestView[]> {
+    @Query(zodQuery(staffRescheduleRequestListSchema)) query: StaffRescheduleRequestListQuery,
+  ): Promise<StaffRescheduleRequestPage | readonly StaffRescheduleRequestView[]> {
     return this.requests.list(user, query);
   }
 

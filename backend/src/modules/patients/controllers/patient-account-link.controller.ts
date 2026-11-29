@@ -28,7 +28,7 @@ export class PatientAccountLinkController {
 
   @Post()
   @HttpCode(HttpStatus.OK)
-  @RateLimited('auth')
+  @RateLimited('auth', 'account_link')
   link(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId') patientId: string,

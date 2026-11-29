@@ -53,6 +53,7 @@ import type {
   AppointmentSummaryView,
   AppointmentView,
 } from '../dto/appointment.dto';
+import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type {
   AppointmentListQuery,
   CancelAppointmentInput,
@@ -66,11 +67,13 @@ import {
   AppointmentUnattributable,
   type BookRow,
 } from '../repositories/appointment.repository';
+import { PatientBookingRepository } from '../repositories/patient-booking.repository';
 
 import { assertSlotDateArrived, appointmentStatusMachine } from './appointment-status.machine';
 import { civilDate, civilMoment } from './clinic-calendar';
 import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
 import { toDetailView, toView } from './appointment-projection';
+import { toRequestView } from './reschedule-request.projection';
 import { isDoctorOverlapViolation } from './booking-errors';
 import { isSlotTriggerRefusal } from './patient-booking.service';
 import { SlotConflictChecker } from './slot-conflict.checker';
@@ -90,6 +93,7 @@ const DAY_MS = 86_400_000;
 export class AppointmentService {
   constructor(
     private readonly appointments: AppointmentRepository,
+    private readonly bookings: PatientBookingRepository,
     private readonly conflicts: SlotConflictChecker,
     private readonly scope: PatientScopeService,
     @Inject(CLINIC_TIMEZONE) private readonly timezone: ClinicTimezoneSource,
@@ -138,7 +142,25 @@ export class AppointmentService {
     const row = await this.appointments.findForDoctor(doctorId, publicId);
     if (row === null) throw notFound();
 
-    return toDetailView(row, await this.timezone.current(), new Date());
+    return toDetailView(
+      row,
+      await this.timezone.current(),
+      new Date(),
+      await this.pendingRequest(row.id),
+    );
+  }
+
+  /**
+   * The open reschedule request on an appointment the caller has already
+   * been shown by `findForDoctor` — the doctor scope is that lookup's, so
+   * this adds no wider read. A read only: staleness is settled by the
+   * queue's `supersedeStale`, never from a detail GET.
+   */
+  private async pendingRequest(appointmentId: string): Promise<RescheduleRequestView | null> {
+    const request = await this.bookings.pendingRequestFor(appointmentId);
+    if (request === null) return null;
+
+    return toRequestView(request, await this.bookings.slotTimings([request.requestedSlotId]));
   }
 
   /**
@@ -529,7 +551,7 @@ export class AppointmentService {
     const refreshed = await this.appointments.findForDoctor(doctorId, publicId);
     if (refreshed === null) throw notFound();
 
-    return toDetailView(refreshed, timeZone, new Date());
+    return toDetailView(refreshed, timeZone, new Date(), await this.pendingRequest(refreshed.id));
   }
 
   /** API §5.11 — the cards above the book. */
@@ -643,6 +665,8 @@ export class AppointmentService {
         patientId: input.row.patient.publicId,
         doctorId: input.row.doctor.id,
         startsAt: input.row.startsAt.toISOString(),
+        // #77: the hospital's IANA zone, so the notice reads in local time.
+        timezone: await this.bookings.notificationTimezoneForAppointment(input.row.id),
         status: appointmentStatusToWire(input.row.status),
       },
       dedupeKey: `${input.topic}:${input.row.publicId}:${input.row.updatedAt.toISOString()}`,

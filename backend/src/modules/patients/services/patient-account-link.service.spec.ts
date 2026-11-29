@@ -26,6 +26,7 @@ function build(replaceCode: ReturnType<typeof vi.fn>) {
     {} as never,
     {} as never,
     { record },
+    { env: { JWT_SECRET: 'j'.repeat(40), LINK_CODE_HMAC_SECRET: undefined } } as never,
   );
   return { service, record };
 }

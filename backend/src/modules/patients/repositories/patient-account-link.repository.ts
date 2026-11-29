@@ -86,6 +86,18 @@ export class PatientAccountLinkRepository {
   }
 
   /**
+   * Marks a code used outside the link transaction — for the path where the
+   * transaction itself aborted on `patients.user_id` UNIQUE (R-17), so the
+   * in-transaction consume was rolled back with it. Idempotent.
+   */
+  async consumeCode(codeHash: string, now: Date): Promise<void> {
+    await this.prisma.patientAccountLinkCode.updateMany({
+      where: { codeHash, usedAt: null },
+      data: { usedAt: now },
+    });
+  }
+
+  /**
    * Consumes the code and links its account to `patientId`, atomically.
    *
    * Row locks in a fixed order — the code, then the patient — so two desks
@@ -118,7 +130,15 @@ export class PatientAccountLinkRepository {
         select: { role: { select: { code: true } } },
       });
       if (account === null) return { kind: 'code_invalid' };
-      if (account.role.code !== PATIENT_ROLE) return { kind: 'account_not_patient' };
+      // R-17: every refusal after a code matched consumes it, so the matched
+      // code cannot be replayed against other records to probe their state.
+      const consume = async (): Promise<void> => {
+        await tx.patientAccountLinkCode.update({ where: { id: code.id }, data: { usedAt: input.now } });
+      };
+      if (account.role.code !== PATIENT_ROLE) {
+        await consume();
+        return { kind: 'account_not_patient' };
+      }
 
       const patients = await tx.$queryRaw<{ user_id: string | null }[]>`
         SELECT user_id FROM public.patients
@@ -126,13 +146,19 @@ export class PatientAccountLinkRepository {
          FOR UPDATE`;
       const patient = patients[0];
       if (patient === undefined) return { kind: 'patient_gone' };
-      if (patient.user_id !== null) return { kind: 'patient_already_linked' };
+      if (patient.user_id !== null) {
+        await consume();
+        return { kind: 'patient_already_linked' };
+      }
 
       const existing = await tx.patient.findFirst({
         where: { userId: code.user_id },
         select: { id: true },
       });
-      if (existing !== null) return { kind: 'account_already_linked' };
+      if (existing !== null) {
+        await consume();
+        return { kind: 'account_already_linked' };
+      }
 
       await tx.patient.update({
         where: { id: input.patientId },

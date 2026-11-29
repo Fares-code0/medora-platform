@@ -183,6 +183,7 @@ export class PatientBookingService {
       hospitalId: slot.hospitalId,
       metadata: { status: 'pending', by: 'patient', hospitalRecordOpened: booked.hospitalCreated },
     });
+    const hospitalTimezone = await this.bookings.notificationTimezone(slot.hospitalId);
     await this.outbox.publish({
       topic: 'appointment.created',
       payload: {
@@ -190,6 +191,7 @@ export class PatientBookingService {
         patientId: patientPublicId,
         doctorId: slot.doctorId,
         startsAt: slot.startsAt.toISOString(),
+        timezone: hospitalTimezone,
         status: 'pending',
       },
       dedupeKey: `appointment.created:${booked.publicId}`,
@@ -265,6 +267,7 @@ export class PatientBookingService {
     });
     // The doctor is told; the patient who cancelled is not notified of their
     // own act (contract §5) — hence a topic of its own, not `appointment.cancelled`.
+    const cancelledTimezone = await this.bookings.notificationTimezone(appointment.hospitalId);
     await this.outbox.publish({
       topic: 'appointment.cancelled_by_patient',
       payload: {
@@ -272,6 +275,7 @@ export class PatientBookingService {
         patientId: patientPublicId,
         doctorId: appointment.doctorId,
         startsAt: appointment.startsAt.toISOString(),
+        timezone: cancelledTimezone,
         status: 'cancelled',
       },
       dedupeKey: `appointment.cancelled_by_patient:${appointment.publicId}`,

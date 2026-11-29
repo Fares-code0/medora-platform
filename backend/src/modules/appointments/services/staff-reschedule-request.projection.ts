@@ -1,0 +1,37 @@
+/** The wire shape of the staff queue's rows (issue #83). */
+
+import { appointmentStatusToWire, genderToWire } from '../dto/appointment-enums';
+import { ageOn } from '../dto/appointment.dto';
+import type { StaffRescheduleRequestView } from '../dto/staff-reschedule-request.dto';
+import type { SlotTiming, StaffRequestRow } from '../repositories/patient-booking.repository';
+
+import { toRequestView } from './reschedule-request.projection';
+
+export function toStaffRequestView(
+  row: StaffRequestRow,
+  slots: ReadonlyMap<string, SlotTiming>,
+  hospitalName: string,
+  now: Date,
+): StaffRescheduleRequestView {
+  const { patient, doctor } = row.appointment;
+  return {
+    ...toRequestView(row, slots),
+    // The doctor's own book already serves these six fields in the clear
+    // (`appointment-projection.toView`); the queue is the same audience.
+    patient: {
+      id: patient.publicId,
+      name: patient.fullName,
+      mrn: patient.mrn,
+      phone: patient.phone,
+      age: ageOn(patient.dateOfBirth, now),
+      gender: genderToWire(patient.gender),
+    },
+    appointment: {
+      startsAt: row.appointment.startsAt.toISOString(),
+      durationMin: row.appointment.durationMin,
+      status: appointmentStatusToWire(row.appointment.status),
+    },
+    doctor: { id: doctor.id, name: doctor.fullName },
+    hospital: { id: row.hospitalId, name: hospitalName },
+  };
+}

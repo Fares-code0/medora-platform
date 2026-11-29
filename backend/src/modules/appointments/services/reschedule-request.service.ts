@@ -19,10 +19,16 @@ import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
+import type { RejectRescheduleRequestInput } from '../dto/patient-appointment.schema';
 import type {
-  RejectRescheduleRequestInput,
-  RescheduleRequestListQuery,
-} from '../dto/patient-appointment.schema';
+  StaffRescheduleRequestPage,
+  StaffRescheduleRequestView,
+} from '../dto/staff-reschedule-request.dto';
+import {
+  LEGACY_QUEUE_LIMIT,
+  STAFF_QUEUE_DEFAULT_PAGE_SIZE,
+  type StaffRescheduleRequestListQuery,
+} from '../dto/staff-reschedule-request.schema';
 import {
   PatientBookingRepository,
   SlotUnavailable,
@@ -35,6 +41,7 @@ import { isDoctorOverlapViolation, isSlotUniqueViolation, isTransactionUnavailab
 import { isSlotTriggerRefusal } from './patient-booking.service';
 import { PATIENT_RESCHEDULABLE } from './patient-appointment.policy';
 import { toRequestView } from './reschedule-request.projection';
+import { toStaffRequestView } from './staff-reschedule-request.projection';
 import { scheduleBusy } from './slot-conflict.checker';
 
 /** The appointment can no longer move: the request is superseded. */
@@ -60,12 +67,41 @@ export class RescheduleRequestService {
   ) {}
 
   /** `GET /appointments/reschedule-requests?status=` — the caller's own book. */
-  async list(user: AuthenticatedUser, query: RescheduleRequestListQuery): Promise<RescheduleRequestView[]> {
+  async list(
+    user: AuthenticatedUser,
+    query: StaffRescheduleRequestListQuery,
+  ): Promise<StaffRescheduleRequestPage | readonly StaffRescheduleRequestView[]> {
     const doctorId = await this.requireDoctor(user);
     await this.requests.supersedeStale({ doctorId });
-    const rows = await this.requests.requestsForDoctor(doctorId, query.status);
-    const slots = await this.requests.slotTimings(rows.map((row) => row.requestedSlotId));
-    return rows.map((row) => toRequestView(row, slots));
+    const paged = query.page !== undefined || query.pageSize !== undefined;
+    const page = query.page ?? 1;
+    const pageSize = paged
+      ? (query.pageSize ?? STAFF_QUEUE_DEFAULT_PAGE_SIZE)
+      : LEGACY_QUEUE_LIMIT;
+    const { rows, totalItems } = await this.requests.staffRequestsPage(
+      doctorId,
+      query.status,
+      page,
+      pageSize,
+    );
+    const [slots, hospitals] = await Promise.all([
+      this.requests.slotTimings(rows.map((row) => row.requestedSlotId)),
+      this.requests.hospitalViews(rows.map((row) => row.hospitalId)),
+    ]);
+    const now = new Date();
+    const items = rows.map((row) =>
+      toStaffRequestView(row, slots, hospitals.get(row.hospitalId)?.name ?? '', now),
+    );
+    // Legacy contract (no page params): the bare array the PR #92 web
+    // queue reads. Items are a superset of the old shape, so it is additive.
+    if (!paged) return items;
+    return {
+      items,
+      page,
+      pageSize,
+      totalItems,
+      totalPages: Math.ceil(totalItems / pageSize),
+    };
   }
 
   /** `POST /appointments/reschedule-requests/:id/approve`. */

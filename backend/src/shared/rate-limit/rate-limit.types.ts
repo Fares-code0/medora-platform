@@ -14,7 +14,18 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
  * credential routes so a chat cannot spend a login allowance. Same
  * max / window as `auth` (RATE_LIMIT_AUTH_*), off unless RATE_LIMIT_ENABLED.
  */
-export type RateLimitBucket = 'auth' | 'patient_ai';
+export type RateLimitBucket = 'auth' | 'patient_ai' | 'patient_booking' | 'account_link';
+
+/**
+ * Buckets counted per **authenticated user**, not per client address (#78).
+ * `patient_booking`: a patient's own book / cancel / reschedule / withdraw,
+ * so one account cannot flood the booking tables from many addresses and a
+ * shared NAT does not throttle unrelated patients. `account_link`: the desk's
+ * link route, per staff account (a hospital's desks share one egress
+ * address). Counted by `PrincipalRateLimitGuard`, which runs after the
+ * access-token guard; `RateLimitGuard` (before it) skips them.
+ */
+export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = ['patient_booking', 'account_link'];
 
 export interface RateLimitHit {
   /** Requests counted in the current window, this one included. */

@@ -16,6 +16,8 @@ import {
   PUBLISHED_SLOTS,
   useServer,
 } from './support/booking-fixture';
+import { AppException } from '../src/common/errors/app.exception';
+import { translatePublishError } from '../src/modules/appointments/services/published-slot.service';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
 
 /**
@@ -185,6 +187,136 @@ describe('POST /me/published-slots', () => {
       .post(PUBLISHED_SLOTS)
       .send({ startsAt: futureAt(36, '09:00'), durationMin: 30 })
       .expect(401);
+  });
+});
+
+interface Conflict {
+  code: string;
+  detail?: string;
+  fieldErrors?: { reason?: string[]; slotIndex?: string[] };
+}
+
+const conflictOf = (response: request.Response): Conflict => errorBody(response);
+
+describe('POST /me/published-slots — 409 reasons and slotIndex (#91)', () => {
+  it('past_midnight: a slot running past the clinic midnight', async () => {
+    const response = await publish(doctor, { startsAt: futureAt(50, '23:50'), durationMin: 30 });
+    expect(response.status).toBe(409);
+    expect(conflictOf(response)).toMatchObject({
+      code: 'slot_conflict',
+      detail: 'An appointment cannot run past midnight in the clinic timezone',
+      fieldErrors: { reason: ['past_midnight'], slotIndex: ['0'] },
+    });
+  });
+
+  it('time_off: a slot over the doctor’s time off, at the batch position', async () => {
+    const employment = await harness.prisma.doctorEmployment.findFirstOrThrow({
+      where: { doctorId: doctor.doctorId, endedAt: null },
+    });
+    await harness.prisma.doctorTimeOff.create({
+      data: {
+        doctorId: doctor.doctorId,
+        hospitalId: employment.hospitalId,
+        doctorEmploymentId: employment.id,
+        startsAt: new Date(futureAt(51, '08:00')),
+        endsAt: new Date(futureAt(51, '12:00')),
+        kind: 'vacation',
+        autoBehavior: 'block-new',
+      },
+    });
+    const response = await publish(doctor, [
+      { startsAt: futureAt(51, '14:00'), durationMin: 30 },
+      { startsAt: futureAt(51, '10:00'), durationMin: 30 },
+    ]);
+    expect(response.status).toBe(409);
+    expect(conflictOf(response)).toMatchObject({
+      code: 'slot_conflict',
+      detail: 'Slot 2: The doctor is unavailable at that time',
+      fieldErrors: { reason: ['time_off'], slotIndex: ['1'] },
+    });
+  });
+
+  it('overlaps_appointment: a slot over a live appointment', async () => {
+    const booked = await publishOne(doctor, futureAt(52, '09:00'), 30);
+    expect((await bookSlot(patient, { slotId: booked, reason: 'Check-up' })).status).toBe(201);
+    const response = await publish(doctor, { startsAt: futureAt(52, '09:10'), durationMin: 10 });
+    expect(response.status).toBe(409);
+    expect(conflictOf(response)).toMatchObject({
+      code: 'slot_conflict',
+      fieldErrors: { reason: ['overlaps_appointment'], slotIndex: ['0'] },
+    });
+  });
+
+  it('overlaps_slot: a slot over one of the doctor’s own, at the batch position', async () => {
+    await publishOne(doctor, futureAt(53, '09:00'), 30);
+    const response = await publish(doctor, [
+      { startsAt: futureAt(53, '15:00'), durationMin: 30 },
+      { startsAt: futureAt(53, '16:00'), durationMin: 30 },
+      { startsAt: futureAt(53, '09:15'), durationMin: 30 },
+    ]);
+    expect(response.status).toBe(409);
+    expect(conflictOf(response)).toMatchObject({
+      code: 'slot_conflict',
+      detail: 'Slot 3: The slot overlaps one of your published slots',
+      fieldErrors: { reason: ['overlaps_slot'], slotIndex: ['2'] },
+    });
+  });
+
+  it('overlaps_in_batch: two slots of one request overlap (the later one is named)', async () => {
+    const response = await publish(doctor, [
+      { startsAt: futureAt(54, '11:00'), durationMin: 30 },
+      { startsAt: futureAt(54, '09:00'), durationMin: 30 },
+      { startsAt: futureAt(54, '09:15'), durationMin: 30 },
+    ]);
+    expect(response.status).toBe(409);
+    expect(conflictOf(response)).toMatchObject({
+      code: 'slot_conflict',
+      detail: 'Two slots in the request overlap each other',
+      fieldErrors: { reason: ['overlaps_in_batch'], slotIndex: ['2'] },
+    });
+  });
+
+  it('employment_ended: its own code, not the generic conflict', () => {
+    const error = translatePublishError(
+      new Error('violates check constraint published_slots_active_employment_check'),
+    ) as AppException;
+    expect(error.getStatus()).toBe(409);
+    expect(error.code).toBe('employment_ended');
+    expect(error.fieldErrors).toEqual({ reason: ['employment_ended'] });
+    expect(error.detail).toContain('no active employment');
+
+    const unrelated = new Error('boom');
+    expect(translatePublishError(unrelated)).toBe(unrelated);
+  });
+
+  it('422 field paths are 0-based, matching slotIndex', async () => {
+    const response = await publish(doctor, [
+      { startsAt: futureAt(55, '09:00'), durationMin: 30 },
+      { startsAt: new Date(Date.now() - 3_600_000).toISOString(), durationMin: 30 },
+    ]);
+    expect(response.status).toBe(422);
+    expect(Object.keys(errorBody(response).fieldErrors ?? {})).toEqual(['1.startsAt']);
+  });
+});
+
+describe('buffer: publish and GET /me/availability read the same source (#91 item 5)', () => {
+  it('the buffer GET /me/availability reports is the one publish enforces', async () => {
+    const buffered = await bookingDoctor(harness, 'slot-buffer', 'pslotc');
+    await harness.prisma.doctor.update({ where: { id: buffered.doctorId }, data: { bufferMin: 15 } });
+
+    const grid = await list(buffered, '/api/v1/me/availability');
+    expect(grid.status).toBe(200);
+    expect(dataOf<{ bufferMin: number }>(grid).bufferMin).toBe(15);
+
+    await publishOne(buffered, futureAt(56, '09:00'), 30);
+    // 10 minutes after the first ends: inside the 15-minute buffer.
+    const inside = await publish(buffered, { startsAt: futureAt(56, '09:40'), durationMin: 30 });
+    expect(inside.status).toBe(409);
+    expect(conflictOf(inside).fieldErrors?.reason).toEqual(['overlaps_slot']);
+    // Exactly the buffer after it ends.
+    expect(
+      (await publish(buffered, { startsAt: futureAt(56, '09:45'), durationMin: 30 })).status,
+    ).toBe(201);
   });
 });
 

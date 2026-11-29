@@ -17,6 +17,8 @@ import type { PatientAction, RescheduleRequestStatus } from '../services/patient
 export interface AppointmentHospitalView {
   readonly id: string;
   readonly name: string;
+  /** The hospital's IANA timezone (issue #77) — local time is rendered in this zone. */
+  readonly timezone: string;
 }
 
 /** A reschedule request as the patient (and staff) see it. */

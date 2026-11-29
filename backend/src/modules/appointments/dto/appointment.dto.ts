@@ -28,6 +28,8 @@
 
 import type { AppointmentActionWire } from '../services/appointment-status.machine';
 
+import type { RescheduleRequestView } from './patient-appointment.dto';
+
 /** The six fields API §5.1 fixes for the embedded patient. */
 export interface AppointmentPatientSnapshot {
   /** `patients.public_id` — `PT-…`. */
@@ -95,6 +97,12 @@ export interface AppointmentDetailView extends AppointmentView {
   readonly createdAt: string;
   readonly events: readonly AppointmentEventView[];
   readonly proposals: readonly AppointmentProposalView[];
+  /**
+   * The patient's open reschedule request on this appointment, or `null`
+   * (issue #83). The patient-facing shape, unchanged; the patient, the
+   * appointment and the doctor are already on this view.
+   */
+  readonly pendingRescheduleRequest: RescheduleRequestView | null;
 }
 
 /** API §5.11 — the cards above the book. */

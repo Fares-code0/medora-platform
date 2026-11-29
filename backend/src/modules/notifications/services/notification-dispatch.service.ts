@@ -337,10 +337,44 @@ function bodyFor(event: ClaimedEvent): string {
   if (record !== null) parts.push(`Record ${record}`);
   if (appointment !== null) parts.push(`Appointment ${appointment}`);
   if (analytes !== null) parts.push(`Analytes: ${analytes}`);
-  if (startsAt !== null) parts.push(`Scheduled for ${startsAt}`);
+  if (startsAt !== null) parts.push(`Scheduled for ${formatLocal(startsAt, str(event.payload['timezone']))}`);
   if (expiresOn !== null) parts.push(`Expires on ${expiresOn}`);
 
   return parts.length === 0 ? 'Open Medora for details.' : parts.join(' · ');
+}
+
+/**
+ * A start time for a person to read (issue #77, R-07): `2031-06-01 15:00
+ * Asia/Tokyo`, in the hospital's zone when the publisher carries one, else
+ * labelled `UTC`. A value that is not a date, or a zone this runtime cannot
+ * format, is passed through / read as UTC rather than failing the fan-out.
+ */
+export function formatLocal(iso: string, timezone: string | null): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  let zone = 'UTC';
+  if (timezone !== null) {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: timezone });
+      zone = timezone;
+    } catch {
+      zone = 'UTC';
+    }
+  }
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(at)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${p['year']}-${p['month']}-${p['day']} ${p['hour']}:${p['minute']} ${zone}`;
 }
 
 function str(value: unknown): string | null {

@@ -30,10 +30,11 @@
  * sees the holder after the lock or loses on the unique index.
  */
 
+import { servedHospitalTimezone } from '../services/hospital-timezone';
 import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../generated/prisma/client';
-import type { AppointmentStatus } from '../../../generated/prisma/enums';
+import type { AppointmentStatus, Gender } from '../../../generated/prisma/enums';
 import { PrismaService, runAsSystem, runWithTenantContext } from '../../../shared/database';
 
 import { PATIENT_RESCHEDULABLE, type RescheduleRequestStatus } from '../services/patient-appointment.policy';
@@ -142,6 +143,47 @@ const REQUEST_SELECT = {
   appointment: { select: { publicId: true } },
 } as const;
 
+/** The staff queue's row: a request plus the appointment it would move. */
+export interface StaffRequestRow extends RequestRow {
+  readonly appointment: {
+    readonly startsAt: Date;
+    readonly durationMin: number;
+    readonly status: AppointmentStatus;
+    readonly patient: {
+      readonly publicId: string;
+      readonly fullName: string;
+      readonly mrn: string;
+      readonly phone: string;
+      readonly dateOfBirth: Date;
+      readonly gender: Gender;
+    };
+    readonly doctor: { readonly id: string; readonly fullName: string };
+  };
+}
+
+const STAFF_REQUEST_SELECT = {
+  ...REQUEST_SELECT,
+  appointment: {
+    select: {
+      publicId: true,
+      startsAt: true,
+      durationMin: true,
+      status: true,
+      patient: {
+        select: {
+          publicId: true,
+          fullName: true,
+          mrn: true,
+          phone: true,
+          dateOfBirth: true,
+          gender: true,
+        },
+      },
+      doctor: { select: { id: true, fullName: true } },
+    },
+  },
+} as const;
+
 type RawRequest = Omit<RequestRow, 'appointmentPublicId' | 'status'> & {
   readonly status: string;
   readonly appointment: { readonly publicId: string };
@@ -242,7 +284,7 @@ export class PatientBookingRepository {
     doctorId: string,
     from: Date,
     to: Date,
-  ): Promise<readonly { id: string; startsAt: Date; durationMin: number; hospital: { id: string; name: string } }[]> {
+  ): Promise<readonly { id: string; startsAt: Date; durationMin: number; hospital: { id: string; name: string; timezone: string } }[]> {
     if (!UUID.test(doctorId)) return [];
 
     const rows = await runAsSystem(
@@ -317,7 +359,11 @@ export class PatientBookingRepository {
       id: row.id,
       startsAt: row.startsAt,
       durationMin: row.durationMinutes,
-      hospital: { id: row.hospital.id, name: row.hospital.name },
+      hospital: {
+        id: row.hospital.id,
+        name: row.hospital.name,
+        timezone: servedHospitalTimezone(row.hospital.timezone),
+      },
     }));
   }
 
@@ -708,7 +754,7 @@ export class PatientBookingRepository {
    * or (#74) their requested slot has started or been withdrawn.
    *
    * Always scoped to the caller's own rows: the appointments being read,
-   * or the doctor's own book (as `requestsForDoctor` reads it). The slot
+   * or the doctor's own book (as `staffRequestsPage` reads it). The slot
    * facts are a `system` lookup keyed to the pending requests' own slot
    * ids, because a patient scope cannot see `published_slots`.
    */
@@ -805,18 +851,46 @@ export class PatientBookingRepository {
 
   // ── Staff side ────────────────────────────────────────────────────────
 
-  /** Requests for a doctor's own book (current employment only), by status. */
-  async requestsForDoctor(doctorId: string, status: RescheduleRequestStatus): Promise<readonly RequestRow[]> {
-    const rows = await this.prisma.db.appointmentRescheduleRequest.findMany({
-      where: {
-        status,
-        appointment: { doctorId, deletedAt: null, doctorEmployment: { is: { endedAt: null } } },
-      },
-      select: REQUEST_SELECT,
-      orderBy: { createdAt: 'desc' },
-      take: 200,
-    });
-    return rows.map(toRequestRow);
+  /**
+   * The staff queue: requests for a doctor's own book (current employment
+   * only), by status, newest first, one page. Carries the appointment, its
+   * patient and doctor so the queue needs no second lookup per row. The
+   * scope is the same WHERE as `requestForDoctor`, so another doctor's
+   * request is simply absent.
+   */
+  async staffRequestsPage(
+    doctorId: string,
+    status: RescheduleRequestStatus,
+    page: number,
+    pageSize: number,
+  ): Promise<{ readonly rows: readonly StaffRequestRow[]; readonly totalItems: number }> {
+    const where: Prisma.AppointmentRescheduleRequestWhereInput = {
+      status,
+      appointment: { doctorId, deletedAt: null, doctorEmployment: { is: { endedAt: null } } },
+    };
+    const [rows, totalItems] = await Promise.all([
+      this.prisma.db.appointmentRescheduleRequest.findMany({
+        where,
+        select: STAFF_REQUEST_SELECT,
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.db.appointmentRescheduleRequest.count({ where }),
+    ]);
+    return {
+      rows: rows.map((row) => ({
+        ...toRequestRow(row),
+        appointment: {
+          startsAt: row.appointment.startsAt,
+          durationMin: row.appointment.durationMin,
+          status: row.appointment.status,
+          patient: row.appointment.patient,
+          doctor: row.appointment.doctor,
+        },
+      })),
+      totalItems,
+    };
   }
 
   /** One request on the doctor's own book, or null (→ 404). */
@@ -989,15 +1063,45 @@ export class PatientBookingRepository {
     return new Set(rows.map((row) => row.id));
   }
 
-  /** Hospital names by id, for the patient payloads. */
-  async hospitalNames(ids: readonly (string | null)[]): Promise<ReadonlyMap<string, string>> {
+  /** Hospital name and served timezone by id, for the patient payloads. */
+  async hospitalViews(
+    ids: readonly (string | null)[],
+  ): Promise<ReadonlyMap<string, { readonly name: string; readonly timezone: string }>> {
     const wanted = [...new Set(ids.filter((id): id is string => id !== null))];
     if (wanted.length === 0) return new Map();
     const rows = await this.prisma.db.hospital.findMany({
       where: { id: { in: wanted } },
-      select: { id: true, name: true },
+      select: { id: true, name: true, timezone: true },
     });
-    return new Map(rows.map((row) => [row.id, row.name]));
+    return new Map(rows.map((row) => [row.id, { name: row.name, timezone: servedHospitalTimezone(row.timezone) }]));
+  }
+
+  /**
+   * The IANA zone an outbox payload carries for a hospital (#77). Read
+   * after the write has committed, so it never throws: an unreadable
+   * hospital, or any read failure, yields `'UTC'` rather than turning a
+   * committed write into a 500 with no notification (review L4).
+   */
+  async notificationTimezone(hospitalId: string | null): Promise<string> {
+    if (hospitalId === null) return 'UTC';
+    try {
+      return (await this.hospitalViews([hospitalId])).get(hospitalId)?.timezone ?? 'UTC';
+    } catch {
+      return 'UTC';
+    }
+  }
+
+  /** {@link notificationTimezone} for an appointment (`appointments.id`). */
+  async notificationTimezoneForAppointment(appointmentId: string): Promise<string> {
+    try {
+      const row = await this.prisma.db.appointment.findUnique({
+        where: { id: appointmentId },
+        select: { hospitalId: true },
+      });
+      return await this.notificationTimezone(row?.hospitalId ?? null);
+    } catch {
+      return 'UTC';
+    }
   }
 
   /** Which of these appointments have a pending request. */

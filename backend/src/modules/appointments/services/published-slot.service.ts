@@ -26,7 +26,7 @@
  * (ADR-049), which never exposes the working-hours grid (AST-C6).
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
@@ -45,6 +45,26 @@ import {
 import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
 import { mentionsConstraint } from './booking-errors';
 import { SlotConflictChecker } from './slot-conflict.checker';
+import type { ConflictRule } from './slot-conflict';
+
+/**
+ * Why a publish was refused with 409, as a stable machine value.
+ *
+ * Carried on the 409 as `fieldErrors.reason[0]` (the envelope has no other
+ * extension point), next to `fieldErrors.slotIndex[0]`: the 0-based index of
+ * the offending slot in the request array (`0` for a single-object body).
+ * The English `detail` and `code: slot_conflict` are unchanged.
+ */
+export const PUBLISH_CONFLICT_REASONS = [
+  'past_midnight',
+  'time_off',
+  'overlaps_appointment',
+  'overlaps_slot',
+  'overlaps_in_batch',
+  'employment_ended',
+] as const;
+
+export type PublishConflictReason = (typeof PUBLISH_CONFLICT_REASONS)[number];
 
 export type PublishedSlotStatus = 'published' | 'booked' | 'withdrawn' | 'past';
 
@@ -119,7 +139,11 @@ export class PublishedSlotService {
             if (conflict.rule === 'duration') {
               throw AppException.validation({ durationMin: [conflict.detail] }, conflict.detail);
             }
-            throw AppException.conflict(`${label}${conflict.detail}`, 'slot_conflict');
+            throw publishConflict(
+              `${label}${conflict.detail}`,
+              reasonOfRule(conflict.rule),
+              index,
+            );
           }
 
           const own = await this.slots.ownSlotsOverlapping(
@@ -133,9 +157,10 @@ export class PublishedSlotService {
             tx,
           );
           if (own.length > 0) {
-            throw AppException.conflict(
+            throw publishConflict(
               `${label}The slot overlaps one of your published slots`,
-              'slot_conflict',
+              'overlaps_slot',
+              index,
             );
           }
         }
@@ -152,13 +177,7 @@ export class PublishedSlotService {
       .catch((error: unknown) => {
         // `published_slots_active_employment_trg`: the employment ended
         // between the standing check and the insert.
-        if (mentionsConstraint(error, ['published_slots_active_employment_check'])) {
-          throw AppException.conflict(
-            'The slot cannot be published: you have no active employment at this hospital',
-            'conflict',
-          );
-        }
-        throw error;
+        throw translatePublishError(error);
       });
 
     for (const row of created) {
@@ -278,15 +297,69 @@ export class PublishedSlotService {
  */
 function assertNoOverlapWithinBatch(input: PublishSlotsInput, bufferMin: number): void {
   const bufferMs = Math.max(0, bufferMin) * 60_000;
-  const sorted = [...input].sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
-  for (let index = 1; index < sorted.length; index += 1) {
-    const previous = sorted[index - 1]!;
-    const current = sorted[index]!;
+  // Sorted with each slot's request index kept, so the 409 can name the
+  // later slot of the clashing pair by its position in the request.
+  const sorted = input
+    .map((slot, index) => ({ slot, index }))
+    .sort((a, b) => a.slot.startsAt.getTime() - b.slot.startsAt.getTime());
+  for (let position = 1; position < sorted.length; position += 1) {
+    const previous = sorted[position - 1]!.slot;
+    const current = sorted[position]!;
     const previousEnd = previous.startsAt.getTime() + previous.durationMin * 60_000 + bufferMs;
-    if (current.startsAt.getTime() < previousEnd) {
-      throw AppException.conflict('Two slots in the request overlap each other', 'slot_conflict');
+    if (current.slot.startsAt.getTime() < previousEnd) {
+      throw publishConflict(
+        'Two slots in the request overlap each other',
+        'overlaps_in_batch',
+        current.index,
+      );
     }
   }
+}
+
+/** The 409 `slot_conflict` of a publish, with its machine reason and slot index. */
+function publishConflict(
+  detail: string,
+  reason: PublishConflictReason,
+  slotIndex: number,
+): AppException {
+  return new AppException(HttpStatus.CONFLICT, {
+    message: 'Conflict',
+    code: 'slot_conflict',
+    detail,
+    fieldErrors: { reason: [reason], slotIndex: [String(slotIndex)] },
+  });
+}
+
+function reasonOfRule(rule: ConflictRule): PublishConflictReason {
+  switch (rule) {
+    case 'inside-time-off':
+      return 'time_off';
+    case 'overlapping-appointment':
+      return 'overlaps_appointment';
+    default:
+      // `findOccupancyConflict` yields the midnight limit as
+      // 'outside-working-hours'; it is the only one of the remaining rules
+      // reachable without the weekly grid (`duration` is a 422 first).
+      return 'past_midnight';
+  }
+}
+
+/**
+ * `published_slots_active_employment_trg`: the employment ended between the
+ * standing check and the insert. Its own `code` (it was the generic
+ * `conflict`) and reason, so a client can say "your employment ended" rather
+ * than "try again".
+ */
+export function translatePublishError(error: unknown): unknown {
+  if (mentionsConstraint(error, ['published_slots_active_employment_check'])) {
+    return new AppException(HttpStatus.CONFLICT, {
+      message: 'Conflict',
+      code: 'employment_ended',
+      detail: 'The slot cannot be published: you have no active employment at this hospital',
+      fieldErrors: { reason: ['employment_ended'] },
+    });
+  }
+  return error;
 }
 
 function slotNotFound(): AppException {

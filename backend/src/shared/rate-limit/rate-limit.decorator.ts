@@ -5,12 +5,15 @@ import type { RateLimitBucket } from './rate-limit.types';
 export const RATE_LIMIT_BUCKET = 'medora:rate-limit-bucket';
 
 /**
- * Counts this route against `bucket`, per client address (M37.2).
+ * Counts this route against each named bucket (M37.2).
  *
  * Routes that share a bucket share one counter: a client guessing
  * passwords on `/auth/login` and codes on `/auth/otp/verify` spends one
- * allowance, not two. Enforced by `RateLimitGuard` only while
- * `RATE_LIMIT_ENABLED` is on.
+ * allowance, not two. A bucket is keyed per client address, or per
+ * authenticated user for the principal-keyed buckets
+ * (`PRINCIPAL_KEYED_BUCKETS`). More than one bucket may be named; every one
+ * is counted. Enforced only while `RATE_LIMIT_ENABLED` is on.
  */
-export const RateLimited = (bucket: RateLimitBucket): MethodDecorator & ClassDecorator =>
-  SetMetadata(RATE_LIMIT_BUCKET, bucket);
+export const RateLimited = (
+  ...buckets: [RateLimitBucket, ...RateLimitBucket[]]
+): MethodDecorator & ClassDecorator => SetMetadata(RATE_LIMIT_BUCKET, buckets);

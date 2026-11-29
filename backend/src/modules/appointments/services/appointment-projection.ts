@@ -31,6 +31,7 @@ import {
   type AppointmentView,
   type OversightAppointmentView,
 } from '../dto/appointment.dto';
+import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type {
   BookRow,
   DetailRow,
@@ -71,6 +72,7 @@ export function toDetailView(
   row: DetailRow,
   timeZone: string,
   now: Date,
+  pendingRescheduleRequest: RescheduleRequestView | null,
 ): AppointmentDetailView {
   return {
     ...toView(row, timeZone, now),
@@ -78,6 +80,7 @@ export function toDetailView(
     createdAt: row.createdAt.toISOString(),
     events: row.events.map(toEventView),
     proposals: row.proposals.map(toProposalView),
+    pendingRescheduleRequest,
   };
 }
 
