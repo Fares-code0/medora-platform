@@ -230,16 +230,13 @@ export class PatientBookingRepository {
    * the future, not held by a live booking, under an active employment at
    * an active hospital, for a patient-visible doctor — and (#76) clear of
    * the doctor's time off and of every other live appointment of the
-   * doctor (an off-grid booking not attached to the slot). Those two use
-   * the scheduling code's own rule (`findOccupancyConflict`) over the data
-   * `SlotConflictChecker.findOccupancy` reads, as the discovery
-   * `nextSlots` does; only times are read, never an appointment's identity
-   * beyond the rule's input.
-   *
-   * Plain overlap, no buffer: the listing must offer exactly what booking
-   * accepts. `assertSlotFree` refuses only a real overlap, so widening
-   * here by `bufferMin` hid slots a patient could still book. The buffer
-   * is enforced once, when slots are published.
+   * doctor (an off-grid booking not attached to the slot), widened by the
+   * doctor's `bufferMin` (ADR-005 §4 rule 4). Those two use the scheduling
+   * code's own rule (`findOccupancyConflict`, which slot publishing runs)
+   * over the data `SlotConflictChecker.findOccupancy` reads, as the
+   * discovery `nextSlots` does; only times are read, never an appointment's
+   * identity beyond the rule's input. Booking applies the same buffer
+   * (`assertSlotFree`), so the listing offers exactly what booking accepts.
    */
   async bookableSlots(
     doctorId: string,
@@ -271,6 +268,7 @@ export class PatientBookingRepository {
             startsAt: true,
             durationMinutes: true,
             hospital: { select: { id: true, name: true, timezone: true } },
+            employment: { select: { doctor: { select: { bufferMin: true } } } },
           },
           orderBy: { startsAt: 'asc' },
           take: 500,
@@ -278,10 +276,11 @@ export class PatientBookingRepository {
     );
     if (rows.length === 0) return [];
 
+    const bufferMin = Math.max(0, ...rows.map((row) => row.employment.doctor.bufferMin));
     const first = Math.min(...rows.map((row) => row.startsAt.getTime()));
     const last = Math.max(...rows.map((row) => row.startsAt.getTime() + row.durationMinutes * 60_000));
-    const windowFrom = new Date(first - LOOKBACK_MS);
-    const windowTo = new Date(last);
+    const windowFrom = new Date(first - bufferMin * 60_000 - LOOKBACK_MS);
+    const windowTo = new Date(last + bufferMin * 60_000);
 
     const [timeOff, booked] = await runAsSystem(
       async () =>
@@ -306,7 +305,7 @@ export class PatientBookingRepository {
       const conflict = findOccupancyConflict({
         candidate: { startsAt: row.startsAt, durationMin: row.durationMinutes },
         timeZone: row.hospital.timezone,
-        bufferMin: 0,
+        bufferMin: row.employment.doctor.bufferMin,
         timeOff,
         booked,
       });
@@ -515,22 +514,37 @@ export class PatientBookingRepository {
   }
 
   /**
-   * Under the slot lock: no live booking holds the slot, and no live
-   * booking of the doctor overlaps its interval (a doctor-side booking
-   * made outside the published grid).
+   * Under the doctor and slot locks: no live booking holds the slot, and no
+   * live booking of the doctor (a doctor-side booking made outside the
+   * published grid included) comes within the doctor's `bufferMin` of its
+   * interval — ADR-005 §4 rule 4, as `findOccupancyConflict` reads it: the
+   * existing booking is widened on both sides, so a zero buffer is a plain
+   * overlap and touching the widened edge is no conflict.
+   *
+   * The buffer is the doctor's configured value, read here under the
+   * doctor's lock, so a booking or approval cannot race a concurrent one on
+   * a stale value. Booking and approval both come through here.
    */
   private async assertSlotFree(tx: Tx, slot: SlotRow, exceptAppointmentId?: string): Promise<void> {
     const except = exceptAppointmentId ?? '00000000-0000-0000-0000-000000000000';
     const end = new Date(slot.startsAt.getTime() + slot.durationMin * 60_000);
+    // A scalar subquery, never a join: were the doctor row unreadable the
+    // check would fall back to a plain overlap, not silently match nothing.
     const holders = await tx.$queryRaw<{ id: string }[]>`
-      SELECT id::text AS id FROM appointments
-       WHERE id <> ${except}::uuid
-         AND deleted_at IS NULL
-         AND status::text IN ('pending', 'scheduled', 'confirmed', 'rescheduled', 'awaiting-patient')
-         AND (published_slot_id = ${slot.id}::uuid
-              OR (doctor_id = ${slot.doctorId}::uuid
-                  AND starts_at < ${end}
-                  AND starts_at + make_interval(mins => duration_min) > ${slot.startsAt}))
+      SELECT a.id::text AS id
+        FROM appointments a
+        CROSS JOIN (
+          SELECT make_interval(mins => COALESCE(
+                   (SELECT GREATEST(buffer_min, 0) FROM doctors WHERE id = ${slot.doctorId}::uuid),
+                   0)::int) AS pad
+        ) b
+       WHERE a.id <> ${except}::uuid
+         AND a.deleted_at IS NULL
+         AND a.status::text IN ('pending', 'scheduled', 'confirmed', 'rescheduled', 'awaiting-patient')
+         AND (a.published_slot_id = ${slot.id}::uuid
+              OR (a.doctor_id = ${slot.doctorId}::uuid
+                  AND a.starts_at - b.pad < ${end}
+                  AND a.starts_at + make_interval(mins => a.duration_min) + b.pad > ${slot.startsAt}))
        LIMIT 1`;
     if (holders.length > 0) throw new SlotUnavailable('taken');
   }

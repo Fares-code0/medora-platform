@@ -800,41 +800,119 @@ describe('#76 — time off and off-grid bookings', () => {
     expect(slots).toContain(clear);
   });
 
-  it('a slot an off-grid booking only comes within the buffer of is listed and bookable (M3)', async () => {
-    // The listing must offer exactly what booking accepts: `assertSlotFree`
-    // refuses a real overlap only, so a buffer-widened listing hid a slot a
-    // patient could still book.
-    const at = nextMonday();
-    const me = await patient(3);
-    const near = await publishSlot(doctorA, at('14:00'));
-    await recordPatientAt(harness.prisma, records[3]!.id, doctorA.hospitalId);
-    const offGrid = await request(harness.server)
-      .post(STAFF)
-      .set('Authorization', `Bearer ${doctorA.token}`)
-      .send({
-        patientId: records[3]!.publicId,
-        dateTime: at('13:25').toISOString(),
-        visitType: 'Consultation',
-        reason: 'Follow-up',
-      });
-    expect(offGrid.status, JSON.stringify(offGrid.body)).toBe(201);
+});
 
+/**
+ * The doctor's buffer (ADR-005 §4 rule 4) at booking time, not only when
+ * slots are published (owner decision, 2026-11-29). An existing live
+ * appointment — an off-grid one included — is widened by the doctor's
+ * configured `bufferMin` on both sides; a slot that meets the widened
+ * interval is neither listed nor bookable, nor approvable as a reschedule.
+ */
+describe('booking buffer — enforced at booking and approval', () => {
+  async function withBuffer<T>(minutes: number, work: () => Promise<T>): Promise<T> {
     const { bufferMin: original } = await harness.prisma.doctor.findUniqueOrThrow({
       where: { id: doctorA.doctorId },
       select: { bufferMin: true },
     });
-    await harness.prisma.doctor.update({ where: { id: doctorA.doctorId }, data: { bufferMin: 10 } });
+    await harness.prisma.doctor.update({ where: { id: doctorA.doctorId }, data: { bufferMin: minutes } });
     try {
-      const slots = await offered(me, doctorA, at('09:00'), at('17:00'));
-      expect(slots).toContain(near);
-      const booking = await book(me, near);
-      expect(booking.status, JSON.stringify(booking.body)).toBe(201);
+      return await work();
     } finally {
       await harness.prisma.doctor.update({
         where: { id: doctorA.doctorId },
         data: { bufferMin: original },
       });
     }
+  }
+
+  async function offGridAt(recordIndex: number, startsAt: Date): Promise<void> {
+    await recordPatientAt(harness.prisma, records[recordIndex]!.id, doctorA.hospitalId);
+    const response = await request(harness.server)
+      .post(STAFF)
+      .set('Authorization', `Bearer ${doctorA.token}`)
+      .send({
+        patientId: records[recordIndex]!.publicId,
+        dateTime: startsAt.toISOString(),
+        visitType: 'Consultation',
+        reason: 'Follow-up',
+      });
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+  }
+
+  it('a slot an off-grid booking comes within the buffer of is not listed, and booking it is 409', async () => {
+    const at = nextMonday();
+    const me = await patient(3);
+    const near = await publishSlot(doctorA, at('14:00'));
+    await offGridAt(2, at('13:25')); // 30 min: ends 13:55, five minutes before the slot
+
+    await withBuffer(10, async () => {
+      expect(await offered(me, doctorA, at('09:00'), at('17:00'))).not.toContain(near);
+      const booking = await book(me, near);
+      expect(booking.status, JSON.stringify(booking.body)).toBe(409);
+      expect(errorBody(booking).code).toBe('slot_taken');
+    });
+  });
+
+  it('a slot cleared by exactly the buffer is listed and bookable', async () => {
+    const at = nextMonday();
+    const me = await patient(3);
+    const clear = await publishSlot(doctorA, at('14:00'));
+    await offGridAt(2, at('13:20')); // ends 13:50: exactly 10 minutes before
+
+    await withBuffer(10, async () => {
+      expect(await offered(me, doctorA, at('09:00'), at('17:00'))).toContain(clear);
+      const booking = await book(me, clear);
+      expect(booking.status, JSON.stringify(booking.body)).toBe(201);
+    });
+  });
+
+  it('with a zero buffer a back-to-back slot stays bookable', async () => {
+    const at = nextMonday();
+    const me = await patient(3);
+    const adjacent = await publishSlot(doctorA, at('14:00'));
+    await offGridAt(2, at('13:30')); // ends exactly at 14:00
+
+    await withBuffer(0, async () => {
+      expect(await offered(me, doctorA, at('09:00'), at('17:00'))).toContain(adjacent);
+      expect((await book(me, adjacent)).status).toBe(201);
+    });
+  });
+
+  it('approving a reschedule request onto a slot inside the buffer is 409 and leaves the request pending', async () => {
+    const at = nextMonday();
+    const me = await patient(0);
+    const reference = await confirmed(me, await publishSlot(doctorA, at('10:00')));
+    const target = await publishSlot(doctorA, at('14:00'));
+    const requestId = await fileRequest(me, reference, target);
+    await offGridAt(2, at('13:25'));
+
+    await withBuffer(10, async () => {
+      const approval = await approve(doctorA, requestId);
+      expect(approval.status, JSON.stringify(approval.body)).toBe(409);
+      expect(errorBody(approval).code).toBe('slot_taken');
+    });
+    expect(await requestStatus(requestId)).toBe('pending');
+    expect((await appointmentRow(reference)).startsAt.toISOString()).toBe(at('10:00').toISOString());
+  });
+
+  it('two concurrent bookings of slots inside each other’s buffer: exactly one wins', async () => {
+    const at = nextMonday();
+    const one = await patient(0);
+    const two = await patient(1);
+    // Published back to back under a zero buffer, then the doctor sets one.
+    const first = await publishSlot(doctorA, at('10:00'));
+    const second = await publishSlot(doctorA, at('10:30'));
+
+    await withBuffer(10, async () => {
+      const [a, b] = await Promise.all([book(one, first), book(two, second)]);
+      expect([a.status, b.status].sort()).toEqual([201, 409]);
+      const loser = a.status === 409 ? a : b;
+      expect(errorBody(loser).code).toBe('slot_taken');
+      const left = await offered(one, doctorA, at('09:00'), at('17:00'));
+      expect(left).not.toContain(first);
+      expect(left).not.toContain(second);
+    });
   });
 });
 

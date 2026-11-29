@@ -464,21 +464,27 @@ describe('GET /patient/discovery/search', () => {
       expect(await nextSlotId()).toBe(slotIds.second);
     });
 
-    it('keeps a slot an off-grid appointment only comes within the buffer of (M3)', async () => {
-      // Ends 5 minutes before the slot starts. Booking accepts it — the
-      // buffer is a publication rule, `assertSlotFree` refuses only a real
-      // overlap — so the listing must offer it too.
+    it('skips a slot an off-grid appointment comes within the buffer of', async () => {
+      // Ends 5 minutes before the slot starts; the doctor's 10-minute buffer
+      // reaches it. Booking refuses it too (`assertSlotFree`), so discovery
+      // must not advertise it.
       await offGrid(-35, 'CONFIRMED');
-      expect(await nextSlotId()).toBe(slotIds.first);
+      expect(await nextSlotId()).toBe(slotIds.second);
     });
 
-    it('keeps a slot an off-grid appointment ends exactly at', async () => {
+    it('skips a slot an off-grid appointment ends exactly at (inside the buffer)', async () => {
       await offGrid(-30, 'CONFIRMED');
+      expect(await nextSlotId()).toBe(slotIds.second);
+    });
+
+    it('keeps a slot an off-grid appointment clears by exactly the buffer', async () => {
+      // Ends 10 minutes before the slot: touching the widened edge is no overlap.
+      await offGrid(-40, 'CONFIRMED');
       expect(await nextSlotId()).toBe(slotIds.first);
     });
 
     it('frees the slot again when the off-grid appointment is cancelled', async () => {
-      await offGrid(-20, 'CANCELLED');
+      await offGrid(-35, 'CANCELLED');
       expect(await nextSlotId()).toBe(slotIds.first);
     });
   });
