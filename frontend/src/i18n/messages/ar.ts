@@ -906,6 +906,8 @@ export const ar: Messages = {
   'rescheduleRequests.toast.approved': 'نُقل الموعد',
   'rescheduleRequests.toast.rejected': 'رُفض الطلب',
   'rescheduleRequests.toast.failed': 'لم يُبتّ في الطلب',
+  'rescheduleRequests.error.expired':
+    'انتهت صلاحية هذا الطلب: لا يمكن البتّ في الطلب إلا خلال 48 ساعة من إرساله. لم يتغيّر شيء. حُدّثت القائمة.',
   'rescheduleRequests.error.notPending':
     'لم يعد هذا الطلب معلّقًا: سحبه المريض، أو تغيّر الموعد، أو بُتّ فيه مسبقًا. حُدّثت القائمة.',
   'rescheduleRequests.error.notFound': 'لم يعد هذا الطلب في جدولك. حُدّثت القائمة.',
@@ -949,13 +951,11 @@ export const ar: Messages = {
   'accountLink.toast.unlinked': 'فُكّ ربط الحساب',
   'accountLink.toast.unlinkFailed': 'لم يُفكّ ربط أي حساب',
   'accountLink.error.codeInvalid':
-    'الرمز غير معروف أو منتهي الصلاحية أو مستخدم من قبل. اطلب من المريض إصدار رمز جديد في التطبيق.',
-  'accountLink.error.notPatientAccount': 'هذا الرمز لا يخص حساب مريض.',
-  'accountLink.error.accountAlreadyLinked':
-    'الحساب الذي يعرض هذا الرمز مرتبط بالفعل بسجل مريض آخر.',
-  'accountLink.error.patientAlreadyLinked':
-    'هذا السجل مرتبط بالفعل بحساب في التطبيق. فُكّ ربطه أولًا إن كان الحساب خاطئًا.',
-  'accountLink.error.notFound': 'لا يحتفظ مستشفاك بسجل هذا المريض، أو لم يعد موجودًا.',
+    'لا يمكن لهذا الرمز ربط هذا السجل: فهو غير معروف أو منتهي الصلاحية أو مستخدم من قبل، أو لا يمكن ربط الحساب هنا. اطلب من المريض إصدار رمز جديد من التطبيق.',
+  'accountLink.error.notFound':
+    'لا يحتفظ مستشفاك بسجل هذا المريض، أو لا تربطه بالمريض علاقة سريرية بعد، أو لم يعد السجل موجودًا. الحجز وحده لا يكفي.',
+  'accountLink.error.limiterUnavailable':
+    'ربط الحسابات غير متاح مؤقتًا. حاول مرة أخرى بعد بضع ثوانٍ.',
   'accountLink.error.rateLimited': 'محاولات كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى.',
   'accountLink.error.forbidden': 'لا يُسمح لحسابك بإدارة حسابات المرضى.',
   'accountLink.error.linkGeneric': 'لم يربط الخادم الحساب. حاول مرة أخرى.',
@@ -1038,6 +1038,10 @@ export const ar: Messages = {
   'publishedSlots.conflict.pastMidnight':
     'لا يمكن أن يمتد الموعد بعد منتصف الليل بتوقيت المنطقة الزمنية للعيادة.',
   'publishedSlots.conflict.timeOff': 'يقع في وقت إجازتك.',
+  'publishedSlots.conflict.outsideHours': 'يقع خارج ساعات عملك في ذلك اليوم، أو يتداخل مع استراحة.',
+  'publishedSlots.conflict.outsideHoursHint':
+    'إن كانت ساعات عملك تشمل هذا الوقت بالفعل، فافتح ساعات العمل واحفظها مرة أخرى، ثم أعد المحاولة.',
+  'publishedSlots.error.reload': 'إعادة التحميل',
   'publishedSlots.conflict.appointment': 'يتداخل مع الموعد {reference}، بما في ذلك وقت الفاصل.',
   'publishedSlots.conflict.ownSlot': 'يتداخل مع أحد مواعيدك المنشورة.',
   'publishedSlots.conflict.withinRequest':
@@ -1138,8 +1142,54 @@ export const ar: Messages = {
     many: 'اقتُرح {count} وقتًا على {patient}',
     other: 'اقتُرح {count} وقت على {patient}',
   },
+  'appointments.toast.confirmed': 'أُكِّد {reference}',
+  'appointments.toast.declined': 'رُفض {reference}',
+  'appointments.toast.cancelled': 'أُلغي {reference}',
+  'appointments.toast.completed': 'سُجِّل {reference} مكتملًا',
+  'appointments.toast.noShow': 'سُجِّل {reference} كعدم حضور',
+  'appointments.toast.exported': 'صُدِّرت المواعيد ({format})',
+  'appointments.toast.exportedSelected': {
+    zero: 'لم يُصدَّر أي موعد',
+    one: 'صُدِّر موعد واحد',
+    two: 'صُدِّر موعدان',
+    few: 'صُدِّرت {count} مواعيد',
+    many: 'صُدِّر {count} موعدًا',
+    other: 'صُدِّر {count} موعد',
+  },
+  'appointments.toast.booked': 'حُجز الموعد',
+  'appointments.slots.blocked': {
+    zero: 'لا توجد فترات محجوبة بمواعيد قائمة في هذا اليوم',
+    one: 'فترة واحدة محجوبة بمواعيد قائمة في هذا اليوم',
+    two: 'فترتان محجوبتان بمواعيد قائمة في هذا اليوم',
+    few: '{count} فترات محجوبة بمواعيد قائمة في هذا اليوم',
+    many: '{count} فترة محجوبة بمواعيد قائمة في هذا اليوم',
+    other: '{count} فترة محجوبة بمواعيد قائمة في هذا اليوم',
+  },
+  'appointments.slots.legend': 'الفترات المتاحة',
+  'appointments.slots.hintMock': 'توفّر تجريبي — الفترات غير المتاحة محجوزة أو خارج تفضيلات العمل.',
+  'appointments.slots.hint':
+    'الفترات التي تشغلها أحد مواعيدك غير متاحة. تُراجَع ساعات عملك عند التأكيد.',
+  'adminDoctors.invite.title': 'دعوة طبيب',
+  'adminDoctors.invite.description':
+    'يتلقى الطبيب رابط انضمام ويرفع مؤهلاته قبل أن يتمكن من رؤية أي مريض.',
+  'adminDoctors.invite.send': 'إرسال الدعوة',
+  'adminDoctors.invite.nothingSent': 'لم يُرسَل شيء',
+  'adminDoctors.invite.email': 'البريد الإلكتروني للعمل',
+  'adminDoctors.invite.emailRequired': 'البريد الإلكتروني مطلوب.',
+  'adminDoctors.invite.specialty': 'التخصص',
+  'adminDoctors.invite.roleTemplate': 'قالب الدور',
+  'adminDoctors.invite.roleTemplateHint':
+    'يحدد الصلاحيات التي يبدأ بها حسابه، ويمكن تغييره لاحقًا.',
+  'adminDoctors.invite.note':
+    'ينضم بحالة {status} ويظهر في قائمة الانتظار عند وصول مستنداته. يمكن تحديد العيادة التي يُسنَد إليها من ملفه الشخصي.',
+  'adminDoctors.invite.pendingStatus': 'بانتظار التحقق',
   'appointments.refusal.slotConflict':
     'هذا الوقت غير متاح: إنه خارج ساعات عملك، أو ضمن إجازتك، أو يتداخل مع موعد آخر. لم يتغيّر شيء.',
+  'appointments.booking.notBooked': 'لم يُحجز الموعد',
+  'appointments.booking.limitReached':
+    'لدى هذا المريض بالفعل الحد الأقصى المسموح به من المواعيد القادمة. لم يُحجز شيء.',
+  'appointments.refusal.limitReached':
+    'لدى هذا المريض بالفعل الحد الأقصى المسموح به من المواعيد القادمة. لم يتغيّر شيء.',
   'appointments.refusal.stale':
     'تغيّر هذا الموعد في جلسة أخرى. حدّث الصفحة لرؤيته ثم حاول مرة أخرى.',
   'appointments.refusal.conflict':
@@ -1167,6 +1217,13 @@ export const ar: Messages = {
   'errorPage.forbidden.title': 'لا يمكنك الوصول إلى هذه الصفحة',
   'errorPage.forbidden.description':
     'لا يتضمن حسابك صلاحية عرض هذا القسم. إن كنت تعتقد أن هذا خطأ، فتواصل مع المسؤول.',
+  'errorPage.notFound.title': 'الصفحة غير موجودة',
+  'errorPage.notFound.description': 'الصفحة التي تبحث عنها غير موجودة أو ربما نُقلت.',
+  'errorPage.routeError.code': 'خطأ',
+  'errorPage.routeError.title': 'تعذّر تحميل هذه الصفحة',
+  'errorPage.routeError.description':
+    'حدث خطأ أثناء تحميل هذه الصفحة. العودة إلى لوحة المعلومات تحلّ المشكلة عادةً.',
+  'errorPage.goToDashboard': 'الذهاب إلى لوحة المعلومات',
   'appointmentStatus.scheduled': 'مجدول',
   'appointmentStatus.confirmed': 'مؤكَّد',
   'appointmentStatus.pending': 'قيد الانتظار',

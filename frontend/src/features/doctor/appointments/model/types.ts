@@ -117,6 +117,14 @@ export interface Appointment {
    * to ask; `availableActions` then falls back to the local machine.
    */
   readonly allowedActions?: readonly AppointmentAction[] | undefined;
+  /**
+   * The IANA zone this appointment's own hospital keeps (`timezone`, #101),
+   * when the server sent a usable one. Its date and time are shown on that
+   * wall clock: an appointment at a hospital other than the doctor's current
+   * one must not borrow the current hospital's zone. Absent for the mock and
+   * an older server, which fall back to the clinic's zone.
+   */
+  readonly timeZone?: string | undefined;
 }
 
 export const VISIT_TYPES: readonly string[] = [

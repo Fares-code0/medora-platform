@@ -235,11 +235,12 @@ export function useFreshAppointmentsFetcher() {
  */
 export const rescheduleRequestsKey = [...appointmentKeys.all, 'reschedule-requests'] as const;
 
-export function useRescheduleRequestsQuery(status: RescheduleRequestStatus = 'pending') {
+export function useRescheduleRequestsQuery(status: RescheduleRequestStatus = 'pending', page = 1) {
   return useQuery({
-    queryKey: [...rescheduleRequestsKey, status] as const,
-    queryFn: () => rescheduleRequestService.list(status),
+    queryKey: [...rescheduleRequestsKey, status, page] as const,
+    queryFn: () => rescheduleRequestService.list(status, page),
     staleTime: 30_000,
+    placeholderData: (previous) => previous,
   });
 }
 

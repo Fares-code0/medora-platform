@@ -1,7 +1,8 @@
 import { MOCK_APPOINTMENTS } from '../model/mock-data';
-import type {
-  RescheduleRequest,
-  RescheduleRequestService,
+import {
+  RESCHEDULE_QUEUE_PAGE_SIZE,
+  type RescheduleRequest,
+  type RescheduleRequestService,
 } from '../model/reschedule-request-service';
 
 import { mockUpdateAppointment } from './mock-appointment-service';
@@ -65,9 +66,17 @@ function pending(requestId: string): RescheduleRequest {
 }
 
 export const mockRescheduleRequestService: RescheduleRequestService = {
-  async list(status) {
+  async list(status, page) {
     await delay();
-    return Array.from(store.values()).filter((request) => request.status === status);
+    const all = Array.from(store.values()).filter((request) => request.status === status);
+    const pageSize = RESCHEDULE_QUEUE_PAGE_SIZE;
+    return {
+      items: all.slice((page - 1) * pageSize, page * pageSize),
+      page,
+      pageSize,
+      totalItems: all.length,
+      totalPages: Math.max(1, Math.ceil(all.length / pageSize)),
+    };
   },
 
   async approve(requestId) {

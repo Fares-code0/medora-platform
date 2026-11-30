@@ -319,4 +319,43 @@ export const fa: PartialMessages = {
     one: '{count} خوانده‌نشده — اعلان‌ها',
     other: '{count} خوانده‌نشده — اعلان‌ها',
   },
+  'errorPage.notFound.title': 'صفحه پیدا نشد',
+  'errorPage.notFound.description':
+    'صفحه‌ای که به دنبال آن هستید وجود ندارد یا ممکن است جابه‌جا شده باشد.',
+  'errorPage.routeError.code': 'خطا',
+  'errorPage.routeError.title': 'این صفحه بارگیری نشد',
+  'errorPage.routeError.description':
+    'هنگام بارگیری این صفحه مشکلی پیش آمد. معمولاً بازگشت به داشبورد مشکل را برطرف می‌کند.',
+  'errorPage.goToDashboard': 'رفتن به داشبورد',
+  'appointments.toast.confirmed': '{reference} تأیید شد',
+  'appointments.toast.declined': '{reference} رد شد',
+  'appointments.toast.cancelled': '{reference} لغو شد',
+  'appointments.toast.completed': '{reference} انجام‌شده ثبت شد',
+  'appointments.toast.noShow': '{reference} به‌عنوان عدم حضور ثبت شد',
+  'appointments.toast.exported': 'نوبت‌ها صادر شد ({format})',
+  'appointments.toast.exportedSelected': {
+    one: '{count} نوبت صادر شد',
+    other: '{count} نوبت صادر شد',
+  },
+  'appointments.toast.booked': 'نوبت رزرو شد',
+  'publishedSlots.error.publishTitle': 'هیچ نوبتی منتشر نشد',
+  'publishedSlots.conflict.inSlot': 'نوبت {number}: {reason}',
+  'publishedSlots.conflict.atTime': 'نوبت ساعت {time}: {reason}',
+  'publishedSlots.conflict.pastMidnight':
+    'یک نوبت نمی‌تواند در منطقهٔ زمانی کلینیک از نیمه‌شب بگذرد.',
+  'publishedSlots.conflict.outsideHours':
+    'خارج از ساعت کاری شما در آن روز است یا با زمان استراحت هم‌پوشانی دارد.',
+  'publishedSlots.conflict.outsideHoursHint':
+    'اگر ساعت کاری شما این زمان را پوشش می‌دهد، ساعت کاری را باز کنید و دوباره ذخیره کنید، سپس دوباره تلاش کنید.',
+  'publishedSlots.conflict.timeOff': 'در زمان مرخصی شما قرار می‌گیرد.',
+  'publishedSlots.conflict.otherAppointment':
+    'با یکی دیگر از نوبت‌های شما، با احتساب زمان فاصله، هم‌پوشانی دارد.',
+  'publishedSlots.conflict.ownSlot': 'با یکی از نوبت‌های منتشرشدهٔ شما هم‌پوشانی دارد.',
+  'publishedSlots.conflict.withinRequest':
+    'دو نوبت در این درخواست، با احتساب زمان فاصله، با هم هم‌پوشانی دارند.',
+  'publishedSlots.conflict.generic':
+    'با برنامهٔ شما تداخل دارد. مرخصی‌ها و نوبت‌های خود را بررسی کنید و دوباره تلاش کنید.',
+  'publishedSlots.error.employmentEnded':
+    'دیگر در این بیمارستان اشتغال فعال ندارید، بنابراین هیچ نوبتی منتشر نمی‌شود.',
+  'publishedSlots.error.reload': 'بارگیری دوباره',
 };

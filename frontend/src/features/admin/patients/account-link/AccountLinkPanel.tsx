@@ -48,14 +48,12 @@ function isDocumentType(value: string): value is IdDocumentType {
 function linkFailure(t: TranslateFn, error: unknown): string {
   if (isApiError(error)) {
     switch (error.code) {
+      // One answer for every code that cannot link this record (D3, #96):
+      // the response never says which, so neither does the desk.
       case 'link_code_invalid':
         return t('accountLink.error.codeInvalid');
-      case 'account_not_patient':
-        return t('accountLink.error.notPatientAccount');
-      case 'account_already_linked':
-        return t('accountLink.error.accountAlreadyLinked');
-      case 'patient_already_linked':
-        return t('accountLink.error.patientAlreadyLinked');
+      case 'rate_limit_unavailable':
+        return t('accountLink.error.limiterUnavailable');
     }
     if (error.kind === 'not_found') return t('accountLink.error.notFound');
     if (error.kind === 'rate_limited') {
@@ -72,6 +70,7 @@ function linkFailure(t: TranslateFn, error: unknown): string {
 function unlinkFailure(t: TranslateFn, error: unknown): string {
   if (isApiError(error)) {
     if (error.code === 'patient_account_not_linked') return t('accountLink.error.notLinked');
+    if (error.code === 'rate_limit_unavailable') return t('accountLink.error.limiterUnavailable');
     if (error.kind === 'not_found') return t('accountLink.error.notFound');
     if (error.kind === 'forbidden') return t('accountLink.error.forbidden');
   }

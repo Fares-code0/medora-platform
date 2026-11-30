@@ -6,12 +6,16 @@ import {
   readEnum,
   readNumber,
   readOptionalString,
+  readPage,
   readString,
 } from '@/api/http';
+import { isUsableTimeZone } from '@/i18n';
 
 import {
+  RESCHEDULE_QUEUE_PAGE_SIZE,
   RESCHEDULE_REQUEST_STATUSES,
   type RescheduleRequest,
+  type RescheduleRequestContext,
   type RescheduleRequestService,
 } from '../model/reschedule-request-service';
 
@@ -44,11 +48,43 @@ export function toRescheduleRequest(value: unknown): RescheduleRequest {
   };
 }
 
+/**
+ * A queue row's embeds (#94). A row that carries none (an older server)
+ * keeps the narrow view; one that carries them malformed is a malformed
+ * response, never a half-read patient.
+ */
+function contextOf(dto: Record<string, unknown>, what: string): RescheduleRequestContext | null {
+  if (dto.patient === undefined && dto.appointment === undefined && dto.hospital === undefined) {
+    return null;
+  }
+  const patient = asRecord(dto.patient, `${what}.patient`);
+  const appointment = asRecord(dto.appointment, `${what}.appointment`);
+  const hospital = asRecord(dto.hospital, `${what}.hospital`);
+  const timezone = readString(hospital, 'timezone', `${what}.hospital`);
+  if (!isUsableTimeZone(timezone)) throw malformedResponse(`${what}.hospital.timezone`);
+  return {
+    patientName: readString(patient, 'name', `${what}.patient`),
+    appointment: {
+      startsAt: readString(appointment, 'startsAt', `${what}.appointment`),
+      durationMin: readNumber(appointment, 'durationMin', `${what}.appointment`),
+    },
+    hospital: { name: readString(hospital, 'name', `${what}.hospital`), timezone },
+  };
+}
+
+function toQueueItem(value: unknown): RescheduleRequest {
+  const request = toRescheduleRequest(value);
+  const context = contextOf(asRecord(value, 'rescheduleRequest'), 'rescheduleRequest');
+  return context === null ? request : { ...request, context };
+}
+
 export const httpRescheduleRequestService: RescheduleRequestService = {
-  async list(status) {
-    const items = readData(await apiClient.get(BASE, { status }), 'reschedule requests');
-    if (!Array.isArray(items)) throw malformedResponse('reschedule requests');
-    return items.map(toRescheduleRequest);
+  async list(status, page) {
+    const data = readPage(
+      await apiClient.get(BASE, { status, page, pageSize: RESCHEDULE_QUEUE_PAGE_SIZE }),
+      'reschedule requests',
+    );
+    return { ...data, items: data.items.map(toQueueItem) };
   },
 
   async approve(requestId) {

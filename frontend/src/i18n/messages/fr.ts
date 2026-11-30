@@ -335,4 +335,43 @@ export const fr: PartialMessages = {
     one: '{count} non lu — Notifications',
     other: '{count} non lus — Notifications',
   },
+  'errorPage.notFound.title': 'Page introuvable',
+  'errorPage.notFound.description':
+    'La page que vous cherchez n’existe pas ou a peut-être été déplacée.',
+  'errorPage.routeError.code': 'Erreur',
+  'errorPage.routeError.title': 'Impossible de charger cette page',
+  'errorPage.routeError.description':
+    'Une erreur s’est produite lors du chargement de cette page. Revenir au tableau de bord résout généralement le problème.',
+  'errorPage.goToDashboard': 'Aller au tableau de bord',
+  'appointments.toast.confirmed': '{reference} confirmé',
+  'appointments.toast.declined': '{reference} refusé',
+  'appointments.toast.cancelled': '{reference} annulé',
+  'appointments.toast.completed': '{reference} marqué comme terminé',
+  'appointments.toast.noShow': '{reference} marqué comme absent',
+  'appointments.toast.exported': 'Rendez-vous exportés ({format})',
+  'appointments.toast.exportedSelected': {
+    one: '{count} rendez-vous exporté',
+    other: '{count} rendez-vous exportés',
+  },
+  'appointments.toast.booked': 'Rendez-vous réservé',
+  'publishedSlots.error.publishTitle': 'Aucun créneau n’a été publié',
+  'publishedSlots.conflict.inSlot': 'Créneau {number} : {reason}',
+  'publishedSlots.conflict.atTime': 'Le créneau de {time} : {reason}',
+  'publishedSlots.conflict.pastMidnight':
+    'Un créneau ne peut pas dépasser minuit dans le fuseau horaire de la clinique.',
+  'publishedSlots.conflict.outsideHours':
+    'Il est en dehors de vos horaires de travail ce jour-là, ou chevauche une pause.',
+  'publishedSlots.conflict.outsideHoursHint':
+    'Si vos horaires de travail couvrent déjà ce créneau, ouvrez-les et enregistrez-les à nouveau, puis réessayez.',
+  'publishedSlots.conflict.timeOff': 'Il tombe pendant votre absence.',
+  'publishedSlots.conflict.otherAppointment':
+    'Il chevauche un autre de vos rendez-vous, temps tampon compris.',
+  'publishedSlots.conflict.ownSlot': 'Il chevauche l’un de vos créneaux publiés.',
+  'publishedSlots.conflict.withinRequest':
+    'Deux créneaux de cette demande se chevauchent, temps tampon compris.',
+  'publishedSlots.conflict.generic':
+    'Il entre en conflit avec votre planning. Vérifiez vos absences et vos rendez-vous, puis réessayez.',
+  'publishedSlots.error.employmentEnded':
+    'Vous n’avez plus d’emploi actif dans cet hôpital : aucun créneau ne peut être publié.',
+  'publishedSlots.error.reload': 'Recharger',
 };

@@ -91,8 +91,8 @@ export function AppointmentCardList({
                 <span className="font-mono">{appointment.patient.mrn}</span>
               </Fact>
               <Fact label="When">
-                {formatDateIn(appointment.dateTime, timeZone)} ·{' '}
-                {formatTimeIn(appointment.dateTime, timeZone)}
+                {formatDateIn(appointment.dateTime, appointment.timeZone ?? timeZone)} ·{' '}
+                {formatTimeIn(appointment.dateTime, appointment.timeZone ?? timeZone)}
               </Fact>
               <Fact label="Duration">
                 <span dir="ltr">{appointment.durationMin} min</span>

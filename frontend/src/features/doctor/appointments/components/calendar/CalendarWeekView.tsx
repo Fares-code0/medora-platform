@@ -1,7 +1,8 @@
 import { formatDateWith } from '@/i18n';
 import { cn } from '@/utils/cn';
 
-import { parseDateKey, groupByDate, todayKey, weekDays, type DateKey } from '../../model/calendar';
+import { clinicToday } from '../../model/booking';
+import { parseDateKey, groupByDate, weekDays, type DateKey } from '../../model/calendar';
 import type { Appointment } from '../../model/types';
 
 import { CalendarAppointmentCard } from './CalendarAppointmentCard';
@@ -18,15 +19,18 @@ export function CalendarWeekView({
   appointments,
   onOpen,
   onOpenDay,
+  timeZone = null,
 }: {
   date: DateKey;
   appointments: readonly Appointment[];
   onOpen: (appointment: Appointment) => void;
   onOpenDay: (date: DateKey) => void;
+  /** The clinic's zone the days are read in (the zone the server windows by); `null` for the device's. */
+  timeZone?: string | null;
 }) {
-  const byDate = groupByDate(appointments);
+  const byDate = groupByDate(appointments, timeZone);
   const days = weekDays(date);
-  const today = todayKey();
+  const today = clinicToday(new Date(), timeZone);
 
   return (
     <div className="overflow-x-auto">
@@ -62,6 +66,7 @@ export function CalendarWeekView({
                   appointment={appointment}
                   density="full"
                   onOpen={onOpen}
+                  timeZone={timeZone}
                 />
               ))}
             </section>

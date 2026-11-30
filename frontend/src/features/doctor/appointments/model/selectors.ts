@@ -1,7 +1,7 @@
 import type { SortState } from '@/components/ui';
-import { dayDiffFromToday } from '@/utils/dates';
 
 import { appointmentDateKey } from './calendar';
+import { dayDiffIn } from './clinic-time';
 import type { AppointmentListFilters } from './filters';
 import { APPOINTMENT_PRIORITIES, type Appointment } from './types';
 
@@ -87,7 +87,12 @@ export interface AppointmentsSummary {
 const ACTIVE_STATUSES = new Set(['scheduled', 'confirmed', 'pending', 'rescheduled']);
 
 /** Summary cards over the whole dataset (not the filtered view). */
-export function summarizeAppointments(appointments: readonly Appointment[]): AppointmentsSummary {
+export function summarizeAppointments(
+  appointments: readonly Appointment[],
+  /** The clinic's zone "today" is counted in; `null` for the device's. */
+  zone: string | null = null,
+  now: Date = new Date(),
+): AppointmentsSummary {
   let today = 0;
   let upcoming = 0;
   let completed = 0;
@@ -96,7 +101,7 @@ export function summarizeAppointments(appointments: readonly Appointment[]): App
   let rescheduled = 0;
 
   for (const appointment of appointments) {
-    const diff = dayDiffFromToday(appointment.dateTime);
+    const diff = dayDiffIn(appointment.dateTime, appointment.timeZone ?? zone, now);
     if (diff === 0 && appointment.status !== 'cancelled') today += 1;
     if (diff > 0 && ACTIVE_STATUSES.has(appointment.status)) upcoming += 1;
     if (appointment.status === 'completed') completed += 1;

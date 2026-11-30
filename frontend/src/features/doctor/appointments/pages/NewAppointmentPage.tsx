@@ -11,6 +11,7 @@ import { FlowStepper } from '@/components/patterns';
 import { Breadcrumb, Button, Card, ConfirmationDialog } from '@/components/ui';
 import { usePatientDirectoryQuery } from '@/features/shared-domain/patient-identity';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import { appointmentKeys, useCreateAppointmentMutation } from '../api/useAppointmentsQuery';
@@ -66,6 +67,7 @@ const PATIENT_PARAM = 'patient';
 export function NewAppointmentPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const t = useT();
   const { toast } = useToast();
   const { profile } = useDoctorProfile();
   const doctorName = profile.fullName || 'Doctor';
@@ -172,7 +174,7 @@ export function NewAppointmentPage() {
           flow.markClean();
           toast({
             variant: 'success',
-            title: 'Appointment booked',
+            title: t('appointments.toast.booked'),
             description: `${patient.name} · ${formatBookingDate(date)}, ${formatBookingTime(time, draft.durationMin)}`,
           });
           setLeaveTo(routes.doctor.appointment(created.id));

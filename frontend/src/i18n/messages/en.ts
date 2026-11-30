@@ -889,6 +889,8 @@ export const en = {
   'rescheduleRequests.toast.approved': 'Appointment moved',
   'rescheduleRequests.toast.rejected': 'Request rejected',
   'rescheduleRequests.toast.failed': 'The request was not decided',
+  'rescheduleRequests.error.expired':
+    'This request expired: a request can be decided only within 48 hours of being sent. Nothing was changed. The list has been refreshed.',
   'rescheduleRequests.error.notPending':
     'This request is no longer pending: the patient withdrew it, the appointment changed, or it was already decided. The list has been refreshed.',
   'rescheduleRequests.error.notFound':
@@ -935,14 +937,11 @@ export const en = {
   'accountLink.toast.unlinked': 'Account unlinked',
   'accountLink.toast.unlinkFailed': 'Nothing was unlinked',
   'accountLink.error.codeInvalid':
-    'The code is unknown, expired or already used. Ask the patient to issue a new code in the app.',
-  'accountLink.error.notPatientAccount': 'That code does not belong to a patient account.',
-  'accountLink.error.accountAlreadyLinked':
-    'The account showing this code is already linked to another patient record.',
-  'accountLink.error.patientAlreadyLinked':
-    'This record is already linked to an app account. Unlink it first if it is the wrong account.',
+    'This code cannot link this record: it is unknown, expired or already used, or the account cannot be linked here. Ask the patient to issue a new code in the app.',
   'accountLink.error.notFound':
-    'Your hospital does not hold this patient record, or it no longer exists.',
+    'Your hospital does not hold this patient record, has no clinical relationship with the patient yet, or the record no longer exists. A booking alone is not enough.',
+  'accountLink.error.limiterUnavailable':
+    'Account linking is briefly unavailable. Try again in a few seconds.',
   'accountLink.error.rateLimited': 'Too many attempts. Wait a moment, then try again.',
   'accountLink.error.forbidden': 'Your account is not allowed to manage patient accounts.',
   'accountLink.error.linkGeneric': 'The server did not link the account. Try again.',
@@ -1008,6 +1007,11 @@ export const en = {
   'publishedSlots.conflict.pastMidnight':
     'A slot cannot run past midnight in the clinic time zone.',
   'publishedSlots.conflict.timeOff': 'It falls in your time off.',
+  'publishedSlots.conflict.outsideHours':
+    'It is outside your working hours for that day, or overlaps a break.',
+  'publishedSlots.conflict.outsideHoursHint':
+    'If your working hours already cover this time, open your working hours and save them again, then try once more.',
+  'publishedSlots.error.reload': 'Reload',
   'publishedSlots.conflict.appointment':
     'It overlaps appointment {reference}, including your buffer time.',
   'publishedSlots.conflict.ownSlot': 'It overlaps one of your published slots.',
@@ -1100,8 +1104,47 @@ export const en = {
     one: 'Proposed {count} time to {patient}',
     other: 'Proposed {count} times to {patient}',
   },
+  'appointments.toast.confirmed': '{reference} confirmed',
+  'appointments.toast.declined': '{reference} declined',
+  'appointments.toast.cancelled': '{reference} cancelled',
+  'appointments.toast.completed': '{reference} marked completed',
+  'appointments.toast.noShow': '{reference} marked as no-show',
+  'appointments.toast.exported': 'Appointments exported ({format})',
+  'appointments.toast.exportedSelected': {
+    one: 'Exported {count} appointment',
+    other: 'Exported {count} appointments',
+  },
+  'appointments.toast.booked': 'Appointment booked',
+  'appointments.slots.blocked': {
+    one: '{count} slot is blocked by existing appointments on this day',
+    other: '{count} slots are blocked by existing appointments on this day',
+  },
+  'appointments.slots.legend': 'Available slots',
+  'appointments.slots.hintMock':
+    'Mock availability — unavailable slots are booked or outside working preferences.',
+  'appointments.slots.hint':
+    'Slots holding one of your appointments are unavailable. Your working hours are checked when you confirm.',
+  'adminDoctors.invite.title': 'Invite a doctor',
+  'adminDoctors.invite.description':
+    'They receive an onboarding link and upload their credentials before they can see a patient.',
+  'adminDoctors.invite.send': 'Send invitation',
+  'adminDoctors.invite.nothingSent': 'Nothing was sent',
+  'adminDoctors.invite.email': 'Work email',
+  'adminDoctors.invite.emailRequired': 'An email address is required.',
+  'adminDoctors.invite.specialty': 'Specialty',
+  'adminDoctors.invite.roleTemplate': 'Role template',
+  'adminDoctors.invite.roleTemplateHint':
+    'Sets the capabilities their account starts with; changeable later.',
+  'adminDoctors.invite.note':
+    'They join as {status} and appear in the queue once their documents arrive. Their clinic assignment can be set on their profile.',
+  'adminDoctors.invite.pendingStatus': 'Pending verification',
   'appointments.refusal.slotConflict':
     'That time is not free: it is outside your working hours, in your time off, or overlaps another appointment. Nothing was changed.',
+  'appointments.booking.notBooked': 'The appointment was not booked',
+  'appointments.booking.limitReached':
+    'This patient already has the maximum number of upcoming appointments allowed. Nothing was booked.',
+  'appointments.refusal.limitReached':
+    'This patient already has the maximum number of upcoming appointments allowed. Nothing was changed.',
   'appointments.refusal.stale':
     'This appointment was changed in another session. Refresh to see it, then try again.',
   'appointments.refusal.conflict':
@@ -1131,6 +1174,14 @@ export const en = {
   'errorPage.forbidden.title': "You don't have access to this page",
   'errorPage.forbidden.description':
     "Your account doesn't include permission to view this area. If you believe this is a mistake, contact your administrator.",
+  'errorPage.notFound.title': 'Page not found',
+  'errorPage.notFound.description':
+    "The page you're looking for doesn't exist or may have been moved.",
+  'errorPage.routeError.code': 'Error',
+  'errorPage.routeError.title': "This page couldn't be loaded",
+  'errorPage.routeError.description':
+    'Something went wrong while loading this page. Going back to the dashboard usually resolves it.',
+  'errorPage.goToDashboard': 'Go to dashboard',
   'appointmentStatus.scheduled': 'Scheduled',
   'appointmentStatus.confirmed': 'Confirmed',
   'appointmentStatus.pending': 'Pending',

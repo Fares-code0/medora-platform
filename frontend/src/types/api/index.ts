@@ -54,7 +54,16 @@ export type ApiError = ApiErrorBase &
     | { readonly kind: 'auth' }
     | { readonly kind: 'forbidden' }
     | { readonly kind: 'not_found' }
-    | { readonly kind: 'conflict'; readonly detail: string }
+    | {
+        readonly kind: 'conflict';
+        readonly detail: string;
+        /**
+         * Machine detail some 409s carry in the envelope's `fieldErrors` —
+         * a publish conflict's `reason` and `slotIndex` (#95). Absent when
+         * the body had none.
+         */
+        readonly fieldErrors?: Readonly<Record<string, string[]>>;
+      }
     | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number }
     | { readonly kind: 'network' }
     | { readonly kind: 'server'; readonly ref: string }

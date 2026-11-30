@@ -116,6 +116,7 @@ export function RescheduleDialog({
           <SlotPicker
             dateLabel={t('appointments.reschedule.newDate')}
             date={date}
+            minDate={clinicToday(new Date(), clinic.zone)}
             onDateChange={(next) => {
               setDate(next);
               setSlot(null);

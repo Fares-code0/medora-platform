@@ -1,7 +1,7 @@
 import { StatusBadge } from '@/components/patterns';
 import { cn } from '@/utils/cn';
-import { formatTime } from '@/utils/dates';
 
+import { formatTimeIn } from '../../model/clinic-time';
 import {
   APPOINTMENT_PRIORITY_META,
   APPOINTMENT_STATUS_META,
@@ -19,13 +19,17 @@ export interface CalendarAppointmentCardProps {
   appointment: Appointment;
   density: 'full' | 'chip';
   onOpen: (appointment: Appointment) => void;
+  /** The calendar's zone (the clinic's); `null`/absent for the device's. */
+  timeZone?: string | null;
 }
 
 export function CalendarAppointmentCard({
   appointment,
   density,
   onOpen,
+  timeZone = null,
 }: CalendarAppointmentCardProps) {
+  const formatTime = (iso: string) => formatTimeIn(iso, appointment.timeZone ?? timeZone);
   const statusMeta = APPOINTMENT_STATUS_META[appointment.status];
   const isMuted = appointment.status === 'cancelled' || appointment.status === 'no-show';
   const showPriority = appointment.priority === 'high' || appointment.priority === 'urgent';

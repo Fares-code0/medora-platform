@@ -100,6 +100,7 @@ function refusalOf(t: TranslateFn, error: unknown): string {
     if (error.code === 'service_unavailable') return t('appointments.error.scheduleBusy');
     if (error.kind === 'conflict') {
       if (error.code === 'slot_conflict') return t('appointments.refusal.slotConflict');
+      if (error.code === 'appointment_limit_reached') return t('appointments.refusal.limitReached');
       if (error.code === 'stale_write') return t('appointments.refusal.stale');
       return t('appointments.refusal.conflict');
     }
@@ -186,7 +187,10 @@ export function AppointmentsPage() {
     () => [...new Set(appointments.map((row) => row.doctor))].sort((a, b) => a.localeCompare(b)),
     [appointments],
   );
-  const summary = useMemo(() => summarizeAppointments(appointments), [appointments]);
+  const summary = useMemo(
+    () => summarizeAppointments(appointments, clinic.zone),
+    [appointments, clinic.zone],
+  );
   const filtered = useMemo(
     () => filterAppointments(appointments, list.q, list.filters),
     [appointments, list.q, list.filters],
@@ -249,12 +253,16 @@ export function AppointmentsPage() {
   const onAction = useCallback(
     (action: AppointmentAction, appointment: Appointment) => {
       if (action === 'approve') {
-        runTransition(appointment, { kind: 'approve' }, `${appointment.id} confirmed`);
+        runTransition(
+          appointment,
+          { kind: 'approve' },
+          t('appointments.toast.confirmed', { reference: appointment.id }),
+        );
         return;
       }
       setDialog({ kind: action, appointment });
     },
-    [runTransition],
+    [runTransition, t],
   );
 
   const columns = useMemo(
@@ -395,7 +403,7 @@ export function AppointmentsPage() {
                   onExported={(format) =>
                     toast({
                       variant: 'success',
-                      title: `Appointments exported (${format.toUpperCase()})`,
+                      title: t('appointments.toast.exported', { format: format.toUpperCase() }),
                     })
                   }
                 />
@@ -464,7 +472,9 @@ export function AppointmentsPage() {
                         });
                         toast({
                           variant: 'success',
-                          title: `Exported ${String(selected.length)} appointments`,
+                          title: t('appointments.toast.exportedSelected', {
+                            count: selected.length,
+                          }),
                         });
                       }}
                     >
@@ -526,13 +536,19 @@ export function AppointmentsPage() {
           ) : (
             <Card padding="compact">
               {list.view === 'day' ? (
-                <CalendarDayView date={list.date} appointments={filtered} onOpen={openDetails} />
+                <CalendarDayView
+                  date={list.date}
+                  appointments={filtered}
+                  onOpen={openDetails}
+                  timeZone={clinic.zone}
+                />
               ) : list.view === 'week' ? (
                 <CalendarWeekView
                   date={list.date}
                   appointments={filtered}
                   onOpen={openDetails}
                   onOpenDay={openDay}
+                  timeZone={clinic.zone}
                 />
               ) : (
                 <CalendarMonthView
@@ -540,6 +556,7 @@ export function AppointmentsPage() {
                   appointments={filtered}
                   onOpen={openDetails}
                   onOpenDay={openDay}
+                  timeZone={clinic.zone}
                 />
               )}
             </Card>
@@ -584,8 +601,8 @@ export function AppointmentsPage() {
                 ? { kind: 'reject', category: rejectCategoryOf(reason), detail: details }
                 : { kind: 'cancel', reason: withDetail(reason, details) },
               dialog.kind === 'reject'
-                ? `${dialog.appointment.id} declined`
-                : `${dialog.appointment.id} cancelled`,
+                ? t('appointments.toast.declined', { reference: dialog.appointment.id })
+                : t('appointments.toast.cancelled', { reference: dialog.appointment.id }),
             )
           }
           onClose={() => setDialog(null)}
@@ -613,8 +630,8 @@ export function AppointmentsPage() {
               dialog.appointment,
               { kind: dialog.kind === 'complete' ? 'complete' : 'no-show' },
               dialog.kind === 'complete'
-                ? `${dialog.appointment.id} marked completed`
-                : `${dialog.appointment.id} marked as no-show`,
+                ? t('appointments.toast.completed', { reference: dialog.appointment.id })
+                : t('appointments.toast.noShow', { reference: dialog.appointment.id }),
             )
           }
           onClose={() => setDialog(null)}

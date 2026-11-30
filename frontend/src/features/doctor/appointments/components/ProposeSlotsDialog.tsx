@@ -154,6 +154,7 @@ export function ProposeSlotsDialog({
           <SlotPicker
             dateLabel={t('appointments.propose.date')}
             date={date}
+            minDate={clinicToday(new Date(), clinic.zone)}
             onDateChange={setDate}
             slots={slots}
             isSelected={isChosen}

@@ -152,6 +152,25 @@ export function isUsableTimeZone(timeZone: string): boolean {
   }
 }
 
+const relativeFormatters = new Map<Locale, Intl.RelativeTimeFormat>();
+
+/**
+ * "today", "tomorrow", "in 3 days", "2 weeks ago" — in the active language,
+ * Latin digits (DEC-009). `numeric: 'auto'` gives the words for ±1 day.
+ */
+export function formatRelative(
+  amount: number,
+  unit: Intl.RelativeTimeFormatUnit,
+  locale: Locale = activeLocale,
+): string {
+  let formatter = relativeFormatters.get(locale);
+  if (formatter === undefined) {
+    formatter = new Intl.RelativeTimeFormat(`${locale}-u-nu-latn`, { numeric: 'auto' });
+    relativeFormatters.set(locale, formatter);
+  }
+  return formatter.format(amount, unit);
+}
+
 /** "Mar 12, 2026, 14:30" */
 export function formatDateTime(value: DateInput, locale: Locale = activeLocale): string {
   return formatDateWith(

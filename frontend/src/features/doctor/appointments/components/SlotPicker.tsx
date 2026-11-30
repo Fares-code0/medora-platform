@@ -1,7 +1,8 @@
 import { Alert } from '@/components/feedback';
 import { Chip, Input } from '@/components/ui';
+import { useT } from '@/i18n';
 
-import { isValidDateKey, todayKey, type DateKey, type SlotAvailability } from '../model/calendar';
+import { isValidDateKey, type DateKey, type SlotAvailability } from '../model/calendar';
 
 /**
  * The date + availability grid the reschedule and propose-times flows share.
@@ -12,6 +13,12 @@ import { isValidDateKey, todayKey, type DateKey, type SlotAvailability } from '.
 export interface SlotPickerProps {
   dateLabel: string;
   date: DateKey;
+  /**
+   * The earliest date offered — the clinic's today (`clinicToday`), not the
+   * device's: a laptop in another zone must not offer the clinic's yesterday
+   * or hide its today.
+   */
+  minDate: DateKey;
   onDateChange: (date: DateKey) => void;
   slots: readonly SlotAvailability[];
   isSelected: (time: string) => boolean;
@@ -25,6 +32,7 @@ export interface SlotPickerProps {
 export function SlotPicker({
   dateLabel,
   date,
+  minDate,
   onDateChange,
   slots,
   isSelected,
@@ -32,6 +40,7 @@ export function SlotPicker({
   simulateBusy,
   full = false,
 }: SlotPickerProps) {
+  const t = useT();
   const conflictCount = slots.filter((s) => s.conflict).length;
 
   return (
@@ -39,7 +48,7 @@ export function SlotPicker({
       <Input
         type="date"
         label={dateLabel}
-        min={todayKey()}
+        min={minDate}
         value={date}
         onChange={(event) => {
           if (isValidDateKey(event.target.value)) onDateChange(event.target.value);
@@ -49,16 +58,16 @@ export function SlotPicker({
       {conflictCount > 0 ? (
         <Alert
           variant="warning"
-          title={`${String(conflictCount)} slot${conflictCount === 1 ? ' is' : 's are'} blocked by existing appointments on this day`}
+          title={t('appointments.slots.blocked', { count: conflictCount })}
         />
       ) : null}
 
       <fieldset>
-        <legend className="text-body-sm font-medium text-text-primary">Available slots</legend>
+        <legend className="text-body-sm font-medium text-text-primary">
+          {t('appointments.slots.legend')}
+        </legend>
         <p className="mt-0.5 text-caption text-text-secondary">
-          {simulateBusy
-            ? 'Mock availability — unavailable slots are booked or outside working preferences.'
-            : 'Slots holding one of your appointments are unavailable. Your working hours are checked when you confirm.'}
+          {simulateBusy ? t('appointments.slots.hintMock') : t('appointments.slots.hint')}
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           {slots.map(({ time, available }) => {
