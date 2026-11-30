@@ -7,7 +7,7 @@ import { Text as RNText } from 'react-native';
 import { normalizeHttpError } from '@/api/errors';
 import type { RootStackParamList } from '@/navigation/routes';
 import { renderWithProviders } from '@/test/render';
-import { formatTime, startOfDayIn } from '@/utils/datetime';
+import { formatDateTime, formatTime, startOfDayIn } from '@/utils/datetime';
 
 import { BookingFlow } from './booking/BookingFlow';
 import { ActionFailureCard } from './components/ActionFailureCard';
@@ -394,6 +394,49 @@ describe("booking in the hospital's zone (#41)", () => {
     );
   });
 
+  it('re-learns the zone, and drops the chosen time, when the patient switches doctor', async () => {
+    platformList();
+    // Doctor A works at a hospital in UTC+14, every other doctor in UTC+9.
+    const zoneOf = (doctorId: string) => (doctorId === 'DR-1001' ? HOSPITAL_ZONE : 'Asia/Tokyo');
+    const listSlots = jest
+      .spyOn(appointmentService, 'listSlots')
+      .mockImplementation(async (doctorId, from) => [
+        {
+          id: `SLOT-${doctorId}`,
+          startsAt: new Date(new Date(from).getTime() + 12 * 3_600_000).toISOString(),
+          durationMin: 30,
+          hospital: { id: `HOS-${doctorId}`, name: 'Hospital', timezone: zoneOf(doctorId) },
+        },
+      ]);
+    renderBooking();
+
+    fireEvent.press(await screen.findByTestId('booking-doctor-DR-1001'));
+    fireEvent.press(await screen.findByTestId('booking-to-time'));
+    await waitFor(() => {
+      const [, from] = listSlots.mock.calls[listSlots.mock.calls.length - 1] ?? [];
+      expect(from).toBe(startOfDayIn(1, HOSPITAL_ZONE).toISOString());
+    });
+    fireEvent.press(await screen.findByTestId('booking-slot-SLOT-DR-1001'));
+    expect(disabled('booking-to-reason')).toBe(false);
+
+    // Back to the doctor step, and a different doctor.
+    fireEvent.press(screen.getByTestId('booking-back'));
+    fireEvent.press(await screen.findByTestId('booking-back'));
+    fireEvent.press(await screen.findByTestId('booking-doctor-DR-1002'));
+    fireEvent.press(await screen.findByTestId('booking-to-time'));
+
+    // The window follows doctor B's hospital, not doctor A's.
+    await waitFor(() => {
+      const [doctorId, from, to] = listSlots.mock.calls[listSlots.mock.calls.length - 1] ?? [];
+      expect(doctorId).toBe('DR-1002');
+      expect(from).toBe(startOfDayIn(1, 'Asia/Tokyo').toISOString());
+      expect(to).toBe(startOfDayIn(2, 'Asia/Tokyo').toISOString());
+    });
+    // Doctor A's time is not carried over to doctor B.
+    await screen.findByTestId('booking-slot-SLOT-DR-1002');
+    expect(disabled('booking-to-reason')).toBe(true);
+  });
+
   it("renders each time in its own hospital's zone when a day spans two", async () => {
     platformList();
     const startsAt = new Date(startOfDayIn(1, PLATFORM).getTime() + 12 * 3_600_000).toISOString();
@@ -418,9 +461,13 @@ describe("booking in the hospital's zone (#41)", () => {
 
     const chipA = await screen.findByTestId('booking-slot-SLOT-A');
     const chipB = screen.getByTestId('booking-slot-SLOT-B');
-    // The same instant reads as two different clock times — one per hospital.
-    expect(within(chipA).getByText(formatTime(startsAt, 'en', 'Asia/Tokyo'))).toBeTruthy();
-    expect(within(chipB).getByText(formatTime(startsAt, 'en', 'America/New_York'))).toBeTruthy();
+    // The same instant reads as two different clock times — one per hospital —
+    // and each chip carries its own local date, since the day window is the
+    // platform's and the two hospitals' calendar days need not agree.
+    expect(within(chipA).getByText(formatDateTime(startsAt, 'en', 'Asia/Tokyo'))).toBeTruthy();
+    expect(
+      within(chipB).getByText(formatDateTime(startsAt, 'en', 'America/New_York')),
+    ).toBeTruthy();
     // No single zone to adopt: the window stays the platform's.
     for (const [, from] of listSlots.mock.calls) {
       expect(from).toBe(startOfDayIn(1, PLATFORM).toISOString());

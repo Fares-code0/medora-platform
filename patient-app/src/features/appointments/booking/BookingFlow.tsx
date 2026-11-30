@@ -119,6 +119,15 @@ function hasSeveralHospitals(slots: readonly BookableSlot[]): boolean {
   return new Set(slots.map((slot) => slot.hospital.id)).size > 1;
 }
 
+/**
+ * Whether one answer spans hospitals in different zones. The day window is
+ * then the platform's, so a time alone could belong to the previous or the
+ * next local day at its hospital: each chip then carries its own date.
+ */
+function hasSeveralZones(slots: readonly BookableSlot[]): boolean {
+  return new Set(slots.map((slot) => slot.hospital.timezone)).size > 1;
+}
+
 export function BookingFlow({ route }: Props) {
   const theme = useTheme();
   const { formatDate, formatDateTime, formatTime } = useDateFormat();
@@ -362,6 +371,18 @@ export function BookingFlow({ route }: Props) {
                     testID={`booking-doctor-${doctor.id}`}
                     doctor={doctor}
                     onPress={() => {
+                      if (doctor.id !== doctorId) {
+                        // A different doctor may work at a hospital in
+                        // another zone: forget the adopted zone so the strip
+                        // and the day window are re-learned from THEIR slots,
+                        // and drop a time chosen from the previous doctor's.
+                        adoptedHospitalZone.current = false;
+                        setHospitalZone(null);
+                        setSlotId(null);
+                        setSlotStartsAt(null);
+                        setSlotHospital(null);
+                        setSlotZone(null);
+                      }
                       setDoctorId(doctor.id);
                       setStep('date');
                     }}
@@ -445,7 +466,11 @@ export function BookingFlow({ route }: Props) {
                         <Chip
                           key={slot.id}
                           testID={`booking-slot-${slot.id}`}
-                          label={formatTime(slot.startsAt, slot.hospital.timezone)}
+                          label={
+                            hasSeveralZones(data)
+                              ? formatDateTime(slot.startsAt, slot.hospital.timezone)
+                              : formatTime(slot.startsAt, slot.hospital.timezone)
+                          }
                           accessibilityLabel={t('booking.slot.a11y', {
                             when: formatDateTime(slot.startsAt, slot.hospital.timezone),
                             hospital: isolate(slot.hospital.name),
