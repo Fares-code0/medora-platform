@@ -99,7 +99,6 @@ const EXCEPTIONS: Record<string, readonly string[]> = {
   // Mask luminance, not paint — white is "fully shown" inside an SVG mask.
   // The visible ink is --color-text-primary / the panel's own accent.
   'shared/components/branding/MedoraIntro.css': ['#ffffff'],
-  'features/auth/layout/BrandPanel.tsx': ['#ffffff'],
   // Theme Playground, compiled out of every build (see DEV_ONLY_FILES). White
   // is the WCAG reference ground `contrastRatio` composites a colour onto…
   'features/theme-playground/model/color.ts': ['#ffffff'],
@@ -183,15 +182,14 @@ describe('palette — application source', () => {
   });
 
   it('reads the primitives only where a non-flipping value is the point', () => {
-    // A component on --palette-* has opted out of theming. The token files
-    // build the roles from them; the auth brand panel holds one look in both
-    // themes on purpose (BrandPanel.css explains why).
+    // A component on --palette-* has opted out of theming. Only the token
+    // files build the roles from them; the fixed-dark auth brand panel that
+    // used to be the one other reader was retired with the split sign-in.
     const readers = sourceFiles(SRC)
       .filter((file) => /var\(--palette-/.test(stripComments(readFileSync(file, 'utf8'))))
       .map(rel)
       .sort();
     expect(readers).toStrictEqual([
-      'features/auth/layout/BrandPanel.css',
       'styles/globals.css',
       'styles/tokens.css',
     ]);

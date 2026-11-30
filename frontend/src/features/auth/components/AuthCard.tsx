@@ -5,8 +5,9 @@ import { cn } from '@/utils/cn';
 
 /**
  * AuthCard — the centered content column shared by every auth page.
- * Renders the brand mark (mobile-visible, since the brand panel is hidden
- * below lg), a title/subtitle header, and the page body. Presentational only.
+ * Renders the brand mark above the content at every width (the layout has no
+ * separate brand panel), a title/subtitle header, and the page body.
+ * Presentational only.
  *
  * `surface="card"` sets the content on the EMR white card (ADR-0005): a
  * `surface` panel with its 1px `border` and `shadow-card` on the gray page,
@@ -35,7 +36,7 @@ export function AuthCard({
   return (
     <div className="w-full max-w-md">
       {showLogo ? (
-        <div className="mb-8 flex justify-center lg:hidden">
+        <div className="mb-8 flex justify-center">
           <Logo size="lg" label="Medora" />
         </div>
       ) : null}

@@ -80,7 +80,7 @@ Primitive  →  --palette-blue-600, --palette-gray-200 …   the 17 approved col
 Semantic   →  --color-surface, --color-primary …          what a colour is FOR; re-pointed per theme
 ```
 
-Components consume the semantic layer through Tailwind (`bg-surface`, `text-text-secondary`, `border-border-strong`, `bg-sidebar`). A semantic token resolves to a primitive, or to a `color-mix(in srgb, …)` of two primitives when a role needs a step between them. `.dark` re-points the semantic tokens and never redeclares a primitive. The one place outside the token files that reads primitives directly is the auth brand panel (`BrandPanel.css`), which holds one look in both themes on purpose; `globals.css` reads them for the high-contrast overrides.
+Components consume the semantic layer through Tailwind (`bg-surface`, `text-text-secondary`, `border-border-strong`, `bg-sidebar`). A semantic token resolves to a primitive, or to a `color-mix(in srgb, …)` of two primitives when a role needs a step between them. `.dark` re-points the semantic tokens and never redeclares a primitive. Outside the token files, only `globals.css` reads primitives directly, for the high-contrast overrides. (The fixed-dark auth brand panel that also read them was retired when sign-in became a single themed column.)
 
 ## 2.2 The Palette
 

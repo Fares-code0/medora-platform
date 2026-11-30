@@ -538,9 +538,11 @@ export function NotificationsPage() {
               ]}
             />
           }
+          // The unread / today / this-week line rides the title row rather
+          // than taking a row of its own above the tabs, so the inbox starts
+          // one line higher; it wraps under the title on a narrow screen.
+          actions={<NotificationSummaryLine summary={summary} loading={listQuery.isPending} />}
         />
-
-        <NotificationSummaryLine summary={summary} loading={listQuery.isPending} />
 
         <Tabs
           aria-label={t('notifications.tabsLabel')}

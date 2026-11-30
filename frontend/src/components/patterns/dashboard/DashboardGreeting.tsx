@@ -34,9 +34,11 @@ export function DashboardGreeting({ name, summary, actions }: DashboardGreetingP
   const today = formatDateWith(now, { weekday: 'long', month: 'long', day: 'numeric' });
 
   return (
-    // One solid tone from the theme, no gradient: the brand tint the
-    // gradient used to start from, laid flat.
-    <div className="rounded-surface border border-border bg-primary-subtle px-4 py-4 md:px-5">
+    // No band of its own: the greeting sits on the page ground the widgets
+    // sit on, so it reads as the dashboard's heading rather than a detached
+    // tinted card. Its text is the theme's primary and secondary ink on
+    // `bg-background`, which holds contrast in both themes.
+    <div data-dashboard-greeting className="pt-1">
       <ContentHeader
         showCaption
         title={t(greetingForHour(now.getHours()), { name })}
