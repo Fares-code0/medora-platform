@@ -3,6 +3,8 @@
  * All formatting goes through Intl; no date library until one is needed.
  */
 
+import { formatLocale, formatRelative } from '@/i18n';
+
 const DAY_MS = 86_400_000;
 
 /**
@@ -43,4 +45,26 @@ export function relativeDayLabel(iso: string): string {
           : ([abs, 'day'] as const);
   const phrase = `${String(unit[0])} ${unit[1]}${unit[0] === 1 ? '' : 's'}`;
   return diff < 0 ? `${phrase} ago` : `in ${phrase}`;
+}
+
+/**
+ * `relativeDayLabel` in the app's language: "Today", "Yesterday", "3 weeks
+ * ago" in English, «اليوم», «أمس», «قبل 3 أسابيع» in Arabic (Latin digits,
+ * DEC-009) — the same buckets, through `Intl.RelativeTimeFormat`. The first
+ * letter is capitalised for the languages that have case, since the label
+ * stands alone at the start of a line.
+ */
+export function localizedRelativeDayLabel(iso: string): string {
+  const diff = dayDiffFromToday(iso);
+  const abs = Math.abs(diff);
+  const [amount, unit]: readonly [number, Intl.RelativeTimeFormatUnit] =
+    abs >= 365
+      ? [Math.round(abs / 365), 'year']
+      : abs >= 30
+        ? [Math.round(abs / 30), 'month']
+        : abs >= 7
+          ? [Math.round(abs / 7), 'week']
+          : [abs, 'day'];
+  const text = formatRelative(diff < 0 ? -amount : amount, unit);
+  return text.charAt(0).toLocaleUpperCase(formatLocale()) + text.slice(1);
 }

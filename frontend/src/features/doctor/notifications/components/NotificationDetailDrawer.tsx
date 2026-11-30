@@ -18,8 +18,9 @@ import { useNavigate } from 'react-router-dom';
 import { Stack } from '@/components/layout';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Badge, Button, Drawer } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
-import { formatDate, formatTime, relativeDayLabel } from '@/utils/dates';
+import { formatDate, formatTime, localizedRelativeDayLabel } from '@/utils/dates';
 
 import { notificationCapabilities } from '../model/capabilities';
 import type { NotificationPatch } from '../model/notification-service';
@@ -53,9 +54,18 @@ export function NotificationDetailDrawer({
   onDelete,
 }: NotificationDetailDrawerProps) {
   const navigate = useNavigate();
+  const t = useT();
 
   if (notification === null) {
-    return <Drawer open={false} onClose={onClose} title="Notification" size="md" children={null} />;
+    return (
+      <Drawer
+        open={false}
+        onClose={onClose}
+        title={t('notifications.detail.title')}
+        size="md"
+        children={null}
+      />
+    );
   }
 
   const one = [notification.id];
@@ -72,7 +82,7 @@ export function NotificationDetailDrawer({
     <Drawer
       open
       onClose={onClose}
-      title="Notification"
+      title={t('notifications.detail.title')}
       size="md"
       footer={
         <>
@@ -81,7 +91,7 @@ export function NotificationDetailDrawer({
             leadingIcon={notification.read ? Mail : MailOpen}
             onClick={() => onPatch(one, { read: !notification.read })}
           >
-            {notification.read ? 'Mark unread' : 'Mark read'}
+            {notification.read ? t('notifications.bulk.markUnread') : t('notifications.bulk.markRead')}
           </Button>
           {notificationCapabilities.organize ? (
             <Button
@@ -92,7 +102,7 @@ export function NotificationDetailDrawer({
                 onClose();
               }}
             >
-              {notification.archived ? 'Unarchive' : 'Archive'}
+              {notification.archived ? t('notifications.detail.unarchive') : t('notifications.row.archive')}
             </Button>
           ) : null}
           {notificationCapabilities.remove ? (
@@ -101,7 +111,7 @@ export function NotificationDetailDrawer({
               leadingIcon={Trash2}
               onClick={() => onDelete(notification)}
             >
-              Delete
+              {t('notifications.row.delete')}
             </Button>
           ) : null}
         </>
@@ -114,7 +124,7 @@ export function NotificationDetailDrawer({
             <h3 className="text-body font-semibold text-text-primary">{notification.title}</h3>
             <p className="mt-0.5 text-caption tabular-nums text-text-tertiary">
               {formatDate(notification.createdAt)} · {formatTime(notification.createdAt)} ·{' '}
-              {relativeDayLabel(notification.createdAt)}
+              {localizedRelativeDayLabel(notification.createdAt)}
             </p>
           </div>
         </div>
@@ -122,8 +132,8 @@ export function NotificationDetailDrawer({
         <p className="text-body-sm text-text-secondary">{notification.body}</p>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="neutral">{categoryMeta.label}</Badge>
-          <Badge variant="neutral">{NOTIFICATION_KIND_META[notification.kind].label}</Badge>
+          <Badge variant="neutral">{t(categoryMeta.labelKey)}</Badge>
+          <Badge variant="neutral">{t(NOTIFICATION_KIND_META[notification.kind].labelKey)}</Badge>
           <Badge
             variant={
               notification.priority === 'critical'
@@ -133,31 +143,33 @@ export function NotificationDetailDrawer({
                   : 'neutral'
             }
           >
-            {priorityMeta.label} priority
+            {t('notifications.priority.badge', { priority: t(priorityMeta.labelKey) })}
           </Badge>
         </div>
 
         <FactGrid>
-          <Fact label="Sender">{notification.sender}</Fact>
-          <Fact label="Category">{categoryMeta.label}</Fact>
-          {related.patientName ? <Fact label="Patient">{related.patientName}</Fact> : null}
+          <Fact label={t('notifications.detail.sender')}>{notification.sender}</Fact>
+          <Fact label={t('notifications.detail.category')}>{t(categoryMeta.labelKey)}</Fact>
+          {related.patientName ? (
+            <Fact label={t('notifications.detail.patient')}>{related.patientName}</Fact>
+          ) : null}
           {related.recordId ? (
-            <Fact label="Medical record">
+            <Fact label={t('notifications.detail.medicalRecord')}>
               <span className="font-mono">{related.recordId}</span>
             </Fact>
           ) : null}
           {related.labId ? (
-            <Fact label="Lab order">
+            <Fact label={t('notifications.detail.labOrder')}>
               <span className="font-mono">{related.labId}</span>
             </Fact>
           ) : null}
           {related.prescriptionId ? (
-            <Fact label="Prescription">
+            <Fact label={t('notifications.detail.prescription')}>
               <span className="font-mono">{related.prescriptionId}</span>
             </Fact>
           ) : null}
           {related.appointmentId ? (
-            <Fact label="Appointment">
+            <Fact label={t('notifications.detail.appointment')}>
               <span className="font-mono">{related.appointmentId}</span>
             </Fact>
           ) : null}
@@ -171,7 +183,7 @@ export function NotificationDetailDrawer({
               leadingIcon={UserRound}
               onClick={() => go(routes.doctor.patient(related.patientId ?? ''))}
             >
-              View patient
+              {t('notifications.detail.viewPatient')}
             </Button>
             {related.recordId ? (
               <Button
@@ -182,7 +194,7 @@ export function NotificationDetailDrawer({
                   go(`${routes.doctor.medicalRecords}?patient=${related.patientId ?? ''}`)
                 }
               >
-                Medical record
+                {t('notifications.detail.medicalRecord')}
               </Button>
             ) : null}
             {related.labId ? (
@@ -192,7 +204,7 @@ export function NotificationDetailDrawer({
                 leadingIcon={FlaskConical}
                 onClick={() => go(`${routes.doctor.labs}?patient=${related.patientId ?? ''}`)}
               >
-                Lab results
+                {t('notifications.detail.labResults')}
               </Button>
             ) : null}
             {related.prescriptionId ? (
@@ -202,7 +214,7 @@ export function NotificationDetailDrawer({
                 leadingIcon={Pill}
                 onClick={() => go(`${routes.doctor.pharmacy}?patient=${related.patientId ?? ''}`)}
               >
-                Prescriptions
+                {t('notifications.detail.prescriptions')}
               </Button>
             ) : null}
             {related.appointmentId ? (
@@ -212,7 +224,7 @@ export function NotificationDetailDrawer({
                 leadingIcon={Calendar}
                 onClick={() => go(routes.doctor.appointments)}
               >
-                Appointments
+                {t('notifications.category.appointments')}
               </Button>
             ) : null}
           </div>
@@ -226,7 +238,9 @@ export function NotificationDetailDrawer({
               leadingIcon={Star}
               onClick={() => onPatch(one, { favorite: !notification.favorite })}
             >
-              {notification.favorite ? 'Remove favorite' : 'Add to favorites'}
+              {notification.favorite
+                ? t('notifications.row.removeFavorite')
+                : t('notifications.row.addFavorite')}
             </Button>
             <Button
               variant="ghost"
@@ -234,15 +248,14 @@ export function NotificationDetailDrawer({
               leadingIcon={notification.pinned ? PinOff : Pin}
               onClick={() => onPatch(one, { pinned: !notification.pinned })}
             >
-              {notification.pinned ? 'Unpin' : 'Pin to top'}
+              {notification.pinned ? t('notifications.row.unpin') : t('notifications.row.pin')}
             </Button>
           </div>
         ) : null}
 
         {related.recordId || related.labId || related.prescriptionId ? (
           <p className="text-caption text-text-secondary">
-            Entity links open the module filtered to this patient — direct deep links land here when
-            the API provides canonical ids.
+            {t('notifications.detail.linksNote')}
           </p>
         ) : null}
       </Stack>

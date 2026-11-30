@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAuth, useToast } from '@/app/providers';
+import { useT } from '@/i18n';
 
 import { notificationKeys } from '../api/useNotificationsQuery';
 import { DEFAULT_NOTIFICATION_PREFERENCES, type NotificationPreferences } from '../model/types';
@@ -45,6 +46,7 @@ export function useNotificationPreferences({
   const userId = user?.id ?? 'anonymous';
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT();
   const latest = useRef(0);
 
   const queryKey = useMemo(
@@ -75,8 +77,8 @@ export function useNotificationPreferences({
       }
       toast({
         variant: 'error',
-        title: 'Could not save notification preferences',
-        description: 'That change was not kept. Your previous setting is shown.',
+        title: t('notifications.prefs.saveFailed.title'),
+        description: t('notifications.prefs.saveFailed.body'),
       });
     },
   });

@@ -1,4 +1,5 @@
 import type { ActiveFilter } from '@/components/patterns';
+import type { TranslateFn } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import {
@@ -38,24 +39,28 @@ export function isValidDateKey(value: string): boolean {
  * (`status`) is the page's navigation, which already shows it selected, so
  * it is not repeated as a removable chip.
  */
-export function toActiveFilterChips(filters: NotificationListFilters): readonly ActiveFilter[] {
+export function toActiveFilterChips(
+  filters: NotificationListFilters,
+  t: TranslateFn,
+): readonly ActiveFilter[] {
   const chips: ActiveFilter[] = [];
   if (filters.category) {
-    chips.push({
-      id: 'category',
-      label: `Category: ${NOTIFICATION_CATEGORY_META[filters.category].label}`,
-    });
+    const value = t(NOTIFICATION_CATEGORY_META[filters.category].labelKey);
+    chips.push({ id: 'category', label: t('notifications.chip.category', { value }) });
   }
   if (filters.priority) {
-    chips.push({
-      id: 'priority',
-      label: `Priority: ${NOTIFICATION_PRIORITY_META[filters.priority].label}`,
-    });
+    const value = t(NOTIFICATION_PRIORITY_META[filters.priority].labelKey);
+    chips.push({ id: 'priority', label: t('notifications.chip.priority', { value }) });
   }
   if (filters.kind) {
-    chips.push({ id: 'kind', label: `Type: ${NOTIFICATION_KIND_META[filters.kind].label}` });
+    const value = t(NOTIFICATION_KIND_META[filters.kind].labelKey);
+    chips.push({ id: 'kind', label: t('notifications.chip.kind', { value }) });
   }
-  if (filters.from) chips.push({ id: 'from', label: `From: ${formatDate(filters.from)}` });
-  if (filters.to) chips.push({ id: 'to', label: `To: ${formatDate(filters.to)}` });
+  if (filters.from) {
+    chips.push({ id: 'from', label: t('notifications.chip.from', { value: formatDate(filters.from) }) });
+  }
+  if (filters.to) {
+    chips.push({ id: 'to', label: t('notifications.chip.to', { value: formatDate(filters.to) }) });
+  }
   return chips;
 }

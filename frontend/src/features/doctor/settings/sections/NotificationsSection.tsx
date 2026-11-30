@@ -2,6 +2,7 @@ import { Bell, Clock, Layers } from 'lucide-react';
 
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Input, Switch } from '@/components/ui';
+import { useT } from '@/i18n';
 import {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CATEGORY_META,
@@ -61,6 +62,7 @@ function NotificationPreferencesForm({
   preferences: NotificationPreferences;
   update: ReturnType<typeof useNotificationPreferences>['update'];
 }) {
+  const t = useT();
   const bindQuietTime = (key: 'from' | 'to') => ({
     value: preferences.quietHours[key],
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -84,11 +86,11 @@ function NotificationPreferencesForm({
           {NOTIFICATION_CHANNELS.map((channel) => (
             <SettingsRow
               key={channel}
-              title={NOTIFICATION_CHANNEL_META[channel].label}
-              description={NOTIFICATION_CHANNEL_META[channel].description}
+              title={t(NOTIFICATION_CHANNEL_META[channel].labelKey)}
+              description={t(NOTIFICATION_CHANNEL_META[channel].descriptionKey)}
               control={
                 <Switch
-                  aria-label={NOTIFICATION_CHANNEL_META[channel].label}
+                  aria-label={t(NOTIFICATION_CHANNEL_META[channel].labelKey)}
                   checked={preferences.channels[channel]}
                   onCheckedChange={(checked) =>
                     update((previous) => ({
@@ -151,11 +153,11 @@ function NotificationPreferencesForm({
           {NOTIFICATION_CATEGORIES.map((category) => (
             <SettingsRow
               key={category}
-              title={NOTIFICATION_CATEGORY_META[category].label}
+              title={t(NOTIFICATION_CATEGORY_META[category].labelKey)}
               description={category === 'security' ? 'Always on for account safety.' : undefined}
               control={
                 <Switch
-                  aria-label={NOTIFICATION_CATEGORY_META[category].label}
+                  aria-label={t(NOTIFICATION_CATEGORY_META[category].labelKey)}
                   checked={preferences.categories[category]}
                   disabled={category === 'security'}
                   onCheckedChange={(checked) =>

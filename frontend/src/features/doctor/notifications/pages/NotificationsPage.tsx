@@ -34,7 +34,7 @@ import {
   type TabItem,
 } from '@/components/ui';
 import { useDisclosure } from '@/hooks/useDisclosure';
-import { useT, type MessageKey } from '@/i18n';
+import { useT, type MessageKey, type PluralMessageKey } from '@/i18n';
 import { routes } from '@/routes';
 import { pageSlice } from '@/utils/pagination';
 
@@ -98,19 +98,20 @@ const VIEWS: readonly NotificationStatusFilter[] = notificationCapabilities.orga
   ? NOTIFICATION_STATUS_FILTERS
   : NOTIFICATION_STATUS_FILTERS.filter((view) => view !== 'starred' && view !== 'archived');
 
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${String(count)} ${count === 1 ? one : many}`;
-
-/** What a bulk patch did, for its toast: "3 notifications marked as read". */
-function bulkVerb(patch: NotificationPatch): string {
-  if (patch.read === true) return 'marked as read';
-  if (patch.read === false) return 'marked as unread';
-  if (patch.archived === true) return 'archived';
-  if (patch.archived === false) return 'moved to the inbox';
-  if (patch.favorite === true) return 'starred';
-  if (patch.favorite === false) return 'unstarred';
-  if (patch.pinned === true) return 'pinned';
-  return 'unpinned';
+/**
+ * What a bulk patch did, for its toast: "3 notifications marked as read". A
+ * whole plural message per outcome rather than a count glued to an English
+ * verb, so each language words the sentence (and agrees the noun) itself.
+ */
+function bulkDoneKey(patch: NotificationPatch): PluralMessageKey {
+  if (patch.read === true) return 'notifications.done.markedRead';
+  if (patch.read === false) return 'notifications.done.markedUnread';
+  if (patch.archived === true) return 'notifications.done.archived';
+  if (patch.archived === false) return 'notifications.done.movedToInbox';
+  if (patch.favorite === true) return 'notifications.done.starred';
+  if (patch.favorite === false) return 'notifications.done.unstarred';
+  if (patch.pinned === true) return 'notifications.done.pinned';
+  return 'notifications.done.unpinned';
 }
 
 const VIEW_EMPTY: Record<
@@ -207,7 +208,7 @@ export function NotificationsPage() {
           if (options?.bulk) {
             toast({
               variant: 'success',
-              title: `${plural(ids.length, 'notification')} ${bulkVerb(value)}`,
+              title: t(bulkDoneKey(value), { count: ids.length }),
             });
           }
         },
@@ -245,7 +246,7 @@ export function NotificationsPage() {
     [],
   );
 
-  const activeChips = toActiveFilterChips(list.filters);
+  const activeChips = toActiveFilterChips(list.filters, t);
   const view = list.filters.status;
   const isNarrowed = list.q !== '' || list.facetCount > 0;
   const drawerFacetCount = activeChips.filter((chip) => chip.id !== 'category').length;
@@ -313,10 +314,10 @@ export function NotificationsPage() {
           aria-label={t('notifications.filter.category')}
           containerClassName="min-w-[8.5rem] flex-1 basis-[8.5rem] sm:w-44 sm:flex-none sm:basis-auto"
           options={[
-            { value: ALL_CATEGORIES, label: 'All categories' },
+            { value: ALL_CATEGORIES, label: t('notifications.allCategories') },
             ...NOTIFICATION_CATEGORIES.map((category) => ({
               value: category,
-              label: NOTIFICATION_CATEGORY_META[category].label,
+              label: t(NOTIFICATION_CATEGORY_META[category].labelKey),
             })),
           ]}
           value={list.filters.category ?? ALL_CATEGORIES}
@@ -329,7 +330,7 @@ export function NotificationsPage() {
           containerClassName="min-w-[8.5rem] flex-1 basis-[8.5rem] sm:w-40 sm:flex-none sm:basis-auto"
           options={NOTIFICATION_SORTS.map((sort) => ({
             value: sort,
-            label: NOTIFICATION_SORT_LABELS[sort],
+            label: t(NOTIFICATION_SORT_LABELS[sort]),
           }))}
           value={list.sort}
           onChange={(value) => {
@@ -409,7 +410,7 @@ export function NotificationsPage() {
       {selectedIds.length > 0 ? (
         <>
           <p role="status" className="text-body-sm font-medium text-primary">
-            {selectedIds.length} selected
+            {t('notifications.selectedCount', { count: selectedIds.length })}
           </p>
           <div className="flex flex-wrap items-center gap-1">
             <Button
@@ -580,12 +581,12 @@ export function NotificationsPage() {
             const count = confirmDelete.length;
             deleteMutation.mutate(confirmDelete, {
               onSuccess: () =>
-                toast({ variant: 'success', title: `${plural(count, 'notification')} deleted` }),
+                toast({ variant: 'success', title: t('notifications.done.deleted', { count }) }),
               onError: () =>
                 toast({
                   variant: 'error',
-                  title: `Could not delete ${count === 1 ? 'the notification' : plural(count, 'notification')}`,
-                  description: 'The list shows what was kept.',
+                  title: t('notifications.deleteFailed', { count }),
+                  description: t('notifications.deleteFailed.body'),
                 }),
             });
             setSelectedIds([]);
@@ -607,13 +608,13 @@ export function NotificationsPage() {
             onSuccess: (count) =>
               toast({
                 variant: 'success',
-                title: `${String(count)} read notification${count === 1 ? '' : 's'} archived`,
+                title: t('notifications.done.archivedRead', { count }),
               }),
             onError: () =>
               toast({
                 variant: 'error',
-                title: 'Could not archive read notifications',
-                description: 'Nothing was moved.',
+                title: t('notifications.archiveReadFailed'),
+                description: t('notifications.archiveReadFailed.body'),
               }),
           });
           setConfirmClearRead(false);

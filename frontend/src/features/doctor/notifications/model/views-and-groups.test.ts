@@ -123,12 +123,13 @@ describe('day grouping', () => {
     const sorted = sortNotifications(rows, 'newest');
     const groups = groupNotifications(sorted, 'newest');
 
-    expect(groups?.map((group) => group.label)).toEqual([
-      'Pinned',
-      'Today',
-      'Yesterday',
-      'Earlier this week',
-      'Older',
+    // The model names each group by message key; the page translates it.
+    expect(groups?.map((group) => group.labelKey)).toEqual([
+      'notifications.group.pinned',
+      'notifications.group.today',
+      'notifications.group.yesterday',
+      'notifications.group.thisWeek',
+      'notifications.group.older',
     ]);
     expect(groups?.flatMap((group) => ids(group.notifications))).toEqual(ids(sorted));
   });
