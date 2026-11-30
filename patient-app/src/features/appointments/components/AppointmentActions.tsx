@@ -9,7 +9,7 @@ import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
 import { useRetryWait } from '@/utils/useRetryWait';
 
-import { classifyActionError, type ActionFailure } from '../errors';
+import { classifyActionError, waitsBeforeRetry, type ActionFailure } from '../errors';
 import { useCancelAppointment } from '../hooks';
 import type { AppointmentDetail, CancelReasonCode } from '../model/types';
 
@@ -89,7 +89,7 @@ export function AppointmentActions({
     } catch (error) {
       const classified = classifyActionError(error, 'appointment');
       setFailure(classified);
-      setLimited(classified.kind === 'rate_limited' ? classified : null);
+      setLimited(waitsBeforeRetry(classified) ? classified : null);
       announce(t(classified.messageKey, classified.messageParams));
     } finally {
       inFlight.current = false;

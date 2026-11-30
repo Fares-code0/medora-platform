@@ -638,8 +638,7 @@ export const ar: Messages = {
   'department.doctors': 'أطباء هذا القسم',
   'department.empty.title': 'لا يوجد أطباء مدرجون هنا بعد',
   'department.empty.body': 'جرّب قسمًا آخر، أو ابحث بالاسم من صفحة البحث عن طبيب.',
-  'clinic.singleClinicNote':
-    'عرض المسافة إلى المستشفى ليس جزءًا من هذه النسخة.',
+  'clinic.singleClinicNote': 'عرض المسافة إلى المستشفى ليس جزءًا من هذه النسخة.',
   // The backend sends `Weekday` as a lowercase literal. An unrecognised
   // value falls back to the server's own string rather than to a guess.
   'weekday.sunday': 'الأحد',
@@ -677,7 +676,7 @@ export const ar: Messages = {
   'appointments.loadMore': 'عرض مواعيد أسبق',
   'appointments.loadMore.upcoming': 'عرض مواعيد لاحقة',
   'appointments.loadMore.hint': 'يُعرض {shown} من {total}. يحمّل الصفحة التالية.',
-  'appointment.clinicTime': 'معروض بتوقيت العيادة.',
+  'appointment.clinicTime': 'معروض بتوقيت المستشفى.',
   'appointments.end': 'هذه جميع الـ {total}.',
   'appointments.card.a11y': '{when} مع {doctor}، {specialty}',
   'appointments.card.hint': 'يفتح الموعد',
@@ -720,6 +719,14 @@ export const ar: Messages = {
   'appointment.error.busy': 'يجري تحديث جدول الطبيب. لم يتغيّر شيء — حاول مرة أخرى بعد قليل.',
   'appointment.error.rateLimited': 'طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد {seconds} ثانية.',
   'appointment.error.rateLimitedNoWait': 'طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد قليل.',
+  'appointment.error.limitUnavailable':
+    'تعذّر تنفيذ ذلك الآن. لم يتغيّر شيء — حاول مرة أخرى بعد {seconds} ثانية.',
+  'appointment.error.limitUnavailableNoWait':
+    'تعذّر تنفيذ ذلك الآن. لم يتغيّر شيء — حاول مرة أخرى بعد قليل.',
+  'appointment.error.limitReached':
+    'لقد بلغت الحد الأقصى للمواعيد القادمة. ألغِ موعدًا لم تعد بحاجة إليه قبل حجز موعد آخر.',
+  'appointment.error.requestExpired':
+    'انتهت صلاحية هذا الطلب قبل أن يقرّر المستشفى، لذا لا يوجد ما يمكن سحبه. لم يتغيّر موعدك.',
   'appointment.cancel.reasonLabel': 'سبب الإلغاء',
   'appointment.cancel.noteLabel': 'أضف ملاحظة (اختياري)',
   'appointment.cancel.noteHint': '{used} من {max} حرفًا.',
@@ -791,6 +798,7 @@ export const ar: Messages = {
   'reschedule.status.rejected': 'لم تتم الموافقة',
   'reschedule.status.withdrawn': 'تم سحبه',
   'reschedule.status.superseded': 'لم يعد مطلوبًا',
+  'reschedule.status.expired': 'منتهي الصلاحية',
   'reschedule.pending.title': 'طلب تغيير الموعد قيد الانتظار',
   'reschedule.pending.requested': 'طلبتَ الوقت {when}.',
   'reschedule.yourNote': 'ملاحظتك: {note}',

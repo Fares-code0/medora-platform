@@ -745,10 +745,10 @@ export const en = {
   'appointments.loadMore.upcoming': 'Show later appointments',
   'appointments.loadMore.hint': 'Showing {shown} of {total}. Loads the next page.',
   'appointments.end': 'That is all {total} of them.',
-  // Shown only when the phone is in a different zone from the clinic.
-  // The time is always the clinic's; this says so, once, where a patient
-  // is deciding when to leave.
-  'appointment.clinicTime': 'Shown in the clinic’s time zone.',
+  // Shown only when the phone is in a different zone from the hospital.
+  // The time is always the hospital's (issue #41); this says so, once,
+  // where a patient is deciding when to leave.
+  'appointment.clinicTime': 'Shown in the hospital’s time zone.',
   'appointments.card.a11y': '{when} with {doctor}, {specialty}',
   'appointments.card.hint': 'Opens the appointment',
   'appointments.card.a11yHospital': '{when} with {doctor}, {specialty}, at {hospital}',
@@ -796,6 +796,14 @@ export const en = {
     "The doctor's schedule is being updated. Nothing was changed — try again in a moment.",
   'appointment.error.rateLimited': 'Too many requests just now. Try again in {seconds}s.',
   'appointment.error.rateLimitedNoWait': 'Too many requests just now. Try again in a moment.',
+  'appointment.error.limitUnavailable':
+    'This cannot be done just now. Nothing was changed — try again in {seconds}s.',
+  'appointment.error.limitUnavailableNoWait':
+    'This cannot be done just now. Nothing was changed — try again in a moment.',
+  'appointment.error.limitReached':
+    'You have reached the limit of upcoming appointments. Cancel one you no longer need before booking another.',
+  'appointment.error.requestExpired':
+    'This request expired before the hospital decided, so there is nothing to withdraw. Your appointment has not changed.',
   'appointment.cancel.reasonLabel': 'Reason for cancelling',
   'appointment.cancel.noteLabel': 'Add a note (optional)',
   'appointment.cancel.noteHint': '{used} of {max} characters.',
@@ -871,6 +879,7 @@ export const en = {
   'reschedule.status.rejected': 'Not approved',
   'reschedule.status.withdrawn': 'Withdrawn',
   'reschedule.status.superseded': 'No longer needed',
+  'reschedule.status.expired': 'Expired',
   'reschedule.pending.title': 'Reschedule requested',
   'reschedule.pending.requested': 'You asked for {when}.',
   'reschedule.yourNote': 'Your note: {note}',
@@ -1083,16 +1092,15 @@ export const en = {
   // Disclaimers ARE on the near side of the catalogue's clinical line
   // (see this file's header): they say what Medora is not, which is
   // product and legal copy.
-  'ai.disclaimer.body': 'The health assistant gives general information only. It is software, not a doctor. It is not a diagnosis, and it is not for emergencies.',
-
+  'ai.disclaimer.body':
+    'The health assistant gives general information only. It is software, not a doctor. It is not a diagnosis, and it is not for emergencies.',
 
   'ai.home.title': 'Medora Assistant',
   'ai.home.subtitle': 'Two assistants, for two different things. Choose the one you need.',
-  'ai.home.entry': 'Ask a general health question, or ask about your own appointments, tests and insurance.',
+  'ai.home.entry':
+    'Ask a general health question, or ask about your own appointments, tests and insurance.',
   'ai.home.entry.hint': 'Opens the two assistants.',
   'ai.home.safety': 'Before you use it',
-
-
 
   'ai.safety.emergency.title': 'This is not for emergencies',
   'ai.safety.emergency.body':
@@ -1169,9 +1177,6 @@ export const en = {
   'ai.composer.placeholder': 'Type your question',
   'ai.composer.send': 'Send',
   'ai.composer.disabled': 'Not available yet',
-
-
-
 
   // The intake vocabulary. Plain descriptions, not clinical terms — the
   // point of the screen is that a patient can say what they notice.

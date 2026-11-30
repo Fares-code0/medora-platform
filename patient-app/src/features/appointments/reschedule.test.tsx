@@ -21,7 +21,7 @@ import { appointmentService } from './service';
  * the hospital approves, and the requested time is not held.
  */
 
-const HOSPITAL = { id: 'HOS-1', name: 'Medora Central' };
+const HOSPITAL = { id: 'HOS-1', name: 'Medora Central', timezone: 'Asia/Amman' };
 
 function request(
   status: RescheduleRequestStatus = 'pending',
@@ -115,7 +115,10 @@ describe('the request screen', () => {
 
   it('offers only this hospital’s times, and sends the slot with the note', async () => {
     const send = jest.spyOn(appointmentService, 'requestReschedule').mockResolvedValue(request());
-    const view = setup([slot('SL-2', 48), slot('SL-X', 50, { id: 'HOS-9', name: 'Other' })]);
+    const view = setup([
+      slot('SL-2', 48),
+      slot('SL-X', 50, { id: 'HOS-9', name: 'Other', timezone: 'Asia/Amman' }),
+    ]);
 
     fireEvent.press(await view.findByTestId('reschedule-slot-SL-2'));
     expect(view.queryByTestId('reschedule-slot-SL-X')).toBeNull();
@@ -264,6 +267,34 @@ describe('status on the appointment detail', () => {
 
     expect(await view.findByText(/no longer available/)).toBeTruthy();
     expect(view.queryByText(/Someone else booked that time/)).toBeNull();
+  });
+
+  it("renders a lapsed request as Expired, not as the hospital's words (D7, #97)", async () => {
+    // The server stores a lapsed request as `superseded` with the marker
+    // `decisionReason: 'expired'` — its own marker, not a hospital note.
+    const view = renderDetail(detail(), [
+      request('superseded', { id: 'RR-9', decisionReason: 'expired' }),
+    ]);
+
+    expect(await view.findByTestId('reschedule-history-RR-9')).toBeTruthy();
+    expect(view.getByText('Expired')).toBeTruthy();
+    expect(view.queryByText('No longer needed')).toBeNull();
+    expect(view.queryByText(/The hospital said/)).toBeNull();
+  });
+
+  it('says the request expired when the withdraw answers 409 request_expired (#97)', async () => {
+    jest
+      .spyOn(appointmentService, 'withdrawRescheduleRequest')
+      .mockRejectedValue(conflict('request_expired'));
+    const view = renderDetail(detail({ pendingRescheduleRequest: request() }));
+
+    fireEvent.press(await view.findByTestId('reschedule-withdraw'));
+    await act(async () => {
+      fireEvent.press(view.getByTestId('reschedule-withdraw-sheet-confirm'));
+    });
+
+    expect(await view.findByText(/This request expired before the hospital decided/)).toBeTruthy();
+    expect(view.queryByText(/changed while you were working on it/)).toBeNull();
   });
 
   it('offers the reschedule button only because availableActions says so', async () => {

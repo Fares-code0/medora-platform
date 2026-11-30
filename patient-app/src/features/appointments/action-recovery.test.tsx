@@ -66,7 +66,7 @@ function detail(overrides: Partial<AppointmentDetail> = {}): AppointmentDetail {
     notes: null,
     cancelledReason: null,
     clinicTimezone: 'Asia/Amman',
-    hospital: { id: 'HOS-1', name: 'Medora Clinic' },
+    hospital: { id: 'HOS-1', name: 'Medora Clinic', timezone: 'Asia/Amman' },
     availableActions: ['cancel', 'reschedule'],
     pendingRescheduleRequest: null,
     events: [],
