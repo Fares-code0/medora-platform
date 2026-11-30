@@ -17,7 +17,7 @@ import {
   Textarea,
   type BadgeVariant,
 } from '@/components/ui';
-import { useT, type MessageKey, type TranslateFn } from '@/i18n';
+import { isolate, useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 
@@ -75,6 +75,18 @@ const STATUS_VARIANT: Readonly<Record<RescheduleRequestStatus, BadgeVariant>> = 
   withdrawn: 'neutral',
   superseded: 'neutral',
 };
+
+/**
+ * The badge for a request. A lapsed request is stored `superseded` with
+ * `decisionReason: 'expired'` (D7, no `expired` status exists): it reads
+ * "Expired", not as a request some other change replaced.
+ */
+function statusBadge(request: RescheduleRequest): { key: MessageKey; variant: BadgeVariant } {
+  if (request.status === 'superseded' && request.decisionReason === 'expired') {
+    return { key: 'rescheduleRequests.status.expired', variant: 'neutral' };
+  }
+  return { key: STATUS_KEY[request.status], variant: STATUS_VARIANT[request.status] };
+}
 
 const atIn = (iso: string, zone: string | null) =>
   `${formatDateIn(iso, zone)} ${formatTimeIn(iso, zone)}`;
@@ -266,6 +278,17 @@ export function RescheduleRequestsPage() {
               <Skeleton className="h-20 w-full" />
               <Skeleton className="h-20 w-full" />
             </Stack>
+          ) : query.isError && isApiError(query.error) && query.error.kind === 'forbidden' ? (
+            /*
+             * 403 (`forbidden`, `hospital_scope_required`,
+             * `clinical_standing_required`): this account may not use the
+             * queue. Retrying cannot change that, so no Retry is offered.
+             */
+            <ErrorState
+              title={t('rescheduleRequests.forbidden.title')}
+              description={t('rescheduleRequests.forbidden.body')}
+              headingLevel="h2"
+            />
           ) : query.isError ? (
             <ErrorState
               title={t('rescheduleRequests.error')}
@@ -294,7 +317,9 @@ export function RescheduleRequestsPage() {
                     <li key={request.id} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="text-body-sm font-medium text-text-primary">{patient}</p>
+                          <p dir="auto" className="text-body-sm font-medium text-text-primary">
+                            {patient}
+                          </p>
                           <Link
                             to={routes.doctor.appointment(request.appointmentId)}
                             className="mt-0.5 inline-block rounded font-mono text-caption text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
@@ -306,8 +331,8 @@ export function RescheduleRequestsPage() {
                             {request.appointmentId}
                           </Link>
                         </div>
-                        <Badge variant={STATUS_VARIANT[request.status]}>
-                          {t(STATUS_KEY[request.status])}
+                        <Badge variant={statusBadge(request).variant}>
+                          {t(statusBadge(request).key)}
                         </Badge>
                       </div>
 
@@ -363,7 +388,9 @@ export function RescheduleRequestsPage() {
                               leadingIcon={Check}
                               disabled={decide.isPending}
                               onClick={() => setApproving(request)}
-                              aria-label={t('rescheduleRequests.approveLabel', { patient })}
+                              aria-label={t('rescheduleRequests.approveLabel', {
+                                patient: isolate(patient),
+                              })}
                             >
                               {t('rescheduleRequests.approve')}
                             </Button>
@@ -377,7 +404,9 @@ export function RescheduleRequestsPage() {
                               setRejectError(null);
                               setRejecting(request);
                             }}
-                            aria-label={t('rescheduleRequests.rejectLabel', { patient })}
+                            aria-label={t('rescheduleRequests.rejectLabel', {
+                              patient: isolate(patient),
+                            })}
                           >
                             {t('rescheduleRequests.reject')}
                           </Button>
@@ -412,7 +441,7 @@ export function RescheduleRequestsPage() {
           approving === null
             ? undefined
             : t('rescheduleRequests.confirmApprove.body', {
-                patient: patientLabel(t, approving, approvingAppointment),
+                patient: isolate(patientLabel(t, approving, approvingAppointment)),
                 requested: at(approving.requestedSlot.startsAt, approving),
               })
         }

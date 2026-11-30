@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useMutation } from '@tanstack/react-query';
 import { Link2, Unlink } from 'lucide-react';
@@ -67,6 +67,20 @@ function linkFailure(t: TranslateFn, error: unknown): string {
   return t('accountLink.error.linkGeneric');
 }
 
+/**
+ * Seconds the server asked the desk to wait before linking again: 429
+ * `rate_limited` and 503 `rate_limit_unavailable` both send `Retry-After`.
+ * `0` for any other failure, or when no usable value came with it.
+ */
+function retryAfterOf(error: unknown): number {
+  if (!isApiError(error)) return 0;
+  if (error.kind === 'rate_limited') return error.retryAfterSeconds;
+  if (error.kind === 'server' && error.code === 'rate_limit_unavailable') {
+    return error.retryAfterSeconds ?? 0;
+  }
+  return 0;
+}
+
 function unlinkFailure(t: TranslateFn, error: unknown): string {
   if (isApiError(error)) {
     if (error.code === 'patient_account_not_linked') return t('accountLink.error.notLinked');
@@ -94,6 +108,14 @@ export function AccountLinkPanel({ patientId }: { readonly patientId: string }) 
   const [attested, setAttested] = useState(false);
   const [linkError, setLinkError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
+  /** While set, the server has asked for a wait (`Retry-After`): Link stays disabled. */
+  const [retryAt, setRetryAt] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (retryAt === null) return undefined;
+    const timer = window.setTimeout(() => setRetryAt(null), Math.max(0, retryAt - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [retryAt]);
 
   const link = useMutation({
     mutationFn: (input: { code: string; documentType: IdDocumentType }) =>
@@ -104,7 +126,8 @@ export function AccountLinkPanel({ patientId }: { readonly patientId: string }) 
   if (!can('patients.manageAccounts')) return null;
 
   const codeValid = isLinkCode(code);
-  const canSubmit = codeValid && documentType !== null && attested && !link.isPending;
+  const canSubmit =
+    codeValid && documentType !== null && attested && !link.isPending && retryAt === null;
 
   const closeLink = () => {
     if (link.isPending) return;
@@ -132,7 +155,17 @@ export function AccountLinkPanel({ patientId }: { readonly patientId: string }) 
           setLinkError(null);
           toast({ variant: 'success', title: t('accountLink.toast.linked') });
         },
-        onError: (error) => setLinkError(linkFailure(t, error)),
+        onError: (error) => {
+          setLinkError(linkFailure(t, error));
+          const wait = retryAfterOf(error);
+          if (wait > 0) setRetryAt(Date.now() + wait * 1000);
+          // A refused code is spent or never was one (D3, R-17): clear it so
+          // the desk asks the patient for a new one rather than resending it.
+          if (isApiError(error) && error.code === 'link_code_invalid') {
+            setCode('');
+            setCodeTouched(false);
+          }
+        },
       },
     );
   };

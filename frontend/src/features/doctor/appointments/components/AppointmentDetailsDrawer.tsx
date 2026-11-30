@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { Fact, FactGrid } from '@/components/patterns';
 import { Avatar, Badge, Button, Divider, Drawer, LinkButton } from '@/components/ui';
+import { isolateLtr, useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import { formatDateIn, formatTimeIn, relativeDayIn } from '../model/clinic-time';
@@ -14,6 +15,7 @@ import {
 } from '../model/types';
 
 import { AppointmentPriorityBadge, AppointmentStatusBadge } from './AppointmentCells';
+import { PendingRescheduleSection } from './PendingRescheduleSection';
 
 /**
  * Appointment details — P3 record drawer (UX 2.4): patient identity
@@ -40,14 +42,23 @@ export function AppointmentDetailsDrawer({
   timeZone = null,
 }: AppointmentDetailsDrawerProps) {
   const navigate = useNavigate();
+  const t = useT();
   if (!appointment) return null;
+
+  // The appointment's own zone (#101) when the server sent one, else the clinic's.
+  const zone = appointment.timeZone ?? timeZone;
 
   const actions = availableActions(appointment);
   const primary = actions.filter((action) => !APPOINTMENT_ACTION_META[action].destructive);
   const destructive = actions.filter((action) => APPOINTMENT_ACTION_META[action].destructive);
 
   return (
-    <Drawer open={open} onClose={onClose} title={`Appointment ${appointment.id}`} size="md">
+    <Drawer
+      open={open}
+      onClose={onClose}
+      title={t('appointmentDetail.title', { reference: appointment.id })}
+      size="md"
+    >
       <div className="flex flex-col gap-6">
         {/* Patient summary */}
         <div className="flex items-start justify-between gap-3">
@@ -76,7 +87,7 @@ export function AppointmentDetailsDrawer({
             size="sm"
             leadingIcon={UserRound}
           >
-            View patient
+            {t('appointmentDetail.viewPatient')}
           </LinkButton>
         </div>
 
@@ -86,48 +97,84 @@ export function AppointmentDetailsDrawer({
         <div className="flex flex-wrap items-center gap-2">
           <AppointmentStatusBadge appointment={appointment} />
           <AppointmentPriorityBadge appointment={appointment} />
-          {appointment.isNewPatient ? <Badge variant="info">New patient</Badge> : null}
-          {appointment.isFollowUp ? <Badge variant="neutral">Follow-up</Badge> : null}
+          {appointment.isNewPatient ? (
+            <Badge variant="info">{t('appointmentDetail.newPatient')}</Badge>
+          ) : null}
+          {appointment.isFollowUp ? (
+            <Badge variant="neutral">{t('appointmentDetail.followUp')}</Badge>
+          ) : null}
         </div>
 
         <FactGrid>
-          <Fact label="Date">
-            {formatDateIn(appointment.dateTime, appointment.timeZone ?? timeZone)} ·{' '}
-            {relativeDayIn(appointment.dateTime, appointment.timeZone ?? timeZone)}
+          <Fact label={t('appointmentDetail.date')}>
+            {formatDateIn(appointment.dateTime, zone)} · {relativeDayIn(appointment.dateTime, zone)}
           </Fact>
-          <Fact label="Time">
-            {formatTimeIn(appointment.dateTime, appointment.timeZone ?? timeZone)} ·{' '}
+          <Fact label={t('appointmentDetail.time')}>
+            {formatTimeIn(appointment.dateTime, zone)} ·{' '}
             <span dir="ltr">{appointment.durationMin} min</span>
           </Fact>
-          <Fact label="Visit type">{appointment.visitType}</Fact>
-          <Fact label="Department">{appointment.department}</Fact>
-          <Fact label="Doctor">{appointment.doctor}</Fact>
-          <Fact label="Appointment ID">
+          {/*
+           * The hospital only as the server names it (#101). `null` is the
+           * server saying there is none; absent is an older server — then the
+           * fact is left out rather than borrowing the doctor's current one.
+           */}
+          {appointment.hospital === undefined ? null : (
+            <Fact label={t('appointmentDetail.hospital')}>
+              {appointment.hospital === null ? (
+                t('appointmentDetail.hospitalNone')
+              ) : (
+                <bdi>{appointment.hospital.name}</bdi>
+              )}
+            </Fact>
+          )}
+          <Fact label={t('appointmentDetail.visitType')}>{appointment.visitType}</Fact>
+          <Fact label={t('appointmentDetail.department')}>{appointment.department}</Fact>
+          <Fact label={t('appointmentDetail.doctor')}>{appointment.doctor}</Fact>
+          <Fact label={t('appointmentDetail.reference')}>
             <span className="font-mono">{appointment.id}</span>
           </Fact>
         </FactGrid>
 
+        {/*
+         * `platform_fallback` (#101): the server could not use a hospital zone
+         * for this visit, so its times are on the platform's default clock.
+         * Said plainly, so a time that looks an hour off is not trusted blindly.
+         */}
+        {appointment.timeZoneSource === 'platform_fallback' ? (
+          <p role="note" className="text-caption text-text-secondary">
+            {appointment.timeZone === undefined
+              ? t('appointmentDetail.zone.fallbackUnknown')
+              : t('appointmentDetail.zone.fallback', { zone: isolateLtr(appointment.timeZone) })}
+          </p>
+        ) : null}
+
+        <PendingRescheduleSection appointmentId={appointment.id} timeZone={zone} />
+
         <div>
-          <h3 className="text-body-sm font-semibold text-text-primary">Visit reason</h3>
+          <h3 className="text-body-sm font-semibold text-text-primary">
+            {t('appointmentDetail.visitReason')}
+          </h3>
           <p className="mt-1 text-body-sm leading-relaxed text-text-secondary">
             {appointment.reason}
           </p>
         </div>
 
         <div>
-          <h3 className="text-body-sm font-semibold text-text-primary">Notes</h3>
+          <h3 className="text-body-sm font-semibold text-text-primary">
+            {t('appointmentDetail.notes')}
+          </h3>
           <p className="mt-1 text-body-sm leading-relaxed text-text-secondary">
-            {appointment.notes ?? 'No notes for this appointment.'}
+            {appointment.notes ?? t('appointmentDetail.noNotes')}
           </p>
         </div>
 
         <div>
           <h3 className="flex items-center gap-2 text-body-sm font-semibold text-text-primary">
             <Paperclip aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
-            Attachments
+            {t('appointmentDetail.attachments')}
           </h3>
           <p className="mt-1 text-body-sm text-text-secondary">
-            No attachments — file uploads arrive with the backend files service.
+            {t('appointmentDetail.noAttachments')}
           </p>
         </div>
 
@@ -164,7 +211,7 @@ export function AppointmentDetailsDrawer({
               navigate(routes.doctor.composeMessage({ patientId: appointment.patient.id }))
             }
           >
-            Send message
+            {t('appointmentDetail.sendMessage')}
           </Button>
         </div>
         {destructive.length > 1 ? (

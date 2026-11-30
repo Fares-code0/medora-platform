@@ -125,6 +125,20 @@ export interface Appointment {
    * an older server, which fall back to the clinic's zone.
    */
   readonly timeZone?: string | undefined;
+  /**
+   * Where `timeZone` came from (`timezoneSource`, #101): the hospital's own
+   * zone, or the platform's default because the appointment has no hospital
+   * or its hospital's stored zone is unusable. Absent for the mock and an
+   * older server, which say neither.
+   */
+  readonly timeZoneSource?: 'hospital' | 'platform_fallback' | undefined;
+  /**
+   * The appointment's hospital as the server names it (`hospital`, #101), or
+   * `null` when the server says it has none or cannot read it. Absent when
+   * the server did not send the field. Never inferred from the doctor's
+   * current hospital.
+   */
+  readonly hospital?: { readonly id: string; readonly name: string } | null | undefined;
 }
 
 export const VISIT_TYPES: readonly string[] = [

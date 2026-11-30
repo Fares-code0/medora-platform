@@ -866,6 +866,10 @@ export const en = {
   'rescheduleRequests.status.rejected': 'Rejected',
   'rescheduleRequests.status.withdrawn': 'Withdrawn',
   'rescheduleRequests.status.superseded': 'Superseded',
+  'rescheduleRequests.status.expired': 'Expired',
+  'rescheduleRequests.forbidden.title': "You can't view reschedule requests here",
+  'rescheduleRequests.forbidden.body':
+    'Your account does not have access to this queue at this hospital. Retrying will not change that; ask an administrator if you need it.',
   'rescheduleRequests.approve': 'Approve',
   'rescheduleRequests.approveLabel': 'Approve the reschedule request for {patient}',
   'rescheduleRequests.reject': 'Reject',
@@ -1192,6 +1196,47 @@ export const en = {
   'appointmentStatus.noShow': 'No-show',
   'appointmentStatus.awaitingPatient': 'Awaiting patient',
   'oversight.status.all': 'All statuses',
+  // Appointment detail drawer — hospital, zone provenance, reschedule request (#94, #101)
+  'appointmentDetail.title': 'Appointment {reference}',
+  'appointmentDetail.viewPatient': 'View patient',
+  'appointmentDetail.newPatient': 'New patient',
+  'appointmentDetail.followUp': 'Follow-up',
+  'appointmentDetail.date': 'Date',
+  'appointmentDetail.time': 'Time',
+  'appointmentDetail.visitType': 'Visit type',
+  'appointmentDetail.department': 'Department',
+  'appointmentDetail.doctor': 'Doctor',
+  'appointmentDetail.reference': 'Appointment ID',
+  'appointmentDetail.visitReason': 'Visit reason',
+  'appointmentDetail.notes': 'Notes',
+  'appointmentDetail.noNotes': 'No notes for this appointment.',
+  'appointmentDetail.attachments': 'Attachments',
+  'appointmentDetail.noAttachments':
+    'No attachments — file uploads arrive with the backend files service.',
+  'appointmentDetail.sendMessage': 'Send message',
+  'appointmentDetail.hospital': 'Hospital',
+  'appointmentDetail.hospitalNone': 'No hospital recorded',
+  'appointmentDetail.zone.fallback':
+    "Times are shown in the platform's default time zone ({zone}) because this appointment's hospital time zone is not available.",
+  'appointmentDetail.zone.fallbackUnknown':
+    "This appointment's hospital time zone is not available, so its times may not match the hospital's clock.",
+  'appointmentDetail.reschedule.title': 'Reschedule request',
+  'appointmentDetail.reschedule.loading': 'Loading the reschedule request',
+  'appointmentDetail.reschedule.none': 'The patient has not asked to move this appointment.',
+  'appointmentDetail.reschedule.error': "Couldn't check for a reschedule request",
+  'appointmentDetail.reschedule.retry': 'Try again',
+  'appointmentDetail.reschedule.unavailable': 'Reschedule request not available',
+  'appointmentDetail.reschedule.forbidden':
+    "Your account can't view this appointment's reschedule requests.",
+  'appointmentDetail.reschedule.notFound': 'This appointment is no longer in your book.',
+  'appointmentDetail.reschedule.stale':
+    'This may be out of date: the latest check did not complete.',
+  'appointmentDetail.reschedule.review': 'Review in reschedule requests',
+  // Calendar date navigator (#49, #101)
+  'appointments.calendar.today': 'Today',
+  'appointments.calendar.previous': 'Previous period',
+  'appointments.calendar.next': 'Next period',
+  'appointments.calendar.jumpTo': 'Jump to date',
 } as const;
 
 /**

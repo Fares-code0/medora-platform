@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { AppProviders } from '@/app/providers';
 import type * as ProvidersModule from '@/app/providers';
+import { withoutIsolates } from '@/i18n';
 import { doctorNavigation } from '@/layouts/navigation';
 import { routes } from '@/routes';
 import type { Permission } from '@/types/auth';
@@ -22,6 +23,12 @@ import { appointmentService, rescheduleRequestService } from '../service';
  */
 
 const LOAD = { timeout: 10_000 };
+
+/**
+ * Matches an accessible name with its bidi isolates removed: the patient name
+ * inside the approve/reject labels travels in FSI … PDI (QA Low 10).
+ */
+const named = (text: string) => (name: string) => withoutIsolates(name) === text;
 
 const granted = { current: new Set<Permission>(['appointments.manageOwn']) };
 
@@ -288,7 +295,7 @@ describe('the queue — embedded rows (#94)', () => {
     await userEvent.click(
       await screen.findByRole(
         'button',
-        { name: 'Approve the reschedule request for Omar Saleh' },
+        { name: named('Approve the reschedule request for Omar Saleh') },
         LOAD,
       ),
     );
@@ -305,6 +312,74 @@ describe('the queue — embedded rows (#94)', () => {
     ).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['Arabic', 'فاطمة الزهراء'],
+    ['English', 'Omar Saleh'],
+    ['mixed-script', 'Omar الحسيني Jr.'],
+  ])(
+    'isolates a %s patient name in the approve/reject labels (first-strong, not forced LTR)',
+    async (_script, patientName) => {
+      stubBook();
+      vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(
+        pageOf([{ ...EMBEDDED, context: { ...EMBEDDED.context!, patientName } }]),
+      );
+      renderQueue();
+
+      const row = await findRow();
+      const approve = within(row).getByRole('button', {
+        name: named(`Approve the reschedule request for ${patientName}`),
+      });
+      const reject = within(row).getByRole('button', {
+        name: named(`Reject the reschedule request for ${patientName}`),
+      });
+      for (const button of [approve, reject]) {
+        const label = button.getAttribute('aria-label') ?? '';
+        // FSI … PDI around the name only: never the LRI that would reverse Arabic.
+        expect(label).toContain(`⁨${patientName}⁩`);
+        expect(label).not.toContain('⁦');
+      }
+      // The visible name takes its direction from its own first strong character.
+      expect(within(row).getByText(patientName)).toHaveAttribute('dir', 'auto');
+    },
+  );
+
+  it('labels a lapsed request (superseded + decisionReason expired) "Expired"', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(
+      pageOf([
+        { ...EMBEDDED, id: 'rr-lapsed', status: 'superseded', decisionReason: 'expired' },
+        { ...EMBEDDED, id: 'rr-replaced', status: 'superseded', decisionReason: null },
+      ]),
+    );
+    renderQueue();
+
+    const list = await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD);
+    const [lapsed, replaced] = within(list).getAllByRole('listitem');
+    expect(within(lapsed as HTMLElement).getByText('Expired')).toBeInTheDocument();
+    expect(within(lapsed as HTMLElement).queryByText('Superseded')).toBeNull();
+    expect(within(replaced as HTMLElement).getByText('Superseded')).toBeInTheDocument();
+  });
+
+  it.each(['forbidden', 'hospital_scope_required', 'clinical_standing_required'])(
+    'shows a permission-denied state, with no retry, for 403 %s',
+    async (code) => {
+      stubBook();
+      vi.spyOn(rescheduleRequestService, 'list').mockRejectedValue(
+        Object.assign(new Error('x'), { kind: 'forbidden', code }),
+      );
+      renderQueue();
+
+      expect(
+        await screen.findByRole(
+          'heading',
+          { name: "You can't view reschedule requests here" },
+          LOAD,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+    },
+  );
+
   it('words 409 request_expired as an expired request', async () => {
     stubBook();
     vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([EMBEDDED]));
@@ -315,7 +390,9 @@ describe('the queue — embedded rows (#94)', () => {
 
     const row = await findRow();
     await userEvent.click(
-      within(row).getByRole('button', { name: 'Approve the reschedule request for Omar Saleh' }),
+      within(row).getByRole('button', {
+        name: named('Approve the reschedule request for Omar Saleh'),
+      }),
     );
     const dialog = await screen.findByRole('alertdialog', { name: 'Move this appointment?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and move' }));
@@ -341,7 +418,7 @@ describe('deciding', () => {
     await userEvent.click(
       await within(row).findByRole(
         'button',
-        { name: 'Approve the reschedule request for Layla Haddad' },
+        { name: named('Approve the reschedule request for Layla Haddad') },
         LOAD,
       ),
     );

@@ -5,7 +5,10 @@ import {
   type RescheduleRequestService,
 } from '../model/reschedule-request-service';
 
-import { mockUpdateAppointment } from './mock-appointment-service';
+import {
+  mockUpdateAppointment,
+  registerMockPendingRescheduleLookup,
+} from './mock-appointment-service';
 
 /**
  * Reschedule requests over a session-lifetime in-memory store — the mock
@@ -55,6 +58,13 @@ function seed(): Map<string, RescheduleRequest> {
 }
 
 const store = seed();
+
+registerMockPendingRescheduleLookup(
+  (appointmentId) =>
+    Array.from(store.values()).find(
+      (request) => request.appointmentId === appointmentId && request.status === 'pending',
+    ) ?? null,
+);
 
 function pending(requestId: string): RescheduleRequest {
   const request = store.get(requestId);

@@ -171,10 +171,10 @@ export function AppointmentsPage() {
     });
   }, [bookParam, navigate]);
 
-  const list = useAppointmentListState();
+  const clinic = useClinicZone();
+  const list = useAppointmentListState(clinic.zone);
   const { data, isPending, isError, isFetching, refetch } = useAppointmentsQuery();
   const mutation = useAppointmentActionMutation();
-  const clinic = useClinicZone();
 
   const [searchInput, setSearchInput] = useState(list.q);
   useEffect(() => setSearchInput(list.q), [list.q]);
@@ -192,8 +192,8 @@ export function AppointmentsPage() {
     [appointments, clinic.zone],
   );
   const filtered = useMemo(
-    () => filterAppointments(appointments, list.q, list.filters),
-    [appointments, list.q, list.filters],
+    () => filterAppointments(appointments, list.q, list.filters, clinic.zone),
+    [appointments, list.q, list.filters, clinic.zone],
   );
   const sorted = useMemo(() => sortAppointments(filtered, list.sort), [filtered, list.sort]);
   const pageRows = useMemo(
@@ -445,6 +445,7 @@ export function AppointmentsPage() {
                 view={list.view}
                 date={list.date}
                 onDateChange={list.setDate}
+                timeZone={clinic.zone}
               />
             ) : null}
           </div>

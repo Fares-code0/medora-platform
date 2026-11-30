@@ -32,10 +32,17 @@ function matchesQuery(appointment: Appointment, query: string): boolean {
   return qDigits.length >= 3 && digitsOnly(appointment.patient.phone).includes(qDigits);
 }
 
+/**
+ * With `timeZone` (the clinic's; `null` for the device's) the From/To date
+ * filters compare each visit's civil day on its own hospital's clock when
+ * the server named one, else on the clinic's (#101) — the day the row shows.
+ * Without it, the device's day, as before.
+ */
 export function filterAppointments(
   appointments: readonly Appointment[],
   query: string,
   filters: AppointmentListFilters,
+  timeZone?: string | null,
 ): readonly Appointment[] {
   return appointments.filter((appointment) => {
     if (!matchesQuery(appointment, query)) return false;
@@ -46,7 +53,10 @@ export function filterAppointments(
     if (filters.priority && appointment.priority !== filters.priority) return false;
     if (filters.newPatient && !appointment.isNewPatient) return false;
     if (filters.followUp && !appointment.isFollowUp) return false;
-    const dateKey = appointmentDateKey(appointment);
+    const dateKey =
+      timeZone === undefined
+        ? appointmentDateKey(appointment)
+        : appointmentDateKey(appointment, appointment.timeZone ?? timeZone);
     if (filters.from && dateKey < filters.from) return false;
     if (filters.to && dateKey > filters.to) return false;
     return true;
