@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { dayDiffIn, relativeDayIn } from './clinic-time';
+import { dayDiffIn, formatTimeIn, relativeDayIn } from './clinic-time';
 import { MOCK_APPOINTMENTS } from './mock-data';
 import { summarizeAppointments } from './selectors';
 import type { Appointment } from './types';
@@ -59,5 +59,13 @@ describe('summarizeAppointments — "Today" in the clinic zone', () => {
       today: 0,
       upcoming: 1,
     });
+  });
+});
+
+describe('formatTimeIn', () => {
+  it('prints a just-after-midnight time as 00:30, never 24:30 (h23, not ICU h24)', () => {
+    // Asia/Riyadh is a fixed UTC+3; Node 20's ICU turned `hour12: false` into h24.
+    expect(formatTimeIn('2099-10-05T21:30:00.000Z', 'Asia/Riyadh')).toBe('00:30');
+    expect(formatTimeIn('2099-10-05T21:00:00.000Z', 'UTC')).toBe('21:00');
   });
 });

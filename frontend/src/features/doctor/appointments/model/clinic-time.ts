@@ -23,11 +23,16 @@ export function formatDateIn(value: string | Date, zone: string | null): string 
   return formatDateWith(value, withZone({ day: 'numeric', month: 'short', year: 'numeric' }, zone));
 }
 
-/** "14:30" in `zone` — 24-hour, as `formatTime`. */
+/**
+ * "14:30" in `zone` — 24-hour, as `formatTime`. `hourCycle: 'h23'`, not
+ * `hour12: false`: some ICU builds (Node 20's among them) resolve
+ * `hour12: false` to the h24 cycle and print a just-after-midnight time as
+ * "24:30" instead of "00:30".
+ */
 export function formatTimeIn(value: string | Date, zone: string | null): string {
   return formatDateWith(
     value,
-    withZone({ hour: '2-digit', minute: '2-digit', hour12: false }, zone),
+    withZone({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }, zone),
   );
 }
 
