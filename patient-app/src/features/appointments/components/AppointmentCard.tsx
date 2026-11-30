@@ -45,12 +45,12 @@ export function AppointmentCard({
     appointment.hospital === null
       ? t('appointments.card.a11y', {
           when: formatDateTime(appointment.startsAt, appointment.clinicTimezone),
-          doctor: doctorName,
+          doctor: isolate(doctorName),
           specialty: appointment.doctor.specialty,
         })
       : t('appointments.card.a11yHospital', {
           when: formatDateTime(appointment.startsAt, appointment.clinicTimezone),
-          doctor: doctorName,
+          doctor: isolate(doctorName),
           specialty: appointment.doctor.specialty,
           hospital: isolate(appointment.hospital.name),
         });

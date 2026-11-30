@@ -706,7 +706,7 @@ export const en = {
   'department.doctors': 'Doctors in this department',
   'department.empty.title': 'No doctors listed here yet',
   'department.empty.body': 'Try another department, or search by name on Find a doctor.',
-  'clinic.singleClinicNote': 'Showing the distance to a hospital is not part of this version.',
+  'clinic.distanceNote': 'Showing the distance to a hospital is not part of this version.',
   // The backend sends `Weekday` as a lowercase literal. An unrecognised
   // value falls back to the server's own string rather than to a guess.
   'weekday.sunday': 'Sunday',

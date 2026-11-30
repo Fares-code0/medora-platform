@@ -638,7 +638,7 @@ export const ar: Messages = {
   'department.doctors': 'أطباء هذا القسم',
   'department.empty.title': 'لا يوجد أطباء مدرجون هنا بعد',
   'department.empty.body': 'جرّب قسمًا آخر، أو ابحث بالاسم من صفحة البحث عن طبيب.',
-  'clinic.singleClinicNote': 'عرض المسافة إلى المستشفى ليس جزءًا من هذه النسخة.',
+  'clinic.distanceNote': 'عرض المسافة إلى المستشفى ليس جزءًا من هذه النسخة.',
   // The backend sends `Weekday` as a lowercase literal. An unrecognised
   // value falls back to the server's own string rather than to a guess.
   'weekday.sunday': 'الأحد',

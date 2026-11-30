@@ -2,6 +2,7 @@ import { useNavigation, type NavigationProp } from '@react-navigation/native';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import {
   AsyncBoundary,
   Avatar,
@@ -219,7 +220,7 @@ export function HomeScreen() {
                 }
                 accessibilityLabel={t('home.nextAppointment.a11y', {
                   when: formatDateTime(next.startsAt, next.clinicTimezone),
-                  doctor: doctorName,
+                  doctor: isolate(doctorName),
                 })}
                 accessibilityHint={t('home.nextAppointment.hint')}
               >

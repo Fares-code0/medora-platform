@@ -266,7 +266,7 @@ export function ClinicScreen({ navigation }: Props) {
       </Section>
 
       <Text variant="caption" color="textTertiary" align="center" style={styles.note}>
-        {t('clinic.singleClinicNote')}
+        {t('clinic.distanceNote')}
       </Text>
     </Screen>
   );
