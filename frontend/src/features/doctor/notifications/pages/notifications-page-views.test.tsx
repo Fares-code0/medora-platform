@@ -326,3 +326,18 @@ describe('bulk actions', () => {
     expect(toasts.filter((toast) => toast.variant === 'success')).toEqual([]);
   });
 });
+
+describe('the page header', () => {
+  it('carries the unread / today / this-week line on the title row, not a row of its own', async () => {
+    // The summary used to sit between the header and the tabs, costing the
+    // inbox a full line of height. It now rides the header's actions slot.
+    stubApi(routes());
+    renderPage();
+
+    const summary = await screen.findByText(/^\d+ unread$|^No unread$/);
+    const header = screen.getByRole('heading', { level: 1, name: 'Notifications' }).closest('header');
+    expect(header).not.toBeNull();
+    expect(header).toContainElement(summary);
+    expect(screen.getByRole('tablist')).not.toContainElement(summary);
+  });
+});

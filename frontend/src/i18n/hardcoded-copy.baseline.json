@@ -98,7 +98,6 @@
   "features/admin/useAdminSearchIndex.ts": 5,
   "features/auth/components/AuthCard.tsx": 1,
   "features/auth/components/AuthFooter.tsx": 1,
-  "features/auth/layout/BrandPanel.tsx": 1,
   "features/doctor/ai/components/AiDashboard.tsx": 17,
   "features/doctor/ai/components/AiSettingsDrawer.tsx": 9,
   "features/doctor/ai/components/ChatComposer.tsx": 4,

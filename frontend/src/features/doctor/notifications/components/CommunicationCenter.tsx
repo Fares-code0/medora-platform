@@ -231,7 +231,10 @@ export function CommunicationCenter({
         </div>
 
         <div
-          className="flex max-h-[46vh] min-h-[16rem] flex-col gap-3 overflow-y-auto p-1"
+          // On lg+ the thread fills the viewport below the page header and
+          // above the composer instead of stopping at 46vh and leaving the
+          // lower half of the screen empty; 46vh stays the cap below lg.
+          className="flex max-h-[46vh] min-h-[16rem] flex-col gap-3 overflow-y-auto p-1 lg:max-h-[calc(100dvh-25rem)]"
           aria-label={`Messages with ${active.name}`}
         >
           {active.messages.map((message) => (
