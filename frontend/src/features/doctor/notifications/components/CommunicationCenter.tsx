@@ -5,7 +5,7 @@ import { ArrowLeft, RotateCcw, SendHorizonal } from 'lucide-react';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Avatar, Badge, Button, Card, CountBadge, Textarea } from '@/components/ui';
-import { useT } from '@/i18n';
+import { useT, useTx } from '@/i18n';
 import { cn } from '@/utils/cn';
 import { formatDate, formatTime, localizedRelativeDayLabel } from '@/utils/dates';
 
@@ -34,6 +34,7 @@ function ConversationRow({
   onOpen: (conversation: Conversation) => void;
 }) {
   const t = useT();
+  const tx = useTx();
   const last = conversation.messages[conversation.messages.length - 1];
   const kindMeta = CONVERSATION_KIND_META[conversation.kind];
   return (
@@ -65,7 +66,10 @@ function ConversationRow({
             <span className="truncate text-caption text-text-secondary">
               {last
                 ? last.from === 'me'
-                  ? t('notifications.chat.you', { body: last.body })
+                  ? // The body is isolated: an English message in an Arabic line
+                    // (or the reverse) must not pull «أنت:» or its full stop
+                    // across to the wrong side.
+                    tx('notifications.chat.you', { body: <bdi>{last.body}</bdi> })
                   : last.body
                 : conversation.caption}
             </span>

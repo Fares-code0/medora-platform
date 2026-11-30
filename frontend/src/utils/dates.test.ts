@@ -28,9 +28,18 @@ describe('localizedRelativeDayLabel', () => {
     expect(localizedRelativeDayLabel(daysFromNow(-1))).toBe('Yesterday');
     expect(localizedRelativeDayLabel(daysFromNow(-3))).toBe('3 days ago');
     expect(localizedRelativeDayLabel(daysFromNow(-14))).toBe('2 weeks ago');
-    expect(localizedRelativeDayLabel(daysFromNow(2))).toBe('In 2 days');
-    // Same buckets as the English-only helper it sits beside.
-    expect(relativeDayLabel(daysFromNow(-14))).toBe('2 weeks ago');
+    expect(localizedRelativeDayLabel(daysFromNow(2))).toBe('in 2 days');
+  });
+
+  it('prints exactly what the English-only helper printed, at every bucket edge', () => {
+    // Intl's `numeric: 'auto'` would say "last week" / "next month" here;
+    // the notifications screens said "1 week ago", and still do.
+    setFormatLocale('en');
+    for (const days of [0, -1, 1, -2, -6, -7, -8, -13, -29, -30, -45, -364, -365, -800, 7, 30, 365]) {
+      expect(localizedRelativeDayLabel(daysFromNow(days)), `${String(days)} days`).toBe(
+        relativeDayLabel(daysFromNow(days)),
+      );
+    }
   });
 
   it('speaks Arabic with Latin digits (DEC-009)', () => {

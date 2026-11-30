@@ -2,7 +2,6 @@ import { Bell, Clock, Layers } from 'lucide-react';
 
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Input, Switch } from '@/components/ui';
-import { useT } from '@/i18n';
 import {
   NOTIFICATION_CATEGORIES,
   NOTIFICATION_CATEGORY_META,
@@ -11,6 +10,7 @@ import {
   useNotificationPreferences,
   type NotificationPreferences,
 } from '@/features/doctor/notifications';
+import { useT } from '@/i18n';
 
 import { SettingsCard } from '../components/SettingsCard';
 import { SettingsRow, SettingsRowList } from '../components/SettingsRow';
@@ -28,6 +28,7 @@ import { SettingsRow, SettingsRowList } from '../components/SettingsRow';
 const TIME_PATTERN = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function NotificationsSection() {
+  const t = useT();
   const { preferences, status, error, retry, update } = useNotificationPreferences();
 
   if (status === 'loading') {
@@ -46,7 +47,7 @@ export function NotificationsSection() {
   if (status === 'error' || preferences === undefined) {
     return (
       <ErrorState
-        title="Couldn't load your notification preferences"
+        title={t('notifications.prefs.loadError')}
         error={error}
         onRetry={retry}
       />
@@ -78,8 +79,8 @@ function NotificationPreferencesForm({
   return (
     <div className="flex flex-col gap-5">
       <SettingsCard
-        title="Delivery channels"
-        description="Where Medora reaches you. Changes apply immediately."
+        title={t('notifications.prefs.channels')}
+        description={t('settings.notifications.channels.description')}
         icon={Bell}
       >
         <SettingsRowList>
@@ -106,17 +107,17 @@ function NotificationPreferencesForm({
       </SettingsCard>
 
       <SettingsCard
-        title="Quiet hours"
-        description="Hold non-critical notifications during this window."
+        title={t('notifications.prefs.quietHours')}
+        description={t('settings.notifications.quietHours.description')}
         icon={Clock}
       >
         <div className="flex flex-col gap-4">
           <SettingsRow
-            title="Enable quiet hours"
-            description="Critical patient and security alerts always come through."
+            title={t('notifications.prefs.quietHoursEnable')}
+            description={t('settings.notifications.quietHours.enableHint')}
             control={
               <Switch
-                aria-label="Enable quiet hours"
+                aria-label={t('notifications.prefs.quietHoursEnable')}
                 checked={preferences.quietHours.enabled}
                 onCheckedChange={(checked) =>
                   update((previous) => ({
@@ -130,13 +131,13 @@ function NotificationPreferencesForm({
           <div className="grid max-w-xs grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               type="time"
-              label="From"
+              label={t('notifications.prefs.quietFrom')}
               disabled={!preferences.quietHours.enabled}
               {...bindQuietTime('from')}
             />
             <Input
               type="time"
-              label="To"
+              label={t('notifications.prefs.quietTo')}
               disabled={!preferences.quietHours.enabled}
               {...bindQuietTime('to')}
             />
@@ -145,8 +146,8 @@ function NotificationPreferencesForm({
       </SettingsCard>
 
       <SettingsCard
-        title="Alert categories"
-        description="Choose which kinds of alerts you receive."
+        title={t('settings.notifications.categories.title')}
+        description={t('settings.notifications.categories.description')}
         icon={Layers}
       >
         <SettingsRowList>
@@ -154,7 +155,9 @@ function NotificationPreferencesForm({
             <SettingsRow
               key={category}
               title={t(NOTIFICATION_CATEGORY_META[category].labelKey)}
-              description={category === 'security' ? 'Always on for account safety.' : undefined}
+              description={
+                category === 'security' ? t('settings.notifications.securityAlwaysOn') : undefined
+              }
               control={
                 <Switch
                   aria-label={t(NOTIFICATION_CATEGORY_META[category].labelKey)}

@@ -33,6 +33,28 @@ function contrast(a: string, b: string): number {
   return (hi! + 0.05) / (lo! + 0.05);
 }
 
+/**
+ * A translucent glow (`color-mix(in srgb, var(--palette-x) N%, transparent)`)
+ * laid at full strength over an opaque ground — the most it can shift the
+ * colour text is read against.
+ */
+function composite(glow: string, ground: string, theme: Theme): string {
+  const m = /^color-mix\(in srgb, var\(--(palette-[a-z]+-\d+)\) (\d+)%, transparent\)$/.exec(
+    declared(glow, theme),
+  );
+  if (!m) throw new Error(`--${glow} is not a translucent palette mix`);
+  const [top, bottom] = [resolveToken(m[1]!, theme), ground];
+  const alpha = Number(m[2]) / 100;
+  const channel = (hex: string, i: number) => Number.parseInt(hex.slice(i, i + 2), 16);
+  return `#${[1, 3, 5]
+    .map((i) =>
+      Math.round(channel(top, i) * alpha + channel(bottom, i) * (1 - alpha))
+        .toString(16)
+        .padStart(2, '0'),
+    )
+    .join('')}`;
+}
+
 describe.each(['light', 'dark'] as const)('auth ground — %s', (theme: Theme) => {
   it('declares every stop and glow, each built from the palette primitives', () => {
     for (const name of [...STOPS, ...GLOWS]) {
@@ -45,7 +67,7 @@ describe.each(['light', 'dark'] as const)('auth ground — %s', (theme: Theme) =
     expect(tones.size).toBeGreaterThanOrEqual(3);
   });
 
-  it('holds body-text contrast for the ink laid on it at every stop', () => {
+  it('holds body-text contrast for every ink on every bare stop', () => {
     for (const stop of STOPS) {
       const ground = resolveToken(stop, theme);
       for (const ink of ['color-text-primary', 'color-text-secondary', 'color-text-tertiary']) {
@@ -54,11 +76,39 @@ describe.each(['light', 'dark'] as const)('auth ground — %s', (theme: Theme) =
     }
   });
 
-  it('keeps the card distinguishable from the ground it sits on', () => {
-    // The card carries a border and shadow too; this checks the fill alone
-    // still differs from every stop.
+  /*
+   * The glows are where the ground is darkest (light) or brightest (dark), so
+   * they are measured at full strength over every stop. Where text actually
+   * sits decides which ink each must carry: the footer caption (secondary ink)
+   * sits in the lower glow (glow-3); the header's language select and theme
+   * switch sit under the upper glows but on their own opaque fills, so only
+   * primary ink — headings, the wordmark — is held against glow-1 and glow-2.
+   */
+  it('holds primary-ink contrast under every glow, and secondary under the footer glow', () => {
+    for (const stop of STOPS) {
+      const bare = resolveToken(stop, theme);
+      for (const glow of ['auth-glow-1', 'auth-glow-2', 'auth-glow-3']) {
+        const ground = composite(glow, bare, theme);
+        expect(
+          contrast(resolveToken('color-text-primary', theme), ground),
+          `primary on ${glow} over ${stop}`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      const footer = composite('auth-glow-3', bare, theme);
+      for (const ink of ['color-text-secondary', 'color-text-tertiary']) {
+        expect(contrast(resolveToken(ink, theme), footer), `${ink} on glow-3 over ${stop}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
+
+  it('keeps the card distinguishable from the ground — its fill or its border at 1.1:1 or more', () => {
     const surface = resolveToken('color-surface', theme);
-    for (const stop of STOPS) expect(resolveToken(stop, theme), stop).not.toBe(surface);
+    const border = resolveToken('color-border', theme);
+    for (const stop of STOPS) {
+      const ground = resolveToken(stop, theme);
+      const edge = Math.max(contrast(surface, ground), contrast(border, ground));
+      expect(edge, stop).toBeGreaterThanOrEqual(1.1);
+    }
   });
 });
 

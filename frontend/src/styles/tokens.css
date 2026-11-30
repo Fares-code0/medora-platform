@@ -190,7 +190,7 @@
   --auth-ground-3: var(--palette-cyan-100);
   --auth-ground-4: var(--palette-teal-100);
   --auth-glow-1: color-mix(in srgb, var(--palette-cyan-300) 38%, transparent);
-  --auth-glow-2: color-mix(in srgb, var(--palette-blue-200) 85%, transparent);
+  --auth-glow-2: color-mix(in srgb, var(--palette-blue-200) 70%, transparent);
   --auth-glow-3: color-mix(in srgb, var(--palette-teal-100) 90%, transparent);
   --auth-pattern: color-mix(in srgb, var(--palette-blue-600) 11%, transparent);
 

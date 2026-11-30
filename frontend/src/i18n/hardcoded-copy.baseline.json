@@ -323,7 +323,6 @@
   "features/doctor/settings/sections/ActivitySection.tsx": 2,
   "features/doctor/settings/sections/AppearanceSection.tsx": 18,
   "features/doctor/settings/sections/IntegrationsSection.tsx": 12,
-  "features/doctor/settings/sections/NotificationsSection.tsx": 12,
   "features/doctor/settings/sections/PreferencesSection.tsx": 19,
   "features/doctor/settings/sections/PrivacySection.tsx": 26,
   "features/doctor/settings/sections/ProfileSection.tsx": 36,

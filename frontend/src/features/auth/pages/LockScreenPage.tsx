@@ -12,8 +12,8 @@ import { routes } from '@/routes';
 import { ReauthLockoutError, type AuthErrorCode } from '@/types/auth';
 
 import { AuthCard, AuthFormError } from '../components';
-import { AuthBackdrop } from '../layout/AuthBackdrop';
 import { authErrorKey } from '../error-message';
+import { AuthBackdrop } from '../layout/AuthBackdrop';
 
 /**
  * Unlocking is `POST /me/password/verify` (A-12a), which shares sign-in's

@@ -136,14 +136,16 @@ afterEach(() => {
 describe('the Notifications page in Arabic', () => {
   it('lays the document out right-to-left', async () => {
     renderInArabic();
-    await screen.findByText('Critical result: Hemoglobin');
+    // Generous, as the views suite's: the first render lazy-loads the service.
+    await screen.findByText('Critical result: Hemoglobin', undefined, { timeout: 5000 });
     expect(document.documentElement).toHaveAttribute('dir', 'rtl');
     expect(document.documentElement).toHaveAttribute('lang', 'ar');
   });
 
   it('names every view, group and toolbar choice in Arabic, with no English chrome left', async () => {
     renderInArabic();
-    await screen.findByText('Critical result: Hemoglobin');
+    // Generous, as the views suite's: the first render lazy-loads the service.
+    await screen.findByText('Critical result: Hemoglobin', undefined, { timeout: 5000 });
 
     const views = screen.getByRole('navigation', { name: 'طرق عرض الإشعارات' });
     for (const name of ['الوارد', 'غير مقروءة', 'مقروءة', 'المميّزة بنجمة', 'المؤرشفة']) {
@@ -162,7 +164,8 @@ describe('the Notifications page in Arabic', () => {
 
   it('words the summary in Arabic order — label, then count — never "this week 3"', async () => {
     renderInArabic();
-    await screen.findByText('Critical result: Hemoglobin');
+    // Generous, as the views suite's: the first render lazy-loads the service.
+    await screen.findByText('Critical result: Hemoglobin', undefined, { timeout: 5000 });
 
     const header = screen.getByRole('heading', { level: 1 }).closest('header');
     expect(header).not.toBeNull();
@@ -177,7 +180,8 @@ describe('the Notifications page in Arabic', () => {
 
   it('follows a language change in place, without a reload', async () => {
     renderInArabic();
-    await screen.findByText('Critical result: Hemoglobin');
+    // Generous, as the views suite's: the first render lazy-loads the service.
+    await screen.findByText('Critical result: Hemoglobin', undefined, { timeout: 5000 });
     expect(screen.getByRole('button', { name: /^الوارد/ })).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'switch-to-english' }));

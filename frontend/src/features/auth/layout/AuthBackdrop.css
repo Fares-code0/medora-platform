@@ -58,3 +58,16 @@ html[data-contrast='high'] .auth-ground {
 html[data-contrast='high'] .auth-ground__pattern {
   display: none;
 }
+
+/* Windows High Contrast and other forced palettes repaint `currentColor` and
+   strokes in a system colour, which would turn the faint line layer into
+   solid lines across the page. The system ground replaces the gradient. */
+@media (forced-colors: active) {
+  .auth-ground {
+    background-image: none;
+  }
+
+  .auth-ground__pattern {
+    display: none;
+  }
+}
