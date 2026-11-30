@@ -2,9 +2,17 @@
  * Public API — `Idempotency-Key` (ADR-014, API §0.5).
  *
  * Modules mark a route with `@Idempotent()`; the global interceptor and
- * the durable store do the rest. Nothing else here is for modules.
+ * the durable store do the rest. A service whose write is transactional
+ * also calls `commitIdempotencyWithin(tx, body)` inside it (D-06),
+ * so the stored result commits with the operation.
  */
 export { Idempotent } from './idempotent.decorator';
 export { IdempotencyKernelModule } from './idempotency.module';
-export { IDEMPOTENCY_TTL_MS, IdempotencyStore } from './idempotency.store';
+export {
+  commitIdempotencyWithin,
+  IDEMPOTENCY_TTL_MS,
+  IdempotencyClaimLost,
+  IdempotencyStore,
+} from './idempotency.store';
+export { currentIdempotencyClaim, runWithIdempotencyClaim } from './idempotency.context';
 export { fingerprintOf, REPLAYED_HEADER } from './idempotency.interceptor';

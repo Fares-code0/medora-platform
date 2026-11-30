@@ -22,6 +22,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { PrismaService } from '../../../shared/database';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -225,6 +226,10 @@ export class MessageRepository {
         where: { conversationId: input.conversationId, userId: { not: input.authorId } },
         select: { userId: true },
       });
+
+      // D-06: the Idempotency-Key is marked applied in the same commit, so a
+      // retry after a crash can never send the message twice.
+      await commitIdempotencyWithin(tx);
 
       return {
         row: await tx.message.findUniqueOrThrow({

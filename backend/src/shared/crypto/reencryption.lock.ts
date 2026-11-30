@@ -253,6 +253,9 @@ export class ReencryptionLock {
     const timeouts = this.timeouts();
     return new Client({
       connectionString: this.url,
+      // Session TimeZone pinned to UTC like every application connection
+      // (D-01 / WS-G: offset-less timestamps are read in the session zone).
+      options: '-c TimeZone=UTC',
       connectionTimeoutMillis: timeouts.connectMs,
       query_timeout: timeouts.queryMs,
       keepAlive: true,

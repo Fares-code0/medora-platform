@@ -20,6 +20,8 @@ import { Injectable } from '@nestjs/common';
 import type { AiChatRole, AiMessageStatus, Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 
+import { messageCounts, withLoadedCount } from './ai-message-counts';
+
 export type PatientAiMode = 'general' | 'personal';
 
 const PATIENT_LIVE = { deletedAt: null, patientMode: { not: null } } as const;
@@ -42,7 +44,6 @@ const THREAD_SELECT = {
   patientMode: true,
   createdAt: true,
   updatedAt: true,
-  _count: { select: { messages: true } },
 } satisfies Prisma.AiConversationSelect;
 
 const DETAIL_SELECT = {
@@ -50,47 +51,65 @@ const DETAIL_SELECT = {
   messages: { select: MESSAGE_SELECT, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.AiConversationSelect;
 
-export type PatientThreadRow = Prisma.AiConversationGetPayload<{ select: typeof THREAD_SELECT }>;
+/** `_count.messages` is attached by the repository, not Prisma's `_count` (see `ai-message-counts.ts`). */
+type MessageCount = { readonly _count: { readonly messages: number } };
+
+export type PatientThreadRow = Prisma.AiConversationGetPayload<{ select: typeof THREAD_SELECT }> & MessageCount;
 export type PatientThreadDetailRow = Prisma.AiConversationGetPayload<{
   select: typeof DETAIL_SELECT;
-}>;
+}> &
+  MessageCount;
 export type PatientMessageRow = Prisma.AiMessageGetPayload<{ select: typeof MESSAGE_SELECT }>;
 
 @Injectable()
 export class PatientAiConversationRepository {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(ownerId: string): Promise<readonly PatientThreadRow[]> {
-    return this.prisma.db.aiConversation.findMany({
+  async list(ownerId: string): Promise<readonly PatientThreadRow[]> {
+    const rows = await this.prisma.db.aiConversation.findMany({
       where: { ...PATIENT_LIVE, ownerId },
       select: THREAD_SELECT,
       orderBy: { updatedAt: 'desc' },
       take: 200,
     });
+    return this.withCounts(rows);
   }
 
-  detail(ownerId: string, conversationId: string): Promise<PatientThreadDetailRow | null> {
-    if (!UUID.test(conversationId)) return Promise.resolve(null);
-    return this.prisma.db.aiConversation.findFirst({
+  async detail(ownerId: string, conversationId: string): Promise<PatientThreadDetailRow | null> {
+    if (!UUID.test(conversationId)) return null;
+    const row = await this.prisma.db.aiConversation.findFirst({
       where: { ...PATIENT_LIVE, id: conversationId, ownerId },
       select: DETAIL_SELECT,
     });
+    // Every turn is loaded (no filter on `messages`), so the count is its length.
+    return row === null ? null : withLoadedCount(row);
   }
 
-  header(ownerId: string, conversationId: string): Promise<PatientThreadRow | null> {
-    if (!UUID.test(conversationId)) return Promise.resolve(null);
-    return this.prisma.db.aiConversation.findFirst({
+  async header(ownerId: string, conversationId: string): Promise<PatientThreadRow | null> {
+    if (!UUID.test(conversationId)) return null;
+    const row = await this.prisma.db.aiConversation.findFirst({
       where: { ...PATIENT_LIVE, id: conversationId, ownerId },
       select: THREAD_SELECT,
     });
+    return row === null ? null : ((await this.withCounts([row]))[0] ?? null);
   }
 
-  create(input: {
+  private async withCounts<T extends { readonly id: string }>(
+    rows: readonly T[],
+  ): Promise<(T & { readonly _count: { readonly messages: number } })[]> {
+    const counts = await messageCounts(
+      this.prisma,
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) => ({ ...row, _count: { messages: counts.get(row.id) ?? 0 } }));
+  }
+
+  async create(input: {
     readonly ownerId: string;
     readonly mode: PatientAiMode;
     readonly title: string;
   }): Promise<PatientThreadRow> {
-    return this.prisma.db.aiConversation.create({
+    const row = await this.prisma.db.aiConversation.create({
       data: {
         ownerId: input.ownerId,
         title: input.title,
@@ -99,6 +118,8 @@ export class PatientAiConversationRepository {
       },
       select: THREAD_SELECT,
     });
+    // Just inserted, in this statement: it has no turns yet.
+    return { ...row, _count: { messages: 0 } };
   }
 
   async rename(ownerId: string, conversationId: string, title: string): Promise<void> {

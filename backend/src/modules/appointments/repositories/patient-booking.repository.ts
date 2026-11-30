@@ -368,15 +368,22 @@ export class PatientBookingRepository {
    * scope (see header). Throws `SlotUnavailable` when the slot cannot be
    * taken; a lost race on the unique index surfaces as Prisma's P2002.
    */
-  async book(input: {
-    readonly slot: SlotRow;
-    readonly patientId: string;
-    readonly userId: string;
-    readonly actorName: string;
-    readonly visitTypeId: string;
-    readonly reason: string;
-    readonly notes: string | null;
-  }): Promise<{ appointmentId: string; publicId: string; hospitalCreated: boolean }> {
+  async book(
+    input: {
+      readonly slot: SlotRow;
+      readonly patientId: string;
+      readonly userId: string;
+      readonly actorName: string;
+      readonly visitTypeId: string;
+      readonly reason: string;
+      readonly notes: string | null;
+    },
+    /**
+     * D-05 / D-06: work that must commit with the booking — the outbox
+     * event and the Idempotency-Key marker — run last, inside it.
+     */
+    within?: (tx: Tx, booked: { appointmentId: string; publicId: string }) => Promise<void>,
+  ): Promise<{ appointmentId: string; publicId: string; hospitalCreated: boolean }> {
     const { slot } = input;
 
     return runWithTenantContext(
@@ -439,6 +446,8 @@ export class PatientBookingRepository {
               },
             });
 
+            if (within !== undefined) await within(tx, { appointmentId: created.id, publicId: created.publicId });
+
             return { appointmentId: created.id, publicId: created.publicId, hospitalCreated: inserted.length > 0 };
           },
           { maxWait: 5_000, timeout: 15_000 },
@@ -494,13 +503,17 @@ export class PatientBookingRepository {
    * Patient cancellation: compare-and-set the status, write the event, and
    * supersede a pending reschedule request — one transaction.
    */
-  async cancel(input: {
-    readonly appointment: ActionAppointmentRow;
-    readonly userId: string;
-    readonly actorName: string;
-    readonly cancelledReason: string;
-    readonly reasonCode: string;
-  }): Promise<boolean> {
+  async cancel(
+    input: {
+      readonly appointment: ActionAppointmentRow;
+      readonly userId: string;
+      readonly actorName: string;
+      readonly cancelledReason: string;
+      readonly reasonCode: string;
+    },
+    /** D-05: the outbox event, in the cancellation's commit. */
+    within?: (tx: Tx) => Promise<void>,
+  ): Promise<boolean> {
     const { appointment } = input;
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.appointment.updateMany({
@@ -535,6 +548,7 @@ export class PatientBookingRepository {
         where: { appointmentId: appointment.id, status: 'pending' },
         data: { status: 'expired' },
       });
+      if (within !== undefined) await within(tx);
       return true;
     });
   }
@@ -550,26 +564,35 @@ export class PatientBookingRepository {
   }
 
   /** Files a request; a second pending one loses on the partial unique index (P2002). */
-  async createRequest(input: {
-    readonly appointmentId: string;
-    readonly hospitalId: string;
-    readonly doctorEmploymentId: string;
-    readonly slotId: string;
-    readonly userId: string;
-    readonly note: string | null;
-  }): Promise<RequestRow> {
-    const row = await this.prisma.db.appointmentRescheduleRequest.create({
-      data: {
-        appointmentId: input.appointmentId,
-        hospitalId: input.hospitalId,
-        doctorEmploymentId: input.doctorEmploymentId,
-        requestedSlotId: input.slotId,
-        note: input.note,
-        ...(UUID.test(input.userId) ? { requestedBy: input.userId } : {}),
-      },
-      select: REQUEST_SELECT,
+  async createRequest(
+    input: {
+      readonly appointmentId: string;
+      readonly hospitalId: string;
+      readonly doctorEmploymentId: string;
+      readonly slotId: string;
+      readonly userId: string;
+      readonly note: string | null;
+    },
+    /** D-05 / D-06: the outbox event and the Idempotency-Key result, in the insert's commit. */
+    within?: (tx: Tx, created: RequestRow) => Promise<void>,
+  ): Promise<RequestRow> {
+    return this.prisma.$transaction(async (tx) => {
+      const row = toRequestRow(
+        await tx.appointmentRescheduleRequest.create({
+          data: {
+            appointmentId: input.appointmentId,
+            hospitalId: input.hospitalId,
+            doctorEmploymentId: input.doctorEmploymentId,
+            requestedSlotId: input.slotId,
+            note: input.note,
+            ...(UUID.test(input.userId) ? { requestedBy: input.userId } : {}),
+          },
+          select: REQUEST_SELECT,
+        }),
+      );
+      if (within !== undefined) await within(tx, row);
+      return row;
     });
-    return toRequestRow(row);
   }
 
   /**
@@ -680,6 +703,8 @@ export class PatientBookingRepository {
     readonly assertMovable: (appointment: ActionAppointmentRow) => void;
     readonly userId: string;
     readonly actorName: string;
+    /** D-05: the outbox event, in the approval's commit. */
+    readonly within?: (tx: Tx, moved: ActionAppointmentRow) => Promise<void>;
   }): Promise<
     | { kind: 'approved'; appointment: ActionAppointmentRow; previousStartsAt: Date }
     | { kind: 'not_pending' }
@@ -749,6 +774,7 @@ export class PatientBookingRepository {
         });
 
         const moved = await tx.appointment.findUniqueOrThrow({ where: { id: appointment.id }, select: ACTION_SELECT });
+        if (input.within !== undefined) await input.within(tx, moved);
         return { kind: 'approved' as const, appointment: moved, previousStartsAt: appointment.startsAt };
       },
       { maxWait: 5_000, timeout: 15_000 },
@@ -769,22 +795,38 @@ export class PatientBookingRepository {
   }
 
   /** pending → rejected with its reason, compare-and-set. */
-  async reject(requestId: string, userId: string, reason: string): Promise<RequestRow | null> {
-    const updated = await this.prisma.db.appointmentRescheduleRequest.updateMany({
-      where: { id: requestId, status: 'pending' },
-      data: {
-        status: 'rejected',
-        decisionReason: reason,
-        decidedAt: new Date(),
-        ...(UUID.test(userId) ? { decidedBy: userId } : {}),
-      },
+  async reject(
+    requestId: string,
+    userId: string,
+    reason: string,
+    /** D-05: the outbox event, in the rejection's commit. */
+    within?: (tx: Tx, rejected: RequestRow) => Promise<void>,
+  ): Promise<RequestRow | null> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.appointmentRescheduleRequest.updateMany({
+        where: { id: requestId, status: 'pending' },
+        data: {
+          status: 'rejected',
+          decisionReason: reason,
+          decidedAt: new Date(),
+          ...(UUID.test(userId) ? { decidedBy: userId } : {}),
+        },
+      });
+      if (updated.count === 0) return null;
+      const row = toRequestRow(
+        await tx.appointmentRescheduleRequest.findUniqueOrThrow({
+          where: { id: requestId },
+          select: REQUEST_SELECT,
+        }),
+      );
+      if (within !== undefined) await within(tx, row);
+      return row;
     });
-    if (updated.count === 0) return null;
-    const row = await this.prisma.db.appointmentRescheduleRequest.findUniqueOrThrow({
-      where: { id: requestId },
-      select: REQUEST_SELECT,
-    });
-    return toRequestRow(row);
+  }
+
+  /** The appointment a request belongs to, read inside the caller's transaction. */
+  requestAppointmentWithin(tx: Tx, appointmentId: string): Promise<ActionAppointmentRow | null> {
+    return tx.appointment.findUnique({ where: { id: appointmentId }, select: ACTION_SELECT });
   }
 
   /** Supersedes pending requests of an appointment (staff cancel/complete/move). */

@@ -23,6 +23,20 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'shared/authz/permission-resolver.service.ts': "the caller's own standing",
   'shared/authz/phi-read-audit.interceptor.ts': "the reader's own tenant, for audit attribution",
   'shared/authz/tenant-context.resolver.ts': "the caller's own staffing, deciding the request context",
+  // WS-B (identity Row-Level Security, F-02, uncommitted at the time of
+  // writing): pre-authentication flows that read credentials before any
+  // caller exists. Review at integration.
+  'modules/auth/services/admin-bootstrap.service.ts': 'pre-authentication: first-administrator bootstrap',
+  'modules/auth/services/admin-invitation.service.ts': 'pre-authentication: invitation acceptance / activation',
+  'modules/auth/services/email-verification.service.ts': 'pre-authentication: email verification token',
+  'modules/auth/services/login.service.ts': 'pre-authentication: credential check',
+  'modules/platform-settings/services/api-key.service.ts':
+    'pre-authentication: API-key lookup by prefix (api_keys is platform/system-only under D-02)',
+  'modules/auth/services/password-recovery.service.ts': 'pre-authentication: password reset token',
+  'modules/auth/services/refresh.service.ts': 'pre-authentication: refresh-token rotation',
+  'modules/auth/services/registration.service.ts': 'pre-authentication: self-registration',
+  'modules/auth/services/session.service.ts': 'session rows of the token holder',
+  'modules/auth/services/step-up.service.ts': 'pre-authentication: second factor',
   'shared/jobs/job-runner.service.ts': 'platform maintenance jobs (no request, no caller input)',
   'modules/patients/services/patient.service.ts': "the masked directory's reach, from the caller's tenant",
   'modules/patients/services/patient-account-link.service.ts':
@@ -51,15 +65,87 @@ function sources(directory: string): string[] {
   });
 }
 
-describe('RLS scope selection (F-15)', () => {
+const rel = (path: string): string => relative(SRC, path).split('\\').join('/');
+
+/** Comments removed, so prose about the settings is not mistaken for code. */
+function code(path: string): string {
+  return readFileSync(path, 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:'"`])\/\/[^\n]*/g, '$1');
+}
+
+/** The module that defines the context, its barrel, and the boot probe (a signed `self` context, no data). */
+const DEFINITIONS = new Set([
+  'shared/database/tenant-context.ts',
+  'shared/database/index.ts',
+  'shared/database/prisma.service.ts',
+  'shared/database/tenant-context.adapter.ts',
+]);
+
+/**
+ * F-12: any *reference* to a scope-choosing function — a call, an import
+ * (aliased or not), a re-export, a function value passed around — not only
+ * the call syntax `runAsSystem(`.
+ */
+const SCOPE_CHOOSERS = /\b(runAsSystem|runAsSystemUntil|runWithTenantContext|setTenantContext)\b/;
+
+/**
+ * F-12: a context setting named in code. Only the context module writes
+ * them (signed, D-01); the patient repository names the registration marker
+ * in the one statement the adapter re-signs.
+ */
+const CONTEXT_SETTING = /['"`]app\.(scope|hospital_id|user_id|patient_id|registering_patient|ctx_sig)\b/;
+const CONTEXT_SETTING_ALLOWED: Readonly<Record<string, string>> = {
+  'shared/database/tenant-context.ts': 'defines and signs the context settings',
+  'modules/patients/repositories/patient.repository.ts':
+    'the registration marker (migration 20261124141000), re-signed by the adapter (F-08)',
+};
+/** Setting any `app.*` setting by SQL, however it is quoted or built. */
+const SETS_APP_SETTING = /set_config\s*\(\s*['"`]\s*app\.|\bSET\s+(LOCAL\s+|SESSION\s+)?"?app\./i;
+const SETS_APP_SETTING_ALLOWED = [
+  'modules/patients/repositories/patient.repository.ts',
+  'shared/database/tenant-context.ts',
+];
+
+/** The signing machinery stays inside the database module. */
+const SIGNING = /\b(createContextSigner|contextSignature|contextSettingsOf|TENANT_SETTINGS_SQL|tenantSettings|contextForStatement)\b/;
+
+describe('RLS scope selection (F-15, F-12)', () => {
   it('chooses `system` or an explicit context only at reviewed call sites', () => {
     const found = sources(SRC)
-      .filter((path) => !path.endsWith('shared/database/tenant-context.ts') && !path.endsWith('shared/database/index.ts'))
-      .filter((path) => /\b(runAsSystem|runWithTenantContext|setTenantContext)\(/.test(readFileSync(path, 'utf8')))
-      .map((path) => relative(SRC, path).split('\\').join('/'))
+      .filter((path) => !DEFINITIONS.has(rel(path)))
+      .filter((path) => SCOPE_CHOOSERS.test(code(path)))
+      .map(rel)
       .sort();
 
     expect(found).toEqual(Object.keys(REVIEWED).sort());
+  });
+
+  it('names a tenant context setting only where the context is defined (F-12)', () => {
+    const found = sources(SRC)
+      .filter((path) => CONTEXT_SETTING.test(code(path)))
+      .map(rel)
+      .sort();
+
+    expect(found).toEqual(Object.keys(CONTEXT_SETTING_ALLOWED).sort());
+  });
+
+  it('never sets an app.* setting from SQL outside the context module (F-12)', () => {
+    const found = sources(SRC)
+      .filter((path) => SETS_APP_SETTING.test(code(path)))
+      .map(rel)
+      .sort();
+
+    expect(found).toEqual([...SETS_APP_SETTING_ALLOWED].sort());
+  });
+
+  it('keeps the context signing machinery inside shared/database (D-01)', () => {
+    const found = sources(SRC)
+      .filter((path) => !rel(path).startsWith('shared/database/'))
+      .filter((path) => SIGNING.test(code(path)))
+      .map(rel);
+
+    expect(found).toEqual([]);
   });
 
   it('never builds a tenant context from request headers, query or body', () => {
@@ -68,5 +154,16 @@ describe('RLS scope selection (F-15)', () => {
       if (!/\b(setTenantContext|runWithTenantContext)\(/.test(text)) continue;
       expect(text, path).not.toMatch(/req(uest)?\.(headers|query|body|params)\b[^;]*(scope|hospital)/i);
     }
+  });
+
+  // Negative controls: what the old call-syntax check let through (F-12).
+  it.each([
+    ["import { runAsSystem as asSystem } from '../database';", SCOPE_CHOOSERS],
+    ['const f = runAsSystem; await f(() => work());', SCOPE_CHOOSERS],
+    ["await tx.$executeRaw`SELECT set_config('app.scope', 'system', true)`;", CONTEXT_SETTING],
+    ["await tx.$executeRawUnsafe(\"SELECT set_config( 'app.' || 'scope', 'system', true)\");", SETS_APP_SETTING],
+    ['await tx.$executeRawUnsafe("SET LOCAL app.hospital_id = \'x\'");', SETS_APP_SETTING],
+  ])('catches %s', (source, pattern) => {
+    expect(pattern.test(source)).toBe(true);
   });
 });

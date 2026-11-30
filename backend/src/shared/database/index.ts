@@ -10,6 +10,7 @@
 export { DatabaseModule } from './database.module';
 export {
   conflictingFields,
+  isExclusionViolation,
   isLastPlatformAdminViolation,
   isLockNotGranted,
   isUniqueViolation,
@@ -36,6 +37,7 @@ export { hospitalStampFor, type HospitalStamp, type StampClient } from './hospit
 export {
   currentTenantContext,
   runAsSystem,
+  runAsSystemUntil,
   runInTenantScope,
   runWithTenantContext,
   setTenantContext,

@@ -85,7 +85,7 @@ beforeAll(async () => {
   );
   if (
     identity.rows[0]?.current_database !== 'medora_test' ||
-    !identity.rows[0]?.server_version_num.startsWith('16')
+    Number(identity.rows[0]?.server_version_num ?? 0) < 160000
   ) {
     await client.end();
     throw new Error(

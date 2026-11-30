@@ -15,7 +15,8 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PatientSelfScopeService, type Principal } from '../../../shared/authz';
-import { isUniqueViolation } from '../../../shared/database';
+import { isExclusionViolation, isLockNotGranted, isUniqueViolation } from '../../../shared/database';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import { appointmentStatusToWire } from '../dto/appointment-enums';
 import type {
@@ -55,6 +56,25 @@ export function assertPatient(principal: Principal): void {
 
 function slotTaken(detail = 'The slot is no longer available; choose another'): AppException {
   return AppException.conflict(detail, 'slot_taken');
+}
+
+/**
+ * The booking could not get the doctor's schedule lock in time (lock
+ * timeout / deadlock) or a database connection in time (Prisma P2028, a
+ * saturated pool under a burst of bookings for one doctor). Nothing was
+ * written, so the client may retry — the same 503 the doctor-side booking
+ * returns (slot-conflict.checker.ts), instead of an unexplained 500.
+ */
+function scheduleBusy(): AppException {
+  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+    message: 'Service unavailable',
+    code: 'service_unavailable',
+    detail: "The doctor's schedule is being changed by another request. Try again.",
+  });
+}
+
+function isTransactionStartTimeout(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2028';
 }
 
 function slotNotFound(): AppException {
@@ -160,15 +180,37 @@ export class PatientBookingService {
 
     let booked: Awaited<ReturnType<PatientBookingRepository['book']>>;
     try {
-      booked = await this.bookings.book({
-        slot,
-        patientId: patient.id,
-        userId: principal.userId,
-        actorName: patient.actorName,
-        visitTypeId,
-        reason: input.reason,
-        notes: input.notes === undefined || input.notes === '' ? null : input.notes,
-      });
+      booked = await this.bookings.book(
+        {
+          slot,
+          patientId: patient.id,
+          userId: principal.userId,
+          actorName: patient.actorName,
+          visitTypeId,
+          reason: input.reason,
+          notes: input.notes === undefined || input.notes === '' ? null : input.notes,
+        },
+        async (tx, created) => {
+          // D-05: the event commits with the booking.
+          await this.outbox.publishWithin(tx, {
+            topic: 'appointment.created',
+            payload: {
+              appointmentId: created.publicId,
+              patientId: patientPublicId,
+              doctorId: slot.doctorId,
+              startsAt: slot.startsAt.toISOString(),
+              status: 'pending',
+            },
+            dedupeKey: `appointment.created:${created.publicId}`,
+          });
+          // D-06: the Idempotency-Key is marked as applied in the same
+          // commit. The response is assembled after the commit (it reads
+          // through the patient's own scope), so only the marker is stored
+          // here and the interceptor stores the body once it exists; a
+          // retry can then never book a second time.
+          await commitIdempotencyWithin(tx);
+        },
+      );
     } catch (error: unknown) {
       throw this.bookingError(error);
     }
@@ -181,17 +223,6 @@ export class PatientBookingService {
       hospitalId: slot.hospitalId,
       metadata: { status: 'pending', by: 'patient', hospitalRecordOpened: booked.hospitalCreated },
     });
-    await this.outbox.publish({
-      topic: 'appointment.created',
-      payload: {
-        appointmentId: booked.publicId,
-        patientId: patientPublicId,
-        doctorId: slot.doctorId,
-        startsAt: slot.startsAt.toISOString(),
-        status: 'pending',
-      },
-      dedupeKey: `appointment.created:${booked.publicId}`,
-    });
 
     return this.reads.ownById(principal, booked.publicId);
   }
@@ -202,7 +233,14 @@ export class PatientBookingService {
         ? slotNotFound()
         : slotTaken(error.reason === 'started' ? 'The slot has already started' : undefined);
     }
-    if (isUniqueViolation(error) || isSlotTriggerRefusal(error)) return slotTaken();
+    if (
+      isUniqueViolation(error) ||
+      isSlotTriggerRefusal(error) ||
+      isExclusionViolation(error, 'appointments_no_overlap')
+    ) {
+      return slotTaken();
+    }
+    if (isLockNotGranted(error) || isTransactionStartTimeout(error)) return scheduleBusy();
     return error;
   }
 
@@ -223,13 +261,30 @@ export class PatientBookingService {
 
     const patient = await this.bookings.patient(patientPublicId, principal.userId);
     const cancelledReason = patientCancelledReason(input.reasonCode, input.note);
-    const done = await this.bookings.cancel({
-      appointment,
-      userId: principal.userId,
-      actorName: patient?.actorName ?? 'Patient',
-      cancelledReason,
-      reasonCode: input.reasonCode,
-    });
+    const done = await this.bookings.cancel(
+      {
+        appointment,
+        userId: principal.userId,
+        actorName: patient?.actorName ?? 'Patient',
+        cancelledReason,
+        reasonCode: input.reasonCode,
+      },
+      // D-05: the doctor is told in the cancellation's own commit. The
+      // patient who cancelled is not notified of their own act
+      // (contract §5) — hence a topic of its own, not `appointment.cancelled`.
+      (tx) =>
+        this.outbox.publishWithin(tx, {
+          topic: 'appointment.cancelled_by_patient',
+          payload: {
+            appointmentId: appointment.publicId,
+            patientId: patientPublicId,
+            doctorId: appointment.doctorId,
+            startsAt: appointment.startsAt.toISOString(),
+            status: 'cancelled',
+          },
+          dedupeKey: `appointment.cancelled_by_patient:${appointment.publicId}`,
+        }),
+    );
     if (!done) {
       throw AppException.conflict(
         'The appointment changed while this request was in flight; reload and try again',
@@ -247,19 +302,6 @@ export class PatientBookingService {
         status: 'cancelled',
         reasonCode: input.reasonCode,
       },
-    });
-    // The doctor is told; the patient who cancelled is not notified of their
-    // own act (contract §5) — hence a topic of its own, not `appointment.cancelled`.
-    await this.outbox.publish({
-      topic: 'appointment.cancelled_by_patient',
-      payload: {
-        appointmentId: appointment.publicId,
-        patientId: patientPublicId,
-        doctorId: appointment.doctorId,
-        startsAt: appointment.startsAt.toISOString(),
-        status: 'cancelled',
-      },
-      dedupeKey: `appointment.cancelled_by_patient:${appointment.publicId}`,
     });
 
     return this.reads.ownById(principal, appointment.publicId);
@@ -303,16 +345,35 @@ export class PatientBookingService {
     if (slot.startsAt.getTime() <= Date.now()) throw slotTaken('The slot has already started');
     if (await this.bookings.slotHeld(slot.id, appointment.id)) throw slotTaken();
 
+    // The response's slot timing is the slot just read; computing it here
+    // lets the Idempotency-Key result commit with the request (D-06).
+    const slotTiming = new Map([[slot.id, { id: slot.id, startsAt: slot.startsAt, durationMin: slot.durationMin }]]);
+
     let created: RequestRow;
     try {
-      created = await this.bookings.createRequest({
-        appointmentId: appointment.id,
-        hospitalId: slot.hospitalId,
-        doctorEmploymentId: slot.doctorEmploymentId,
-        slotId: slot.id,
-        userId: principal.userId,
-        note: input.note === undefined || input.note === '' ? null : input.note,
-      });
+      created = await this.bookings.createRequest(
+        {
+          appointmentId: appointment.id,
+          hospitalId: slot.hospitalId,
+          doctorEmploymentId: slot.doctorEmploymentId,
+          slotId: slot.id,
+          userId: principal.userId,
+          note: input.note === undefined || input.note === '' ? null : input.note,
+        },
+        async (tx, row) => {
+          await this.outbox.publishWithin(tx, {
+            topic: 'appointment.reschedule_request.created',
+            payload: {
+              appointmentId: appointment.publicId,
+              patientId: patientPublicId,
+              doctorId: appointment.doctorId,
+              requestId: row.id,
+            },
+            dedupeKey: `appointment.reschedule_request.created:${row.id}`,
+          });
+          await commitIdempotencyWithin(tx, toRequestView(row, slotTiming));
+        },
+      );
     } catch (error: unknown) {
       if (isUniqueViolation(error)) {
         throw AppException.conflict(
@@ -330,16 +391,6 @@ export class PatientBookingService {
       entityId: appointment.publicId,
       hospitalId: appointment.hospitalId,
       metadata: { requestId: created.id, status: 'pending' },
-    });
-    await this.outbox.publish({
-      topic: 'appointment.reschedule_request.created',
-      payload: {
-        appointmentId: appointment.publicId,
-        patientId: patientPublicId,
-        doctorId: appointment.doctorId,
-        requestId: created.id,
-      },
-      dedupeKey: `appointment.reschedule_request.created:${created.id}`,
     });
 
     return toRequestView(created, await this.bookings.slotTimings([created.requestedSlotId]));

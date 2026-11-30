@@ -33,6 +33,8 @@ import type {
 } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 
+import { messageCounts, withLoadedCount } from './ai-message-counts';
+
 /**
  * Live clinician rows only. Repeated as a constant so no read can forget it.
  *
@@ -69,7 +71,6 @@ const CONVERSATION_SELECT = {
   createdAt: true,
   updatedAt: true,
   patient: { select: { publicId: true, fullName: true } },
-  _count: { select: { messages: true } },
 } satisfies Prisma.AiConversationSelect;
 
 const DETAIL_SELECT = {
@@ -77,12 +78,26 @@ const DETAIL_SELECT = {
   messages: { select: MESSAGE_SELECT, orderBy: { createdAt: 'asc' } },
 } satisfies Prisma.AiConversationSelect;
 
+/**
+ * `_count.messages` is attached here rather than selected through Prisma's
+ * `_count`: Prisma compiles a relation count to a LEFT JOIN against
+ * `SELECT conversation_id, COUNT(*) FROM ai_messages GROUP BY 1` — every
+ * message in the table, aggregated for every request. Measured
+ * (database performance review 2026-11-28, 50k messages): 22 ms as the
+ * owner, 455 ms under RLS for a 25-thread list. Counting only the listed
+ * threads (`messageCounts`) or the loaded turns (detail) is exact and
+ * bounded by the page.
+ */
+type MessageCount = { readonly _count: { readonly messages: number } };
+
 export type ConversationRow = Prisma.AiConversationGetPayload<{
   select: typeof CONVERSATION_SELECT;
-}>;
+}> &
+  MessageCount;
 export type ConversationDetailRow = Prisma.AiConversationGetPayload<{
   select: typeof DETAIL_SELECT;
-}>;
+}> &
+  MessageCount;
 export type MessageRow = Prisma.AiMessageGetPayload<{ select: typeof MESSAGE_SELECT }>;
 
 const HEADER_SELECT = {
@@ -100,11 +115,11 @@ export class AiConversationRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /** API §11.1 — the caller's own threads, newest activity first. */
-  list(
+  async list(
     ownerId: string,
     criteria: { readonly q?: string | undefined; readonly favorite?: boolean | undefined },
   ): Promise<readonly ConversationRow[]> {
-    return this.prisma.db.aiConversation.findMany({
+    const rows = await this.prisma.db.aiConversation.findMany({
       where: {
         ...LIVE,
         // Ownership, not care scope. A thread belongs to the doctor who
@@ -125,15 +140,22 @@ export class AiConversationRepository {
       orderBy: { updatedAt: 'desc' },
       take: 200,
     });
+    const counts = await messageCounts(
+      this.prisma,
+      rows.map((row) => row.id),
+    );
+    return rows.map((row) => ({ ...row, _count: { messages: counts.get(row.id) ?? 0 } }));
   }
 
   /** API §11.2 — one thread with its turns. */
-  detail(ownerId: string, conversationId: string): Promise<ConversationDetailRow | null> {
-    if (!UUID.test(conversationId)) return Promise.resolve(null);
-    return this.prisma.db.aiConversation.findFirst({
+  async detail(ownerId: string, conversationId: string): Promise<ConversationDetailRow | null> {
+    if (!UUID.test(conversationId)) return null;
+    const row = await this.prisma.db.aiConversation.findFirst({
       where: { ...LIVE, id: conversationId, ownerId },
       select: DETAIL_SELECT,
     });
+    // Every turn is loaded (no filter on `messages`), so the count is its length.
+    return row === null ? null : withLoadedCount(row);
   }
 
   /**
@@ -154,7 +176,7 @@ export class AiConversationRepository {
   }
 
   /** API §11.1 — `POST /ai/conversations`. */
-  create(input: {
+  async create(input: {
     readonly ownerId: string;
     readonly title: string;
     readonly contextMode: AiContextMode;
@@ -166,7 +188,7 @@ export class AiConversationRepository {
       readonly hospitalMedicalRecordId: string;
     } | null;
   }): Promise<ConversationDetailRow> {
-    return this.prisma.db.aiConversation.create({
+    const row = await this.prisma.db.aiConversation.create({
       data: {
         ownerId: input.ownerId,
         ...(input.patientId === null || input.chart === null
@@ -182,6 +204,7 @@ export class AiConversationRepository {
       },
       select: DETAIL_SELECT,
     });
+    return withLoadedCount(row);
   }
 
   /** API §11.1 — `PATCH …/{id}`. Title and favourite only; see the schema. */

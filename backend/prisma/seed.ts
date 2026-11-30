@@ -77,7 +77,7 @@ if (process.env['APP_ENV'] === 'production') {
   throw new Error('Refusing to seed a production database (APP_ENV=production)');
 }
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString, options: '-c TimeZone=UTC' }) });
 
 async function seed(): Promise<void> {
   // Connect before doing anything, so a wrong `DATABASE_URL` fails here

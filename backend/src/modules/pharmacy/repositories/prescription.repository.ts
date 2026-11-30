@@ -159,11 +159,20 @@ export class PrescriptionRepository {
     readonly startDate: Date;
     readonly endDate: Date;
     readonly actorId: string;
-  }): Promise<DetailRow> {
+  },
+  /**
+   * D-06: work that must commit with the draft — the Idempotency-Key
+   * result — run last, inside it, with the draft as written.
+   */
+  within?: (tx: Db, row: DetailRow) => Promise<void>,
+  ): Promise<DetailRow> {
+    // One transaction: the stamp is read against the snapshot the insert
+    // commits in, and the idempotency result lands with the row.
+    return this.prisma.$transaction(async (tx) => {
     // §2.7: stamped like every doctor-authored clinical row; refused without.
-    const stamp = await hospitalStampFor(this.prisma.db, input.prescribingDoctorId, input.patientId);
+    const stamp = await hospitalStampFor(tx, input.prescribingDoctorId, input.patientId);
     if (stamp === null) throw AppException.notFound('Patient not found');
-    const created = await this.prisma.db.prescription.create({
+    const created = await tx.prescription.create({
       data: {
         ...stamp,
         publicId: input.publicId,
@@ -194,7 +203,13 @@ export class PrescriptionRepository {
     // A draft writes **no** timeline event. ADR-002 §1: "A draft has not
     // been prescribed … produces no timeline `prescribed` event." The
     // timeline starts when the prescription does.
-    return this.requireDetail(created.id);
+    const row = await tx.prescription.findUniqueOrThrow({
+      where: { id: created.id },
+      select: DETAIL_SELECT,
+    });
+    if (within !== undefined) await within(tx, row);
+    return row;
+    });
   }
 
   /**
@@ -485,6 +500,8 @@ export class PrescriptionRepository {
     readonly actorName: string;
     /** `cancel` or `discontinue` — the distinction ADR-002 §4 keeps. */
     readonly act: string;
+    /** D-05: the outbox event, in the discontinuation's commit. */
+    readonly within?: ((tx: Db, row: DetailRow) => Promise<void>) | undefined;
   }): Promise<DetailRow | null> {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.prescription.updateMany({
@@ -534,10 +551,12 @@ export class PrescriptionRepository {
         data: { status: 'DISCONTINUED' },
       });
 
-      return tx.prescription.findUniqueOrThrow({
+      const row = await tx.prescription.findUniqueOrThrow({
         where: { id: input.prescriptionId },
         select: DETAIL_SELECT,
       });
+      if (input.within !== undefined) await input.within(tx, row);
+      return row;
     });
   }
 
@@ -565,8 +584,10 @@ export class PrescriptionRepository {
     readonly endDate: Date;
     readonly actorId: string;
     readonly actorName: string;
+    /** D-06: the Idempotency-Key result, in the renewal's commit. */
+    readonly within?: ((tx: Db, row: DetailRow) => Promise<void>) | undefined;
   }): Promise<DetailRow> {
-    const created = await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const source = await tx.prescription.findUniqueOrThrow({
         where: { id: input.sourceId },
         select: {
@@ -630,10 +651,13 @@ export class PrescriptionRepository {
         },
       });
 
-      return draft.id;
+      const row = await tx.prescription.findUniqueOrThrow({
+        where: { id: draft.id },
+        select: DETAIL_SELECT,
+      });
+      if (input.within !== undefined) await input.within(tx, row);
+      return row;
     });
-
-    return this.requireDetail(created);
   }
 
   /**

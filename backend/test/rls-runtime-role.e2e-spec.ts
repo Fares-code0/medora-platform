@@ -30,6 +30,8 @@ import { AuditRetentionCliModule } from '../src/cli/audit-retention.module';
 
 import { createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { contextStatement } from './support/context-key';
+import type { TenantScope } from '../src/shared/database/tenant-context';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
 const ROLE = 'medora_runtime_e2e';
@@ -70,15 +72,14 @@ async function as<T>(context: Context, work: (client: PoolClient) => Promise<T>)
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const settings: [string, string | undefined][] = [
-      ['app.scope', context.scope],
-      ['app.hospital_id', context.hospitalId],
-      ['app.user_id', context.userId],
-      ['app.patient_id', context.patientId],
-    ];
-    for (const [name, value] of settings) {
-      if (value !== undefined) await client.query('SELECT set_config($1, $2, true)', [name, value]);
-    }
+    // D-01: the application's signed context statement (test/support/context-key.ts).
+    const signed = contextStatement({
+      scope: (context.scope ?? '') as TenantScope,
+      hospitalId: context.hospitalId,
+      userId: context.userId,
+      patientId: context.patientId,
+    });
+    await client.query(signed.text, signed.values);
     const result = await work(client);
     await client.query('COMMIT');
     return result;
@@ -486,8 +487,9 @@ describe('audit ledger partitions (F-05): no bypass by naming a partition', () =
   });
 
   it('secures a partition the application creates itself, and the runtime role cannot address it', async () => {
-    // The retention job's own path, run as the runtime role.
-    expect(await attempt(`SELECT create_audit_events_partition('${FUTURE}'::date)`)).toBe('ok');
+    // F-11: outside the application's window only the owner / maintenance role creates a month.
+    expect(await attempt(`SELECT create_audit_events_partition('${FUTURE}'::date)`)).toBe('22023');
+    await owner.query(`SELECT create_audit_events_partition('${FUTURE}'::date)`);
     const facts = await owner.query<{ rls: boolean; grantees: string }>(
       `SELECT c.relrowsecurity AS rls,
               coalesce(string_agg(DISTINCT pg_get_userbyid(a.grantee), ',') FILTER (WHERE a.grantee <> c.relowner), '') AS grantees
@@ -509,7 +511,8 @@ describe('audit ledger partitions (F-05): no bypass by naming a partition', () =
   });
 
   it('refuses the runtime role every way of removing a month of the ledger (H1)', async () => {
-    expect(await attempt(`SELECT create_audit_events_partition('${PAST}'::date)`)).toBe('ok');
+    expect(await attempt(`SELECT create_audit_events_partition('${PAST}'::date)`)).toBe('22023');
+    await owner.query(`SELECT create_audit_events_partition('${PAST}'::date)`);
     // The retention function, the owner-only helpers (including one aimed
     // at an unrelated table), and direct DDL on the partition or parent.
     for (const sql of [

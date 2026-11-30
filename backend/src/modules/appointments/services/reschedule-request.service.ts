@@ -17,7 +17,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
-import { isUniqueViolation } from '../../../shared/database';
+import { isExclusionViolation, isUniqueViolation } from '../../../shared/database';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type {
@@ -94,6 +94,19 @@ export class RescheduleRequestService {
           }
           appointmentStatusMachine.assert(appointment.status, 'RESCHEDULED');
         },
+        // D-05: the patient is told in the move's own commit.
+        within: (tx, moved) =>
+          this.outbox.publishWithin(tx, {
+            topic: 'appointment.reschedule_request.approved',
+            payload: {
+              appointmentId: moved.publicId,
+              patientId: moved.patient.publicId,
+              doctorId: moved.doctorId,
+              startsAt: moved.startsAt.toISOString(),
+              status: 'rescheduled',
+            },
+            dedupeKey: `appointment.reschedule_request.approved:${request.id}`,
+          }),
       });
     } catch (error: unknown) {
       if (error instanceof AppointmentNotMovable) {
@@ -102,7 +115,13 @@ export class RescheduleRequestService {
           'The appointment can no longer be moved; the request has been superseded',
         );
       }
-      if (error instanceof SlotUnavailable || isUniqueViolation(error)) throw slotTaken();
+      if (
+        error instanceof SlotUnavailable ||
+        isUniqueViolation(error) ||
+        isExclusionViolation(error, 'appointments_no_overlap')
+      ) {
+        throw slotTaken();
+      }
       throw error;
     }
 
@@ -127,17 +146,6 @@ export class RescheduleRequestService {
         previousStartsAt: result.previousStartsAt.toISOString(),
       },
     });
-    await this.outbox.publish({
-      topic: 'appointment.reschedule_request.approved',
-      payload: {
-        appointmentId: appointment.publicId,
-        patientId: appointment.patient.publicId,
-        doctorId: appointment.doctorId,
-        startsAt: appointment.startsAt.toISOString(),
-        status: 'rescheduled',
-      },
-      dedupeKey: `appointment.reschedule_request.approved:${request.id}`,
-    });
 
     return this.view(request.id, doctorId);
   }
@@ -153,10 +161,22 @@ export class RescheduleRequestService {
     if (request === null) throw requestNotFound();
     if (request.status !== 'pending') throw notPending(request);
 
-    const rejected = await this.requests.reject(request.id, user.id, input.reason);
+    const rejected = await this.requests.reject(request.id, user.id, input.reason, async (tx, row) => {
+      // D-05: the patient is told in the rejection's own commit.
+      const appointment = await this.requests.requestAppointmentWithin(tx, row.appointmentId);
+      await this.outbox.publishWithin(tx, {
+        topic: 'appointment.reschedule_request.rejected',
+        payload: {
+          appointmentId: row.appointmentPublicId,
+          patientId: appointment?.patient.publicId ?? null,
+          doctorId,
+          startsAt: appointment?.startsAt.toISOString() ?? null,
+        },
+        dedupeKey: `appointment.reschedule_request.rejected:${row.id}`,
+      });
+    });
     if (rejected === null) throw notPending(request);
 
-    const appointment = await this.requests.requestAppointment(rejected.appointmentId);
     await this.audit.record({
       action: 'appointment.reschedule_request_reject',
       actor: { userId: user.id, role: user.role },
@@ -164,16 +184,6 @@ export class RescheduleRequestService {
       entityId: rejected.appointmentPublicId,
       hospitalId: rejected.hospitalId,
       metadata: { requestId: rejected.id, status: 'rejected' },
-    });
-    await this.outbox.publish({
-      topic: 'appointment.reschedule_request.rejected',
-      payload: {
-        appointmentId: rejected.appointmentPublicId,
-        patientId: appointment?.patient.publicId ?? null,
-        doctorId,
-        startsAt: appointment?.startsAt.toISOString() ?? null,
-      },
-      dedupeKey: `appointment.reschedule_request.rejected:${rejected.id}`,
     });
 
     return toRequestView(rejected, await this.requests.slotTimings([rejected.requestedSlotId]));

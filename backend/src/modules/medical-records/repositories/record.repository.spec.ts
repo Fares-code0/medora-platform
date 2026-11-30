@@ -6,7 +6,7 @@ import { CacheService } from '../../../shared/cache';
 import type { PrismaService } from '../../../shared/database';
 import { assertEditable } from '../services/record-status.machine';
 
-import { RecordGone, RecordRepository } from './record.repository';
+import { RecordGone, RecordRepository, VersionConflict } from './record.repository';
 
 /**
  * The editability check runs under the row lock (finalised-record
@@ -28,6 +28,8 @@ import { RecordGone, RecordRepository } from './record.repository';
 
 const RECORD_ID = '44444444-4444-4444-8444-444444444444';
 const ACTOR_ID = '11111111-1111-4111-8111-111111111111';
+/** The `updated_at` the service read the row at (D-04). */
+const READ_AT = new Date('2026-11-28T10:00:00.000Z');
 
 interface Harness {
   readonly repository: RecordRepository;
@@ -40,7 +42,9 @@ interface Harness {
 /** The calls that change a row. Reads are allowed before the guard; these are not. */
 const WRITES = /\.(create|update|updateMany|upsert|deleteMany)$/;
 
-function harnessFor(locked: { readonly status: RecordStatus } | null): Harness {
+function harnessFor(
+  locked: { readonly status: RecordStatus; readonly updatedAt?: Date } | null,
+): Harness {
   const calls: string[] = [];
   let sql = '';
 
@@ -58,7 +62,10 @@ function harnessFor(locked: { readonly status: RecordStatus } | null): Harness {
       return Promise.resolve(locked === null ? [] : [{ id: RECORD_ID }]);
     },
     medicalRecord: {
-      findUniqueOrThrow: log('medicalRecord.findUniqueOrThrow', { status: locked?.status }),
+      findUniqueOrThrow: log('medicalRecord.findUniqueOrThrow', {
+        status: locked?.status,
+        updatedAt: locked?.updatedAt ?? READ_AT,
+      }),
       update: log('medicalRecord.update'),
     },
     recordVersion: {
@@ -94,6 +101,7 @@ function updateWith(repository: RecordRepository, guard: (status: RecordStatus) 
     actorId: ACTOR_ID,
     actorName: 'Dr Test',
     guard,
+    expectedUpdatedAt: READ_AT,
   });
 }
 
@@ -181,5 +189,28 @@ describe.each(WRITERS)('RecordRepository.%s', (_name, write) => {
 
     expect(guard).not.toHaveBeenCalled();
     expect(calls).toEqual(['lock']);
+  });
+});
+
+describe('RecordRepository.update — optimistic concurrency (D-04, WS4-M5)', () => {
+  it('refuses, and writes nothing, when the row moved after the diff was computed', async () => {
+    // A colleague's edit committed between the service's read (READ_AT)
+    // and this write's lock: the locked row carries a later stamp.
+    const { repository, calls } = harnessFor({
+      status: 'ACTIVE',
+      updatedAt: new Date(READ_AT.getTime() + 1),
+    });
+
+    await expect(updateWith(repository, assertEditable)).rejects.toBeInstanceOf(VersionConflict);
+    expect(calls.filter((call) => WRITES.test(call))).toEqual([]);
+  });
+
+  it('writes when the locked row is the one the diff was computed from', async () => {
+    const { repository, calls } = harnessFor({ status: 'ACTIVE', updatedAt: READ_AT });
+
+    await updateWith(repository, assertEditable);
+
+    expect(calls).toContain('medicalRecord.update');
+    expect(calls).toContain('recordVersion.create');
   });
 });

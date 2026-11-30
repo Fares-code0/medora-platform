@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, runAsSystem } from '../../../shared/database';
 import { UserStatus } from '../../../generated/prisma/enums';
 import { IdentityRepository } from '../repositories/identity.repository';
 
@@ -95,7 +95,13 @@ export class AdminBootstrapService {
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
-  async issue(request: BootstrapRequest): Promise<BootstrapResult> {
+  issue(request: BootstrapRequest): Promise<BootstrapResult> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.issueAsSystem(request));
+  }
+
+  private async issueAsSystem(request: BootstrapRequest): Promise<BootstrapResult> {
     const email = request.email.trim();
 
     const role = await this.identity.findRoleByCode(ADMIN_ROLE);

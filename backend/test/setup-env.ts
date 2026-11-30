@@ -39,6 +39,10 @@ const TEST_ENV: Readonly<Record<string, string>> = {
   // Base64 for 32 bytes, as the schema requires. Encrypts nothing outside
   // this process; the ciphertext it produces lives only in the test database.
   DATA_ENCRYPTION_KEY: 'dGVzdC1vbmx5LWVudmVsb3BlLWtleS0zMi1ieXRlcyE=',
+  // D-01: signs the tenant context. Base64 for 32+ bytes; the runtime-role
+  // harness installs the same key in the test database
+  // (test/support/context-key.ts), so the suite runs with signing enforced.
+  DATABASE_CONTEXT_KEY: 'dGVzdC1vbmx5LWNvbnRleHQtc2lnbmluZy1rZXktMzItYnl0ZXMh',
 
   SMTP_HOST: 'localhost',
   SMTP_PORT: '1025',

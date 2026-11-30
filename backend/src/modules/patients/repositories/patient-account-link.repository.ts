@@ -103,22 +103,21 @@ export class PatientAccountLinkRepository {
     readonly audit: (tx: Prisma.TransactionClient) => Promise<void>;
   }): Promise<LinkOutcome> {
     return this.prisma.$transaction(async (tx) => {
-      const codes = await tx.$queryRaw<{ id: string; user_id: string; expires_at: Date; used_at: Date | null }[]>`
-        SELECT id, user_id, expires_at, used_at
-          FROM public.patient_account_link_codes
-         WHERE code_hash = ${input.codeHash}
-         FOR UPDATE`;
+      // D-02: the code is looked up (and locked for this transaction) by a
+      // narrow SECURITY DEFINER function — a hospital scope cannot read the
+      // link-code table or the account behind a code itself
+      // (migration 20261128126000_patient_link_code_claim).
+      const codes = await tx.$queryRaw<
+        { code_id: string; user_id: string; role_code: string | null; expires_at: Date; used_at: Date | null }[]
+      >`SELECT code_id, user_id, role_code, expires_at, used_at FROM app_rls.lock_patient_link_code(${input.codeHash})`;
       const code = codes[0];
       if (code === undefined || code.used_at !== null || code.expires_at.getTime() <= input.now.getTime()) {
         return { kind: 'code_invalid' };
       }
 
-      const account = await tx.user.findFirst({
-        where: { id: code.user_id, deletedAt: null },
-        select: { role: { select: { code: true } } },
-      });
-      if (account === null) return { kind: 'code_invalid' };
-      if (account.role.code !== PATIENT_ROLE) return { kind: 'account_not_patient' };
+      // A deleted account has no role (the function joins live users only).
+      if (code.role_code === null) return { kind: 'code_invalid' };
+      if (code.role_code !== PATIENT_ROLE) return { kind: 'account_not_patient' };
 
       const patients = await tx.$queryRaw<{ user_id: string | null }[]>`
         SELECT user_id FROM public.patients
@@ -138,7 +137,11 @@ export class PatientAccountLinkRepository {
         where: { id: input.patientId },
         data: { userId: code.user_id, updatedBy: input.actorId },
       });
-      await tx.patientAccountLinkCode.update({ where: { id: code.id }, data: { usedAt: input.now } });
+      const consumed = await tx.$queryRaw<{ ok: boolean }[]>`
+        SELECT app_rls.consume_patient_link_code(${code.code_id}::uuid, ${input.now}::timestamptz) AS ok`;
+      // Locked above, so it cannot have been used or expired in between; a
+      // false here is a bug, and rolling the link back is the safe answer.
+      if (consumed[0]?.ok !== true) throw new Error('link code could not be consumed');
       await input.audit(tx);
 
       return { kind: 'linked', linkedAt: input.now };

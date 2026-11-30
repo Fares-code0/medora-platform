@@ -22,6 +22,8 @@ import { join } from 'node:path';
 
 import { Client } from 'pg';
 
+import { installContextKey } from './context-key';
+
 const OWNER_URL =
   process.env['DATABASE_URL'] ?? 'postgresql://medora:medora@localhost:5432/medora_test?schema=public';
 const ROLE = 'medora_e2e_app_runtime';
@@ -40,6 +42,9 @@ async function main(): Promise<number> {
         .replaceAll('__OWNER_ROLE__', ownerRole),
     );
     await owner.query(`ALTER ROLE ${ROLE} LOGIN PASSWORD '${PASSWORD}'`);
+    // D-01: signing enforced, as in production (the key from test/setup-env.ts).
+    process.env['DATABASE_CONTEXT_KEY'] ??= 'dGVzdC1vbmx5LWNvbnRleHQtc2lnbmluZy1rZXktMzItYnl0ZXMh';
+    await installContextKey(owner);
     const facts = (
       await owner.query<{ super: boolean; bypass: boolean }>(
         'SELECT rolsuper AS super, rolbypassrls AS bypass FROM pg_roles WHERE rolname = $1',
@@ -57,6 +62,8 @@ async function main(): Promise<number> {
     const result = spawnSync('npx', ['vitest', 'run', ...(targets.length > 0 ? targets : ['test'])], {
       cwd: join(__dirname, '../..'),
       stdio: 'inherit',
+      // npx is npx.cmd on Windows, which Node 24 refuses to spawn without a shell (EINVAL).
+      shell: process.platform === 'win32',
       env: { ...process.env, CI: 'true', DATABASE_URL: OWNER_URL, E2E_RUNTIME_DATABASE_URL: runtime.toString() },
     });
     return result.status ?? 1;

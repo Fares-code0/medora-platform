@@ -1,0 +1,338 @@
+# Backup, restore and database operations runbook
+
+**Status:** procedures rehearsed on disposable PostgreSQL 16.16, 18.4 and 19.0 clusters on 2026-11-28
+(WS-F); **not yet run against any shared, staging or production database**. No backup pipeline
+exists yet (`backend/docs/ROLLBACK_PROCEDURE.md` §4); this runbook is what one must implement.
+Scripts: [`backend/prisma/ops/`](../../backend/prisma/ops/README.md). Role design:
+[`DATABASE_ROLES.md`](DATABASE_ROLES.md).
+
+Decisions this runbook leaves to the owner are marked **[OWNER]**.
+
+## 1. What must be protected
+
+| Asset | Where | Carried by `pg_dump -Fc`? |
+|---|---|---|
+| Schema, data, RLS policies, SECURITY DEFINER functions, triggers, audit partitions, `_prisma_migrations` | the database | yes |
+| Table / function / schema / default privileges | the database | yes (needs the grantee roles to exist at restore) |
+| ACL changes on `pg_catalog` functions (`harden-database.sql`: `lo_*`) | the database | yes (`pg_init_privs` tracking) |
+| Roles (`medora` owner, runtime role, `medora_audit_maintenance` + its login) | the **cluster** | **no** — `pg_dumpall --roles-only`, or re-provision (§4) |
+| `ALTER DATABASE … SET` (`timezone = 'UTC'`) and `ALTER ROLE … IN DATABASE … SET` | the cluster catalog | **no** (only with `pg_dump --create`) — re-apply (§5 step 4) |
+| Database-level ACL (`REVOKE TEMPORARY ON DATABASE … FROM PUBLIC`) | the cluster catalog | **no** (only with `--create`) — re-run `harden-database.sql` |
+| `postgresql.conf`, `pg_hba.conf`, `shared_preload_libraries` | the server | no — configuration management |
+| Tenant-context signing key (`app_rls_private.context_key`) | the database | **yes — the dump contains the secret key** |
+| Application secrets (`DATA_ENCRYPTION_KEY`, `DATABASE_CONTEXT_KEY`, role passwords) | the secret store | no — backed up separately; a restore without `DATA_ENCRYPTION_KEY` leaves encrypted columns unreadable |
+
+Consequences: every backup artefact (dump, base backup, WAL) is PHI **and** contains the signing
+key — encrypt at rest and in transit, restrict access to the DBA role, log access.
+
+## 2. Logical backup (pg_dump)
+
+Use for: pre-migration safety copies, restore drills, moving between major versions, small
+databases. Not a substitute for PITR (§3).
+
+```bash
+# as the schema owner (RLS is not FORCEd, so the owner sees every row; if FORCE RLS is ever
+# enabled, pg_dump must run as a BYPASSRLS role — it then refuses rather than silently filtering)
+PGTZ=UTC pg_dump -h "$HOST" -U medora -d medora -Fc -Z 6 --no-password \
+  -f "medora-$(date -u +%Y%m%dT%H%M%SZ).dump"
+pg_restore -l medora-….dump > medora-….toc          # proves the archive is readable
+# roles (cluster-global), passwords excluded — set them again from the secret store
+pg_dumpall -h "$HOST" -U postgres --roles-only --no-role-passwords > roles-….sql
+# database-level settings, not in -Fc
+psql -h "$HOST" -U medora -d medora -XAt -c "SELECT coalesce(r.rolname,''), c FROM pg_db_role_setting s
+  LEFT JOIN pg_roles r ON r.oid = s.setrole, unnest(s.setconfig) c
+  WHERE s.setdatabase = (SELECT oid FROM pg_database WHERE datname = current_database())" > db-settings-….txt
+```
+
+- Always use the `pg_dump` of the **newest** server involved (PostgreSQL 19 refuses dumps made with
+  `standard_conforming_strings = off` by older clients; a 19 client dumping a 16 server is supported).
+- `-Fc` (custom) allows selective and parallel restore; `-Fd -j N` for large databases.
+- Measured (disposable, laptop-class Windows host): seeded baseline (143 tables, 313 rows) → 0.95 MB
+  in 2 s, restore 127 s (single transaction; dominated by DDL). WS2 perf dataset (143 tables,
+  4 262 213 rows, 1.7 GB on disk) → 207 MB `-Fc -Z 6` in 50 s on an idle host (1 908 s while
+  another bulk load ran), restore into 19 in 208 s, fingerprints 110 s.
+
+## 3. Physical backup and point-in-time recovery
+
+Logical dumps lose everything after the dump. The M38.2 targets (RPO ≤ 24 h, RTO ≤ 4 h) need
+continuous WAL archiving. With a managed provider, enable its PITR and record the retention
+window; self-hosted:
+
+```conf
+# postgresql.conf
+wal_level = replica
+archive_mode = on
+archive_command = 'pgbackrest --stanza=medora archive-push %p'   # or wal-g wal-push %p
+archive_timeout = 60s          # bounds RPO on a quiet system
+max_wal_senders = 10
+wal_compression = on
+```
+
+- Base backups: `pgbackrest --stanza=medora --type=full backup` weekly, `--type=diff` daily (or
+  `pg_basebackup -D … -Ft -z -X stream` when no backup tool is used). A base backup is useless
+  without every WAL segment from its start to the recovery target.
+- **Retention period of base backups and WAL: [OWNER] decision** (clinical record-keeping rules
+  and storage cost; must cover at least the longest time an undetected corruption or bad
+  migration could go unnoticed). Keep at least two full backup cycles.
+- Store backups off-site/another account, encrypted (`repo1-cipher-type=aes-256-cbc`), with
+  immutability (object lock) against ransomware.
+- Monitor `pg_stat_archiver` (`failed_count`, `last_archived_time`): a stuck archiver fills the
+  disk and stops the primary.
+- PITR restore: restore the base backup into an empty data directory, set
+  `restore_command`, `recovery_target_time = '…+00'`, `recovery_target_action = 'promote'`, create
+  `recovery.signal`, start, then §6 verification. Rehearse quarterly (§10).
+
+## 4. Role provisioning order (fresh cluster or cross-cluster restore)
+
+Roles are global; a dump only references them. Before `pg_restore` (or the restore fails on the
+first `ALTER … OWNER TO` / `GRANT`, and without `--exit-on-error` "succeeds" with an application
+that gets `permission denied`):
+
+1. Owner role: `CREATE ROLE medora LOGIN PASSWORD …` (not SUPERUSER in production; it needs
+   `CREATEROLE` only if it provisions the others).
+2. Runtime role (`CREATE ROLE medora_app NOLOGIN NOSUPERUSER NOBYPASSRLS NOINHERIT`), audit
+   maintenance group `medora_audit_maintenance` and its login — or apply `roles-….sql` from §2,
+   which creates all of them (ignore "already exists" for `postgres`).
+3. Restore the database (§5).
+4. Re-run, as the owner, `prisma/roles/provision-runtime-role.sql` and
+   `prisma/roles/provision-audit-maintenance-role.sql` (tokens replaced) — idempotent, re-asserts
+   grants and default privileges.
+5. As a superuser: `prisma/roles/harden-database.sql` (database ACL not carried by the dump).
+6. Role-level settings on the runtime role (not in the dump unless `pg_dumpall --roles-only` was
+   applied): `ALTER ROLE medora_app SET idle_in_transaction_session_timeout = '60s';` and, per
+   §9, `statement_timeout`.
+7. Passwords from the secret store: `ALTER ROLE … PASSWORD …` (SCRAM; `password_encryption =
+   scram-sha-256` — MD5 is deprecated in 18 and warns on every login in 19).
+8. Signing key: it comes back with the data (`app_rls_private.context_key`). If restoring into a
+   different environment, install that environment's key with `prisma/roles/provision-context-key.sql`
+   and retire the copied one — never let two environments share a key.
+
+## 5. Restore procedure
+
+Run `backend/prisma/ops/restore-drill.sh` (it implements steps 2–7 and refuses to touch an
+existing database unless `DROP_DST=1`), or by hand:
+
+1. Stop application writers to the **target** (never restore over a live database: restore into a
+   new database name, verify, then switch `DATABASE_URL`).
+2. Roles per §4 steps 1–2.
+3. `CREATE DATABASE medora_restored OWNER medora TEMPLATE template0 ENCODING 'UTF8';`
+4. Re-apply database settings first, so every later session sees them:
+   `ALTER DATABASE medora_restored SET timezone = 'UTC';` (and any other line of `db-settings-….txt`).
+5. Restore **in UTC, stopping at the first error, all-or-nothing**:
+   ```bash
+   PGTZ=UTC PGOPTIONS='-c timezone=UTC' pg_restore -h "$HOST" -U medora -d medora_restored \
+     --exit-on-error --single-transaction medora-….dump
+   # large databases: -j 8 instead of --single-transaction (still --exit-on-error); on failure
+   # DROP the target database and start again — a partial restore is never repaired in place
+   ```
+   Why both: WS4-H1 — a CHECK using `timestamptz::date` evaluated under a non-UTC server zone
+   rejected one row, COPY of the whole `medical_records` table failed, and without
+   `--exit-on-error` pg_restore printed only a warning: the restored database silently had **no
+   medical records**. WS-D's `20261128141000_utc_date_checks` makes those CHECKs zone-independent;
+   the two flags stay mandatory (other expressions may still depend on the zone, see §8).
+6. `vacuumdb --analyze-only -d medora_restored` (a restore leaves no statistics; the planner is
+   blind until ANALYZE).
+7. §4 steps 4–8, then §6.
+
+## 6. Post-restore (and post-upgrade) verification
+
+All three must pass before the application is pointed at the copy:
+
+```bash
+psql "$SRC" -XqAt -f backend/prisma/ops/catalog-fingerprint.sql > src-catalog.txt   # before the dump
+psql "$DST" -XqAt -f backend/prisma/ops/catalog-fingerprint.sql > dst-catalog.txt
+diff <(grep -v ^extension_versions src-catalog.txt) <(grep -v ^extension_versions dst-catalog.txt)
+psql "$SRC" -XqAt -f backend/prisma/ops/row-fingerprint.sql > src-rows.txt          # -v counts_only=1 if huge
+psql "$DST" -XqAt -f backend/prisma/ops/row-fingerprint.sql > dst-rows.txt
+diff src-rows.txt dst-rows.txt
+psql "$DST" -X -v ON_ERROR_STOP=1 -v runtime_role=medora_app -v expected_latest=<newest migration> \
+  -f backend/prisma/ops/preflight.sql
+```
+
+- Catalog: identical except `extension_versions` (after a major-version move) and *expression
+  deparse*: pg_dump re-renders some CHECK/policy expressions (`(ARRAY['a'::varchar])::text[]`
+  becomes `ARRAY[('a'::varchar)::text]`, 38 constraints + 1 policy in the baseline). The drill
+  script compares again with those casts/parentheses stripped and reports "equal modulo
+  expression deparse"; anything else is a real difference.
+- Rows: per-table count and content md5 (UTC rendering) identical. The source must be quiescent
+  (a replica, or writers stopped) or the comparison is meaningless.
+- Preflight: exit 0.
+- Then a smoke test as the runtime role (log in, read one patient in one hospital, confirm a
+  cross-hospital read returns nothing).
+
+## 7. Failed or half-applied migration (`prisma migrate resolve`)
+
+Prisma 7 does not wrap a PostgreSQL migration file in a transaction. A file without its own
+`BEGIN; … COMMIT;` that fails mid-way leaves a **partial** schema and a `_prisma_migrations` row
+with `finished_at IS NULL`; every later `migrate deploy` refuses (P3009/P3018). Recipe:
+
+1. Stop. Do not re-run `migrate deploy`; do not edit the migration file (applied files are
+   immutable; checksums are verified).
+2. `SELECT migration_name, started_at, logs FROM _prisma_migrations WHERE finished_at IS NULL;`
+3. Decide which statements ran. For a file with `BEGIN/COMMIT` nothing did (verify one object it
+   creates is absent). Otherwise compare the database with the file statement by statement
+   (`catalog-fingerprint.sql -v detail=1` against a scratch database built to the previous
+   migration helps).
+4. Bring the database to exactly the **before** state (drop what the partial run created) — or,
+   only if every statement is verifiably present, the **after** state.
+5. Mark it:
+   - before state: `npx prisma migrate resolve --rolled-back <migration_name>`, fix the cause
+     (usually data), then `npm run db:deploy`;
+   - after state: `npx prisma migrate resolve --applied <migration_name>` (never to skip
+     something that did not run).
+6. `preflight.sql` (it fails on any unfinished or rolled-back-but-not-reapplied row).
+
+**Known case WS4-M1** — `20261124100000_multi_hospital_enforcement` on an environment still
+below it, with a user holding active role assignments at two hospitals: fails creating
+`hospital_role_assignments_one_active_per_user_key` (23505) after having added
+`users.authz_version`, `ownership_assignments`, `hospitals.exceptional_access_requires_approval`
+and others. Gate before deploying any environment below that migration:
+```sql
+SELECT user_id, count(*) FROM public.hospital_role_assignments
+ WHERE revoked_at IS NULL GROUP BY user_id HAVING count(*) > 1;   -- must return 0 rows
+```
+If it already failed: resolve the duplicates (**[OWNER]**: which assignment survives; revoking
+fires `revoke_ended_hospital_affiliation_roles`), drop the objects the partial run created
+(`hospitals.exceptional_access_requires_approval`, `roles.hospital_id`, `users.authz_version`,
+`exceptional_access_grants`, `information_requests`, `ownership_assignments`, and that file's
+indexes), `npx prisma migrate resolve --rolled-back 20261124100000_multi_hospital_enforcement`,
+redeploy. Rehearse on a restored copy first.
+
+## 8. Migration safety checklist (every new migration)
+
+- [ ] Wrapped in `BEGIN; … COMMIT;` (Prisma adds none) — unless it contains `CREATE INDEX
+      CONCURRENTLY` / `VALIDATE` that must run outside a transaction; then **one statement per file**.
+- [ ] Deployed with `PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm run db:deploy`: DDL
+      fails fast instead of queueing behind a long transaction and blocking every request behind it.
+      Retry in a quieter moment; never raise the timeout blindly.
+- [ ] Lock level known for every statement: `ADD COLUMN` with a constant default, `CREATE POLICY`,
+      `ENABLE ROW LEVEL SECURITY`, `ADD CONSTRAINT … NOT VALID` take ACCESS EXCLUSIVE but are
+      instant; `CREATE INDEX` (non-concurrent) blocks writes for the whole build; `VALIDATE
+      CONSTRAINT` takes SHARE UPDATE EXCLUSIVE (writes continue); `ALTER TYPE`/`SET NOT NULL`
+      rewrite or scan under ACCESS EXCLUSIVE.
+- [ ] New UNIQUE/CHECK/FK on an existing table: data pre-check (a `DO` block that counts violators
+      and raises a readable message), then `NOT VALID` + `VALIDATE` in a later statement/file.
+- [ ] Indexes on large tables: `CREATE INDEX CONCURRENTLY IF NOT EXISTS` in a file of its own; after a
+      failure drop the INVALID index (`pg_index.indisvalid = false`) before retrying.
+- [ ] No expression whose result depends on the session (`timestamptz::date`, `now()::date`,
+      `to_char(timestamptz)`, date → timestamptz casts in partition bounds): pin `AT TIME ZONE 'UTC'`.
+- [ ] Idempotent where reasonable (`IF NOT EXISTS`, `CREATE OR REPLACE`, `DROP … IF EXISTS`).
+- [ ] New `app_rls` / SECURITY DEFINER functions: `SET search_path = pg_catalog`, schema-qualified
+      references, `REVOKE ALL … FROM PUBLIC`, explicit `GRANT EXECUTE`.
+- [ ] Rehearsed on a restored production-sized copy with timings and `pg_locks` observed.
+- [ ] `npm --prefix backend run db:check` reports no difference; preflight passes after deploy.
+- [ ] Verified backup (§2/§3) taken immediately before.
+
+## 9. Monitoring and maintenance
+
+- **`pg_stat_statements`**: `shared_preload_libraries = 'pg_stat_statements'`, `CREATE EXTENSION
+  pg_stat_statements` (as a superuser, not a migration). Review top `total_exec_time` and
+  `mean_exec_time` weekly; reset after each release (`pg_stat_statements_reset()`) to compare.
+- **Timeouts**: `idle_in_transaction_session_timeout = '60s'` on the runtime role (required by
+  preflight). Role-level `statement_timeout` on the runtime role: **[OWNER]** — preflight requires it
+  by default; `DATABASE_ARCHITECTURE.md` (shadow query resource safety) argues against a global
+  limit because the application, migrations and seeds used to share one role. With role separation
+  the runtime role can carry a generous limit (e.g. `30s`) without touching migrations; long exports
+  would then need their own role. Run preflight with `-v allow_no_statement_timeout=1` if the
+  owner decides against it.
+- **Autovacuum / ANALYZE**: defaults are fine to start. For the append-heavy `audit_events`
+  partitions and `notifications`, `messages`: `autovacuum_vacuum_insert_scale_factor = 0.05` per
+  table if insert-only tables lag. Run `ANALYZE` after bulk loads, restores and `pg_upgrade`.
+- **Bloat**: watch `pg_stat_user_tables.n_dead_tup` vs `n_live_tup` and table/index size growth;
+  PostgreSQL 19's `REPACK (CONCURRENTLY)` reclaims space without blocking (until then pg_repack).
+- **Partition maintenance**: `npm run audit:retention` (as the maintenance role, scheduled daily)
+  creates the months ahead and drops whole months past the window. Preflight fails when the
+  current or next month's partition is missing **or when partitions are not contiguous** —
+  `create_audit_events_partition()` converts its date into timestamptz bounds in the *session*
+  time zone (WS-F finding F1), so partitions created under different zones leave gaps (rows go to
+  the DEFAULT partition) or fail with "would overlap". Run every partition job with `PGTZ=UTC`
+  and pin `ALTER DATABASE … SET timezone = 'UTC'` before the first deploy. Alert on any row in
+  `audit_events_default`.
+- **Connections and locks**: alert when `count(*) FROM pg_stat_activity` > 80 % of
+  `max_connections`; on sessions `idle in transaction` > 60 s; on `wait_event_type = 'Lock'` > 30 s
+  (`pg_blocking_pids()` shows the blocker); on `age(datfrozenxid)` > 1.5 billion; on replication /
+  archive lag; on disk > 80 %. PostgreSQL 19 renamed wait events (`BUFFERPIN` → `BUFFER`,
+  `BufferPin` → `BufferCleanup`, `BufferContent` split): update dashboards when upgrading.
+- **Checksums**: initialise new clusters with data checksums (default from PostgreSQL 18;
+  `initdb --data-checksums` on 16); `pg_upgrade` requires both clusters to match.
+
+### 9.1 Lessons from the 2026-11-28 drills (disposable clusters)
+
+- **Never run with `fsync = off` (or `full_page_writes = off`) outside a throwaway cluster you are
+  willing to lose.** The shared disposable 18.4 cluster ran with `fsync=off`, was shut down
+  uncleanly, and came back corrupt; it had to be recreated empty. With `fsync=off` a crash is not
+  recoverable by WAL replay — only a backup helps. Preflight-equivalent check for production:
+  `SHOW fsync; SHOW full_page_writes;` must both be `on`.
+- **Never delete `postmaster.pid` of a running server.** A cleanup step that removed it made the
+  postmaster perform an immediate shutdown ("data directory lock file is invalid") — crash recovery
+  on the next start. Stop the server with `pg_ctl stop -m fast` first.
+- **Data loaded with constraints bypassed makes the backup unrestorable.** The WS2 synthetic
+  dataset was bulk-loaded with `session_replication_role = replica` (FK checks off) and contained
+  60 595 `lab_orders` rows violating two composite FKs. `pg_dump` succeeded; `pg_restore
+  --exit-on-error` stopped at `ADD CONSTRAINT lab_orders_doctor_employment_fkey` (post-data, after
+  20 minutes of COPY) — exactly as it should. Never use `session_replication_role = replica` or
+  `ALTER TABLE … DISABLE TRIGGER` on production data; if it ever happened, audit with an FK check
+  (the WS-F `fk-audit.sql` approach: for every FK, count child rows without a parent) before
+  trusting backups.
+- **pg_dump speed depends heavily on load**: the same 4.3 M-row database dumped in 1 908 s while
+  another bulk load ran on the machine and in 50 s on an idle one. Schedule dumps off-peak and
+  size the window from a measured run on production hardware.
+- **Data checksums must match for pg_upgrade**: PostgreSQL 18+ `initdb` enables checksums by
+  default; a 16 cluster initialised without them cannot be upgraded into it
+  (`old cluster does not use data checksums but the new one does`). Initialise the target with
+  `--no-data-checksums`, or enable checksums on the old cluster first (`pg_checksums --enable`,
+  offline).
+- **Session time zone**: `@prisma/adapter-pg` sends offset-less timestamp literals, so on a
+  non-UTC session every timestamptz the application writes is stored shifted by the offset (WS-G).
+  The application and the seeds now pin `-c TimeZone=UTC` on their connections; pin the database
+  too (`ALTER DATABASE … SET timezone = 'UTC'`) so psql, cron jobs and BI tools agree. Data written
+  before the pin on a non-UTC server is shifted — check `SHOW TimeZone` on every environment before
+  deciding on a backfill **[OWNER]**.
+
+## 10. Restore drill (scheduled)
+
+Quarterly, and after any change to backup tooling: restore the latest backup into a disposable
+database with `restore-drill.sh` (logical) and, for PITR, to a target time one hour ago; keep
+`drill.log`, the fingerprints and preflight output as evidence; record restore duration against
+RTO. The 2026-11-28 drill evidence is in the WS-F report.
+
+## 11. Major-version upgrade (16 → 19)
+
+Rehearsed 2026-11-28 (WS-F): both paths preserved catalog and rows.
+
+- **pg_upgrade** (minutes of downtime, recommended for large databases): new cluster initialised
+  with the same encoding, locale and data-checksum setting; same extensions available;
+  `pg_upgrade --check` first; `--link` (fast, old cluster unusable after start) or `--copy`/`--clone`.
+  Measured 16.16 → 19.0, `--link`, 1.7 GB perf database + 5 others: `--check` 16 s, upgrade 7 min 56 s
+  (mostly schema dump/restore of ~2 100 objects per database and the final sync). PostgreSQL 19's
+  pg_upgrade carried the planner statistics: `vacuumdb --all --analyze-in-stages --missing-stats-only`
+  took 14 s; still run `vacuumdb --all --analyze-only` afterwards. Extension versions are **kept**
+  (btree_gist 1.7, citext 1.6, pgcrypto 1.3) — run `ALTER EXTENSION … UPDATE` for each
+  (→ 1.9 / 1.8 / 1.4) in every database. On Windows, pg_upgrade 19 hung indefinitely at
+  "Checking names of databases, roles, and tablespaces" while the clusters' `listen_addresses` was
+  `'127.0.0.1'` (it connects to `localhost`, tried `::1` first); with `listen_addresses = 'localhost'` it
+  completed. Its `--check` against a *live* old server also hung the same way.
+  Afterwards: `vacuumdb --all --analyze-in-stages`,
+  `ALTER EXTENSION … UPDATE` for each extension,
+  REINDEX of `pg_trgm` / full-text indexes if the database uses an ICU or builtin locale provider
+  (19 release notes), preflight, fingerprints.
+- **dump/restore** (§5 with the 19 client): simplest; downtime proportional to size.
+- PostgreSQL 19 notes relevant here: `max_locks_per_transaction` default 64 → 128 and lock sizing
+  changed (an explicitly set value must be doubled — the RLS migrations lock ~90 tables in one
+  transaction); JIT off by default; MD5 password logins warn; `standard_conforming_strings`
+  always on; btree_gist `inet`/`cidr` indexes block pg_upgrade (none in this schema).
+
+## 12. Production deployment prerequisites
+
+1. PostgreSQL major version = the agreed target (preflight `-v target_major`), data checksums on,
+   `shared_preload_libraries = 'pg_stat_statements'`, TLS (`ssl = on`, `hostssl` only in
+   `pg_hba.conf`), `password_encryption = scram-sha-256`.
+2. `ALTER DATABASE medora SET timezone = 'UTC'` **before** the first `db:deploy` (F1, H1, and the
+   adapter timestamp shift of §9.1); the application's own connections also pin `TimeZone=UTC`.
+   `fsync`, `full_page_writes` on.
+3. Owner role not SUPERUSER; runtime role per §4; audit maintenance role; harden-database.sql.
+4. Backups per §2/§3 configured and one restore drill passed **before** go-live.
+5. Deploy: verified backup → `PGOPTIONS='-c lock_timeout=5s' npm run db:deploy` (owner URL) →
+   provision scripts → signing key → `preflight.sql` exit 0 → start the application (whose own boot
+   check refuses an unsafe runtime role).
+6. Monitoring and alerts of §9 in place; on-call knows §5 and §7.

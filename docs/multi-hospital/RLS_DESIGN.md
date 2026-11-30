@@ -201,13 +201,13 @@ policy-dependent tests fail (verified), so they test PostgreSQL behaviour, not t
 
 | Table | Holds | Decision needed | Until decided |
 |---|---|---|---|
-| `satisfaction_surveys` | A patient's rating of a doctor and visit (PHI) | Is a survey owned by the hospital of the appointment it rates (Direct, `hospital_id` + clinical rule), or by the patient (patient-scoped)? And may a doctor see their own ratings only in aggregate (as the dashboard does today)? | No RLS; read only by the doctor dashboard's own-rating histogram (`dashboard.repository.ts`). |
-| `patient_access_grants` | A superseded grant model (PHI) | Drop it in the pre-production cleanup (recommended: no code path reads or writes it), or classify it? | No RLS; unused. |
-| `domain_events` | Outbox payloads with nullable hospital attribution | Which worker role reads the outbox, and under what policy (#24)? | No RLS; written by the application, read by jobs under `system` scope. |
+| `satisfaction_surveys` | A patient's rating of a doctor and visit (PHI) | **Decided (owner D-07, 2026-11-28):** hospital-owned, `hospital_id` derived from the rated appointment | RLS since `20261128122000`: that hospital (and system) reads; writes system only; the dashboard histogram stays aggregate. |
+| `patient_access_grants` | A grant model (PHI) | **Decided (owner D-08, 2026-11-28):** keep, secured | RLS since `20261128123000` (reach through the patient's hospital records; granter = caller; no self-grant; revoke once). Still no backend code path. |
+| `domain_events` | Outbox payloads with nullable hospital attribution | **Decided (owner D-09, 2026-11-28):** append-only for requests, relay under system | RLS since `20261128124000`: request scopes may only INSERT (hospital stamped from context); SELECT/UPDATE/DELETE system only. |
 
 ## Appendix A — Per-table RLS coverage (generated from the PostgreSQL catalog)
 
-Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue_hospital_ownership`, PR #28), then updated for the multi-hospital enforcement migrations (`20261124100000`–`20261124130000`: four new tables, `roles.hospital_id`; RLS now **enforced** — see §5 and `rls-runtime-role.e2e-spec.ts`). **128 tables**, each listed once: Direct 37, Global/reference 35, Indirect 33, Internal/system 21, Unresolved 2. `backend/test/rls-inventory.e2e-spec.ts` fails if a table is added, removed or listed twice.
+Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue_hospital_ownership`, PR #28), then updated for the multi-hospital enforcement migrations (`20261124100000`–`20261124130000`: four new tables, `roles.hospital_id`; RLS now **enforced** — see §5 and `rls-runtime-role.e2e-spec.ts`). Updated 2026-11-28 for the owner-approved D-02…D-12 migrations (`20261128100000`–`20261128191000`): **132 tables**, each listed once: Direct 39, Global/reference 36, Indirect 34, Internal/system 23, Unresolved 0. `backend/test/rls-inventory.e2e-spec.ts` fails if a table is added, removed or listed twice.
 
 | Table | Class | PK | Ownership path | FK parents | Sensitivity | Expected RLS behaviour | Policy |
 |---|---|---|---|---|---|---|---|
@@ -242,7 +242,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `doctor_verification_documents` | Global/reference | id | — | doctors, files, users | PII | No hospital policy (user-scoped design later where per-user) | No |
 | `doctors` | Global/reference | id | — | departments, users | PII | No hospital policy (user-scoped design later where per-user) | No |
 | `document_templates` | Global/reference | id | — | users | Reference | No policy; read-only reference for the runtime role | No |
-| `domain_events` | Internal/system | id | hospital_id (nullable attribution) | hospitals | Audit | Outbox read by workers outside a request; worker role/policy decision (#24) | Worker decision |
+| `domain_events` | Internal/system | id | hospital_id (nullable attribution) | hospitals | Audit | INSERT by request scopes with the hospital stamped from context; read/claim/update/delete by the relay under system only (D-09, `20261128124000`) | Yes |
 | `drug_interactions` | Global/reference | id | — | medications | Reference | No policy; read-only reference for the runtime role | No |
 | `files` | Direct | id | hospital_id | hospitals, users | Operational | ALL: hospital_id = context; legacy NULL files need a policy decision (#17) | Yes |
 | `holidays` | Global/reference | id | — | — | Reference | No policy; read-only reference for the runtime role | No |
@@ -267,6 +267,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `lab_specimens` | Indirect | lab_order_id | lab_orders | lab_orders, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `lab_test_catalogue` | Global/reference | id | — | — | Reference | No policy; read-only reference for the runtime role | No |
 | `lab_timeline_events` | Indirect | id | lab_orders | lab_orders, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
+| `legacy_clinical_entries` | Internal/system | id | — (verbatim `source_hospital_id`) | — | PHI | Append-only provenance ledger for D-12; RLS enabled with no policy — owner/operator only (`20261128145000`) | No |
 | `login_events` | Internal/system | id | — | users | Operational | No hospital policy; per-user or system access | No |
 | `medical_records` | Direct | id | hospital_id | appointments, departments, doctor_employments, doctors, hospital_departments, hospital_medical_records, patients | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |
 | `medication_monographs` | Global/reference | medication_id | — | medications | Reference | No policy; read-only reference for the runtime role | No |
@@ -279,7 +280,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `notification_preferences` | Global/reference | user_id | — | users | PII | No hospital policy (user-scoped design later where per-user) | No |
 | `notifications` | Direct | id | hospital_id | appointments, hospital_medical_records, lab_orders, medical_records, patients, prescriptions, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17; plus a patient/participant policy for the patient app | Yes |
 | `otp_codes` | Internal/system | id | — | users | Secret | No hospital policy; per-user or system access | No |
-| `patient_access_grants` | Unresolved | id | hospital- or patient-owned? (decision with #16/#17) | patients, roles, users | PHI | Superseded by `exceptional_access_grants` / `information_requests`; no code path reads it; no policy — **owner decision required** (§9) | Decision first |
+| `patient_access_grants` | Indirect | id | patients → hospital_medical_records | patients, roles, users | PHI | Reach through the patient's hospital records; granter is the caller, no self-grant, revoke once, never delete (D-08, `20261128123000`) | Yes |
 | `patient_account_link_codes` | Internal/system | id | — | users | Secret | No hospital policy; per-user or system access (ADR-048 linking codes, digest only) | No |
 | `patient_allergies` | Direct | id | hospital_id | hospital_medical_records, patients, users | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |
 | `patient_chronic_conditions` | Indirect | patient_id,condition_id | patients → hospital_medical_records (legacy, global) | chronic_conditions, patients, users | PII/PHI | SELECT where an HMR exists for the context hospital; global identity (DR-03); writes via identity flows | Yes |
@@ -319,14 +320,15 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `record_versions` | Indirect | id | medical_records | medical_records, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `report_exports` | Indirect | id | files | files, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `resources` | Direct | id | hospital_id | departments, hospital_departments, hospitals | Operational | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |
+| `retention_policies` | Global/reference | category | — | — | Operational | Readable by every context; no write policy — the runtime role cannot change a period (D-10, `20261128150000`) | Yes |
 | `role_permissions` | Global/reference | role_id,permission_id | — | permissions, roles, users | Reference | No policy; read-only reference for the runtime role | No |
 | `roles` | Internal/system | id | hospital_id (custom roles only; system roles NULL) | hospitals, roles | Reference | No hospital policy; custom roles are hospital-scoped by the service (§2.8), system roles are reference data | No |
 | `rooms` | Direct | id | hospital_id | departments, hospital_departments, hospitals | Operational | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |
-| `satisfaction_surveys` | Unresolved | id | hospital- or patient-owned? (decision) | appointments, doctors, patients | PHI | Undecided — no policy until ownership is decided — **owner decision required** (§9) | Decision first |
+| `satisfaction_surveys` | Direct | id | hospital_id (derived from the appointment) | appointments, doctors, hospitals, patients | PHI | That hospital and system read; writes system only; trigger derives hospital and rejects a mismatched patient/doctor (D-07, `20261128122000`) | Yes |
 | `saved_reports` | Global/reference | id | — | users | Reference | No policy; read-only reference for the runtime role | No |
 | `scheduled_report_runs` | Internal/system | id | — | scheduled_reports | Operational | No hospital policy; per-user or system access | No |
 | `scheduled_reports` | Global/reference | id | — | users | Reference | No policy; read-only reference for the runtime role | No |
-| `sessions` | Internal/system | id | — | users | Secret | No hospital policy; per-user or system access | No |
+| `sessions` | Internal/system | id | — | users | Secret | The account itself, platform, a hospital for its own staff, or system (D-02, `20261128120000`; see IDENTITY_TABLE_PROTECTION.md) | Yes |
 | `specialties` | Global/reference | id | — | specialties | Reference | No policy; read-only reference for the runtime role | No |
 | `staff_members` | Global/reference | id | — | departments, users | PII | No hospital policy (user-scoped design later where per-user) | No |
 | `staff_shift_assignments` | Direct | id | hospital_id | hospital_staff_affiliations, staff_members | Operational | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |
@@ -337,7 +339,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `user_interface_preferences` | Global/reference | user_id | — | users | PII | No hospital policy (user-scoped design later where per-user) | No |
 | `user_permissions` | Global/reference | user_id,permission_id | — | permissions, users | PII | No hospital policy (user-scoped design later where per-user) | No |
 | `user_settings` | Global/reference | user_id | — | users | PII | No hospital policy (user-scoped design later where per-user) | No |
-| `users` | Global/reference | id | — | roles | PII | No hospital policy (user-scoped design later where per-user) | No |
+| `users` | Global/reference | id | — | roles | PII | Visibility by relationship (self, staff, own patients, doctor directory, grants, co-participants); privileged columns change only under system/platform (D-02, `20261128120000`, `20261128126000`; see IDENTITY_TABLE_PROTECTION.md) | Yes |
 | `verification_tokens` | Internal/system | id | — | users | Secret | No hospital policy; per-user or system access | No |
 | `visit_types` | Global/reference | id | — | — | Reference | No policy; read-only reference for the runtime role | No |
 | `waiting_room_entries` | Direct | id | hospital_id | appointments, hospitals, patients | PII/PHI | ALL: hospital_id = context; legacy NULL rows per #17 | Yes |

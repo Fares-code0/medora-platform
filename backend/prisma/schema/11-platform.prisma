@@ -112,7 +112,11 @@ model Backup {
 model AuditEvent {
   id         String   @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   /// Millisecond precision, per UX §3.7.
-  occurredAt DateTime @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  /// D-03: filled by the database (`CURRENT_TIMESTAMP`), not by the client:
+  /// Prisma omits a `dbgenerated` column it is not given, so the ledger's
+  /// clock is the server's. Outside `system` scope a stated time more than two
+  /// minutes off is refused (migration 20261128121000).
+  occurredAt DateTime @default(dbgenerated("statement_timestamp()")) @map("occurred_at") @db.Timestamptz(3)
 
   actorId   String? @map("actor_id") @db.Uuid
   /// Doctor / Admin / System — the role chip, snapshotted. ADR-003 §4:

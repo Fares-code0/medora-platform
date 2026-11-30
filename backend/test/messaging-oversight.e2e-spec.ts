@@ -323,7 +323,12 @@ describe('the content gate — M20.7 verify', () => {
       .set(as(adminOne))
       .expect(200);
 
-    const rows = await contentViewRows(adminOne, since);
+    // This grant's rows only: the audit ledger is stamped with the database
+    // clock at insert (D-03), so an earlier test's asynchronously written view
+    // row can land after `since` — the ref identifies this grant's reads.
+    const rows = (await contentViewRows(adminOne, since)).filter(
+      (row) => (row.payload as { accessRef?: string } | null)?.accessRef === ref,
+    );
 
     expect(rows).toHaveLength(2);
     expect(rows[0]?.payload).toMatchObject({ accessRef: ref });

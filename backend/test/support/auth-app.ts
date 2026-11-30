@@ -21,6 +21,9 @@ import { type HospitalStamp, hospitalStampFor, PrismaService, runAsSystem } from
 import { MAILER } from '../../src/shared/mail';
 import { SmtpMailer } from '../../src/shared/mail/smtp.mailer';
 
+import { Client } from 'pg';
+
+import { installContextKey } from './context-key';
 import { SmtpSink } from './smtp-sink';
 
 /**
@@ -137,6 +140,14 @@ export async function createAuthHarness(
     ? process.env['E2E_RUNTIME_DATABASE_URL']
     : undefined;
   if (runtimeUrl !== undefined && runtimeUrl !== '') {
+    // D-01: the database enforces signed context, as production does.
+    const keyOwner = new Client({ connectionString: ownerEnv.DATABASE_URL.replace(/\?.*$/, '') });
+    await keyOwner.connect();
+    try {
+      await installContextKey(keyOwner);
+    } finally {
+      await keyOwner.end();
+    }
     builder = builder.overrideProvider(ConfigService).useValue(
       new ConfigService({ ...ownerEnv, DATABASE_URL: runtimeUrl, DATABASE_TENANT_CONTEXT: true }),
     );

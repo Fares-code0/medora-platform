@@ -158,8 +158,14 @@ export class LabOrderRepository {
     readonly actorId: string;
     readonly actorName: string;
     readonly testName: string;
-  }): Promise<DetailRow> {
-    const created = await this.prisma.$transaction(async (tx) => {
+  },
+  /**
+   * D-06: work that must commit with the order — the Idempotency-Key
+   * result — run last, inside it, with the order as it was written.
+   */
+  within?: (tx: Db, row: DetailRow) => Promise<void>,
+  ): Promise<DetailRow> {
+    return this.prisma.$transaction(async (tx) => {
       // §2.7: stamped with hospital, record and employment. DR-05 makes the
       // stamp exist whenever the doctor reaches the patient; without one the
       // row would be unattributed, so the write is refused.
@@ -191,10 +197,14 @@ export class LabOrderRepository {
         },
       });
 
-      return order.id;
-    });
+      const row = await tx.labOrder.findUniqueOrThrow({
+        where: { id: order.id },
+        select: DETAIL_SELECT,
+      });
+      if (within !== undefined) await within(tx, row);
 
-    return this.requireDetail(created);
+      return row;
+    });
   }
 
   /** One order by `LAB-…`, within the caller's scope. */
@@ -312,6 +322,8 @@ export class LabOrderRepository {
     /** Stamped on the `completed` move — §8.6's `verified` half. */
     readonly verifiedBy?: string | undefined;
     readonly interpretation?: string | undefined;
+    /** D-05: the outbox event, in the move's own commit. */
+    readonly within?: ((tx: Db, row: DetailRow) => Promise<void>) | undefined;
   }): Promise<DetailRow | null> {
     return this.prisma.$transaction(async (tx) => {
       const moved = await tx.labOrder.updateMany({
@@ -395,10 +407,13 @@ export class LabOrderRepository {
         },
       });
 
-      return tx.labOrder.findUniqueOrThrow({
+      const row = await tx.labOrder.findUniqueOrThrow({
         where: { id: input.orderId },
         select: DETAIL_SELECT,
       });
+      if (input.within !== undefined) await input.within(tx, row);
+
+      return row;
     });
   }
 

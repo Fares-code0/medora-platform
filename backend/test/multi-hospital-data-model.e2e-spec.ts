@@ -88,7 +88,7 @@ beforeAll(async () => {
     'SELECT current_database(), current_setting($1) AS server_version_num',
     ['server_version_num'],
   );
-  if (identity.rows[0]?.current_database !== 'medora_test' || !identity.rows[0]?.server_version_num.startsWith('16')) {
+  if (identity.rows[0]?.current_database !== 'medora_test' || Number(identity.rows[0]?.server_version_num ?? 0) < 160000) {
     await client.end();
     connected = false;
     throw new Error('Refusing Phase 21 tests: expected disposable PostgreSQL 16 database medora_test.');
@@ -474,7 +474,7 @@ describe('Phase 21 multi-hospital data model (PostgreSQL 16)', () => {
       [
         [
           'appointments_one_active_booking_per_slot',
-          'patient_doctor_assignments_one_live_primary',
+          'patient_doctor_assignments_one_live_primary_per_hospital',
           'record_issue_reports_open_idx',
         ],
       ],
@@ -492,10 +492,10 @@ describe('Phase 21 multi-hospital data model (PostgreSQL 16)', () => {
     for (const status of ['cancelled', 'rescheduled', 'completed', 'no-show']) {
       expect(predicates.get('appointments_one_active_booking_per_slot')).toContain(status);
     }
-    expect(predicates.get('patient_doctor_assignments_one_live_primary')).toContain(
+    expect(predicates.get('patient_doctor_assignments_one_live_primary_per_hospital')).toContain(
       'primary',
     );
-    expect(predicates.get('patient_doctor_assignments_one_live_primary')).toContain(
+    expect(predicates.get('patient_doctor_assignments_one_live_primary_per_hospital')).toContain(
       'revoked_at',
     );
     expect(predicates.get('record_issue_reports_open_idx')).toContain('resolved');
@@ -629,7 +629,16 @@ describe('Phase 21 multi-hospital data model (PostgreSQL 16)', () => {
       );
       await client.query('UPDATE public.queue_entries SET hospital_id = $1 WHERE id = $2', [hospitalA, legacy]);
       // The owning hospital cannot be hard-deleted while it owns entries.
-      await expectSqlState('DELETE FROM public.hospitals WHERE id = $1', [hospitalA], '23503');
+      // PostgreSQL 18+ reports an ON DELETE RESTRICT violation as 23001
+      // (restrict_violation); 16 reported 23503 (foreign_key_violation).
+      const serverVersion = Number(
+        (await client.query<{ v: string }>("SELECT current_setting('server_version_num') AS v")).rows[0]?.v ?? 0,
+      );
+      await expectSqlState(
+        'DELETE FROM public.hospitals WHERE id = $1',
+        [hospitalA],
+        serverVersion >= 180000 ? '23001' : '23503',
+      );
 
       // Waiting room: same-hospital appointment, walk-in, cross-hospital refused.
       const patientId = await createPatient();

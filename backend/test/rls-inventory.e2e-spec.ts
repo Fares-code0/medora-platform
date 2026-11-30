@@ -22,8 +22,10 @@ const client = new Client({ connectionString: rawDatabaseUrl });
 function inventory(): { table: string; cls: string; policy: string }[] {
   const doc = readFileSync(resolve(__dirname, '../../docs/multi-hospital/RLS_DESIGN.md'), 'utf8');
   const appendix = doc.slice(doc.indexOf('## Appendix A'));
+  // CRLF-tolerant: a Windows checkout (core.autocrlf=true) yields `\r\n`,
+  // which would otherwise leave a `\r` on the last cell of every row.
   return appendix
-    .split('\n')
+    .split(/\r?\n/)
     .filter((line) => line.startsWith('| `'))
     .map((line) => {
       const cells = line.split(' | ');

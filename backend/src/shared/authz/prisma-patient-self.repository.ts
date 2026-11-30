@@ -1,9 +1,8 @@
 /**
  * `PATIENT_SELF_REPOSITORY` against `patients.user_id` (ADR-030).
  *
- * One question, one column, one index. `patients.user_id` is unique, so
- * `findUnique` is the whole implementation and the lookup is an index hit
- * on a path that runs before every `/me/*` read.
+ * One question, one column, one index. `patients.user_id` is unique, so the
+ * lookup is an index hit on a path that runs before every `/me/*` read.
  *
  * ## Why `publicId` and not the uuid
  *
@@ -11,12 +10,15 @@
  * key here would push a second lookup into every caller — or, worse, leak
  * the uuid into a response that has always spoken `PT-…`.
  *
- * ## Soft delete is the client extension's job, not this file's
+ * ## A deactivated record is not the caller's (fail closed)
  *
  * `patients` is soft-deleted throughout (DB §7), and M4.2's Prisma client
- * extension filters `deleted_at` globally. Repeating the predicate here
- * would be a second place for the rule to drift out of agreement with
- * itself.
+ * extension filters `deleted_at` — but only for `findFirst`/`findMany`/
+ * `count`/`aggregate`: `findUnique` is deliberately left unfiltered
+ * (`soft-delete.ts`). A `findUnique` here served a deactivated record to its
+ * still-linked account, disagreeing with `tenant-context.resolver.ts`, which
+ * already treats it as unlinked. `findFirst` lets the extension apply the
+ * same rule; the unique index on `user_id` still answers it.
  *
  * ## A non-uuid subject answers `null`, not 500
  *
@@ -42,7 +44,7 @@ export class PrismaPatientSelfRepository implements PatientSelfRepository {
   async findPatientIdByUserId(userId: string): Promise<string | null> {
     if (!UUID.test(userId)) return null;
 
-    const patient = await this.prisma.db.patient.findUnique({
+    const patient = await this.prisma.db.patient.findFirst({
       where: { userId },
       select: { publicId: true },
     });

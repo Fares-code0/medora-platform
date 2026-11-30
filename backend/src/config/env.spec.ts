@@ -250,6 +250,9 @@ describe('previous envelope keys (M37, key rotation)', () => {
   });
 });
 
+/** Base64 for 39 bytes — a well-formed DATABASE_CONTEXT_KEY (D-01). */
+const CONTEXT_KEY = Buffer.from('a-real-context-signing-key-of-32+bytes!!').toString('base64');
+
 describe('production hardening (RM M3.1)', () => {
   const PRODUCTION = {
     APP_ENV: 'production',
@@ -260,6 +263,7 @@ describe('production hardening (RM M3.1)', () => {
     APP_PUBLIC_URL: 'https://app.medora.health',
     CLAMAV_HOST: 'clamav',
     DATABASE_TENANT_CONTEXT: 'true',
+    DATABASE_CONTEXT_KEY: CONTEXT_KEY,
   } as const;
 
   it('refuses to start with the example JWT secret', () => {
@@ -284,6 +288,21 @@ describe('production hardening (RM M3.1)', () => {
   it('refuses production without the RLS tenant context (§2.15)', () => {
     setEnv({ ...PRODUCTION, DATABASE_TENANT_CONTEXT: undefined });
     expect(captureError().message).toContain('DATABASE_TENANT_CONTEXT');
+  });
+
+  it('refuses production without the context signing key (D-01)', () => {
+    setEnv({ ...PRODUCTION, DATABASE_CONTEXT_KEY: undefined });
+    expect(captureError().message).toContain('DATABASE_CONTEXT_KEY');
+  });
+
+  it('refuses the example context signing key in production (D-01)', () => {
+    setEnv({ ...PRODUCTION, DATABASE_CONTEXT_KEY: Buffer.from('replace-me-with-openssl-rand-b64').toString('base64') });
+    expect(captureError().message).toContain('DATABASE_CONTEXT_KEY');
+  });
+
+  it('refuses a context signing key shorter than 32 bytes, anywhere (D-01)', () => {
+    setEnv({ DATABASE_CONTEXT_KEY: Buffer.from('too-short').toString('base64') });
+    expect(captureError().message).toContain('DATABASE_CONTEXT_KEY');
   });
 
   it('refuses to run without a malware scan engine (M25.3)', () => {
@@ -374,6 +393,7 @@ describe('the hospital scope shadow switch (Phase 22, opt-in after the resource-
       APP_PUBLIC_URL: 'https://app.medora.health',
       CLAMAV_HOST: 'clamav',
       DATABASE_TENANT_CONTEXT: 'true',
+      DATABASE_CONTEXT_KEY: CONTEXT_KEY,
     });
     expect(loadEnv().HOSPITAL_SCOPE_SHADOW_COMPARISON).toBe(false);
   });

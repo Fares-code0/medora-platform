@@ -49,7 +49,7 @@ import {
   type FileStoragePort,
   ProfilePhotoUrls,
 } from '../../../shared/files';
-import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
+import { OUTBOX, type OutboxPort, type OutboxTransaction } from '../../../shared/outbox';
 import { isUniqueViolation } from '../../../shared/database';
 import { bloodTypeToWire, genderToWire } from '../dto/clinical-enums';
 import {
@@ -114,6 +114,8 @@ export class SelfProfileService {
         actorId: user.id,
         patch: toPatch(input),
         reopenVerification,
+        // D-05: the queue's notifications commit with the reset, or not at all.
+        within: reopenVerification ? await this.notifyAdministratorsWithin(doctorId) : undefined,
       });
     } catch (error) {
       // `doctors.license_number` is UNIQUE — a registration number
@@ -150,8 +152,6 @@ export class SelfProfileService {
         ? 'Professional registration updated; verification re-opened'
         : 'Professional profile updated',
     });
-
-    if (reopenVerification) await this.notifyAdministrators(doctorId);
 
     const saved = await this.profiles.findProfile(user.id);
     if (saved === null) throw AppException.notFound('Account not found');
@@ -270,17 +270,21 @@ export class SelfProfileService {
    * to that person's channel preferences rather than fanning out from a
    * single message with a list in it.
    */
-  private async notifyAdministrators(doctorId: string): Promise<void> {
+  private async notifyAdministratorsWithin(
+    doctorId: string,
+  ): Promise<(tx: OutboxTransaction) => Promise<void>> {
     const administrators = await this.profiles.administratorUserIds();
     const minute = String(Math.floor(Date.now() / 60_000));
 
-    for (const userId of administrators) {
-      await this.outbox.publish({
-        topic: 'doctor.verification_reopened',
-        payload: { doctorId, userId },
-        dedupeKey: `doctor.verification_reopened:${doctorId}:${userId}:${minute}`,
-      });
-    }
+    return async (tx) => {
+      for (const userId of administrators) {
+        await this.outbox.publishWithin(tx, {
+          topic: 'doctor.verification_reopened',
+          payload: { doctorId, userId },
+          dedupeKey: `doctor.verification_reopened:${doctorId}:${userId}:${minute}`,
+        });
+      }
+    };
   }
 }
 

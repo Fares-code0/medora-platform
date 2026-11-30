@@ -1,0 +1,41 @@
+// Legacy clinical provenance (D-12) — migration
+// 20261128145000_legacy_clinical_provenance.
+//
+// An append-only ledger (trigger-enforced) with one row per legacy allergy /
+// medication source row (`hospital_id IS NULL`), keeping the original values,
+// an md5 checksum, the source table/column/id and status verbatim. Rows are
+// written only by the reviewed operator import in
+// `prisma/backfill/legacy-clinical/`; RLS is enabled with no policy, so the
+// runtime role can neither read nor write it. No foreign keys on purpose:
+// provenance must outlive a source row. See
+// docs/multi-hospital/LEGACY_ALLERGY_MEDICATION_MIGRATION.md.
+
+/// One imported legacy clinical source row (D-12). Never current by itself.
+model LegacyClinicalEntry {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// allergy | medication | encounter_allergy | encounter_medication — closed by CHECK.
+  category           String    @db.VarChar(30)
+  sourceTable        String    @map("source_table") @db.VarChar(63)
+  sourceColumn       String    @default("*") @map("source_column") @db.VarChar(63)
+  sourceId           String    @map("source_id") @db.Uuid
+  patientId          String    @map("patient_id") @db.Uuid
+  /// Copied verbatim (NULL for legacy rows). Not a tenant key; never guessed.
+  sourceHospitalId   String?   @map("source_hospital_id") @db.Uuid
+  sourceStatus       String?   @map("source_status") @db.VarChar(40)
+  /// TRUE only when the source itself says the entry is current.
+  currentPerSource   Boolean   @map("current_per_source")
+  /// unverified_legacy — closed by CHECK; further states are an owner decision.
+  verificationStatus String    @default("unverified_legacy") @map("verification_status") @db.VarChar(30)
+  original           Json
+  /// md5(original::text) — enforced by CHECK.
+  originalChecksum   String    @map("original_checksum") @db.VarChar(32)
+  sourceCreatedAt    DateTime? @map("source_created_at") @db.Timestamptz(3)
+  sourceUpdatedAt    DateTime? @map("source_updated_at") @db.Timestamptz(3)
+  sourceDeletedAt    DateTime? @map("source_deleted_at") @db.Timestamptz(3)
+  importedAt         DateTime  @default(now()) @map("imported_at") @db.Timestamptz(3)
+  importBatch        String    @map("import_batch") @db.VarChar(60)
+
+  @@unique([sourceTable, sourceColumn, sourceId], map: "legacy_clinical_entries_source_key")
+  @@index([patientId, category], map: "legacy_clinical_entries_patient_idx")
+  @@map("legacy_clinical_entries")
+}

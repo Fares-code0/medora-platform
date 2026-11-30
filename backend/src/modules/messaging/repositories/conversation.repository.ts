@@ -25,6 +25,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { PrismaService } from '../../../shared/database';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import type { ClinicalReach } from '../../../shared/authz';
 import type { MessagingFolder } from '../dto/messaging-enums';
 
@@ -65,15 +66,22 @@ const LIST_SELECT = {
       readOnly: true,
       lastActivityAt: true,
       participants: { select: { userId: true } },
-      messages: {
-        where: { deletedAt: null },
-        orderBy: { sentAt: 'desc' as const },
-        take: 1,
-        select: { id: true, authorId: true, body: true, sentAt: true, kind: true },
-      },
     },
   },
 } as const;
+
+/**
+ * The last live message of each listed thread is read by `lastMessages`,
+ * not as a nested `messages: { take: 1 }`: Prisma loads that relation as
+ * every message of every thread on the page (`WHERE conversation_id IN
+ * (…) ORDER BY sent_at DESC`, no LIMIT) and slices in memory, so the cost
+ * grows with thread length, and under RLS each of those rows pays the
+ * participant check. Database performance review 2026-11-28: 25–33 ms /
+ * 1,621 buffers for a 20-thread page → 1.4 ms / 140 buffers.
+ */
+type LastMessage = Prisma.MessageGetPayload<{
+  select: { id: true; authorId: true; body: true; sentAt: true; kind: true };
+}>;
 
 /**
  * The six folders, transcribed from `messaging/model/selectors.ts`'s
@@ -142,7 +150,7 @@ export class ConversationRepository {
           }),
     };
 
-    const [rows, totalItems] = await Promise.all([
+    const [page, totalItems] = await Promise.all([
       this.prisma.db.conversationParticipant.findMany({
         where,
         select: LIST_SELECT,
@@ -155,7 +163,38 @@ export class ConversationRepository {
       this.prisma.db.conversationParticipant.count({ where }),
     ]);
 
+    const last = await this.lastMessages(page.map((row) => row.conversationId));
+    const rows = page.map((row) => {
+      const message = last.get(row.conversationId);
+      return { ...row, conversation: { ...row.conversation, messages: message === undefined ? [] : [message] } };
+    });
+
     return { rows, totalItems };
+  }
+
+  /**
+   * The newest live message of each thread: one index probe per thread on
+   * `messages (conversation_id, sent_at DESC)`, read under the caller's RLS
+   * context like every other statement here. Ties on `sent_at` resolve as
+   * the nested `take: 1` did — by the index's order — which is not a
+   * documented order either way. `kind` is returned as Prisma's enum name:
+   * `message_kind`'s labels are the lower-case `@map`s of `TEXT` / `SYSTEM`.
+   */
+  private async lastMessages(conversationIds: readonly string[]): Promise<ReadonlyMap<string, LastMessage>> {
+    if (conversationIds.length === 0) return new Map();
+    const rows = await this.prisma.$queryRaw<(LastMessage & { conversationId: string })[]>`
+      SELECT m.id::text AS "id", m.author_id::text AS "authorId", m.body AS "body",
+             m.sent_at AS "sentAt", upper(m.kind::text) AS "kind", c.id::text AS "conversationId"
+        FROM unnest(${[...conversationIds]}::uuid[]) AS c(id)
+        CROSS JOIN LATERAL (
+          SELECT id, author_id, body, sent_at, kind
+            FROM public.messages
+           WHERE conversation_id = c.id AND deleted_at IS NULL
+           ORDER BY sent_at DESC
+           LIMIT 1) m`;
+    return new Map(
+      rows.map(({ conversationId, ...message }) => [conversationId, message] as const),
+    );
   }
 
   /** The caller's membership row, or null — the authorization check. */
@@ -206,15 +245,25 @@ export class ConversationRepository {
         },
       });
 
+      // The author first, in its own statement: Row-Level Security admits the
+      // first participant of an empty thread only if it is the caller itself
+      // (audit F-10), and the others only once the caller is a participant.
       await tx.conversationParticipant.createMany({
-        data: [input.authorId, ...input.participantIds].map((userId) => ({
-          conversationId: conversation.id,
-          userId,
-        })),
-        // The caller may name itself; the set is what matters, not the
-        // client's care in building it.
-        skipDuplicates: true,
+        data: [{ conversationId: conversation.id, userId: input.authorId }],
       });
+
+      const others = [...new Set(input.participantIds)].filter((userId) => userId !== input.authorId);
+      if (others.length > 0) {
+        await tx.conversationParticipant.createMany({
+          data: others.map((userId) => ({ conversationId: conversation.id, userId })),
+          // The set is what matters, not the client's care in building it.
+          skipDuplicates: true,
+        });
+      }
+
+      // D-06: the Idempotency-Key is marked applied in the same commit, so a
+      // retry after a crash can never open the thread twice.
+      await commitIdempotencyWithin(tx);
 
       return conversation.id;
     });
@@ -268,9 +317,13 @@ export class ConversationRepository {
   }
 }
 
-export type ParticipantRow = Prisma.ConversationParticipantGetPayload<{
+type ListedParticipant = Prisma.ConversationParticipantGetPayload<{
   select: typeof LIST_SELECT;
 }>;
+
+export type ParticipantRow = Omit<ListedParticipant, 'conversation'> & {
+  readonly conversation: ListedParticipant['conversation'] & { readonly messages: readonly LastMessage[] };
+};
 
 export type MembershipRow = Prisma.ConversationParticipantGetPayload<{
   select: typeof MEMBERSHIP_SELECT;

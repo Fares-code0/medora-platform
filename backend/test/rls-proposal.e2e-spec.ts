@@ -78,7 +78,7 @@ beforeAll(async () => {
   const identity = await client.query<{ db: string; version: string }>(
     "SELECT current_database() AS db, current_setting('server_version_num') AS version",
   );
-  if (identity.rows[0]?.db !== isolated.name || !identity.rows[0]?.version.startsWith('16')) {
+  if (identity.rows[0]?.db !== isolated.name || Number(identity.rows[0]?.version ?? 0) < 160000) {
     throw new Error('Refusing RLS proposal tests: expected the isolated PostgreSQL 16 database.');
   }
 }, 120_000);

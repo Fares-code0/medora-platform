@@ -35,7 +35,15 @@ import { join } from 'node:path';
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { contextStatement } from './support/context-key';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import type { TenantScope } from '../src/shared/database/tenant-context';
+
+/** D-01: set the context with the application's signed statement. */
+async function setContext(c: Client, ctx: { scope: string; hospital?: string | undefined; user?: string | undefined; patient?: string | undefined }): Promise<void> {
+  const signed = contextStatement({ scope: ctx.scope as TenantScope, hospitalId: ctx.hospital, userId: ctx.user, patientId: ctx.patient });
+  await c.query(signed.text, signed.values);
+}
 
 const R02 = '20261127120000_r02_patient_clinical_files_deny';
 const BACKEND = join(__dirname, '..');
@@ -154,11 +162,7 @@ async function preApply(): Promise<void> {
 async function visible(context: Context): Promise<string[]> {
   await runtime.query('BEGIN');
   try {
-    await runtime.query(
-      "SELECT set_config('app.scope', $1, true), set_config('app.hospital_id', $2, true), " +
-        "set_config('app.user_id', $3, true), set_config('app.patient_id', $4, true)",
-      [context.scope, context.hospital ?? '', context.user ?? '', context.patient ?? ''],
-    );
+    await setContext(runtime, context);
     const rows = await runtime.query<{ original_name: string }>('SELECT original_name FROM public.files');
     return rows.rows.map((row) => row.original_name).sort(byFileNumber);
   } finally {
@@ -464,10 +468,7 @@ describe('R-02: patient clinical files at the database layer (production order)'
   it('cannot be read through UPDATE/DELETE ... RETURNING', async () => {
     await runtime.query('BEGIN');
     try {
-      await runtime.query(
-        "SELECT set_config('app.scope','patient',true), set_config('app.user_id',$1,true), set_config('app.patient_id',$2,true)",
-        [people.P1, PATIENT1],
-      );
+      await setContext(runtime, { scope: 'patient', user: people.P1, patient: PATIENT1 });
       const updated = await runtime.query(
         'UPDATE public.files SET original_name = original_name WHERE id = $1 RETURNING original_name',
         [file(1)],
@@ -489,10 +490,7 @@ describe('R-02: patient clinical files at the database layer (production order)'
   it('the helper tells a non-patient caller nothing', async () => {
     await runtime.query('BEGIN');
     try {
-      await runtime.query(
-        "SELECT set_config('app.scope','hospital',true), set_config('app.hospital_id',$1,true), set_config('app.user_id',$2,true)",
-        [H1, people.D1],
-      );
+      await setContext(runtime, { scope: 'hospital', hospital: H1, user: people.D1 });
       const answers = await runtime.query<{ clinical: boolean; random: boolean }>(
         `SELECT app_rls.file_denied_to_patient($1, 'profile_photo') AS clinical,
                 app_rls.file_denied_to_patient(gen_random_uuid(), 'profile_photo') AS random`,

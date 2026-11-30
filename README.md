@@ -77,13 +77,13 @@ the permission cache is per-process rather than Redis, `POST /patients/{id}/reve
 a durable audit write, and the §15 roles API waits on M8. `backend/README.md` says exactly
 what does and does not work.
 
-Stack: Node 20 · TypeScript strict · NestJS 10 · Prisma · PostgreSQL 16 ·
+Stack: Node 20 · TypeScript strict · NestJS 10 · Prisma · PostgreSQL 19 ·
 Redis 7 + BullMQ · Zod · Argon2id · S3-compatible storage · Docker.
 
 ```bash
 npm --prefix backend install
 cp backend/.env.example backend/.env    # the service will not start without it
-npm --prefix backend run db:deploy      # needs a Postgres 16 on DATABASE_URL
+npm --prefix backend run db:deploy      # needs PostgreSQL 19 (16+ works) on DATABASE_URL
 npm --prefix backend run dev
 curl localhost:3000/api/v1/health
 ```

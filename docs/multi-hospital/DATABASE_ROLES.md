@@ -125,3 +125,82 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    patient read path, so it needs the same approval as the migration. Ship it as a **new** migration (a
    later timestamp, same SQL) so that `_prisma_migrations` stays truthful. Never edit or delete the
    applied R-02 migration.
+
+## 6. Signed tenant context (D-01)
+
+**Problem (audit F-01).** The RLS helpers in `app_rls` read `app.scope`, `app.hospital_id`, `app.user_id`,
+`app.patient_id` and `app.registering_patient`, and any SQL running as the runtime role could write them
+with `set_config` — claim `system`, any hospital, patient or user. RLS then protected only against
+application logic bugs, not against SQL running on the runtime connection (injection, a future unsafe raw
+query, a leaked runtime URL).
+
+**Design.**
+
+| Part | Where |
+|---|---|
+| The application signs every context it sets: `app.ctx_sig = v1.<key id>.<exp>.<HMAC-SHA256>` over `v1, key id, exp, scope, hospital_id, user_id, patient_id, registering_patient` (unit-separated). `exp` = now + 300 s. | `src/shared/database/tenant-context.ts`, `tenant-context.adapter.ts` |
+| The registration marker is re-signed by the adapter with the marker included (F-08); any other application statement that sets an `app.*` setting is refused before it reaches the database. | `tenant-context.adapter.ts` |
+| Key: `DATABASE_CONTEXT_KEY` (base64, ≥ 32 bytes) in the application; the same key in the owner-only `app_rls_private.context_key` (no USAGE for the runtime role). | `src/config/env.schema.ts`; migration `20261128190000_signed_tenant_context` |
+| `app_rls.context_ok()` — SECURITY DEFINER, `search_path = pg_catalog, pg_temp` — true when no context setting is present, or no key is installed (rollout), or the signature verifies with a non-retired key and `now ≤ exp ≤ now + 900 s`. | migration `20261128190000` |
+| One RESTRICTIVE policy `signed_tenant_context` on **every** RLS table: `USING ((SELECT NULLIF(app_rls.context_ok(), false)) IS NOT NULL)` and the same `WITH CHECK`. An InitPlan: verified once per statement. Written `IS NOT NULL` so the planner keeps its row estimates (a bare boolean security qual is estimated at 50%). | migration `20261128190000`; `app_rls_private.ensure_signed_context_policies()` for later tables |
+
+**Rollout.** With no key installed the database does not enforce signing (behaviour as before). The
+application, with `DATABASE_TENANT_CONTEXT=true`, checks at boot (`prisma.service.ts`) that signing is
+installed and enforced and that the database accepts a context it signed (key match, clock skew); in
+production it refuses to start otherwise, elsewhere it warns. `DATABASE_CONTEXT_KEY` is required in
+production. Order: deploy the migration → install the key (below) → set `DATABASE_CONTEXT_KEY` and roll
+the application.
+
+**Install / rotate the key** (owner role, psql; the key from the secret store):
+
+```bash
+psql "<owner connection>" -v ON_ERROR_STOP=1 -v context_key="$DATABASE_CONTEXT_KEY" \
+     -f backend/prisma/roles/provision-context-key.sql
+```
+
+Rotation without downtime: install the new key (both verify) → roll the application to the new key →
+re-run with `-v retire_key_id=<old id>`. A retired key never verifies again and cannot be reinstated.
+
+**Measured cost** (PostgreSQL 18.4, `EXPLAIN ANALYZE SELECT count(*)` over 100 000 rows as a restricted
+role, signed hospital context, median of 7): 20.2 ms without the policy, 22.7 ms with it; the
+verification itself is one InitPlan of ≈ 0.1–0.3 ms per statement (≈ 118 µs per call warm). Row estimates
+unchanged.
+
+**System scope.** `system` is still a signed context available to the application process (jobs and the
+request-path lookups that decide who the caller is — 18 files). A second LOGIN gated by
+`pg_has_role(session_user, …)` would only help once those request-path lookups become narrow SECURITY
+DEFINER functions, so the API pool no longer needs `system`; until then both pools live in one process
+and an attacker with code execution holds both. Owner decision (see the WS-A report).
+
+**Every read is verified (migration `20261128192000`, review CRITICAL-1).** The statement-level policy alone
+was not enough: `set_config()` is an ordinary function, so a statement can rewrite its own `app.*` settings on
+row 2 of a sub-select, after the InitPlan check passed on row 1, and per-row helpers, triggers and the raw
+registration-marker read then trusted the forged values. Now the getters (`app_rls.scope()`,
+`current_hospital_id()`, `current_user_id()`, `current_patient_id()`, `registering_patient()`) return NULL unless
+the signature verifies at the moment of the read; policies call row helpers through `<helper>_ctx` twins that
+take the context as arguments from `(SELECT app_rls.…())` InitPlans, so verification runs once per InitPlan, never
+per row. Regression: `backend/test/db-privilege-midstatement.e2e-spec.ts`.
+
+**What it does not stop.** Code execution in the application process (it holds the key). SQL injection
+inside a request reuses only that request's own signed context, for at most 300 s.
+
+## 7. Privileged operations and the remaining surface
+
+* `app_rls_private.privileged_operations` — append-only trail (UPDATE / DELETE / TRUNCATE refused by
+  trigger) of key install / retire, role provisioning (both templates), signed-context policy installs,
+  audit partition drops (`drop_audit_events_partition`), and database hardening.
+* Clinical roots and their history (`medical_records`, `lab_orders`, `lab_results`, `prescriptions`,
+  `appointments`, `hospital_medical_records`, `patients`, `record_versions`, `appointment_events`,
+  `lab_timeline_events`, `prescription_history_entries`, `prescription_timeline_events`,
+  `record_timeline_events`) carry a RESTRICTIVE `FOR DELETE USING (false)` policy
+  (`<table>_no_hard_delete`, migration `20261128110100`, WS4-H2): no scope, `system` included, hard-deletes
+  them as the runtime role; the owner (migrations, operator tooling) and FK referential actions are exempt;
+  soft delete is unchanged.
+* `create_audit_events_partition` creates only last month … 24 months ahead unless the caller is the
+  ledger owner or the audit maintenance role (F-11, migration `20261128110000`). CREATE on `public` is
+  revoked from PUBLIC.
+* PUBLIC executes no `app_rls` function; the roles with USAGE on `app_rls` do.
+* Superuser-only hardening (large-object functions, TEMP): `backend/prisma/roles/harden-database.sql`,
+  once per database, as a superuser.
+* Maintenance — audit retention, partitions outside the window, re-encryption, backfills, key
+  installation — runs under the owner or the audit maintenance role, never the runtime role.

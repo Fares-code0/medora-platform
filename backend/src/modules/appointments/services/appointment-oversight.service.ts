@@ -35,7 +35,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { TenantContextResolver } from '../../../shared/authz';
-import { runAsSystem } from '../../../shared/database';
+import { isExclusionViolation, runAsSystem } from '../../../shared/database';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { AppointmentStatus } from '../../../generated/prisma/enums';
 import { appointmentStatusToWire, STATUS_FROM_WIRE } from '../dto/appointment-enums';
@@ -238,13 +238,33 @@ export class AppointmentOversightService {
       );
     }
 
-    await this.appointments.recordEvent({
-      appointmentId: row.id,
-      action: 'NUDGED',
-      actorId: user.id,
-      actorName: await this.actorName(user),
-      reason: input.note ?? null,
-      detail: { template: input.template },
+    const actorName = await this.actorName(user);
+    const nudgedAt = new Date();
+
+    // D-05: the `nudged` event and the reminder it sends commit together.
+    await this.appointments.atomically(async (tx) => {
+      await this.appointments.recordEvent(
+        {
+          appointmentId: row.id,
+          action: 'NUDGED',
+          actorId: user.id,
+          actorName,
+          reason: input.note ?? null,
+          detail: { template: input.template },
+        },
+        tx,
+      );
+
+      await this.outbox.publishWithin(tx, {
+        topic: 'appointment.nudged',
+        payload: {
+          appointmentId: row.publicId,
+          patientId: row.patient.publicId,
+          doctorId: row.doctor.id,
+          template: input.template,
+        },
+        dedupeKey: `appointment.nudged:${row.publicId}:${nudgedAt.toISOString()}`,
+      });
     });
 
     await this.audit.record({
@@ -253,17 +273,6 @@ export class AppointmentOversightService {
       entityType: 'appointment',
       entityId: row.publicId,
       metadata: { template: input.template, status: appointmentStatusToWire(row.status) },
-    });
-
-    await this.outbox.publish({
-      topic: 'appointment.nudged',
-      payload: {
-        appointmentId: row.publicId,
-        patientId: row.patient.publicId,
-        doctorId: row.doctor.id,
-        template: input.template,
-      },
-      dedupeKey: `appointment.nudged:${row.publicId}:${new Date().toISOString()}`,
     });
 
     const [enriched] = await this.enrich([row]);
@@ -362,7 +371,7 @@ export class AppointmentOversightService {
 
         await this.assertReceivingDoctorIsFree(receiving.id, locked, timeZone, tx);
 
-        return this.appointments.reassignTo(
+        const reassigned = await this.appointments.reassignTo(
           {
             appointmentId: locked.id,
             fromDoctorId: locked.doctor.id,
@@ -373,11 +382,38 @@ export class AppointmentOversightService {
           },
           tx,
         );
+        if (reassigned === null) return null;
+
+        // D-05: both parties, per the contract, in the move's own commit.
+        // Two messages rather than one with two recipients, so a failure
+        // to reach one is visible as its own delivery row.
+        for (const recipient of ['patient', 'receiving-doctor'] as const) {
+          await this.outbox.publishWithin(tx, {
+            topic: 'appointment.reassigned',
+            payload: {
+              appointmentId: row.publicId,
+              patientId: row.patient.publicId,
+              fromDoctorId: row.doctor.id,
+              toDoctorId: receiving.id,
+              recipient,
+            },
+            dedupeKey: `appointment.reassigned:${row.publicId}:${receiving.id}:${recipient}`,
+          });
+        }
+
+        return reassigned;
       })
       .catch((error: unknown) => {
         // F-07: an appointment belongs to its hospital for good. A doctor
         // who does not practise there cannot receive it; the booking is
         // cancelled and the patient rebooked at the other hospital.
+        // WS4-L2: the overlap backstop refused the receiving doctor's slot.
+        if (isExclusionViolation(error, 'appointments_no_overlap')) {
+          throw AppException.conflict(
+            'The receiving doctor is already booked at this time',
+            'slot_conflict',
+          );
+        }
         if (error instanceof CrossHospitalReassignment) {
           throw AppException.validation(
             { doctorId: ['The receiving doctor does not practise at this appointment’s hospital'] },
@@ -403,23 +439,6 @@ export class AppointmentOversightService {
       metadata: { fromDoctorId: row.doctor.id, toDoctorId: receiving.id },
     });
 
-    // Both parties, per the contract. Two messages rather than one with
-    // two recipients, so a failure to reach one is visible as its own
-    // delivery row when M19's channels land.
-    for (const recipient of ['patient', 'receiving-doctor'] as const) {
-      await this.outbox.publish({
-        topic: 'appointment.reassigned',
-        payload: {
-          appointmentId: row.publicId,
-          patientId: row.patient.publicId,
-          fromDoctorId: row.doctor.id,
-          toDoctorId: receiving.id,
-          recipient,
-        },
-        dedupeKey: `appointment.reassigned:${row.publicId}:${receiving.id}:${recipient}`,
-      });
-    }
-
     const [enriched] = await this.enrich([moved]);
     if (enriched === undefined) throw notFound();
 
@@ -444,16 +463,44 @@ export class AppointmentOversightService {
 
     appointmentStatusMachine.assert(row.status, 'CANCELLED');
 
-    const result = await this.appointments.transition({
-      appointmentId: row.id,
-      from: row.status,
-      to: 'CANCELLED',
-      action: 'CANCEL',
-      actorId: user.id,
-      actorName: await this.actorName(user),
-      reason: input.reason,
-      cancelledReason: input.reason,
-      detail: { administrative: true, category: input.category },
+    const actorName = await this.actorName(user);
+
+    // D-05 / WS4-L3: the cancellation, the proposals it settles and both
+    // notifications — one commit.
+    const result = await this.appointments.atomically(async (tx) => {
+      const moved = await this.appointments.transition(
+        {
+          appointmentId: row.id,
+          from: row.status,
+          to: 'CANCELLED',
+          action: 'CANCEL',
+          actorId: user.id,
+          actorName,
+          reason: input.reason,
+          cancelledReason: input.reason,
+          detail: { administrative: true, category: input.category },
+        },
+        tx,
+      );
+      if (moved === null) return null;
+
+      await this.appointments.expireProposals(row.id, tx);
+
+      for (const recipient of ['patient', 'doctor'] as const) {
+        await this.outbox.publishWithin(tx, {
+          topic: 'appointment.cancelled_administratively',
+          payload: {
+            appointmentId: row.publicId,
+            patientId: row.patient.publicId,
+            doctorId: row.doctor.id,
+            category: input.category,
+            recipient,
+          },
+          dedupeKey: `appointment.cancelled_administratively:${row.publicId}:${recipient}`,
+        });
+      }
+
+      return moved;
     });
 
     if (result === null) {
@@ -463,8 +510,6 @@ export class AppointmentOversightService {
       );
     }
 
-    await this.appointments.expireProposals(row.id);
-
     await this.audit.record({
       action: 'appointment.cancel_administratively',
       actor: { userId: user.id, role: user.role },
@@ -472,20 +517,6 @@ export class AppointmentOversightService {
       entityId: row.publicId,
       metadata: { category: input.category, previousStatus: appointmentStatusToWire(row.status) },
     });
-
-    for (const recipient of ['patient', 'doctor'] as const) {
-      await this.outbox.publish({
-        topic: 'appointment.cancelled_administratively',
-        payload: {
-          appointmentId: row.publicId,
-          patientId: row.patient.publicId,
-          doctorId: row.doctor.id,
-          category: input.category,
-          recipient,
-        },
-        dedupeKey: `appointment.cancelled_administratively:${row.publicId}:${recipient}`,
-      });
-    }
 
     const [enriched] = await this.enrich([result.row]);
     if (enriched === undefined) throw notFound();

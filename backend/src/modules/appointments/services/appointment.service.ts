@@ -17,11 +17,14 @@
  * is legal (the ADR-001 machine), *whether* the clock permits it
  * (`assertSlotDateArrived`), and what the history row should say.
  *
- * **3. Notifications are published after commit, never during.** API §5
- * is explicit: "notifications only after commit (outbox)". Every
- * `publish` in this file is sequenced after the transaction it
- * describes has returned, so a rolled-back approval cannot send a
- * patient a confirmation for an appointment that does not exist.
+ * **3. The outbox event commits with the write it announces (D-05).**
+ * API §5 is explicit: "notifications only after commit (outbox)". The
+ * outbox *is* that mechanism: every event here is recorded with
+ * `publishWithin` inside the transaction it describes, and the relay
+ * delivers it only once that transaction has committed — so a
+ * rolled-back approval cannot send a patient a confirmation, and a
+ * crash after the commit cannot lose one. Audit and activity rows are
+ * still written after the commit (RA-M28.2).
  *
  * ## Why the clinic timezone is resolved once per request
  *
@@ -39,7 +42,8 @@ import { AppException } from '../../../common/errors/app.exception';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
-import { isUniqueViolation } from '../../../shared/database';
+import { isExclusionViolation, isUniqueViolation } from '../../../shared/database';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { AppointmentPriority, AppointmentStatus } from '../../../generated/prisma/enums';
 import {
@@ -65,6 +69,7 @@ import {
   AppointmentRepository,
   AppointmentUnattributable,
   type BookRow,
+  type ScheduleTx,
 } from '../repositories/appointment.repository';
 
 import { assertSlotDateArrived, appointmentStatusMachine } from './appointment-status.machine';
@@ -196,7 +201,7 @@ export class AppointmentService {
         tx,
       });
 
-      return this.appointments.create(
+      const row = await this.appointments.create(
         {
           publicId: await this.appointments.nextReference(tx),
           patientId: patient.id,
@@ -216,6 +221,13 @@ export class AppointmentService {
         },
         tx,
       );
+
+      // D-05 / D-06: the event and the Idempotency-Key result commit with
+      // the booking, under the same lock.
+      await this.publishWithin(tx, 'appointment.created', row);
+      await commitIdempotencyWithin(tx, toView(row, timeZone, new Date()));
+
+      return row;
     }).catch((error: unknown) => {
       // L2: `reachAt` above proved the stamp existed; it is gone only if the
       // doctor's standing or the patient's record changed in between (an
@@ -228,14 +240,15 @@ export class AppointmentService {
           'conflict',
         );
       }
+      // WS4-L2: the exclusion backstop fired (a writer outside the lock).
+      if (isExclusionViolation(error, 'appointments_no_overlap')) throw slotConflict();
       throw error;
     });
 
-    await this.afterWrite({
+    await this.afterCommit({
       user,
       row: created,
       action: 'appointment.create',
-      topic: 'appointment.created',
       summary: 'Booked an appointment',
     });
 
@@ -361,6 +374,19 @@ export class AppointmentService {
       if (locked === null) throw notFound();
       appointmentStatusMachine.assert(locked.status, 'RESCHEDULED');
 
+      // D-04 / WS4-L4: the row this request validated must be the row it
+      // moves. Two reschedules of one appointment serialise on the
+      // doctor's lock, and both used to "win" — the second silently
+      // replacing the first's time with one chosen against a state it
+      // never saw. Compared under the lock, and the compare-and-set below
+      // repeats the status predicate, so nothing moves it in between.
+      if (
+        locked.updatedAt.getTime() !== current.updatedAt.getTime() ||
+        locked.startsAt.getTime() !== current.startsAt.getTime()
+      ) {
+        throw staleWrite();
+      }
+
       // R-01: the hospital and employment the move's slot must belong to.
       const binding = await this.appointments.slotBinding(locked.id, tx);
       if (binding === null) throw notFound();
@@ -417,13 +443,24 @@ export class AppointmentService {
         tx,
       );
 
+      if (moved !== null) {
+        // WS4-L3: a slot that has moved invalidates any proposal or
+        // patient request still pending — in the move's own commit.
+        await this.appointments.expireProposals(locked.id, tx);
+        await this.publishWithin(tx, 'appointment.rescheduled', moved.row);
+      }
+
       return { result: moved, previous: locked };
     }).catch((error: unknown) => {
       // R-01: the database's own guards — the one-live-booking-per-slot
       // index (23505) and the phase-21 slot/employment trigger (23514) —
       // refused the move. Nothing was written (the transaction rolled
       // back), so this is the new time being unavailable, not a 500.
-      if (isUniqueViolation(error) || isSlotTriggerRefusal(error)) {
+      if (
+        isUniqueViolation(error) ||
+        isSlotTriggerRefusal(error) ||
+        isExclusionViolation(error, 'appointments_no_overlap')
+      ) {
         throw AppException.conflict(
           'The new time is no longer available for this doctor; choose another',
           'slot_conflict',
@@ -434,15 +471,10 @@ export class AppointmentService {
 
     if (result === null) throw staleWrite();
 
-    // A slot that has moved invalidates any proposal the patient is
-    // still looking at.
-    await this.appointments.expireProposals(previous.id);
-
-    await this.afterWrite({
+    await this.afterCommit({
       user,
       row: result.row,
       action: 'appointment.reschedule',
-      topic: 'appointment.rescheduled',
       summary: 'Rescheduled an appointment',
       metadata: { previousStartsAt: previous.startsAt.toISOString() },
     });
@@ -491,30 +523,43 @@ export class AppointmentService {
       });
     }
 
-    const result = await this.appointments.transition({
-      appointmentId: current.id,
-      from: current.status,
-      to: 'AWAITING_PATIENT',
-      action: 'RESCHEDULE',
-      actorId: user.id,
-      actorName: await this.actorName(user),
-      reason: input.reason ?? null,
-      detail: { slots: input.slots.map((slot) => slot.toISOString()) },
+    const actorName = await this.actorName(user);
+
+    // WS4-L3: the move to `awaiting-patient`, the proposal it offers and
+    // the event announcing it are one commit. Separately, a crash after
+    // the first left an appointment waiting on a patient for a proposal
+    // that did not exist.
+    const result = await this.appointments.atomically(async (tx) => {
+      const moved = await this.appointments.transition(
+        {
+          appointmentId: current.id,
+          from: current.status,
+          to: 'AWAITING_PATIENT',
+          action: 'RESCHEDULE',
+          actorId: user.id,
+          actorName,
+          reason: input.reason ?? null,
+          detail: { slots: input.slots.map((slot) => slot.toISOString()) },
+        },
+        tx,
+      );
+      if (moved === null) return null;
+
+      await this.appointments.createProposal(
+        { appointmentId: current.id, proposedBy: user.id, slots: input.slots },
+        tx,
+      );
+      await this.publishWithin(tx, 'appointment.slots_proposed', moved.row);
+
+      return moved;
     });
 
     if (result === null) throw staleWrite();
 
-    await this.appointments.createProposal({
-      appointmentId: current.id,
-      proposedBy: user.id,
-      slots: input.slots,
-    });
-
-    await this.afterWrite({
+    await this.afterCommit({
       user,
       row: result.row,
       action: 'appointment.propose_slots',
-      topic: 'appointment.slots_proposed',
       summary: 'Proposed alternative appointment times',
       metadata: { slots: input.slots.length },
     });
@@ -566,29 +611,43 @@ export class AppointmentService {
     appointmentStatusMachine.assert(current.status, input.to);
     assertSlotDateArrived(input.to, current.startsAt, timeZone, now);
 
-    const result = await this.appointments.transition({
-      appointmentId: current.id,
-      from: current.status,
-      to: input.to,
-      action: input.action,
-      actorId: input.user.id,
-      actorName: await this.actorName(input.user),
-      reason: input.reason,
-      ...(input.detail === undefined ? {} : { detail: input.detail }),
-      ...(input.cancelledReason === undefined ? {} : { cancelledReason: input.cancelledReason }),
+    const actorName = await this.actorName(input.user);
+
+    // D-05 / WS4-L3: the compare-and-set, the proposals a terminal state
+    // settles and the outbox event — one commit.
+    const result = await this.appointments.atomically(async (tx) => {
+      const moved = await this.appointments.transition(
+        {
+          appointmentId: current.id,
+          from: current.status,
+          to: input.to,
+          action: input.action,
+          actorId: input.user.id,
+          actorName,
+          reason: input.reason,
+          ...(input.detail === undefined ? {} : { detail: input.detail }),
+          ...(input.cancelledReason === undefined
+            ? {}
+            : { cancelledReason: input.cancelledReason }),
+        },
+        tx,
+      );
+      if (moved === null) return null;
+
+      if (appointmentStatusMachine.isTerminal(input.to)) {
+        await this.appointments.expireProposals(current.id, tx);
+      }
+      await this.publishWithin(tx, input.topic, moved.row);
+
+      return moved;
     });
 
     if (result === null) throw staleWrite();
 
-    if (appointmentStatusMachine.isTerminal(input.to)) {
-      await this.appointments.expireProposals(current.id);
-    }
-
-    await this.afterWrite({
+    await this.afterCommit({
       user: input.user,
       row: result.row,
       action: input.auditAction,
-      topic: input.topic,
       summary: input.summary,
       ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
     });
@@ -597,17 +656,17 @@ export class AppointmentService {
   }
 
   /**
-   * Audit, activity and the outbox — in that order, after the commit.
+   * Audit and activity — in that order, after the commit (the outbox
+   * event is already in it; see `publishWithin`).
    *
    * The audit row records *that* the appointment moved and carries no
    * clinical content: the reference and the status, never the patient's
    * name or the reason text a clinician typed (MG §11.6).
    */
-  private async afterWrite(input: {
+  private async afterCommit(input: {
     readonly user: AuthenticatedUser;
     readonly row: BookRow;
     readonly action: string;
-    readonly topic: string;
     readonly summary: string;
     readonly metadata?: Readonly<Record<string, string | number | boolean | null>>;
   }): Promise<void> {
@@ -629,17 +688,23 @@ export class AppointmentService {
       summary: input.summary,
       detail: input.row.publicId,
     });
+  }
 
-    await this.outbox.publish({
-      topic: input.topic,
+  /**
+   * D-05 — the event, recorded inside the transaction whose write it
+   * announces, so the two commit or roll back together.
+   */
+  private async publishWithin(tx: ScheduleTx, topic: string, row: BookRow): Promise<void> {
+    await this.outbox.publishWithin(tx, {
+      topic,
       payload: {
-        appointmentId: input.row.publicId,
-        patientId: input.row.patient.publicId,
-        doctorId: input.row.doctor.id,
-        startsAt: input.row.startsAt.toISOString(),
-        status: appointmentStatusToWire(input.row.status),
+        appointmentId: row.publicId,
+        patientId: row.patient.publicId,
+        doctorId: row.doctor.id,
+        startsAt: row.startsAt.toISOString(),
+        status: appointmentStatusToWire(row.status),
       },
-      dedupeKey: `${input.topic}:${input.row.publicId}:${input.row.updatedAt.toISOString()}`,
+      dedupeKey: `${topic}:${row.publicId}:${row.updatedAt.toISOString()}`,
     });
   }
 
@@ -821,6 +886,13 @@ function notADoctor(): AppException {
  * is now wrong, and re-applying their intent to a state they never saw
  * is how an appointment gets cancelled twice for two different reasons.
  */
+function slotConflict(): AppException {
+  return AppException.conflict(
+    'The time overlaps another booking for this doctor; choose another',
+    'slot_conflict',
+  );
+}
+
 function staleWrite(): AppException {
   return AppException.conflict(
     'The appointment changed while this request was in flight; reload and try again',

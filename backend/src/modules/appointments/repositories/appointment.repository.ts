@@ -270,6 +270,15 @@ export class AppointmentRepository {
   }
 
   /**
+   * One transaction for a service-level unit of work (D-05, WS4-L3): the
+   * transition, the proposal rows it settles and the outbox event that
+   * announces it commit together or not at all.
+   */
+  atomically<T>(work: (tx: ScheduleTx) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(work);
+  }
+
+  /**
    * Runs `work` in the caller's transaction when there is one, otherwise
    * in a fresh one — so a multi-row write is atomic either way.
    */
@@ -658,15 +667,18 @@ export class AppointmentRepository {
    * operation: the row does not move, so there is no predicate to
    * compare and set and no race to lose.
    */
-  async recordEvent(input: {
-    readonly appointmentId: string;
-    readonly action: AppointmentAction;
-    readonly actorId: string;
-    readonly actorName: string;
-    readonly reason: string | null;
-    readonly detail?: Readonly<Record<string, unknown>> | undefined;
-  }): Promise<void> {
-    await this.prisma.db.appointmentEvent.create({
+  async recordEvent(
+    input: {
+      readonly appointmentId: string;
+      readonly action: AppointmentAction;
+      readonly actorId: string;
+      readonly actorName: string;
+      readonly reason: string | null;
+      readonly detail?: Readonly<Record<string, unknown>> | undefined;
+    },
+    tx?: ScheduleTx,
+  ): Promise<void> {
+    await this.client(tx).appointmentEvent.create({
       data: {
         appointmentId: input.appointmentId,
         action: input.action,
@@ -679,14 +691,17 @@ export class AppointmentRepository {
   }
 
   /** API §5.8 — the proposal row that accompanies `awaiting-patient`. */
-  async createProposal(input: {
-    readonly appointmentId: string;
-    readonly proposedBy: string;
-    readonly slots: readonly Date[];
-  }): Promise<ProposalRow> {
+  async createProposal(
+    input: {
+      readonly appointmentId: string;
+      readonly proposedBy: string;
+      readonly slots: readonly Date[];
+    },
+    tx?: ScheduleTx,
+  ): Promise<ProposalRow> {
     const [slot1, slot2, slot3] = input.slots;
 
-    return this.prisma.db.appointmentRescheduleProposal.create({
+    return this.client(tx).appointmentRescheduleProposal.create({
       data: {
         appointmentId: input.appointmentId,
         ...(UUID.test(input.proposedBy) ? { proposedBy: input.proposedBy } : {}),
@@ -714,13 +729,19 @@ export class AppointmentRepository {
    * and any patient reschedule request still pending (ADR-049: a request
    * is `superseded` when the appointment is cancelled, completed or moved
    * by the clinic while it waits).
+   *
+   * Takes the transition's transaction (WS4-L3): run after its commit, a
+   * crash in between left a `pending` proposal or request on an
+   * appointment that had already moved — and a request approval racing
+   * the window could move the appointment a second time.
    */
-  async expireProposals(appointmentId: string): Promise<void> {
-    await this.prisma.db.appointmentRescheduleProposal.updateMany({
+  async expireProposals(appointmentId: string, tx?: ScheduleTx): Promise<void> {
+    const db = this.client(tx);
+    await db.appointmentRescheduleProposal.updateMany({
       where: { appointmentId, status: 'pending' },
       data: { status: 'expired' },
     });
-    await this.prisma.db.appointmentRescheduleRequest.updateMany({
+    await db.appointmentRescheduleRequest.updateMany({
       where: { appointmentId, status: 'pending' },
       data: { status: 'superseded', decidedAt: new Date() },
     });

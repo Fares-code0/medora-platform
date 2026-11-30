@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { LicenseExpiryService, LICENSE_EXPIRING_TOPIC } from '../src/modules/doctors/services/license-expiry.service';
+import { runAsSystem } from '../src/shared/database';
 import { type AuthHarness, createAuthHarness } from './support/auth-app';
 import { createTestDoctor, destroyTestDoctor, type DoctorRecord } from './support/doctor-fixture';
 
@@ -41,7 +42,7 @@ import { createTestDoctor, destroyTestDoctor, type DoctorRecord } from './suppor
  * makes of it.
  */
 let harness: AuthHarness;
-let sweep: LicenseExpiryService;
+let sweep: Pick<LicenseExpiryService, 'sweep'>;
 
 /** A fixed instant, so every offset below is arithmetic on a known day. */
 const NOW = new Date('2026-09-21T09:15:00.000Z');
@@ -75,7 +76,11 @@ async function eventsFor(doctorId: string) {
 
 beforeAll(async () => {
   harness = await createAuthHarness('license-m30');
-  sweep = harness.app.get(LicenseExpiryService);
+  const service = harness.app.get(LicenseExpiryService);
+  // D-09: in production the job runner runs the sweep as system
+  // (`runAsSystemUntil` in `JobRunnerService`); calling the service
+  // directly has to do the same, or the outbox insert is refused.
+  sweep = { sweep: (now) => runAsSystem(() => service.sweep(now)) };
 
   for (const tag of TAGS) {
     doctors.set(tag, await createTestDoctor(harness.prisma, tag));
