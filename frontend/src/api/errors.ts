@@ -47,6 +47,7 @@ export async function normalizeHttpError(response: Response): Promise<ApiError &
         ...code,
         kind: 'conflict',
         detail: body.detail ?? 'The resource was modified elsewhere.',
+        ...(body.fieldErrors === undefined ? {} : { fieldErrors: body.fieldErrors }),
       });
     case 429: {
       const retryAfter = Number(response.headers.get('Retry-After') ?? '30');

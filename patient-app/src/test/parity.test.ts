@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+import { RESCHEDULE_REQUEST_STATUSES } from '@/api/endpoints/appointments';
 import { PASSWORD_MIN_LENGTH, passwordChecks } from '@/features/auth/schemas';
 import {
   ALLERGY_SEVERITIES,
@@ -645,6 +646,41 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     const hospitals = read('modules/hospitals/controllers/patient-hospital.controller.ts');
     expect(hospitals).toContain("@Controller('patient/hospitals')");
     expect(hospitals).toContain("@Get(':hospitalId')");
+  });
+
+  /**
+   * The appointment contract this client formats and classifies against
+   * (issues #41, #97). Read from the backend source, so a renamed code, a
+   * dropped `timezone` or a changed expiry marker fails here rather than
+   * as a generic refusal or a wrong clock time on a patient's screen.
+   */
+  it('pins the hospital zone, the booking refusal codes and the expiry marker', () => {
+    if (!backendPresent) return;
+    const read = (rel: string): string => fs.readFileSync(path.join(BACKEND, 'src', rel), 'utf8');
+
+    const dto = read('modules/appointments/dto/patient-appointment.dto.ts');
+    const hospitalView = /interface AppointmentHospitalView \{([\s\S]*?)\}/.exec(dto)?.[1] ?? '';
+    expect(hospitalView).toMatch(/readonly timezone: string;/);
+    expect(dto).toMatch(/readonly hospital: AppointmentHospitalView;/);
+
+    const booking = read('modules/appointments/services/patient-booking.service.ts');
+    expect(booking).toContain("'appointment_limit_reached'");
+    expect(booking).toContain("'request_expired'");
+    expect(booking).toContain("'slot_not_eligible'");
+
+    const policy = read('modules/appointments/services/patient-appointment.policy.ts');
+    expect(policy).toContain("RESCHEDULE_REQUEST_EXPIRED_REASON = 'expired'");
+    const statuses = /RESCHEDULE_REQUEST_STATUSES = \[([\s\S]*?)\]/.exec(policy)?.[1] ?? '';
+    expect([...statuses.matchAll(/'([a-z]+)'/g)].map((m) => m[1])).toEqual([
+      ...RESCHEDULE_REQUEST_STATUSES,
+    ]);
+
+    const guard = read('shared/rate-limit/rate-limit.guard.ts');
+    expect(guard).toContain("code: 'rate_limit_unavailable'");
+    expect(guard).toContain('retryAfterSeconds: RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS');
+
+    const controller = read('modules/appointments/controllers/patient-booking.controller.ts');
+    expect(controller.match(/@RateLimited\('patient_booking'\)/g)).toHaveLength(4);
   });
 
   it('the information adapter calls exactly the two read routes, GET only', () => {

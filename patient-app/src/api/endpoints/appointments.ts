@@ -38,10 +38,15 @@ import { apiClient } from '../client';
  *
  * ── Timezones ────────────────────────────────────────────────────────
  *
- * Every timestamp is ISO-8601 UTC and `clinicTimezone` is the clinic's
- * IANA zone. **Format with it; never compute.** "Today" is a question
- * about the clinic's zone, not the device's — a travelling patient
- * changes their device zone, not their appointment (audit R-12).
+ * Every timestamp is ISO-8601 UTC. **Format; never compute.** "Today" is
+ * a question about the hospital's zone, not the device's — a travelling
+ * patient changes their device zone, not their appointment (audit R-12).
+ *
+ * The zone to format in is `hospital.timezone` (issue #41). `clinicTimezone`
+ * is kept by the server for compatibility: on a DETAIL it is that
+ * appointment's hospital zone, on a LIST it is the PLATFORM zone (a page
+ * spans hospitals). It is therefore only the fallback for a legacy row
+ * with `hospital: null` — see `toAppointment`.
  */
 
 const doctorSchema = z.object({
@@ -61,8 +66,19 @@ const doctorSchema = z.object({
  * caught whether it reaches this client through the wire or through a
  * schema edit.
  */
-/** The hospital an appointment or slot belongs to. Absent hospital → null, never invented. */
-const hospitalRefSchema = z.object({ id: z.string().min(1), name: z.string().min(1) });
+/**
+ * The hospital an appointment or slot belongs to. Absent hospital → null, never invented.
+ *
+ * `timezone` is the hospital's IANA zone (issue #41/#77,
+ * `AppointmentHospitalView` in the backend). The server falls back to
+ * `"UTC"` for a stored value it cannot use, so it is always a non-empty
+ * string. Every time on an appointment or slot is rendered in it.
+ */
+const hospitalRefSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  timezone: z.string().min(1),
+});
 
 export const APPOINTMENT_ACTIONS = ['cancel', 'reschedule'] as const;
 export const CANCEL_REASON_CODES = [

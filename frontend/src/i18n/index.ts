@@ -60,6 +60,7 @@ export {
   formatDateWith,
   formatLocale,
   formatNumber,
+  formatRelative,
   formatTime,
   isUsableTimeZone,
   setFormatLocale,

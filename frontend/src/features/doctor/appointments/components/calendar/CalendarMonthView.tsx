@@ -1,6 +1,7 @@
 import { cn } from '@/utils/cn';
 
-import { monthGrid, parseDateKey, todayKey, groupByDate, type DateKey } from '../../model/calendar';
+import { clinicToday } from '../../model/booking';
+import { monthGrid, parseDateKey, groupByDate, type DateKey } from '../../model/calendar';
 import type { Appointment } from '../../model/types';
 
 import { CalendarAppointmentCard } from './CalendarAppointmentCard';
@@ -19,15 +20,18 @@ export function CalendarMonthView({
   appointments,
   onOpen,
   onOpenDay,
+  timeZone = null,
 }: {
   date: DateKey;
   appointments: readonly Appointment[];
   onOpen: (appointment: Appointment) => void;
   onOpenDay: (date: DateKey) => void;
+  /** The clinic's zone the days are read in (the zone the server windows by); `null` for the device's. */
+  timeZone?: string | null;
 }) {
-  const byDate = groupByDate(appointments);
+  const byDate = groupByDate(appointments, timeZone);
   const weeks = monthGrid(date);
-  const today = todayKey();
+  const today = clinicToday(new Date(), timeZone);
 
   return (
     <div className="overflow-x-auto">
@@ -78,6 +82,7 @@ export function CalendarMonthView({
                         appointment={appointment}
                         density="chip"
                         onOpen={onOpen}
+                        timeZone={timeZone}
                       />
                     ))}
                     {overflow > 0 ? (

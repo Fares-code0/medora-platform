@@ -1,7 +1,8 @@
 import { StatusBadge } from '@/components/patterns';
+import { isolateLtr, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
-import { formatTime } from '@/utils/dates';
 
+import { formatTimeIn } from '../../model/clinic-time';
 import {
   APPOINTMENT_PRIORITY_META,
   APPOINTMENT_STATUS_META,
@@ -19,13 +20,30 @@ export interface CalendarAppointmentCardProps {
   appointment: Appointment;
   density: 'full' | 'chip';
   onOpen: (appointment: Appointment) => void;
+  /** The calendar's zone (the clinic's); `null`/absent for the device's. */
+  timeZone?: string | null;
 }
 
 export function CalendarAppointmentCard({
   appointment,
   density,
   onOpen,
+  timeZone = null,
 }: CalendarAppointmentCardProps) {
+  const t = useT();
+  const formatTime = (iso: string) => formatTimeIn(iso, appointment.timeZone ?? timeZone);
+  /*
+   * QA M3: the calendar files and rows every card on its own (the clinic's)
+   * clock, but a visit at a hospital in another zone reads its time on that
+   * hospital's clock, as the table and drawer do. Rather than show one
+   * visit at two different times across views, the card keeps the hospital's
+   * time and says whose clock it is.
+   */
+  const ownZone = appointment.timeZone;
+  const zoneNote =
+    ownZone !== undefined && ownZone !== timeZone
+      ? t('appointments.calendar.otherZone', { zone: isolateLtr(ownZone) })
+      : null;
   const statusMeta = APPOINTMENT_STATUS_META[appointment.status];
   const isMuted = appointment.status === 'cancelled' || appointment.status === 'no-show';
   const showPriority = appointment.priority === 'high' || appointment.priority === 'urgent';
@@ -35,7 +53,7 @@ export function CalendarAppointmentCard({
       <button
         type="button"
         onClick={() => onOpen(appointment)}
-        aria-label={`${formatTime(appointment.dateTime)} ${appointment.patient.name}, ${statusMeta.label}`}
+        aria-label={`${formatTime(appointment.dateTime)}${zoneNote === null ? '' : ` (${zoneNote})`} ${appointment.patient.name}, ${statusMeta.label}`}
         className={cn(
           'flex w-full items-center gap-1 truncate rounded-control border border-border bg-surface px-1.5 py-0.5 text-start text-caption',
           'transition-colors duration-fast ease-out hover:border-primary hover:bg-primary-subtle',
@@ -45,6 +63,11 @@ export function CalendarAppointmentCard({
         <span className="shrink-0 font-mono text-text-secondary">
           {formatTime(appointment.dateTime)}
         </span>
+        {zoneNote === null ? null : (
+          <span data-zone-note="" className="shrink-0 text-text-secondary">
+            {zoneNote}
+          </span>
+        )}
         <span className="truncate font-medium text-text-primary">{appointment.patient.name}</span>
       </button>
     );
@@ -74,6 +97,11 @@ export function CalendarAppointmentCard({
           />
         ) : null}
       </span>
+      {zoneNote === null ? null : (
+        <span data-zone-note="" className="text-caption text-text-secondary">
+          {zoneNote}
+        </span>
+      )}
       <span className="truncate text-body-sm font-medium text-text-primary">
         {appointment.patient.name}
       </span>

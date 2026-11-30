@@ -4,9 +4,8 @@ import { useNavigate } from 'react-router-dom';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Avatar, Badge, Button, Divider, Drawer, LinkButton } from '@/components/ui';
 import { routes } from '@/routes';
-import { relativeDayLabel } from '@/utils/dates';
 
-import { formatDateIn, formatTimeIn } from '../model/clinic-time';
+import { formatDateIn, formatTimeIn, relativeDayIn } from '../model/clinic-time';
 import {
   APPOINTMENT_ACTION_META,
   availableActions,
@@ -93,10 +92,11 @@ export function AppointmentDetailsDrawer({
 
         <FactGrid>
           <Fact label="Date">
-            {formatDateIn(appointment.dateTime, timeZone)} · {relativeDayLabel(appointment.dateTime)}
+            {formatDateIn(appointment.dateTime, appointment.timeZone ?? timeZone)} ·{' '}
+            {relativeDayIn(appointment.dateTime, appointment.timeZone ?? timeZone)}
           </Fact>
           <Fact label="Time">
-            {formatTimeIn(appointment.dateTime, timeZone)} ·{' '}
+            {formatTimeIn(appointment.dateTime, appointment.timeZone ?? timeZone)} ·{' '}
             <span dir="ltr">{appointment.durationMin} min</span>
           </Fact>
           <Fact label="Visit type">{appointment.visitType}</Fact>

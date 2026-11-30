@@ -305,7 +305,7 @@ describe('a feed longer than one page (O-01)', () => {
     // nothing else.
     twoPages();
     let release = () => {};
-    stub('markAllRead').mockImplementation(
+    const markAll = stub('markAllRead').mockImplementation(
       () =>
         new Promise<void>((resolve) => {
           release = resolve;
@@ -321,8 +321,21 @@ describe('a feed longer than one page (O-01)', () => {
 
     await act(async () => {
       fireEvent.press(await findByTestId('notifications-mark-all'));
-      await Promise.resolve();
+      // Hold this act scope open until `onMutate` has finished. It awaits
+      // `cancelQueries` before it rewrites, and TanStack calls the
+      // mutation function only after `onMutate` resolves -- so the call
+      // is the signal the rewrite has been written. One extra macrotask
+      // then lets TanStack's batched observer notification (a 0 ms
+      // timer) reach React inside this scope. Awaiting a single
+      // microtask here instead was an intermittent failure: under CPU
+      // load the rewrite landed after the scope had closed and was only
+      // flushed when the `waitFor` below gave up.
+      for (let tick = 0; tick < 50 && markAll.mock.calls.length === 0; tick += 1) {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
+    expect(markAll).toHaveBeenCalledTimes(1);
 
     // Both pages, while the server has said nothing yet. `waitFor`
     // rather than a bare assertion because `onMutate` awaits

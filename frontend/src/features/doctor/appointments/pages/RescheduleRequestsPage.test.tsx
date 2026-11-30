@@ -72,6 +72,16 @@ const REQUEST: RescheduleRequest = {
   decidedAt: null,
 };
 
+function pageOf(items: readonly RescheduleRequest[], page = 1, totalItems = items.length) {
+  return {
+    items,
+    page,
+    pageSize: 20,
+    totalItems,
+    totalPages: Math.max(1, Math.ceil(totalItems / 20)),
+  };
+}
+
 function stubBook(appointments: readonly Appointment[] = [APPOINTMENT]) {
   return vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue(appointments);
 }
@@ -102,7 +112,7 @@ async function findRow() {
 describe('route and navigation', () => {
   it('opens by URL as its own page, not as an appointment id', async () => {
     stubBook();
-    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([]);
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([]));
     const router = renderQueue();
 
     expect(
@@ -116,7 +126,7 @@ describe('route and navigation', () => {
   it('is refused without appointments.manageOwn, and never asks the server', async () => {
     granted.current = new Set();
     stubBook();
-    const list = vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    const list = vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([REQUEST]));
     renderQueue();
 
     expect(await screen.findByText(/403/, undefined, LOAD)).toBeInTheDocument();
@@ -140,12 +150,13 @@ describe('route and navigation', () => {
 describe('the queue', () => {
   it('lists the pending requests with the patient and both times', async () => {
     stubBook();
-    const list = vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    const list = vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([REQUEST]));
     renderQueue();
 
     const row = await findRow();
-    expect(list).toHaveBeenCalledWith('pending');
-    expect(within(row).getByText('Layla Haddad')).toBeInTheDocument();
+    expect(list).toHaveBeenCalledWith('pending', 1);
+    // A row without embeds: the name comes from the book, read once the queue shows it needs it.
+    expect(await within(row).findByText('Layla Haddad', undefined, LOAD)).toBeInTheDocument();
     expect(within(row).getByRole('link', { name: 'Open appointment APT-9001' })).toHaveAttribute(
       'href',
       routes.doctor.appointment('APT-9001'),
@@ -159,7 +170,7 @@ describe('the queue', () => {
 
   it('names the appointment by reference when the book does not hold it', async () => {
     stubBook([]);
-    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([REQUEST]));
     renderQueue();
 
     const row = await findRow();
@@ -169,7 +180,7 @@ describe('the queue', () => {
 
   it('shows the empty state', async () => {
     stubBook();
-    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([]);
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([]));
     renderQueue();
 
     expect(
@@ -187,7 +198,7 @@ describe('the queue', () => {
     expect(
       await screen.findByRole('heading', { name: "Couldn't load reschedule requests" }, LOAD),
     ).toBeInTheDocument();
-    list.mockResolvedValue([]);
+    list.mockResolvedValue(pageOf([]));
     await userEvent.click(screen.getByRole('button', { name: /retry/i }));
     expect(
       await screen.findByRole('heading', { name: 'No pending reschedule requests' }, LOAD),
@@ -198,7 +209,7 @@ describe('the queue', () => {
     const book = vi
       .spyOn(appointmentService, 'listAppointments')
       .mockRejectedValue(Object.assign(new Error('x'), { kind: 'server', ref: 'ERR-2' }));
-    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([REQUEST]));
     renderQueue();
 
     expect(
@@ -214,13 +225,113 @@ describe('the queue', () => {
   });
 });
 
+describe('the queue — embedded rows (#94)', () => {
+  const EMBEDDED: RescheduleRequest = {
+    ...REQUEST,
+    context: {
+      patientName: 'Omar Saleh',
+      appointment: { startsAt: '2099-10-05T21:30:00.000Z', durationMin: 30 },
+      // Asia/Riyadh: a fixed UTC+3 with no DST, so every tzdata/ICU version
+      // (Node 20 in CI, newer locally) agrees on the wall clock in 2099.
+      hospital: { name: 'Riyadh North', timezone: 'Asia/Riyadh' },
+    },
+  };
+
+  it('names the patient and the current time from the row, without reading the book', async () => {
+    const book = stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([EMBEDDED]));
+    renderQueue();
+
+    const row = await findRow();
+    expect(within(row).getByText('Omar Saleh')).toBeInTheDocument();
+    // 21:30Z is 00:30 the next day on the hospital's (Riyadh, UTC+3) wall clock.
+    expect(within(row).getByText(/Oct 6, 2099.*00:30/)).toBeInTheDocument();
+    expect(book).not.toHaveBeenCalled();
+  });
+
+  it('pages through the queue', async () => {
+    stubBook();
+    const list = vi
+      .spyOn(rescheduleRequestService, 'list')
+      .mockImplementation((_status, page) =>
+        Promise.resolve(pageOf([{ ...EMBEDDED, id: `rr-p${String(page)}` }], page, 25)),
+      );
+    renderQueue();
+
+    await findRow();
+    await userEvent.click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(list).toHaveBeenCalledWith('pending', 2));
+  });
+
+  it('steps back a page when deciding empties the page it is on (QA M1)', async () => {
+    stubBook();
+    let decided = false;
+    vi.spyOn(rescheduleRequestService, 'list').mockImplementation((_status, page) => {
+      if (page === 1) {
+        return Promise.resolve(pageOf([{ ...EMBEDDED, id: 'rr-first' }], 1, decided ? 20 : 21));
+      }
+      // The server does not clamp: an emptied page 2 answers `items: []`.
+      return Promise.resolve(
+        decided ? pageOf([], 2, 20) : pageOf([{ ...EMBEDDED, id: 'rr-last' }], 2, 21),
+      );
+    });
+    vi.spyOn(rescheduleRequestService, 'approve').mockImplementation(() => {
+      decided = true;
+      return Promise.resolve({ ...EMBEDDED, id: 'rr-last', status: 'approved' });
+    });
+    renderQueue();
+
+    await findRow();
+    await userEvent.click(screen.getByRole('button', { name: /next/i }));
+    const list = await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD);
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
+    await userEvent.click(
+      await screen.findByRole(
+        'button',
+        { name: 'Approve the reschedule request for Omar Saleh' },
+        LOAD,
+      ),
+    );
+    const dialog = await screen.findByRole('alertdialog', { name: 'Move this appointment?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and move' }));
+
+    // Page 1's twenty remain reachable: no "no requests", the queue is shown.
+    expect(await screen.findByText('Appointment moved', undefined, LOAD)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'No pending reschedule requests' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('words 409 request_expired as an expired request', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([EMBEDDED]));
+    vi.spyOn(rescheduleRequestService, 'approve').mockRejectedValue(
+      Object.assign(new Error('x'), { kind: 'conflict', code: 'request_expired', detail: 'x' }),
+    );
+    renderQueue();
+
+    const row = await findRow();
+    await userEvent.click(
+      within(row).getByRole('button', { name: 'Approve the reschedule request for Omar Saleh' }),
+    );
+    const dialog = await screen.findByRole('alertdialog', { name: 'Move this appointment?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and move' }));
+
+    expect(await screen.findByText(/This request expired/, undefined, LOAD)).toBeInTheDocument();
+  });
+});
+
 describe('deciding', () => {
   it('approves after confirmation and re-reads the queue and the book', async () => {
     const book = stubBook();
     const list = vi
       .spyOn(rescheduleRequestService, 'list')
-      .mockResolvedValueOnce([REQUEST])
-      .mockResolvedValue([]);
+      .mockResolvedValueOnce(pageOf([REQUEST]))
+      // A second request the server still sends without embeds keeps the book in use.
+      .mockResolvedValue(pageOf([{ ...REQUEST, id: 'rr-2' }]));
     const approve = vi
       .spyOn(rescheduleRequestService, 'approve')
       .mockResolvedValue({ ...REQUEST, status: 'approved' });
@@ -228,9 +339,11 @@ describe('deciding', () => {
 
     const row = await findRow();
     await userEvent.click(
-      within(row).getByRole('button', {
-        name: 'Approve the reschedule request for Layla Haddad',
-      }),
+      await within(row).findByRole(
+        'button',
+        { name: 'Approve the reschedule request for Layla Haddad' },
+        LOAD,
+      ),
     );
     const dialog = await screen.findByRole('alertdialog', { name: 'Move this appointment?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and move' }));
@@ -243,7 +356,7 @@ describe('deciding', () => {
 
   it('explains 409 slot_taken and keeps the request pending, offering Reject', async () => {
     stubBook();
-    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([REQUEST]));
     vi.spyOn(rescheduleRequestService, 'approve').mockRejectedValue(
       Object.assign(new Error('conflict'), {
         kind: 'conflict',
@@ -269,7 +382,7 @@ describe('deciding', () => {
 
   it('rejects with a required reason of at least three characters', async () => {
     stubBook();
-    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([REQUEST]));
     const reject = vi
       .spyOn(rescheduleRequestService, 'reject')
       .mockResolvedValue({ ...REQUEST, status: 'rejected' });
@@ -293,7 +406,7 @@ describe('deciding', () => {
 
   it('keeps a refused rejection in the dialog with its reason', async () => {
     stubBook();
-    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([REQUEST]));
     vi.spyOn(rescheduleRequestService, 'reject').mockRejectedValue(
       Object.assign(new Error('conflict'), {
         kind: 'conflict',
@@ -315,7 +428,7 @@ describe('deciding', () => {
 
   it('asks for a moment while the schedule is being changed (503 service_unavailable)', async () => {
     stubBook();
-    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue([REQUEST]);
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([REQUEST]));
     vi.spyOn(rescheduleRequestService, 'reject').mockRejectedValue(
       Object.assign(new Error('busy'), {
         kind: 'server',

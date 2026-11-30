@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import { Badge, Card, PagedList, Text } from '@/components';
 import { useDateFormat, useT, type MessageKey } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -59,37 +60,40 @@ function TestCard({ test }: { test: LabTest }) {
       : t('health.tests.completedOn', { date: formatLongDate(test.completedAt) }),
   ].filter((line): line is string => line !== null);
 
+  // The test and hospital names are data, in whatever script they were
+  // typed in. Isolated so a Latin name does not reorder the Arabic
+  // sentence it is read inside (issue #47).
   const label = [
-    t('health.tests.a11y', { test: test.testName, status }),
+    t('health.tests.a11y', { test: isolate(test.testName), status }),
     ...dates,
-    ...(test.hospitalName === null ? [] : [test.hospitalName]),
+    ...(test.hospitalName === null ? [] : [isolate(test.hospitalName)]),
     ...(test.status === 'completed' ? [t('health.tests.resultsNote')] : []),
   ].join('. ');
 
   return (
     <Card testID={`test-card-${test.id}`}>
       <View accessible accessibilityLabel={label} style={{ rowGap: theme.space[1] }}>
-      <View style={[styles.row, { columnGap: theme.space[2] }]}>
-        <Text variant="bodyStrong" style={styles.grow}>
-          {test.testName}
-        </Text>
-        <Badge label={status} tone={STATUS_TONE[test.status]} testID={`test-status-${test.id}`} />
-      </View>
-      {dates.map((line) => (
-        <Text key={line} variant="caption" color="textTertiary">
-          {line}
-        </Text>
-      ))}
-      {test.hospitalName === null ? null : (
-        <Text variant="caption" color="textTertiary">
-          {test.hospitalName}
-        </Text>
-      )}
-      {test.status === 'completed' ? (
-        <Text variant="bodySm" color="textSecondary" testID={`test-results-note-${test.id}`}>
-          {t('health.tests.resultsNote')}
-        </Text>
-      ) : null}
+        <View style={[styles.row, { columnGap: theme.space[2] }]}>
+          <Text variant="bodyStrong" style={styles.grow}>
+            {test.testName}
+          </Text>
+          <Badge label={status} tone={STATUS_TONE[test.status]} testID={`test-status-${test.id}`} />
+        </View>
+        {dates.map((line) => (
+          <Text key={line} variant="caption" color="textTertiary">
+            {line}
+          </Text>
+        ))}
+        {test.hospitalName === null ? null : (
+          <Text variant="caption" color="textTertiary">
+            {test.hospitalName}
+          </Text>
+        )}
+        {test.status === 'completed' ? (
+          <Text variant="bodySm" color="textSecondary" testID={`test-results-note-${test.id}`}>
+            {t('health.tests.resultsNote')}
+          </Text>
+        ) : null}
       </View>
     </Card>
   );

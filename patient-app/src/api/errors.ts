@@ -89,13 +89,19 @@ export async function normalizeHttpError(response: Response): Promise<ApiError &
         retryAfterSeconds: retryAfter !== null && retryAfter > 0 ? retryAfter : 30,
       });
     }
-    default:
+    default: {
+      // A 503 may say when to come back (`rate_limit_unavailable` does,
+      // issue #97). Kept only when usable; there is no default wait here.
+      const retryAfter =
+        response.status === 503 ? parseRetryAfter(response.headers.get('Retry-After')) : null;
       return toThrowable({
         ...code,
         kind: 'server',
         ref: body.ref ?? `HTTP-${response.status}`,
         status: response.status,
+        ...(retryAfter !== null && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
       });
+    }
   }
 }
 

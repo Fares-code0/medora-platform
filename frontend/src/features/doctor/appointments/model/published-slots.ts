@@ -152,38 +152,49 @@ export function toPublishInput(slots: readonly PlannedSlot[]): readonly PublishS
 export interface Refusal {
   readonly key: MessageKey;
   readonly params?: Readonly<Record<string, string | number>>;
-  /** 1-based position in the request, when the server named one (`Slot N: …`). */
+  /** 1-based position in the request, from the server's 0-based `slotIndex`. */
   readonly slotNumber?: number;
   /** Field problems from a 422, already localized by key. */
   readonly fields?: Readonly<Partial<Record<DraftField, MessageKey>>>;
+  /** A second sentence that says what to do next. */
+  readonly hint?: MessageKey;
+  /** `409 employment_ended`: nothing can be published until the session is refreshed. */
+  readonly employmentEnded?: boolean;
 }
 
-const SLOT_PREFIX = /^Slot (\d+): /;
-
 /**
- * The `409 slot_conflict` reasons the server words
- * (`slot-conflict.ts` `findOccupancyConflict`, `published-slot.service.ts`),
- * matched on their sentence because the code alone does not say which.
+ * The `409` publish reasons (#95), carried as `fieldErrors.reason[0]` beside
+ * a 0-based `fieldErrors.slotIndex[0]` (`published-slot.service.ts`
+ * `PUBLISH_CONFLICT_REASONS`). Read by value, never from the English
+ * `detail`, so a reworded sentence cannot silently lose its translation.
  */
-function slotConflictKey(detail: string): Refusal {
-  if (/past midnight/i.test(detail)) return { key: 'publishedSlots.conflict.pastMidnight' };
-  if (/unavailable at that time/i.test(detail)) return { key: 'publishedSlots.conflict.timeOff' };
-  const appointment = /overlaps appointment (\S+)/i.exec(detail);
-  if (appointment !== null) {
-    return {
-      key: 'publishedSlots.conflict.appointment',
-      params: { reference: appointment[1] ?? '' },
-    };
-  }
-  // PR #93: an appointment the caller cannot see (another hospital's) is not named.
-  if (/overlaps another appointment of the doctor/i.test(detail)) {
-    return { key: 'publishedSlots.conflict.otherAppointment' };
-  }
-  if (/overlaps one of your published slots/i.test(detail)) {
-    return { key: 'publishedSlots.conflict.ownSlot' };
-  }
-  if (/overlap each other/i.test(detail)) return { key: 'publishedSlots.conflict.withinRequest' };
-  return { key: 'publishedSlots.conflict.generic' };
+const CONFLICT_REASON_KEYS: Readonly<Record<string, MessageKey>> = {
+  past_midnight: 'publishedSlots.conflict.pastMidnight',
+  outside_working_hours: 'publishedSlots.conflict.outsideHours',
+  time_off: 'publishedSlots.conflict.timeOff',
+  // The server names no appointment it may not show (PR #93); neither do we.
+  overlaps_appointment: 'publishedSlots.conflict.otherAppointment',
+  overlaps_slot: 'publishedSlots.conflict.ownSlot',
+  overlaps_in_batch: 'publishedSlots.conflict.withinRequest',
+  employment_ended: 'publishedSlots.error.employmentEnded',
+};
+
+function firstOf(
+  fieldErrors: Readonly<Record<string, readonly string[]>> | undefined,
+  name: string,
+): string | undefined {
+  const values: unknown = fieldErrors?.[name];
+  if (!Array.isArray(values)) return undefined;
+  const first: unknown = values[0];
+  return typeof first === 'string' ? first : undefined;
+}
+
+/** `slotIndex` as a 1-based number, or nothing for a missing or malformed one. */
+function slotNumberOf(
+  fieldErrors: Readonly<Record<string, readonly string[]>> | undefined,
+): number | undefined {
+  const raw = firstOf(fieldErrors, 'slotIndex');
+  return raw !== undefined && /^\d+$/.test(raw) ? Number(raw) + 1 : undefined;
 }
 
 /** Where a 422 field path (`startsAt`, `3.startsAt`, `durationMin`, …) lands. */
@@ -220,13 +231,23 @@ export function publishRefusal(error: unknown): Refusal {
       if (error.code === 'idempotency_request_in_progress') {
         return { key: 'publishedSlots.error.inProgress' };
       }
-      if (error.code === 'slot_conflict') {
-        const numbered = SLOT_PREFIX.exec(error.detail);
-        const reason = slotConflictKey(error.detail.replace(SLOT_PREFIX, ''));
-        return numbered === null ? reason : { ...reason, slotNumber: Number(numbered[1]) };
+      const reason = firstOf(error.fieldErrors, 'reason');
+      if (error.code === 'employment_ended' || reason === 'employment_ended') {
+        return { key: 'publishedSlots.error.employmentEnded', employmentEnded: true };
       }
-      if (/no active employment/i.test(error.detail)) {
-        return { key: 'publishedSlots.error.employmentEnded' };
+      if (error.code === 'slot_conflict') {
+        const key =
+          reason === undefined || !Object.hasOwn(CONFLICT_REASON_KEYS, reason)
+            ? 'publishedSlots.conflict.generic'
+            : (CONFLICT_REASON_KEYS[reason] ?? 'publishedSlots.conflict.generic');
+        const slotNumber = slotNumberOf(error.fieldErrors);
+        return {
+          key,
+          ...(slotNumber === undefined ? {} : { slotNumber }),
+          ...(reason === 'outside_working_hours'
+            ? { hint: 'publishedSlots.conflict.outsideHoursHint' as const }
+            : {}),
+        };
       }
       return { key: 'publishedSlots.conflict.generic' };
     }

@@ -4,6 +4,7 @@ import { isolate } from '@/accessibility/bidi';
 import { Avatar, Card, Icon, StatusBadge, Text } from '@/components';
 import { useT, useDateFormat } from '@/i18n';
 import { useTheme } from '@/theme';
+import { isDeviceTimeZone } from '@/utils/datetime';
 
 import type { Appointment } from '../model/types';
 
@@ -17,6 +18,11 @@ import type { Appointment } from '../model/types';
  * The absolute date and time is always rendered; the relative hint
  * ("tomorrow") sits beside it and never replaces it, because the relative
  * form is computed against the DEVICE clock.
+ *
+ * Times are the hospital's (`clinicTimezone` holds `hospital.timezone`,
+ * issue #41). A list can mix hospitals in different zones, so a card whose
+ * zone is not the phone's says so — the same note, and the same rule, as
+ * the detail screen.
  */
 export function AppointmentCard({
   appointment,
@@ -34,25 +40,28 @@ export function AppointmentCard({
     appointment.doctor.title === null
       ? appointment.doctor.fullName
       : `${appointment.doctor.title} ${appointment.doctor.fullName}`;
+  const otherZone = !isDeviceTimeZone(appointment.clinicTimezone);
+  const summary =
+    appointment.hospital === null
+      ? t('appointments.card.a11y', {
+          when: formatDateTime(appointment.startsAt, appointment.clinicTimezone),
+          doctor: doctorName,
+          specialty: appointment.doctor.specialty,
+        })
+      : t('appointments.card.a11yHospital', {
+          when: formatDateTime(appointment.startsAt, appointment.clinicTimezone),
+          doctor: doctorName,
+          specialty: appointment.doctor.specialty,
+          hospital: isolate(appointment.hospital.name),
+        });
 
   return (
     <Card
       testID={testID}
       onPress={onPress}
-      accessibilityLabel={
-        appointment.hospital === null
-          ? t('appointments.card.a11y', {
-              when: formatDateTime(appointment.startsAt, appointment.clinicTimezone),
-              doctor: doctorName,
-              specialty: appointment.doctor.specialty,
-            })
-          : t('appointments.card.a11yHospital', {
-              when: formatDateTime(appointment.startsAt, appointment.clinicTimezone),
-              doctor: doctorName,
-              specialty: appointment.doctor.specialty,
-              hospital: isolate(appointment.hospital.name),
-            })
-      }
+      // The card's label replaces its children for a screen reader, so the
+      // zone note is part of it whenever it is on screen.
+      accessibilityLabel={otherZone ? `${summary}. ${t('appointment.clinicTime')}` : summary}
       accessibilityHint={t('appointments.card.hint')}
     >
       <View style={[styles.row, { columnGap: theme.space[3] }]}>
@@ -90,6 +99,11 @@ export function AppointmentCard({
           {formatRelative(appointment.startsAt, { timeZone: appointment.clinicTimezone })}
         </Text>
       </View>
+      {!otherZone ? null : (
+        <Text variant="caption" color="textTertiary" testID={`${testID ?? 'appointment'}-zone`}>
+          {t('appointment.clinicTime')}
+        </Text>
+      )}
 
       <StatusBadge status={appointment.status} testID={`${testID ?? 'appointment'}-status`} />
     </Card>

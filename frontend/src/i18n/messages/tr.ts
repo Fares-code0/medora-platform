@@ -325,4 +325,43 @@ export const tr: PartialMessages = {
     one: '{count} okunmamış — Bildirimler',
     other: '{count} okunmamış — Bildirimler',
   },
+  'errorPage.notFound.title': 'Sayfa bulunamadı',
+  'errorPage.notFound.description': 'Aradığınız sayfa mevcut değil ya da taşınmış olabilir.',
+  'errorPage.routeError.code': 'Hata',
+  'errorPage.routeError.title': 'Bu sayfa yüklenemedi',
+  'errorPage.routeError.description':
+    'Bu sayfa yüklenirken bir sorun oluştu. Panoya dönmek genellikle sorunu çözer.',
+  'errorPage.goToDashboard': 'Panoya git',
+  'appointments.toast.confirmed': '{reference} onaylandı',
+  'appointments.toast.declined': '{reference} reddedildi',
+  'appointments.toast.cancelled': '{reference} iptal edildi',
+  'appointments.toast.completed': '{reference} tamamlandı olarak işaretlendi',
+  'appointments.toast.noShow': '{reference} gelmedi olarak işaretlendi',
+  'appointments.toast.exported': 'Randevular dışa aktarıldı ({format})',
+  'appointments.toast.exportedSelected': {
+    one: '{count} randevu dışa aktarıldı',
+    other: '{count} randevu dışa aktarıldı',
+  },
+  'appointments.toast.booked': 'Randevu oluşturuldu',
+  'publishedSlots.error.publishTitle': 'Hiçbir zaman dilimi yayımlanmadı',
+  'publishedSlots.conflict.inSlot': '{number}. zaman dilimi: {reason}',
+  'publishedSlots.conflict.atTime': '{time} zaman dilimi: {reason}',
+  'publishedSlots.conflict.pastMidnight':
+    'Bir zaman dilimi, kliniğin saat diliminde gece yarısını geçemez.',
+  'publishedSlots.conflict.outsideHours':
+    'O gün çalışma saatlerinizin dışında ya da bir molayla çakışıyor.',
+  'publishedSlots.conflict.outsideHoursHint':
+    'Çalışma saatleriniz bu zamanı zaten kapsıyorsa çalışma saatlerinizi açıp yeniden kaydedin, ardından tekrar deneyin.',
+  'publishedSlots.conflict.timeOff': 'İzin zamanınıza denk geliyor.',
+  'publishedSlots.conflict.otherAppointment':
+    'Ara süreniz dahil, başka bir randevunuzla çakışıyor.',
+  'publishedSlots.conflict.ownSlot': 'Yayımlanmış zaman dilimlerinizden biriyle çakışıyor.',
+  'publishedSlots.conflict.withinRequest':
+    'Bu istekteki iki zaman dilimi, ara süreniz dahil, birbiriyle çakışıyor.',
+  'publishedSlots.conflict.generic':
+    'Programınızla çakışıyor. İzinlerinizi ve randevularınızı kontrol edip tekrar deneyin.',
+  'publishedSlots.error.employmentEnded':
+    'Bu hastanede artık etkin bir istihdamınız yok, bu nedenle hiçbir zaman dilimi yayımlanamaz.',
+  'publishedSlots.error.reload': 'Yeniden yükle',
+  'appointments.calendar.otherZone': '{zone} saati',
 };

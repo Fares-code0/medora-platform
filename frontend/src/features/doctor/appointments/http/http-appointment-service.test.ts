@@ -59,6 +59,28 @@ describe('httpAppointmentService.listAppointments', () => {
     });
   });
 
+  it("keeps the appointment's own hospital timezone when it is usable (#101)", async () => {
+    stubApi({
+      'GET /appointments': () =>
+        pageOf([
+          appointmentView({
+            timezone: 'Asia/Gaza',
+            timezoneSource: 'hospital',
+            hospital: { id: 'H-1', name: 'Gaza North', timezone: 'Asia/Gaza' },
+          }),
+          appointmentView({ id: 'APT-3001', timezone: 'Not/AZone' }),
+          appointmentView({ id: 'APT-3002' }),
+        ]),
+    });
+
+    const [own, unusable, absent] = await httpAppointmentService.listAppointments();
+
+    expect(own?.timeZone).toBe('Asia/Gaza');
+    // An unusable or missing zone falls back to the clinic's rather than refusing the row.
+    expect(unusable && 'timeZone' in unusable).toBe(false);
+    expect(absent && 'timeZone' in absent).toBe(false);
+  });
+
   it('lets the server, not the local machine, decide what the row offers', async () => {
     // A future slot the local machine would offer only reschedule/cancel on;
     // the server says complete is allowed, so complete is what is offered.

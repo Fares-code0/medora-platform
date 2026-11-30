@@ -153,8 +153,14 @@ describe('the three states of the list (I-01, R-01…R-03)', () => {
   it('names each hospital on its own card, and none on a card without one (#41)', async () => {
     const view = await renderAppointments(() =>
       Promise.resolve([
-        appointment({ id: 'APT-1', hospital: { id: 'HOS-1', name: 'North Hospital' } }),
-        appointment({ id: 'APT-2', hospital: { id: 'HOS-2', name: 'South Hospital' } }),
+        appointment({
+          id: 'APT-1',
+          hospital: { id: 'HOS-1', name: 'North Hospital', timezone: CLINIC_ZONE },
+        }),
+        appointment({
+          id: 'APT-2',
+          hospital: { id: 'HOS-2', name: 'South Hospital', timezone: CLINIC_ZONE },
+        }),
         appointment({ id: 'APT-3', hospital: null }),
       ]),
     );
@@ -298,6 +304,51 @@ describe('the card (I-02)', () => {
 
     expect(getByText(formatDateTime(NOW, 'en', CLINIC_ZONE))).toBeTruthy();
     expect(queryByText(formatDateTime(NOW, 'en', 'America/New_York'))).toBeNull();
+  });
+
+  it("says the time is the hospital's when its zone is not the phone's (#41)", () => {
+    const { getByTestId } = renderWithProviders(
+      <AppointmentCard testID="card" appointment={appointment()} onPress={jest.fn()} />,
+    );
+
+    expect(getByTestId('card-zone')).toBeTruthy();
+    // The card's label replaces its children, so it must say it too.
+    expect(getByTestId('card').props.accessibilityLabel).toMatch(
+      /Shown in the hospital’s time zone\.$/,
+    );
+  });
+
+  it("says nothing extra when the hospital's zone is the phone's", () => {
+    const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const { queryByTestId } = renderWithProviders(
+      <AppointmentCard
+        testID="card"
+        appointment={appointment({ clinicTimezone: device })}
+        onPress={jest.fn()}
+      />,
+    );
+
+    expect(queryByTestId('card-zone')).toBeNull();
+  });
+
+  it("renders two hospitals' appointments each in its own zone (#41)", () => {
+    const { getByText } = renderWithProviders(
+      <>
+        <AppointmentCard
+          testID="tokyo"
+          appointment={appointment({ id: 'APT-T', clinicTimezone: 'Asia/Tokyo' })}
+          onPress={jest.fn()}
+        />
+        <AppointmentCard
+          testID="ny"
+          appointment={appointment({ id: 'APT-N', clinicTimezone: 'America/New_York' })}
+          onPress={jest.fn()}
+        />
+      </>,
+    );
+
+    expect(getByText(formatDateTime(NOW, 'en', 'Asia/Tokyo'))).toBeTruthy();
+    expect(getByText(formatDateTime(NOW, 'en', 'America/New_York'))).toBeTruthy();
   });
 
   it('falls back to the device zone when the payload carried none', () => {

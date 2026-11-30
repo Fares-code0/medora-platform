@@ -20,6 +20,7 @@ import {
 } from '@/components/ui';
 import { formatDateWith, isolateLtr, useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
+import { cn } from '@/utils/cn';
 
 import {
   useAvailabilityQuery,
@@ -194,6 +195,11 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
   });
   const [touched, setTouched] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
+  /*
+   * `409 employment_ended` outlives an edit: no slot can be published until
+   * the session is reloaded and the server says where the doctor works now.
+   */
+  const [employmentEnded, setEmploymentEnded] = useState(false);
   const publish = usePublishSlotsMutation();
   const plan = planSlots(draft, {
     timeZone: zone,
@@ -226,7 +232,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
 
   const submit = () => {
     setTouched(true);
-    if (plan.slots.length === 0 || publish.isPending) return;
+    if (employmentEnded || plan.slots.length === 0 || publish.isPending) return;
     const slots = toPublishInput(plan.slots);
     const times = plan.slots.map((slot) => slot.time);
     publish.mutate(
@@ -243,7 +249,9 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
         },
         onError: (error) => {
           refusalTimes.current = times;
-          setRefusal(publishRefusal(error));
+          const next = publishRefusal(error);
+          if (next.employmentEnded === true) setEmploymentEnded(true);
+          setRefusal(next);
         },
       },
     );
@@ -393,10 +401,17 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
                     {t('publishedSlots.preview.count', { count: plan.slots.length })}
                   </p>
                   <ul className="mt-2 flex flex-wrap gap-2">
-                    {plan.slots.map((slot) => (
+                    {plan.slots.map((slot, index) => (
                       <li
                         key={slot.startsAt}
-                        className="rounded-control border border-border px-2 py-1 text-caption tabular-nums text-text-primary"
+                        // The slot the server refused (`slotIndex`, #95).
+                        data-refused={refusal?.slotNumber === index + 1 ? '' : undefined}
+                        className={cn(
+                          'rounded-control border px-2 py-1 text-caption tabular-nums',
+                          refusal?.slotNumber === index + 1
+                            ? 'border-error bg-error-subtle text-error'
+                            : 'border-border text-text-primary',
+                        )}
                       >
                         {isolateLtr(`${slot.time}–${slot.endTime}`)}
                       </li>
@@ -408,6 +423,19 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
               {refusal === null ? null : (
                 <Alert variant="error" title={t('publishedSlots.error.publishTitle')}>
                   {refusalText(t, refusal, refusalTimes.current)}
+                  {refusal.hint === undefined ? null : ` ${t(refusal.hint)}`}
+                  {refusal.employmentEnded === true ? (
+                    <span className="mt-2 block">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => window.location.reload()}
+                      >
+                        {t('publishedSlots.error.reload')}
+                      </Button>
+                    </span>
+                  ) : null}
                 </Alert>
               )}
 
@@ -416,7 +444,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
                   type="submit"
                   leadingIcon={CalendarPlus}
                   loading={publish.isPending}
-                  disabled={plan.slots.length === 0 && touched}
+                  disabled={employmentEnded || (plan.slots.length === 0 && touched)}
                 >
                   {plan.slots.length > 1
                     ? t('publishedSlots.form.submitMany', { count: plan.slots.length })

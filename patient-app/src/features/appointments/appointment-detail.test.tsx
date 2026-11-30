@@ -118,7 +118,7 @@ describe('the appointment itself (I-06)', () => {
 
   it('shows the hospital when there is one, and nothing when there is none (#41)', async () => {
     const withHospital = await renderDetail(
-      DETAIL({ hospital: { id: 'HOS-1', name: 'North Hospital' } }),
+      DETAIL({ hospital: { id: 'HOS-1', name: 'North Hospital', timezone: 'Asia/Amman' } }),
     );
     expect(withHospital.getByTestId('appointment-hospital').props.children).toBe('North Hospital');
     withHospital.unmount();

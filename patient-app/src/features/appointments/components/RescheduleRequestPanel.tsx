@@ -17,7 +17,7 @@ import { useDateFormat, useLocale, useT, type MessageKey } from '@/i18n';
 import { useTheme } from '@/theme';
 import { useRetryWait } from '@/utils/useRetryWait';
 
-import { classifyActionError, type ActionFailure } from '../errors';
+import { classifyActionError, waitsBeforeRetry, type ActionFailure } from '../errors';
 import { useRescheduleRequests, useWithdrawRescheduleRequest } from '../hooks';
 import type { RescheduleRequest, RescheduleRequestStatus } from '../model/types';
 
@@ -36,6 +36,21 @@ const STATUS_TONE: Readonly<Record<RescheduleRequestStatus, BadgeTone>> = {
   withdrawn: 'neutral',
   superseded: 'neutral',
 };
+
+/**
+ * A request that lapsed without a decision (owner decision D7, issue #97).
+ *
+ * The status vocabulary has no `expired`: the server stores a lapsed
+ * request as `superseded` with `decisionReason` set to this marker
+ * (`RESCHEDULE_REQUEST_EXPIRED_REASON` in the backend policy). The marker
+ * is the server's, not the hospital's words, so it is shown as an
+ * "Expired" status and never as "The hospital said: expired".
+ */
+const EXPIRED_REASON = 'expired';
+
+function isExpired(request: RescheduleRequest): boolean {
+  return request.status === 'superseded' && request.decisionReason === EXPIRED_REASON;
+}
 
 /**
  * Reschedule requests on one appointment: the open one, and the history.
@@ -87,7 +102,7 @@ export function RescheduleRequestPanel({
     } catch (error) {
       setConfirmOpen(false);
       const failure = classifyActionError(error, 'appointment');
-      setLimited(failure.kind === 'rate_limited' ? failure : null);
+      setLimited(waitsBeforeRetry(failure) ? failure : null);
       // The server's `detail` is English only, so it is added in English only.
       const message =
         failure.detail === null || locale !== 'en'
@@ -163,9 +178,15 @@ export function RescheduleRequestPanel({
                 <Text variant="bodyStrong" style={styles.grow}>
                   {formatDateTime(request.requestedSlot.startsAt, timeZone)}
                 </Text>
-                <Badge label={t(STATUS_KEY[request.status])} tone={STATUS_TONE[request.status]} />
+                <Badge
+                  label={t(
+                    isExpired(request) ? 'reschedule.status.expired' : STATUS_KEY[request.status],
+                  )}
+                  tone={STATUS_TONE[request.status]}
+                  testID={`reschedule-history-${request.id}-status`}
+                />
               </View>
-              {request.decisionReason === null ? null : (
+              {request.decisionReason === null || isExpired(request) ? null : (
                 <Text variant="bodySm" color="textSecondary">
                   {t('reschedule.decisionReason', { reason: request.decisionReason })}
                 </Text>

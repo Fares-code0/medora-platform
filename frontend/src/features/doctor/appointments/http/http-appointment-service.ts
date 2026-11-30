@@ -12,6 +12,7 @@ import {
   readString,
 } from '@/api/http';
 import type { Gender } from '@/features/shared-domain/patient-identity';
+import { isUsableTimeZone } from '@/i18n';
 
 import type { AppointmentCommand, AppointmentService } from '../model/appointment-service';
 import type {
@@ -96,7 +97,18 @@ export function toAppointment(value: unknown): Appointment {
     reason: readString(dto, 'reason', what),
     notes: readOptionalString(dto, 'notes', what),
     allowedActions,
+    ...zoneOf(dto),
   };
+}
+
+/**
+ * `timezone` (#101) when it is a zone this runtime can read. A missing or
+ * unusable one is left out rather than refused: the row still renders, on
+ * the clinic's zone, as it did before the field existed.
+ */
+function zoneOf(dto: Record<string, unknown>): { timeZone?: string } {
+  const zone = dto.timezone;
+  return typeof zone === 'string' && isUsableTimeZone(zone) ? { timeZone: zone } : {};
 }
 
 /** The request each command is, against API §5.3–5.8. */
