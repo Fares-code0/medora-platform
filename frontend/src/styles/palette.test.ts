@@ -44,6 +44,15 @@ const PALETTE = {
   'ink-900': '#111519',
   'ink-800': '#1b252e',
   'ink-700': '#25303b',
+  // The sign-in ground's medical wash, read only by the --auth-ground-*
+  // tokens (auth-ground.test.ts holds them to the same built-from-palette
+  // rule), never by a role colour.
+  'cyan-100': '#e1f4f8',
+  'cyan-300': '#8fd3e3',
+  'teal-100': '#dcf2ec',
+  'teal-700': '#0e5a5e',
+  'navy-950': '#06111f',
+  'navy-800': '#0e2740',
 } as const;
 
 const APPROVED = new Set<string>(Object.values(PALETTE));

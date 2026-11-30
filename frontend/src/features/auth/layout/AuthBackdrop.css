@@ -1,0 +1,60 @@
+/* ==========================================================================
+   Auth backdrop — the medical gradient behind the sign-in screens
+   --------------------------------------------------------------------------
+   Four layers, back to front:
+     1. a diagonal wash through four opaque stops (blue → near-white → cyan →
+        teal in light; navy → charcoal → deep blue → teal-navy in dark);
+     2. three soft radial glows that give the wash depth without a hard edge;
+     3. a line pattern (AuthBackdrop.tsx): flowing curves and a sparse node
+        network in the corners, faded out under the card by a radial mask.
+   Every colour is an --auth-ground-* / --auth-glow-* / --auth-pattern token
+   from tokens.css, so the theme switch repaints it with no rule here and
+   nothing in this file names a colour.
+   ========================================================================== */
+
+.auth-ground {
+  background-color: var(--auth-ground-base);
+  background-image:
+    radial-gradient(60% 50% at 10% 6%, var(--auth-glow-1) 0%, transparent 70%),
+    radial-gradient(55% 45% at 94% 14%, var(--auth-glow-2) 0%, transparent 72%),
+    radial-gradient(75% 60% at 82% 104%, var(--auth-glow-3) 0%, transparent 70%),
+    linear-gradient(
+      160deg,
+      var(--auth-ground-1) 0%,
+      var(--auth-ground-2) 36%,
+      var(--auth-ground-3) 72%,
+      var(--auth-ground-4) 100%
+    );
+  background-repeat: no-repeat;
+}
+
+.auth-ground__pattern {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  color: var(--auth-pattern);
+  /* Clear where the card sits; the pattern lives at the edges. A mask reads
+     only alpha, so any opaque token serves as its "shown" value. */
+  -webkit-mask-image: radial-gradient(ellipse 42% 48% at 50% 50%, transparent 55%, var(--auth-ground-base) 100%);
+  mask-image: radial-gradient(ellipse 42% 48% at 50% 50%, transparent 55%, var(--auth-ground-base) 100%);
+}
+
+/* Phones: the card fills the width, so the pattern would only show as noise
+   in the gutters. The gradient alone carries the identity there. */
+@media (max-width: 639px) {
+  .auth-ground__pattern {
+    display: none;
+  }
+}
+
+/* High contrast drops the decoration and keeps a flat ground. */
+html[data-contrast='high'] .auth-ground {
+  background-image: none;
+}
+
+html[data-contrast='high'] .auth-ground__pattern {
+  display: none;
+}

@@ -12,6 +12,7 @@ import { routes } from '@/routes';
 import { ReauthLockoutError, type AuthErrorCode } from '@/types/auth';
 
 import { AuthCard, AuthFormError } from '../components';
+import { AuthBackdrop } from '../layout/AuthBackdrop';
 import { authErrorKey } from '../error-message';
 
 /**
@@ -81,8 +82,10 @@ export default function LockScreenPage() {
   };
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center bg-background px-4 py-10">
-      <div className="absolute end-4 top-4">
+    <div className="auth-ground relative isolate flex min-h-dvh items-center justify-center px-4 py-10">
+      {/* The same medical ground as the guest screens (AuthLayout). */}
+      <AuthBackdrop />
+      <div className="absolute end-4 top-4 z-[1]">
         <ThemeSwitch />
       </div>
 
