@@ -374,4 +374,5 @@ export const fr: PartialMessages = {
   'publishedSlots.error.employmentEnded':
     'Vous n’avez plus d’emploi actif dans cet hôpital : aucun créneau ne peut être publié.',
   'publishedSlots.error.reload': 'Recharger',
+  'appointments.calendar.otherZone': 'heure de {zone}',
 };

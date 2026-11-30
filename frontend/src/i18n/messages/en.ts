@@ -1140,6 +1140,7 @@ export const en = {
   'adminDoctors.invite.pendingStatus': 'Pending verification',
   'appointments.refusal.slotConflict':
     'That time is not free: it is outside your working hours, in your time off, or overlaps another appointment. Nothing was changed.',
+  'appointments.calendar.otherZone': '{zone} time',
   'appointments.booking.notBooked': 'The appointment was not booked',
   'appointments.booking.limitReached':
     'This patient already has the maximum number of upcoming appointments allowed. Nothing was booked.',

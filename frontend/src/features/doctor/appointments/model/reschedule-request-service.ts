@@ -63,7 +63,11 @@ export interface RescheduleRequestContext {
   readonly patientName: string;
   /** The appointment as it stands now — what approving would move. */
   readonly appointment: { readonly startsAt: string; readonly durationMin: number };
-  readonly hospital: { readonly name: string; readonly timezone: string };
+  /**
+   * `timezone` is `null` when the server named one this runtime cannot read:
+   * that row is shown on the clinic's clock rather than refusing the page.
+   */
+  readonly hospital: { readonly name: string; readonly timezone: string | null };
 }
 
 /** One page of the queue — the standard list envelope. */

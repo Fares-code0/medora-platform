@@ -1,7 +1,6 @@
 import { apiClient } from '@/api/client';
 import {
   asRecord,
-  malformedResponse,
   readData,
   readEnum,
   readNumber,
@@ -60,8 +59,10 @@ function contextOf(dto: Record<string, unknown>, what: string): RescheduleReques
   const patient = asRecord(dto.patient, `${what}.patient`);
   const appointment = asRecord(dto.appointment, `${what}.appointment`);
   const hospital = asRecord(dto.hospital, `${what}.hospital`);
-  const timezone = readString(hospital, 'timezone', `${what}.hospital`);
-  if (!isUsableTimeZone(timezone)) throw malformedResponse(`${what}.hospital.timezone`);
+  const zone = readString(hospital, 'timezone', `${what}.hospital`);
+  // An unusable zone degrades this row to the clinic's clock (as
+  // `http-appointment-service` does) instead of refusing the whole page.
+  const timezone = isUsableTimeZone(zone) ? zone : null;
   return {
     patientName: readString(patient, 'name', `${what}.patient`),
     appointment: {

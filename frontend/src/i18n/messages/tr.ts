@@ -363,4 +363,5 @@ export const tr: PartialMessages = {
   'publishedSlots.error.employmentEnded':
     'Bu hastanede artık etkin bir istihdamınız yok, bu nedenle hiçbir zaman dilimi yayımlanamaz.',
   'publishedSlots.error.reload': 'Yeniden yükle',
+  'appointments.calendar.otherZone': '{zone} saati',
 };

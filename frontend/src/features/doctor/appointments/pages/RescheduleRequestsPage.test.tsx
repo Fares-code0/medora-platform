@@ -261,6 +261,48 @@ describe('the queue — embedded rows (#94)', () => {
     await waitFor(() => expect(list).toHaveBeenCalledWith('pending', 2));
   });
 
+  it('steps back a page when deciding empties the page it is on (QA M1)', async () => {
+    stubBook();
+    let decided = false;
+    vi.spyOn(rescheduleRequestService, 'list').mockImplementation((_status, page) => {
+      if (page === 1) {
+        return Promise.resolve(pageOf([{ ...EMBEDDED, id: 'rr-first' }], 1, decided ? 20 : 21));
+      }
+      // The server does not clamp: an emptied page 2 answers `items: []`.
+      return Promise.resolve(
+        decided ? pageOf([], 2, 20) : pageOf([{ ...EMBEDDED, id: 'rr-last' }], 2, 21),
+      );
+    });
+    vi.spyOn(rescheduleRequestService, 'approve').mockImplementation(() => {
+      decided = true;
+      return Promise.resolve({ ...EMBEDDED, id: 'rr-last', status: 'approved' });
+    });
+    renderQueue();
+
+    await findRow();
+    await userEvent.click(screen.getByRole('button', { name: /next/i }));
+    const list = await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD);
+    await waitFor(() => expect(within(list).getAllByRole('listitem')).toHaveLength(1));
+    await userEvent.click(
+      await screen.findByRole(
+        'button',
+        { name: 'Approve the reschedule request for Omar Saleh' },
+        LOAD,
+      ),
+    );
+    const dialog = await screen.findByRole('alertdialog', { name: 'Move this appointment?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and move' }));
+
+    // Page 1's twenty remain reachable: no "no requests", the queue is shown.
+    expect(await screen.findByText('Appointment moved', undefined, LOAD)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'No pending reschedule requests' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('words 409 request_expired as an expired request', async () => {
     stubBook();
     vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([EMBEDDED]));

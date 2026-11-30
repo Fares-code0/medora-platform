@@ -358,4 +358,5 @@ export const fa: PartialMessages = {
   'publishedSlots.error.employmentEnded':
     'دیگر در این بیمارستان اشتغال فعال ندارید، بنابراین هیچ نوبتی منتشر نمی‌شود.',
   'publishedSlots.error.reload': 'بارگیری دوباره',
+  'appointments.calendar.otherZone': 'به وقت {zone}',
 };

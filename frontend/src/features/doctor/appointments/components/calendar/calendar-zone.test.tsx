@@ -1,6 +1,8 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { LocaleProvider } from '@/i18n';
+
 import { MOCK_APPOINTMENTS } from '../../model/mock-data';
 import type { Appointment } from '../../model/types';
 
@@ -57,5 +59,26 @@ describe('calendar views in the clinic zone', () => {
     // On the clinic clock, not the device's (20:00 UTC).
     expect(screen.getAllByText(/10:00/).length).toBeGreaterThan(0);
     expect(screen.queryByText(/20:00/)).not.toBeInTheDocument();
+  });
+
+  it('labels a visit kept on another hospital clock, and only that one (QA M3)', () => {
+    const elsewhere: Appointment = { ...LATE, id: 'APT-UTC', timeZone: 'UTC' };
+    const here: Appointment = { ...LATE, id: 'APT-HERE', timeZone: 'Pacific/Kiritimati' };
+    render(
+      <LocaleProvider>
+        <CalendarDayView
+          date="2099-10-06"
+          appointments={[elsewhere, here]}
+          onOpen={vi.fn()}
+          timeZone="Pacific/Kiritimati"
+        />
+      </LocaleProvider>,
+    );
+
+    // Both sit in the clinic's 10:00 row; the UTC one reads 20:00 and says whose clock that is.
+    expect(screen.getAllByText(/20:00/).length).toBeGreaterThan(0);
+    const notes = document.querySelectorAll('[data-zone-note]');
+    expect(notes).toHaveLength(1);
+    expect(notes[0]?.textContent).toMatch(/UTC.*time/);
   });
 });

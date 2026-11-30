@@ -65,6 +65,18 @@ describe('httpRescheduleRequestService', () => {
     expect(JSON.stringify(list)).not.toMatch(/MRN-1|\+970000000|female/);
   });
 
+  it('degrades one unusable hospital zone to the clinic clock, not the whole page (QA L5)', async () => {
+    stubApi({
+      'GET /appointments/reschedule-requests': () =>
+        page([
+          { ...ROW, hospital: { ...ROW.hospital, timezone: 'Mars/Base' } },
+          { ...ROW, id: 'rr-2' },
+        ]),
+    });
+    const list = await httpRescheduleRequestService.list('pending', 1);
+    expect(list.items.map((item) => item.context?.hospital.timezone)).toEqual([null, 'Asia/Gaza']);
+  });
+
   it('reads a row without embeds as the narrow view', async () => {
     stubApi({ 'GET /appointments/reschedule-requests': () => page([VIEW]) });
     const list = await httpRescheduleRequestService.list('pending', 1);
@@ -74,10 +86,6 @@ describe('httpRescheduleRequestService', () => {
   it.each([
     ['a bare array (the legacy body)', envelope([VIEW])],
     ['a half-embedded row', page([{ ...ROW, hospital: undefined }])],
-    [
-      'an unusable hospital timezone',
-      page([{ ...ROW, hospital: { ...ROW.hospital, timezone: 'Mars/Base' } }]),
-    ],
     ['a patient without a name', page([{ ...ROW, patient: { id: 'PT-1' } }])],
   ])('refuses %s as malformed', async (_label, body) => {
     stubApi({ 'GET /appointments/reschedule-requests': () => body });

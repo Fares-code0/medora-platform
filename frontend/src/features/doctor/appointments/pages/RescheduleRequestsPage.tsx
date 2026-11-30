@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import { ArrowLeft, CalendarClock, Check, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
@@ -118,6 +118,16 @@ export function RescheduleRequestsPage() {
   const [page, setPage] = useState(1);
   const query = useRescheduleRequestsQuery('pending', page);
   const rows = query.data?.items ?? [];
+  /*
+   * A page emptied under the doctor — the last row on page 2 decided, the
+   * re-read answering `items: []` — is not an empty queue: the server does
+   * not clamp, so step back to the last page that still has rows.
+   */
+  const strandedPage = page > 1 && query.data !== undefined && query.data.items.length === 0;
+  useEffect(() => {
+    if (!strandedPage || query.data === undefined) return;
+    setPage(Math.max(1, Math.min(query.data.totalPages, page - 1)));
+  }, [strandedPage, query.data, page]);
   // The book is read only for rows the server sent without their embeds.
   const needsBook = rows.some((request) => request.context === undefined);
   const book = useAppointmentsQuery({ enabled: needsBook });
@@ -251,7 +261,7 @@ export function RescheduleRequestsPage() {
         ) : null}
 
         <Card>
-          {query.isPending ? (
+          {query.isPending || strandedPage || (rows.length === 0 && query.isPlaceholderData) ? (
             <Stack gap={3} aria-busy="true" aria-label={t('rescheduleRequests.loading')}>
               <Skeleton className="h-20 w-full" />
               <Skeleton className="h-20 w-full" />
