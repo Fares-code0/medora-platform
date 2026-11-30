@@ -5,7 +5,7 @@ import { AppException } from '../../common/errors/app.exception';
 import type { ConfigService } from '../../config';
 import type { CacheService } from '../../shared/cache';
 import type { JobMetricsService } from '../../shared/jobs';
-import { MetricsRegistry } from '../../shared/metrics';
+import { MetricsRegistry, RateLimitMetrics, renderRateLimitMetrics } from '../../shared/metrics';
 
 import { MetricsController } from './metrics.controller';
 
@@ -21,6 +21,7 @@ describe('MetricsController', () => {
       new MetricsRegistry(),
       { all: () => [] } as unknown as JobMetricsService,
       { metrics: () => [] } as unknown as CacheService,
+      new RateLimitMetrics(),
     );
 
     let thrown: unknown;
@@ -32,5 +33,21 @@ describe('MetricsController', () => {
 
     expect(thrown).toBeInstanceOf(AppException);
     expect((thrown as AppException).getStatus()).toBe(404);
+  });
+
+  it('renders the rate-limit counters and the backend gauge', () => {
+    const metrics = new RateLimitMetrics();
+    metrics.observeFallback('patient_booking');
+    metrics.observeUnavailable('account_link');
+    metrics.setBackend('memory');
+
+    const text = renderRateLimitMetrics(metrics.snapshot());
+
+    expect(text).toContain('# TYPE medora_rate_limit_fallback_total counter');
+    expect(text).toContain('medora_rate_limit_fallback_total{bucket="patient_booking"} 1');
+    expect(text).toContain('medora_rate_limit_unavailable_total{bucket="account_link"} 1');
+    expect(text).toContain('# TYPE medora_rate_limit_backend gauge');
+    expect(text).toContain('medora_rate_limit_backend{state="memory"} 1');
+    expect(text).toContain('medora_rate_limit_backend{state="redis"} 0');
   });
 });

@@ -117,7 +117,7 @@ describe('rule 1 — inside a working window', () => {
       }),
     );
 
-    expect(conflict?.rule).toBe('outside-working-hours');
+    expect(conflict?.rule).toBe('crosses-midnight');
     expect(conflict?.detail).toContain('midnight');
   });
 });

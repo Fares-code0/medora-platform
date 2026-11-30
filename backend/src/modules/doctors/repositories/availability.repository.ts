@@ -23,7 +23,7 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import type { Weekday } from '../../../generated/prisma/enums';
 import { AppException } from '../../../common/errors/app.exception';
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, runAsSystem } from '../../../shared/database';
 
 /**
  * How long creating time off waits for the doctor's schedule lock — the
@@ -269,6 +269,26 @@ export class AvailabilityRepository {
       },
       orderBy: { startsAt: 'asc' },
     });
+  }
+
+  /**
+   * `hospitals.timezone` of the hospital the doctor is employed at now (D8:
+   * the grid is that hospital's wall clock). `null` when the doctor has no
+   * active employment or the hospital is unreadable; the service decides
+   * the fallback. Hospital timezones are not PHI: read under `system`.
+   */
+  async currentHospitalTimezone(doctorId: string): Promise<string | null> {
+    if (!UUID.test(doctorId)) return null;
+
+    const employment = await runAsSystem(
+      async () =>
+        await this.prisma.doctorEmployment.findFirst({
+          where: { doctorId, endedAt: null },
+          select: { hospital: { select: { timezone: true } } },
+        }),
+    );
+
+    return employment?.hospital.timezone ?? null;
   }
 
   /**

@@ -111,6 +111,8 @@ interface DeadLetterView {
  * owns the queue the notification pipeline was written against.
  */
 const RUNNABLE = [
+  // Owner decision D7 — reschedule requests lapse after 48 hours.
+  'appointments.reschedule-request-sweep',
   'audit.retention-sweep',
   // ADR-045, RA-045.1 — not a roadmap schedule; bounds a secret at rest.
   'auth.refresh-successor-sweep',
@@ -210,7 +212,7 @@ afterAll(async () => {
 });
 
 describe('the registry holds every schedule M30 names (M30.2)', () => {
-  it('registers the nine of M30.2, M30.1’s two drains and ADR-045’s sweep, and nothing else', async () => {
+  it('registers the nine of M30.2, M30.1’s two drains, ADR-045’s sweep and D7’s reschedule-request sweep, and nothing else', async () => {
     const view = await overview();
 
     expect(view.jobs.map((job) => job.name)).toEqual([...RUNNABLE, ...BLOCKED].sort());

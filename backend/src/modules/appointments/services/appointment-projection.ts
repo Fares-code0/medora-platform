@@ -31,6 +31,7 @@ import {
   type AppointmentView,
   type OversightAppointmentView,
 } from '../dto/appointment.dto';
+import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type {
   BookRow,
   DetailRow,
@@ -39,8 +40,9 @@ import type {
 } from '../repositories/appointment.repository';
 
 import { availableActions } from './appointment-status.machine';
+import type { ResolvedTimezone } from './hospital-timezone';
 
-export function toView(row: BookRow, timeZone: string, now: Date): AppointmentView {
+export function toView(row: BookRow, zone: ResolvedTimezone, now: Date): AppointmentView {
   return {
     id: row.publicId,
     patient: {
@@ -63,21 +65,26 @@ export function toView(row: BookRow, timeZone: string, now: Date): AppointmentVi
     isFollowUp: row.isFollowUp,
     reason: row.reason,
     notes: row.notes,
-    availableActions: availableActions(row.status, row.startsAt, timeZone, now),
+    availableActions: availableActions(row.status, row.startsAt, zone.timeZone, now),
+    timezone: zone.timeZone,
+    timezoneSource: zone.source,
+    hospital: zone.hospital,
   };
 }
 
 export function toDetailView(
   row: DetailRow,
-  timeZone: string,
+  zone: ResolvedTimezone,
   now: Date,
+  pendingRescheduleRequest: RescheduleRequestView | null,
 ): AppointmentDetailView {
   return {
-    ...toView(row, timeZone, now),
+    ...toView(row, zone, now),
     cancelledReason: row.cancelledReason,
     createdAt: row.createdAt.toISOString(),
     events: row.events.map(toEventView),
     proposals: row.proposals.map(toProposalView),
+    pendingRescheduleRequest,
   };
 }
 

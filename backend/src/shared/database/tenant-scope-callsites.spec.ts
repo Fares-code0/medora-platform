@@ -27,13 +27,21 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/patients/services/patient.service.ts': "the masked directory's reach, from the caller's tenant",
   'modules/patients/services/patient-account-link.service.ts':
     "account linking's reach (ADR-048): the caller's own hospital, from their staffing; the unlink transaction (R-04), keyed on the reached record and its account, deletes the account's personal AI threads",
+  'modules/patients/repositories/patient-account-link.repository.ts':
+    "D4: a yes/no on whether a patient ALREADY FOUND under the caller's own scope has a genuine clinical relationship at the caller's hospital (from their staffing); returns a boolean only",
   'modules/hospitals/repositories/patient-hospital.repository.ts':
     'the patient-facing hospital directory: active hospitals and their organisational names only (no PHI)',
   'modules/appointments/repositories/patient-booking.repository.ts':
-    "patient booking (ADR-049): published slots and their doctor's employment (organisational rows, filtered to the slot or doctor named), a yes/no on whether a slot is held, the booked doctor's live appointment times across hospitals for the buffer check (times only), and the caller's own insurance against the hospital's coverage; the booking write itself runs in the slot's hospital scope",
+    "patient booking (ADR-049): published slots and their doctor's employment (organisational rows, filtered to the slot or doctor named), a yes/no on whether a slot is held, the booked doctor's live appointment times across hospitals for the buffer check (times only), and the caller's own insurance against the hospital's coverage; the booking write itself runs in the slot's hospital scope; and D7's reschedule-request sweep (a platform job: lapsed or stale pending requests, compare-and-set on status)",
   'modules/appointments/services/appointment-oversight.service.ts': "the overseer's own hospital, from their staffing",
   'modules/appointments/repositories/appointment.repository.ts':
-    "the scheduling conflict check's occupancy of one doctor across their hospitals: time off and live appointments in a window, times only (no reference to a row the caller cannot see)",
+    "the scheduling conflict check's occupancy of one doctor across their hospitals: time off and live appointments in a window, times only (no reference to a row the caller cannot see); and D1's open-future-appointment COUNT for one patient across hospitals (a number only), under the patient's advisory lock",
+  'modules/appointments/services/hospital-timezone.ts':
+    "D8: hospitals' IANA timezone and name (organisational, no PHI) for hospital ids taken from rows the caller already reaches, or for the authenticated doctor's own current employment",
+  'modules/appointments/services/reschedule-request.service.ts':
+    "D6: a reception caller's own hospital desk, resolved from their own staffing (TenantContextResolver)",
+  'modules/doctors/repositories/availability.repository.ts':
+    "D8: the authenticated doctor's own current employment's hospital timezone (no PHI)",
   'modules/medical-records/services/record-issue.service.ts': "the reviewer's own hospital, from their staffing",
   'modules/administration/services/operations.service.ts': "the operator's own hospital, from their staffing",
   'modules/pharmacy/repositories/safety.repository.ts':

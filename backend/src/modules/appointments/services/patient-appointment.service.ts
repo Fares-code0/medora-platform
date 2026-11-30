@@ -39,7 +39,7 @@ import { toRequestView } from './reschedule-request.projection';
 /** What the projection needs beyond the row. */
 interface Enrichment {
   readonly photo: PhotoUrlLookup;
-  readonly hospitals: ReadonlyMap<string, string>;
+  readonly hospitals: ReadonlyMap<string, { readonly name: string; readonly timezone: string }>;
   readonly pending: ReadonlySet<string>;
   /** The page's employments that are still current (#74, `bookOpen`). */
   readonly employments: ReadonlySet<string>;
@@ -59,6 +59,10 @@ export interface PaginatedAppointments {
    * than computes. "Today" is a question about the clinic's timezone, not
    * the device's — a patient who travels changes their device zone, not
    * their appointment.
+   *
+   * D8: kept for compatibility. On a list it is the platform zone — a page
+   * spans hospitals, so each item's `hospital.timezone` is the source of
+   * truth; on a detail it is that appointment's hospital's zone.
    */
   readonly clinicTimezone: string;
 }
@@ -112,7 +116,7 @@ export class PatientAppointmentService {
     const ids = rows.map((row) => row.id);
     await this.bookings.supersedeStale({ appointmentIds: ids });
     const [hospitals, pending, employments] = await Promise.all([
-      this.bookings.hospitalNames(rows.map((row) => row.hospitalId)),
+      this.bookings.hospitalViews(rows.map((row) => row.hospitalId)),
       this.bookings.pendingAmong(ids),
       this.bookings.currentEmployments(rows.map((row) => row.doctorEmploymentId)),
     ]);
@@ -144,7 +148,7 @@ export class PatientAppointmentService {
     const photo = await this.photos.lookup([row.doctor.photoUrl]);
     await this.bookings.supersedeStale({ appointmentIds: [row.id] });
     const [hospitals, request, employments] = await Promise.all([
-      this.bookings.hospitalNames([row.hospitalId]),
+      this.bookings.hospitalViews([row.hospitalId]),
       this.bookings.pendingRequestFor(row.id),
       this.bookings.currentEmployments([row.doctorEmploymentId]),
     ]);
@@ -160,17 +164,23 @@ export class PatientAppointmentService {
       now: new Date(),
     };
 
+    // D8: for one appointment the zone is its hospital's (the same value as
+    // `hospital.timezone` in the payload); only a legacy row with no hospital
+    // falls back to the platform zone. The list keeps the platform value: it
+    // spans hospitals, and each item carries its own `hospital.timezone`.
+    const hospitalZone = row.hospitalId === null ? undefined : hospitals.get(row.hospitalId);
+
     return {
       ...toDetail(row, context),
       pendingRescheduleRequest,
-      clinicTimezone: await this.timezone.current(),
+      clinicTimezone: hospitalZone?.timezone ?? (await this.timezone.current()),
     };
   }
 }
 
 function toSummary(row: SummaryRow, context: Enrichment): PatientAppointmentSummary {
   const status = row.status as AppointmentStatus;
-  const hospitalName = row.hospitalId === null ? undefined : context.hospitals.get(row.hospitalId);
+  const hospital = row.hospitalId === null ? undefined : context.hospitals.get(row.hospitalId);
   return {
     id: row.publicId,
     startsAt: row.startsAt.toISOString(),
@@ -184,9 +194,9 @@ function toSummary(row: SummaryRow, context: Enrichment): PatientAppointmentSumm
     departmentName: row.department?.name ?? null,
     doctor: { ...row.doctor, photoUrl: context.photo(row.doctor.photoUrl) },
     hospital:
-      row.hospitalId === null || hospitalName === undefined
+      row.hospitalId === null || hospital === undefined
         ? null
-        : { id: row.hospitalId, name: hospitalName },
+        : { id: row.hospitalId, name: hospital.name, timezone: hospital.timezone },
     availableActions: patientAvailableActions(
       {
         status,

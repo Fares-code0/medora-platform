@@ -12,6 +12,7 @@ import { TwoFactorController } from './controllers/two-factor.controller';
 import { AccessTokenGuard } from './guards/access-token.guard';
 import { MaintenanceModeGuard } from './guards/maintenance-mode.guard';
 import { AuthorizationGuard } from '../../shared/authz';
+import { PrincipalRateLimitGuard, RateLimitKernelModule } from '../../shared/rate-limit';
 import { AccountSecurityRepository } from './repositories/account-security.repository';
 import { IdentityRepository } from './repositories/identity.repository';
 import { AccessTokenService } from './services/access-token.service';
@@ -52,6 +53,8 @@ import { VerificationTokenService } from './services/verification-token.service'
  */
 @Module({
   imports: [
+    // Exports `RATE_LIMITER` for the per-user guard below (#78); the module is a singleton, so this is the same counter the kernel uses.
+    RateLimitKernelModule,
     // The signing key comes from the validated environment rather than
     // from `process.env` — zone 5 forbids a module reaching `config/env`,
     // and that rule is what keeps the secret behind one typed accessor.
@@ -124,10 +127,17 @@ import { VerificationTokenService } from './services/verification-token.service'
     { provide: APP_GUARD, useClass: AuthorizationGuard },
 
     // Maintenance mode (RM M38.3, API §19.7) reads the principal the two
-    // guards above established, so it is registered after them. Running
-    // last also means a request refused on authorization is not charged a
-    // policy read first.
+    // guards above established, so it is registered after them. It runs
+    // *before* the per-user rate limit (audit L1): a request answered 503
+    // for maintenance did no work and must not spend the user's allowance.
+    // The order is safe because neither guard depends on the other: the
+    // limiter needs only the principal, which `AccessTokenGuard` set.
     { provide: APP_GUARD, useClass: MaintenanceModeGuard },
+
+    // Per-user rate limits (#78) need the principal, so they are counted
+    // here, after authentication, authorization and maintenance, rather than
+    // in the shared kernel's per-address guard that runs before all three.
+    { provide: APP_GUARD, useClass: PrincipalRateLimitGuard },
   ],
 })
 export class AuthModule {}

@@ -16,9 +16,12 @@
  *
  * ## Hospital reach
  *
- * Staff link only records their own hospital holds — the masked
- * directory's reach (F-08, OD-07): a Hospital Medical Record at the
- * caller's hospital. Anything else, including a record that does not
+ * Staff link or unlink only records their own hospital holds **and** has a
+ * genuine clinical relationship with (D4): a Hospital Medical Record at the
+ * caller's hospital plus a doctor assignment, a completed appointment, an
+ * encounter, a lab order or a prescription there
+ * (`clinicalRelationshipAt`). A booking alone creates a Hospital Medical
+ * Record and is not enough. Anything else, including a record that does not
  * exist, is the same 404. A Platform Admin holds no patient reach at all
  * (OD-07, §2.1) and gets the same 404.
  *
@@ -29,11 +32,12 @@
  * document number is accepted by the schema, so none can be stored.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, TransactionalAuditWriter, type AuditDispatcher } from '../../../shared/audit';
+import { ConfigService } from '../../../config';
 import { TenantContextResolver } from '../../../shared/authz';
 import { isUniqueViolation, runAsSystem } from '../../../shared/database';
 import type {
@@ -45,7 +49,13 @@ import type {
 } from '../dto/patient-account-link.dto';
 import type { AccountLinkInput } from '../dto/patient-account-link.schema';
 import { PatientAccountLinkRepository } from '../repositories/patient-account-link.repository';
-import { generateLinkCode, hashLinkCode, LINK_CODE_TTL_MS, normalizeLinkCode } from './link-code';
+import {
+  deriveLinkCodeKey,
+  generateLinkCode,
+  hashLinkCode,
+  LINK_CODE_TTL_MS,
+  normalizeLinkCode,
+} from './link-code';
 
 const PATIENT_ROLE = 'patient';
 /** A digest collision on issue is astronomically unlikely; three tries is plenty. */
@@ -79,6 +89,22 @@ export function maskPolicyNumber(policyNumber: string): string {
 
 const notFound = (): AppException => AppException.notFound('Patient not found');
 
+/**
+ * 422 `link_code_invalid` — the one answer for every code that cannot link
+ * this record (D3): unknown, malformed, expired, used, held by a non-patient
+ * account, an account or record that is already linked (possibly at another
+ * hospital), or a record that vanished mid-request. Which of those it was is
+ * in the audit row (`patient.account.link_failed`, `outcome`), never in the
+ * response: a hospital's staff must not learn another hospital's linked
+ * state, or whether a guessed code belongs to a live account.
+ *
+ * Residual: an unknown code is answered after one read, a matched-then-
+ * refused code after the locking transaction, so a very precise timing
+ * measurement could in principle tell them apart. That is bounded by the
+ * 10 requests / minute / staff account `account_link` rate limit (D2) and
+ * by the code's 40-bit space and 15-minute life; equalising it was judged
+ * not worth a second locked read on every miss.
+ */
 const codeInvalid = (): AppException =>
   AppException.validation(
     { code: ['The code is unknown, expired or already used'] },
@@ -88,12 +114,19 @@ const codeInvalid = (): AppException =>
 
 @Injectable()
 export class PatientAccountLinkService {
+  private readonly logger = new Logger(PatientAccountLinkService.name);
+
+  private readonly codeKey: Buffer;
+
   constructor(
     private readonly links: PatientAccountLinkRepository,
     private readonly tenants: TenantContextResolver,
     private readonly ledger: TransactionalAuditWriter,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.codeKey = deriveLinkCodeKey(config.env.LINK_CODE_HMAC_SECRET, config.env.JWT_SECRET);
+  }
 
   /** `GET /me/patient-link`. */
   async status(user: AuthenticatedUser): Promise<PatientLinkStatusView> {
@@ -118,7 +151,7 @@ export class PatientAccountLinkService {
       const code = generateLinkCode();
       const expiresAt = new Date(Date.now() + LINK_CODE_TTL_MS);
       try {
-        await this.links.replaceCode(user.id, hashLinkCode(code), expiresAt);
+        await this.links.replaceCode(user.id, hashLinkCode(code, this.codeKey), expiresAt);
       } catch (error) {
         // Another account's live code shares this digest (or a concurrent
         // issue for this account won the one-live-code index). Draw again.
@@ -165,8 +198,9 @@ export class PatientAccountLinkService {
     let outcome;
     try {
       outcome = await this.links.link({
-        codeHash: hashLinkCode(code),
+        codeHash: hashLinkCode(code, this.codeKey),
         patientId: patient.id,
+        hospitalId,
         actorId: user.id,
         now,
         audit: (tx) =>
@@ -186,8 +220,22 @@ export class PatientAccountLinkService {
     } catch (error) {
       // `patients.user_id` is UNIQUE: the account is linked to a record this
       // hospital cannot see (RLS hides the row, the constraint does not).
-      if (isUniqueViolation(error)) outcome = { kind: 'account_already_linked' as const };
-      else throw error;
+      // The aborted transaction rolled its own consume back; consume apart (R-17).
+      if (isUniqueViolation(error)) {
+        outcome = { kind: 'account_already_linked' as const };
+        // Best effort: a failed consume must not skip the refusal audit
+        // below or turn the refusal into a 500 (review L1). The code still
+        // expires with its TTL.
+        try {
+          await this.links.consumeCode(hashLinkCode(code, this.codeKey), now);
+        } catch (consumeError) {
+          // Only the error's class is logged: never the code, its digest or ids.
+          this.logger.warn(
+            { accountLink: 'refused-code-consume-failed' },
+            consumeError instanceof Error ? consumeError.name : 'unknown error',
+          );
+        }
+      } else throw error;
     }
 
     if (outcome.kind !== 'linked') {
@@ -198,25 +246,12 @@ export class PatientAccountLinkService {
       case 'linked':
         return { patient: { id: patient.publicId }, linkedAt: outcome.linkedAt.toISOString() };
       case 'code_invalid':
-        throw codeInvalid();
       case 'account_not_patient':
-        throw AppException.validation(
-          { code: ['The code does not belong to a patient account'] },
-          'The account is not a patient account',
-          'account_not_patient',
-        );
       case 'account_already_linked':
-        throw AppException.conflict(
-          'The account presenting this code is already linked to a patient record',
-          'account_already_linked',
-        );
       case 'patient_already_linked':
-        throw AppException.conflict(
-          'This patient record is already linked to an account',
-          'patient_already_linked',
-        );
       case 'patient_gone':
-        throw notFound();
+      case 'no_clinical_relationship':
+        throw codeInvalid();
     }
   }
 

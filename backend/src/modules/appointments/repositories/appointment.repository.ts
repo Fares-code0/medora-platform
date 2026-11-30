@@ -57,6 +57,7 @@ import type {
 } from '../../../generated/prisma/enums';
 import { hospitalStampFor, PrismaService, runAsSystem } from '../../../shared/database';
 import { isTransactionUnavailable, scheduleBusy } from '../services/booking-errors';
+import { MAX_OPEN_FUTURE_APPOINTMENTS } from '../services/patient-appointment.policy';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -153,6 +154,8 @@ const BOOK_SELECT = {
   createdAt: true,
   updatedAt: true,
   cancelledReason: true,
+  // D8: the hospital whose timezone rules this appointment; null on a legacy row.
+  hospitalId: true,
   patient: { select: PATIENT_SELECT },
   doctor: { select: { id: true, fullName: true, specialty: true } },
   department: { select: { name: true } },
@@ -173,6 +176,8 @@ export interface BookRow {
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly cancelledReason: string | null;
+  /** `appointments.hospital_id`; `null` on a legacy row (D8 falls back to the platform zone). */
+  readonly hospitalId: string | null;
   readonly patient: {
     readonly id: string;
     readonly publicId: string;
@@ -250,6 +255,14 @@ export interface TransitionResult {
 export class AppointmentRepository {
   constructor(private readonly prisma: PrismaService) {}
 
+  /**
+   * D1: under the doctor's lock the caller holds, takes the patient's
+   * open-appointment lock and refuses at the cap (`OpenAppointmentLimitReached`).
+   */
+  assertUnderOpenCap(tx: ScheduleTx, patientId: string): Promise<void> {
+    return assertUnderOpenAppointmentCap(this.prisma, tx, patientId, MAX_OPEN_FUTURE_APPOINTMENTS);
+  }
+
   /** The caller's `doctors` row id, or null when they are not a doctor. */
   async doctorIdForUser(userId: string): Promise<string | null> {
     if (!UUID.test(userId)) return null;
@@ -313,7 +326,11 @@ export class AppointmentRepository {
   }
 
   /** The doctor's scheduling defaults and weekly grid (ADR-005 §2). */
-  async schedulingFor(doctorId: string, tx?: ScheduleTx): Promise<SchedulingRow | null> {
+  async schedulingFor(
+    doctorId: string,
+    tx?: ScheduleTx,
+    options?: { readonly employmentId?: string },
+  ): Promise<SchedulingRow | null> {
     if (!UUID.test(doctorId)) return null;
 
     return this.client(tx).doctor.findUnique({
@@ -324,6 +341,13 @@ export class AppointmentRepository {
         bufferMin: true,
         specialty: true,
         availability: {
+          // D5: a publish reads the grid of the doctor's CURRENT employment
+          // only (legacy rows with no employment, and a former employment's,
+          // are not that hospital's working hours). Without the option every
+          // row is read, as staff booking has always done.
+          ...(options?.employmentId === undefined
+            ? {}
+            : { where: { doctorEmploymentId: options.employmentId } }),
           select: { weekday: true, startTime: true, endTime: true, isBreak: true },
           orderBy: [{ weekday: 'asc' }, { startTime: 'asc' }],
         },
@@ -1369,4 +1393,59 @@ export class CrossHospitalReassignment extends Error {
   constructor() {
     super('The doctor does not practise at this appointment’s hospital');
   }
+}
+
+/**
+ * D1: the patient already holds `MAX_OPEN_FUTURE_APPOINTMENTS` open future
+ * appointments (any hospital). Surfaces as `409 appointment_limit_reached`.
+ */
+export class OpenAppointmentLimitReached extends Error {
+  constructor() {
+    super('The patient already holds the maximum number of open future appointments');
+  }
+}
+
+/**
+ * D1: serialises everything that gives one patient a NEW appointment. A
+ * transaction-scoped advisory lock keyed by the patient (`patients.id`), so
+ * it spans hospitals and bypasses RLS. Taken AFTER the doctor's schedule
+ * lock (order: doctor → patient) by the only two creators, patient
+ * self-booking and the doctor's own `create`. A lock-wait timeout surfaces
+ * as the usual `isTransactionUnavailable` 503; no flow takes the two locks
+ * in the other order, so it cannot deadlock.
+ */
+export async function lockPatientAppointments(tx: ScheduleTx, patientId: string): Promise<void> {
+  await tx.$queryRaw`
+    SELECT pg_advisory_xact_lock(hashtextextended('medora:patient-open-appts:' || ${patientId}::text, 0))::text AS locked`;
+}
+
+/**
+ * D1: the patient's open future appointments across every hospital —
+ * not soft-deleted, live status, starting after `now`. Read under `system`
+ * on its own connection, keyed to the patient, a number only: every writer
+ * holds `lockPatientAppointments`, so with that lock held the committed
+ * rows are the whole picture.
+ */
+export function countOpenFutureAppointments(
+  prisma: PrismaService,
+  patientId: string,
+  now: Date = new Date(),
+): Promise<number> {
+  return runAsSystem(
+    async () =>
+      await prisma.appointment.count({
+        where: { patientId, deletedAt: null, status: { in: [...LIVE_STATUSES] }, startsAt: { gt: now } },
+      }),
+  );
+}
+
+/** Takes the patient lock, then refuses the booking at the cap (D1). */
+export async function assertUnderOpenAppointmentCap(
+  prisma: PrismaService,
+  tx: ScheduleTx,
+  patientId: string,
+  max: number,
+): Promise<void> {
+  await lockPatientAppointments(tx, patientId);
+  if ((await countOpenFutureAppointments(prisma, patientId)) >= max) throw new OpenAppointmentLimitReached();
 }

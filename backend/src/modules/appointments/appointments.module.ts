@@ -21,6 +21,7 @@ import { PublishedSlotRepository } from './repositories/published-slot.repositor
 import { AppointmentOversightService } from './services/appointment-oversight.service';
 import { AppointmentService } from './services/appointment.service';
 import { CLINIC_TIMEZONE, PlatformClinicTimezone } from './services/clinic-timezone';
+import { HospitalTimezoneResolver } from './services/hospital-timezone';
 import { PatientAppointmentService } from './services/patient-appointment.service';
 import { PatientBookingService } from './services/patient-booking.service';
 import { PublishedSlotService } from './services/published-slot.service';
@@ -91,6 +92,7 @@ import { TimeOffResolutionService } from './services/time-off-resolution.service
     PublishedSlotRepository,
     PublishedSlotService,
     { provide: CLINIC_TIMEZONE, useClass: PlatformClinicTimezone },
+    HospitalTimezoneResolver,
     AppointmentsJobs,
   ],
 })

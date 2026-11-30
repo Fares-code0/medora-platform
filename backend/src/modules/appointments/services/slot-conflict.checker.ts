@@ -36,6 +36,7 @@ import {
 
 import {
   findOccupancyConflict,
+  type AvailabilityWindow,
   findSlotConflict,
   type SlotCandidate,
   type SlotConflict,
@@ -143,6 +144,28 @@ export class SlotConflictChecker {
       candidate: request.candidate,
       timeZone: request.timeZone,
       bufferMin: request.bufferMin,
+      timeOff,
+      booked,
+    });
+  }
+
+  /**
+   * The published-slot variant with the grid (D5): all five rules, as
+   * staff booking applies them, but returning the conflict rather than
+   * throwing so publishing can answer `409 slot_conflict` with its machine
+   * reason. `windows` is the grid to evaluate; an empty grid refuses
+   * everything (`outside-working-hours`), exactly as `assertBookable` does.
+   */
+  async findBookability(request: OccupancyRequest & {
+    readonly windows: readonly AvailabilityWindow[];
+  }): Promise<SlotConflict | null> {
+    const { timeOff, booked } = await this.occupancyAround(request, request.bufferMin);
+
+    return findSlotConflict({
+      candidate: request.candidate,
+      timeZone: request.timeZone,
+      bufferMin: request.bufferMin,
+      windows: request.windows,
       timeOff,
       booked,
     });

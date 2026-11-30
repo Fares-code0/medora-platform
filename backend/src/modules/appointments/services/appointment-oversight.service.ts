@@ -58,7 +58,7 @@ import {
 } from '../repositories/appointment.repository';
 
 import { appointmentStatusMachine } from './appointment-status.machine';
-import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
+import { HospitalTimezoneResolver } from './hospital-timezone';
 import {
   REPEATED_RESCHEDULE_COUNT,
   STUCK_PENDING_HOURS,
@@ -90,7 +90,7 @@ export class AppointmentOversightService {
   constructor(
     private readonly appointments: AppointmentRepository,
     private readonly conflicts: SlotConflictChecker,
-    @Inject(CLINIC_TIMEZONE) private readonly timezone: ClinicTimezoneSource,
+    private readonly zones: HospitalTimezoneResolver,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(OUTBOX) private readonly outbox: OutboxPort,
     private readonly tenants: TenantContextResolver,
@@ -340,7 +340,9 @@ export class AppointmentOversightService {
       );
     }
 
-    const timeZone = await this.timezone.current();
+    // D8: the receiving doctor's grid is read in the appointment's hospital's zone
+    // (reassignment never crosses hospitals, so that is the overseer's).
+    const timeZone = (await this.zones.forHospital(overseerHospital)).timeZone;
     const actorName = await this.actorName(user);
 
     // BE-1: the receiving doctor gains an occupied interval, so the check

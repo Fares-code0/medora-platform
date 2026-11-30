@@ -78,7 +78,7 @@ function serviceWith(rows: DetailRow[], options: { signingFails?: boolean } = {}
     new ProfilePhotoUrls({ file: { findMany } } as unknown as PrismaService, storage),
     {
       supersedeStale: vi.fn().mockResolvedValue(undefined),
-      hospitalNames: vi.fn().mockResolvedValue(new Map()),
+      hospitalViews: vi.fn().mockResolvedValue(new Map()),
       pendingAmong: vi.fn().mockResolvedValue(new Set()),
       currentEmployments: vi.fn().mockResolvedValue(new Set()),
       pendingRequestFor: vi.fn().mockResolvedValue(null),

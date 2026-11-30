@@ -5,6 +5,10 @@ import type { AppointmentStatus } from '../../../generated/prisma/enums';
 import {
   bookOpen,
   cancelRefusal,
+  isRescheduleRequestLapsed,
+  MAX_OPEN_FUTURE_APPOINTMENTS,
+  RESCHEDULE_REQUEST_TTL_HOURS,
+  rescheduleRequestCutoff,
   patientAvailableActions,
   patientCancelledReason,
   rescheduleRefusal,
@@ -142,5 +146,21 @@ describe('patientCancelledReason', () => {
 
   it('fits the 300-character column with the longest note the schema admits', () => {
     expect(patientCancelledReason('schedule_conflict', 'x'.repeat(200)).length).toBeLessThanOrEqual(300);
+  });
+});
+
+describe('D1 / D7 constants', () => {
+  it('caps open future appointments at five', () => {
+    expect(MAX_OPEN_FUTURE_APPOINTMENTS).toBe(5);
+  });
+
+  it('lapses a pending reschedule request at exactly 48 hours', () => {
+    expect(RESCHEDULE_REQUEST_TTL_HOURS).toBe(48);
+    const filedAt = (minutesBeforeNow: number): Date => new Date(NOW.getTime() - minutesBeforeNow * 60_000);
+
+    expect(isRescheduleRequestLapsed(filedAt(48 * 60 - 1), NOW)).toBe(false); // 47h59
+    expect(isRescheduleRequestLapsed(filedAt(48 * 60), NOW)).toBe(true); // 48h00
+    expect(isRescheduleRequestLapsed(filedAt(48 * 60 + 1), NOW)).toBe(true); // 48h01
+    expect(rescheduleRequestCutoff(NOW).toISOString()).toBe('2027-02-27T10:00:00.000Z');
   });
 });
