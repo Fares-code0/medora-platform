@@ -231,7 +231,9 @@ describe('the queue — embedded rows (#94)', () => {
     context: {
       patientName: 'Omar Saleh',
       appointment: { startsAt: '2099-10-05T21:30:00.000Z', durationMin: 30 },
-      hospital: { name: 'Gaza North', timezone: 'Asia/Gaza' },
+      // Asia/Riyadh: a fixed UTC+3 with no DST, so every tzdata/ICU version
+      // (Node 20 in CI, newer locally) agrees on the wall clock in 2099.
+      hospital: { name: 'Riyadh North', timezone: 'Asia/Riyadh' },
     },
   };
 
@@ -242,7 +244,7 @@ describe('the queue — embedded rows (#94)', () => {
 
     const row = await findRow();
     expect(within(row).getByText('Omar Saleh')).toBeInTheDocument();
-    // 21:30Z is 00:30 the next day on the hospital's (Gaza, UTC+3 in October) wall clock.
+    // 21:30Z is 00:30 the next day on the hospital's (Riyadh, UTC+3) wall clock.
     expect(within(row).getByText(/Oct 6, 2099.*00:30/)).toBeInTheDocument();
     expect(book).not.toHaveBeenCalled();
   });
