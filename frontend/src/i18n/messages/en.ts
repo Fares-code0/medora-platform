@@ -14,7 +14,7 @@
  *
  * Keys are namespaced by surface (`login.*`, `nav.*`, `ui.*`, `state.*`).
  * The `login.*` / `signup.*` / `otp.*` / `forgot.*` / `reset.*` /
- * `verifyEmail.*` / `lock.*` / `brand.*` / `strength.*` / `common.*` families
+ * `verifyEmail.*` / `lock.*` / `strength.*` / `common.*` families
  * are inherited verbatim from the auth-local dictionary this replaced, so
  * every existing `t('login.title')` call site is unchanged.
  *
@@ -22,14 +22,6 @@
  */
 
 export const en = {
-  // Brand panel
-  'brand.welcome': 'Welcome to Medora',
-  'brand.tagline': 'The AI-powered platform for modern healthcare teams.',
-  'brand.benefit.records': 'Unified patient records, labs, and prescriptions',
-  'brand.benefit.scheduling': 'Smart scheduling that adapts to your day',
-  'brand.benefit.ai': 'AI assistance for notes, summaries, and safety checks',
-  'brand.security': 'HIPAA-aligned · End-to-end encrypted',
-
   // Shared
   'common.email': 'Email address',
   'common.password': 'Password',

@@ -16,14 +16,6 @@ import type { PartialMessages } from './en';
  * rather than inconsistently.
  */
 export const fr: PartialMessages = {
-  // Brand panel
-  'brand.welcome': 'Bienvenue sur Medora',
-  'brand.tagline': 'La plateforme dopée à l’IA pour les équipes de santé modernes.',
-  'brand.benefit.records': 'Dossiers patients, analyses et ordonnances réunis',
-  'brand.benefit.scheduling': 'Une planification intelligente qui s’adapte à votre journée',
-  'brand.benefit.ai': 'Assistance IA pour les notes, les synthèses et les contrôles de sécurité',
-  'brand.security': 'Conforme HIPAA · Chiffrement de bout en bout',
-
   // Shared
   'common.email': 'Adresse e-mail',
   'common.password': 'Mot de passe',

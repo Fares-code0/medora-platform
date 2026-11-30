@@ -14,14 +14,6 @@ import type { Messages } from './en';
  * and question mark «؟» are used rather than their Latin lookalikes.
  */
 export const ar: Messages = {
-  // Brand panel
-  'brand.welcome': 'مرحبًا بك في ميدورا',
-  'brand.tagline': 'المنصة المدعومة بالذكاء الاصطناعي لفرق الرعاية الصحية الحديثة.',
-  'brand.benefit.records': 'سجلات المرضى والتحاليل والوصفات في مكان واحد',
-  'brand.benefit.scheduling': 'جدولة ذكية تتكيف مع يومك',
-  'brand.benefit.ai': 'مساعدة ذكية للملاحظات والملخصات وفحوصات السلامة',
-  'brand.security': 'متوافق مع HIPAA · تشفير من طرف إلى طرف',
-
   // Shared
   'common.email': 'البريد الإلكتروني',
   'common.password': 'كلمة المرور',
