@@ -10,8 +10,8 @@ import { AuthCard } from '../components/AuthCard';
 import { AuthLayout } from './AuthLayout';
 
 /**
- * The sign-in shell is one centered column on the workspace's tinted ground
- * at every width. It replaced a two-column split whose fixed-dark brand panel
+ * The sign-in shell is one centered column on the medical gradient ground
+ * (`auth-ground` + the decorative `AuthBackdrop`) at every width. It replaced a two-column split whose fixed-dark brand panel
  * (an `<aside>` with a line illustration) ignored the theme and competed with
  * the form.
  */
@@ -53,10 +53,11 @@ describe('AuthLayout', () => {
     expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
   });
 
-  it('lays the page on the themed background and centers the content', () => {
+  it('lays the page on the medical gradient ground, not a flat colour, and centers the content', () => {
     const { container } = renderShell();
     const shell = container.querySelector('[data-auth-shell]');
-    expect(shell).toHaveClass('bg-background');
+    expect(shell).toHaveClass('auth-ground');
+    expect(shell).not.toHaveClass('bg-background');
     expect(shell?.className).not.toMatch(/grid-cols-2/);
     expect(screen.getByRole('main')).toHaveClass('items-center', 'justify-center');
   });
@@ -68,6 +69,18 @@ describe('AuthLayout', () => {
     const logoRow = column?.firstElementChild;
     expect(logoRow?.querySelector('svg, img')).not.toBeNull();
     expect(logoRow?.className).not.toMatch(/\blg:hidden\b/);
+  });
+
+  it('draws the backdrop pattern as decoration only, beneath the content', () => {
+    const { container } = renderShell();
+    const backdrop = container.querySelector('[data-auth-backdrop]');
+    expect(backdrop).not.toBeNull();
+    expect(backdrop).toHaveAttribute('aria-hidden', 'true');
+    expect(backdrop).toHaveAttribute('focusable', 'false');
+    expect(backdrop?.querySelector('a, button, input, [tabindex]')).toBeNull();
+    // Header and main stack above it.
+    expect(screen.getByRole('banner')).toHaveClass('relative', 'z-[1]');
+    expect(screen.getByRole('main')).toHaveClass('relative', 'z-[1]');
   });
 
   it('keeps the theme and language controls in its header', () => {

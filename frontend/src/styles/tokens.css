@@ -90,6 +90,17 @@
   --palette-ink-800: #1b252e;
   --palette-ink-700: #25303b;
 
+  /* Medical wash — the sign-in ground only (--auth-ground-* below). Cyan and
+     teal tint the light gradient; navy is its dark counterpart. None of
+     these is a role colour: no text, control or surface uses them, so the
+     application keeps the clinical blue/gray identity everywhere else. */
+  --palette-cyan-100: #e1f4f8;
+  --palette-cyan-300: #8fd3e3;
+  --palette-teal-100: #dcf2ec;
+  --palette-teal-700: #0e5a5e;
+  --palette-navy-950: #06111f;
+  --palette-navy-800: #0e2740;
+
   /* ── Color: brand ─────────────────────────────── */
   /* Two blues, split by what they paint (ADR-0005):
 
@@ -166,6 +177,22 @@
   --color-error-subtle: #fcefee;
   --color-info: #0c6291;
   --color-info-subtle: #ecf4fa;
+
+  /* ── Auth ground: the sign-in background ──────── */
+  /* A multi-stop medical gradient for the guest and lock screens only
+     (AuthBackdrop.css composes it); the signed-in workspace stays on the flat
+     --color-background. Stops are opaque and hold body-text contrast for the
+     secondary ink laid over them (auth-ground.test.ts); glows are translucent
+     depth accents and carry no text. */
+  --auth-ground-base: var(--palette-gray-50);
+  --auth-ground-1: var(--palette-blue-100);
+  --auth-ground-2: var(--palette-gray-50);
+  --auth-ground-3: var(--palette-cyan-100);
+  --auth-ground-4: var(--palette-teal-100);
+  --auth-glow-1: color-mix(in srgb, var(--palette-cyan-300) 38%, transparent);
+  --auth-glow-2: color-mix(in srgb, var(--palette-blue-200) 70%, transparent);
+  --auth-glow-3: color-mix(in srgb, var(--palette-teal-100) 90%, transparent);
+  --auth-pattern: color-mix(in srgb, var(--palette-blue-600) 11%, transparent);
 
   /* ── Color: surfaces & text ───────────────────── */
   /* White cards on a light-gray page. Depth comes from the ground falling
@@ -462,6 +489,18 @@
    * painted on the overlay were checked there too: primary text 12.51,
    * secondary 6.03, control boundary and scrollbar 3.48.
    */
+  /* Auth ground, dark: deep navy into charcoal with a teal undertone — its
+     own composition, not the light wash inverted. */
+  --auth-ground-base: var(--palette-navy-950);
+  --auth-ground-1: var(--palette-navy-950);
+  --auth-ground-2: var(--palette-ink-900);
+  --auth-ground-3: var(--palette-navy-800);
+  --auth-ground-4: color-mix(in srgb, var(--palette-teal-700) 40%, var(--palette-navy-950));
+  --auth-glow-1: color-mix(in srgb, var(--palette-blue-600) 24%, transparent);
+  --auth-glow-2: color-mix(in srgb, var(--palette-teal-700) 38%, transparent);
+  --auth-glow-3: color-mix(in srgb, var(--palette-cyan-300) 10%, transparent);
+  --auth-pattern: color-mix(in srgb, var(--palette-cyan-300) 12%, transparent);
+
   --color-background: var(--palette-ink-900);
   --color-surface: var(--palette-ink-800);
   --color-surface-sunken: color-mix(in srgb, var(--palette-ink-900) 50%, var(--palette-ink-800));

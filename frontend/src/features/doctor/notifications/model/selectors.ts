@@ -1,3 +1,4 @@
+import type { MessageKey } from '@/i18n';
 import { dayDiffFromToday } from '@/utils/dates';
 
 import type { NotificationListFilters } from './filters';
@@ -18,10 +19,10 @@ export const NOTIFICATION_SORTS = ['newest', 'oldest', 'priority'] as const;
 
 export type NotificationSort = (typeof NOTIFICATION_SORTS)[number];
 
-export const NOTIFICATION_SORT_LABELS: Record<NotificationSort, string> = {
-  newest: 'Newest first',
-  oldest: 'Oldest first',
-  priority: 'Priority',
+export const NOTIFICATION_SORT_LABELS: Record<NotificationSort, MessageKey> = {
+  newest: 'notifications.sort.newest',
+  oldest: 'notifications.sort.oldest',
+  priority: 'notifications.sort.priority',
 };
 
 export function isNotificationSort(value: string): value is NotificationSort {
@@ -157,17 +158,17 @@ export function countNotificationViews(
 
 export type NotificationGroupKey = 'pinned' | 'today' | 'yesterday' | 'thisWeek' | 'older';
 
-export const NOTIFICATION_GROUP_LABELS: Record<NotificationGroupKey, string> = {
-  pinned: 'Pinned',
-  today: 'Today',
-  yesterday: 'Yesterday',
-  thisWeek: 'Earlier this week',
-  older: 'Older',
+export const NOTIFICATION_GROUP_LABELS: Record<NotificationGroupKey, MessageKey> = {
+  pinned: 'notifications.group.pinned',
+  today: 'notifications.group.today',
+  yesterday: 'notifications.group.yesterday',
+  thisWeek: 'notifications.group.thisWeek',
+  older: 'notifications.group.older',
 };
 
 export interface NotificationGroup {
   readonly key: NotificationGroupKey;
-  readonly label: string;
+  readonly labelKey: MessageKey;
   readonly notifications: readonly DoctorNotification[];
 }
 
@@ -195,7 +196,7 @@ export function groupNotifications(
   if (sort === 'priority') return null;
   const groups: {
     key: NotificationGroupKey;
-    label: string;
+    labelKey: MessageKey;
     notifications: DoctorNotification[];
   }[] = [];
   for (const notification of rows) {
@@ -204,7 +205,7 @@ export function groupNotifications(
       : dateGroupOf(notification.createdAt);
     const last = groups[groups.length - 1];
     if (last?.key === key) last.notifications.push(notification);
-    else groups.push({ key, label: NOTIFICATION_GROUP_LABELS[key], notifications: [notification] });
+    else groups.push({ key, labelKey: NOTIFICATION_GROUP_LABELS[key], notifications: [notification] });
   }
   return groups;
 }

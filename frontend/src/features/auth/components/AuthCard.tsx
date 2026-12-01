@@ -34,7 +34,8 @@ export function AuthCard({
 }: AuthCardProps) {
   const card = surface === 'card';
   return (
-    <div className="w-full max-w-md">
+    // Above the decorative backdrop layer the auth screens draw behind it.
+    <div className="relative z-[1] w-full max-w-md">
       {showLogo ? (
         <div className="mb-8 flex justify-center">
           <Logo size="lg" label="Medora" />

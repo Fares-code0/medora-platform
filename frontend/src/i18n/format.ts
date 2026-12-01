@@ -171,6 +171,26 @@ export function formatRelative(
   return formatter.format(amount, unit);
 }
 
+const numericRelativeFormatters = new Map<Locale, Intl.RelativeTimeFormat>();
+
+/**
+ * `formatRelative` with `numeric: 'always'`: "1 week ago", "in 1 month" —
+ * never the words Intl substitutes for ±1 ("last week", "next month"), for
+ * labels that must read as a distance rather than a calendar name.
+ */
+export function formatRelativeNumeric(
+  amount: number,
+  unit: Intl.RelativeTimeFormatUnit,
+  locale: Locale = activeLocale,
+): string {
+  let formatter = numericRelativeFormatters.get(locale);
+  if (formatter === undefined) {
+    formatter = new Intl.RelativeTimeFormat(`${locale}-u-nu-latn`, { numeric: 'always' });
+    numericRelativeFormatters.set(locale, formatter);
+  }
+  return formatter.format(amount, unit);
+}
+
 /** "Mar 12, 2026, 14:30" */
 export function formatDateTime(value: DateInput, locale: Locale = activeLocale): string {
   return formatDateWith(

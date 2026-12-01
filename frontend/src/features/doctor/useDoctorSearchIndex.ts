@@ -12,7 +12,7 @@ import { useLabTestsQuery } from './labs/api/useLabTestsQuery';
 import { useMedicalRecordsQuery } from './medical-records/api/useMedicalRecordsQuery';
 import { usePatientsQuery } from './patients/api/usePatientsQuery';
 import { usePrescriptionsQuery } from './pharmacy/api/usePrescriptionsQuery';
-import { SETTINGS_SECTIONS } from './settings/model/types';
+import { SETTINGS_GROUP_LABELS, SETTINGS_SECTIONS } from './settings/model/types';
 
 /**
  * The doctor workspace's search index — D-26.
@@ -368,15 +368,17 @@ export function useDoctorSearchIndex(): ShellSearchValue {
     }
 
     for (const section of SETTINGS_SECTIONS) {
+      const label = t(section.labelKey);
+      const settings = t('shell.settings');
       push(
         'destination',
         {
           id: `settings-${section.id}`,
-          label: section.label,
-          hint: `Settings · ${section.group}`,
+          label,
+          hint: `${settings} · ${t(SETTINGS_GROUP_LABELS[section.group])}`,
           path: routes.doctor.settings(section.id),
         },
-        [`${section.label} settings`, section.label],
+        [`${label} ${settings}`, label],
       );
     }
 

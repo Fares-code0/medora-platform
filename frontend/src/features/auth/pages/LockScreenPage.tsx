@@ -13,6 +13,7 @@ import { ReauthLockoutError, type AuthErrorCode } from '@/types/auth';
 
 import { AuthCard, AuthFormError } from '../components';
 import { authErrorKey } from '../error-message';
+import { AuthBackdrop } from '../layout/AuthBackdrop';
 
 /**
  * Unlocking is `POST /me/password/verify` (A-12a), which shares sign-in's
@@ -81,8 +82,10 @@ export default function LockScreenPage() {
   };
 
   return (
-    <div className="relative flex min-h-dvh items-center justify-center bg-background px-4 py-10">
-      <div className="absolute end-4 top-4">
+    <div className="auth-ground relative isolate flex min-h-dvh items-center justify-center px-4 py-10">
+      {/* The same medical ground as the guest screens (AuthLayout). */}
+      <AuthBackdrop />
+      <div className="absolute end-4 top-4 z-[1]">
         <ThemeSwitch />
       </div>
 

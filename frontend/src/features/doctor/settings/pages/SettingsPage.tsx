@@ -7,6 +7,7 @@ import { ErrorState, Skeleton } from '@/components/feedback';
 import { SettingsLayout } from '@/components/layout';
 import { AvailabilitySection } from '@/features/doctor/appointments';
 import { notificationCapabilities } from '@/features/doctor/notifications';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import { useSettingsQuery } from '../api/useSettingsQueries';
@@ -63,9 +64,10 @@ export function SettingsPage({
   buildSectionPath = doctorSectionPath,
   backHref = routes.doctor.overview,
   sections,
-  title = 'Settings',
-  caption = 'Manage your profile, account, and workspace preferences.',
+  title,
+  caption,
 }: SettingsPageProps = {}) {
+  const t = useT();
   const { section } = useParams<{ section: string }>();
   const navigate = useNavigate();
   const query = useSettingsQuery();
@@ -80,10 +82,10 @@ export function SettingsPage({
 
   return (
     <SettingsLayout
-      title={title}
-      caption={caption}
+      title={title ?? t('shell.settings')}
+      caption={caption ?? t('settings.shell.caption')}
       backHref={backHref}
-      backLabel="Back to Overview"
+      backLabel={t('settings.shell.back')}
       navigation={
         <SettingsNav
           active={section}
@@ -106,8 +108,8 @@ export function SettingsPage({
        */}
       {meta ? (
         <div className="mb-5 max-lg:sr-only">
-          <h2 className="text-h4 font-semibold text-text-primary">{meta.label}</h2>
-          <p className="mt-0.5 text-body-sm text-text-secondary">{meta.description}</p>
+          <h2 className="text-h4 font-semibold text-text-primary">{t(meta.labelKey)}</h2>
+          <p className="mt-0.5 text-body-sm text-text-secondary">{t(meta.descriptionKey)}</p>
         </div>
       ) : null}
 
@@ -115,8 +117,8 @@ export function SettingsPage({
         <SectionSkeleton />
       ) : query.isError || !query.data ? (
         <ErrorState
-          title="Couldn't load your settings"
-          description="Something went wrong. Please try again."
+          title={t('settings.shell.loadError')}
+          description={t('settings.shell.loadErrorBody')}
           onRetry={() => void query.refetch()}
         />
       ) : (
