@@ -38,8 +38,13 @@ function tabClasses(active: boolean): string {
  * one line in a fifth of a phone. A single word too long for the tab is
  * given a short label instead (`shortLabelKey`), so the clamp is a backstop,
  * not the layout.
+ *
+ * The clamp's box is exactly two line boxes tall, so the line box must hold
+ * the tallest script it shows: caption's 1rem leading clips the descenders
+ * and marks of an Arabic or Persian system font (ي in «المواعيد», ی in
+ * «بیماران»). 1.25rem gives them room in every locale.
  */
-const TAB_LABEL_CLASSES = 'line-clamp-2 max-w-full break-words text-center';
+const TAB_LABEL_CLASSES = 'line-clamp-2 max-w-full break-words text-center leading-[1.25rem]';
 
 function Tab({
   item,

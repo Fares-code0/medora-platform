@@ -115,6 +115,8 @@ describe('BottomTabBar labels', () => {
       expect(target).toHaveClass('min-h-12', 'flex-1', 'min-w-0');
       const label = target.querySelector('span:last-child');
       expect(label, target.textContent ?? '').toHaveClass('line-clamp-2', 'break-words');
+      // The clamp clips at two line boxes; caption's 1rem cuts Arabic/Persian marks.
+      expect(label).toHaveClass('leading-[1.25rem]');
       expect(label).not.toHaveClass('truncate');
     }
   });
