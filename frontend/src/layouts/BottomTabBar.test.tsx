@@ -113,6 +113,9 @@ describe('BottomTabBar labels', () => {
     for (const target of targets) {
       // ≥44px targets (UX §5.3): min-h-12 is 48px; the label never shrinks it.
       expect(target).toHaveClass('min-h-12', 'flex-1', 'min-w-0');
+      // Top-aligned, so a two-line label never lifts its icon above the others'.
+      expect(target).toHaveClass('justify-start', 'py-1.5');
+      expect(target).not.toHaveClass('justify-center');
       const label = target.querySelector('span:last-child');
       expect(label, target.textContent ?? '').toHaveClass('line-clamp-2', 'break-words');
       // The clamp clips at two line boxes; caption's 1rem cuts Arabic/Persian marks.
