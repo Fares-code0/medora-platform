@@ -179,6 +179,8 @@ describe('the desk queue', () => {
       await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD),
     ).getAllByRole('listitem')[0] as HTMLElement;
     expect(within(row).getByText('Appointment APT-7002')).toBeInTheDocument();
+    // Named once: the bare reference line is not repeated under it.
+    expect(within(row).queryByText('APT-7002')).toBeNull();
     expect(within(row).getByText('Not available')).toBeInTheDocument();
     expect(reads.book).not.toHaveBeenCalled();
     expect(screen.queryByText("Couldn't load your appointment book")).toBeNull();

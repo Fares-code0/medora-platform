@@ -366,11 +366,13 @@ export function RescheduleRequestsPage({
                           <p dir="auto" className="text-body-sm font-medium text-text-primary">
                             {patient}
                           </p>
-                          {atDesk ? (
+                          {atDesk && request.context === undefined ? null : atDesk ? (
                             /*
                              * The desk has no appointment-detail page, and the
                              * doctor's is not one it may open: the reference
-                             * is shown, not linked.
+                             * is shown, not linked. A bare row (no embedded
+                             * details) is already named "Appointment APT-…"
+                             * above, so the reference is not repeated.
                              */
                             <span
                               className="mt-0.5 inline-block font-mono text-caption text-text-secondary"

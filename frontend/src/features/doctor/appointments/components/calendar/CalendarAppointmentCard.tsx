@@ -105,7 +105,9 @@ export function CalendarAppointmentCard({
               {zoneNote}
             </span>
           )}
-          <span className="truncate font-medium text-text-primary">{appointment.patient.name}</span>
+          <span dir="auto" className="truncate font-medium text-text-primary">
+            {appointment.patient.name}
+          </span>
         </span>
       </button>
     );
@@ -140,7 +142,7 @@ export function CalendarAppointmentCard({
           {zoneNote}
         </span>
       )}
-      <span className="truncate text-body-sm font-medium text-text-primary">
+      <span dir="auto" className="truncate text-body-sm font-medium text-text-primary">
         {appointment.patient.name}
       </span>
       {/* #101: Day/Week cards have the width for the hospital as its own line. */}

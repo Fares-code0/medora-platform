@@ -290,6 +290,11 @@ describe('month view chips', () => {
     expect(label).not.toContain('⁦');
   });
 
+  it('gives the visible patient name its own direction, so it truncates at its own end', () => {
+    renderMonth([CASES.named]);
+    expect(within(chip()).getByText('Layla Haddad')).toHaveAttribute('dir', 'auto');
+  });
+
   describe('in Arabic', () => {
     afterEach(() => {
       window.localStorage.clear();
