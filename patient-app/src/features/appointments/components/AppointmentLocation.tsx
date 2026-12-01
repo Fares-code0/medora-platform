@@ -44,8 +44,18 @@ export function AppointmentLocation({
   const theme = useTheme();
   const t = useT();
   const title = t('appointment.location.title');
+  // Each part is the server's text; each is isolated so a Latin street
+  // name cannot reorder the Arabic sentence around it, or the reverse.
+  const parts =
+    location === null || location === undefined
+      ? []
+      : [location.name, location.addressLine, location.city].filter(
+          (part): part is string => part !== null && part.trim() !== '',
+        );
 
-  if (location === null || location === undefined) {
+  // No location, or one whose every part is blank, says nothing a patient can
+  // use: show the unavailable state rather than an empty row.
+  if (location === null || location === undefined || parts.length === 0) {
     return (
       <View
         accessible
@@ -66,11 +76,6 @@ export function AppointmentLocation({
     );
   }
 
-  // Each part is the server's text; each is isolated so a Latin street
-  // name cannot reorder the Arabic sentence around it, or the reverse.
-  const parts = [location.name, location.addressLine, location.city].filter(
-    (part): part is string => part !== null && part.trim() !== '',
-  );
   const place = parts
     .map(isolate)
     .reduce((spoken, part) => t('a11y.listSeparator', { title: spoken, value: part }));

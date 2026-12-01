@@ -94,6 +94,19 @@ describe('AppointmentLocation', () => {
     expect(view.queryByTestId('appointment-location-name')).toBeNull();
   });
 
+  it('treats a location whose every part is blank as unavailable, without throwing', () => {
+    const view = renderWithProviders(
+      <AppointmentLocation
+        location={{ ...REAL_SHAPED, name: '   ', addressLine: null, city: '' }}
+      />,
+    );
+
+    expect(view.getByTestId('appointment-location-unavailable').props.accessibilityLabel).toBe(
+      'Location not available',
+    );
+    expect(view.queryByTestId('appointment-location')).toBeNull();
+  });
+
   it('renders in Arabic, both states', () => {
     const missing = renderWithProviders(<AppointmentLocation location={null} />, {
       locale: 'ar',
