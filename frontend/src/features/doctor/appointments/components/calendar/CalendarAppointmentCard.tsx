@@ -1,5 +1,5 @@
 import { StatusBadge } from '@/components/patterns';
-import { isolateLtr, useT } from '@/i18n';
+import { isolate, isolateLtr, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { formatTimeIn } from '../../model/clinic-time';
@@ -8,11 +8,12 @@ import {
   APPOINTMENT_STATUS_META,
   type Appointment,
 } from '../../model/types';
+import { AppointmentHospitalLine } from '../AppointmentCells';
 
 /**
  * Appointment card for the calendar views (UX 2.4). Two densities:
- * `full` (Day/Week — time, patient, status) and `chip` (Month cells —
- * one line). Every card is a real button (keyboard-operable) opening
+ * `full` (Day/Week — time, patient, hospital, status) and `chip` (Month
+ * cells — one line; the hospital in its label and tooltip). Every card is a real button (keyboard-operable) opening
  * the details drawer; urgent/high priority carries a visible badge,
  * never color alone.
  */
@@ -49,11 +50,27 @@ export function CalendarAppointmentCard({
   const showPriority = appointment.priority === 'high' || appointment.priority === 'urgent';
 
   if (density === 'chip') {
+    /*
+     * #101: a month cell is ~110px wide and already truncates the patient,
+     * so a visible hospital line would only ever read "Riy…". The chip names
+     * the hospital in its accessible label and its tooltip instead; a click
+     * opens the drawer, which shows it in full. Absent (an older server) adds
+     * nothing, as everywhere else. Names travel first-strong isolated, so an
+     * Arabic name keeps its order inside the label and vice versa.
+     */
+    const hospitalPart =
+      appointment.hospital === undefined
+        ? ''
+        : appointment.hospital === null
+          ? `${t('appointmentDetail.hospitalNone')}, `
+          : `${isolate(appointment.hospital.name)}, `;
+    const label = `${formatTime(appointment.dateTime)}${zoneNote === null ? '' : ` (${zoneNote})`} ${isolate(appointment.patient.name)}, ${hospitalPart}${statusMeta.label}`;
     return (
       <button
         type="button"
         onClick={() => onOpen(appointment)}
-        aria-label={`${formatTime(appointment.dateTime)}${zoneNote === null ? '' : ` (${zoneNote})`} ${appointment.patient.name}, ${statusMeta.label}`}
+        aria-label={label}
+        title={label}
         className={cn(
           'flex w-full items-center gap-1 truncate rounded-control border border-border bg-surface px-1.5 py-0.5 text-start text-caption',
           'transition-colors duration-fast ease-out hover:border-primary hover:bg-primary-subtle',
@@ -105,6 +122,8 @@ export function CalendarAppointmentCard({
       <span className="truncate text-body-sm font-medium text-text-primary">
         {appointment.patient.name}
       </span>
+      {/* #101: Day/Week cards have the width for the hospital as its own line. */}
+      <AppointmentHospitalLine appointment={appointment} className="max-w-full" />
       <span className="flex items-center justify-between gap-2">
         <span className="truncate text-caption text-text-tertiary">{appointment.visitType}</span>
         <StatusBadge status={statusMeta.kind} label={statusMeta.label} />

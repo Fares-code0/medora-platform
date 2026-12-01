@@ -212,7 +212,7 @@ export const tr: PartialMessages = {
   'nav.reports': 'Raporlar',
 
   // Navigation — administrator
-  'nav.clinicOverview': 'Klinik genel bakışı',
+  'nav.clinicOverview': 'Hastane genel bakışı',
   'nav.section.liveOperations': 'Canlı işleyiş',
   'nav.doctors': 'Doktorlar',
   'nav.queue': 'Sıra',
@@ -230,8 +230,11 @@ export const tr: PartialMessages = {
   'nav.communications': 'İletişim izleme',
   'nav.logs': 'Sistem günlükleri',
   'nav.announcements': 'Duyurular',
-  'nav.policies': 'Klinik politikaları',
+  'nav.policies': 'Hastane politikaları',
   'nav.templates': 'Belge şablonları',
+  // Page titles of the same two sections (#49), so the heading matches the menu.
+  'admin.section.clinic': 'Hastane genel bakışı',
+  'admin.section.policies': 'Hastane politikaları',
   'nav.section.account': 'Hesap',
 
   // Shared states

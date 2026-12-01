@@ -278,9 +278,8 @@ const receptionWorkspace = staffWorkspace(
           path: 'appointments',
           handle: { titleKey: 'nav.appointments' } satisfies RouteHandle,
           lazy: async () => {
-            const { AppointmentOversightSection } = await import(
-              '@/features/admin/appointments/AppointmentOversightSection'
-            );
+            const { AppointmentOversightSection } =
+              await import('@/features/admin/appointments/AppointmentOversightSection');
             return { Component: AppointmentOversightSection };
           },
         },
@@ -301,6 +300,27 @@ const receptionWorkspace = staffWorkspace(
       path: 'waiting-room',
       handle: { titleKey: 'admin.section.waitingRoom' } satisfies RouteHandle,
       lazy: clinicOperationsLoaders.waitingRoom,
+    },
+    /*
+     * The reschedule-request queue (ADR-049, #94): the doctor's screen in its
+     * desk form. Same capability as the API and the sidebar item, so a
+     * revoked grant closes the deep link too. The server scopes the queue to
+     * the receptionist's hospital (403 `hospital_scope_required` without
+     * one); the page sends no hospital and offers no picker.
+     */
+    {
+      element: <RequirePermission permission="appointments.manageOwn" />,
+      children: [
+        {
+          path: 'reschedule-requests',
+          handle: { titleKey: 'route.rescheduleRequests' } satisfies RouteHandle,
+          lazy: async () => {
+            const { RescheduleRequestsPage } =
+              await import('@/features/doctor/appointments/pages/RescheduleRequestsPage');
+            return { Component: () => <RescheduleRequestsPage workspace="reception" /> };
+          },
+        },
+      ],
     },
   ],
   // Identifiers on the oversight rows go through the ADM-10 gate; reception

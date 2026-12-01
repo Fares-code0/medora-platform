@@ -30,7 +30,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { formatDateTime, useT, type TranslateFn } from '@/i18n';
+import { formatDateTime, isolate, useT, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 import { runExport, type ExportDataset } from '@/utils/export';
@@ -677,7 +677,7 @@ export function AppointmentsPage() {
             { kind: 'propose-slots', slots, reason },
             t('appointments.toast.proposed', {
               count: slots.length,
-              patient: appointment.patient.name,
+              patient: isolate(appointment.patient.name),
             }),
           )
         }

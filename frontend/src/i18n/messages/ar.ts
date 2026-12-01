@@ -211,7 +211,7 @@ export const ar: Messages = {
   'nav.reports': 'التقارير',
 
   // Navigation — administrator
-  'nav.clinicOverview': 'نظرة عامة على العيادة',
+  'nav.clinicOverview': 'نظرة عامة على المستشفى',
   'nav.section.liveOperations': 'العمليات الجارية',
   'nav.doctors': 'الأطباء',
   'nav.queue': 'قائمة الانتظار',
@@ -229,7 +229,7 @@ export const ar: Messages = {
   'nav.communications': 'مراقبة المراسلات',
   'nav.logs': 'سجلات النظام',
   'nav.announcements': 'الإعلانات',
-  'nav.policies': 'سياسات العيادة',
+  'nav.policies': 'سياسات المستشفى',
   'nav.templates': 'قوالب المستندات',
   'nav.section.account': 'الحساب',
 
@@ -450,7 +450,7 @@ export const ar: Messages = {
   /* ── Administration sections (SECTION_META) ───────────────── */
   'admin.section.overview': 'نظرة عامة',
   'admin.section.overview.description': 'صحة المنصة والتنبيهات الأمنية والأعمال التي تنتظرك.',
-  'admin.section.clinic': 'نظرة عامة على العيادة',
+  'admin.section.clinic': 'نظرة عامة على المستشفى',
   'admin.section.clinic.description': 'لمحة مباشرة عن نشاط العيادة اليوم ومعدل الاستخدام.',
   'admin.section.doctors': 'الأطباء',
   'admin.section.doctors.description': 'انضمام الأطباء والتحقق منهم ووضع كل طبيب على المنصة.',
@@ -479,7 +479,7 @@ export const ar: Messages = {
   'admin.section.resources.description': 'المعدات ومخزون المستهلكات في العيادة.',
   'admin.section.announcements': 'الإعلانات',
   'admin.section.announcements.description': 'إشعارات داخلية لفريق العيادة.',
-  'admin.section.policies': 'سياسات العيادة',
+  'admin.section.policies': 'سياسات المستشفى',
   'admin.section.policies.description': 'سياسات التشغيل ووثائق الامتثال.',
   'admin.section.templates': 'قوالب المستندات',
   'admin.section.templates.description': 'قوالب مستندات سريرية قابلة لإعادة الاستخدام.',
@@ -888,6 +888,8 @@ export const ar: Messages = {
   'rescheduleRequests.forbidden.title': 'لا يمكنك عرض طلبات تغيير المواعيد هنا',
   'rescheduleRequests.forbidden.body':
     'لا يملك حسابك صلاحية الوصول إلى هذه القائمة في هذا المستشفى. لن تغيّر إعادة المحاولة ذلك؛ اطلب من المسؤول إن كنت بحاجة إليها.',
+  'rescheduleRequests.forbidden.noHospital':
+    'حسابك غير مرتبط بمكتب استقبال في أي مستشفى، لذا لا توجد قائمة لعرضها. اطلب من المسؤول ربط حسابك بمستشفى.',
   'rescheduleRequests.approve': 'قبول',
   'rescheduleRequests.approveLabel': 'قبول طلب تغيير الموعد للمريض {patient}',
   'rescheduleRequests.reject': 'رفض',
@@ -915,6 +917,8 @@ export const ar: Messages = {
   'rescheduleRequests.error.notPending':
     'لم يعد هذا الطلب معلّقًا: سحبه المريض، أو تغيّر الموعد، أو بُتّ فيه مسبقًا. حُدّثت القائمة.',
   'rescheduleRequests.error.notFound': 'لم يعد هذا الطلب في جدولك. حُدّثت القائمة.',
+  'rescheduleRequests.error.notFoundDesk':
+    'لم يعد هذا الطلب في قائمة هذا المستشفى. حُدّثت القائمة.',
   'rescheduleRequests.error.stale':
     'تغيّر الموعد أثناء اتخاذك القرار. حُدّثت القائمة؛ حاول مرة أخرى.',
   'rescheduleRequests.error.generic': 'لم يتغيّر شيء. حاول مرة أخرى.',

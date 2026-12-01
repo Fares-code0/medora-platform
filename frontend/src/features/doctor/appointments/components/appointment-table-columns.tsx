@@ -4,6 +4,7 @@ import { formatDateIn, formatTimeIn, relativeDayIn } from '../model/clinic-time'
 import { type Appointment, type AppointmentAction } from '../model/types';
 
 import {
+  AppointmentHospitalLine,
   AppointmentPatientCell,
   AppointmentPriorityBadge,
   AppointmentStatusBadge,
@@ -95,10 +96,19 @@ export function buildAppointmentColumns(callbacks: {
     {
       id: 'time',
       header: 'Time',
+      /*
+       * The hospital (#101) rides under the time as a secondary line: the time
+       * is read on that hospital's clock, so the two belong together, and no
+       * fourteenth column is spent on it. Long names truncate at a fixed
+       * width with the full name in the tooltip.
+       */
       cell: (a) => (
-        <span className="whitespace-nowrap tabular-nums">
-          {formatTimeIn(a.dateTime, a.timeZone ?? zone)}
-        </span>
+        <div className="flex min-w-0 flex-col">
+          <span className="whitespace-nowrap tabular-nums">
+            {formatTimeIn(a.dateTime, a.timeZone ?? zone)}
+          </span>
+          <AppointmentHospitalLine appointment={a} className="max-w-[12rem]" />
+        </div>
       ),
     },
     {

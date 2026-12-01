@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { ContentHeader } from '@/components/layout';
-import { formatDateWith, useT, type MessageKey } from '@/i18n';
+import { formatDateWith, isolate, useT, type MessageKey } from '@/i18n';
 
 function greetingForHour(hour: number): MessageKey {
   if (hour < 12) return 'dashboard.greeting.morning';
@@ -41,7 +41,10 @@ export function DashboardGreeting({ name, summary, actions }: DashboardGreetingP
     <div data-dashboard-greeting className="pt-1">
       <ContentHeader
         showCaption
-        title={t(greetingForHour(now.getHours()), { name })}
+        // The name is first-strong isolated (FSI … PDI): the title is a plain
+        // string, so a `<bdi>` cannot be placed, and an Arabic name in an English
+        // greeting (or a Latin one in an Arabic greeting) must keep its own order.
+        title={t(greetingForHour(now.getHours()), { name: isolate(name) })}
         caption={summary === undefined ? today : `${today} · ${summary}`}
         actions={actions}
       />

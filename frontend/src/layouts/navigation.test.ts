@@ -219,6 +219,8 @@ describe('Queue and Waiting Room ownership', () => {
     expect(ids(receptionNavigation)).toEqual([
       'home',
       'appointments',
+      // The desk's reschedule-request queue (#94), next to the appointments it moves.
+      'reschedule-requests',
       'queue',
       'waiting-room',
       'patients',
@@ -265,6 +267,63 @@ describe('Queue and Waiting Room ownership', () => {
       section.items.map((entry) => entry.path),
     );
     expect(paths.some((path) => /queue|waiting-room/.test(path))).toBe(false);
+  });
+});
+
+/**
+ * #94: the front desk's reschedule-request queue — its own reception path,
+ * gated on the capability the API requires, never a doctor route.
+ */
+describe('reception reschedule-request entry', () => {
+  const entry = receptionNavigation.sections
+    .flatMap((section) => section.items)
+    .find((item) => item.id === 'reschedule-requests');
+
+  it('points at the reception route, gated on appointments.manageOwn', () => {
+    expect(entry).toMatchObject({
+      labelKey: 'nav.appointmentsRescheduleRequests',
+      path: '/reception/reschedule-requests',
+      requiredPermission: 'appointments.manageOwn',
+    });
+    expect(entry?.path.startsWith('/doctor')).toBe(false);
+    expect(entry?.icon.displayName).toBe('CalendarClock');
+  });
+
+  it('leaves the reception bottom bar as it was', () => {
+    expect(receptionNavigation.bottomTabIds).toEqual(['home', 'appointments', 'patients']);
+  });
+});
+
+/**
+ * #49: the administrator's two clinic-era section names now say "Hospital",
+ * in every supported locale — no locale falls back to English for them.
+ */
+describe('hospital terminology in every locale', () => {
+  let catalogues: Record<(typeof LOCALE_CODES)[number], PartialMessages>;
+  beforeAll(async () => {
+    catalogues = await loadAllCatalogues();
+  });
+
+  const expected = {
+    en: ['Hospital Overview', 'Hospital Policies'],
+    ar: ['نظرة عامة على المستشفى', 'سياسات المستشفى'],
+    fa: ['نمای کلی بیمارستان', 'سیاست‌های بیمارستان'],
+    fr: ['Vue d’ensemble de l’hôpital', 'Politiques de l’hôpital'],
+    tr: ['Hastane genel bakışı', 'Hastane politikaları'],
+  } as const;
+
+  it.each(LOCALE_CODES)('%s names both in the menu and as the page title', (code) => {
+    const messages = catalogues[code];
+    expect([messages['nav.clinicOverview'], messages['nav.policies']]).toEqual(expected[code]);
+    expect([messages['admin.section.clinic'], messages['admin.section.policies']]).toEqual(
+      expected[code],
+    );
+  });
+
+  it('keeps the menu items on the same keys', () => {
+    const items = adminNavigation.sections.flatMap((section) => section.items);
+    expect(items.find((item) => item.id === 'clinic')?.labelKey).toBe('nav.clinicOverview');
+    expect(items.find((item) => item.id === 'policies')?.labelKey).toBe('nav.policies');
   });
 });
 

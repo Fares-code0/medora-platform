@@ -207,7 +207,7 @@ export const fa: PartialMessages = {
   'nav.reports': 'گزارش‌ها',
 
   // Navigation — administrator
-  'nav.clinicOverview': 'نمای کلی درمانگاه',
+  'nav.clinicOverview': 'نمای کلی بیمارستان',
   'nav.section.liveOperations': 'عملیات جاری',
   'nav.doctors': 'پزشکان',
   'nav.queue': 'نوبت‌دهی',
@@ -225,8 +225,11 @@ export const fa: PartialMessages = {
   'nav.communications': 'پایش مکاتبات',
   'nav.logs': 'گزارش‌های سامانه',
   'nav.announcements': 'اطلاعیه‌ها',
-  'nav.policies': 'سیاست‌های درمانگاه',
+  'nav.policies': 'سیاست‌های بیمارستان',
   'nav.templates': 'الگوهای سند',
+  // Page titles of the same two sections (#49), so the heading matches the menu.
+  'admin.section.clinic': 'نمای کلی بیمارستان',
+  'admin.section.policies': 'سیاست‌های بیمارستان',
   'nav.section.account': 'حساب کاربری',
 
   // Shared states

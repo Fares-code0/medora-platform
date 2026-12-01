@@ -2,6 +2,7 @@ import { AlertTriangle, ArrowUp } from 'lucide-react';
 
 import { StatusBadge } from '@/components/patterns';
 import { Avatar, Badge } from '@/components/ui';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import {
@@ -35,6 +36,48 @@ export function AppointmentPatientCell({ appointment }: { appointment: Appointme
       </span>
       {appointment.isNewPatient ? <Badge variant="info">New</Badge> : null}
     </div>
+  );
+}
+
+/**
+ * The appointment's hospital as a compact secondary line (#101) — the table's
+ * Time cell and the Day/Week calendar cards. Same semantics as the details
+ * drawer: a name the server sent is shown as sent, `null` (the server saying
+ * there is none) reads "No hospital recorded", and absent (an older server)
+ * draws nothing rather than borrowing the doctor's current hospital.
+ *
+ * A long name truncates; the full name stays in the `title` tooltip. `<bdi>`
+ * keeps an Arabic name in its own order inside an LTR row, and a Latin one in
+ * an RTL row.
+ */
+export function AppointmentHospitalLine({
+  appointment,
+  className,
+}: {
+  appointment: Appointment;
+  className?: string;
+}) {
+  const t = useT();
+  if (appointment.hospital === undefined) return null;
+  if (appointment.hospital === null) {
+    return (
+      <span
+        data-hospital="none"
+        className={cn('block truncate text-caption text-text-tertiary', className)}
+      >
+        {t('appointmentDetail.hospitalNone')}
+      </span>
+    );
+  }
+  const { name } = appointment.hospital;
+  return (
+    <span
+      data-hospital=""
+      title={name}
+      className={cn('block truncate text-caption text-text-secondary', className)}
+    >
+      <bdi>{name}</bdi>
+    </span>
   );
 }
 

@@ -215,11 +215,12 @@ export function useResolveTimeOffMutation() {
 /** The doctor's weekly working hours (DEC-005, API §3.8). */
 export const availabilityKey = [...appointmentKeys.all, 'availability'] as const;
 
-export function useAvailabilityQuery() {
+export function useAvailabilityQuery(options?: { readonly enabled?: boolean }) {
   return useQuery({
     queryKey: availabilityKey,
     queryFn: () => availabilityService.get(),
     staleTime: 30_000,
+    enabled: options?.enabled ?? true,
   });
 }
 

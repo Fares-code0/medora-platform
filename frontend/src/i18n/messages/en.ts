@@ -226,7 +226,7 @@ export const en = {
   'nav.reports': 'Reports',
 
   /* ── Navigation — administrator ─────────────────────────────── */
-  'nav.clinicOverview': 'Clinic Overview',
+  'nav.clinicOverview': 'Hospital Overview',
   'nav.section.liveOperations': 'Live operations',
   'nav.doctors': 'Doctors',
   'nav.queue': 'Queue',
@@ -244,7 +244,7 @@ export const en = {
   'nav.communications': 'Communication Monitoring',
   'nav.logs': 'System Logs',
   'nav.announcements': 'Announcements',
-  'nav.policies': 'Clinic Policies',
+  'nav.policies': 'Hospital Policies',
   'nav.templates': 'Document Templates',
   'nav.section.account': 'Account',
 
@@ -445,7 +445,7 @@ export const en = {
   'admin.section.overview': 'Overview',
   'admin.section.overview.description':
     'Platform health, security alerts and the work waiting on you.',
-  'admin.section.clinic': 'Clinic Overview',
+  'admin.section.clinic': 'Hospital Overview',
   'admin.section.clinic.description': 'Live snapshot of today’s clinic activity and utilization.',
   'admin.section.doctors': 'Doctors',
   'admin.section.doctors.description':
@@ -476,7 +476,7 @@ export const en = {
   'admin.section.resources.description': 'Equipment and consumable stock across the clinic.',
   'admin.section.announcements': 'Announcements',
   'admin.section.announcements.description': 'Internal notices for the clinic team.',
-  'admin.section.policies': 'Clinic Policies',
+  'admin.section.policies': 'Hospital Policies',
   'admin.section.policies.description': 'Operating policies and compliance documents.',
   'admin.section.templates': 'Document Templates',
   'admin.section.templates.description': 'Reusable clinical document templates.',
@@ -870,6 +870,8 @@ export const en = {
   'rescheduleRequests.forbidden.title': "You can't view reschedule requests here",
   'rescheduleRequests.forbidden.body':
     'Your account does not have access to this queue at this hospital. Retrying will not change that; ask an administrator if you need it.',
+  'rescheduleRequests.forbidden.noHospital':
+    'Your account is not assigned to a hospital desk, so there is no queue to show. Ask an administrator to link your account to a hospital.',
   'rescheduleRequests.approve': 'Approve',
   'rescheduleRequests.approveLabel': 'Approve the reschedule request for {patient}',
   'rescheduleRequests.reject': 'Reject',
@@ -899,6 +901,8 @@ export const en = {
     'This request is no longer pending: the patient withdrew it, the appointment changed, or it was already decided. The list has been refreshed.',
   'rescheduleRequests.error.notFound':
     'This request is no longer in your book. The list has been refreshed.',
+  'rescheduleRequests.error.notFoundDesk':
+    'This request is no longer in this hospital’s queue. The list has been refreshed.',
   'rescheduleRequests.error.stale':
     'The appointment changed while you were deciding. The list has been refreshed; try again.',
   'rescheduleRequests.error.generic': 'Nothing was changed. Try again.',

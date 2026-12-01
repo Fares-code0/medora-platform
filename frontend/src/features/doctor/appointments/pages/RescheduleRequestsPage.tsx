@@ -58,6 +58,11 @@ import type { Appointment } from '../model/types';
  * Times are shown on the wall clock of the request's hospital when the row
  * names it, else on the clinic's (`clinicTimezone`), as the published slots
  * they were requested from are.
+ *
+ * The reception desk serves the same screen at `/reception/reschedule-requests`
+ * (`workspace="reception"`, #94). The endpoint is the same; the server answers
+ * with the desk's hospital's queue only, or 403 `hospital_scope_required` for a
+ * receptionist with no hospital. The page never sends or chooses a hospital.
  */
 
 const STATUS_KEY: Readonly<Record<RescheduleRequestStatus, MessageKey>> = {
@@ -95,12 +100,32 @@ function isSlotTaken(error: unknown): boolean {
   return isApiError(error) && error.kind === 'conflict' && error.code === 'slot_taken';
 }
 
+/**
+ * Whose queue the page is serving. `doctor` is the doctor's own book under
+ * `/doctor/appointments`; `reception` is the front desk's, under
+ * `/reception`, where the server scopes the same endpoint to the hospital the
+ * receptionist works at. The desk has no appointment-detail page, no
+ * practitioner availability and no book of its own, so in that form the page
+ * links nowhere doctor-only and reads only the queue.
+ */
+export type RescheduleQueueWorkspace = 'doctor' | 'reception';
+
 /** The sentence for a refusal other than `slot_taken`. */
-function refusalMessage(t: TranslateFn, error: unknown): string {
+function refusalMessage(
+  t: TranslateFn,
+  error: unknown,
+  workspace: RescheduleQueueWorkspace = 'doctor',
+): string {
   if (isApiError(error)) {
     // 503 `service_unavailable`: the doctor's schedule is locked mid-change.
     if (error.code === 'service_unavailable') return t('appointments.error.scheduleBusy');
-    if (error.kind === 'not_found') return t('rescheduleRequests.error.notFound');
+    if (error.kind === 'not_found') {
+      return t(
+        workspace === 'reception'
+          ? 'rescheduleRequests.error.notFoundDesk'
+          : 'rescheduleRequests.error.notFound',
+      );
+    }
     if (error.code === 'request_expired') return t('rescheduleRequests.error.expired');
     if (error.kind === 'conflict') {
       return error.code === 'stale_write'
@@ -123,7 +148,12 @@ function patientLabel(
   );
 }
 
-export function RescheduleRequestsPage() {
+export function RescheduleRequestsPage({
+  workspace = 'doctor',
+}: {
+  readonly workspace?: RescheduleQueueWorkspace;
+} = {}) {
+  const atDesk = workspace === 'reception';
   const t = useT();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -140,11 +170,17 @@ export function RescheduleRequestsPage() {
     if (!strandedPage || query.data === undefined) return;
     setPage(Math.max(1, Math.min(query.data.totalPages, page - 1)));
   }, [strandedPage, query.data, page]);
-  // The book is read only for rows the server sent without their embeds.
-  const needsBook = rows.some((request) => request.context === undefined);
+  /*
+   * The book is read only for rows the server sent without their embeds —
+   * and never at the desk, which has no book of its own (`GET /appointments`
+   * is the doctor's). There such a row names its appointment by reference.
+   */
+  const needsBook = !atDesk && rows.some((request) => request.context === undefined);
   const book = useAppointmentsQuery({ enabled: needsBook });
   const decide = useRescheduleRequestDecisionMutation();
-  const clinic = useClinicZone();
+  // The desk has no practitioner availability to read a clinic zone from.
+  const clinic = useClinicZone({ enabled: !atDesk });
+  const home = atDesk ? routes.reception.root : routes.doctor.overview;
   const at = (iso: string, request?: RescheduleRequest) =>
     atIn(iso, request?.context?.hospital.timezone ?? clinic.zone);
 
@@ -191,7 +227,7 @@ export function RescheduleRequestsPage() {
           toast({
             variant: 'error',
             title: t('rescheduleRequests.toast.failed'),
-            description: refusalMessage(t, error),
+            description: refusalMessage(t, error, workspace),
           });
         },
       },
@@ -217,7 +253,7 @@ export function RescheduleRequestsPage() {
           });
           toast({ variant: 'success', title: t('rescheduleRequests.toast.rejected') });
         },
-        onError: (error) => setRejectError(refusalMessage(t, error)),
+        onError: (error) => setRejectError(refusalMessage(t, error, workspace)),
       },
     );
   };
@@ -236,20 +272,25 @@ export function RescheduleRequestsPage() {
           breadcrumb={
             <Breadcrumb
               items={[
-                { label: t('nav.overview'), href: routes.doctor.overview },
-                { label: t('nav.appointments'), href: routes.doctor.appointments },
+                { label: t('nav.overview'), href: home },
+                // The desk's queue is a sidebar destination of its own, not a page of the book.
+                ...(atDesk
+                  ? []
+                  : [{ label: t('nav.appointments'), href: routes.doctor.appointments }]),
                 { label: t('route.rescheduleRequests') },
               ]}
             />
           }
           actions={
-            <Button
-              variant="ghost"
-              leadingIcon={ArrowLeft}
-              onClick={() => navigate(routes.doctor.appointments)}
-            >
-              {t('timeOff.back')}
-            </Button>
+            atDesk ? undefined : (
+              <Button
+                variant="ghost"
+                leadingIcon={ArrowLeft}
+                onClick={() => navigate(routes.doctor.appointments)}
+              >
+                {t('timeOff.back')}
+              </Button>
+            )
           }
         />
 
@@ -286,7 +327,12 @@ export function RescheduleRequestsPage() {
              */
             <ErrorState
               title={t('rescheduleRequests.forbidden.title')}
-              description={t('rescheduleRequests.forbidden.body')}
+              description={
+                // A desk account with no hospital affiliation: say what is missing.
+                query.error.code === 'hospital_scope_required'
+                  ? t('rescheduleRequests.forbidden.noHospital')
+                  : t('rescheduleRequests.forbidden.body')
+              }
               headingLevel="h2"
             />
           ) : query.isError ? (
@@ -320,16 +366,30 @@ export function RescheduleRequestsPage() {
                           <p dir="auto" className="text-body-sm font-medium text-text-primary">
                             {patient}
                           </p>
-                          <Link
-                            to={routes.doctor.appointment(request.appointmentId)}
-                            className="mt-0.5 inline-block rounded font-mono text-caption text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                            dir="ltr"
-                            aria-label={t('rescheduleRequests.openAppointment', {
-                              reference: request.appointmentId,
-                            })}
-                          >
-                            {request.appointmentId}
-                          </Link>
+                          {atDesk ? (
+                            /*
+                             * The desk has no appointment-detail page, and the
+                             * doctor's is not one it may open: the reference
+                             * is shown, not linked.
+                             */
+                            <span
+                              className="mt-0.5 inline-block font-mono text-caption text-text-secondary"
+                              dir="ltr"
+                            >
+                              {request.appointmentId}
+                            </span>
+                          ) : (
+                            <Link
+                              to={routes.doctor.appointment(request.appointmentId)}
+                              className="mt-0.5 inline-block rounded font-mono text-caption text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                              dir="ltr"
+                              aria-label={t('rescheduleRequests.openAppointment', {
+                                reference: request.appointmentId,
+                              })}
+                            >
+                              {request.appointmentId}
+                            </Link>
+                          )}
                         </div>
                         <Badge variant={statusBadge(request).variant}>
                           {t(statusBadge(request).key)}

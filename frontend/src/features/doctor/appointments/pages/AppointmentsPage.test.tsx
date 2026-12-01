@@ -367,7 +367,8 @@ describe('AppointmentsPage — proposing other times', () => {
       });
     });
     expect(
-      await screen.findByText('Proposed 2 times to Omar Farouk', undefined, LOAD),
+      // The patient's name travels first-strong isolated (FSI … PDI).
+      await screen.findByText('Proposed 2 times to ⁨Omar Farouk⁩', undefined, LOAD),
     ).toBeInTheDocument();
   });
 
@@ -411,7 +412,7 @@ describe('AppointmentsPage — proposing other times', () => {
     await userEvent.click(slot);
     await reviewProposal(first);
     await userEvent.click(await screen.findByRole('button', { name: 'Send proposal' }, LOAD));
-    await screen.findByText('Proposed 1 time to Omar Farouk', undefined, LOAD);
+    await screen.findByText('Proposed 1 time to ⁨Omar Farouk⁩', undefined, LOAD);
 
     await userEvent.click(
       within(await openRowMenu('APT-3002')).getByRole('menuitem', { name: /Propose other times/ }),
