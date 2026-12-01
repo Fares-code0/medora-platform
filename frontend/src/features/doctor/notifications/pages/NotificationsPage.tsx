@@ -7,10 +7,11 @@ import {
   CheckCheck,
   Inbox,
   MailCheck,
+  MailX,
   MailOpen,
   RefreshCw,
   SearchX,
-  Settings2,
+  Settings,
   SlidersHorizontal,
   Star,
   Trash2,
@@ -317,6 +318,11 @@ export function NotificationsPage() {
         {/* Select-all lives at the head of the toolbar, where the idle
             selection bar used to repeat the pagination's count in a card of
             its own. Bulk actions appear only once something is selected. */}
+        {listQuery.isPending ? (
+          // Its slot, held while the list loads, so the search does not jump
+          // sideways when the rows (and the checkbox) arrive.
+          <span aria-hidden="true" className="h-8 w-7 shrink-0" />
+        ) : null}
         {showRows ? (
           <span className="flex h-8 shrink-0 items-center ps-1">
             <Checkbox
@@ -337,71 +343,10 @@ export function NotificationsPage() {
             resultCount={listQuery.isPending ? null : filtered.length}
           />
         </div>
-        {/* Phones: the actions follow the search on its row and the two
-            selects share the row below — two rows where there were three.
-            sm+: one row that wraps only when the width runs out. The selects
-            keep an 8.5rem floor so a 320px screen never squeezes them to
-            "A…" and "N…" (seen in a real browser). */}
-        <div data-toolbar-actions className="flex flex-wrap items-center gap-1 sm:order-last">
-          {withTip(
-            filtersLabel,
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={SlidersHorizontal}
-              onClick={filtersDrawer.open}
-              aria-expanded={filtersDrawer.isOpen}
-            >
-              {actionLabel(filtersLabel)}
-            </Button>,
-          )}
-          <Tooltip content={t('notifications.refresh')}>
-            <IconButton
-              icon={RefreshCw}
-              size="sm"
-              aria-label={t('notifications.refreshLabel')}
-              loading={listQuery.isFetching && !listQuery.isPending}
-              onClick={() => void listQuery.refetch()}
-            />
-          </Tooltip>
-          {isNarrowed
-            ? withTip(
-                t('notifications.clearFilters'),
-                <Button variant="ghost" size="sm" leadingIcon={X} onClick={clearSearchAndFilters}>
-                  {actionLabel(t('notifications.clearFilters'))}
-                </Button>,
-              )
-            : null}
-          {/* Inbox-level actions: they act on the inbox, so they sit with the
-              inbox's own controls (and only on the Notifications tab). */}
-          {notificationCapabilities.clearRead
-            ? withTip(
-                t('notifications.clearRead'),
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leadingIcon={MailCheck}
-                  onClick={() => setConfirmClearRead(true)}
-                >
-                  {actionLabel(t('notifications.clearRead'))}
-                </Button>,
-              )
-            : null}
-          {notificationCapabilities.preferences
-            ? withTip(
-                t('notifications.preferences'),
-                <Button
-                  variant="secondary"
-                  size="sm"
-                  leadingIcon={Settings2}
-                  onClick={preferencesDrawer.open}
-                >
-                  {actionLabel(t('notifications.preferences'))}
-                </Button>,
-              )
-            : null}
-        </div>
-        <div className="flex w-full gap-2 sm:w-auto">
+        {/* Phones: the selects share the second row (`order-last`); sm+:
+            DOM order is the visual order, so Tab runs left to right. (Not
+            `max-sm:`, which this config's extended screens switch off.) */}
+        <div className="order-last flex w-full gap-2 sm:order-none sm:w-auto">
           <Select
             aria-label={t('notifications.filter.category')}
             containerClassName="min-w-[8.5rem] flex-1 basis-[8.5rem] sm:w-44 sm:flex-none sm:basis-auto"
@@ -430,6 +375,80 @@ export function NotificationsPage() {
             }}
           />
         </div>
+        {/* Phones: the actions follow the search on its row and the selects
+            share the row below — two rows where there were three. sm+: one
+            row that wraps only when the width runs out. The selects keep an
+            8.5rem floor so a 320px screen never squeezes them to "A…" and
+            "N…" (seen in a real browser). */}
+        <div data-toolbar-actions className="flex flex-wrap items-center gap-1">
+          {withTip(
+            filtersLabel,
+            <Button
+              variant="secondary"
+              size="sm"
+              leadingIcon={SlidersHorizontal}
+              onClick={filtersDrawer.open}
+              aria-expanded={filtersDrawer.isOpen}
+            >
+              {actionLabel(filtersLabel)}
+              {/* The count the label carries, kept visible while the label is
+                  icon-only: the active facets still show as chips below. */}
+              {drawerFacetCount > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="rounded-pill bg-primary-fill px-1.5 text-caption font-semibold tabular-nums text-primary-fill-text 2xl:hidden"
+                >
+                  {drawerFacetCount}
+                </span>
+              ) : null}
+            </Button>,
+          )}
+          <Tooltip content={t('notifications.refresh')}>
+            <IconButton
+              icon={RefreshCw}
+              size="sm"
+              aria-label={t('notifications.refreshLabel')}
+              loading={listQuery.isFetching && !listQuery.isPending}
+              onClick={() => void listQuery.refetch()}
+            />
+          </Tooltip>
+          {isNarrowed
+            ? withTip(
+                t('notifications.clearFilters'),
+                <Button variant="ghost" size="sm" leadingIcon={X} onClick={clearSearchAndFilters}>
+                  {actionLabel(t('notifications.clearFilters'))}
+                </Button>,
+              )
+            : null}
+          {/* Inbox-level actions: they act on the inbox, so they sit with the
+              inbox's own controls (and only on the Notifications tab). */}
+          {notificationCapabilities.clearRead
+            ? withTip(
+                t('notifications.clearRead'),
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leadingIcon={MailX}
+                  onClick={() => setConfirmClearRead(true)}
+                >
+                  {actionLabel(t('notifications.clearRead'))}
+                </Button>,
+              )
+            : null}
+          {notificationCapabilities.preferences
+            ? withTip(
+                t('notifications.preferences'),
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leadingIcon={Settings}
+                  onClick={preferencesDrawer.open}
+                >
+                  {actionLabel(t('notifications.preferences'))}
+                </Button>,
+              )
+            : null}
+        </div>
       </div>
       {activeChips.length > 0 ? (
         <FilterBar
@@ -443,12 +462,14 @@ export function NotificationsPage() {
 
   // Selection mode: shown only while something is selected. The range it
   // used to print when idle ("1–4 of 4") is the pagination's own count, which
-  // stays in the footer as the one place a count is shown.
+  // stays in the footer as the one place a count is shown. It sits after the
+  // list, sticky to the bottom of the scroll area, so ticking a row never
+  // moves the rows under the pointer (inserted above, it pushed them ~56px).
   const selectionBar =
     showRows && selectedIds.length > 0 ? (
       <div
         data-selection-bar
-        className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-surface border border-primary bg-primary-subtle px-3 py-1.5"
+        className="sticky bottom-3 z-10 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-surface border border-primary bg-primary-subtle px-3 py-1.5 shadow-popover"
       >
         <p role="status" className="text-body-sm font-medium text-primary">
           {t('notifications.selectedCount', { count: selectedIds.length })}
@@ -510,7 +531,6 @@ export function NotificationsPage() {
 
       <div className="flex min-w-0 flex-col gap-3">
         {toolbar}
-        {selectionBar}
 
         <NotificationList
           notifications={pageRows}
@@ -524,6 +544,8 @@ export function NotificationsPage() {
           error={listError}
           emptyState={emptyState}
         />
+
+        {selectionBar}
 
         {!listQuery.isPending && !listQuery.isError && sorted.length > 0 ? (
           <Pagination

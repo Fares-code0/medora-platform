@@ -387,6 +387,22 @@ describe('selection mode', () => {
     expect(screen.queryByRole('button', { name: 'Mark read' })).not.toBeInTheDocument();
   });
 
+  it('opens the bar after the list, sticky, so ticking a row never moves the rows', async () => {
+    // Inserted above the list it pushed every row ~56px down under the
+    // pointer. jsdom has no layout, so the placement and stickiness are pinned.
+    stubApi(routes());
+    renderPage();
+
+    const rowBox = await screen.findByRole('checkbox', {
+      name: 'Select "Critical result: Hemoglobin"',
+    });
+    await userEvent.click(rowBox);
+    const selectionBar = bar();
+    expect(selectionBar).not.toBeNull();
+    expect(selectionBar).toHaveClass('sticky');
+    expect(rowBox.compareDocumentPosition(selectionBar!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('selects the whole page from the toolbar checkbox', async () => {
     stubApi(routes());
     renderPage();
