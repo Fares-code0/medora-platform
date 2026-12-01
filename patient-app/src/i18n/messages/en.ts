@@ -751,6 +751,12 @@ export const en = {
   'appointment.clinicTime': 'Shown in the hospital’s time zone.',
   'appointments.card.a11y': '{when} with {doctor}, {specialty}',
   'appointments.card.hint': 'Opens the appointment',
+  // Where the appointment is (issue #41). No appointment payload carries
+  // a location yet, so "unavailable" is what every patient sees today.
+  'appointment.location.title': 'Location',
+  'appointment.location.a11y': 'Location: {place}',
+  'appointment.location.unavailable': 'Not available',
+  'appointment.location.unavailableA11y': 'Location not available',
   'appointments.card.a11yHospital': '{when} with {doctor}, {specialty}, at {hospital}',
   'appointment.hospital.a11y': 'At {hospital}',
   'appointment.duration': '{minutes} minutes',
