@@ -158,9 +158,7 @@ describe('Staff settings', () => {
       { timeout: LAZY_ROUTE_MS },
     );
     expect(within(settingsNav).queryByRole('link', { name: /profile/i })).not.toBeInTheDocument();
-    expect(within(settingsNav).getAllByRole('link', { name: /security/i }).length).toBeGreaterThan(
-      0,
-    );
+    expect(within(settingsNav).getAllByRole('link', { name: /security/i }).length).toBeGreaterThan(0);
   });
 });
 
@@ -230,9 +228,7 @@ describe('Professional profile settings (DEC-007)', () => {
       { timeout: LAZY_ROUTE_MS },
     );
     expect(within(settingsNav).queryByRole('link', { name: /^profile/i })).not.toBeInTheDocument();
-    expect(within(settingsNav).getAllByRole('link', { name: /account/i }).length).toBeGreaterThan(
-      0,
-    );
+    expect(within(settingsNav).getAllByRole('link', { name: /account/i }).length).toBeGreaterThan(0);
   });
 
   it('opens an administrator’s My Settings on Account', async () => {
@@ -644,11 +640,7 @@ describe('Capability-gated staff routes', () => {
 
   it('flips an open gated page to the 403 when a session refresh returns fewer permissions', async () => {
     const router = await signInAs('lab@medora.health');
-    await screen.findByRole(
-      'heading',
-      { level: 1, name: 'Laboratory' },
-      { timeout: LAZY_ROUTE_MS },
-    );
+    await screen.findByRole('heading', { level: 1, name: 'Laboratory' }, { timeout: LAZY_ROUTE_MS });
     await router.navigate(routes.laboratory.catalogue);
     await screen.findByRole('heading', { name: 'Test catalogue' }, { timeout: LAZY_ROUTE_MS });
     expect(screen.queryByText(DENIED)).not.toBeInTheDocument();
@@ -694,27 +686,15 @@ describe('Queue and Waiting Room controls follow the role the server admits for 
     await screen.findByRole('heading', { level: 1, name: 'Reception' }, { timeout: LAZY_ROUTE_MS });
 
     await router.navigate(routes.reception.queue);
-    await screen.findByRole(
-      'heading',
-      { level: 1, name: 'Queue Management' },
-      { timeout: LAZY_ROUTE_MS },
-    );
-    expect(
-      await screen.findAllByText(/^Est\. wait$/, undefined, { timeout: LAZY_ROUTE_MS }),
-    ).not.toHaveLength(0);
+    await screen.findByRole('heading', { level: 1, name: 'Queue Management' }, { timeout: LAZY_ROUTE_MS });
+    expect(await screen.findAllByText(/^Est\. wait$/, undefined, { timeout: LAZY_ROUTE_MS })).not.toHaveLength(0);
     expect(screen.queryByRole('button', { name: 'Call next patient' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Move ticket/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /from the queue$/ })).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('combobox', { name: /^Priority for ticket/ }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: /^Priority for ticket/ })).not.toBeInTheDocument();
 
     await router.navigate(routes.reception.waitingRoom);
-    await screen.findByRole(
-      'heading',
-      { level: 1, name: 'Waiting Room' },
-      { timeout: LAZY_ROUTE_MS },
-    );
+    await screen.findByRole('heading', { level: 1, name: 'Waiting Room' }, { timeout: LAZY_ROUTE_MS });
     await screen.findByText('Checked in', undefined, { timeout: LAZY_ROUTE_MS });
     expect(screen.queryByRole('button', { name: 'Check in patient' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Check out/ })).not.toBeInTheDocument();
@@ -734,16 +714,12 @@ describe('Queue and Waiting Room controls follow the role the server admits for 
     expect(
       await screen.findByRole('button', { name: 'Call next patient' }, { timeout: LAZY_ROUTE_MS }),
     ).toBeInTheDocument();
-    expect((await screen.findAllByRole('button', { name: /^Move ticket/ })).length).toBeGreaterThan(
-      0,
-    );
+    expect((await screen.findAllByRole('button', { name: /^Move ticket/ })).length).toBeGreaterThan(0);
 
     await router.navigate(routes.admin.section('waiting-room'));
     expect(
       await screen.findByRole('button', { name: 'Check in patient' }, { timeout: LAZY_ROUTE_MS }),
     ).toBeInTheDocument();
-    expect((await screen.findAllByRole('button', { name: /^Check out/ })).length).toBeGreaterThan(
-      0,
-    );
+    expect((await screen.findAllByRole('button', { name: /^Check out/ })).length).toBeGreaterThan(0);
   });
 });

@@ -63,7 +63,10 @@ export function AppointmentHospitalLine({
     return (
       <span
         data-hospital="none"
-        className={cn('block truncate text-caption text-text-tertiary', className)}
+        // Secondary, not tertiary: "no hospital recorded" is a statement about
+        // the record, and the faintest tint is one a reader skips (see
+        // styles/text-roles.test.ts). Italic keeps it apart from a real name.
+        className={cn('block truncate text-caption italic text-text-secondary', className)}
       >
         {t('appointmentDetail.hospitalNone')}
       </span>

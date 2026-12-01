@@ -434,6 +434,17 @@ export function RescheduleRequestsPage({
                         )}
                       </dl>
 
+                      {atDesk && request.context === undefined ? (
+                        /*
+                         * The desk reads no clinic zone, so a row without its
+                         * hospital's falls to the device clock. Say so rather
+                         * than let it pass for the hospital's time.
+                         */
+                        <p data-zone-note="device" className="text-caption text-text-secondary">
+                          {t('rescheduleRequests.zone.device')}
+                        </p>
+                      ) : null}
+
                       {taken ? (
                         <Alert variant="warning" title={t('rescheduleRequests.slotTaken.title')}>
                           {t('rescheduleRequests.slotTaken.body')}

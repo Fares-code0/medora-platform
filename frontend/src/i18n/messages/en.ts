@@ -856,6 +856,8 @@ export const en = {
   'rescheduleRequests.listLabel': 'Pending reschedule requests',
   'rescheduleRequests.unknownPatient': 'Appointment {reference}',
   'rescheduleRequests.unavailable': 'Not available',
+  'rescheduleRequests.zone.device':
+    "Times are in this device's time zone — this request arrived without its hospital's.",
   'rescheduleRequests.field.current': 'Current time',
   'rescheduleRequests.field.requested': 'Requested time',
   'rescheduleRequests.field.received': 'Received',
@@ -1149,6 +1151,7 @@ export const en = {
   'appointments.refusal.slotConflict':
     'That time is not free: it is outside your working hours, in your time off, or overlaps another appointment. Nothing was changed.',
   'appointments.calendar.otherZone': '{zone} time',
+  'appointments.calendar.labelSeparator': ', ',
   'appointments.booking.notBooked': 'The appointment was not booked',
   'appointments.booking.limitReached':
     'This patient already has the maximum number of upcoming appointments allowed. Nothing was booked.',

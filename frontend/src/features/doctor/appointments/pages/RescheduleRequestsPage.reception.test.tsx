@@ -184,6 +184,20 @@ describe('the desk queue', () => {
     expect(screen.queryByText("Couldn't load your appointment book")).toBeNull();
   });
 
+  it('says a bare row’s times are on the device clock, and only for that row', async () => {
+    spyDoctorReads();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([EMBEDDED, BARE]));
+    renderDesk();
+
+    const [embedded, bare] = within(
+      await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD),
+    ).getAllByRole('listitem');
+    const note =
+      "Times are in this device's time zone — this request arrived without its hospital's.";
+    expect(within(bare as HTMLElement).getByText(note)).toBeInTheDocument();
+    expect(within(embedded as HTMLElement).queryByText(note)).toBeNull();
+  });
+
   it('shows the empty state', async () => {
     spyDoctorReads();
     vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([]));

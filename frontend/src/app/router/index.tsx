@@ -278,8 +278,9 @@ const receptionWorkspace = staffWorkspace(
           path: 'appointments',
           handle: { titleKey: 'nav.appointments' } satisfies RouteHandle,
           lazy: async () => {
-            const { AppointmentOversightSection } =
-              await import('@/features/admin/appointments/AppointmentOversightSection');
+            const { AppointmentOversightSection } = await import(
+              '@/features/admin/appointments/AppointmentOversightSection'
+            );
             return { Component: AppointmentOversightSection };
           },
         },

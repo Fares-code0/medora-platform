@@ -58,34 +58,55 @@ export function CalendarAppointmentCard({
      * nothing, as everywhere else. Names travel first-strong isolated, so an
      * Arabic name keeps its order inside the label and vice versa.
      */
-    const hospitalPart =
+    const hospitalText = (named: (name: string) => string): string[] =>
       appointment.hospital === undefined
-        ? ''
+        ? []
         : appointment.hospital === null
-          ? `${t('appointmentDetail.hospitalNone')}, `
-          : `${isolate(appointment.hospital.name)}, `;
-    const label = `${formatTime(appointment.dateTime)}${zoneNote === null ? '' : ` (${zoneNote})`} ${isolate(appointment.patient.name)}, ${hospitalPart}${statusMeta.label}`;
+          ? [t('appointmentDetail.hospitalNone')]
+          : [named(appointment.hospital.name)];
+    // The locale's own list punctuation ("، " in Arabic and Persian), not a
+    // hard-coded Latin comma.
+    const separator = t('appointments.calendar.labelSeparator');
+    const when = `${formatTime(appointment.dateTime)}${zoneNote === null ? '' : ` (${zoneNote})`}`;
+    const label = [
+      `${when} ${isolate(appointment.patient.name)}`,
+      ...hospitalText(isolate),
+      statusMeta.label,
+    ].join(separator);
+    // The tooltip is for sighted pointer users, so it carries no invisible
+    // isolates; it sits on the content, not the button, so a screen reader
+    // (which names the button from aria-label) does not hear it twice.
+    const tooltip = [
+      `${when} ${appointment.patient.name}`,
+      ...hospitalText((name) => name),
+      statusMeta.label,
+    ].join(separator);
     return (
       <button
         type="button"
         onClick={() => onOpen(appointment)}
         aria-label={label}
-        title={label}
         className={cn(
           'flex w-full items-center gap-1 truncate rounded-control border border-border bg-surface px-1.5 py-0.5 text-start text-caption',
           'transition-colors duration-fast ease-out hover:border-primary hover:bg-primary-subtle',
           isMuted && 'opacity-60',
         )}
       >
-        <span className="shrink-0 font-mono text-text-secondary">
-          {formatTime(appointment.dateTime)}
-        </span>
-        {zoneNote === null ? null : (
-          <span data-zone-note="" className="shrink-0 text-text-secondary">
-            {zoneNote}
+        <span
+          data-chip-tooltip=""
+          title={tooltip}
+          className="flex min-w-0 flex-1 items-center gap-1"
+        >
+          <span className="shrink-0 font-mono text-text-secondary">
+            {formatTime(appointment.dateTime)}
           </span>
-        )}
-        <span className="truncate font-medium text-text-primary">{appointment.patient.name}</span>
+          {zoneNote === null ? null : (
+            <span data-zone-note="" className="shrink-0 text-text-secondary">
+              {zoneNote}
+            </span>
+          )}
+          <span className="truncate font-medium text-text-primary">{appointment.patient.name}</span>
+        </span>
       </button>
     );
   }

@@ -874,6 +874,8 @@ export const ar: Messages = {
   'rescheduleRequests.listLabel': 'طلبات تغيير الموعد المعلّقة',
   'rescheduleRequests.unknownPatient': 'الموعد {reference}',
   'rescheduleRequests.unavailable': 'غير متوفر',
+  'rescheduleRequests.zone.device':
+    'الأوقات بتوقيت المنطقة الزمنية لهذا الجهاز، إذ وصل هذا الطلب دون منطقة مستشفاه.',
   'rescheduleRequests.field.current': 'الوقت الحالي',
   'rescheduleRequests.field.requested': 'الوقت المطلوب',
   'rescheduleRequests.field.received': 'تاريخ الاستلام',
@@ -1194,6 +1196,7 @@ export const ar: Messages = {
   'appointments.refusal.slotConflict':
     'هذا الوقت غير متاح: إنه خارج ساعات عملك، أو ضمن إجازتك، أو يتداخل مع موعد آخر. لم يتغيّر شيء.',
   'appointments.calendar.otherZone': 'بتوقيت {zone}',
+  'appointments.calendar.labelSeparator': '، ',
   'appointments.booking.notBooked': 'لم يُحجز الموعد',
   'appointments.booking.limitReached':
     'لدى هذا المريض بالفعل الحد الأقصى المسموح به من المواعيد القادمة. لم يُحجز شيء.',

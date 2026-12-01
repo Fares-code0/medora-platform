@@ -1,9 +1,10 @@
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DataTable } from '@/components/ui';
-import { LocaleProvider } from '@/i18n';
+import { LocaleProvider, loadCatalogue, setFormatLocale } from '@/i18n';
+import { setPreference } from '@/services/preferences';
 
 import { MOCK_APPOINTMENTS } from '../model/mock-data';
 import type { Appointment } from '../model/types';
@@ -248,13 +249,17 @@ describe('month view chips', () => {
     );
 
   const chip = () => screen.getByRole('button', { name: /Layla Haddad/ });
+  const tooltip = () => chip().querySelector('[data-chip-tooltip]');
 
   it('names the hospital in the label and tooltip, not as a visible line', () => {
     renderMonth([CASES.named]);
     const label = chip().getAttribute('aria-label') ?? '';
     expect(label).toContain(`${FSI}Riyadh North${PDI}`);
     expect(label).toContain(`${FSI}Layla Haddad${PDI}`);
-    expect(chip()).toHaveAttribute('title', label);
+    // The tooltip is the same text without the invisible isolates, on the
+    // content rather than the button, so a screen reader hears it once.
+    expect(chip()).not.toHaveAttribute('title');
+    expect(tooltip()).toHaveAttribute('title', label.replace(/[⁨⁩]/g, ''));
     // The cell is too narrow for it: the drawer shows it in full.
     expect(chip().querySelector('[data-hospital]')).toBeNull();
     expect(chip().textContent).not.toContain('Riyadh North');
@@ -275,7 +280,7 @@ describe('month view chips', () => {
   it('keeps a long name whole in the label and tooltip', () => {
     renderMonth([CASES.long]);
     expect(chip().getAttribute('aria-label')).toContain(LONG_NAME);
-    expect(chip().getAttribute('title')).toContain(LONG_NAME);
+    expect(tooltip()?.getAttribute('title')).toContain(LONG_NAME);
   });
 
   it('isolates an Arabic hospital name first-strong, never forced LTR', () => {
@@ -283,5 +288,21 @@ describe('month view chips', () => {
     const label = chip().getAttribute('aria-label') ?? '';
     expect(label).toContain(`${FSI}مستشفى الملك فهد${PDI}`);
     expect(label).not.toContain('⁦');
+  });
+
+  describe('in Arabic', () => {
+    afterEach(() => {
+      window.localStorage.clear();
+      setFormatLocale('en');
+    });
+
+    it('joins the label with the Arabic comma, not a Latin one', async () => {
+      await loadCatalogue('ar');
+      setPreference('locale', 'ar');
+      renderMonth([CASES.named]);
+      const label = chip().getAttribute('aria-label') ?? '';
+      expect(label).toContain(`${FSI}Layla Haddad${PDI}، ${FSI}Riyadh North${PDI}، `);
+      expect(label).not.toContain(', ');
+    });
   });
 });
