@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 
 import { useToast } from '@/app/providers';
+import { useT } from '@/i18n';
 
 import type { DashboardWidgetSelection } from './useDashboardWidgetSelection';
 
@@ -58,6 +59,7 @@ export function useDashboardEditor<TId extends string>(
 ): DashboardEditor<TId> {
   const { activeIds, remove, restore, replace } = selection;
   const { toast } = useToast();
+  const t = useT();
 
   /*
    * The draft lives in state (the drawer renders from it) and in a ref (the
@@ -117,17 +119,17 @@ export function useDashboardEditor<TId extends string>(
       remove(id);
       toast({
         variant: 'info',
-        title: `${titleOf(id)} removed from your dashboard`,
-        description: 'Add it back any time from Customize.',
+        title: t('dashboard.removed', { title: titleOf(id) }),
+        description: t('dashboard.removedHint'),
         action: {
-          label: 'Undo',
+          label: t('dashboard.undo'),
           onClick: () => {
             restore(id, index);
           },
         },
       });
     },
-    [activeIds, remove, restore, toast, titleOf],
+    [activeIds, remove, restore, toast, titleOf, t],
   );
 
   const toggle = useCallback(
@@ -166,12 +168,11 @@ export function useDashboardEditor<TId extends string>(
       // refused it — say so rather than let a reload silently undo it.
       toast({
         variant: 'warning',
-        title: 'Your dashboard could not be saved',
-        description:
-          'The widgets you chose are showing now, but this browser did not store them, so they will reset when the page reloads.',
+        title: t('dashboard.saveFailedTitle'),
+        description: t('dashboard.saveFailedBody'),
       });
     }
-  }, [replace, setDraft, toast]);
+  }, [replace, setDraft, toast, t]);
 
   const isDraftActive = useCallback((id: TId) => draft?.includes(id) ?? false, [draft]);
   const draftCount = draft?.length ?? 0;

@@ -14,10 +14,15 @@ import {
 } from '@/components/patterns';
 import { useDashboardEditor } from '@/hooks/useDashboardEditor';
 import { useDashboardWidgetSelection } from '@/hooks/useDashboardWidgetSelection';
+import { useT, useTx } from '@/i18n';
 import { routes } from '@/routes';
 
 import { useAdminProfile } from '../admin-profile';
-import { useAuditEvents, usePhiAccessLog, usePlatformStatus } from '../api/useAdministrationQueries';
+import {
+  useAuditEvents,
+  usePhiAccessLog,
+  usePlatformStatus,
+} from '../api/useAdministrationQueries';
 import { useOversightDocument } from '../appointments/api/useOversightQueries';
 import { useCommunicationsDocument } from '../communications/communications.queries';
 import { Panel } from '../components/primitives';
@@ -103,6 +108,8 @@ function titleOf(id: AdminWidgetId): string {
 }
 
 export function AdminOverviewSection() {
+  const t = useT();
+  const tx = useTx();
   const can = useCan();
   const { user } = useAuth();
   const profile = useAdminProfile();
@@ -295,11 +302,11 @@ export function AdminOverviewSection() {
     <PageContainer width="2xl">
       <PageSections>
         <DashboardGreeting
-          name={profile.data?.fullName || user?.name || 'Administrator'}
+          name={profile.data?.fullName || user?.name || t('adminOverview.adminFallback')}
           summary={
             queueLoading || queueFailed
               ? undefined
-              : `${String(waiting)} ${waiting === 1 ? 'item needs' : 'items need'} your attention`
+              : t('adminOverview.attention', { count: waiting })
           }
           actions={
             isEmpty ? undefined : (
@@ -334,23 +341,29 @@ export function AdminOverviewSection() {
         */}
         {fresh ? (
           <Panel
-            title="Get the platform started"
-            description="Nothing has happened here yet."
+            title={t('adminOverview.onboarding.title')}
+            description={t('adminOverview.onboarding.description')}
             icon={Rocket}
             tone="primary"
           >
             <ul className="flex flex-col gap-3 text-body-sm text-text-secondary">
               <li>
-                <Link to={routes.admin.doctors} className={ONBOARDING_LINK}>
-                  Invite your first doctor
-                </Link>{' '}
-                — verification, scheduling and oversight all start there.
+                {tx('adminOverview.onboarding.inviteDoctor', {
+                  link: (
+                    <Link to={routes.admin.doctors} className={ONBOARDING_LINK}>
+                      {t('adminOverview.onboarding.inviteDoctorLink')}
+                    </Link>
+                  ),
+                })}
               </li>
               <li>
-                <Link to={routes.admin.settings('roles')} className={ONBOARDING_LINK}>
-                  Review the permission matrix
-                </Link>{' '}
-                before anyone signs in.
+                {tx('adminOverview.onboarding.reviewPermissions', {
+                  link: (
+                    <Link to={routes.admin.settings('roles')} className={ONBOARDING_LINK}>
+                      {t('adminOverview.onboarding.reviewPermissionsLink')}
+                    </Link>
+                  ),
+                })}
               </li>
             </ul>
           </Panel>
@@ -358,8 +371,8 @@ export function AdminOverviewSection() {
 
         {isEmpty ? (
           <DashboardEmptyState
-            title="Your dashboard is ready to customize"
-            description="Choose the figures and panels you want to see here — key metrics, the action queue, platform health, activity and signups. You can change it whenever you like."
+            title={t('dashboard.emptyTitle')}
+            description={t('adminOverview.emptyBody')}
             customizeRef={editor.emptyCustomizeRef}
             onCustomize={editor.openCustomize}
           />

@@ -265,8 +265,12 @@ describe('AppointmentsPage — transitions', () => {
       );
       renderBook();
 
-      const menu = await openRowMenu('APT-3001');
-      await userEvent.click(within(menu).getByRole('menuitem', { name: /Approve/ }));
+      // The row menu is Arabic too now, trigger and transitions alike.
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'مزيد من الإجراءات لـ APT-3001' }, LOAD),
+      );
+      const menu = await screen.findByRole('menu');
+      await userEvent.click(within(menu).getByRole('menuitem', { name: 'موافقة' }));
 
       expect(await screen.findByText(/أُكِّد/, undefined, LOAD)).toHaveTextContent('APT-3001');
       expect(screen.queryByText('APT-3001 confirmed')).not.toBeInTheDocument();

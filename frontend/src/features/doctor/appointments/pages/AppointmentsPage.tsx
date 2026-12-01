@@ -30,7 +30,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { formatDateTime, isolate, useT, type TranslateFn } from '@/i18n';
+import { formatDateTime, isolate, useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 import { runExport, type ExportDataset } from '@/utils/export';
@@ -109,6 +109,11 @@ function refusalOf(t: TranslateFn, error: unknown): string {
   return t('appointments.refusal.generic');
 }
 
+/*
+ * The cancellation reasons are sent to the patient as written, so their values
+ * stay the server's English; only the label the doctor picks from is
+ * translated (`reasonLabelOf`).
+ */
 const CANCEL_REASONS: readonly string[] = [
   'Doctor unavailable',
   'Patient requested cancellation',
@@ -116,24 +121,41 @@ const CANCEL_REASONS: readonly string[] = [
   'Other',
 ];
 
+const REASON_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  [REJECT_CATEGORY_LABELS.schedule_conflict]: 'appointments.rejectReason.scheduleConflict',
+  [REJECT_CATEGORY_LABELS.outside_specialty]: 'appointments.rejectReason.outsideSpecialty',
+  [REJECT_CATEGORY_LABELS.insufficient_information]:
+    'appointments.rejectReason.insufficientInformation',
+  [REJECT_CATEGORY_LABELS.patient_unreachable]: 'appointments.rejectReason.patientUnreachable',
+  'Doctor unavailable': 'appointments.cancelReason.doctorUnavailable',
+  'Patient requested cancellation': 'appointments.cancelReason.patientRequested',
+  'Duplicate booking': 'appointments.cancelReason.duplicate',
+  Other: 'appointments.reason.other',
+};
+
+function reasonLabelOf(t: TranslateFn, reason: string): string {
+  const key = REASON_LABEL_KEYS[reason];
+  return key === undefined ? reason : t(key);
+}
+
 type PendingDialog = {
   readonly kind: AppointmentAction;
   readonly appointment: Appointment;
 } | null;
 
-function appointmentsDataset(rows: readonly Appointment[]): ExportDataset {
+function appointmentsDataset(t: TranslateFn, rows: readonly Appointment[]): ExportDataset {
   return {
     filename: 'medora-appointments',
-    title: 'Appointments',
+    title: t('nav.appointments'),
     columns: [
-      'ID',
-      'Patient',
-      'MRN',
-      'Date & time',
-      'Visit type',
-      'Department',
-      'Status',
-      'Priority',
+      t('appointments.column.id'),
+      t('appointments.column.patient'),
+      t('appointments.column.mrn'),
+      t('appointments.export.dateTime'),
+      t('appointments.column.visitType'),
+      t('appointments.column.department'),
+      t('appointments.column.status'),
+      t('appointments.column.priority'),
     ],
     rows: rows.map((a) => [
       a.id,
@@ -273,18 +295,19 @@ export function AppointmentsPage() {
   );
 
   const columns = useMemo(
-    () => buildAppointmentColumns({ onOpenDetails: openDetails, onAction, timeZone: clinic.zone }),
-    [openDetails, onAction, clinic.zone],
+    () =>
+      buildAppointmentColumns({ onOpenDetails: openDetails, onAction, timeZone: clinic.zone, t }),
+    [openDetails, onAction, clinic.zone, t],
   );
 
-  const activeChips = toActiveFilterChips(list.filters);
+  const activeChips = toActiveFilterChips(list.filters, t);
   const hasSearchOrFilters = list.q !== '' || list.hasActiveFilters;
 
   const emptyState = hasSearchOrFilters ? (
     <EmptyState
       icon={SearchX}
-      title="No appointments match"
-      description="Nothing matches the current search and filters."
+      title={t('appointments.page.noMatchTitle')}
+      description={t('appointments.page.noMatchBody')}
       action={
         <Button
           variant="secondary"
@@ -294,7 +317,7 @@ export function AppointmentsPage() {
             list.clearFilters();
           }}
         >
-          Clear search & filters
+          {t('appointments.page.clearSearchAndFilters')}
         </Button>
       }
     />
@@ -302,13 +325,13 @@ export function AppointmentsPage() {
     <EmptyState
       icon={CalendarPlus}
       tone="warning"
-      title="No appointments yet"
-      description="Appointments appear here when patients book with you."
+      title={t('appointments.page.emptyTitle')}
+      description={t('appointments.page.emptyBody')}
     />
   );
 
   const tableError = isError
-    ? { title: "Couldn't load appointments", onRetry: () => void refetch() }
+    ? { title: t('appointments.page.loadError'), onRetry: () => void refetch() }
     : undefined;
 
   const openDay = (date: string) => {
@@ -328,15 +351,15 @@ export function AppointmentsPage() {
     <PageContainer width="2xl">
       <PageSections>
         <ContentHeader
-          title="Appointments"
-          caption="Review, decide, and manage your schedule."
+          title={t('nav.appointments')}
+          caption={t('appointments.page.caption')}
           icon={CalendarDays}
           tone="warning"
           breadcrumb={
             <Breadcrumb
               items={[
-                { label: 'Overview', href: routes.doctor.overview },
-                { label: 'Appointments' },
+                { label: t('nav.overview'), href: routes.doctor.overview },
+                { label: t('nav.appointments') },
               ]}
             />
           }
@@ -362,7 +385,7 @@ export function AppointmentsPage() {
                 leadingIcon={CalendarPlus}
                 onClick={() => navigate(routes.doctor.bookAppointment())}
               >
-                New appointment
+                {t('appointments.page.newAppointment')}
               </Button>
             </>
           }
@@ -371,10 +394,10 @@ export function AppointmentsPage() {
         {unresolvedAppointmentId !== null ? (
           <Alert
             variant="warning"
-            title="This appointment is not in your book"
+            title={t('appointments.page.unresolvedTitle')}
             onDismiss={closeDetails}
           >
-            {`No appointment ${unresolvedAppointmentId} is visible to you. It may have been removed, or the link may be out of date.`}
+            {t('appointments.page.unresolvedBody', { reference: unresolvedAppointmentId })}
           </Alert>
         ) : null}
 
@@ -387,8 +410,8 @@ export function AppointmentsPage() {
             onClearAll={list.clearFilters}
             search={
               <SearchBar
-                label="Search appointments"
-                placeholder="Search patient, MRN, appointment ID, phone…"
+                label={t('appointments.page.searchLabel')}
+                placeholder={t('appointments.page.searchPlaceholder')}
                 value={searchInput}
                 onValueChange={setSearchInput}
                 onDebouncedChange={list.setQuery}
@@ -397,16 +420,16 @@ export function AppointmentsPage() {
             }
             actions={
               <>
-                <Tooltip content="Refresh">
+                <Tooltip content={t('appointments.page.refresh')}>
                   <IconButton
                     icon={RefreshCw}
-                    aria-label="Refresh appointments"
+                    aria-label={t('appointments.page.refreshLabel')}
                     loading={isFetching && !isPending}
                     onClick={() => void refetch()}
                   />
                 </Tooltip>
                 <ExportButton
-                  getDataset={() => appointmentsDataset(sorted)}
+                  getDataset={() => appointmentsDataset(t, sorted)}
                   onExported={(format) =>
                     toast({
                       variant: 'success',
@@ -420,7 +443,9 @@ export function AppointmentsPage() {
                   onClick={filtersDrawer.open}
                   aria-expanded={filtersDrawer.isOpen}
                 >
-                  Filters{activeChips.length > 0 ? ` (${String(activeChips.length)})` : ''}
+                  {activeChips.length > 0
+                    ? t('appointments.page.filtersCount', { count: activeChips.length })
+                    : t('ui.filters')}
                 </Button>
               </>
             }
@@ -436,15 +461,15 @@ export function AppointmentsPage() {
           */}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Tabs
-              aria-label="Appointments view"
+              aria-label={t('appointments.view.label')}
               variant="enclosed"
               value={list.view}
               onValueChange={(value) => list.setView(value as AppointmentsView)}
               items={[
-                { value: 'list', label: 'List' },
-                { value: 'day', label: 'Day' },
-                { value: 'week', label: 'Week' },
-                { value: 'month', label: 'Month' },
+                { value: 'list', label: t('appointments.view.list') },
+                { value: 'day', label: t('appointments.view.day') },
+                { value: 'week', label: t('appointments.view.week') },
+                { value: 'month', label: t('appointments.view.month') },
               ]}
             />
             {isCalendarView ? (
@@ -465,7 +490,7 @@ export function AppointmentsPage() {
                   className="flex flex-wrap items-center justify-between gap-3 rounded-surface border border-border bg-primary-subtle px-4 py-2"
                 >
                   <p className="text-body-sm font-medium text-primary">
-                    {selectedIds.length} appointment{selectedIds.length === 1 ? '' : 's'} selected
+                    {t('appointments.page.selected', { count: selectedIds.length })}
                   </p>
                   <div className="flex items-center gap-2">
                     <Button
@@ -475,7 +500,7 @@ export function AppointmentsPage() {
                       onClick={() => {
                         const selected = sorted.filter((a) => selectedIds.includes(a.id));
                         runExport('csv', {
-                          ...appointmentsDataset(selected),
+                          ...appointmentsDataset(t, selected),
                           filename: 'medora-appointments-selected',
                         });
                         toast({
@@ -486,10 +511,10 @@ export function AppointmentsPage() {
                         });
                       }}
                     >
-                      Export selected
+                      {t('appointments.page.exportSelected')}
                     </Button>
                     <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
-                      Clear selection
+                      {t('appointments.page.clearSelection')}
                     </Button>
                   </div>
                 </div>
@@ -503,7 +528,7 @@ export function AppointmentsPage() {
               */}
               {isMd ? (
                 <DataTable
-                  caption="Appointments with patient, schedule, status, and priority details"
+                  caption={t('appointments.page.tableCaption')}
                   columns={columns}
                   rows={pageRows}
                   getRowId={(appointment) => appointment.id}
@@ -593,14 +618,22 @@ export function AppointmentsPage() {
       {dialog !== null && (dialog.kind === 'reject' || dialog.kind === 'cancel') ? (
         <ReasonDialog
           open
-          title={
+          title={t(
             dialog.kind === 'reject'
-              ? `Reject ${dialog.appointment.id}?`
-              : `Cancel ${dialog.appointment.id}?`
-          }
-          consequence={`${dialog.appointment.patient.name} will be notified immediately with the reason.`}
-          confirmLabel={dialog.kind === 'reject' ? 'Reject request' : 'Cancel appointment'}
+              ? 'appointments.dialog.rejectTitle'
+              : 'appointments.dialog.cancelTitle',
+            { reference: dialog.appointment.id },
+          )}
+          consequence={t('appointments.dialog.notifiedWithReason', {
+            patient: isolate(dialog.appointment.patient.name),
+          })}
+          confirmLabel={t(
+            dialog.kind === 'reject'
+              ? 'appointments.dialog.rejectConfirm'
+              : 'appointments.action.cancel',
+          )}
           reasonOptions={dialog.kind === 'reject' ? REJECT_REASONS : CANCEL_REASONS}
+          reasonLabel={(reason) => reasonLabelOf(t, reason)}
           loading={mutation.isPending}
           onConfirm={(reason, details) =>
             runTransition(
@@ -620,17 +653,24 @@ export function AppointmentsPage() {
       {dialog !== null && (dialog.kind === 'complete' || dialog.kind === 'no-show') ? (
         <ConfirmationDialog
           open
-          title={
+          title={t(
             dialog.kind === 'complete'
-              ? `Mark ${dialog.appointment.id} as completed?`
-              : `Mark ${dialog.appointment.id} as a no-show?`
-          }
+              ? 'appointments.dialog.completeTitle'
+              : 'appointments.dialog.noShowTitle',
+            { reference: dialog.appointment.id },
+          )}
           description={
             dialog.kind === 'complete'
-              ? 'The consultation will be recorded as completed.'
-              : `${dialog.appointment.patient.name} will be recorded as absent for this appointment.`
+              ? t('appointments.dialog.completeBody')
+              : t('appointments.dialog.noShowBody', {
+                  patient: isolate(dialog.appointment.patient.name),
+                })
           }
-          confirmLabel={dialog.kind === 'complete' ? 'Mark completed' : 'Mark no-show'}
+          confirmLabel={t(
+            dialog.kind === 'complete'
+              ? 'appointments.action.complete'
+              : 'appointments.action.noShow',
+          )}
           tone={dialog.kind === 'complete' ? 'primary' : 'destructive'}
           loading={mutation.isPending}
           onConfirm={() =>

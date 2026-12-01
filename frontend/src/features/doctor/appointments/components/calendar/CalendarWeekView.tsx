@@ -1,4 +1,4 @@
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { clinicToday } from '../../model/booking';
@@ -13,6 +13,12 @@ import { CalendarAppointmentCard } from './CalendarAppointmentCard';
  * lg so no day is lost on small screens (UX §5.2).
  */
 
+const DAY_LABEL: Intl.DateTimeFormatOptions = {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+};
 
 export function CalendarWeekView({
   date,
@@ -28,6 +34,7 @@ export function CalendarWeekView({
   /** The clinic's zone the days are read in (the zone the server windows by); `null` for the device's. */
   timeZone?: string | null;
 }) {
+  const t = useT();
   const byDate = groupByDate(appointments, timeZone);
   const days = weekDays(date);
   const today = clinicToday(new Date(), timeZone);
@@ -41,7 +48,7 @@ export function CalendarWeekView({
           return (
             <section
               key={day}
-              aria-label={parseDateKey(day).toDateString()}
+              aria-label={formatDateWith(parseDateKey(day), DAY_LABEL)}
               className={cn(
                 'flex min-h-40 flex-col gap-1.5 rounded-surface border border-border bg-background p-1.5',
                 isToday && 'border-primary bg-primary-subtle',
@@ -50,7 +57,9 @@ export function CalendarWeekView({
               <button
                 type="button"
                 onClick={() => onOpenDay(day)}
-                aria-label={`Open day view for ${parseDateKey(day).toDateString()}`}
+                aria-label={t('appointments.calendar.openDay', {
+                  date: formatDateWith(parseDateKey(day), DAY_LABEL),
+                })}
                 className={cn(
                   'flex items-baseline justify-between rounded-control px-1 text-caption font-semibold',
                   'transition-colors duration-fast hover:text-primary',
@@ -58,7 +67,9 @@ export function CalendarWeekView({
                 )}
               >
                 <span>{formatDateWith(parseDateKey(day), { weekday: 'short' })}</span>
-                <span className="tabular-nums">{formatDateWith(parseDateKey(day), { day: 'numeric' })}</span>
+                <span className="tabular-nums">
+                  {formatDateWith(parseDateKey(day), { day: 'numeric' })}
+                </span>
               </button>
               {dayAppointments.map((appointment) => (
                 <CalendarAppointmentCard

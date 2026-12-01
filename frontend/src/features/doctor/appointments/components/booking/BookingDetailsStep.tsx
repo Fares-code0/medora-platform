@@ -4,7 +4,7 @@ import { Pencil } from 'lucide-react';
 
 import { Stack } from '@/components/layout';
 import { Button, Select, Textarea } from '@/components/ui';
-import { isolateLtr } from '@/i18n';
+import { isolateLtr, useT } from '@/i18n';
 
 import {
   REASON_MAX_LENGTH,
@@ -69,7 +69,9 @@ function ReviewGroup({
           Edit
         </Button>
       </div>
-      <dl className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2 sm:grid-cols-[repeat(2,minmax(0,1fr))]">{children}</dl>
+      <dl className="mt-2 grid grid-cols-[minmax(0,1fr)] gap-x-6 gap-y-2 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
+        {children}
+      </dl>
     </div>
   );
 }
@@ -96,6 +98,7 @@ export function BookingDetailsStep({
   issues,
   disabled,
 }: BookingDetailsStepProps) {
+  const t = useT();
   return (
     <Stack gap={6}>
       <div className="grid grid-cols-[minmax(0,1fr)] gap-4 sm:grid-cols-[repeat(2,minmax(0,1fr))]">
@@ -114,7 +117,7 @@ export function BookingDetailsStep({
           onChange={(value) => onPriorityChange(value as AppointmentPriority)}
           options={APPOINTMENT_PRIORITIES.map((value) => ({
             value,
-            label: APPOINTMENT_PRIORITY_META[value].label,
+            label: t(APPOINTMENT_PRIORITY_META[value].labelKey),
           }))}
           disabled={disabled}
         />

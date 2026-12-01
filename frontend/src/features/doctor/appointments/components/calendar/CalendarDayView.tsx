@@ -1,7 +1,7 @@
 import { CalendarPlus } from 'lucide-react';
 
 import { EmptyState } from '@/components/feedback';
-import { wallClockIn } from '@/i18n';
+import { useT, wallClockIn } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { groupByDate, type DateKey } from '../../model/calendar';
@@ -37,14 +37,15 @@ export function CalendarDayView({
   /** The clinic's zone the days are read in (the zone the server windows by); `null` for the device's. */
   timeZone?: string | null;
 }) {
+  const t = useT();
   const dayAppointments = groupByDate(appointments, timeZone).get(date) ?? [];
 
   if (dayAppointments.length === 0) {
     return (
       <EmptyState
         icon={CalendarPlus}
-        title="No appointments this day"
-        description="Appointments scheduled for this date will appear on the timeline."
+        title={t('appointments.calendar.dayEmptyTitle')}
+        description={t('appointments.calendar.dayEmptyBody')}
       />
     );
   }

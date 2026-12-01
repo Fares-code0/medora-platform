@@ -46,6 +46,7 @@ export function CalendarAppointmentCard({
       ? t('appointments.calendar.otherZone', { zone: isolateLtr(ownZone) })
       : null;
   const statusMeta = APPOINTMENT_STATUS_META[appointment.status];
+  const statusLabel = t(statusMeta.labelKey);
   const isMuted = appointment.status === 'cancelled' || appointment.status === 'no-show';
   const showPriority = appointment.priority === 'high' || appointment.priority === 'urgent';
 
@@ -71,7 +72,7 @@ export function CalendarAppointmentCard({
     const label = [
       `${when} ${isolate(appointment.patient.name)}`,
       ...hospitalText(isolate),
-      statusMeta.label,
+      statusLabel,
     ].join(separator);
     // The tooltip is for sighted pointer users, so it carries no invisible
     // isolates; it sits on the content, not the button, so a screen reader
@@ -79,7 +80,7 @@ export function CalendarAppointmentCard({
     const tooltip = [
       `${when} ${appointment.patient.name}`,
       ...hospitalText((name) => name),
-      statusMeta.label,
+      statusLabel,
     ].join(separator);
     return (
       <button
@@ -128,12 +129,15 @@ export function CalendarAppointmentCard({
     >
       <span className="flex items-center justify-between gap-2">
         <span className="font-mono text-caption text-text-secondary tabular-nums">
-          {formatTime(appointment.dateTime)} · {appointment.durationMin}m
+          {t('appointments.calendar.timeAndDuration', {
+            time: formatTime(appointment.dateTime),
+            duration: t('appointments.durationMinutes', { minutes: appointment.durationMin }),
+          })}
         </span>
         {showPriority ? (
           <StatusBadge
             status={APPOINTMENT_PRIORITY_META[appointment.priority].kind}
-            label={APPOINTMENT_PRIORITY_META[appointment.priority].label}
+            label={t(APPOINTMENT_PRIORITY_META[appointment.priority].labelKey)}
           />
         ) : null}
       </span>
@@ -149,7 +153,7 @@ export function CalendarAppointmentCard({
       <AppointmentHospitalLine appointment={appointment} className="max-w-full" />
       <span className="flex items-center justify-between gap-2">
         <span className="truncate text-caption text-text-tertiary">{appointment.visitType}</span>
-        <StatusBadge status={statusMeta.kind} label={statusMeta.label} />
+        <StatusBadge status={statusMeta.kind} label={statusLabel} />
       </span>
     </button>
   );

@@ -18,19 +18,20 @@ import { CircularProgress } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
 import { StatisticCard } from '@/components/patterns';
 import { Badge, Button } from '@/components/ui';
-import { useT } from '@/i18n';
+import { isolate, useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
 import {
-  ANNOUNCEMENT_PRIORITY_LABEL,
   ANNOUNCEMENT_PRIORITY_VARIANT,
-  QUEUE_PRIORITY_LABEL,
   QUEUE_PRIORITY_VARIANT,
   SECTION_META,
-  formatMinutes,
 } from '../administration.meta';
-import type { AdminSectionSlug } from '../administration.types';
+import type {
+  AdminSectionSlug,
+  AnnouncementPriority,
+  QueuePriority,
+} from '../administration.types';
 import { useAnnouncements, useOverview, useQueue } from '../api/useAdministrationQueries';
 import { AsyncSection, Overline, Panel } from '../components/primitives';
 import { MaskedIdentifier } from '../phi';
@@ -46,6 +47,29 @@ import { MaskedIdentifier } from '../phi';
  * answers only "how is the clinic running right now?".
  */
 const BAR_HEIGHTS = ['h-3', 'h-5', 'h-7', 'h-10', 'h-14', 'h-16', 'h-20', 'h-24'] as const;
+
+const QUEUE_PRIORITY_KEY: Record<QueuePriority, MessageKey> = {
+  routine: 'admin.clinic.queuePriority.routine',
+  priority: 'admin.clinic.queuePriority.priority',
+  urgent: 'admin.clinic.queuePriority.urgent',
+};
+
+const ANNOUNCEMENT_PRIORITY_KEY: Record<AnnouncementPriority, MessageKey> = {
+  low: 'admin.clinic.announcementPriority.low',
+  normal: 'admin.clinic.announcementPriority.normal',
+  high: 'admin.clinic.announcementPriority.high',
+};
+
+/** "waiting 12 min" · "waiting 1 h 5 min" — one message per shape, count inside it. */
+function waitingLabel(t: TranslateFn, minutes: number): string {
+  if (minutes <= 0) return t('admin.clinic.waiting.now');
+  if (minutes < 60) return t('admin.clinic.waiting.minutes', { minutes });
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  return rest === 0
+    ? t('admin.clinic.waiting.hours', { hours })
+    : t('admin.clinic.waiting.hoursMinutes', { hours, minutes: rest });
+}
 
 export function ClinicOverviewSection() {
   const t = useT();
@@ -104,7 +128,7 @@ export function ClinicOverviewSection() {
                 layout="stacked"
                 size="lg"
                 labelVoice="overline"
-                label="Today’s patients"
+                label={t('admin.clinic.todaysPatients')}
                 value={overview.data.todaysPatients}
                 icon={UserRound}
                 tone="primary"
@@ -113,7 +137,7 @@ export function ClinicOverviewSection() {
                 layout="stacked"
                 size="lg"
                 labelVoice="overline"
-                label="Appointments"
+                label={t('nav.appointments')}
                 value={overview.data.todaysAppointments}
                 icon={ClipboardList}
                 tone="info"
@@ -122,17 +146,17 @@ export function ClinicOverviewSection() {
                 layout="stacked"
                 size="lg"
                 labelVoice="overline"
-                label="Waiting now"
+                label={t('admin.clinic.waitingNow')}
                 value={overview.data.waitingPatients}
                 icon={Timer}
                 tone="warning"
-                hint="patients in the waiting room"
+                hint={t('admin.clinic.waitingNowHint')}
               />
               <StatisticCard
                 layout="stacked"
                 size="lg"
                 labelVoice="overline"
-                label="Completed"
+                label={t('appointmentStatus.completed')}
                 value={overview.data.completedVisits}
                 icon={CheckCircle2}
                 tone="success"
@@ -141,7 +165,7 @@ export function ClinicOverviewSection() {
                 layout="stacked"
                 size="lg"
                 labelVoice="overline"
-                label="Cancelled"
+                label={t('appointmentStatus.cancelled')}
                 value={overview.data.cancelledAppointments}
                 icon={CalendarX}
                 tone="error"
@@ -150,22 +174,37 @@ export function ClinicOverviewSection() {
 
             {/* Pulse + quick actions */}
             <div className="grid gap-4 lg:grid-cols-3">
-              <Panel title="Clinic pulse" icon={Gauge} tone="primary" className="lg:col-span-2">
+              <Panel
+                title={t('admin.clinic.pulse')}
+                icon={Gauge}
+                tone="primary"
+                className="lg:col-span-2"
+              >
                 <div className="flex flex-col gap-6">
                   <div className="grid gap-6 sm:grid-cols-3">
-                    <GaugeStat label="Doctor utilization" value={overview.data.doctorUtilization} />
-                    <GaugeStat label="Clinic occupancy" value={overview.data.clinicOccupancy} />
+                    <GaugeStat
+                      label={t('admin.clinic.doctorUtilization')}
+                      value={overview.data.doctorUtilization}
+                    />
+                    <GaugeStat
+                      label={t('admin.clinic.occupancy')}
+                      value={overview.data.clinicOccupancy}
+                    />
                     <div className="flex flex-col items-center justify-center gap-1 text-center">
-                      <Overline>Avg. waiting</Overline>
+                      <Overline>{t('admin.clinic.averageWaiting')}</Overline>
                       <span className="text-h2 font-bold text-text-primary tabular-nums">
                         {overview.data.averageWaitingMinutes}
                       </span>
-                      <span className="text-caption text-text-tertiary">minutes</span>
+                      <span className="text-caption text-text-tertiary">
+                        {t('admin.clinic.minutesUnit', {
+                          count: overview.data.averageWaitingMinutes,
+                        })}
+                      </span>
                     </div>
                   </div>
 
                   <div>
-                    <Overline>Completed visits by hour</Overline>
+                    <Overline>{t('admin.clinic.completedByHour')}</Overline>
                     <div className="mt-3 flex items-end justify-between gap-2">
                       {activity.map((point) => {
                         const ratio = point.count / maxActivity;
@@ -196,19 +235,31 @@ export function ClinicOverviewSection() {
                 </div>
               </Panel>
 
-              <Panel title="Quick actions" icon={ArrowRight} tone="accent">
+              <Panel title={t('admin.clinic.quickActions')} icon={ArrowRight} tone="accent">
                 <div className="flex flex-col gap-2">
-                  <QuickAction icon={Users} label="Manage staff" onClick={() => go('staff')} />
-                  <QuickAction icon={ListOrdered} label="Open queue" onClick={() => go('queue')} />
+                  <QuickAction
+                    icon={Users}
+                    label={t('admin.clinic.manageStaff')}
+                    onClick={() => go('staff')}
+                  />
+                  <QuickAction
+                    icon={ListOrdered}
+                    label={t('admin.clinic.openQueue')}
+                    onClick={() => go('queue')}
+                  />
                   <QuickAction
                     icon={Megaphone}
-                    label="Post announcement"
+                    label={t('admin.clinic.postAnnouncement')}
                     onClick={() => go('announcements')}
                   />
-                  <QuickAction icon={DoorOpen} label="Room status" onClick={() => go('rooms')} />
+                  <QuickAction
+                    icon={DoorOpen}
+                    label={t('admin.clinic.roomStatus')}
+                    onClick={() => go('rooms')}
+                  />
                   <QuickAction
                     icon={FileText}
-                    label="Document templates"
+                    label={t('admin.clinic.documentTemplates')}
                     onClick={() => go('templates')}
                   />
                 </div>
@@ -218,7 +269,7 @@ export function ClinicOverviewSection() {
             {/* Peeks */}
             <div className="grid gap-4 lg:grid-cols-2">
               <Panel
-                title="Up next in queue"
+                title={t('admin.clinic.upNext')}
                 icon={ListOrdered}
                 tone="info"
                 action={
@@ -228,7 +279,7 @@ export function ClinicOverviewSection() {
                     trailingIcon={ArrowRight}
                     onClick={() => go('queue')}
                   >
-                    View
+                    {t('admin.clinic.view')}
                   </Button>
                 }
               >
@@ -245,17 +296,19 @@ export function ClinicOverviewSection() {
                         <span className="block truncate text-body-sm font-medium text-text-primary">
                           <MaskedIdentifier
                             subjectId={entry.id}
-                            subjectLabel={`Queue ticket ${entry.ticket}`}
+                            subjectLabel={t('admin.clinic.queueTicket', {
+                              ticket: entry.ticket,
+                            })}
                             kind="name"
                             value={entry.patientName}
                           />
                         </span>
                         <span className="block truncate text-caption text-text-tertiary">
-                          waiting {formatMinutes(entry.waitingMinutes)}
+                          {waitingLabel(t, entry.waitingMinutes)}
                         </span>
                       </span>
                       <Badge variant={QUEUE_PRIORITY_VARIANT[entry.priority]} dot>
-                        {QUEUE_PRIORITY_LABEL[entry.priority]}
+                        {t(QUEUE_PRIORITY_KEY[entry.priority])}
                       </Badge>
                     </li>
                   ))}
@@ -263,7 +316,7 @@ export function ClinicOverviewSection() {
               </Panel>
 
               <Panel
-                title="Latest announcements"
+                title={t('admin.clinic.latestAnnouncements')}
                 icon={Megaphone}
                 tone="warning"
                 action={
@@ -273,7 +326,7 @@ export function ClinicOverviewSection() {
                     trailingIcon={ArrowRight}
                     onClick={() => go('announcements')}
                   >
-                    View
+                    {t('admin.clinic.view')}
                   </Button>
                 }
               >
@@ -292,7 +345,7 @@ export function ClinicOverviewSection() {
                         </span>
                       </span>
                       <Badge variant={ANNOUNCEMENT_PRIORITY_VARIANT[item.priority]}>
-                        {ANNOUNCEMENT_PRIORITY_LABEL[item.priority]}
+                        {t(ANNOUNCEMENT_PRIORITY_KEY[item.priority])}
                       </Badge>
                     </li>
                   ))}
@@ -307,11 +360,16 @@ export function ClinicOverviewSection() {
 }
 
 function GaugeStat({ label, value }: { label: string; value: number }) {
+  const t = useT();
   return (
     <div className="flex flex-col items-center gap-2 text-center">
       <Overline>{label}</Overline>
       <div className="relative inline-flex items-center justify-center">
-        <CircularProgress value={value} size={48} aria-label={`${label} ${value}%`} />
+        <CircularProgress
+          value={value}
+          size={48}
+          aria-label={t('admin.clinic.gaugeLabel', { label: isolate(label), value })}
+        />
         <span className="absolute text-caption font-bold text-text-primary tabular-nums">
           {value}%
         </span>

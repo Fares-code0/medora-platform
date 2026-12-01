@@ -1,5 +1,7 @@
 import { CalendarClock, Stethoscope, UsersRound } from 'lucide-react';
 
+import { useT } from '@/i18n';
+
 import { ActionQueueCard } from './ActionQueueCard';
 import { AdminActivityFeed, SignupsFeed } from './ActivityFeeds';
 import { AppointmentFunnelCard } from './AppointmentFunnelCard';
@@ -22,13 +24,16 @@ import type { AdminWidgetSlotProps } from './widgets';
  */
 
 export function TotalDoctorsSlot({ overview, menu, className }: AdminWidgetSlotProps) {
+  const t = useT();
   return (
     <DocumentMetric
-      label="Total doctors"
+      label={t('adminOverview.widget.totalDoctors.title')}
       icon={Stethoscope}
       tone="primary"
       value={overview.kpis.verifiedDoctors}
-      hint={`${String(overview.kpis.pendingVerifications)} pending verification`}
+      hint={t('adminOverview.pendingVerification', {
+        count: overview.kpis.pendingVerifications,
+      })}
       {...overview.documents}
       menu={menu}
       className={className}
@@ -37,13 +42,14 @@ export function TotalDoctorsSlot({ overview, menu, className }: AdminWidgetSlotP
 }
 
 export function TotalPatientsSlot({ overview, menu, className }: AdminWidgetSlotProps) {
+  const t = useT();
   return (
     <DocumentMetric
-      label="Total patients"
+      label={t('adminOverview.widget.totalPatients.title')}
       icon={UsersRound}
       tone="info"
       value={overview.kpis.totalPatients}
-      hint={`${String(overview.kpis.activePatients)} active`}
+      hint={t('adminOverview.activePatients', { count: overview.kpis.activePatients })}
       {...overview.documents}
       menu={menu}
       className={className}
@@ -52,13 +58,14 @@ export function TotalPatientsSlot({ overview, menu, className }: AdminWidgetSlot
 }
 
 export function AppointmentsTodaySlot({ overview, menu, className }: AdminWidgetSlotProps) {
+  const t = useT();
   return (
     <DocumentMetric
-      label="Appointments today"
+      label={t('adminOverview.widget.appointmentsToday.title')}
       icon={CalendarClock}
       tone="success"
       value={overview.kpis.appointmentsToday}
-      hint={`${String(overview.kpis.utilizationPercent)}% utilization`}
+      hint={t('adminOverview.utilization', { percent: overview.kpis.utilizationPercent })}
       {...overview.documents}
       menu={menu}
       className={className}

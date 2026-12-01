@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { DashboardWidget } from '@/components/patterns';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 
@@ -24,9 +25,14 @@ import type { DashboardWidgetSlotProps } from '../model/widgets';
  */
 export function QuickActionsWidget({ menu, className }: Partial<DashboardWidgetSlotProps>) {
   const navigate = useNavigate();
+  const t = useT();
 
   return (
-    <DashboardWidget title="Quick actions" menu={menu} className={className}>
+    <DashboardWidget
+      title={t('doctorDashboard.widget.quickActions.title')}
+      menu={menu}
+      className={className}
+    >
       {/*
         Columns from the card's own width, not the viewport's. This card has
         no fixed width any more — the doctor decides what sits beside it — so
@@ -48,42 +54,42 @@ export function QuickActionsWidget({ menu, className }: Partial<DashboardWidgetS
           leadingIcon={Pill}
           onClick={() => navigate(routes.doctor.newPrescription())}
         >
-          New prescription
+          {t('doctorDashboard.quick.newPrescription')}
         </Button>
         <Button
           variant="secondary"
           leadingIcon={FilePlus2}
           onClick={() => navigate(routes.doctor.newMedicalRecord())}
         >
-          New record
+          {t('doctorDashboard.quick.newRecord')}
         </Button>
         <Button
           variant="secondary"
           leadingIcon={FlaskConical}
           onClick={() => navigate(routes.doctor.newLabOrder())}
         >
-          Order lab
+          {t('doctorDashboard.quick.orderLab')}
         </Button>
         <Button
           variant="ai"
           leadingIcon={MedoraAiLogo}
           onClick={() => navigate(routes.doctor.assistant)}
         >
-          Open Medora AI
+          {t('shell.openAssistant')}
         </Button>
         <Button
           variant="secondary"
           leadingIcon={MessageSquarePlus}
           onClick={() => navigate(routes.doctor.composeMessage())}
         >
-          Message a patient
+          {t('doctorDashboard.quick.messagePatient')}
         </Button>
         <Button
           variant="secondary"
           leadingIcon={CalendarDays}
           onClick={() => navigate(routes.doctor.appointments)}
         >
-          Open schedule
+          {t('doctorDashboard.quick.openSchedule')}
         </Button>
       </div>
     </DashboardWidget>

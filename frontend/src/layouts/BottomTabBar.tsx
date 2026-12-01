@@ -8,7 +8,7 @@ import { cn } from '@/utils/cn';
 
 import { isItemActive } from './active-item';
 import { useShellBadges } from './badge-context';
-import { type NavigationConfig, type NavigationItem } from './navigation';
+import { bottomTabLabelKey, type NavigationConfig, type NavigationItem } from './navigation';
 
 /**
  * BottomTabBar — <md navigation (UX §5.1): up to 4 role-configured slots
@@ -22,13 +22,24 @@ export interface BottomTabBarProps {
 
 function tabClasses(active: boolean): string {
   return cn(
-    // min-w-0 lets tabs shrink below their label width on 320px viewports;
-    // labels truncate instead of clipping the bar.
-    'relative flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-surface px-1 py-1.5',
+    // min-w-0 lets tabs shrink below their label width on 320px viewports.
+    // No inline padding: a fifth of a 360px bar is ~69px, and the label needs
+    // all of it (French "d’ensemble" alone is ~65px at the 12px touch size).
+    // min-h-12 keeps every target ≥44px tall.
+    'relative flex min-h-12 min-w-0 flex-1 flex-col items-center justify-center gap-0.5 rounded-surface px-0 py-1.5',
     'text-caption font-medium transition-colors duration-fast ease-out',
     active ? 'text-primary' : 'text-text-tertiary hover:text-text-primary',
   );
 }
+
+/**
+ * A label wraps to a second line rather than truncating: "Vue d’ensemble",
+ * "Sistem günlükleri" and «گزارش‌های سامانه» are two words that cannot share
+ * one line in a fifth of a phone. A single word too long for the tab is
+ * given a short label instead (`shortLabelKey`), so the clamp is a backstop,
+ * not the layout.
+ */
+const TAB_LABEL_CLASSES = 'line-clamp-2 max-w-full break-words text-center';
 
 function Tab({
   item,
@@ -55,7 +66,7 @@ function Tab({
           />
         ) : null}
       </span>
-      <span className="max-w-full truncate">{label}</span>
+      <span className={TAB_LABEL_CLASSES}>{label}</span>
     </a>
   );
 }
@@ -79,20 +90,20 @@ export function BottomTabBar({ config, onMore }: BottomTabBarProps) {
   return (
     <nav
       aria-label={t('shell.primary')}
-      className="sticky bottom-0 z-sticky flex items-stretch gap-1 border-t border-border bg-surface px-2 pb-[env(safe-area-inset-bottom)] pt-1"
+      className="sticky bottom-0 z-sticky flex items-stretch gap-0.5 border-t border-border bg-surface px-1 pb-[env(safe-area-inset-bottom)] pt-1"
     >
       {items.map((item) => (
         <Tab
           key={item.id}
           item={item}
-          label={t(item.labelKey)}
+          label={t(bottomTabLabelKey(item))}
           active={isItemActive(pathname, item.path, allPaths, item.end)}
           badgeCount={item.badgeSource ? badgeCounts[item.badgeSource] : 0}
         />
       ))}
       <button type="button" onClick={onMore} className={tabClasses(false)}>
         <Menu aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
-        {t('shell.more')}
+        <span className={TAB_LABEL_CLASSES}>{t('shell.more')}</span>
       </button>
     </nav>
   );

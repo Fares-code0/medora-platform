@@ -163,6 +163,50 @@ describe('doctorNavigation Appointments group', () => {
 });
 
 /**
+ * Capitalisation of the Appointments group (localization follow-ups, item 5).
+ * The English convention is one per surface: a menu entry is Title Case
+ * ("Upcoming Time Off", "Published Slots", "Add Appointment"), and the page
+ * it opens titles itself — h1, breadcrumb, document title — in sentence case
+ * ("Upcoming time off", "Published slots"). "Reschedule Requests" in the menu
+ * and "Reschedule requests" on the page follow that same rule, so English
+ * keeps both and this pins it for the whole group, so the four pairs cannot
+ * drift apart one at a time. French and Turkish use sentence case on both
+ * surfaces, and Arabic and Persian have no letter case: there the menu and
+ * the title of the queue are the same text.
+ */
+describe('Appointments group casing: Title Case menu, sentence-case page title', () => {
+  let catalogues: Record<(typeof LOCALE_CODES)[number], PartialMessages>;
+  beforeAll(async () => {
+    catalogues = await loadAllCatalogues();
+  });
+
+  const PAIRS = [
+    ['nav.appointmentsUpcomingTimeOff', 'route.upcomingTimeOff'],
+    ['nav.appointmentsBlockTimeOff', 'route.blockTimeOff'],
+    ['nav.appointmentsRescheduleRequests', 'route.rescheduleRequests'],
+    ['nav.appointmentsPublishedSlots', 'route.publishedSlots'],
+  ] as const;
+
+  it('words each English menu entry in Title Case and its page title in sentence case', () => {
+    expect(PAIRS.map(([menu, title]) => [catalogues.en[menu], catalogues.en[title]])).toEqual([
+      ['Upcoming Time Off', 'Upcoming time off'],
+      ['Block Time Off', 'Block time off'],
+      ['Reschedule Requests', 'Reschedule requests'],
+      ['Published Slots', 'Published slots'],
+    ]);
+  });
+
+  it.each(['ar', 'fr', 'fa', 'tr'] as const)(
+    '%s names the reschedule-request queue the same in the menu and on the page',
+    (code) => {
+      const menu = catalogues[code]['nav.appointmentsRescheduleRequests'];
+      expect(menu).toEqual(expect.any(String));
+      expect(menu).toBe(catalogues[code]['route.rescheduleRequests']);
+    },
+  );
+});
+
+/**
  * The sidebar’s group labels in every supported locale: the Pharmacy list
  * child is "Prescriptions" (no longer "All Prescriptions"), and the Medical
  * Records children are the area’s own name and "New Medical Record".

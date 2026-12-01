@@ -65,18 +65,28 @@ export function AppointmentDetailsDrawer({
           <div className="flex min-w-0 items-center gap-3">
             <Avatar name={appointment.patient.name} size="md" decorative />
             <div className="min-w-0">
-              <p className="truncate text-body font-semibold text-text-primary">
+              <p dir="auto" className="truncate text-body font-semibold text-text-primary">
                 {appointment.patient.name}
               </p>
               <p className="font-mono text-caption text-text-primary">
-                MRN {appointment.patient.mrn} · {appointment.patient.id}
+                {t('appointments.drawer.mrnLine', {
+                  mrn: isolateLtr(appointment.patient.mrn),
+                  id: isolateLtr(appointment.patient.id),
+                })}
               </p>
               <p className="text-caption text-text-secondary">
-                {/* One Latin-only run, pinned whole (`docs/handoff/i18n.md` §5). */}
-                <span dir="ltr">
-                  {appointment.patient.age} ·{' '}
-                  {appointment.patient.gender === 'female' ? 'Female' : 'Male'} ·{' '}
-                  <span className="font-mono">{appointment.patient.phone}</span>
+                {/* Words in the active language; the phone number stays one LTR run. */}
+                {t('appointments.drawer.demographics', {
+                  age: appointment.patient.age,
+                  sex: t(
+                    appointment.patient.gender === 'female'
+                      ? 'appointments.patient.female'
+                      : 'appointments.patient.male',
+                  ),
+                })}{' '}
+                ·{' '}
+                <span dir="ltr" className="font-mono">
+                  {appointment.patient.phone}
                 </span>
               </p>
             </div>
@@ -107,11 +117,16 @@ export function AppointmentDetailsDrawer({
 
         <FactGrid>
           <Fact label={t('appointmentDetail.date')}>
-            {formatDateIn(appointment.dateTime, zone)} · {relativeDayIn(appointment.dateTime, zone)}
+            {t('appointments.drawer.dateLine', {
+              date: formatDateIn(appointment.dateTime, zone),
+              relative: relativeDayIn(appointment.dateTime, zone),
+            })}
           </Fact>
           <Fact label={t('appointmentDetail.time')}>
-            {formatTimeIn(appointment.dateTime, zone)} ·{' '}
-            <span dir="ltr">{appointment.durationMin} min</span>
+            {t('appointments.drawer.timeLine', {
+              time: formatTimeIn(appointment.dateTime, zone),
+              duration: t('appointments.durationMinutes', { minutes: appointment.durationMin }),
+            })}
           </Fact>
           {/*
            * The hospital only as the server names it (#101). `null` is the
@@ -190,7 +205,7 @@ export function AppointmentDetailsDrawer({
               loading={actionPending}
               onClick={() => onAction(action, appointment)}
             >
-              {APPOINTMENT_ACTION_META[action].label}
+              {t(APPOINTMENT_ACTION_META[action].labelKey)}
             </Button>
           ))}
           {destructive.slice(0, 1).map((action) => (
@@ -201,7 +216,7 @@ export function AppointmentDetailsDrawer({
               loading={actionPending}
               onClick={() => onAction(action, appointment)}
             >
-              {APPOINTMENT_ACTION_META[action].label}
+              {t(APPOINTMENT_ACTION_META[action].labelKey)}
             </Button>
           ))}
           <Button
@@ -224,7 +239,7 @@ export function AppointmentDetailsDrawer({
                 loading={actionPending}
                 onClick={() => onAction(action, appointment)}
               >
-                {APPOINTMENT_ACTION_META[action].label}
+                {t(APPOINTMENT_ACTION_META[action].labelKey)}
               </Button>
             ))}
           </div>
