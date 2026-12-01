@@ -41,6 +41,7 @@ export function DashboardGreeting({ name, summary, actions }: DashboardGreetingP
     <div data-dashboard-greeting className="pt-1">
       <ContentHeader
         showCaption
+        showTitle
         title={t(greetingForHour(now.getHours()), { name })}
         caption={summary === undefined ? today : `${today} · ${summary}`}
         actions={actions}
