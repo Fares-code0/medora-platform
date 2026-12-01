@@ -76,7 +76,7 @@ Four principles govern every design decision. When principles conflict, the earl
 Two layers, and application code only ever touches the second:
 
 ```
-Primitive  →  --palette-blue-600, --palette-gray-200 …   the 17 approved colours, declared once in :root
+Primitive  →  --palette-blue-600, --palette-gray-200 …   the 23 approved colours, declared once in :root
 Semantic   →  --color-surface, --color-primary …          what a colour is FOR; re-pointed per theme
 ```
 
@@ -84,7 +84,7 @@ Components consume the semantic layer through Tailwind (`bg-surface`, `text-text
 
 ## 2.2 The Palette
 
-The 17 primitives are the whole visual identity. Don't add one for looks: `palette.test.ts` fails on any primitive, or any colour literal in application code, that is not in this table.
+The 23 primitives are the whole visual identity. Don't add one for looks: `palette.test.ts` fails on any primitive, or any colour literal in application code, that is not in this table.
 
 **Blue — interaction**
 
@@ -117,6 +117,19 @@ The 17 primitives are the whole visual identity. Don't add one for looks: `palet
 | `--palette-ink-900` | `#111519` | `sidebar-raised`; dark `background`, dark `text-inverse` |
 | `--palette-ink-800` | `#1B252E` | `sidebar-hover`, `sidebar-border`; dark `surface` |
 | `--palette-ink-700` | `#25303B` | Dark `surface-overlay`, dark `accent-subtle` |
+
+**Medical wash — the sign-in ground only**
+
+Read only by the `--auth-ground-*`, `--auth-glow-*` and `--auth-pattern` tokens that paint the guest and lock screens (`AuthBackdrop.css`); no role colour, text, control or surface uses them, so the workspace keeps the blue/gray identity above. `auth-ground.test.ts` holds those tokens to the same built-from-primitives rule and checks text contrast on them.
+
+| Primitive | HEX | Role |
+|---|---|---|
+| `--palette-cyan-100` | `#E1F4F8` | Light gradient stop |
+| `--palette-cyan-300` | `#8FD3E3` | Light glow; dark glow and line pattern |
+| `--palette-teal-100` | `#DCF2EC` | Light gradient stop and glow |
+| `--palette-teal-700` | `#0E5A5E` | Dark teal undertone and glow |
+| `--palette-navy-950` | `#06111F` | Dark gradient base |
+| `--palette-navy-800` | `#0E2740` | Dark gradient stop |
 
 ### Two blues: `primary` and `primary-fill`
 
@@ -796,7 +809,7 @@ An excerpt of `src/styles/tokens.css`, with the values it ships. §2.3 has every
 
 ```css
 :root {
-  /* ── Palette: the 17 approved values (§2.2, ADR-0005) ── */
+  /* ── Palette: the 23 approved values (§2.2, ADR-0005) ── */
   --palette-blue-700: #1268ad;  --palette-blue-600: #1677c8;  --palette-blue-400: #5aa6ea;
   --palette-blue-200: #d8eafb;  --palette-blue-100: #e8f2fc;
   --palette-white: #ffffff;     --palette-gray-50: #f5f7fa;   --palette-gray-100: #f1f5f8;

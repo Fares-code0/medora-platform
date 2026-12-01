@@ -14,14 +14,6 @@ import type { PartialMessages } from './en';
  * (medicine) and "ışık" (light) begin with different letters.
  */
 export const tr: PartialMessages = {
-  // Brand panel
-  'brand.welcome': 'Medora’ya hoş geldiniz',
-  'brand.tagline': 'Modern sağlık ekipleri için yapay zekâ destekli platform.',
-  'brand.benefit.records': 'Hasta kayıtları, tahliller ve reçeteler tek yerde',
-  'brand.benefit.scheduling': 'Gününüze uyum sağlayan akıllı randevu planlaması',
-  'brand.benefit.ai': 'Notlar, özetler ve güvenlik kontrolleri için yapay zekâ desteği',
-  'brand.security': 'HIPAA uyumlu · Uçtan uca şifreli',
-
   // Shared
   'common.email': 'E-posta adresi',
   'common.password': 'Parola',

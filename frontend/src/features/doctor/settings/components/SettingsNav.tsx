@@ -1,8 +1,14 @@
 import { Select } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
-import { SETTINGS_SECTIONS, type SettingsSection, type SettingsSectionMeta } from '../model/types';
+import {
+  SETTINGS_GROUP_LABELS,
+  SETTINGS_SECTIONS,
+  type SettingsSection,
+  type SettingsSectionMeta,
+} from '../model/types';
 
 /**
  * Settings category navigation — grouped section links for the column
@@ -31,6 +37,7 @@ export function SettingsNav({
   onNavigateMobile,
   sections,
 }: SettingsNavProps) {
+  const t = useT();
   const listed =
     sections === undefined
       ? SETTINGS_SECTIONS
@@ -40,19 +47,19 @@ export function SettingsNav({
       {/* Mobile / tablet: a single select. */}
       <div className="lg:hidden">
         <Select
-          aria-label="Settings section"
+          aria-label={t('settings.shell.sectionSelect')}
           value={active}
           onChange={(value) => onNavigateMobile(value as SettingsSection)}
           options={listed.map((section) => ({
             value: section.id,
-            label: section.label,
-            group: section.group,
+            label: t(section.labelKey),
+            group: t(SETTINGS_GROUP_LABELS[section.group]),
           }))}
         />
       </div>
 
       {/* Desktop: sticky grouped rail. */}
-      <nav aria-label="Settings" className="hidden lg:block">
+      <nav aria-label={t('shell.settings')} className="hidden lg:block">
         <div className="flex flex-col gap-5">
           {GROUP_ORDER.map((group) => {
             const items = listed.filter((section) => section.group === group);
@@ -60,7 +67,7 @@ export function SettingsNav({
             return (
               <div key={group}>
                 <p className="mb-1.5 px-3 text-caption font-semibold uppercase tracking-wider text-text-tertiary">
-                  {group}
+                  {t(SETTINGS_GROUP_LABELS[group])}
                 </p>
                 <ul className="flex flex-col gap-0.5">
                   {items.map((section) => {
@@ -83,7 +90,7 @@ export function SettingsNav({
                             className="h-4 w-4 shrink-0"
                             strokeWidth={1.75}
                           />
-                          {section.label}
+                          {t(section.labelKey)}
                         </a>
                       </li>
                     );

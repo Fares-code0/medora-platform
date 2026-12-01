@@ -1,5 +1,6 @@
 import { StatusBadge } from '@/components/patterns';
 import { Badge } from '@/components/ui';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import {
@@ -39,12 +40,14 @@ export function CategoryIcon({
 }
 
 export function NotificationPriorityBadge({ notification }: { notification: DoctorNotification }) {
+  const t = useT();
   const meta = NOTIFICATION_PRIORITY_META[notification.priority];
   // Normal priority carries no badge — only deviations are highlighted.
   if (notification.priority === 'normal') return null;
-  return <StatusBadge status={meta.kind} label={meta.label} />;
+  return <StatusBadge status={meta.kind} label={t(meta.labelKey)} />;
 }
 
 export function NotificationKindBadge({ notification }: { notification: DoctorNotification }) {
-  return <Badge variant="neutral">{NOTIFICATION_KIND_META[notification.kind].label}</Badge>;
+  const t = useT();
+  return <Badge variant="neutral">{t(NOTIFICATION_KIND_META[notification.kind].labelKey)}</Badge>;
 }

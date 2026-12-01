@@ -4,6 +4,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type * as Seam from '@/api/seam';
+import { LocaleProvider, useLocale } from '@/i18n';
+import { loadCatalogue } from '@/i18n/messages';
 import { useShellBadges } from '@/layouts';
 import { envelope, pageOf, stubApi, type StubbedRequest } from '@/test/api-stub';
 
@@ -154,5 +156,71 @@ describe('the shell bell feed', () => {
       expect(read.query.get('pageSize')).toBe('6');
     }
     expect(requests.some((request) => request.path === '/conversations')).toBe(false);
+  });
+});
+
+describe('the feed time labels in the active language', () => {
+  function TimeLabels() {
+    const { feed } = useShellBadges();
+    const { setLocale } = useLocale();
+    if (feed === null) return <p>loading</p>;
+    return (
+      <>
+        <ul>
+          {feed.map((item) => (
+            <li key={item.id} data-testid="time">
+              {item.timeLabel}
+            </li>
+          ))}
+        </ul>
+        <button type="button" onClick={() => setLocale('en')}>
+          to-english
+        </button>
+      </>
+    );
+  }
+
+  function isoDaysAgo(days: number): string {
+    const date = new Date();
+    date.setHours(12, 0, 0, 0);
+    date.setDate(date.getDate() - days);
+    return date.toISOString();
+  }
+
+  it('words the bell feed’s relative days in Arabic and follows a switch back to English live', async () => {
+    await loadCatalogue('ar');
+    window.localStorage.setItem('medora.locale', JSON.stringify('ar'));
+    stubApi({
+      'GET /notifications': () =>
+        pageOf([
+          { ...notificationView('n-1', null), createdAt: isoDaysAgo(1) },
+          { ...notificationView('n-2', null), createdAt: isoDaysAgo(3) },
+        ]),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 2, messages: 0 }),
+      'GET /messaging/badge': () => envelope({ unread: 0 }),
+    });
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <LocaleProvider>
+        <QueryClientProvider client={client}>
+          <ShellBadgesProvider>
+            <TimeLabels />
+          </ShellBadgesProvider>
+        </QueryClientProvider>
+      </LocaleProvider>,
+    );
+
+    await waitFor(() => expect(screen.getAllByTestId('time')).toHaveLength(2));
+    const [yesterday, threeDays] = screen.getAllByTestId('time');
+    expect(yesterday).toHaveTextContent('أمس');
+    // Arabic word order with the Latin digit the app uses (DEC-009).
+    expect(threeDays?.textContent).toMatch(/^قبل 3 أيام$/);
+
+    await userEvent.click(screen.getByRole('button', { name: 'to-english' }));
+    await waitFor(() => expect(screen.getAllByTestId('time')[0]).toHaveTextContent('Yesterday'));
+    expect(screen.getAllByTestId('time')[1]).toHaveTextContent('3 days ago');
+    window.localStorage.clear();
   });
 });

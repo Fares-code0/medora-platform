@@ -61,6 +61,7 @@ export {
   formatLocale,
   formatNumber,
   formatRelative,
+  formatRelativeNumeric,
   formatTime,
   isUsableTimeZone,
   setFormatLocale,
