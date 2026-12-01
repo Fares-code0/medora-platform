@@ -754,6 +754,7 @@ export const fr: PartialMessages = {
   'dashboard.greeting.evening': 'Bonsoir, {name}',
   'ui.resultCount': { one: '{count} résultat', other: '{count} résultats' },
   'ui.done': 'Terminé',
+  'ui.goBack': 'Retour',
   'ui.clearAll': 'Tout effacer',
   'ui.removeAll': 'Tout retirer',
   'ui.removeFilter': 'Retirer le filtre : {label}',

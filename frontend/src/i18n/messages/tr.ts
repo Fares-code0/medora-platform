@@ -733,6 +733,7 @@ export const tr: PartialMessages = {
   'dashboard.greeting.evening': 'İyi akşamlar, {name}',
   'ui.resultCount': { one: '{count} sonuç', other: '{count} sonuç' },
   'ui.done': 'Tamam',
+  'ui.goBack': 'Geri dön',
   'ui.clearAll': 'Tümünü temizle',
   'ui.removeAll': 'Tümünü kaldır',
   'ui.removeFilter': 'Filtreyi kaldır: {label}',

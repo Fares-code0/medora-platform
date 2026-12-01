@@ -719,6 +719,7 @@ export const fa: PartialMessages = {
   'dashboard.greeting.evening': 'شب بخیر، {name}',
   'ui.resultCount': { one: '{count} نتیجه', other: '{count} نتیجه' },
   'ui.done': 'انجام شد',
+  'ui.goBack': 'بازگشت',
   'ui.clearAll': 'پاک کردن همه',
   'ui.removeAll': 'حذف همه',
   'ui.removeFilter': 'حذف پالایه: {label}',
