@@ -134,7 +134,10 @@ describe('the notification views', () => {
     stubApi(routes());
     renderPage();
 
-    expect(await screen.findByText('Critical result: Hemoglobin')).toBeInTheDocument();
+    // Generous, as the next test's: the first render lazy-loads the service.
+    expect(
+      await screen.findByText('Critical result: Hemoglobin', undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
     expect(screen.getByText('Refill approved')).toBeInTheDocument();
     expect(screen.queryByText('Old schedule change')).not.toBeInTheDocument();
     expect(viewButton(/^Inbox/)).toHaveAttribute('aria-current', 'page');
@@ -173,7 +176,10 @@ describe('the notification views', () => {
 
     expect(await screen.findByRole('heading', { name: 'Today' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Yesterday' })).toBeInTheDocument();
-    expect(screen.getByText('1–2 of 2')).toBeInTheDocument();
+    // The full count is printed once, by the pagination under the list — not
+    // again in an idle selection bar above it.
+    expect(screen.getByText('Showing 1–2 of 2')).toBeInTheDocument();
+    expect(screen.queryByText('1–2 of 2')).not.toBeInTheDocument();
   });
 });
 
@@ -339,5 +345,63 @@ describe('the page header', () => {
     expect(header).not.toBeNull();
     expect(header).toContainElement(summary);
     expect(screen.getByRole('tablist')).not.toContainElement(summary);
+  });
+});
+
+describe('selection mode', () => {
+  // Bulk actions appear only while something is selected. The idle bar that
+  // sat above the list — a checkbox and a repeat of the pagination's count in
+  // a card of its own — is gone; select-all leads the toolbar instead.
+  const bar = () => document.querySelector('[data-selection-bar]');
+
+  it('shows no selection bar until something is selected, and keeps select-all in the toolbar', async () => {
+    stubApi(routes());
+    renderPage();
+
+    const selectAll = await screen.findByRole('checkbox', {
+      name: 'Select all notifications on this page',
+    });
+    expect(bar()).toBeNull();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+    // Select-all shares the toolbar row with the search, not a card above the list.
+    const row = screen.getByRole('searchbox').closest('.flex-wrap');
+    expect(row).toContainElement(selectAll);
+  });
+
+  it('opens the bulk actions on a selection and closes them when it is cleared', async () => {
+    stubApi(routes());
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole('checkbox', { name: 'Select "Critical result: Hemoglobin"' }),
+    );
+    expect(bar()).not.toBeNull();
+    expect(screen.getByRole('status')).toHaveTextContent('1 selected');
+    expect(screen.getByRole('button', { name: 'Mark read' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('checkbox', { name: 'Select all notifications on this page' }),
+    ).toHaveProperty('indeterminate', true);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Clear selection' }));
+    expect(bar()).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Mark read' })).not.toBeInTheDocument();
+  });
+
+  it('selects the whole page from the toolbar checkbox', async () => {
+    stubApi(routes());
+    renderPage();
+
+    await userEvent.click(
+      await screen.findByRole('checkbox', { name: 'Select all notifications on this page' }),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('2 selected');
+  });
+
+  it('prints the result count exactly once', async () => {
+    stubApi(routes());
+    renderPage();
+
+    await screen.findByText('Showing 1–2 of 2');
+    expect(screen.getAllByText(/\b1–2 of 2\b/)).toHaveLength(1);
   });
 });

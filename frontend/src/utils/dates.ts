@@ -3,7 +3,7 @@
  * All formatting goes through Intl; no date library until one is needed.
  */
 
-import { formatLocale, formatRelative, formatRelativeNumeric } from '@/i18n';
+import { formatLocale, formatRelative, formatRelativeNumeric, type Locale } from '@/i18n';
 
 const DAY_MS = 86_400_000;
 
@@ -53,13 +53,13 @@ export function relativeDayLabel(iso: string): string {
  * ("1 week ago", "in 5 days") — never Intl's "last week" / "next month".
  * Arabic reads «اليوم», «أمس», «قبل 3 أسابيع» (Latin digits, DEC-009).
  */
-export function localizedRelativeDayLabel(iso: string): string {
+export function localizedRelativeDayLabel(iso: string, locale: Locale = formatLocale()): string {
   const diff = dayDiffFromToday(iso);
   if (Math.abs(diff) <= 1) {
     // The word form ("today"), capitalised for languages with case because
     // the label stands alone — as "Today" always did.
-    const word = formatRelative(diff, 'day');
-    return word.charAt(0).toLocaleUpperCase(formatLocale()) + word.slice(1);
+    const word = formatRelative(diff, 'day', locale);
+    return word.charAt(0).toLocaleUpperCase(locale) + word.slice(1);
   }
   const abs = Math.abs(diff);
   const [amount, unit]: readonly [number, Intl.RelativeTimeFormatUnit] =
@@ -70,5 +70,5 @@ export function localizedRelativeDayLabel(iso: string): string {
         : abs >= 7
           ? [Math.round(abs / 7), 'week']
           : [abs, 'day'];
-  return formatRelativeNumeric(diff < 0 ? -amount : amount, unit);
+  return formatRelativeNumeric(diff < 0 ? -amount : amount, unit, locale);
 }
