@@ -65,10 +65,9 @@ export const en = {
   'state.error.title': 'Something went wrong',
   'state.error.body': 'An unexpected problem stopped this from loading.',
   'state.error.network.title': "You're offline",
-  'state.error.network.body':
-    'Medora could not reach the clinic. Check your connection and try again.',
+  'state.error.network.body': 'Medora could not connect. Check your connection and try again.',
   'state.error.timeout.title': 'That took too long',
-  'state.error.timeout.body': 'The clinic did not respond in time. Try again in a moment.',
+  'state.error.timeout.body': 'Medora did not get a response in time. Try again in a moment.',
   'state.error.auth.title': 'Please sign in again',
   'state.error.auth.body': 'Your session has ended for your security.',
   'state.error.forbidden.title': 'Not available to you',
@@ -77,7 +76,7 @@ export const en = {
   'state.error.notFound.body': 'This is no longer here. It may have been changed or removed.',
   'state.error.conflict.title': 'This changed while you were looking',
   'state.error.conflict.body':
-    'Someone at the clinic updated it. Reload to see the current version.',
+    'Someone at the hospital updated it. Reload to see the current version.',
   'state.error.rateLimited.title': 'Too many attempts',
   'state.error.rateLimited.body': 'Please wait {seconds} seconds before trying again.',
   'state.error.validation.title': "That didn't work",
@@ -91,7 +90,7 @@ export const en = {
   'state.error.server.body': 'Something failed on our side. Reference {ref}.',
   'state.error.contract.title': 'Something looks wrong',
   'state.error.contract.body':
-    'Medora received an unexpected response. Try again, and contact the clinic if it keeps happening.',
+    'Medora received an unexpected response. Try again, and contact your hospital if it keeps happening.',
   'state.error.unavailable.title': 'Not available yet',
   // ── What an unbuilt endpoint was going to do (the seam) ───────────
   //
@@ -104,7 +103,7 @@ export const en = {
   'capability.privacyRequests': 'Your privacy requests',
   'capability.dataExport': 'Requesting your data',
   'capability.accountClosure': 'Requesting to close your account',
-  'capability.clinic': 'Clinic information',
+  'capability.clinic': 'Hospital information',
   'capability.recentActivity': 'Recent activity',
   'capability.healthRecords': 'Your health records',
   'capability.messages': 'Messages',
@@ -136,7 +135,7 @@ export const en = {
   'auth.error.weakPassword': 'Choose a stronger password.',
   'auth.error.rateLimited': 'Too many attempts. Wait {seconds} seconds and try again.',
   'auth.error.validation': 'Some details were not accepted. Check the form and try again.',
-  'auth.error.network': "Medora couldn't reach the clinic. Check your connection.",
+  'auth.error.network': "Medora couldn't connect. Check your connection.",
   'auth.error.timeout': 'That took too long. Try again in a moment.',
   'auth.error.forbidden': 'This account cannot sign in to the Medora patient app.',
   'auth.error.conflict': 'There is already an account with those details.',
@@ -188,7 +187,7 @@ export const en = {
   'auth.action.createAccount': 'Create an account',
   'auth.action.backToSignIn': 'Back to sign in',
 
-  'auth.welcome.tagline': 'Your appointments, your records and your clinic, in one place.',
+  'auth.welcome.tagline': 'Your appointments, your records and your hospitals, in one place.',
   'auth.welcome.disclaimer':
     'Medora is a clinical service. It does not give medical advice and it is not monitored around the clock.',
 
@@ -229,24 +228,22 @@ export const en = {
 
   // ── Consent (E-05) ────────────────────────────────────────────────
   'consent.title': 'Terms and privacy',
-  'consent.intro':
-    'What you agree to when you use Medora, and what your clinic does with your information.',
+  'consent.intro': 'What you agree to when you use Medora, and how your information is used.',
   'consent.terms.title': 'Terms and conditions',
   'consent.terms.body':
     'How Medora may be used, and what it is not — it is not an emergency service and it does not give medical advice.',
   'consent.privacy.title': 'Privacy policy',
-  'consent.privacy.body':
-    'What your clinic records about you, who may see it, and how long it is kept.',
+  'consent.privacy.body': 'What is recorded about you, who may see it, and how long it is kept.',
   'consent.read': 'Read the document',
   'consent.unpublished':
-    'Your clinic has not published this document in the app yet. Ask reception for a copy.',
+    'This document has not been published in the app yet. Ask reception for a copy.',
   'consent.openFailed': 'That document could not be opened. Check your connection and try again.',
   'consent.version': 'Version {version}',
   'consent.reviewLink': 'Read the terms and the privacy policy',
   'profile.consent': 'Terms and privacy',
   'auth.register.submit': 'Create account',
   'auth.register.recordsNotice':
-    'Creating an account does not give Medora access to records held elsewhere. Your clinic links your account to your medical record separately.',
+    'Creating an account does not give Medora access to records held elsewhere. The hospital that holds your medical record links your account to it separately.',
   'auth.register.haveAccount': 'I already have an account',
 
   'auth.verify.title': 'Confirm your email',
@@ -355,7 +352,7 @@ export const en = {
   'nav.tab.unreadMany': '{tab}, {count} unread notifications',
   'nav.title.discover': 'Discover',
   'nav.title.doctor': 'Doctor',
-  'nav.title.clinic': 'Our clinic',
+  'nav.title.clinic': 'Our hospital',
   'nav.title.hospitals': 'Hospitals',
   'nav.title.hospital': 'Hospital',
   'nav.title.rescheduleRequest': 'Reschedule request',
@@ -399,7 +396,7 @@ export const en = {
   'home.disclaimer':
     'Medora does not give medical advice. For anything urgent, call your clinic. For an emergency, use Emergency help.',
   'home.activity.title': 'Recent activity',
-  'home.announcements.title': 'From your clinic',
+  'home.announcements.title': 'Announcements',
   'home.activity.empty.title': 'Nothing has happened yet',
   'home.activity.empty.body':
     'Appointments, results and messages will be listed here as they arrive.',
@@ -418,10 +415,10 @@ export const en = {
   // ── Onboarding (E-02) ─────────────────────────────────────────────
   'onboarding.slide.appointments.title': 'Your appointments, in one place',
   'onboarding.slide.appointments.body':
-    'See what is booked, when it is, and who you are seeing — without calling the clinic to ask.',
+    'See what is booked, when it is, and who you are seeing — without calling the hospital to ask.',
   'onboarding.slide.clinic.title': 'Find the right doctor',
   'onboarding.slide.clinic.body':
-    'Browse the clinic’s practitioners by specialty, and read who they are before you book.',
+    'Browse each hospital’s practitioners by specialty, and read who they are before you book.',
   'onboarding.slide.emergency.title': 'Emergency help is always here',
   'onboarding.slide.emergency.body':
     'It works without signing in and without a connection. It is on the first screen, and in the app whenever you need it.',
@@ -454,7 +451,7 @@ export const en = {
   // ── Notification preferences (O-06) ───────────────────────────────
   'notificationPrefs.title': 'Notification settings',
   'notificationPrefs.intro':
-    'Choose how Medora reaches you and what it tells you about. Your clinic still records everything either way.',
+    'Choose how Medora reaches you and what it tells you about. Your hospital still records everything either way.',
   'notificationPrefs.saveFailed': 'That setting could not be saved. It has been put back.',
 
   'notificationPrefs.section.channels': 'How Medora reaches you',
@@ -474,11 +471,11 @@ export const en = {
   'notificationPrefs.category.appointments': 'Appointments',
   'notificationPrefs.category.appointments.body': 'Confirmations, changes and reminders.',
   'notificationPrefs.category.medical-records': 'Your health record',
-  'notificationPrefs.category.medical-records.body': 'When your clinic adds something to it.',
+  'notificationPrefs.category.medical-records.body': 'When your hospital adds something to it.',
   'notificationPrefs.category.laboratory': 'Test results',
   'notificationPrefs.category.laboratory.body': 'When a result is ready for you to see.',
   'notificationPrefs.category.pharmacy': 'Prescriptions',
-  'notificationPrefs.category.pharmacy.body': 'Refills, and changes your clinic makes.',
+  'notificationPrefs.category.pharmacy.body': 'Refills, and changes your hospital makes.',
   'notificationPrefs.category.system': 'About Medora',
   'notificationPrefs.category.system.body': 'Planned maintenance and app updates.',
   'notificationPrefs.category.security': 'Sign-ins and account security',
@@ -507,7 +504,7 @@ export const en = {
   // No call to action — how an account is linked is undecided (RA-030.1).
   'profile.unlinked.title': 'Your account is not linked to a clinical record yet',
   'profile.unlinked.body':
-    'Appointments and records from your clinic appear here once your account is linked to your record. Until then there is nothing to show, and that is not an error.',
+    'Appointments and records from your hospital appear here once your account is linked to your record. Until then there is nothing to show, and that is not an error.',
   'profile.section.health': 'Your health',
   'profile.section.account': 'Account',
   'profile.healthRecords': 'Health information',
@@ -580,23 +577,24 @@ export const en = {
 
   'privacy.export.title': 'Get a copy of your data',
   'privacy.export.body':
-    'Your clinic prepares a file with the information Medora holds about you. It takes a little while, and you will get a notification when it is ready.',
+    'A file is prepared with the information Medora holds about you. It takes a little while, and you will get a notification when it is ready.',
   'privacy.export.cta': 'Request a copy',
   'privacy.export.pendingCta': 'Already requested',
-  'privacy.export.requested': 'Your clinic has your request. You will hear when the file is ready.',
+  'privacy.export.requested':
+    'Your request has been received. You will hear when the file is ready.',
 
   'privacy.close.title': 'Close your account',
   'privacy.close.body':
-    'Your clinic can close your Medora account. You will not be able to sign in, and you will stop getting messages and reminders here.',
+    'Your Medora account can be closed on request. You will not be able to sign in, and you will stop getting messages and reminders here.',
   'privacy.close.retention':
-    'Your medical record is not deleted. Your clinic has to keep it, and closing this account does not change what is in it or who may see it.',
+    'Your medical record is not deleted. The hospital that holds it has to keep it, and closing this account does not change what is in it or who may see it.',
   'privacy.close.cta': 'Ask to close my account',
   'privacy.close.pendingCta': 'Already requested',
-  'privacy.close.confirmTitle': 'Ask your clinic to close this account?',
+  'privacy.close.confirmTitle': 'Request to close this account?',
   'privacy.close.confirmDetail':
-    'Your clinic decides, and will be in touch. Reopening the account afterwards means asking them.',
+    'The request is reviewed, and someone will be in touch. Reopening the account afterwards means asking again.',
   'privacy.close.confirmCta': 'Send the request',
-  'privacy.close.requested': 'Your clinic has your request and will be in touch.',
+  'privacy.close.requested': 'Your request has been received, and someone will be in touch.',
 
   'profile.privacy': 'Your data',
   'profile.privacy.subtitle': 'Get a copy, or close your account',
@@ -636,7 +634,7 @@ export const en = {
   'support.title': 'Help and feedback',
   'support.care.title': 'Questions about your care',
   'support.care.body':
-    'Send those to your clinic through Messages, where they reach the people looking after you and are kept with your record. Please do not describe how you are feeling or share medical details below — support is about the app, not your health.',
+    'Send those to your hospital through Messages, where they reach the people looking after you and are kept with your record. Please do not describe how you are feeling or share medical details below — support is about the app, not your health.',
   'support.app.title': 'Problems with the app',
   'support.app.noAddress':
     'Contact details for app support have not been set up in this build yet. Ask at reception, or use the phone number on your appointment letter.',
@@ -649,7 +647,7 @@ export const en = {
   'discover.title': 'Find a doctor',
   'discover.search.label': 'Search',
   'discover.search.placeholder': 'Name or specialty',
-  'discover.search.hint': 'Searching happens at the clinic, so results stay current.',
+  'discover.search.hint': 'Searching happens online, so results stay current.',
   'discover.specialty.all': 'All',
   'discover.specialty.label': 'Specialty',
   'discover.department.label': 'Department',
@@ -681,7 +679,7 @@ export const en = {
   'doctor.availability.slot': '{date} · {time}',
   'doctor.availability.seeAll': 'See available times',
   'doctor.availability.empty':
-    'No open times in the next week. You can still ask for an appointment — the clinic will offer a time.',
+    'No open times in the next week. You can still ask for an appointment — the hospital will offer a time.',
   'doctor.about': 'About',
   'doctor.languages': 'Languages',
   'doctor.education': 'Education',
@@ -693,13 +691,13 @@ export const en = {
   'clinic.openWebsite': 'Visit the website',
   'clinic.hours': 'Opening hours',
   'clinic.hours.empty.title': 'Opening hours are not published',
-  'clinic.hours.empty.body': 'Call the clinic to check when it is open.',
+  'clinic.hours.empty.body': 'Call the hospital to check when it is open.',
   'clinic.closed': 'Closed',
   'clinic.holidays': 'Closures',
-  'clinic.holidays.subtitle': 'Days the clinic has published as closed',
+  'clinic.holidays.subtitle': 'Days the hospital has published as closed',
   'clinic.holidays.empty.title': 'No closures published',
   'clinic.holidays.empty.body':
-    'This does not mean there are none. Call the clinic before travelling for an appointment.',
+    'This does not mean there are none. Call the hospital before travelling for an appointment.',
   'clinic.departments': 'Departments',
   'clinic.departments.empty': 'No departments listed',
   'clinic.department.hint': 'Shows the doctors in this department',
@@ -725,7 +723,7 @@ export const en = {
   // verbatim (A-07).
   'appointment.status.scheduled': 'Scheduled',
   'appointment.status.confirmed': 'Confirmed',
-  'appointment.status.pending': 'Awaiting clinic',
+  'appointment.status.pending': 'Awaiting hospital',
   'appointment.status.completed': 'Completed',
   'appointment.status.cancelled': 'Cancelled',
   'appointment.status.rescheduled': 'Rescheduled',
@@ -751,14 +749,14 @@ export const en = {
   'appointment.clinicTime': 'Shown in the hospital’s time zone.',
   'appointments.card.a11y': '{when} with {doctor}, {specialty}',
   'appointments.card.hint': 'Opens the appointment',
+  'appointments.card.a11yHospital': '{when} with {doctor}, {specialty}, at {hospital}',
+  'appointment.hospital.a11y': 'At {hospital}',
   // Where the appointment is (issue #41). No appointment payload carries
   // a location yet, so "unavailable" is what every patient sees today.
   'appointment.location.title': 'Location',
   'appointment.location.a11y': 'Location: {place}',
   'appointment.location.unavailable': 'Not available',
   'appointment.location.unavailableA11y': 'Location not available',
-  'appointments.card.a11yHospital': '{when} with {doctor}, {specialty}, at {hospital}',
-  'appointment.hospital.a11y': 'At {hospital}',
   'appointment.duration': '{minutes} minutes',
   'appointment.details': 'Details',
   'appointment.visitType': 'Visit type',
@@ -769,7 +767,7 @@ export const en = {
   'appointment.event.a11y': '{actor} updated this on {when}',
   'appointment.event.a11yStatus': '{actor} set this to {status} on {when}',
   'appointment.event.actor.patient': 'You',
-  'appointment.event.actor.clinic': 'The clinic',
+  'appointment.event.actor.clinic': 'The hospital',
   'appointment.event.actor.system': 'Medora',
 
   'appointment.action.reschedule': 'Ask to reschedule',
@@ -828,29 +826,29 @@ export const en = {
   'booking.date.title': 'Choose a day',
   'booking.date.next': 'Choose a time',
   'booking.time.title': 'Choose a time',
-  'booking.time.note': 'Times are set by the clinic and update as other people book.',
+  'booking.time.note': 'Times are set by the hospital and update as other people book.',
   'booking.time.empty.title': 'No times on that day',
   'booking.time.empty.body': 'Go back and try another day.',
   'booking.time.next': 'Continue',
   'booking.reason.title': 'Why are you coming in?',
   'booking.reason.label': 'Reason for the appointment',
-  'booking.reason.hint': '{used} of {max} characters. The clinic reads this before your visit.',
+  'booking.reason.hint': '{used} of {max} characters. The hospital reads this before your visit.',
   'booking.reason.next': 'Review',
   'booking.confirm.title': 'Check and send',
   'booking.confirm.doctor': 'Doctor',
   'booking.confirm.when': 'When',
   'booking.confirm.reason': 'Reason',
-  'booking.notes.label': 'Anything else the clinic should know (optional)',
+  'booking.notes.label': 'Anything else the hospital should know (optional)',
   'booking.notes.hint': 'Leave this empty if there is nothing to add.',
   'booking.confirm.notes': 'Your note',
   'booking.confirm.note':
-    'This is a request. The clinic confirms it, and you will see the status change here.',
+    'This is a request. The hospital confirms it, and you will see the status change here.',
   'booking.submit': 'Send request',
-  'booking.submitted.toast': 'Your request is with the clinic',
-  'booking.submitted.a11y': 'Appointment requested. The clinic will confirm it.',
+  'booking.submitted.toast': 'Your request is with the hospital',
+  'booking.submitted.a11y': 'Appointment requested. The hospital will confirm it.',
   'booking.slotTaken.a11y': 'That time was taken. Choose another.',
   'booking.discard.title': 'Leave without booking?',
-  'booking.discard.detail': 'Nothing has been sent to the clinic. What you entered will be lost.',
+  'booking.discard.detail': 'Nothing has been sent to the hospital. What you entered will be lost.',
   'booking.discard.confirm': 'Leave',
   'booking.discard.cancel': 'Keep booking',
   'booking.slot.a11y': '{when}, at {hospital}',
@@ -924,7 +922,7 @@ export const en = {
   // ── Messages (M-01…M-05) ──────────────────────────────────────────
   'messages.title': 'Messages',
   'messages.empty.title': 'No messages',
-  'messages.empty.body': 'Conversations with your clinic will appear here.',
+  'messages.empty.body': 'Conversations with your hospital will appear here.',
   'messages.conversation.a11yUnread': '{title}, {count} unread. {preview}',
   'messages.conversation.hint': 'Opens the conversation',
   'thread.a11y': 'Conversation with {name}',
@@ -938,7 +936,7 @@ export const en = {
   'thread.attachments': 'Attachments are not available yet.',
   'thread.closed.title': 'This conversation is closed',
   'thread.closed.body':
-    'You cannot reply here. Call the clinic, or raise it at your next appointment.',
+    'You cannot reply here. Call the hospital, or raise it at your next appointment.',
   'thread.message.a11y': '{author}, {when}. {body}. {status}',
   'thread.message.edited': 'edited',
   'thread.status.sending': 'Sending',
@@ -1037,7 +1035,7 @@ export const en = {
   'profile.edit.save': 'Save changes',
   'profile.edit.saved': 'Your details were saved',
   'profile.edit.saveFailed': 'Those changes were not saved. Try again.',
-  'profile.edit.clinicHeld': 'Held by your clinic',
+  'profile.edit.clinicHeld': 'Held by your hospital',
   'profile.edit.clinicHeldBody':
     'Ask at reception or at your next appointment if any of this is wrong.',
   'profile.edit.keptBy': 'Kept by {owner}',
@@ -1319,7 +1317,7 @@ export const en = {
   'profile.field.phone': 'Phone',
   'profile.field.address': 'Address',
   // Lower-case: they complete "Kept by {owner}".
-  'profile.field.owner.clinic': 'your clinic',
+  'profile.field.owner.clinic': 'your hospital',
   // Whole sentences, not owners: see `keptByLine` in EditProfileScreen.
   'profile.field.keptInAccount': 'Kept by your account',
   'profile.field.keptByYou': 'Kept by you',

@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { Text as RNText } from 'react-native';
 
+import { withoutIsolates } from '@/accessibility/bidi';
 import { renderWithProviders } from '@/test/render';
 
 import type { ConversationSummary } from './model/types';
@@ -98,7 +99,7 @@ describe('the three states M-01 asks for', () => {
 
     await waitFor(() => expect(view.getByTestId('messages-list-empty')).toBeTruthy());
     expect(view.getByText('No messages')).toBeTruthy();
-    expect(view.getByText(/Conversations with your clinic will appear here/)).toBeTruthy();
+    expect(view.getByText(/Conversations with your hospital will appear here/)).toBeTruthy();
   });
 
   it('shows an error state when the list will not load (R-03)', async () => {
@@ -190,7 +191,10 @@ describe('what a screen reader hears', () => {
     const view = await renderMessages([CONVERSATION({ id: 'CV-1', unreadCount: 2 })]);
     await waitFor(() => expect(view.getByTestId('conversation-CV-1')).toBeTruthy());
 
-    const label = String(view.getByTestId('conversation-CV-1').props.accessibilityLabel);
+    // About the content, so the isolates (#47, asserted below) are stripped.
+    const label = withoutIsolates(
+      String(view.getByTestId('conversation-CV-1').props.accessibilityLabel),
+    );
     expect(label).toMatch(/Dr Layla Haddad, Cardiology/);
     expect(label).toMatch(/2 unread/);
     expect(label).toMatch(/blood pressure diary/);
@@ -200,9 +204,48 @@ describe('what a screen reader hears', () => {
     const view = await renderMessages([CONVERSATION({ id: 'CV-1', unreadCount: 0 })]);
     await waitFor(() => expect(view.getByTestId('conversation-CV-1')).toBeTruthy());
 
-    const label = String(view.getByTestId('conversation-CV-1').props.accessibilityLabel);
+    const label = withoutIsolates(
+      String(view.getByTestId('conversation-CV-1').props.accessibilityLabel),
+    );
     expect(label).toMatch(/Dr Layla Haddad, Cardiology/);
     expect(label).not.toMatch(/unread/);
+  });
+
+  /*
+    #47: the conversation title (a person's name) and the department are
+    each a first-strong isolate inside the unread sentence, so a Latin
+    name in Arabic, an Arabic name in English, or a name with digits and
+    punctuation keeps the separating comma on its own side.
+  */
+  it('isolates a Latin title inside the Arabic unread label (#47)', async () => {
+    const view = await renderMessages([CONVERSATION({ id: 'CV-1', unreadCount: 2 })], 'ar');
+    await waitFor(() => expect(view.getByTestId('conversation-CV-1')).toBeTruthy());
+
+    const label = String(view.getByTestId('conversation-CV-1').props.accessibilityLabel);
+    expect(label.startsWith('⁨Dr Layla Haddad⁩, ⁨Cardiology⁩، 2')).toBe(true);
+  });
+
+  it('isolates an Arabic title inside the English unread label (#47)', async () => {
+    const view = await renderMessages([
+      CONVERSATION({ id: 'CV-1', unreadCount: 2, title: 'د. ليلى حداد', subtitle: null }),
+    ]);
+    await waitFor(() => expect(view.getByTestId('conversation-CV-1')).toBeTruthy());
+
+    const label = String(view.getByTestId('conversation-CV-1').props.accessibilityLabel);
+    expect(label.startsWith('⁨د. ليلى حداد⁩, 2 unread.')).toBe(true);
+    // The visible title is the name itself, unaltered.
+    expect(view.getByText('د. ليلى حداد')).toBeTruthy();
+  });
+
+  it('isolates a mixed title with digits and punctuation as one unit (#47)', async () => {
+    const view = await renderMessages(
+      [CONVERSATION({ id: 'CV-1', unreadCount: 3, title: 'Dr. Layla-2 (ليلى)', subtitle: null })],
+      'ar',
+    );
+    await waitFor(() => expect(view.getByTestId('conversation-CV-1')).toBeTruthy());
+
+    const label = String(view.getByTestId('conversation-CV-1').props.accessibilityLabel);
+    expect(label.startsWith('⁨Dr. Layla-2 (ليلى)⁩، 3')).toBe(true);
   });
 
   it('says the row opens the conversation, so the tap is not a guess', async () => {
