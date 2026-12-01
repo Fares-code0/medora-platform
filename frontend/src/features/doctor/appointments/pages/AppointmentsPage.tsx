@@ -191,18 +191,16 @@ export function AppointmentsPage() {
     () => summarizeAppointments(appointments, clinic.zone),
     [appointments, clinic.zone],
   );
+  // The list, its count, the export and bulk selection filter on the day each
+  // row prints, whatever view is open; the grids alone filter on the clinic
+  // day they file a visit under, so a filtered visit stays inside the range.
   const filtered = useMemo(
-    () =>
-      // The list filters on the day each row prints; the grids on the clinic
-      // day they file a visit under, so a filtered visit stays in range.
-      filterAppointments(
-        appointments,
-        list.q,
-        list.filters,
-        clinic.zone,
-        list.view === 'list' ? 'appointment' : 'clinic',
-      ),
-    [appointments, list.q, list.filters, clinic.zone, list.view],
+    () => filterAppointments(appointments, list.q, list.filters, clinic.zone, 'appointment'),
+    [appointments, list.q, list.filters, clinic.zone],
+  );
+  const gridFiltered = useMemo(
+    () => filterAppointments(appointments, list.q, list.filters, clinic.zone, 'clinic'),
+    [appointments, list.q, list.filters, clinic.zone],
   );
   const sorted = useMemo(() => sortAppointments(filtered, list.sort), [filtered, list.sort]);
   const pageRows = useMemo(
@@ -548,14 +546,14 @@ export function AppointmentsPage() {
               {list.view === 'day' ? (
                 <CalendarDayView
                   date={list.date}
-                  appointments={filtered}
+                  appointments={gridFiltered}
                   onOpen={openDetails}
                   timeZone={clinic.zone}
                 />
               ) : list.view === 'week' ? (
                 <CalendarWeekView
                   date={list.date}
-                  appointments={filtered}
+                  appointments={gridFiltered}
                   onOpen={openDetails}
                   onOpenDay={openDay}
                   timeZone={clinic.zone}
@@ -563,7 +561,7 @@ export function AppointmentsPage() {
               ) : (
                 <CalendarMonthView
                   date={list.date}
-                  appointments={filtered}
+                  appointments={gridFiltered}
                   onOpen={openDetails}
                   onOpenDay={openDay}
                   timeZone={clinic.zone}
