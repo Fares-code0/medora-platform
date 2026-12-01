@@ -6,6 +6,8 @@ import { AppProviders } from '@/app/providers';
 import { LocaleProvider, loadCatalogue, setFormatLocale, translate, type Locale } from '@/i18n';
 import { setPreference } from '@/services/preferences';
 
+import { CalendarAppointmentCard } from '../components/calendar/CalendarAppointmentCard';
+import { CalendarDateNavigator } from '../components/calendar/CalendarDateNavigator';
 import { CalendarMonthView } from '../components/calendar/CalendarMonthView';
 import type { Appointment } from '../model/types';
 import { appointmentService } from '../service';
@@ -189,4 +191,63 @@ describe('the Hospital Overview speaks of the hospital, in five languages', () =
     expect(description).toMatch(/hospital/);
     expect(description).not.toMatch(/clinic/i);
   });
+});
+
+describe('the week range in the language’s own punctuation', () => {
+  // 2026-12-02 is a Wednesday; its Monday-first week is 30 Nov – 6 Dec 2026.
+  const RANGE: Readonly<Record<Locale, string>> = {
+    en: 'Nov 30 – Dec 6, 2026',
+    ar: '30 نوفمبر – 6 ديسمبر 2026',
+    fr: '30 nov. – 6 déc. 2026',
+    fa: '30 نوامبر تا 6 دسامبر 2026',
+    tr: '30 Kas – 6 Ara 2026',
+  };
+
+  it.each(LOCALES)('labels the week in %s with no Latin comma outside English', (locale) => {
+    setPreference('locale', locale);
+    render(
+      <LocaleProvider>
+        <CalendarDateNavigator view="week" date="2026-12-02" onDateChange={() => undefined} />
+      </LocaleProvider>,
+    );
+    // Intl may separate the range with thin or no-break spaces; `\s` matches both.
+    const label = screen.getByText((_, el) => el?.getAttribute('aria-live') === 'polite');
+    expect(label.textContent?.replace(/\s+/g, ' ')).toBe(RANGE[locale]);
+    if (locale === 'ar' || locale === 'fa') expect(label.textContent).not.toContain(',');
+  });
+});
+
+describe('the day/week card’s time line', () => {
+  it.each(['ar', 'fa'] as const)(
+    'keeps only the clock digits monospaced in %s, with the duration in the normal face',
+    (locale) => {
+      setPreference('locale', locale);
+      const { container } = render(
+        <LocaleProvider>
+          <CalendarAppointmentCard
+            appointment={appointment()}
+            density="full"
+            onOpen={() => undefined}
+            timeZone="UTC"
+          />
+        </LocaleProvider>,
+      );
+      const line = container.querySelector('[data-time-line]');
+      expect(line).not.toBeNull();
+      // One line that truncates rather than wraps, not itself monospaced.
+      expect(line?.className).toContain('truncate');
+      expect(line?.className).toContain('whitespace-nowrap');
+      expect(line?.className).not.toContain('font-mono');
+      const time = line?.querySelector('[data-time]');
+      expect(time?.className).toContain('font-mono');
+      expect(time?.textContent).toBe('08:00');
+      // The duration words are outside the monospaced run.
+      expect(line?.textContent).toMatch(locale === 'ar' ? /لمدة 30 دقيقة/ : /به مدت 30 دقیقه/);
+      expect(time?.textContent).not.toMatch(/\p{Script=Arabic}/u);
+      // The visit type keeps its own width; the badge wraps beneath it.
+      const visitType = container.querySelector('[data-visit-type]');
+      expect(visitType?.className).toContain('shrink-0');
+      expect(visitType?.parentElement?.className).toContain('flex-wrap');
+    },
+  );
 });

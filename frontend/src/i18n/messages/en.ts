@@ -718,7 +718,6 @@ export const en = {
   'appointments.filterChip.followUps': 'Follow-ups',
   'appointments.calendar.more': { one: '+{count} more', other: '+{count} more' },
   'appointments.calendar.openDay': 'Open day view for {date}',
-  'appointments.calendar.weekRange': '{start} – {end}, {year}',
   'appointments.calendar.timeAndDuration': '{time} · {duration}',
   'appointments.calendar.dayEmptyTitle': 'No appointments this day',
   'appointments.calendar.dayEmptyBody':

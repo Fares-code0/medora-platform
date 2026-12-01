@@ -786,7 +786,6 @@ export const ar: Messages = {
     other: '+{count} أخرى',
   },
   'appointments.calendar.openDay': 'فتح عرض اليوم لـ {date}',
-  'appointments.calendar.weekRange': '{start} – {end}، {year}',
   'appointments.calendar.timeAndDuration': '{time} لمدة {duration}',
   'appointments.calendar.dayEmptyTitle': 'لا مواعيد في هذا اليوم',
   'appointments.calendar.dayEmptyBody': 'ستظهر المواعيد المجدولة لهذا التاريخ على الخط الزمني.',
