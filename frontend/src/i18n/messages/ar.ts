@@ -1209,6 +1209,8 @@ export const ar: Messages = {
     'تظهر أسماء المرضى والأوقات الحالية بعد تحميله. لا يزال بإمكانك البتّ في كل طلب.',
   'rescheduleRequests.bookError.retry': 'حاول مرة أخرى',
   'accountLink.error.rateLimitedFor': 'محاولات كثيرة جدًا. حاول مرة أخرى بعد {seconds} ثانية.',
+  'accountLink.error.limiterUnavailableFor':
+    'ربط الحسابات غير متاح مؤقتًا. حاول مرة أخرى بعد {seconds} ثانية.',
   'admin.refusal.notAccepted': 'لم تقبل المنصة هذا التغيير. لم يتغيّر شيء.',
   'admin.refusal.validation': 'لم يقبل الخادم هذه التفاصيل. راجعها ثم حاول مرة أخرى.',
   'admin.refusal.forbidden': 'لا يملك حسابك الصلاحية التي يتطلبها هذا الإجراء. لم يتغيّر شيء.',

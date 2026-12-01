@@ -76,8 +76,13 @@ function readSort(params: URLSearchParams): SortState | null {
  * `timeZone` is the clinic's (`null` for the device's): the calendar's
  * default anchor and its "today" are the clinic's civil day (#101), the day
  * the grids are laid out on.
+ *
+ * `zoneReady` is false while the clinic zone is still being read. A date
+ * picked then is always written to the URL: dropping `?date=` because it
+ * equals the device's today would let the view move by itself when the
+ * clinic zone arrives and its today is another day.
  */
-export function useAppointmentListState(timeZone: string | null = null) {
+export function useAppointmentListState(timeZone: string | null = null, zoneReady = true) {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const state = useMemo(() => {
@@ -134,12 +139,12 @@ export function useAppointmentListState(timeZone: string | null = null) {
     (date: string) =>
       update(
         (params) => {
-          if (date === clinicToday(new Date(), timeZone)) params.delete('date');
+          if (zoneReady && date === clinicToday(new Date(), timeZone)) params.delete('date');
           else params.set('date', date);
         },
         { replace: true },
       ),
-    [update, timeZone],
+    [update, timeZone, zoneReady],
   );
 
   const setQuery = useCallback(

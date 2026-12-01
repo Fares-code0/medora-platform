@@ -221,3 +221,16 @@ describe('hospital and zone provenance (#101)', () => {
     expect(screen.queryByRole('note')).toBeNull();
   });
 });
+
+describe('title', () => {
+  it('isolates the Latin reference left-to-right inside the translated title', async () => {
+    vi.spyOn(appointmentService, 'getAppointment').mockResolvedValue({
+      appointment: APPOINTMENT,
+      pendingRescheduleRequest: null,
+    });
+    renderDrawer();
+
+    const dialog = await screen.findByRole('dialog', { name: /APT-7001/ }, LOAD);
+    expect(within(dialog).getByText('Appointment ⁦APT-7001⁩')).toBeInTheDocument();
+  });
+});

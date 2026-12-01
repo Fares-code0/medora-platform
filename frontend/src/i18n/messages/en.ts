@@ -1165,6 +1165,8 @@ export const en = {
     'Patient names and current times are shown once it loads. You can still decide each request.',
   'rescheduleRequests.bookError.retry': 'Try again',
   'accountLink.error.rateLimitedFor': 'Too many attempts. Try again in {seconds} seconds.',
+  'accountLink.error.limiterUnavailableFor':
+    'Account linking is briefly unavailable. Try again in {seconds} seconds.',
   'admin.refusal.notAccepted': 'The platform did not accept that change. Nothing was altered.',
   'admin.refusal.validation': 'The server did not accept those details. Check them and try again.',
   'admin.refusal.forbidden':

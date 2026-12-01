@@ -32,7 +32,13 @@ describe('CalendarDateNavigator — Today in the clinic zone', () => {
     expect(onDateChange).toHaveBeenCalledWith('2099-10-06');
   });
 
-  it('steps by one civil day across a DST change', async () => {
+  /*
+   * Stepping is civil-date arithmetic on `YYYY-MM-DD` keys and reads no zone,
+   * so a DST weekend in the clinic zone cannot shift it. This pins the keys
+   * either side of the EU 2099 change; it does not (and cannot portably, on
+   * Windows runners where `TZ` is not honoured) pin the device zone.
+   */
+  it('steps the date key by exactly one day either side of a DST weekend, reading no zone', async () => {
     const onDateChange = vi.fn();
     render(
       <CalendarDateNavigator

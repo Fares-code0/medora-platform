@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { clinicToday } from './booking';
-import { addDays } from './calendar';
+import { addDays, groupByDate } from './calendar';
 import { dayDiffIn, formatTimeIn } from './clinic-time';
 import type { AppointmentListFilters } from './filters';
 import { MOCK_APPOINTMENTS } from './mock-data';
@@ -103,5 +103,34 @@ describe('date-only filters against datetime visits', () => {
       'UTC',
     );
     expect(rows.map((row) => row.id)).toEqual(['APT-N']);
+  });
+});
+
+describe('the calendar grid and the date filter agree (#101)', () => {
+  // 22:00 UTC on 5 Oct is 01:00 on 6 Oct at its Riyadh hospital, but the grid
+  // files visits on the clinic clock (UTC here), as the server windows them.
+  const riyadh = visit('APT-R', '2099-10-05T22:00:00.000Z', 'Asia/Riyadh');
+  const onSixth = { ...NO_FILTERS, from: '2099-10-06', to: '2099-10-06' };
+
+  it('draws every visit that passes a grid filter inside the filtered range', () => {
+    const rows = filterAppointments([riyadh], '', onSixth, 'UTC', 'clinic');
+    const filed = [...groupByDate(rows, 'UTC').keys()];
+    expect(filed.every((day) => day >= onSixth.from && day <= onSixth.to)).toBe(true);
+    // On the clinic clock the visit is a 5 Oct visit, so the 6 Oct grid excludes it…
+    expect(rows).toEqual([]);
+    // …and the 5 Oct grid both keeps it and draws it on 5 Oct.
+    const fifth = filterAppointments(
+      [riyadh],
+      '',
+      { ...NO_FILTERS, from: '2099-10-05', to: '2099-10-05' },
+      'UTC',
+      'clinic',
+    );
+    expect([...groupByDate(fifth, 'UTC').keys()]).toEqual(['2099-10-05']);
+  });
+
+  it('keeps the list on the day each row prints (its own hospital day)', () => {
+    // The list shows this row as 6 Oct (Riyadh), so a 6 Oct list filter keeps it.
+    expect(filterAppointments([riyadh], '', onSixth, 'UTC', 'appointment')).toEqual([riyadh]);
   });
 });

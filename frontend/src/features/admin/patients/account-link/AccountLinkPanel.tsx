@@ -53,7 +53,10 @@ function linkFailure(t: TranslateFn, error: unknown): string {
       case 'link_code_invalid':
         return t('accountLink.error.codeInvalid');
       case 'rate_limit_unavailable':
-        return t('accountLink.error.limiterUnavailable');
+        // `Retry-After` when the server sent one (it does, #96); without it, "a few seconds".
+        return error.kind === 'server' && (error.retryAfterSeconds ?? 0) > 0
+          ? t('accountLink.error.limiterUnavailableFor', { seconds: error.retryAfterSeconds ?? 0 })
+          : t('accountLink.error.limiterUnavailable');
     }
     if (error.kind === 'not_found') return t('accountLink.error.notFound');
     if (error.kind === 'rate_limited') {

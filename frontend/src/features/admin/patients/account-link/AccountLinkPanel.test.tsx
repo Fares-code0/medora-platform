@@ -120,6 +120,10 @@ describe('linking', () => {
     ],
     [{ kind: 'not_found' }, /does not hold this patient record, has no clinical relationship/],
     [{ kind: 'server', code: 'rate_limit_unavailable', ref: 'HTTP-503' }, /briefly unavailable/],
+    [
+      { kind: 'server', code: 'rate_limit_unavailable', ref: 'HTTP-503', retryAfterSeconds: 5 },
+      /briefly unavailable. Try again in 5 seconds/,
+    ],
     [{ kind: 'rate_limited', retryAfterSeconds: 30 }, /Too many attempts. Try again in 30 seconds/],
     [{ kind: 'rate_limited', retryAfterSeconds: 0 }, /Too many attempts. Wait a moment/],
   ])('keeps a refusal in the dialog, worded for the desk (%o)', async (error, message) => {

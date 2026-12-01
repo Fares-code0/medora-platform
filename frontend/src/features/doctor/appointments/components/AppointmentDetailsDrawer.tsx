@@ -56,7 +56,7 @@ export function AppointmentDetailsDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title={t('appointmentDetail.title', { reference: appointment.id })}
+      title={t('appointmentDetail.title', { reference: isolateLtr(appointment.id) })}
       size="md"
     >
       <div className="flex flex-col gap-6">

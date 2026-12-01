@@ -172,7 +172,7 @@ export function AppointmentsPage() {
   }, [bookParam, navigate]);
 
   const clinic = useClinicZone();
-  const list = useAppointmentListState(clinic.zone);
+  const list = useAppointmentListState(clinic.zone, clinic.ready);
   const { data, isPending, isError, isFetching, refetch } = useAppointmentsQuery();
   const mutation = useAppointmentActionMutation();
 
@@ -192,8 +192,17 @@ export function AppointmentsPage() {
     [appointments, clinic.zone],
   );
   const filtered = useMemo(
-    () => filterAppointments(appointments, list.q, list.filters, clinic.zone),
-    [appointments, list.q, list.filters, clinic.zone],
+    () =>
+      // The list filters on the day each row prints; the grids on the clinic
+      // day they file a visit under, so a filtered visit stays in range.
+      filterAppointments(
+        appointments,
+        list.q,
+        list.filters,
+        clinic.zone,
+        list.view === 'list' ? 'appointment' : 'clinic',
+      ),
+    [appointments, list.q, list.filters, clinic.zone, list.view],
   );
   const sorted = useMemo(() => sortAppointments(filtered, list.sort), [filtered, list.sort]);
   const pageRows = useMemo(
