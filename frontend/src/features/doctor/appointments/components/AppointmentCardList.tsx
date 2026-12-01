@@ -8,6 +8,7 @@ import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import type { Appointment, AppointmentAction } from '../model/types';
 
 import {
+  AppointmentHospitalLine,
   AppointmentPatientCell,
   AppointmentPriorityBadge,
   AppointmentStatusBadge,
@@ -93,6 +94,8 @@ export function AppointmentCardList({
               <Fact label="When">
                 {formatDateIn(appointment.dateTime, appointment.timeZone ?? timeZone)} ·{' '}
                 {formatTimeIn(appointment.dateTime, appointment.timeZone ?? timeZone)}
+                {/* #101: the hospital under the time, as in the table's Time cell. */}
+                <AppointmentHospitalLine appointment={appointment} className="max-w-full" />
               </Fact>
               <Fact label="Duration">
                 <span dir="ltr">{appointment.durationMin} min</span>

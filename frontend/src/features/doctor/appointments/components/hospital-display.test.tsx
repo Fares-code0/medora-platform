@@ -9,6 +9,7 @@ import { MOCK_APPOINTMENTS } from '../model/mock-data';
 import type { Appointment } from '../model/types';
 
 import { buildAppointmentColumns } from './appointment-table-columns';
+import { AppointmentCardList } from './AppointmentCardList';
 import { CalendarDayView } from './calendar/CalendarDayView';
 import { CalendarMonthView } from './calendar/CalendarMonthView';
 import { CalendarWeekView } from './calendar/CalendarWeekView';
@@ -172,6 +173,63 @@ describe.each([
   it('isolates an Arabic name in its own <bdi>', () => {
     renderView([CASES.arabic]);
     expect(card().querySelector('[data-hospital] bdi')?.textContent).toBe('مستشفى الملك فهد');
+  });
+});
+
+/** The <md list that replaces the table on a phone: the same line, under "When". */
+describe('mobile card list', () => {
+  const renderList = (appointments: readonly Appointment[]) =>
+    render(
+      <LocaleProvider>
+        <MemoryRouter>
+          <AppointmentCardList
+            appointments={appointments}
+            onOpenDetails={vi.fn()}
+            onAction={vi.fn()}
+            loading={false}
+            emptyState={null}
+            timeZone={ZONE}
+          />
+        </MemoryRouter>
+      </LocaleProvider>,
+    );
+
+  const item = () => screen.getByRole('listitem');
+
+  it('shows the server-named hospital under the time, truncated, with a tooltip', () => {
+    renderList([CASES.named]);
+    const line = item().querySelector('[data-hospital]');
+    expect(line?.textContent).toBe('Riyadh North');
+    expect(line).toHaveClass('truncate');
+    expect(line).toHaveAttribute('title', 'Riyadh North');
+    expect(line?.querySelector('bdi')?.textContent).toBe('Riyadh North');
+    // Still on the hospital's clock.
+    expect(within(item()).getByText(/09:00/)).toBeInTheDocument();
+  });
+
+  it('says "No hospital recorded" for null', () => {
+    renderList([CASES.none]);
+    expect(item().querySelector('[data-hospital="none"]')?.textContent).toBe(
+      'No hospital recorded',
+    );
+  });
+
+  it('shows nothing for an absent hospital', () => {
+    renderList([CASES.absent]);
+    expect(item().querySelector('[data-hospital]')).toBeNull();
+    expect(within(item()).queryByText('No hospital recorded')).toBeNull();
+  });
+
+  it('keeps a long name whole in the tooltip', () => {
+    renderList([CASES.long]);
+    const line = item().querySelector('[data-hospital]');
+    expect(line).toHaveClass('truncate');
+    expect(line).toHaveAttribute('title', LONG_NAME);
+  });
+
+  it('isolates an Arabic name in its own <bdi>', () => {
+    renderList([CASES.arabic]);
+    expect(item().querySelector('[data-hospital] bdi')?.textContent).toBe('مستشفى الملك فهد');
   });
 });
 
