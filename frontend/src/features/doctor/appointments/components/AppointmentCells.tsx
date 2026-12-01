@@ -32,7 +32,7 @@ export function AppointmentPatientCell({ appointment }: { appointment: Appointme
       </span>
       <span className="shrink-0 text-caption text-text-tertiary tabular-nums">
         {t('appointments.patient.ageSex', {
-          age: appointment.patient.age,
+          age: t('appointments.patient.age', { count: appointment.patient.age }),
           sex: t(
             appointment.patient.gender === 'female'
               ? 'appointments.patient.femaleShort'

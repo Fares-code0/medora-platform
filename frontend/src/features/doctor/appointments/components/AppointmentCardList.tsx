@@ -102,7 +102,10 @@ export function AppointmentCardList({
                 <AppointmentHospitalLine appointment={appointment} className="max-w-full" />
               </Fact>
               <Fact label={t('appointments.column.duration')}>
-                {t('appointments.durationMinutes', { minutes: appointment.durationMin })}
+                {t('appointments.durationMinutes', {
+                  minutes: appointment.durationMin,
+                  count: appointment.durationMin,
+                })}
               </Fact>
               <Fact label={t('appointments.card.type')}>{appointment.visitType}</Fact>
               <Fact label={t('appointments.column.department')}>{appointment.department}</Fact>

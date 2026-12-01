@@ -2,7 +2,7 @@ import { EllipsisVertical, Eye, MessageSquare, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 import { Dropdown, IconButton, Tooltip, type MenuEntry, type MenuItem } from '@/components/ui';
-import { useT } from '@/i18n';
+import { isolateLtr, useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import {
@@ -34,7 +34,8 @@ export function AppointmentRowActions({
   const navigate = useNavigate();
   const t = useT();
   const actions = availableActions(appointment);
-  const reference = appointment.id;
+  // LTR-isolated, so a Latin ID keeps its order inside an Arabic label.
+  const reference = isolateLtr(appointment.id);
 
   const transitionEntries: MenuItem[] = actions.map((action) => ({
     id: action,

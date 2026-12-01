@@ -30,7 +30,14 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { formatDateTime, isolate, useT, type MessageKey, type TranslateFn } from '@/i18n';
+import {
+  formatDateTime,
+  isolate,
+  isolateLtr,
+  useT,
+  type MessageKey,
+  type TranslateFn,
+} from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 import { runExport, type ExportDataset } from '@/utils/export';
@@ -622,7 +629,7 @@ export function AppointmentsPage() {
             dialog.kind === 'reject'
               ? 'appointments.dialog.rejectTitle'
               : 'appointments.dialog.cancelTitle',
-            { reference: dialog.appointment.id },
+            { reference: isolateLtr(dialog.appointment.id) },
           )}
           consequence={t('appointments.dialog.notifiedWithReason', {
             patient: isolate(dialog.appointment.patient.name),
@@ -657,7 +664,7 @@ export function AppointmentsPage() {
             dialog.kind === 'complete'
               ? 'appointments.dialog.completeTitle'
               : 'appointments.dialog.noShowTitle',
-            { reference: dialog.appointment.id },
+            { reference: isolateLtr(dialog.appointment.id) },
           )}
           description={
             dialog.kind === 'complete'

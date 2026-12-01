@@ -14,7 +14,7 @@ import { AppointmentPatientCell } from './AppointmentCells';
  * "30 min" and "61 · M" start with a digit. While they were English inside an
  * RTL page, the bidi algorithm reordered them to "min 30" and "M · 61", so
  * each was pinned left-to-right (NEW-32, pass 8). They are catalogue messages
- * now: Arabic reads «30 دقيقة» and «61 سنة · ذكر», whose first strong
+ * now: Arabic reads «30 دقيقة» and «61 سنة، ذكر», whose first strong
  * character is Arabic, so the line takes the page's own direction and needs
  * no pin. English is unchanged. jsdom has no bidi layout, so the text and the
  * absence of a forced direction are what is asserted.
@@ -73,7 +73,7 @@ describe('appointments — number-led values', () => {
     window.localStorage.setItem('medora.locale', JSON.stringify('ar'));
     const { container } = renderPatientCell();
     const sex = APPOINTMENT.patient.gender === 'female' ? 'أنثى' : 'ذكر';
-    expect(container.textContent).toContain(`${String(APPOINTMENT.patient.age)} سنة · ${sex}`);
+    expect(container.textContent).toContain(`${String(APPOINTMENT.patient.age)} سنة، ${sex}`);
     expect(container.querySelector('[dir="ltr"]')).toBeNull();
   });
 });

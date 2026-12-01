@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 
 import { Alert, CriticalNotice } from '@/components/feedback';
 import { Badge, Button } from '@/components/ui';
-import { useT } from '@/i18n';
+import { isolate, useT } from '@/i18n';
 
 import { alertDestination, ALERT_SEVERITY_VARIANT } from './overview';
 import type { SecurityAlert } from './overview.types';
@@ -69,7 +69,9 @@ export function SecurityAlertsBanner({ alerts, isError, onRetry }: SecurityAlert
              */}
             <Link
               to={alertDestination(alert)}
-              aria-label={t('adminOverview.security.investigateLabel', { summary: alert.summary })}
+              aria-label={t('adminOverview.security.investigateLabel', {
+                summary: isolate(alert.summary),
+              })}
               className="touch-target shrink-0 rounded-control text-caption font-semibold text-primary [--touch-y:14px] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
               {t('adminOverview.security.investigate')}

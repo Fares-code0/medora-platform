@@ -128,7 +128,7 @@ describe('the month view in five languages', () => {
 
   const MORE: Readonly<Record<Locale, string>> = {
     en: '+2 more',
-    ar: '+2 آخران',
+    ar: '+2 أخرى',
     fr: '+2 autres',
     fa: '+2 مورد دیگر',
     tr: '+2 tane daha',

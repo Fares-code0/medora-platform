@@ -63,12 +63,13 @@ const ANNOUNCEMENT_PRIORITY_KEY: Record<AnnouncementPriority, MessageKey> = {
 /** "waiting 12 min" · "waiting 1 h 5 min" — one message per shape, count inside it. */
 function waitingLabel(t: TranslateFn, minutes: number): string {
   if (minutes <= 0) return t('admin.clinic.waiting.now');
-  if (minutes < 60) return t('admin.clinic.waiting.minutes', { minutes });
-  const hours = Math.floor(minutes / 60);
+  const minutesOf = (count: number) => t('admin.clinic.unit.minutes', { count });
+  if (minutes < 60) return t('admin.clinic.waiting.minutes', { minutes: minutesOf(minutes) });
+  const hours = t('admin.clinic.unit.hours', { count: Math.floor(minutes / 60) });
   const rest = minutes % 60;
   return rest === 0
     ? t('admin.clinic.waiting.hours', { hours })
-    : t('admin.clinic.waiting.hoursMinutes', { hours, minutes: rest });
+    : t('admin.clinic.waiting.hoursMinutes', { hours, minutes: minutesOf(rest) });
 }
 
 export function ClinicOverviewSection() {

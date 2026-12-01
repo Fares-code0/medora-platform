@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { Fact, FactGrid } from '@/components/patterns';
 import { Avatar, Badge, Button, Divider, Drawer, LinkButton } from '@/components/ui';
-import { isolateLtr, useT } from '@/i18n';
+import { isolateLtr, useT, useTx } from '@/i18n';
 import { routes } from '@/routes';
 
 import { formatDateIn, formatTimeIn, relativeDayIn } from '../model/clinic-time';
@@ -43,6 +43,7 @@ export function AppointmentDetailsDrawer({
 }: AppointmentDetailsDrawerProps) {
   const navigate = useNavigate();
   const t = useT();
+  const tx = useTx();
   if (!appointment) return null;
 
   // The appointment's own zone (#101) when the server sent one, else the clinic's.
@@ -68,16 +69,26 @@ export function AppointmentDetailsDrawer({
               <p dir="auto" className="truncate text-body font-semibold text-text-primary">
                 {appointment.patient.name}
               </p>
-              <p className="font-mono text-caption text-text-primary">
-                {t('appointments.drawer.mrnLine', {
-                  mrn: isolateLtr(appointment.patient.mrn),
-                  id: isolateLtr(appointment.patient.id),
+              {/* Only the identifiers are monospaced and pinned LTR; the label
+                  around them is ordinary text in the active language. */}
+              <p className="text-caption text-text-primary">
+                {tx('appointments.drawer.mrnLine', {
+                  mrn: (
+                    <span dir="ltr" className="font-mono">
+                      {appointment.patient.mrn}
+                    </span>
+                  ),
+                  id: (
+                    <span dir="ltr" className="font-mono">
+                      {appointment.patient.id}
+                    </span>
+                  ),
                 })}
               </p>
               <p className="text-caption text-text-secondary">
                 {/* Words in the active language; the phone number stays one LTR run. */}
                 {t('appointments.drawer.demographics', {
-                  age: appointment.patient.age,
+                  age: t('appointments.patient.age', { count: appointment.patient.age }),
                   sex: t(
                     appointment.patient.gender === 'female'
                       ? 'appointments.patient.female'
@@ -125,7 +136,10 @@ export function AppointmentDetailsDrawer({
           <Fact label={t('appointmentDetail.time')}>
             {t('appointments.drawer.timeLine', {
               time: formatTimeIn(appointment.dateTime, zone),
-              duration: t('appointments.durationMinutes', { minutes: appointment.durationMin }),
+              duration: t('appointments.durationMinutes', {
+                minutes: appointment.durationMin,
+                count: appointment.durationMin,
+              }),
             })}
           </Fact>
           {/*

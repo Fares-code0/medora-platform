@@ -131,7 +131,10 @@ export function CalendarAppointmentCard({
         <span className="font-mono text-caption text-text-secondary tabular-nums">
           {t('appointments.calendar.timeAndDuration', {
             time: formatTime(appointment.dateTime),
-            duration: t('appointments.durationMinutes', { minutes: appointment.durationMin }),
+            duration: t('appointments.durationMinutes', {
+              minutes: appointment.durationMin,
+              count: appointment.durationMin,
+            }),
           })}
         </span>
         {showPriority ? (

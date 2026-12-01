@@ -125,7 +125,7 @@ export function buildAppointmentColumns(callbacks: {
       numeric: true,
       cell: (a) => (
         <span className="whitespace-nowrap">
-          {t('appointments.durationMinutes', { minutes: a.durationMin })}
+          {t('appointments.durationMinutes', { minutes: a.durationMin, count: a.durationMin })}
         </span>
       ),
     },
