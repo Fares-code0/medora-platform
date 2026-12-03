@@ -792,6 +792,13 @@ export const en = {
   'appointment.error.linkAction': 'Link your account',
   'appointment.error.slotNotEligible':
     'A new time has to be with the same doctor at the same hospital. Choose another time.',
+  'appointment.error.limitReached':
+    'You already have 5 upcoming appointments. Cancel one to book another.',
+  'appointment.error.requestExpired':
+    'This request has expired and can no longer be withdrawn. You can send a new request.',
+  'appointment.error.unavailable': 'Temporarily unavailable. Try again in {seconds} s.',
+  'appointment.error.unavailableNoWait': 'Temporarily unavailable. Try again in a moment.',
+  'link.code.unavailable': 'Temporarily unavailable. Try again in {seconds} s.',
   'appointment.error.busy':
     "The doctor's schedule is being updated. Nothing was changed — try again in a moment.",
   'appointment.error.rateLimited': 'Too many requests just now. Try again in {seconds}s.',
@@ -871,6 +878,7 @@ export const en = {
   'reschedule.status.rejected': 'Not approved',
   'reschedule.status.withdrawn': 'Withdrawn',
   'reschedule.status.superseded': 'No longer needed',
+  'reschedule.status.expired': 'Expired',
   'reschedule.pending.title': 'Reschedule requested',
   'reschedule.pending.requested': 'You asked for {when}.',
   'reschedule.yourNote': 'Your note: {note}',

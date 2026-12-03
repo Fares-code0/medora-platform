@@ -62,7 +62,16 @@ const doctorSchema = z.object({
  * schema edit.
  */
 /** The hospital an appointment or slot belongs to. Absent hospital → null, never invented. */
-const hospitalRefSchema = z.object({ id: z.string().min(1), name: z.string().min(1) });
+/**
+ * `timezone` is the hospital's IANA zone (backend #77/#98). Read leniently
+ * here and validated by the mapper (`resolveHospitalZone`): an absent or
+ * unusable value falls back to the platform zone, never the device's.
+ */
+const hospitalRefSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  timezone: z.string().nullish(),
+});
 
 export const APPOINTMENT_ACTIONS = ['cancel', 'reschedule'] as const;
 export const CANCEL_REASON_CODES = [

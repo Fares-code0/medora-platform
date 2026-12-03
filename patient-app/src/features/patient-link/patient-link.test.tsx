@@ -355,9 +355,7 @@ describe('the link screen', () => {
   });
 
   it('keeps the code on screen when a background re-read of the state fails', async () => {
-    const getState = track(
-      jest.spyOn(patientLinkService, 'getState').mockResolvedValue(UNLINKED),
-    );
+    const getState = track(jest.spyOn(patientLinkService, 'getState').mockResolvedValue(UNLINKED));
     track(
       jest.spyOn(patientLinkService, 'issueCode').mockResolvedValue({
         code: 'K7XM2PQR',
@@ -457,6 +455,27 @@ describe('the link screen', () => {
       'Too many codes were requested. Wait a few minutes, then try again.',
     );
     expect(error.props.accessibilityRole).toBe('alert');
+  });
+
+  it('does not call a 503 rate_limit_unavailable "too many codes"', async () => {
+    track(jest.spyOn(patientLinkService, 'getState').mockResolvedValue(UNLINKED));
+    track(
+      jest.spyOn(patientLinkService, 'issueCode').mockRejectedValue(
+        apiError({
+          kind: 'rate_limited',
+          code: 'rate_limit_unavailable',
+          retryAfterSeconds: 12,
+        }),
+      ),
+    );
+    const t = await mount(
+      <SignedIn>
+        <LinkRecordScreen />
+      </SignedIn>,
+    );
+    fireEvent.press(await t.view.findByTestId('link-code-generate'));
+    const error = await t.view.findByTestId('link-code-error');
+    expect(error.props.children).toBe('Temporarily unavailable. Try again in 12 s.');
   });
 });
 

@@ -62,7 +62,13 @@ export type ApiError = ApiErrorBase &
     | { readonly kind: 'forbidden' }
     | { readonly kind: 'not_found' }
     | { readonly kind: 'conflict'; readonly detail: string }
-    | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number }
+    | {
+        readonly kind: 'rate_limited';
+        readonly retryAfterSeconds: number;
+        /** Set on a 503 `rate_limit_unavailable`, which is mapped here: the reference and status are kept. */
+        readonly ref?: string;
+        readonly status?: number;
+      }
     | { readonly kind: 'network' }
     | { readonly kind: 'timeout' }
     | { readonly kind: 'cancelled' }

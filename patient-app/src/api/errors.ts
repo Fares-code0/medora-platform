@@ -81,6 +81,27 @@ export async function normalizeHttpError(response: Response): Promise<ApiError &
         // "no detail" to every consumer (`classifyActionError`).
         detail: body.detail ?? '',
       });
+    case 503:
+      // `rate_limit_unavailable` (backend #98): the limiter cannot count
+      // right now, so the server asks for a wait exactly as for a 429 and
+      // the screens treat it the same way. Any other 503 (a lock wait gave
+      // up, maintenance) is an ordinary server error below.
+      if (body.code === 'rate_limit_unavailable') {
+        const wait = parseRetryAfter(response.headers.get('Retry-After'));
+        return toThrowable({
+          ...code,
+          kind: 'rate_limited',
+          retryAfterSeconds: wait !== null && wait > 0 ? wait : 30,
+          ref: body.ref ?? `HTTP-${response.status}`,
+          status: response.status,
+        });
+      }
+      return toThrowable({
+        ...code,
+        kind: 'server',
+        ref: body.ref ?? `HTTP-${response.status}`,
+        status: response.status,
+      });
     case 429: {
       const retryAfter = parseRetryAfter(response.headers.get('Retry-After'));
       return toThrowable({

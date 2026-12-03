@@ -20,8 +20,10 @@ import { isApiError } from '@/types/api';
  * | `insurance` | 422 `insurance_not_covered` | show the server's `detail` (English UI only); the form is kept |
  * | `visit_type` | 422 `visit_type_required` | ask for a visit type |
  * | `slot_not_eligible` | 422 `slot_not_eligible` (reschedule to another doctor or hospital) | ask for another time |
+ * | `appointment_limit` | 409 `appointment_limit_reached` (5 upcoming appointments) | say to cancel one first; the form is kept |
+ * | `request_expired` | 409 `request_expired` on withdraw | say it lapsed and a new request may be sent; the cache is refreshed |
  * | `busy` | 503 `service_unavailable` (the schedule is being changed) | say try again in a moment; the form and the idempotency key are kept |
- * | `rate_limited` | 429 `rate_limited` | say how long to wait; the action stays disabled until then, the idempotency key is kept |
+ * | `rate_limited` | 429 `rate_limited`, or 503 `rate_limit_unavailable` (both carry `Retry-After`) | say how long to wait; the action stays disabled until then, the idempotency key is kept |
  * | `not_linked` | 409 `patient_not_linked` | point at account linking |
  * | `offline` | network or timeout | offer a retry — never sign out |
  * | `generic` | anything else | say it did not go through |
@@ -37,6 +39,8 @@ export type ActionFailureKind =
   | 'insurance'
   | 'visit_type'
   | 'slot_not_eligible'
+  | 'appointment_limit'
+  | 'request_expired'
   | 'busy'
   | 'rate_limited'
   | 'not_linked'
@@ -66,6 +70,8 @@ const MESSAGE: Readonly<Record<ActionFailureKind, MessageKey>> = {
   insurance: 'appointment.error.insurance',
   visit_type: 'appointment.error.visitType',
   slot_not_eligible: 'appointment.error.slotNotEligible',
+  appointment_limit: 'appointment.error.limitReached',
+  request_expired: 'appointment.error.requestExpired',
   busy: 'appointment.error.busy',
   rate_limited: 'appointment.error.rateLimited',
   not_linked: 'appointment.error.notLinked',
@@ -92,13 +98,16 @@ export function classifyActionError(error: unknown, target: ActionTarget = 'slot
       ? error.detail
       : null;
   if (kind === 'rate_limited') {
+    // 503 `rate_limit_unavailable` is the limiter being down, not the patient
+    // sending too much: neutral copy, the same wait behaviour.
+    const unavailable = isApiError(error) && error.code === 'rate_limit_unavailable';
     const seconds =
       isApiError(error) && error.kind === 'rate_limited' ? error.retryAfterSeconds : null;
     if (seconds !== null && Number.isFinite(seconds) && seconds > 0) {
       const whole = Math.ceil(seconds);
       return {
         kind,
-        messageKey: MESSAGE[kind],
+        messageKey: unavailable ? 'appointment.error.unavailable' : MESSAGE[kind],
         messageParams: { seconds: whole },
         detail,
         retryAfterSeconds: whole,
@@ -106,7 +115,9 @@ export function classifyActionError(error: unknown, target: ActionTarget = 'slot
     }
     return {
       kind,
-      messageKey: 'appointment.error.rateLimitedNoWait',
+      messageKey: unavailable
+        ? 'appointment.error.unavailableNoWait'
+        : 'appointment.error.rateLimitedNoWait',
       detail,
       retryAfterSeconds: null,
     };
@@ -129,6 +140,11 @@ function kindOf(error: unknown, target: ActionTarget): ActionFailureKind {
       return 'visit_type';
     case 'slot_not_eligible':
       return 'slot_not_eligible';
+    // Branch on the code, never the message (backend #98, D1 and D7).
+    case 'appointment_limit_reached':
+      return 'appointment_limit';
+    case 'request_expired':
+      return 'request_expired';
     // A lock wait gave up (`scheduleBusy`) or maintenance: nothing was
     // written, and the same request may succeed in a moment.
     case 'service_unavailable':

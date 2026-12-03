@@ -41,6 +41,11 @@ export const CANCEL_REASONS = CANCEL_REASON_CODES;
 export interface AppointmentHospital {
   readonly id: string;
   readonly name: string;
+  /**
+   * The hospital's usable IANA zone, as the server sends it; null or absent
+   * where it sent none or an unusable one (the platform zone applies then).
+   */
+  readonly timezone?: string | null | undefined;
 }
 
 export type RescheduleRequestStatus = (typeof RESCHEDULE_REQUEST_STATUSES)[number];

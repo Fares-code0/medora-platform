@@ -38,6 +38,15 @@ const STATUS_TONE: Readonly<Record<RescheduleRequestStatus, BadgeTone>> = {
 };
 
 /**
+ * A request the server expired after 48 hours is sent as `superseded` with
+ * `decisionReason: 'expired'` (backend #98, D7): it reads "Expired", and the
+ * code is never shown as if it were the hospital's own words.
+ */
+export function isExpiredRequest(request: RescheduleRequest): boolean {
+  return request.status === 'superseded' && request.decisionReason === 'expired';
+}
+
+/**
  * Reschedule requests on one appointment: the open one, and the history.
  *
  * ── What it says, on purpose ─────────────────────────────────────────
@@ -163,9 +172,17 @@ export function RescheduleRequestPanel({
                 <Text variant="bodyStrong" style={styles.grow}>
                   {formatDateTime(request.requestedSlot.startsAt, timeZone)}
                 </Text>
-                <Badge label={t(STATUS_KEY[request.status])} tone={STATUS_TONE[request.status]} />
+                <Badge
+                  label={t(
+                    isExpiredRequest(request)
+                      ? 'reschedule.status.expired'
+                      : STATUS_KEY[request.status],
+                  )}
+                  tone={STATUS_TONE[request.status]}
+                  testID={`reschedule-history-${request.id}-status`}
+                />
               </View>
-              {request.decisionReason === null ? null : (
+              {request.decisionReason === null || isExpiredRequest(request) ? null : (
                 <Text variant="bodySm" color="textSecondary">
                   {t('reschedule.decisionReason', { reason: request.decisionReason })}
                 </Text>

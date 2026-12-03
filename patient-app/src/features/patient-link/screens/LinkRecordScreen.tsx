@@ -111,7 +111,9 @@ function UnlinkedContent() {
     issue.error === null || isAlreadyLinked(issue.error)
       ? null
       : isApiError(issue.error) && issue.error.kind === 'rate_limited'
-        ? t('link.code.rateLimited')
+        ? issue.error.code === 'rate_limit_unavailable'
+          ? t('link.code.unavailable', { seconds: issue.error.retryAfterSeconds })
+          : t('link.code.rateLimited')
         : t('link.code.error');
 
   return (

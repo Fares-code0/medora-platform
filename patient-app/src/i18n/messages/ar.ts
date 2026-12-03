@@ -717,6 +717,13 @@ export const ar: Messages = {
   'appointment.error.linkAction': 'ربط حسابك',
   'appointment.error.slotNotEligible':
     'يجب أن يكون الوقت الجديد مع الطبيب نفسه في المستشفى نفسه. اختر وقتًا آخر.',
+  'appointment.error.limitReached':
+    'لديك بالفعل 5 مواعيد قادمة. ألغِ أحدها لتتمكن من حجز موعد آخر.',
+  'appointment.error.requestExpired':
+    'انتهت صلاحية هذا الطلب ولم يعد بالإمكان سحبه. يمكنك إرسال طلب جديد.',
+  'appointment.error.unavailable': 'الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد {seconds} ثانية.',
+  'appointment.error.unavailableNoWait': 'الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد قليل.',
+  'link.code.unavailable': 'الخدمة غير متاحة مؤقتًا. حاول مرة أخرى بعد {seconds} ثانية.',
   'appointment.error.busy': 'يجري تحديث جدول الطبيب. لم يتغيّر شيء — حاول مرة أخرى بعد قليل.',
   'appointment.error.rateLimited': 'طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد {seconds} ثانية.',
   'appointment.error.rateLimitedNoWait': 'طلبات كثيرة في وقت قصير. حاول مرة أخرى بعد قليل.',
@@ -791,6 +798,7 @@ export const ar: Messages = {
   'reschedule.status.rejected': 'لم تتم الموافقة',
   'reschedule.status.withdrawn': 'تم سحبه',
   'reschedule.status.superseded': 'لم يعد مطلوبًا',
+  'reschedule.status.expired': 'منتهي الصلاحية',
   'reschedule.pending.title': 'طلب تغيير الموعد قيد الانتظار',
   'reschedule.pending.requested': 'طلبتَ الوقت {when}.',
   'reschedule.yourNote': 'ملاحظتك: {note}',

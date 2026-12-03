@@ -7,6 +7,7 @@ import {
   type WireSlot,
   type WireVisitType,
 } from '@/api/endpoints/appointments';
+import { resolveHospitalZone } from '@/utils/datetime';
 
 import type {
   Appointment,
@@ -69,7 +70,25 @@ function toEvent(wire: WireAppointmentEvent, index: number): AppointmentEvent {
   };
 }
 
-function toAppointment(wire: WireAppointmentSummary, clinicTimezone: string | null): Appointment {
+/**
+ * The hospital as the model carries it, its zone validated. A null zone is
+ * kept null so a consumer can tell "the server named none" from a zone.
+ */
+function toHospital(hospital: WireAppointmentSummary['hospital']): Appointment['hospital'] {
+  if (hospital === null || hospital === undefined) return null;
+  const timezone = resolveHospitalZone(hospital.timezone, null);
+  return timezone === null
+    ? { id: hospital.id, name: hospital.name }
+    : { id: hospital.id, name: hospital.name, timezone };
+}
+
+/**
+ * `fallbackZone` is the platform zone (the page's or the detail's
+ * `clinicTimezone`); each appointment is shown in its OWN hospital's zone
+ * first (backend #77/#98, D8), and never in the device's.
+ */
+function toAppointment(wire: WireAppointmentSummary, fallbackZone: string | null): Appointment {
+  const hospital = toHospital(wire.hospital);
   return {
     id: wire.id,
     startsAt: wire.startsAt,
@@ -83,9 +102,10 @@ function toAppointment(wire: WireAppointmentSummary, clinicTimezone: string | nu
     // The list projection carries neither; the detail one carries both.
     notes: null,
     cancelledReason: null,
-    // The list sends one zone for the page; the detail sends its own.
-    clinicTimezone,
-    hospital: wire.hospital ?? null,
+    // The list sends one (platform) zone for the page; each item's own
+    // hospital zone wins over it.
+    clinicTimezone: resolveHospitalZone(hospital?.timezone, fallbackZone),
+    hospital,
     // The server's own list, passed through. Never derived from `status`.
     availableActions: wire.availableActions,
   };
@@ -126,7 +146,7 @@ function toSlot(wire: WireSlot): BookableSlot {
     id: wire.id,
     startsAt: wire.startsAt,
     durationMin: wire.durationMin,
-    hospital: wire.hospital,
+    hospital: toHospital(wire.hospital) ?? wire.hospital,
   };
 }
 

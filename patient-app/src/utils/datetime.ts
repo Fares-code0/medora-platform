@@ -157,6 +157,35 @@ export function formatDateTime(iso: string, locale: string, timeZone?: string): 
 }
 
 /**
+ * A usable IANA zone name, or null.
+ *
+ * Validated by asking `Intl` to build a formatter with it: a name this
+ * runtime cannot format would otherwise throw at render time.
+ */
+export function usableTimeZone(zone: string | null | undefined): string | null {
+  if (typeof zone !== 'string' || zone.trim() === '') return null;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The zone a hospital's times are shown in: the hospital's own, else the
+ * platform's (`fallback`, the server's `clinicTimezone`), else null — which
+ * the formatters read as "no zone supplied". The device's zone is never
+ * business truth and is not chosen here.
+ */
+export function resolveHospitalZone(
+  hospitalZone: string | null | undefined,
+  fallback: string | null | undefined,
+): string | null {
+  return usableTimeZone(hospitalZone) ?? usableTimeZone(fallback);
+}
+
+/**
  * Whether a zone is the one this device is already in.
  *
  * Used to decide whether to SAY that a time is the clinic's. When the

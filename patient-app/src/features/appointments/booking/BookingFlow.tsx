@@ -29,7 +29,7 @@ import { useRetryWait } from '@/utils/useRetryWait';
 
 import { ActionFailureCard } from '../components/ActionFailureCard';
 import { classifyActionError, type ActionFailure } from '../errors';
-import { useBookAppointment, useClinicTimezone, useSlots, useVisitTypes } from '../hooks';
+import { useBookAppointment, useBookingDayZone, useSlots, useVisitTypes } from '../hooks';
 import { openPatientLink } from '../link-account';
 import type { BookableSlot } from '../model/types';
 
@@ -127,7 +127,13 @@ export function BookingFlow({ route }: Props) {
    * moment old and somebody else may have taken it.
    */
   const requestedStartsAt = route.params?.startsAt;
-  const clinic = useClinicTimezone();
+  const [doctorId, setDoctorId] = useState<string | undefined>(preselectedDoctorId);
+  const doctors = useDoctorSearch({});
+  const selectedDoctor = doctors.data?.items.find((item) => item.id === doctorId);
+  // The day strip counts civil days in the platform zone (the doctor's
+  // hospital zone if the server ever sends one), never the device's. Each
+  // slot reads in its own hospital zone and names its date when that differs.
+  const clinic = useBookingDayZone(selectedDoctor?.hospital?.timezone);
   const zone = clinic.zone;
   const requestedOffset =
     requestedStartsAt === undefined ? null : dayOffsetOf(requestedStartsAt, zone);
@@ -135,13 +141,13 @@ export function BookingFlow({ route }: Props) {
   const [step, setStep] = useState<Step>(
     preselectedDoctorId === undefined ? 'doctor' : requestedOffset === null ? 'date' : 'time',
   );
-  const [doctorId, setDoctorId] = useState<string | undefined>(preselectedDoctorId);
   const [dayOffset, setDayOffset] = useState(requestedOffset ?? 1);
   const [slotId, setSlotId] = useState<string | null>(null);
   const [slotStartsAt, setSlotStartsAt] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
   const [slotHospital, setSlotHospital] = useState<string | null>(null);
+  const [slotZone, setSlotZone] = useState<string | null>(null);
   const [visitTypeId, setVisitTypeId] = useState<string | null>(null);
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -164,7 +170,6 @@ export function BookingFlow({ route }: Props) {
     if (requestedOffset !== null) setDayOffset(requestedOffset);
   }, [clinic.settled, requestedOffset]);
 
-  const doctors = useDoctorSearch({});
   const from = startOfDayIn(dayOffset, zone).toISOString();
   const to = startOfDayIn(dayOffset + 1, zone).toISOString();
   // Not asked until the zone is known, so the day window is the clinic's
@@ -194,11 +199,10 @@ export function BookingFlow({ route }: Props) {
     setSlotId((current) => (current === null ? match.id : current));
     setSlotStartsAt((current) => (current === null ? match.startsAt : current));
     setSlotHospital((current) => (current === null ? match.hospital.name : current));
+    setSlotZone((current) => current ?? match.hospital.timezone ?? null);
   }, [offered, requestedStartsAt]);
 
   const stepIndex = STEP_ORDER.indexOf(step);
-  const selectedDoctor = doctors.data?.items.find((item) => item.id === doctorId);
-
   const goBack = () => {
     setFailure(null);
     if (stepIndex <= 0) {
@@ -250,6 +254,7 @@ export function BookingFlow({ route }: Props) {
         setSlotId(null);
         setSlotStartsAt(null);
         setSlotHospital(null);
+        setSlotZone(null);
         setStep('time');
         void slots.refetch();
       } else if (classified.kind === 'visit_type') {
@@ -406,9 +411,16 @@ export function BookingFlow({ route }: Props) {
                         <Chip
                           key={slot.id}
                           testID={`booking-slot-${slot.id}`}
-                          label={formatTime(slot.startsAt, zone)}
+                          label={
+                            // The strip day is the platform zone's: a slot whose own
+                            // local date differs says so, so no chip misleads.
+                            formatDate(slot.startsAt, slot.hospital.timezone ?? zone) ===
+                            formatDate(slot.startsAt, zone)
+                              ? formatTime(slot.startsAt, slot.hospital.timezone ?? zone)
+                              : formatDateTime(slot.startsAt, slot.hospital.timezone ?? zone)
+                          }
                           accessibilityLabel={t('booking.slot.a11y', {
-                            when: formatDateTime(slot.startsAt, zone),
+                            when: formatDateTime(slot.startsAt, slot.hospital.timezone ?? zone),
                             hospital: isolate(slot.hospital.name),
                           })}
                           selected={slotId === slot.id}
@@ -416,6 +428,7 @@ export function BookingFlow({ route }: Props) {
                             setSlotId(slot.id);
                             setSlotStartsAt(slot.startsAt);
                             setSlotHospital(slot.hospital.name);
+                            setSlotZone(slot.hospital.timezone ?? null);
                           }}
                         />
                       ))}
@@ -530,7 +543,7 @@ export function BookingFlow({ route }: Props) {
               {t('booking.confirm.when')}
             </Text>
             <Text variant="body">
-              {slotStartsAt === null ? '' : formatDateTime(slotStartsAt, zone)}
+              {slotStartsAt === null ? '' : formatDateTime(slotStartsAt, slotZone ?? zone)}
             </Text>
             <Divider />
             <Text variant="label" color="textTertiary">
@@ -580,7 +593,9 @@ export function BookingFlow({ route }: Props) {
             size="lg"
             fullWidth
             loading={booking.isPending}
-            disabled={waiting}
+            // After `appointment_limit_reached` the same request would only be
+            // refused again: Back (or cancelling an appointment) is the way on.
+            disabled={waiting || failure?.kind === 'appointment_limit'}
             testID="booking-submit"
             onPress={() => void submit()}
           />

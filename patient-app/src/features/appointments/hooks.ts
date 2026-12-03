@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePagedQuery, type PagedQuery } from '@/api/paged';
 import { createKeyFactory } from '@/api/query-keys';
 import { isApiError } from '@/types/api';
+import { resolveHospitalZone } from '@/utils/datetime';
 import { randomId } from '@/utils/id';
 
 import type {
@@ -80,6 +81,26 @@ export function useClinicTimezone(): { readonly zone: string | null; readonly se
     staleTime: 10 * 60_000,
   });
   return { zone: query.data ?? null, settled: !query.isPending };
+}
+
+/**
+ * The zone a booking day is counted in: the doctor's hospital zone when the
+ * caller already has one, else the platform zone (`useClinicTimezone`), else
+ * null (the formatters' device fallback, used only when the server named none).
+ *
+ * Honest status: today's backend does NOT send a hospital zone on a doctor
+ * (`hospital` is `{id, name}`), so in practice this is the platform zone. The
+ * doctor-zone argument is a future contract and is never fetched for: nothing
+ * waits on a doctor read. Each slot carries its own `hospital.timezone`, and
+ * the screens label a slot with its own date whenever that differs from the
+ * strip day.
+ */
+export function useBookingDayZone(doctorZone?: string | null): {
+  readonly zone: string | null;
+  readonly settled: boolean;
+} {
+  const platform = useClinicTimezone();
+  return { zone: resolveHospitalZone(doctorZone, platform.zone), settled: platform.settled };
 }
 
 /** The optional visit-type select. Reference data, so it may sit for a while. */

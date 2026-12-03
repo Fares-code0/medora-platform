@@ -4,7 +4,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { Button, Card, Chip, Text } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
-import { useClinicTimezone, useSlots } from '@/features/appointments/hooks';
+import { useBookingDayZone, useSlots } from '@/features/appointments/hooks';
 import { useT, useDateFormat } from '@/i18n';
 import { useTheme } from '@/theme';
 import { startOfDayIn } from '@/utils/datetime';
@@ -64,7 +64,7 @@ export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewPro
    * ends at the clinic's midnight and every time below reads in its zone,
    * as the booking flow it opens does.
    */
-  const { zone, settled } = useClinicTimezone();
+  const { zone, settled } = useBookingDayZone();
 
   /**
    * The window is computed ONCE per mount and zone, not per render.
@@ -120,8 +120,8 @@ export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewPro
             key={slot.id}
             testID={`doctor-availability-${slot.id}`}
             label={t('doctor.availability.slot', {
-              date: formatDate(slot.startsAt, zone),
-              time: formatTime(slot.startsAt, zone),
+              date: formatDate(slot.startsAt, slot.hospital.timezone ?? zone),
+              time: formatTime(slot.startsAt, slot.hospital.timezone ?? zone),
             })}
             onPress={() => onPick(slot.startsAt)}
           />

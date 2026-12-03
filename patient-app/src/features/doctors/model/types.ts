@@ -54,6 +54,8 @@ export interface PatientSafeDoctor {
 export interface HospitalRef {
   readonly id: string;
   readonly name: string;
+  /** The hospital's IANA zone; absent or null when the server sent none. */
+  readonly timezone?: string | null | undefined;
 }
 
 export interface Specialty {

@@ -63,7 +63,12 @@ import { apiClient } from '../client';
  * `nullish` so a payload from before the field existed still parses, and
  * the mapper turns an absent one into `null`.
  */
-const hospitalRefSchema = z.object({ id: z.string().min(1), name: z.string().min(1) });
+const hospitalRefSchema = z.object({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  /** The hospital's IANA zone; validated by the consumer, absent on older payloads. */
+  timezone: z.string().nullish(),
+});
 
 const summarySchema = z.object({
   id: z.string().min(1),
