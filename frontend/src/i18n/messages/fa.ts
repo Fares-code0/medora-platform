@@ -11,14 +11,6 @@ import type { PartialMessages } from './en';
  * used correctly below.
  */
 export const fa: PartialMessages = {
-  // Brand panel
-  'brand.welcome': 'به مدورا خوش آمدید',
-  'brand.tagline': 'پلتفرم مبتنی بر هوش مصنوعی برای تیم‌های درمانی امروز.',
-  'brand.benefit.records': 'پرونده‌ی بیماران، آزمایش‌ها و نسخه‌ها یکجا',
-  'brand.benefit.scheduling': 'زمان‌بندی هوشمند که با روز شما هماهنگ می‌شود',
-  'brand.benefit.ai': 'کمک هوش مصنوعی برای یادداشت‌ها، خلاصه‌ها و بررسی‌های ایمنی',
-  'brand.security': 'سازگار با HIPAA · رمزنگاری سرتاسری',
-
   // Shared
   'common.email': 'نشانی ایمیل',
   'common.password': 'گذرواژه',

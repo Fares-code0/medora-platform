@@ -265,7 +265,7 @@ function NotificationRow({
       <div className="relative z-10 -my-1 shrink-0" onClick={stop} onKeyDown={stop}>
         <Dropdown
           align="end"
-          menuLabel={`Actions for "${notification.title}"`}
+          menuLabel={t('notifications.row.actions', { title: notification.title })}
           entries={rowMenu(t, notification, onPatch, onDelete)}
           trigger={
             <IconButton
@@ -314,6 +314,7 @@ function GroupedList({
   group: NotificationGroup;
   renderRow: (notification: DoctorNotification) => ReactNode;
 }) {
+  const t = useT();
   const headingId = useId();
   return (
     <section aria-labelledby={headingId}>
@@ -321,7 +322,7 @@ function GroupedList({
         id={headingId}
         className="border-b border-border bg-surface-sunken px-3 py-1.5 text-caption font-semibold uppercase tracking-wide text-text-secondary"
       >
-        {group.label}
+        {t(group.labelKey)}
       </h3>
       <ul aria-labelledby={headingId} className="divide-y divide-border">
         {group.notifications.map(renderRow)}

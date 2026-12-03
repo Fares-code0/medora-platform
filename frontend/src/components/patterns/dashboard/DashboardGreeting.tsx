@@ -41,6 +41,7 @@ export function DashboardGreeting({ name, summary, actions }: DashboardGreetingP
     <div data-dashboard-greeting className="pt-1">
       <ContentHeader
         showCaption
+        showTitle
         // The name is first-strong isolated (FSI … PDI): the title is a plain
         // string, so a `<bdi>` cannot be placed, and an Arabic name in an English
         // greeting (or a Latin one in an Arabic greeting) must keep its own order.
