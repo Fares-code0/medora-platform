@@ -10,8 +10,10 @@ import {
 } from '@/api/http';
 
 import {
+  RESCHEDULE_QUEUE_PAGE_SIZE,
   RESCHEDULE_REQUEST_STATUSES,
   type RescheduleRequest,
+  type RescheduleRequestPage,
   type RescheduleRequestService,
 } from '../model/reschedule-request-service';
 
@@ -41,14 +43,85 @@ export function toRescheduleRequest(value: unknown): RescheduleRequest {
     decisionReason: readOptionalString(dto, 'decisionReason', what),
     createdAt: readString(dto, 'createdAt', what),
     decidedAt: readOptionalString(dto, 'decidedAt', what),
+    ...readStaffContext(dto, what),
+  };
+}
+
+/**
+ * The `StaffRescheduleRequestView` extras (`patient`, `appointment`,
+ * `doctor`, `hospital`). Additive on the server, so an answer without them
+ * (the patient-shaped view) is read as "not carried"; a block that is
+ * present but malformed is dropped (the row stays), never guessed. The
+ * request's own required fields still throw.
+ */
+function readStaffContext(
+  dto: Record<string, unknown>,
+  what: string,
+): Pick<RescheduleRequest, 'patient' | 'appointment' | 'doctor' | 'hospital'> {
+  /** One optional block: absent or malformed is "not carried"; the row stays. */
+  const optional = <T>(key: string, read: (block: Record<string, unknown>, at: string) => T) => {
+    const raw = dto[key];
+    if (typeof raw !== 'object' || raw === null) return undefined;
+    try {
+      return read(raw as Record<string, unknown>, `${what}.${key}`);
+    } catch {
+      return undefined;
+    }
+  };
+  const patient = optional('patient', (b, at) => ({
+    id: readString(b, 'id', at),
+    name: readString(b, 'name', at),
+    mrn: readString(b, 'mrn', at),
+  }));
+  const appointment = optional('appointment', (b, at) => ({
+    startsAt: readString(b, 'startsAt', at),
+    durationMin: readNumber(b, 'durationMin', at),
+    status: readString(b, 'status', at),
+  }));
+  const doctor = optional('doctor', (b, at) => ({
+    id: readString(b, 'id', at),
+    name: readString(b, 'name', at),
+  }));
+  const hospital = optional('hospital', (b, at) => ({
+    id: readString(b, 'id', at),
+    name: readString(b, 'name', at),
+    timezone: readString(b, 'timezone', at),
+  }));
+  return {
+    ...(patient === undefined ? {} : { patient }),
+    ...(appointment === undefined ? {} : { appointment }),
+    ...(doctor === undefined ? {} : { doctor }),
+    ...(hospital === undefined ? {} : { hospital }),
   };
 }
 
 export const httpRescheduleRequestService: RescheduleRequestService = {
-  async list(status) {
-    const items = readData(await apiClient.get(BASE, { status }), 'reschedule requests');
-    if (!Array.isArray(items)) throw malformedResponse('reschedule requests');
-    return items.map(toRescheduleRequest);
+  async list(status, page = 1) {
+    // Sending `page`/`pageSize` opts in to the page envelope.
+    const data = readData(
+      await apiClient.get(BASE, { status, page, pageSize: RESCHEDULE_QUEUE_PAGE_SIZE }),
+      'reschedule requests',
+    );
+    // An older server ignores the parameters and answers the bare array.
+    if (Array.isArray(data)) {
+      const items = data.map(toRescheduleRequest);
+      return {
+        items,
+        page: 1,
+        pageSize: Math.max(items.length, 1),
+        totalItems: items.length,
+        totalPages: 1,
+      } satisfies RescheduleRequestPage;
+    }
+    const envelope = asRecord(data, 'reschedule requests');
+    if (!Array.isArray(envelope.items)) throw malformedResponse('reschedule requests.items');
+    return {
+      items: envelope.items.map(toRescheduleRequest),
+      page: readNumber(envelope, 'page', 'reschedule requests'),
+      pageSize: readNumber(envelope, 'pageSize', 'reschedule requests'),
+      totalItems: readNumber(envelope, 'totalItems', 'reschedule requests'),
+      totalPages: readNumber(envelope, 'totalPages', 'reschedule requests'),
+    };
   },
 
   async approve(requestId) {

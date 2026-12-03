@@ -4,7 +4,7 @@ import { ErrorState, Skeleton } from '@/components/feedback';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Card } from '@/components/ui';
 
-import { formatDateIn, formatTimeIn } from '../model/clinic-time';
+import { formatAppointmentDate, formatAppointmentTime } from '../model/clinic-time';
 import type { Appointment, AppointmentAction } from '../model/types';
 
 import {
@@ -13,6 +13,7 @@ import {
   AppointmentStatusBadge,
 } from './AppointmentCells';
 import { AppointmentRowActions } from './AppointmentRowActions';
+import { PlatformTimeNote } from './PlatformTimeNote';
 
 /**
  * <md rendering of the appointments list — UX §5.2 stacked key-value
@@ -91,8 +92,9 @@ export function AppointmentCardList({
                 <span className="font-mono">{appointment.patient.mrn}</span>
               </Fact>
               <Fact label="When">
-                {formatDateIn(appointment.dateTime, timeZone)} ·{' '}
-                {formatTimeIn(appointment.dateTime, timeZone)}
+                {formatAppointmentDate(appointment, timeZone)} ·{' '}
+                {formatAppointmentTime(appointment, timeZone)}
+                <PlatformTimeNote appointment={appointment} />
               </Fact>
               <Fact label="Duration">
                 <span dir="ltr">{appointment.durationMin} min</span>

@@ -4,7 +4,8 @@ import { isLinkCode, type AccountLinkService } from '../account-link';
  * Account linking over a session-lifetime set of linked records — the mock
  * adapter. It refuses what the server refuses and nothing more: a value that
  * cannot be a code (`link_code_invalid`), linking a record already linked
- * (`patient_already_linked`) and unlinking one that is not
+ * (the same 422 `link_code_invalid` the server gives, so no reason is
+ * disclosed) and unlinking one that is not
  * (`patient_account_not_linked`). It cannot know whether a well-formed code
  * was issued, so any well-formed code links.
  */
@@ -31,9 +32,9 @@ export const mockAccountLinkService: AccountLinkService = {
     }
     if (linked.has(patientId)) {
       throw refusal({
-        kind: 'conflict',
-        code: 'patient_already_linked',
-        detail: 'This patient record is already linked to an account',
+        kind: 'validation',
+        code: 'link_code_invalid',
+        fieldErrors: { code: ['The code is unknown, expired or already used'] },
       });
     }
     linked.add(patientId);

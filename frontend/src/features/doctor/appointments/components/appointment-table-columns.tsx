@@ -1,7 +1,7 @@
 import { type DataTableColumn } from '@/components/ui';
 import { relativeDayLabel } from '@/utils/dates';
 
-import { formatDateIn, formatTimeIn } from '../model/clinic-time';
+import { appointmentZone, formatAppointmentDate, formatAppointmentTime } from '../model/clinic-time';
 import { type Appointment, type AppointmentAction } from '../model/types';
 
 import {
@@ -10,6 +10,7 @@ import {
   AppointmentStatusBadge,
 } from './AppointmentCells';
 import { AppointmentRowActions } from './AppointmentRowActions';
+import { PlatformTimeNote } from './PlatformTimeNote';
 
 /**
  * Column set for the appointments DataTable (UX 2.4 list view).
@@ -32,7 +33,11 @@ import { AppointmentRowActions } from './AppointmentRowActions';
 export function buildAppointmentColumns(callbacks: {
   onOpenDetails: (appointment: Appointment) => void;
   onAction: (action: AppointmentAction, appointment: Appointment) => void;
-  /** The clinic's zone dates and times are shown in; `null`/absent for the device's. */
+  /**
+   * The zone for an appointment that names none of its own (a legacy row, the
+   * mock): the clinic's, `null`/absent for the device's. An appointment's own
+   * hospital zone always wins.
+   */
   timeZone?: string | null;
 }): ReadonlyArray<DataTableColumn<Appointment>> {
   const zone = callbacks.timeZone ?? null;
@@ -81,15 +86,20 @@ export function buildAppointmentColumns(callbacks: {
       // it rather than below it.
       cell: (a) => (
         <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-          <span className="text-body-sm tabular-nums">{formatDateIn(a.dateTime, zone)}</span>
-          <span className="text-caption text-text-tertiary">{relativeDayLabel(a.dateTime)}</span>
+          <span className="text-body-sm tabular-nums">{formatAppointmentDate(a, zone)}</span>
+          <span className="text-caption text-text-tertiary">{relativeDayLabel(a.dateTime, appointmentZone(a, zone))}</span>
         </span>
       ),
     },
     {
       id: 'time',
       header: 'Time',
-      cell: (a) => <span className="whitespace-nowrap tabular-nums">{formatTimeIn(a.dateTime, zone)}</span>,
+      cell: (a) => (
+        <span className="whitespace-nowrap tabular-nums">
+          {formatAppointmentTime(a, zone)}
+          <PlatformTimeNote appointment={a} />
+        </span>
+      ),
     },
     {
       id: 'duration',

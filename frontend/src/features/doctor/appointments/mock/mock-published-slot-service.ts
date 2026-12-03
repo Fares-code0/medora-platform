@@ -15,8 +15,13 @@ const DAY_MS = 24 * HOUR_MS;
 
 const delay = () => new Promise((resolve) => setTimeout(resolve, MOCK_LATENCY_MS));
 
-function conflict(detail: string, code: string): Error {
-  return Object.assign(new Error(detail), { kind: 'conflict', code, detail });
+function conflict(detail: string, code: string, fieldErrors?: Record<string, string[]>): Error {
+  return Object.assign(new Error(detail), {
+    kind: 'conflict',
+    code,
+    detail,
+    ...(fieldErrors === undefined ? {} : { fieldErrors }),
+  });
 }
 
 function validation(fieldErrors: Record<string, string[]>): Error {
@@ -109,15 +114,29 @@ export const mockPublishedSlotService: PublishedSlotService = {
     if (Object.keys(past).length > 0) throw validation(past);
 
     slots.forEach((slot, index) => {
-      if (slots.some((other, at) => at !== index && overlaps(slot, other))) {
-        throw conflict('Two slots in the request overlap each other', 'slot_conflict');
+      // The later-starting slot of an overlapping pair carries the refusal, as on the server.
+      const earlier = slots.some(
+        (other, at) =>
+          at !== index &&
+          overlaps(slot, other) &&
+          other.startsAt <= slot.startsAt &&
+          (other.startsAt < slot.startsAt || at < index),
+      );
+      if (earlier) {
+        throw conflict('Two slots in the request overlap each other', 'slot_conflict', {
+          reason: ['overlaps_in_batch'],
+          slotIndex: [String(index)],
+        });
       }
     });
     const live = Array.from(store.values()).filter((slot) => slot.withdrawnAt === null);
     slots.forEach((slot, index) => {
       if (live.some((existing) => overlaps(slot, existing))) {
         const label = single ? '' : `Slot ${String(index + 1)}: `;
-        throw conflict(`${label}The slot overlaps one of your published slots`, 'slot_conflict');
+        throw conflict(`${label}The slot overlaps one of your published slots`, 'slot_conflict', {
+          reason: ['overlaps_slot'],
+          slotIndex: [String(index)],
+        });
       }
     });
 

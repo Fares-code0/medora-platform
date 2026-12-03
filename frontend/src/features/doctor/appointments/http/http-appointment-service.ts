@@ -21,6 +21,8 @@ import type {
   AppointmentStatus,
 } from '../model/types';
 
+import { toRescheduleRequest } from './http-reschedule-request-service';
+
 /**
  * The appointment book over HTTP (FE-10.3) — `backend/src/modules/appointments`.
  *
@@ -96,6 +98,42 @@ export function toAppointment(value: unknown): Appointment {
     reason: readString(dto, 'reason', what),
     notes: readOptionalString(dto, 'notes', what),
     allowedActions,
+    ...readTimezone(dto, what),
+  };
+}
+
+/**
+ * #101 / D8: the appointment's own hospital zone. Additive on the server, so an
+ * older answer without them is read as "none named" (the page then falls back to
+ * the clinic's zone) rather than rejected; a *present but malformed* value is
+ * dropped the same way, never guessed.
+ */
+function readTimezone(
+  dto: Record<string, unknown>,
+  what: string,
+): Pick<Appointment, 'timezone' | 'timezoneSource' | 'hospital'> {
+  const timezone =
+    typeof dto.timezone === 'string' && dto.timezone !== '' ? dto.timezone : undefined;
+  const source =
+    dto.timezoneSource === 'hospital' || dto.timezoneSource === 'platform_fallback'
+      ? dto.timezoneSource
+      : undefined;
+  let hospital: Appointment['hospital'];
+  if (dto.hospital === null) hospital = null;
+  else if (typeof dto.hospital === 'object') {
+    const row = asRecord(dto.hospital, `${what}.hospital`);
+    if (
+      typeof row.id === 'string' &&
+      typeof row.name === 'string' &&
+      typeof row.timezone === 'string'
+    ) {
+      hospital = { id: row.id, name: row.name, timezone: row.timezone };
+    }
+  }
+  return {
+    ...(timezone === undefined ? {} : { timezone }),
+    ...(source === undefined ? {} : { timezoneSource: source }),
+    ...(hospital === undefined ? {} : { hospital }),
   };
 }
 
@@ -143,6 +181,19 @@ export const httpAppointmentService: AppointmentService = {
       LARGE_LIST_MAX_PAGES,
     );
     return items.map(toAppointment);
+  },
+
+  async pendingRescheduleRequest(appointmentId) {
+    const detail = asRecord(
+      readData(
+        await apiClient.get(`/appointments/${encodeURIComponent(appointmentId)}`),
+        'appointment',
+      ),
+      'appointment',
+    );
+    const pending = detail.pendingRescheduleRequest;
+    // Absent (an older server) or null: nothing is pending.
+    return pending === undefined || pending === null ? null : toRescheduleRequest(pending);
   },
 
   async createAppointment(input) {

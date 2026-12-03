@@ -1,4 +1,4 @@
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, isUsableTimeZone } from '@/i18n';
 
 /**
  * An appointment's date and time **as the clinic's wall clock reads them**
@@ -29,4 +29,40 @@ export function formatTimeIn(value: string | Date, zone: string | null): string 
     value,
     withZone({ hour: '2-digit', minute: '2-digit', hour12: false }, zone),
   );
+}
+
+/**
+ * The zone an appointment's times are read in: its own hospital's
+ * (`timezone`, #101 D8) when the server named a usable one, else `fallback`
+ * (the clinic's, or `null` for the device's) — a legacy row or an older server.
+ */
+export function appointmentZone(
+  appointment: { readonly timezone?: string | undefined },
+  fallback: string | null,
+): string | null {
+  const own = appointment.timezone;
+  return own !== undefined && isUsableTimeZone(own) ? own : fallback;
+}
+
+/** The appointment's date in its own zone. */
+export function formatAppointmentDate(
+  appointment: { readonly dateTime: string; readonly timezone?: string | undefined },
+  fallback: string | null,
+): string {
+  return formatDateIn(appointment.dateTime, appointmentZone(appointment, fallback));
+}
+
+/** The appointment's time in its own zone. */
+export function formatAppointmentTime(
+  appointment: { readonly dateTime: string; readonly timezone?: string | undefined },
+  fallback: string | null,
+): string {
+  return formatTimeIn(appointment.dateTime, appointmentZone(appointment, fallback));
+}
+
+/** True when the server could only offer the platform's zone, not the hospital's. */
+export function isPlatformTime(appointment: {
+  readonly timezoneSource?: string | undefined;
+}): boolean {
+  return appointment.timezoneSource === 'platform_fallback';
 }

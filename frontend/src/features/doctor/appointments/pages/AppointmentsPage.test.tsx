@@ -249,6 +249,30 @@ describe('AppointmentsPage — transitions', () => {
     },
   );
 
+  it('words 409 appointment_limit_reached, by its code', async () => {
+    // A doctor moving a past visit into the future can meet the cap (#101 D1).
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
+    vi.spyOn(appointmentService, 'runAction').mockRejectedValue(
+      Object.assign(new Error('API error: conflict'), {
+        kind: 'conflict',
+        code: 'appointment_limit_reached',
+        detail: 'The patient already has 5 open future appointments',
+      }),
+    );
+    renderBook();
+
+    const menu = await openRowMenu('APT-3001');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: /Approve/ }));
+
+    expect(
+      await screen.findByText(
+        'This patient already has 5 upcoming appointments. Cancel or complete one before booking another.',
+        undefined,
+        LOAD,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('asks for a moment while the schedule is being changed (503 service_unavailable)', async () => {
     vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
     vi.spyOn(appointmentService, 'runAction').mockRejectedValue(
@@ -476,6 +500,84 @@ describe('AppointmentsPage — the clinic’s time zone', () => {
     renderBook();
 
     expect(await screen.findByText(/22:00/, undefined, LOAD)).toBeInTheDocument();
+  });
+
+  it('shows each appointment in its own hospital’s zone, not the clinic’s or the browser’s', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
+    // 08:00 UTC: 12:00 in Dubai (UTC+4), 04:00 in New York (EDT, UTC-4 in October).
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
+      appointment({
+        id: 'APT-4001',
+        timezone: 'Asia/Dubai',
+        timezoneSource: 'hospital',
+        hospital: { id: 'H-1', name: 'Dubai Clinic', timezone: 'Asia/Dubai' },
+      }),
+      appointment({
+        id: 'APT-4002',
+        dateTime: '2099-10-09T08:00:00.000Z',
+        timezone: 'America/New_York',
+        timezoneSource: 'hospital',
+        hospital: { id: 'H-2', name: 'NYC Clinic', timezone: 'America/New_York' },
+      }),
+    ]);
+    renderBook();
+
+    expect(await screen.findByText(/12:00/, undefined, LOAD)).toBeInTheDocument();
+    expect(screen.getByText(/04:00/)).toBeInTheDocument();
+    // Neither is the clinic's own (Kiritimati) 22:00.
+    expect(screen.queryByText(/22:00/)).toBeNull();
+    expect(screen.queryByText('(platform time)')).toBeNull();
+  });
+
+  it('shows the pending reschedule request in the drawer, on the appointment’s own clock', async () => {
+    // 2099-10-10T08:00Z is 12:00 in Dubai.
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
+      appointment({ timezone: 'Asia/Dubai', timezoneSource: 'hospital' }),
+    ]);
+    vi.spyOn(appointmentService, 'pendingRescheduleRequest').mockResolvedValue({
+      id: 'rr-1',
+      appointmentId: 'APT-3001',
+      status: 'pending',
+      requestedSlot: { id: 's', startsAt: '2099-10-10T08:00:00.000Z', durationMin: 30 },
+      note: null,
+      decisionReason: null,
+      createdAt: '2099-10-01T08:00:00.000Z',
+      decidedAt: null,
+    });
+    renderBook('/doctor/appointments/APT-3001');
+
+    expect(
+      await screen.findByText('Reschedule request pending', undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/12:00 · 30 min/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Review in the queue/ })).toHaveAttribute(
+      'href',
+      '/doctor/appointments/reschedule-requests',
+    );
+  });
+
+  it('does not let a failed pending-request read break the drawer', async () => {
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
+    vi.spyOn(appointmentService, 'pendingRescheduleRequest').mockRejectedValue(
+      Object.assign(new Error('x'), { kind: 'server', ref: 'E' }),
+    );
+    renderBook('/doctor/appointments/APT-3001');
+
+    expect(
+      await screen.findByText("Couldn't check for a reschedule request.", undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Visit reason')).toBeInTheDocument();
+  });
+
+  it('says so, subtly, when the zone is the platform’s fallback', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
+      appointment({ timezone: 'UTC', timezoneSource: 'platform_fallback', hospital: null }),
+    ]);
+    renderBook();
+
+    expect(await screen.findByText(/08:00/, undefined, LOAD)).toBeInTheDocument();
+    expect(screen.getByText('(platform time)')).toBeInTheDocument();
   });
 
   it('opens on tomorrow by the clinic’s clock and blocks the slot a booking holds on it', async () => {

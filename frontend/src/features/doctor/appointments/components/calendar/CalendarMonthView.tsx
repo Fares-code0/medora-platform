@@ -1,6 +1,12 @@
 import { cn } from '@/utils/cn';
 
-import { monthGrid, parseDateKey, todayKey, groupByDate, type DateKey } from '../../model/calendar';
+import {
+  monthGrid,
+  parseDateKey,
+  todayKey,
+  groupByOwnDate,
+  type DateKey,
+} from '../../model/calendar';
 import type { Appointment } from '../../model/types';
 
 import { CalendarAppointmentCard } from './CalendarAppointmentCard';
@@ -19,13 +25,16 @@ export function CalendarMonthView({
   appointments,
   onOpen,
   onOpenDay,
+  timeZone = null,
 }: {
   date: DateKey;
   appointments: readonly Appointment[];
   onOpen: (appointment: Appointment) => void;
   onOpenDay: (date: DateKey) => void;
+  /** The clinic's zone, for an appointment that names none of its own. */
+  timeZone?: string | null;
 }) {
-  const byDate = groupByDate(appointments);
+  const byDate = groupByOwnDate(appointments, timeZone);
   const weeks = monthGrid(date);
   const today = todayKey();
 
@@ -78,6 +87,7 @@ export function CalendarMonthView({
                         appointment={appointment}
                         density="chip"
                         onOpen={onOpen}
+                        timeZone={timeZone}
                       />
                     ))}
                     {overflow > 0 ? (

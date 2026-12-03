@@ -59,6 +59,16 @@ export function useAppointmentsQuery(options?: { readonly enabled?: boolean }) {
   });
 }
 
+/** The open reschedule request on one appointment, read when its drawer opens. */
+export function usePendingRescheduleRequestQuery(appointmentId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: [...rescheduleRequestsKey, 'pending-of', appointmentId] as const,
+    queryFn: () => appointmentService.pendingRescheduleRequest(appointmentId ?? ''),
+    enabled: enabled && appointmentId !== null,
+    staleTime: 30_000,
+  });
+}
+
 export function useAppointmentActionMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -235,11 +245,15 @@ export function useFreshAppointmentsFetcher() {
  */
 export const rescheduleRequestsKey = [...appointmentKeys.all, 'reschedule-requests'] as const;
 
-export function useRescheduleRequestsQuery(status: RescheduleRequestStatus = 'pending') {
+export function useRescheduleRequestsQuery(status: RescheduleRequestStatus = 'pending', page = 1) {
   return useQuery({
-    queryKey: [...rescheduleRequestsKey, status] as const,
-    queryFn: () => rescheduleRequestService.list(status),
+    queryKey: [...rescheduleRequestsKey, status, page] as const,
+    queryFn: () => rescheduleRequestService.list(status, page),
     staleTime: 30_000,
+    // Paging within one status keeps the old page on screen (so the pager and
+    // focus stay put); a different status never shows another status's rows.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[rescheduleRequestsKey.length] === status ? previous : undefined,
   });
 }
 

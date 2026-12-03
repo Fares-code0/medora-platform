@@ -152,51 +152,84 @@ export function toPublishInput(slots: readonly PlannedSlot[]): readonly PublishS
 export interface Refusal {
   readonly key: MessageKey;
   readonly params?: Readonly<Record<string, string | number>>;
-  /** 1-based position in the request, when the server named one (`Slot N: …`). */
+  /** 1-based position in the request, when the server named one (`slotIndex + 1`). */
   readonly slotNumber?: number;
+  /** 0-based position of the offending slot in the request: the row to highlight. */
+  readonly slotIndex?: number;
+  /** The server's own sentence, kept only for a reason this client has no copy for. */
+  readonly detail?: string;
   /** Field problems from a 422, already localized by key. */
   readonly fields?: Readonly<Partial<Record<DraftField, MessageKey>>>;
+  /** The refusal is the doctor's employment having ended: publishing cannot work. */
+  readonly employmentEnded?: true;
+  /** The remedy lives on the availability page (an empty or too narrow grid). */
+  readonly linkToAvailability?: true;
 }
 
-const SLOT_PREFIX = /^Slot (\d+): /;
-
 /**
- * The `409 slot_conflict` reasons the server words
- * (`slot-conflict.ts` `findOccupancyConflict`, `published-slot.service.ts`),
- * matched on their sentence because the code alone does not say which.
+ * The `409 slot_conflict` reasons the server names in `fieldErrors.reason[0]`
+ * (`published-slot.service.ts` `PUBLISH_CONFLICT_REASONS`). The English
+ * `detail` is never read to tell them apart.
  */
-function slotConflictKey(detail: string): Refusal {
-  if (/past midnight/i.test(detail)) return { key: 'publishedSlots.conflict.pastMidnight' };
-  if (/unavailable at that time/i.test(detail)) return { key: 'publishedSlots.conflict.timeOff' };
-  const appointment = /overlaps appointment (\S+)/i.exec(detail);
-  if (appointment !== null) {
-    return {
-      key: 'publishedSlots.conflict.appointment',
-      params: { reference: appointment[1] ?? '' },
-    };
+const CONFLICT_REASON_KEY: Readonly<Record<string, Refusal>> = {
+  past_midnight: { key: 'publishedSlots.conflict.pastMidnight' },
+  time_off: { key: 'publishedSlots.conflict.timeOff' },
+  overlaps_appointment: { key: 'publishedSlots.conflict.otherAppointment' },
+  overlaps_slot: { key: 'publishedSlots.conflict.ownSlot' },
+  overlaps_in_batch: { key: 'publishedSlots.conflict.withinRequest' },
+  outside_working_hours: {
+    key: 'publishedSlots.conflict.outsideWorkingHours',
+    linkToAvailability: true,
+  },
+  employment_ended: { key: 'publishedSlots.error.employmentEnded', employmentEnded: true },
+};
+
+/** `fieldErrors.slotIndex[0]`, a 0-based index as a string, or `undefined`. */
+function slotIndexOf(fieldErrors: Readonly<Record<string, readonly string[]>> | undefined) {
+  const raw = fieldErrors?.slotIndex?.[0];
+  if (raw === undefined || !/^\d+$/.test(raw)) return undefined;
+  return Number(raw);
+}
+
+function conflictRefusal(error: {
+  readonly code?: string;
+  readonly detail: string;
+  readonly fieldErrors?: Readonly<Record<string, readonly string[]>>;
+}): Refusal {
+  const reason = error.fieldErrors?.reason?.[0];
+  const known =
+    reason === undefined
+      ? undefined
+      : Object.prototype.hasOwnProperty.call(CONFLICT_REASON_KEY, reason)
+        ? CONFLICT_REASON_KEY[reason]
+        : undefined;
+  const slotIndex = slotIndexOf(error.fieldErrors);
+  const position = slotIndex === undefined ? {} : { slotIndex, slotNumber: slotIndex + 1 };
+  if (known !== undefined) return { ...known, ...position };
+  // `employment_ended` is also its own code, whatever the reason said.
+  if (error.code === 'employment_ended') {
+    return { ...CONFLICT_REASON_KEY.employment_ended!, ...position };
   }
-  // PR #93: an appointment the caller cannot see (another hospital's) is not named.
-  if (/overlaps another appointment of the doctor/i.test(detail)) {
-    return { key: 'publishedSlots.conflict.otherAppointment' };
-  }
-  if (/overlaps one of your published slots/i.test(detail)) {
-    return { key: 'publishedSlots.conflict.ownSlot' };
-  }
-  if (/overlap each other/i.test(detail)) return { key: 'publishedSlots.conflict.withinRequest' };
-  return { key: 'publishedSlots.conflict.generic' };
+  // An unknown reason: say what the server said, in its own words, as the
+  // fallback — the page shows `detail` rather than a guess.
+  return { key: 'publishedSlots.conflict.generic', ...position, detail: error.detail };
 }
 
 /** Where a 422 field path (`startsAt`, `3.startsAt`, `durationMin`, …) lands. */
 function fieldsFrom(fieldErrors: Readonly<Record<string, readonly string[]>>): Refusal {
   const fields: Partial<Record<DraftField, MessageKey>> = {};
   let slotNumber: number | undefined;
+  let slotIndex: number | undefined;
   for (const path of Object.keys(fieldErrors)) {
     const leaf = path.split('.').at(-1);
     const index = /^(\d+)\./.exec(path);
     if (leaf === 'durationMin') fields.durationMin = 'publishedSlots.issue.duration';
     else if (leaf === 'startsAt') {
       fields.firstStart = 'publishedSlots.issue.past';
-      if (index !== null && slotNumber === undefined) slotNumber = Number(index[1]) + 1;
+      if (index !== null && slotIndex === undefined) {
+        slotIndex = Number(index[1]);
+        slotNumber = slotIndex + 1;
+      }
     }
   }
   return {
@@ -205,7 +238,7 @@ function fieldsFrom(fieldErrors: Readonly<Record<string, readonly string[]>>): R
         ? 'publishedSlots.error.fields'
         : 'publishedSlots.error.validation',
     fields,
-    ...(slotNumber === undefined ? {} : { slotNumber }),
+    ...(slotNumber === undefined || slotIndex === undefined ? {} : { slotNumber, slotIndex }),
   };
 }
 
@@ -220,13 +253,8 @@ export function publishRefusal(error: unknown): Refusal {
       if (error.code === 'idempotency_request_in_progress') {
         return { key: 'publishedSlots.error.inProgress' };
       }
-      if (error.code === 'slot_conflict') {
-        const numbered = SLOT_PREFIX.exec(error.detail);
-        const reason = slotConflictKey(error.detail.replace(SLOT_PREFIX, ''));
-        return numbered === null ? reason : { ...reason, slotNumber: Number(numbered[1]) };
-      }
-      if (/no active employment/i.test(error.detail)) {
-        return { key: 'publishedSlots.error.employmentEnded' };
+      if (error.code === 'slot_conflict' || error.code === 'employment_ended') {
+        return conflictRefusal(error);
       }
       return { key: 'publishedSlots.conflict.generic' };
     }

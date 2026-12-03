@@ -30,7 +30,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { formatDateTime, useT, type TranslateFn } from '@/i18n';
+import { useT, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 import { runExport, type ExportDataset } from '@/utils/export';
@@ -56,6 +56,11 @@ import { RescheduleDialog } from '../components/RescheduleDialog';
 import { useAppointmentListState, type AppointmentsView } from '../hooks/useAppointmentListState';
 import { useClinicZone } from '../hooks/useClinicZone';
 import { REJECT_CATEGORY_LABELS, type RejectCategory } from '../model/appointment-service';
+import {
+  appointmentZone,
+  formatAppointmentDate,
+  formatAppointmentTime,
+} from '../model/clinic-time';
 import { toActiveFilterChips } from '../model/filters';
 import { filterAppointments, sortAppointments, summarizeAppointments } from '../model/selectors';
 import { type Appointment, type AppointmentAction } from '../model/types';
@@ -101,6 +106,8 @@ function refusalOf(t: TranslateFn, error: unknown): string {
     if (error.kind === 'conflict') {
       if (error.code === 'slot_conflict') return t('appointments.refusal.slotConflict');
       if (error.code === 'stale_write') return t('appointments.refusal.stale');
+      // D1: the patient already holds 5 open future appointments (all hospitals).
+      if (error.code === 'appointment_limit_reached') return t('appointments.refusal.limitReached');
       return t('appointments.refusal.conflict');
     }
     if (error.kind === 'validation') return t('appointments.refusal.validation');
@@ -120,7 +127,14 @@ type PendingDialog = {
   readonly appointment: Appointment;
 } | null;
 
-function appointmentsDataset(rows: readonly Appointment[]): ExportDataset {
+/**
+ * Each row's "Date & time" is read in that appointment's own hospital zone,
+ * and the zone is its own column, so a file of two hospitals is unambiguous.
+ */
+function appointmentsDataset(
+  rows: readonly Appointment[],
+  fallbackZone: string | null = null,
+): ExportDataset {
   return {
     filename: 'medora-appointments',
     title: 'Appointments',
@@ -129,6 +143,7 @@ function appointmentsDataset(rows: readonly Appointment[]): ExportDataset {
       'Patient',
       'MRN',
       'Date & time',
+      'Time zone',
       'Visit type',
       'Department',
       'Status',
@@ -138,7 +153,8 @@ function appointmentsDataset(rows: readonly Appointment[]): ExportDataset {
       a.id,
       a.patient.name,
       a.patient.mrn,
-      formatDateTime(a.dateTime),
+      `${formatAppointmentDate(a, fallbackZone)} ${formatAppointmentTime(a, fallbackZone)}`,
+      appointmentZone(a, fallbackZone) ?? 'Device time',
       a.visitType,
       a.department,
       a.status,
@@ -186,10 +202,13 @@ export function AppointmentsPage() {
     () => [...new Set(appointments.map((row) => row.doctor))].sort((a, b) => a.localeCompare(b)),
     [appointments],
   );
-  const summary = useMemo(() => summarizeAppointments(appointments), [appointments]);
+  const summary = useMemo(
+    () => summarizeAppointments(appointments, clinic.zone),
+    [appointments, clinic.zone],
+  );
   const filtered = useMemo(
-    () => filterAppointments(appointments, list.q, list.filters),
-    [appointments, list.q, list.filters],
+    () => filterAppointments(appointments, list.q, list.filters, clinic.zone),
+    [appointments, list.q, list.filters, clinic.zone],
   );
   const sorted = useMemo(() => sortAppointments(filtered, list.sort), [filtered, list.sort]);
   const pageRows = useMemo(
@@ -391,7 +410,7 @@ export function AppointmentsPage() {
                   />
                 </Tooltip>
                 <ExportButton
-                  getDataset={() => appointmentsDataset(sorted)}
+                  getDataset={() => appointmentsDataset(sorted, clinic.zone)}
                   onExported={(format) =>
                     toast({
                       variant: 'success',
@@ -459,7 +478,7 @@ export function AppointmentsPage() {
                       onClick={() => {
                         const selected = sorted.filter((a) => selectedIds.includes(a.id));
                         runExport('csv', {
-                          ...appointmentsDataset(selected),
+                          ...appointmentsDataset(selected, clinic.zone),
                           filename: 'medora-appointments-selected',
                         });
                         toast({
@@ -526,13 +545,19 @@ export function AppointmentsPage() {
           ) : (
             <Card padding="compact">
               {list.view === 'day' ? (
-                <CalendarDayView date={list.date} appointments={filtered} onOpen={openDetails} />
+                <CalendarDayView
+                  date={list.date}
+                  appointments={filtered}
+                  onOpen={openDetails}
+                  timeZone={clinic.zone}
+                />
               ) : list.view === 'week' ? (
                 <CalendarWeekView
                   date={list.date}
                   appointments={filtered}
                   onOpen={openDetails}
                   onOpenDay={openDay}
+                  timeZone={clinic.zone}
                 />
               ) : (
                 <CalendarMonthView
@@ -540,6 +565,7 @@ export function AppointmentsPage() {
                   appointments={filtered}
                   onOpen={openDetails}
                   onOpenDay={openDay}
+                  timeZone={clinic.zone}
                 />
               )}
             </Card>

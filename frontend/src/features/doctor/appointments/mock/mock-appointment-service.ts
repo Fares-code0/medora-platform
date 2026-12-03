@@ -64,6 +64,9 @@ function withStatus(status: AppointmentStatus, notes?: string): Partial<Appointm
 export const mockAppointmentService: AppointmentService = {
   capabilities: { simulatedBusySlots: true },
 
+  // The mock book carries no patient-filed requests against its appointments.
+  pendingRescheduleRequest: () => Promise.resolve(null),
+
   async listAppointments() {
     await delay();
     return Array.from(store.values());

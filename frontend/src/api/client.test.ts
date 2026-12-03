@@ -203,6 +203,60 @@ describe('ApiClient', () => {
     });
   });
 
+  it("keeps a 409 envelope's fieldErrors (reason, slotIndex) next to its detail", async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        {
+          code: 'slot_conflict',
+          detail: 'x',
+          fieldErrors: { reason: ['time_off'], slotIndex: ['1'] },
+        },
+        { status: 409 },
+      ),
+    );
+
+    await expect(new ApiClient(BASE).post('/me/published-slots', {})).rejects.toMatchObject({
+      kind: 'conflict',
+      code: 'slot_conflict',
+      fieldErrors: { reason: ['time_off'], slotIndex: ['1'] },
+    });
+  });
+
+  it('does not invent a wait for a 429 without a readable Retry-After', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ code: 'rate_limited' }, { status: 429 }));
+    await expect(new ApiClient(BASE).post('/x', {})).rejects.toMatchObject({
+      kind: 'rate_limited',
+      retryAfterSeconds: 0,
+    });
+  });
+
+  it('reads Retry-After on a 429 when it is present', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { code: 'rate_limited' },
+        { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '12' } },
+      ),
+    );
+    await expect(new ApiClient(BASE).post('/x', {})).rejects.toMatchObject({
+      retryAfterSeconds: 12,
+    });
+  });
+
+  it('carries Retry-After on a 503 as retryAfterSeconds', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        { code: 'rate_limit_unavailable' },
+        { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '5' } },
+      ),
+    );
+
+    await expect(new ApiClient(BASE).post('/x', {})).rejects.toMatchObject({
+      kind: 'server',
+      code: 'rate_limit_unavailable',
+      retryAfterSeconds: 5,
+    });
+  });
+
   it('throws an auth error on 401 when no refresh handler is registered', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}, { status: 401 }));
 

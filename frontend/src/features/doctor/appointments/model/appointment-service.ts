@@ -1,3 +1,4 @@
+import type { RescheduleRequest } from './reschedule-request-service';
 import type { Appointment, AppointmentPatientSnapshot, AppointmentPriority } from './types';
 
 /**
@@ -69,6 +70,12 @@ export interface AppointmentService {
   /** Every appointment in the doctor's book. */
   listAppointments(): Promise<readonly Appointment[]>;
   createAppointment(input: CreateAppointmentInput): Promise<Appointment>;
+  /**
+   * The patient's open reschedule request on this appointment, or `null`
+   * (`GET /appointments/:id` → `pendingRescheduleRequest`, #83). Read on its
+   * own because the list rows do not carry it.
+   */
+  pendingRescheduleRequest(appointmentId: string): Promise<RescheduleRequest | null>;
   /** Runs one transition; resolves with the appointment as the server now holds it. */
   runAction(appointmentId: string, command: AppointmentCommand): Promise<Appointment>;
   readonly capabilities: {

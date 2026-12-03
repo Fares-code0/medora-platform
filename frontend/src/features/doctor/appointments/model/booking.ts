@@ -1,5 +1,5 @@
 import type { Patient } from '@/features/shared-domain/patient-identity';
-import { formatDateWith, isolateLtr, wallClockIn } from '@/i18n';
+import { formatDateWith, formatLocale, isolateLtr, translate, wallClockIn } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import {
@@ -458,6 +458,15 @@ export function bookingFailureFrom(error: unknown, refusedTime: string | null): 
             'The server is already handling this exact booking. Wait a moment, then check your appointments before trying again.',
         };
       }
+      if (error.code === 'appointment_limit_reached') {
+        // D1: 5 open future appointments across all hospitals. Not a slot problem,
+        // so no other time is suggested; the entries are kept.
+        return {
+          kind: 'general',
+          title: translate(formatLocale(), 'appointments.refusal.limitReachedTitle'),
+          message: translate(formatLocale(), 'appointments.refusal.limitReached'),
+        };
+      }
       return {
         kind: 'slot',
         title: SLOT_TITLE,
@@ -499,7 +508,10 @@ export function bookingFailureFrom(error: unknown, refusedTime: string | null): 
       return {
         kind: 'general',
         title: 'Too many requests',
-        message: `Wait ${String(error.retryAfterSeconds)} seconds, then try again. Your entries are unchanged.`,
+        message:
+          error.retryAfterSeconds > 0
+            ? `Wait ${String(error.retryAfterSeconds)} seconds, then try again. Your entries are unchanged.`
+            : translate(formatLocale(), 'appointments.booking.rateLimitedShortly'),
       };
     case 'network':
       return {

@@ -5,6 +5,7 @@ import {
   Building2,
   Calendar,
   CalendarCheck,
+  CalendarClock,
   CalendarOff,
   CalendarRange,
   ChartColumnBig,
@@ -483,6 +484,14 @@ export const receptionNavigation: NavigationConfig = {
           icon: CalendarCheck,
           path: routes.reception.appointments,
           requiredPermission: 'appointments.reassign',
+        },
+        {
+          // D6: reception answers the queue at its own hospital — the API's capability.
+          id: 'reschedule-requests',
+          labelKey: 'nav.appointmentsRescheduleRequests',
+          icon: CalendarClock,
+          path: routes.reception.rescheduleRequests,
+          requiredPermission: 'appointments.manageOwn',
         },
         /*
          * No `requiredPermission`: the server admits these two by ROLE

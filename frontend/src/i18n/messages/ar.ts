@@ -950,12 +950,8 @@ export const ar: Messages = {
   'accountLink.toast.unlinkFailed': 'لم يُفكّ ربط أي حساب',
   'accountLink.error.codeInvalid':
     'الرمز غير معروف أو منتهي الصلاحية أو مستخدم من قبل. اطلب من المريض إصدار رمز جديد في التطبيق.',
-  'accountLink.error.notPatientAccount': 'هذا الرمز لا يخص حساب مريض.',
-  'accountLink.error.accountAlreadyLinked':
-    'الحساب الذي يعرض هذا الرمز مرتبط بالفعل بسجل مريض آخر.',
-  'accountLink.error.patientAlreadyLinked':
-    'هذا السجل مرتبط بالفعل بحساب في التطبيق. فُكّ ربطه أولًا إن كان الحساب خاطئًا.',
-  'accountLink.error.notFound': 'لا يحتفظ مستشفاك بسجل هذا المريض، أو لم يعد موجودًا.',
+  'accountLink.error.notFound':
+    'ليس لهذا المريض سجل سريري في هذا المستشفى بعد، أو لم يعد السجل موجودًا.',
   'accountLink.error.rateLimited': 'محاولات كثيرة جدًا. انتظر قليلًا ثم حاول مرة أخرى.',
   'accountLink.error.forbidden': 'لا يُسمح لحسابك بإدارة حسابات المرضى.',
   'accountLink.error.linkGeneric': 'لم يربط الخادم الحساب. حاول مرة أخرى.',
@@ -1038,7 +1034,6 @@ export const ar: Messages = {
   'publishedSlots.conflict.pastMidnight':
     'لا يمكن أن يمتد الموعد بعد منتصف الليل بتوقيت المنطقة الزمنية للعيادة.',
   'publishedSlots.conflict.timeOff': 'يقع في وقت إجازتك.',
-  'publishedSlots.conflict.appointment': 'يتداخل مع الموعد {reference}، بما في ذلك وقت الفاصل.',
   'publishedSlots.conflict.ownSlot': 'يتداخل مع أحد مواعيدك المنشورة.',
   'publishedSlots.conflict.withinRequest':
     'يتداخل موعدان في هذا الطلب أحدهما مع الآخر، بما في ذلك وقت الفاصل.',
@@ -1146,19 +1141,61 @@ export const ar: Messages = {
     'لم يعد بالإمكان تغيير هذا الموعد بهذه الطريقة. حدّث الصفحة لمعرفة حالته الحالية.',
   'appointments.refusal.validation': 'رُفضت بعض التفاصيل. راجعها ثم حاول مرة أخرى.',
   'appointments.refusal.generic': 'لم يتغيّر شيء — حاول مرة أخرى.',
+  'appointments.pendingReschedule.title': 'طلب تغيير موعد معلّق',
+  'appointments.pendingReschedule.requested': 'يطلب المريض {time} · {minutes} دقيقة.',
+  'appointments.pendingReschedule.filed': 'قُدّم في {time}',
+  'appointments.pendingReschedule.review': 'راجعه في القائمة للموافقة أو الرفض',
+  'appointments.pendingReschedule.loading': 'جارٍ التحقق من طلب تغيير موعد',
+  'appointments.pendingReschedule.error': 'تعذّر التحقق من طلب تغيير الموعد.',
+  'appointments.pendingReschedule.retry': 'حاول مرة أخرى',
+  'appointments.booking.rateLimitedShortly':
+    'انتظر قليلًا ثم حاول مرة أخرى. لم تتغير مدخلاتك.',
+  'appointments.platformTime': 'توقيت المنصة',
+  'appointments.refusal.limitReachedTitle': 'تم بلوغ حد الحجز',
+  'appointments.refusal.limitReached':
+    'لدى هذا المريض بالفعل 5 مواعيد قادمة. ألغِ أحدها أو أكمله قبل حجز موعد آخر.',
   'appointments.error.scheduleBusy': 'يجري تعديل جدولك الآن. حاول مرة أخرى بعد قليل.',
+  'publishedSlots.conflict.outsideWorkingHours': 'خارج ساعات عملك. عدّل جدولك الأسبوعي أولًا.',
+  'publishedSlots.conflict.availabilityLink': 'فتح ساعات العمل',
+  'publishedSlots.emptyGrid.title': 'لم تحدّد ساعات عمل',
+  'publishedSlots.emptyGrid.body':
+    'لا يمكن نشر المواعيد إلا ضمن ساعات عملك، لذا لا يمكن نشر أي موعد بعد.',
+  'publishedSlots.error.employmentEndedAction': 'تحقق مرة أخرى',
+  'publishedSlots.preview.refused': 'لم يُقبل',
   'publishedSlots.conflict.otherAppointment':
     'يتداخل مع موعد آخر من مواعيدك، بما في ذلك وقت الفاصل.',
-  'rescheduleRequests.bookError.title': 'تعذّر تحميل دفتر مواعيدك',
-  'rescheduleRequests.bookError.body':
-    'تظهر أسماء المرضى والأوقات الحالية بعد تحميله. لا يزال بإمكانك البتّ في كل طلب.',
-  'rescheduleRequests.bookError.retry': 'حاول مرة أخرى',
+  'rescheduleRequests.captionReception': 'مرضى يطلبون من التطبيق نقل موعد في مستشفاك إلى وقت آخر.',
+  'rescheduleRequests.emptyHintReception':
+    'عندما يطلب مريض نقل موعد في مستشفاك من التطبيق، يظهر الطلب هنا.',
+  'rescheduleRequests.filter.status': 'الحالة',
+  'rescheduleRequests.status.expired': 'منتهي الصلاحية',
+  'rescheduleRequests.expiredHint':
+    'انتهت صلاحية هذا الطلب بعد 48 ساعة من تقديمه. يمكن للمريض تقديم طلب جديد.',
+  'rescheduleRequests.empty.approved': 'لا توجد طلبات تغيير موعد موافَق عليها',
+  'rescheduleRequests.empty.rejected': 'لا توجد طلبات تغيير موعد مرفوضة',
+  'rescheduleRequests.empty.withdrawn': 'لا توجد طلبات تغيير موعد مسحوبة',
+  'rescheduleRequests.empty.superseded': 'لا توجد طلبات تغيير موعد مستبدلة أو منتهية الصلاحية',
+  'rescheduleRequests.field.hospital': 'المستشفى',
+  'rescheduleRequests.field.doctor': 'الطبيب',
+  'rescheduleRequests.error.expired':
+    'انتهت صلاحية هذا الطلب، فلا يمكن الموافقة عليه أو رفضه. تم تحديث القائمة.',
+  'rescheduleRequests.error.noHospitalDesk':
+    'ليس لحسابك ارتباط نشط بمكتب مستشفى، لذا لا يمكنه الرد على طلبات تغيير المواعيد. تواصل مع المسؤول.',
+  'rescheduleRequests.error.noStanding':
+    'لا يملك حسابك حاليًا الصفة السريرية التي يتطلبها هذا الإجراء.',
+  'rescheduleRequests.error.forbidden':
+    'الطبيب صاحب الموعد واستقبال المستشفى فقط يمكنهما الرد على طلبات تغيير المواعيد.',
+  'rescheduleRequests.error.noProfile': 'ليس لحسابك ملف طبيب، لذا لا توجد قائمة لعرضها.',
+  'accountLink.error.unavailable': 'هذا الإجراء غير متاح مؤقتًا. حاول مرة أخرى بعد قليل.',
+  'accountLink.error.unavailableFor':
+    'هذا الإجراء غير متاح مؤقتًا. حاول مرة أخرى بعد {seconds} ثانية.',
   'accountLink.error.rateLimitedFor': 'محاولات كثيرة جدًا. حاول مرة أخرى بعد {seconds} ثانية.',
   'admin.refusal.notAccepted': 'لم تقبل المنصة هذا التغيير. لم يتغيّر شيء.',
   'admin.refusal.validation': 'لم يقبل الخادم هذه التفاصيل. راجعها ثم حاول مرة أخرى.',
   'admin.refusal.forbidden': 'لا يملك حسابك الصلاحية التي يتطلبها هذا الإجراء. لم يتغيّر شيء.',
   'admin.refusal.notFound': 'لم يعد هذا السجل موجودًا على المنصة. حدّث الصفحة ثم حاول مرة أخرى.',
   'admin.refusal.sessionEnded': 'انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة.',
+  'admin.refusal.rateLimitedShortly': 'محاولات كثيرة جدًا. حاول مرة أخرى بعد قليل.',
   'admin.refusal.rateLimited': 'محاولات كثيرة جدًا. حاول مرة أخرى بعد {seconds} ثانية.',
   'admin.refusal.notConnected': 'هذا غير متصل بخادم ميدورا بعد.',
   'admin.refusal.server': 'تعذّر على الخادم إكمال هذا ({ref}). لم يتغيّر شيء.',

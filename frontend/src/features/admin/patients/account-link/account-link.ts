@@ -10,9 +10,13 @@
  *   out everywhere.
  *
  * Both need `patients.manageAccounts` at hospital scope; a record the
- * caller's hospital does not hold is a 404. Refusals carry a stable `code`:
- * `link_code_invalid` and `account_not_patient` (422), `account_already_linked`,
- * `patient_already_linked` and `patient_account_not_linked` (409).
+ * caller's hospital does not hold, or one it has no genuine clinical
+ * relationship with (a booking alone is not one), is a 404. Refusals carry a
+ * stable `code`: every refusal of a link after the record is reachable is the
+ * one 422 `link_code_invalid` (no reason is disclosed — R-17); unlinking a
+ * record that is not linked is 409 `patient_account_not_linked`; 429
+ * `rate_limited` (10 per 60 s per staff user) and 503 `rate_limit_unavailable`
+ * both carry `Retry-After`.
  *
  * The patient payloads do not say whether a record is linked, so this
  * client cannot show the current link state — only what a link or unlink it

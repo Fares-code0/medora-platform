@@ -1,7 +1,13 @@
 import { formatDateWith } from '@/i18n';
 import { cn } from '@/utils/cn';
 
-import { parseDateKey, groupByDate, todayKey, weekDays, type DateKey } from '../../model/calendar';
+import {
+  parseDateKey,
+  groupByOwnDate,
+  todayKey,
+  weekDays,
+  type DateKey,
+} from '../../model/calendar';
 import type { Appointment } from '../../model/types';
 
 import { CalendarAppointmentCard } from './CalendarAppointmentCard';
@@ -12,19 +18,21 @@ import { CalendarAppointmentCard } from './CalendarAppointmentCard';
  * lg so no day is lost on small screens (UX §5.2).
  */
 
-
 export function CalendarWeekView({
   date,
   appointments,
   onOpen,
   onOpenDay,
+  timeZone = null,
 }: {
   date: DateKey;
   appointments: readonly Appointment[];
   onOpen: (appointment: Appointment) => void;
   onOpenDay: (date: DateKey) => void;
+  /** The clinic's zone, for an appointment that names none of its own. */
+  timeZone?: string | null;
 }) {
-  const byDate = groupByDate(appointments);
+  const byDate = groupByOwnDate(appointments, timeZone);
   const days = weekDays(date);
   const today = todayKey();
 
@@ -54,7 +62,9 @@ export function CalendarWeekView({
                 )}
               >
                 <span>{formatDateWith(parseDateKey(day), { weekday: 'short' })}</span>
-                <span className="tabular-nums">{formatDateWith(parseDateKey(day), { day: 'numeric' })}</span>
+                <span className="tabular-nums">
+                  {formatDateWith(parseDateKey(day), { day: 'numeric' })}
+                </span>
               </button>
               {dayAppointments.map((appointment) => (
                 <CalendarAppointmentCard
@@ -62,6 +72,7 @@ export function CalendarWeekView({
                   appointment={appointment}
                   density="full"
                   onOpen={onOpen}
+                  timeZone={timeZone}
                 />
               ))}
             </section>

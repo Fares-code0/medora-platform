@@ -1,9 +1,11 @@
 import { CalendarPlus } from 'lucide-react';
 
 import { EmptyState } from '@/components/feedback';
+import { wallClockIn } from '@/i18n';
 import { cn } from '@/utils/cn';
 
-import { groupByDate, type DateKey } from '../../model/calendar';
+import { groupByOwnDate, type DateKey } from '../../model/calendar';
+import { appointmentZone } from '../../model/clinic-time';
 import type { Appointment } from '../../model/types';
 
 import { CalendarAppointmentCard } from './CalendarAppointmentCard';
@@ -19,21 +21,33 @@ const DAY_GRID_SLOTS: readonly string[] = Array.from({ length: 20 }, (_, index) 
   return `${String(hour).padStart(2, '0')}:${index % 2 === 0 ? '00' : '30'}`;
 });
 
-function slotOf(appointment: Appointment): string {
+/** The half-hour slot the appointment starts in, on ITS zone's wall clock. */
+function slotOf(appointment: Appointment, fallback: string | null): string {
+  const zone = appointmentZone(appointment, fallback);
   const date = new Date(appointment.dateTime);
-  return `${String(date.getHours()).padStart(2, '0')}:${date.getMinutes() < 30 ? '00' : '30'}`;
+  const clock =
+    zone === null
+      ? { hours: date.getHours(), minutes: date.getMinutes() }
+      : (() => {
+          const { minutes } = wallClockIn(date, zone);
+          return { hours: Math.floor(minutes / 60), minutes: minutes % 60 };
+        })();
+  return `${String(clock.hours).padStart(2, '0')}:${clock.minutes < 30 ? '00' : '30'}`;
 }
 
 export function CalendarDayView({
   date,
   appointments,
   onOpen,
+  timeZone = null,
 }: {
   date: DateKey;
   appointments: readonly Appointment[];
   onOpen: (appointment: Appointment) => void;
+  /** The clinic's zone, for an appointment that names none of its own. */
+  timeZone?: string | null;
 }) {
-  const dayAppointments = groupByDate(appointments).get(date) ?? [];
+  const dayAppointments = groupByOwnDate(appointments, timeZone).get(date) ?? [];
 
   if (dayAppointments.length === 0) {
     return (
@@ -47,7 +61,7 @@ export function CalendarDayView({
 
   const bySlot = new Map<string, Appointment[]>();
   for (const appointment of dayAppointments) {
-    const slot = slotOf(appointment);
+    const slot = slotOf(appointment, timeZone);
     const bucket = bySlot.get(slot);
     if (bucket) bucket.push(appointment);
     else bySlot.set(slot, [appointment]);
@@ -75,6 +89,7 @@ export function CalendarDayView({
                   appointment={appointment}
                   density="full"
                   onOpen={onOpen}
+                  timeZone={timeZone}
                 />
               ))}
             </div>

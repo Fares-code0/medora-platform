@@ -89,47 +89,82 @@ describe('planSlots', () => {
 });
 
 describe('publishRefusal', () => {
-  const conflict = (detail: string, code = 'slot_conflict') => ({
+  const conflict = (
+    reason: string | undefined,
+    slotIndex?: string,
+    extra: { code?: string; detail?: string } = {},
+  ) => ({
     kind: 'conflict',
-    code,
-    detail,
+    code: extra.code ?? 'slot_conflict',
+    detail: extra.detail ?? 'whatever the server words today',
+    fieldErrors: {
+      ...(reason === undefined ? {} : { reason: [reason] }),
+      ...(slotIndex === undefined ? {} : { slotIndex: [slotIndex] }),
+    },
   });
 
   it.each([
-    [
-      'An appointment cannot run past midnight in the clinic timezone',
-      'publishedSlots.conflict.pastMidnight',
-    ],
-    ['The doctor is unavailable at that time', 'publishedSlots.conflict.timeOff'],
-    ['The slot overlaps appointment APT-77', 'publishedSlots.conflict.appointment'],
-    [
-      'The slot overlaps another appointment of the doctor',
-      'publishedSlots.conflict.otherAppointment',
-    ],
-    ['The slot overlaps one of your published slots', 'publishedSlots.conflict.ownSlot'],
-    ['Two slots in the request overlap each other', 'publishedSlots.conflict.withinRequest'],
-    ['Something new', 'publishedSlots.conflict.generic'],
-  ])('words "%s"', (detail, key) => {
-    expect(publishRefusal(conflict(detail)).key).toBe(key);
+    ['past_midnight', 'publishedSlots.conflict.pastMidnight'],
+    ['time_off', 'publishedSlots.conflict.timeOff'],
+    ['overlaps_appointment', 'publishedSlots.conflict.otherAppointment'],
+    ['overlaps_slot', 'publishedSlots.conflict.ownSlot'],
+    ['overlaps_in_batch', 'publishedSlots.conflict.withinRequest'],
+    ['outside_working_hours', 'publishedSlots.conflict.outsideWorkingHours'],
+  ])('words reason %s without reading the detail', (reason, key) => {
+    expect(publishRefusal(conflict(reason, '2')).key).toBe(key);
+    expect(publishRefusal(conflict(reason, '2'))).toMatchObject({ slotIndex: 2, slotNumber: 3 });
   });
 
-  it('keeps the appointment reference and the slot number', () => {
-    expect(publishRefusal(conflict('Slot 3: The slot overlaps appointment APT-77'))).toEqual({
-      key: 'publishedSlots.conflict.appointment',
-      params: { reference: 'APT-77' },
-      slotNumber: 3,
+  it('points an outside_working_hours refusal at the availability page', () => {
+    expect(publishRefusal(conflict('outside_working_hours', '0')).linkToAvailability).toBe(true);
+    expect(publishRefusal(conflict('time_off', '0')).linkToAvailability).toBeUndefined();
+  });
+
+  it('is 0-based: a single-object body names slot 0, shown as slot 1', () => {
+    expect(publishRefusal(conflict('time_off', '0'))).toEqual({
+      key: 'publishedSlots.conflict.timeOff',
+      slotIndex: 0,
+      slotNumber: 1,
     });
   });
 
-  it('reads an ended employment, a missing one and a 422', () => {
+  it('ignores an English sentence that used to be matched, when a reason is present', () => {
     expect(
       publishRefusal(
-        conflict(
-          'The slot cannot be published: you have no active employment at this hospital',
-          'conflict',
-        ),
+        conflict('overlaps_slot', '1', { detail: 'The doctor is unavailable at that time' }),
       ).key,
-    ).toBe('publishedSlots.error.employmentEnded');
+    ).toBe('publishedSlots.conflict.ownSlot');
+  });
+
+  it('keeps the detail only as the fallback for a reason it has no copy for', () => {
+    expect(publishRefusal(conflict('brand_new_reason', '4', { detail: 'Something new' }))).toEqual({
+      key: 'publishedSlots.conflict.generic',
+      slotIndex: 4,
+      slotNumber: 5,
+      detail: 'Something new',
+    });
+    // No reason at all (an older server) never parses the sentence.
+    expect(
+      publishRefusal(
+        conflict(undefined, undefined, { detail: 'An appointment cannot run past midnight' }),
+      ).key,
+    ).toBe('publishedSlots.conflict.generic');
+  });
+
+  it('reads employment_ended by reason and by code, with no slot index', () => {
+    const byReason = publishRefusal(
+      conflict('employment_ended', undefined, { code: 'employment_ended' }),
+    );
+    expect(byReason).toEqual({
+      key: 'publishedSlots.error.employmentEnded',
+      employmentEnded: true,
+    });
+    expect(
+      publishRefusal(conflict(undefined, undefined, { code: 'employment_ended' })).employmentEnded,
+    ).toBe(true);
+  });
+
+  it('reads a missing employment and a 422', () => {
     expect(publishRefusal({ kind: 'not_found' }).key).toBe('publishedSlots.error.noEmployment');
     expect(
       publishRefusal({
@@ -143,6 +178,7 @@ describe('publishRefusal', () => {
         durationMin: 'publishedSlots.issue.duration',
       },
       slotNumber: 3,
+      slotIndex: 2,
     });
   });
 });
@@ -152,16 +188,6 @@ describe('publishRefusal — a schedule being changed', () => {
     expect(
       publishRefusal({ kind: 'server', ref: 'HTTP-503', code: 'service_unavailable' }).key,
     ).toBe('appointments.error.scheduleBusy');
-  });
-
-  it('does not name an unseen appointment, even in a numbered slot', () => {
-    expect(
-      publishRefusal({
-        kind: 'conflict',
-        code: 'slot_conflict',
-        detail: 'Slot 2: The slot overlaps another appointment of the doctor',
-      }),
-    ).toEqual({ key: 'publishedSlots.conflict.otherAppointment', slotNumber: 2 });
   });
 });
 

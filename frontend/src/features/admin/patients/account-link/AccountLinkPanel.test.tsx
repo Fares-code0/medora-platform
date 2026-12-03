@@ -118,13 +118,17 @@ describe('linking', () => {
       { kind: 'validation', code: 'link_code_invalid', fieldErrors: {} },
       /unknown, expired or already used/,
     ],
-    [{ kind: 'conflict', code: 'patient_already_linked', detail: 'x' }, /already linked to an app/],
-    [{ kind: 'conflict', code: 'account_already_linked', detail: 'x' }, /another patient record/],
+    // Retired codes (R-17) are no longer special: they fall to the generic message.
+    [{ kind: 'conflict', code: 'patient_already_linked', detail: 'x' }, /did not link the account/],
+    [{ kind: 'not_found' }, /no clinical record at this hospital yet/],
     [
-      { kind: 'validation', code: 'account_not_patient', fieldErrors: {} },
-      /not belong to a patient/,
+      { kind: 'server', ref: 'HTTP-503', code: 'rate_limit_unavailable', retryAfterSeconds: 5 },
+      /temporarily unavailable. Try again in 5 seconds/,
     ],
-    [{ kind: 'not_found' }, /does not hold this patient record/],
+    [
+      { kind: 'server', ref: 'HTTP-503', code: 'rate_limit_unavailable' },
+      /temporarily unavailable. Try again shortly/,
+    ],
     [{ kind: 'rate_limited', retryAfterSeconds: 30 }, /Too many attempts. Try again in 30 seconds/],
     [{ kind: 'rate_limited', retryAfterSeconds: 0 }, /Too many attempts. Wait a moment/],
   ])('keeps a refusal in the dialog, worded for the desk (%o)', async (error, message) => {

@@ -320,6 +320,23 @@ describe('bookingFailureFrom — what a refusal means for the form', () => {
     expect(failure.kind === 'slot' && failure.message).toMatch(expected);
   });
 
+  it('words 409 appointment_limit_reached as a booking-limit failure, not a slot problem', () => {
+    const failure = bookingFailureFrom(
+      {
+        kind: 'conflict',
+        code: 'appointment_limit_reached',
+        detail: 'The patient already has 5 open future appointments',
+      },
+      '10:00',
+    );
+    expect(failure).toEqual({
+      kind: 'general',
+      title: 'Booking limit reached',
+      message:
+        'This patient already has 5 upcoming appointments. Cancel or complete one before booking another.',
+    });
+  });
+
   it('places 422 field errors on their fields', () => {
     const failure = bookingFailureFrom(
       {

@@ -6,7 +6,7 @@ import { Avatar, Badge, Button, Divider, Drawer, LinkButton } from '@/components
 import { routes } from '@/routes';
 import { relativeDayLabel } from '@/utils/dates';
 
-import { formatDateIn, formatTimeIn } from '../model/clinic-time';
+import { appointmentZone, formatAppointmentDate, formatAppointmentTime } from '../model/clinic-time';
 import {
   APPOINTMENT_ACTION_META,
   availableActions,
@@ -15,6 +15,8 @@ import {
 } from '../model/types';
 
 import { AppointmentPriorityBadge, AppointmentStatusBadge } from './AppointmentCells';
+import { PendingRescheduleSection } from './PendingRescheduleSection';
+import { PlatformTimeNote } from './PlatformTimeNote';
 
 /**
  * Appointment details — P3 record drawer (UX 2.4): patient identity
@@ -28,7 +30,7 @@ export interface AppointmentDetailsDrawerProps {
   onClose: () => void;
   onAction: (action: AppointmentAction, appointment: Appointment) => void;
   actionPending: boolean;
-  /** The clinic's zone the time is shown in; `null` (default) for the device's. */
+  /** The zone for an appointment that names none of its own; `null` (default) for the device's. */
   timeZone?: string | null;
 }
 
@@ -91,12 +93,16 @@ export function AppointmentDetailsDrawer({
           {appointment.isFollowUp ? <Badge variant="neutral">Follow-up</Badge> : null}
         </div>
 
+        <PendingRescheduleSection appointment={appointment} fallbackZone={timeZone} />
+
         <FactGrid>
           <Fact label="Date">
-            {formatDateIn(appointment.dateTime, timeZone)} · {relativeDayLabel(appointment.dateTime)}
+            {formatAppointmentDate(appointment, timeZone)} ·{' '}
+            {relativeDayLabel(appointment.dateTime, appointmentZone(appointment, timeZone))}
           </Fact>
           <Fact label="Time">
-            {formatTimeIn(appointment.dateTime, timeZone)} ·{' '}
+            {formatAppointmentTime(appointment, timeZone)}
+            <PlatformTimeNote appointment={appointment} /> ·{' '}
             <span dir="ltr">{appointment.durationMin} min</span>
           </Fact>
           <Fact label="Visit type">{appointment.visitType}</Fact>

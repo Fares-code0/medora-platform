@@ -219,10 +219,17 @@ describe('Queue and Waiting Room ownership', () => {
     expect(ids(receptionNavigation)).toEqual([
       'home',
       'appointments',
+      'reschedule-requests',
       'queue',
       'waiting-room',
       'patients',
     ]);
+    // D6: reception answers the reschedule-request queue, on the API's capability.
+    expect(item(receptionNavigation, 'reschedule-requests')).toMatchObject({
+      labelKey: 'nav.appointmentsRescheduleRequests',
+      path: '/reception/reschedule-requests',
+      requiredPermission: 'appointments.manageOwn',
+    });
     expect(item(receptionNavigation, 'queue')).toMatchObject({
       labelKey: 'nav.queue',
       path: '/reception/queue',

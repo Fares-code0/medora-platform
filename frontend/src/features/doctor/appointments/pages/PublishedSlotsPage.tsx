@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 
 import { ArrowLeft, CalendarPlus, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { useToast } from '@/app/providers';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
@@ -28,7 +28,7 @@ import {
   useWithdrawSlotMutation,
 } from '../api/useAppointmentsQuery';
 import { zoneOrDevice, type WeeklyAvailability } from '../model/availability';
-import { clinicToday, instantForWallClock } from '../model/booking';
+import { clinicToday, hasWorkingHours, instantForWallClock } from '../model/booking';
 import { addDays, type DateKey } from '../model/calendar';
 import {
   MAX_SLOTS_PER_REQUEST,
@@ -89,7 +89,9 @@ const slotTime = (iso: string, zone: string | null) =>
   isolateLtr(formatIn(iso, zone, { hour: '2-digit', minute: '2-digit', hour12: false }));
 
 function refusalText(t: TranslateFn, refusal: Refusal, times: readonly string[]): string {
-  const sentence = t(refusal.key, refusal.params);
+  const base = t(refusal.key, refusal.params);
+  // An unknown reason keeps the server's own sentence as the fallback.
+  const sentence = refusal.detail === undefined ? base : `${base} (${refusal.detail})`;
   if (refusal.slotNumber === undefined) return sentence;
   const time = times[refusal.slotNumber - 1];
   return time === undefined
@@ -151,14 +153,23 @@ export function PublishedSlotsPage() {
             />
           </Card>
         ) : (
-          <PublishedSlotsBody availability={availability.data} />
+          <PublishedSlotsBody availability={availability.data} recheck={availability} />
         )}
       </PageSections>
     </PageContainer>
   );
 }
 
-function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAvailability }) {
+function PublishedSlotsBody({
+  availability,
+  recheck,
+}: {
+  readonly availability: WeeklyAvailability;
+  readonly recheck: {
+    readonly isFetching: boolean;
+    readonly refetch: () => Promise<{ readonly isError: boolean }>;
+  };
+}) {
   const t = useT();
   const { toast } = useToast();
   const zone = zoneOrDevice(availability.clinicTimezone);
@@ -194,6 +205,19 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
   });
   const [touched, setTouched] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
+  // The employment ending is not an input problem: it stays until re-checked.
+  const [employmentEnded, setEmploymentEnded] = useState(false);
+  const noGrid = !hasWorkingHours(availability);
+  /* "Check again": the session's employment is re-read; the page unlocks only if it is back. */
+  const recheckEmployment = () => {
+    // `/me/availability` answers 404 for an account with no active employment, so a
+    // successful re-read is the evidence it is back; a failed one keeps the lock.
+    void recheck.refetch().then((result) => {
+      if (result.isError) return;
+      setEmploymentEnded(false);
+      setRefusal(null);
+    });
+  };
   const publish = usePublishSlotsMutation();
   const plan = planSlots(draft, {
     timeZone: zone,
@@ -226,7 +250,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
 
   const submit = () => {
     setTouched(true);
-    if (plan.slots.length === 0 || publish.isPending) return;
+    if (plan.slots.length === 0 || publish.isPending || employmentEnded) return;
     const slots = toPublishInput(plan.slots);
     const times = plan.slots.map((slot) => slot.time);
     publish.mutate(
@@ -243,7 +267,9 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
         },
         onError: (error) => {
           refusalTimes.current = times;
-          setRefusal(publishRefusal(error));
+          const next = publishRefusal(error);
+          setRefusal(next);
+          if (next.employmentEnded === true) setEmploymentEnded(true);
         },
       },
     );
@@ -280,6 +306,17 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
     <>
       <Card>
         <Stack gap={4}>
+          {noGrid ? (
+            <Alert variant="info" title={t('publishedSlots.emptyGrid.title')}>
+              {t('publishedSlots.emptyGrid.body')}{' '}
+              <Link
+                className="font-medium text-primary underline"
+                to={routes.doctor.settings('availability')}
+              >
+                {t('publishedSlots.conflict.availabilityLink')}
+              </Link>
+            </Alert>
+          ) : null}
           <div>
             <h2 className="text-h5 font-semibold text-text-primary">
               {t('publishedSlots.form.title')}
@@ -393,14 +430,27 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
                     {t('publishedSlots.preview.count', { count: plan.slots.length })}
                   </p>
                   <ul className="mt-2 flex flex-wrap gap-2">
-                    {plan.slots.map((slot) => (
-                      <li
-                        key={slot.startsAt}
-                        className="rounded-control border border-border px-2 py-1 text-caption tabular-nums text-text-primary"
-                      >
-                        {isolateLtr(`${slot.time}–${slot.endTime}`)}
-                      </li>
-                    ))}
+                    {plan.slots.map((slot, index) => {
+                      const refused = refusal?.slotIndex === index;
+                      return (
+                        <li
+                          key={slot.startsAt}
+                          data-refused={refused ? 'true' : undefined}
+                          className={
+                            refused
+                              ? 'rounded-control border border-error bg-error-subtle px-2 py-1 text-caption tabular-nums text-text-primary'
+                              : 'rounded-control border border-border px-2 py-1 text-caption tabular-nums text-text-primary'
+                          }
+                        >
+                          {isolateLtr(`${slot.time}–${slot.endTime}`)}
+                          {refused ? (
+                            <span className="ms-1 font-medium">
+                              {t('publishedSlots.preview.refused')}
+                            </span>
+                          ) : null}
+                        </li>
+                      );
+                    })}
                   </ul>
                 </section>
               )}
@@ -408,6 +458,29 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
               {refusal === null ? null : (
                 <Alert variant="error" title={t('publishedSlots.error.publishTitle')}>
                   {refusalText(t, refusal, refusalTimes.current)}
+                  {refusal.linkToAvailability === true ? (
+                    <>
+                      {' '}
+                      <Link
+                        className="font-medium text-primary underline"
+                        to={routes.doctor.settings('availability')}
+                      >
+                        {t('publishedSlots.conflict.availabilityLink')}
+                      </Link>
+                    </>
+                  ) : null}
+                  {employmentEnded ? (
+                    <div className="mt-2">
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        loading={recheck.isFetching}
+                        onClick={recheckEmployment}
+                      >
+                        {t('publishedSlots.error.employmentEndedAction')}
+                      </Button>
+                    </div>
+                  ) : null}
                 </Alert>
               )}
 
@@ -416,7 +489,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
                   type="submit"
                   leadingIcon={CalendarPlus}
                   loading={publish.isPending}
-                  disabled={plan.slots.length === 0 && touched}
+                  disabled={(plan.slots.length === 0 && touched) || employmentEnded}
                 >
                   {plan.slots.length > 1
                     ? t('publishedSlots.form.submitMany', { count: plan.slots.length })

@@ -45,17 +45,22 @@ function isDocumentType(value: string): value is IdDocumentType {
   return (ID_DOCUMENT_TYPES as readonly string[]).includes(value);
 }
 
+/**
+ * ADR-048 / #96 (R-17): every refusal after the record is reachable — a code
+ * that is unknown, expired, used, or for an account that cannot link — is the
+ * one `422 link_code_invalid`, so the desk cannot learn why. Nothing here may
+ * tell the reasons apart.
+ */
 function linkFailure(t: TranslateFn, error: unknown): string {
   if (isApiError(error)) {
     switch (error.code) {
       case 'link_code_invalid':
         return t('accountLink.error.codeInvalid');
-      case 'account_not_patient':
-        return t('accountLink.error.notPatientAccount');
-      case 'account_already_linked':
-        return t('accountLink.error.accountAlreadyLinked');
-      case 'patient_already_linked':
-        return t('accountLink.error.patientAlreadyLinked');
+      case 'rate_limit_unavailable':
+        // 503 with `Retry-After`: the limiter could not count; "try again shortly".
+        return error.kind === 'server' && (error.retryAfterSeconds ?? 0) > 0
+          ? t('accountLink.error.unavailableFor', { seconds: error.retryAfterSeconds ?? 0 })
+          : t('accountLink.error.unavailable');
     }
     if (error.kind === 'not_found') return t('accountLink.error.notFound');
     if (error.kind === 'rate_limited') {

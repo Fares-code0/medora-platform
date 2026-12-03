@@ -936,13 +936,8 @@ export const en = {
   'accountLink.toast.unlinkFailed': 'Nothing was unlinked',
   'accountLink.error.codeInvalid':
     'The code is unknown, expired or already used. Ask the patient to issue a new code in the app.',
-  'accountLink.error.notPatientAccount': 'That code does not belong to a patient account.',
-  'accountLink.error.accountAlreadyLinked':
-    'The account showing this code is already linked to another patient record.',
-  'accountLink.error.patientAlreadyLinked':
-    'This record is already linked to an app account. Unlink it first if it is the wrong account.',
   'accountLink.error.notFound':
-    'Your hospital does not hold this patient record, or it no longer exists.',
+    'This patient has no clinical record at this hospital yet, or the record no longer exists.',
   'accountLink.error.rateLimited': 'Too many attempts. Wait a moment, then try again.',
   'accountLink.error.forbidden': 'Your account is not allowed to manage patient accounts.',
   'accountLink.error.linkGeneric': 'The server did not link the account. Try again.',
@@ -1008,8 +1003,6 @@ export const en = {
   'publishedSlots.conflict.pastMidnight':
     'A slot cannot run past midnight in the clinic time zone.',
   'publishedSlots.conflict.timeOff': 'It falls in your time off.',
-  'publishedSlots.conflict.appointment':
-    'It overlaps appointment {reference}, including your buffer time.',
   'publishedSlots.conflict.ownSlot': 'It overlaps one of your published slots.',
   'publishedSlots.conflict.withinRequest':
     'Two slots in this request overlap each other, including your buffer time.',
@@ -1108,14 +1101,58 @@ export const en = {
     'This appointment can no longer be changed that way. Refresh to see where it stands.',
   'appointments.refusal.validation': 'Some details were refused. Check them and try again.',
   'appointments.refusal.generic': 'Nothing was changed — try again.',
+  'appointments.pendingReschedule.title': 'Reschedule request pending',
+  'appointments.pendingReschedule.requested': 'The patient asks for {time} · {minutes} min.',
+  'appointments.pendingReschedule.filed': 'Filed {time}',
+  'appointments.pendingReschedule.review': 'Review in the queue to approve or reject',
+  'appointments.pendingReschedule.loading': 'Checking for a reschedule request',
+  'appointments.pendingReschedule.error': "Couldn't check for a reschedule request.",
+  'appointments.pendingReschedule.retry': 'Try again',
+  'appointments.booking.rateLimitedShortly':
+    'Wait a moment, then try again. Your entries are unchanged.',
+  'appointments.platformTime': 'platform time',
+  'appointments.refusal.limitReachedTitle': 'Booking limit reached',
+  'appointments.refusal.limitReached':
+    'This patient already has 5 upcoming appointments. Cancel or complete one before booking another.',
   'appointments.error.scheduleBusy':
     'Your schedule is being changed right now. Try again in a moment.',
+  'publishedSlots.conflict.outsideWorkingHours':
+    'Outside your working hours. Adjust your weekly schedule first.',
+  'publishedSlots.conflict.availabilityLink': 'Open working hours',
+  'publishedSlots.emptyGrid.title': 'You have no working hours set',
+  'publishedSlots.emptyGrid.body':
+    'Slots can only be published inside your working hours, so none can be published yet.',
+  'publishedSlots.error.employmentEndedAction': 'Check again',
+  'publishedSlots.preview.refused': 'not accepted',
   'publishedSlots.conflict.otherAppointment':
     'It overlaps another of your appointments, including your buffer time.',
-  'rescheduleRequests.bookError.title': "Couldn't load your appointment book",
-  'rescheduleRequests.bookError.body':
-    'Patient names and current times are shown once it loads. You can still decide each request.',
-  'rescheduleRequests.bookError.retry': 'Try again',
+  'rescheduleRequests.captionReception':
+    'Patients asking, from the app, to move an appointment at your hospital to another time.',
+  'rescheduleRequests.emptyHintReception':
+    'When a patient asks to move an appointment at your hospital from the app, the request appears here.',
+  'rescheduleRequests.filter.status': 'Status',
+  'rescheduleRequests.status.expired': 'Expired',
+  'rescheduleRequests.expiredHint':
+    'This request expired 48 hours after it was filed. The patient can file a new one.',
+  'rescheduleRequests.empty.approved': 'No approved reschedule requests',
+  'rescheduleRequests.empty.rejected': 'No rejected reschedule requests',
+  'rescheduleRequests.empty.withdrawn': 'No withdrawn reschedule requests',
+  'rescheduleRequests.empty.superseded': 'No superseded or expired reschedule requests',
+  'rescheduleRequests.field.hospital': 'Hospital',
+  'rescheduleRequests.field.doctor': 'Doctor',
+  'rescheduleRequests.error.expired':
+    'This request expired, so it can no longer be approved or rejected. The list has been refreshed.',
+  'rescheduleRequests.error.noHospitalDesk':
+    'Your account has no active affiliation with a hospital desk, so it cannot answer reschedule requests. Ask your administrator.',
+  'rescheduleRequests.error.noStanding':
+    'Your account does not currently have the clinical standing this action requires.',
+  'rescheduleRequests.error.forbidden':
+    "Only the appointment's doctor and hospital reception can answer reschedule requests.",
+  'rescheduleRequests.error.noProfile':
+    'Your account has no doctor profile, so there is no queue to show.',
+  'accountLink.error.unavailable': 'This action is temporarily unavailable. Try again shortly.',
+  'accountLink.error.unavailableFor':
+    'This action is temporarily unavailable. Try again in {seconds} seconds.',
   'accountLink.error.rateLimitedFor': 'Too many attempts. Try again in {seconds} seconds.',
   'admin.refusal.notAccepted': 'The platform did not accept that change. Nothing was altered.',
   'admin.refusal.validation': 'The server did not accept those details. Check them and try again.',
@@ -1123,6 +1160,7 @@ export const en = {
     'Your account does not hold the permission this needs. Nothing was changed.',
   'admin.refusal.notFound': 'That record is no longer on the platform. Refresh and try again.',
   'admin.refusal.sessionEnded': 'Your session has ended. Sign in again to continue.',
+  'admin.refusal.rateLimitedShortly': 'Too many attempts. Try again shortly.',
   'admin.refusal.rateLimited': 'Too many attempts. Try again in {seconds} seconds.',
   'admin.refusal.notConnected': 'This is not connected to the Medora server yet.',
   'admin.refusal.server': 'The server could not complete this ({ref}). Nothing was changed.',

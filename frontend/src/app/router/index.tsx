@@ -286,6 +286,23 @@ const receptionWorkspace = staffWorkspace(
         },
       ],
     },
+    {
+      // D6: reception answers patients' reschedule requests at its hospital desk.
+      // The doctor's queue page, reused; the capability is the server's own.
+      element: <RequirePermission permission="appointments.manageOwn" />,
+      children: [
+        {
+          path: 'reschedule-requests',
+          handle: { titleKey: 'route.rescheduleRequests' } satisfies RouteHandle,
+          lazy: async () => {
+            const { RescheduleRequestsPage } = await import(
+              '@/features/doctor/appointments/pages/RescheduleRequestsPage'
+            );
+            return { Component: RescheduleRequestsPage };
+          },
+        },
+      ],
+    },
     /*
      * The admin area's Queue and Waiting Room screens, unchanged — the same
      * components through the same demo/live loader. Reception owns them in

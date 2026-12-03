@@ -8,7 +8,12 @@ import { useClinicZone } from '../hooks/useClinicZone';
 import { MAX_PROPOSED_SLOTS } from '../model/appointment-service';
 import { clinicToday, instantForWallClock } from '../model/booking';
 import { addDays, groupByDate, slotAvailabilityFor, type DateKey } from '../model/calendar';
-import { formatDateIn, formatTimeIn } from '../model/clinic-time';
+import {
+  appointmentZone,
+  formatAppointmentDate,
+  formatAppointmentTime,
+  formatDateIn,
+} from '../model/clinic-time';
 import type { Appointment } from '../model/types';
 
 import { SlotPicker } from './SlotPicker';
@@ -65,10 +70,13 @@ export function ProposeSlotsDialog({
 }: ProposeSlotsDialogProps) {
   const t = useT();
   const clinic = useClinicZone();
+  // The new time is picked on the APPOINTMENT's hospital wall clock (its own zone,
+  // the clinic's only when it names none): the zone the server validates it in.
+  const zone = appointment ? appointmentZone(appointment, clinic.zone) : clinic.zone;
   // `null` until the doctor picks one: the default — tomorrow on the clinic's
   // clock — is read once the clinic's zone is known, not at mount.
   const [pickedDate, setDate] = useState<DateKey | null>(null);
-  const date = pickedDate ?? addDays(clinicToday(new Date(), clinic.zone), 1);
+  const date = pickedDate ?? addDays(clinicToday(new Date(), zone), 1);
   const [chosen, setChosen] = useState<readonly ProposedSlot[]>([]);
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
@@ -79,13 +87,13 @@ export function ProposeSlotsDialog({
     () =>
       groupByDate(
         allAppointments.filter((row) => row.id !== appointmentId),
-        clinic.zone,
+        zone,
       ),
-    [allAppointments, appointmentId, clinic.zone],
+    [allAppointments, appointmentId, zone],
   );
   const slots = useMemo(
-    () => slotAvailabilityFor(date, byDate.get(date) ?? [], simulateBusy, clinic.zone),
-    [date, byDate, simulateBusy, clinic.zone],
+    () => slotAvailabilityFor(date, byDate.get(date) ?? [], simulateBusy, zone),
+    [date, byDate, simulateBusy, zone],
   );
 
   if (!appointment) return null;
@@ -110,15 +118,15 @@ export function ProposeSlotsDialog({
 
   const full = chosen.length >= MAX_PROPOSED_SLOTS;
   const label = (slot: ProposedSlot) => {
-    const iso = toIso(slot, clinic.zone);
+    const iso = toIso(slot, zone);
     return t('appointments.propose.slotLabel', {
-      date: iso === null ? slot.date : formatDateIn(iso, clinic.zone),
+      date: iso === null ? slot.date : formatDateIn(iso, zone),
       time: slot.time,
     });
   };
   // Every alternative as an instant — only once the clinic's zone is known,
   // and only when each one exists in it.
-  const chosenIso = chosen.map((slot) => toIso(slot, clinic.zone));
+  const chosenIso = chosen.map((slot) => toIso(slot, zone));
   const sendable: readonly string[] | null =
     clinic.ready && chosenIso.every((iso) => iso !== null) ? chosenIso : null;
 
@@ -131,8 +139,8 @@ export function ProposeSlotsDialog({
         title={t('appointments.propose.title', { reference: appointment.id })}
         description={t('appointments.propose.description', {
           patient: appointment.patient.name,
-          date: formatDateIn(appointment.dateTime, clinic.zone),
-          time: formatTimeIn(appointment.dateTime, clinic.zone),
+          date: formatAppointmentDate(appointment, zone),
+          time: formatAppointmentTime(appointment, zone),
           max: MAX_PROPOSED_SLOTS,
         })}
         dismissible={!loading}

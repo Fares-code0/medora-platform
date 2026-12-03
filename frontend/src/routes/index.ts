@@ -193,6 +193,11 @@ export const routes = {
     root: '/reception',
     appointments: '/reception/appointments',
     /**
+     * The patients' reschedule-request queue (ADR-049), answered at the hospital
+     * desk (D6). The doctor's page, reused; a static segment of the workspace.
+     */
+    rescheduleRequests: '/reception/reschedule-requests',
+    /**
      * The clinic-operations screens the front desk owns in its sidebar. The
      * same screens the admin area serves at `/admin/queue` and
      * `/admin/waiting-room` (still reachable there by URL for an administrator).

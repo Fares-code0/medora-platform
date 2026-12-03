@@ -1,12 +1,13 @@
 import { StatusBadge } from '@/components/patterns';
 import { cn } from '@/utils/cn';
-import { formatTime } from '@/utils/dates';
 
+import { formatAppointmentTime } from '../../model/clinic-time';
 import {
   APPOINTMENT_PRIORITY_META,
   APPOINTMENT_STATUS_META,
   type Appointment,
 } from '../../model/types';
+import { PlatformTimeNote } from '../PlatformTimeNote';
 
 /**
  * Appointment card for the calendar views (UX 2.4). Two densities:
@@ -19,13 +20,17 @@ export interface CalendarAppointmentCardProps {
   appointment: Appointment;
   density: 'full' | 'chip';
   onOpen: (appointment: Appointment) => void;
+  /** The clinic's zone, for an appointment that names none of its own. */
+  timeZone?: string | null;
 }
 
 export function CalendarAppointmentCard({
   appointment,
   density,
   onOpen,
+  timeZone = null,
 }: CalendarAppointmentCardProps) {
+  const time = formatAppointmentTime(appointment, timeZone);
   const statusMeta = APPOINTMENT_STATUS_META[appointment.status];
   const isMuted = appointment.status === 'cancelled' || appointment.status === 'no-show';
   const showPriority = appointment.priority === 'high' || appointment.priority === 'urgent';
@@ -35,16 +40,14 @@ export function CalendarAppointmentCard({
       <button
         type="button"
         onClick={() => onOpen(appointment)}
-        aria-label={`${formatTime(appointment.dateTime)} ${appointment.patient.name}, ${statusMeta.label}`}
+        aria-label={`${time} ${appointment.patient.name}, ${statusMeta.label}`}
         className={cn(
           'flex w-full items-center gap-1 truncate rounded-control border border-border bg-surface px-1.5 py-0.5 text-start text-caption',
           'transition-colors duration-fast ease-out hover:border-primary hover:bg-primary-subtle',
           isMuted && 'opacity-60',
         )}
       >
-        <span className="shrink-0 font-mono text-text-secondary">
-          {formatTime(appointment.dateTime)}
-        </span>
+        <span className="shrink-0 font-mono text-text-secondary">{time}</span>
         <span className="truncate font-medium text-text-primary">{appointment.patient.name}</span>
       </button>
     );
@@ -65,7 +68,8 @@ export function CalendarAppointmentCard({
     >
       <span className="flex items-center justify-between gap-2">
         <span className="font-mono text-caption text-text-secondary tabular-nums">
-          {formatTime(appointment.dateTime)} · {appointment.durationMin}m
+          {time} · {appointment.durationMin}m
+          <PlatformTimeNote appointment={appointment} />
         </span>
         {showPriority ? (
           <StatusBadge

@@ -117,6 +117,23 @@ export interface Appointment {
    * to ask; `availableActions` then falls back to the local machine.
    */
   readonly allowedActions?: readonly AppointmentAction[] | undefined;
+  /**
+   * The IANA zone of THIS appointment's hospital (#101, D8): every time of
+   * the appointment is shown in it, not in the browser's or the doctor's
+   * current employment's. Absent for the mock, which has no hospitals.
+   */
+  readonly timezone?: string | undefined;
+  /** `platform_fallback` when the appointment has no hospital or its stored zone is unusable. */
+  readonly timezoneSource?: AppointmentTimezoneSource | undefined;
+  readonly hospital?: AppointmentHospital | null | undefined;
+}
+
+export type AppointmentTimezoneSource = 'hospital' | 'platform_fallback';
+
+export interface AppointmentHospital {
+  readonly id: string;
+  readonly name: string;
+  readonly timezone: string;
 }
 
 export const VISIT_TYPES: readonly string[] = [

@@ -364,6 +364,7 @@ describe('Reception Queue and Waiting Room', () => {
     expect(nav.getAllByRole('link').map((link) => link.textContent?.trim())).toEqual([
       'Overview',
       'Appointments',
+      'Reschedule Requests',
       'Queue',
       'Waiting Room',
       'Patients',
@@ -573,6 +574,76 @@ describe('Capability-gated staff routes', () => {
       ).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: heading })).not.toBeInTheDocument();
     });
+  });
+
+  it('offers reception the reschedule-request queue (D6) and opens the shared page', async () => {
+    const router = await signInAs('reception@medora.health');
+    await screen.findByRole('heading', { level: 1, name: 'Reception' }, { timeout: LAZY_ROUTE_MS });
+
+    await router.navigate(routes.reception.rescheduleRequests);
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Reschedule requests' },
+        { timeout: LAZY_ROUTE_MS },
+      ),
+    ).toBeInTheDocument();
+    // Lit as the current page in the phone drawer's sidebar.
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Navigation' });
+    const entry = within(within(dialog).getByRole('navigation', { name: 'Main' })).getByRole(
+      'link',
+      { name: 'Reschedule Requests' },
+    );
+    expect(entry).toHaveAttribute('href', routes.reception.rescheduleRequests);
+    expect(entry).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('drops the nav entry and closes the route once appointments.manageOwn is revoked', async () => {
+    const router = await signInWithout('reception@medora.health', 'appointments.manageOwn');
+    await screen.findByRole('heading', { level: 1, name: 'Reception' }, { timeout: LAZY_ROUTE_MS });
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Navigation' });
+    expect(
+      within(within(dialog).getByRole('navigation', { name: 'Main' })).queryByRole('link', {
+        name: 'Reschedule Requests',
+      }),
+    ).toBeNull();
+    await userEvent.setup().keyboard('{Escape}');
+
+    await router.navigate(routes.reception.rescheduleRequests);
+
+    expect(
+      await screen.findByText(DENIED, undefined, { timeout: LAZY_ROUTE_MS }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['lab@medora.health', 'Laboratory'],
+    ['admin@medora.health', null],
+  ])('refuses %s the reception queue (a hospital admin included)', async (email, title) => {
+    const router = await signInAs(email);
+    if (title !== null) {
+      await screen.findByRole('heading', { level: 1, name: title }, { timeout: LAZY_ROUTE_MS });
+    } else {
+      await waitFor(
+        () => {
+          expect(router.state.location.pathname.startsWith(routes.admin.root)).toBe(true);
+        },
+        { timeout: LAZY_ROUTE_MS },
+      );
+    }
+
+    await router.navigate(routes.reception.rescheduleRequests);
+
+    expect(
+      await screen.findByText("You don't have access to this page", undefined, {
+        timeout: LAZY_ROUTE_MS,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Reschedule requests' })).toBeNull();
   });
 
   it('flips an open gated page to the 403 when a session refresh returns fewer permissions', async () => {

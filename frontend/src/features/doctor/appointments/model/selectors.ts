@@ -1,7 +1,8 @@
 import type { SortState } from '@/components/ui';
 import { dayDiffFromToday } from '@/utils/dates';
 
-import { appointmentDateKey } from './calendar';
+import { appointmentOwnDateKey } from './calendar';
+import { appointmentZone } from './clinic-time';
 import type { AppointmentListFilters } from './filters';
 import { APPOINTMENT_PRIORITIES, type Appointment } from './types';
 
@@ -36,6 +37,7 @@ export function filterAppointments(
   appointments: readonly Appointment[],
   query: string,
   filters: AppointmentListFilters,
+  fallbackZone: string | null = null,
 ): readonly Appointment[] {
   return appointments.filter((appointment) => {
     if (!matchesQuery(appointment, query)) return false;
@@ -46,7 +48,7 @@ export function filterAppointments(
     if (filters.priority && appointment.priority !== filters.priority) return false;
     if (filters.newPatient && !appointment.isNewPatient) return false;
     if (filters.followUp && !appointment.isFollowUp) return false;
-    const dateKey = appointmentDateKey(appointment);
+    const dateKey = appointmentOwnDateKey(appointment, fallbackZone);
     if (filters.from && dateKey < filters.from) return false;
     if (filters.to && dateKey > filters.to) return false;
     return true;
@@ -87,7 +89,10 @@ export interface AppointmentsSummary {
 const ACTIVE_STATUSES = new Set(['scheduled', 'confirmed', 'pending', 'rescheduled']);
 
 /** Summary cards over the whole dataset (not the filtered view). */
-export function summarizeAppointments(appointments: readonly Appointment[]): AppointmentsSummary {
+export function summarizeAppointments(
+  appointments: readonly Appointment[],
+  fallbackZone: string | null = null,
+): AppointmentsSummary {
   let today = 0;
   let upcoming = 0;
   let completed = 0;
@@ -96,7 +101,7 @@ export function summarizeAppointments(appointments: readonly Appointment[]): App
   let rescheduled = 0;
 
   for (const appointment of appointments) {
-    const diff = dayDiffFromToday(appointment.dateTime);
+    const diff = dayDiffFromToday(appointment.dateTime, appointmentZone(appointment, fallbackZone));
     if (diff === 0 && appointment.status !== 'cancelled') today += 1;
     if (diff > 0 && ACTIVE_STATUSES.has(appointment.status)) upcoming += 1;
     if (appointment.status === 'completed') completed += 1;

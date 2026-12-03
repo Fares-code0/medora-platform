@@ -269,7 +269,8 @@ describe('publishing', () => {
       Object.assign(new Error('conflict'), {
         kind: 'conflict',
         code: 'slot_conflict',
-        detail: 'Slot 2: The doctor is unavailable at that time',
+        detail: 'Reworded by the server',
+        fieldErrors: { reason: ['time_off'], slotIndex: ['1'] },
       }),
     );
     renderPage();
@@ -282,6 +283,107 @@ describe('publishing', () => {
     const alert = await screen.findByText(/It falls in your time off\./, undefined, LOAD);
     expect(alert).toHaveTextContent(/The slot at .*09:30.*: It falls in your time off\./);
     expect(screen.getByText('Nothing was published')).toBeInTheDocument();
+    // `slotIndex` 1 (0-based) is the second chip of the preview.
+    const chips = within(screen.getByRole('region', { name: /./ })).getAllByRole('listitem');
+    expect(chips[0]).not.toHaveAttribute('data-refused');
+    expect(chips[1]).toHaveAttribute('data-refused', 'true');
+  });
+
+  it('sends an outside_working_hours refusal to the working hours', async () => {
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    vi.spyOn(publishedSlotService, 'publish').mockRejectedValue(
+      Object.assign(new Error('conflict'), {
+        kind: 'conflict',
+        code: 'slot_conflict',
+        detail: 'x',
+        fieldErrors: { reason: ['outside_working_hours'], slotIndex: ['0'] },
+      }),
+    );
+    renderPage();
+
+    await fillSeries({});
+    await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
+
+    expect(
+      await screen.findByText(
+        /Outside your working hours\. Adjust your weekly schedule first\./,
+        undefined,
+        LOAD,
+      ),
+    ).toBeInTheDocument();
+    const alert = screen
+      .getByText('Nothing was published')
+      .closest('[role="alert"]') as HTMLElement;
+    expect(within(alert).getByRole('link', { name: 'Open working hours' })).toHaveAttribute(
+      'href',
+      '/doctor/settings/availability',
+    );
+  });
+
+  it('locks publishing when the employment has ended, until it is checked again', async () => {
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    const publish = vi.spyOn(publishedSlotService, 'publish').mockRejectedValue(
+      Object.assign(new Error('conflict'), {
+        kind: 'conflict',
+        code: 'employment_ended',
+        detail: 'x',
+        fieldErrors: { reason: ['employment_ended'] },
+      }),
+    );
+    renderPage();
+
+    await fillSeries({});
+    await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
+    expect(
+      await screen.findByText(/no active employment at this hospital/, undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Publish slot' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
+    expect(publish).toHaveBeenCalledTimes(1);
+
+    // A failed re-read keeps the lock: nothing proves the employment is back.
+    const get = vi
+      .spyOn(availabilityService, 'get')
+      .mockRejectedValueOnce(Object.assign(new Error('x'), { kind: 'not_found' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    expect(await screen.findByText(/Couldn't|couldn't/, undefined, LOAD)).toBeInTheDocument();
+  });
+
+  it('unlocks only when the re-read succeeds', async () => {
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    vi.spyOn(publishedSlotService, 'publish').mockRejectedValue(
+      Object.assign(new Error('conflict'), {
+        kind: 'conflict',
+        code: 'employment_ended',
+        detail: 'x',
+        fieldErrors: { reason: ['employment_ended'] },
+      }),
+    );
+    renderPage();
+    await fillSeries({});
+    await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
+    await screen.findByText(/no active employment at this hospital/, undefined, LOAD);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/no active employment at this hospital/)).toBeNull(),
+    );
+  });
+
+  it('hints at the working hours when there is no grid at all', async () => {
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    renderPage();
+    expect(
+      await screen.findByText('You have no working hours set', undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open working hours' })).toHaveAttribute(
+      'href',
+      '/doctor/settings/availability',
+    );
   });
 
   it('places a 422 on the field it names', async () => {

@@ -1,7 +1,8 @@
 import { MOCK_APPOINTMENTS } from '../model/mock-data';
-import type {
-  RescheduleRequest,
-  RescheduleRequestService,
+import {
+  RESCHEDULE_QUEUE_PAGE_SIZE,
+  type RescheduleRequest,
+  type RescheduleRequestService,
 } from '../model/reschedule-request-service';
 
 import { mockUpdateAppointment } from './mock-appointment-service';
@@ -49,6 +50,12 @@ function seed(): Map<string, RescheduleRequest> {
     decisionReason: null,
     createdAt: new Date(now - 3_600_000).toISOString(),
     decidedAt: null,
+    patient: { id: movable.patient.id, name: movable.patient.name, mrn: movable.patient.mrn },
+    appointment: {
+      startsAt: movable.dateTime,
+      durationMin: movable.durationMin,
+      status: movable.status,
+    },
   };
   return new Map([[request.id, request]]);
 }
@@ -65,9 +72,17 @@ function pending(requestId: string): RescheduleRequest {
 }
 
 export const mockRescheduleRequestService: RescheduleRequestService = {
-  async list(status) {
+  async list(status, page = 1) {
     await delay();
-    return Array.from(store.values()).filter((request) => request.status === status);
+    const all = Array.from(store.values()).filter((request) => request.status === status);
+    const offset = (page - 1) * RESCHEDULE_QUEUE_PAGE_SIZE;
+    return {
+      items: all.slice(offset, offset + RESCHEDULE_QUEUE_PAGE_SIZE),
+      page,
+      pageSize: RESCHEDULE_QUEUE_PAGE_SIZE,
+      totalItems: all.length,
+      totalPages: Math.max(1, Math.ceil(all.length / RESCHEDULE_QUEUE_PAGE_SIZE)),
+    };
   },
 
   async approve(requestId) {

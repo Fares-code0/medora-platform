@@ -54,10 +54,20 @@ export type ApiError = ApiErrorBase &
     | { readonly kind: 'auth' }
     | { readonly kind: 'forbidden' }
     | { readonly kind: 'not_found' }
-    | { readonly kind: 'conflict'; readonly detail: string }
+    | {
+        readonly kind: 'conflict';
+        readonly detail: string;
+        /** The envelope's machine reasons (e.g. `reason`, `slotIndex`), when it carried any. */
+        readonly fieldErrors?: Readonly<Record<string, string[]>>;
+      }
     | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number }
     | { readonly kind: 'network' }
-    | { readonly kind: 'server'; readonly ref: string }
+    | {
+        readonly kind: 'server';
+        readonly ref: string;
+        /** `Retry-After` seconds, when the server sent one (503 `rate_limit_unavailable`). */
+        readonly retryAfterSeconds?: number;
+      }
   );
 
 /** Type guard: is this unknown thrown value a normalized ApiError? */
