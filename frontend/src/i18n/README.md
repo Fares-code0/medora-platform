@@ -149,8 +149,8 @@ UPDATE_COPY_BASELINE=1 npx vitest run src/i18n/hardcoded-copy.test.ts
 The baseline is the remaining-untranslated inventory. Excluded by design:
 tests, stories, the test harness, mock and seed data, the theme playground and
 the catalogues. It is a syntax heuristic, so it also counts a few strings that
-are deliberately not translated — the brand name «Medora» in `AuthFooter`,
-`BrandPanel` and `AppSidebar` — which simply stay in the baseline.
+are deliberately not translated — the brand name «Medora» in `AuthFooter`
+and `AppSidebar` — which simply stay in the baseline.
 
 What it counts as copy: JSX text and children literals; the attributes and
 props `title`, `label`, `aria-label` (and the other `aria-*` text), `placeholder`,

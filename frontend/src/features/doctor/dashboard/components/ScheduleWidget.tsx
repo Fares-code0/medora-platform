@@ -3,6 +3,7 @@ import { CalendarPlus } from 'lucide-react';
 import { EmptyState } from '@/components/feedback';
 import { DashboardWidget, StatusBadge } from '@/components/patterns';
 import { Avatar, LinkButton, type MenuEntry } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
@@ -17,6 +18,7 @@ import type { ScheduleEntry } from '../model/mock-data';
  */
 
 function ScheduleRow({ entry }: { entry: ScheduleEntry }) {
+  const t = useT();
   return (
     <li
       className={cn(
@@ -30,10 +32,12 @@ function ScheduleRow({ entry }: { entry: ScheduleEntry }) {
       <Avatar name={entry.patientName} size="sm" decorative />
       <div className="min-w-0 flex-1">
         <p className="truncate text-body-sm font-medium text-text-primary">
-          {entry.patientName}
+          <bdi>{entry.patientName}</bdi>
           <span className="font-normal text-text-tertiary"> · {String(entry.patientAge)}</span>
         </p>
-        {entry.isNext ? <p className="text-caption text-primary">Up next</p> : null}
+        {entry.isNext ? (
+          <p className="text-caption text-primary">{t('doctorDashboard.schedule.upNext')}</p>
+        ) : null}
       </div>
       {/* The visit type is plain metadata, not a status: no pill. */}
       <span className="hidden whitespace-nowrap text-caption text-text-tertiary sm:inline">
@@ -58,14 +62,15 @@ export function ScheduleWidget({
   menu?: readonly MenuEntry[] | undefined;
   className?: string | undefined;
 }) {
+  const t = useT();
   return (
     <DashboardWidget
-      title="Today's schedule"
+      title={t('doctorDashboard.widget.schedule.title')}
       // No count until there is a list to count: a failed load is not "0".
       subtitle={
         loading || error !== undefined
           ? undefined
-          : `${String(entries.length)} ${entries.length === 1 ? 'appointment' : 'appointments'}`
+          : t('doctorDashboard.schedule.count', { count: entries.length })
       }
       menu={menu}
       className={className}
@@ -73,18 +78,18 @@ export function ScheduleWidget({
       error={error}
       actions={
         <LinkButton href={routes.doctor.appointments} variant="ghost" size="sm">
-          View all
+          {t('doctorDashboard.viewAll')}
         </LinkButton>
       }
       empty={
         entries.length === 0 ? (
           <EmptyState
             icon={CalendarPlus}
-            title="No appointments today"
-            description="Your schedule will appear here."
+            title={t('doctorDashboard.schedule.emptyTitle')}
+            description={t('doctorDashboard.schedule.emptyBody')}
             action={
               <LinkButton href={routes.doctor.settings('preferences')} variant="secondary">
-                Set availability
+                {t('doctorDashboard.schedule.setAvailability')}
               </LinkButton>
             }
           />

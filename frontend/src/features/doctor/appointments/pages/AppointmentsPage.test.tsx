@@ -4,7 +4,8 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppProviders } from '@/app/providers';
-import { wallClockIn } from '@/i18n';
+import { isolateLtr, loadCatalogue, setFormatLocale, wallClockIn } from '@/i18n';
+import { setPreference } from '@/services/preferences';
 
 import { WEEKDAYS, type WeeklyAvailability } from '../model/availability';
 import { clinicToday, instantForWallClock } from '../model/booking';
@@ -85,7 +86,8 @@ function renderBook(entry = '/doctor/appointments') {
 
 async function openRowMenu(id: string) {
   await userEvent.click(
-    await screen.findByRole('button', { name: `More actions for ${id}` }, LOAD),
+    // The ID travels LTR-isolated inside the label (bidi-safe in Arabic).
+    await screen.findByRole('button', { name: `More actions for ${isolateLtr(id)}` }, LOAD),
   );
   return screen.findByRole('menu');
 }
@@ -229,6 +231,11 @@ describe('AppointmentsPage — transitions', () => {
       'The appointment was modified concurrently',
       'This appointment was changed in another session. Refresh to see it, then try again.',
     ],
+    [
+      'appointment_limit_reached',
+      'The patient already has 5 open future appointments',
+      'This patient already has the maximum number of upcoming appointments allowed. Nothing was changed.',
+    ],
   ])(
     'reports a refused transition (%s) by its code, in the catalogue’s words, and claims no success',
     async (code, detail, sentence) => {
@@ -248,6 +255,35 @@ describe('AppointmentsPage — transitions', () => {
       expect(screen.queryByText('APT-3001 confirmed')).not.toBeInTheDocument();
     },
   );
+
+  it('confirms in the reader’s language (PR #99 residual: toasts were English)', async () => {
+    await loadCatalogue('ar');
+    setPreference('locale', 'ar');
+    try {
+      vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
+      vi.spyOn(appointmentService, 'runAction').mockResolvedValue(
+        appointment({ status: 'confirmed', allowedActions: ['cancel'] }),
+      );
+      renderBook();
+
+      // The row menu is Arabic too now, trigger and transitions alike.
+      await userEvent.click(
+        await screen.findByRole(
+          'button',
+          { name: `مزيد من الإجراءات لـ ${isolateLtr('APT-3001')}` },
+          LOAD,
+        ),
+      );
+      const menu = await screen.findByRole('menu');
+      await userEvent.click(within(menu).getByRole('menuitem', { name: 'قبول' }));
+
+      expect(await screen.findByText(/أُكِّد/, undefined, LOAD)).toHaveTextContent('APT-3001');
+      expect(screen.queryByText('APT-3001 confirmed')).not.toBeInTheDocument();
+    } finally {
+      window.localStorage.clear();
+      setFormatLocale('en');
+    }
+  }, 20_000);
 
   it('asks for a moment while the schedule is being changed (503 service_unavailable)', async () => {
     vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
@@ -340,7 +376,8 @@ describe('AppointmentsPage — proposing other times', () => {
       });
     });
     expect(
-      await screen.findByText('Proposed 2 times to Omar Farouk', undefined, LOAD),
+      // The patient's name travels first-strong isolated (FSI … PDI).
+      await screen.findByText('Proposed 2 times to ⁨Omar Farouk⁩', undefined, LOAD),
     ).toBeInTheDocument();
   });
 
@@ -384,7 +421,7 @@ describe('AppointmentsPage — proposing other times', () => {
     await userEvent.click(slot);
     await reviewProposal(first);
     await userEvent.click(await screen.findByRole('button', { name: 'Send proposal' }, LOAD));
-    await screen.findByText('Proposed 1 time to Omar Farouk', undefined, LOAD);
+    await screen.findByText('Proposed 1 time to ⁨Omar Farouk⁩', undefined, LOAD);
 
     await userEvent.click(
       within(await openRowMenu('APT-3002')).getByRole('menuitem', { name: /Propose other times/ }),
@@ -508,6 +545,10 @@ describe('AppointmentsPage — the clinic’s time zone', () => {
       await waitFor(() => {
         expect(within(dialog).getByLabelText<HTMLInputElement>('New date').value).toBe(tomorrow);
       }, LOAD);
+      // The earliest date offered is the clinic's today, not the device's (PR #99 residual).
+      expect(within(dialog).getByLabelText<HTMLInputElement>('New date').min).toBe(
+        clinicToday(new Date(), ZONE),
+      );
       await waitFor(() => {
         const blocked = within(dialog)
           .getAllByRole('button', { name: /^\d{2}:\d{2}$/ })

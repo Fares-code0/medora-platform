@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 
 import type { StatusKind } from '@/components/patterns';
+import type { MessageKey } from '@/i18n';
 import { MedoraAiLogo } from '@/shared/components/branding';
 
 /**
@@ -39,20 +40,45 @@ export type NotificationCategory =
 
 export const NOTIFICATION_CATEGORY_META: Record<
   NotificationCategory,
-  { readonly label: string; readonly icon: LucideIcon; readonly iconClass: string }
+  { readonly labelKey: MessageKey; readonly icon: LucideIcon; readonly iconClass: string }
 > = {
-  appointments: { label: 'Appointments', icon: Calendar, iconClass: 'bg-info-subtle text-info' },
+  appointments: {
+    labelKey: 'notifications.category.appointments',
+    icon: Calendar,
+    iconClass: 'bg-info-subtle text-info',
+  },
   'medical-records': {
-    label: 'Medical Records',
+    labelKey: 'notifications.category.medicalRecords',
     icon: FolderHeart,
     iconClass: 'bg-primary-subtle text-primary',
   },
-  laboratory: { label: 'Laboratory', icon: FlaskConical, iconClass: 'bg-error-subtle text-error' },
-  pharmacy: { label: 'Pharmacy', icon: Pill, iconClass: 'bg-warning-subtle text-warning' },
-  patients: { label: 'Patients', icon: UserRound, iconClass: 'bg-primary-subtle text-primary' },
-  ai: { label: 'Medora AI', icon: MedoraAiLogo, iconClass: 'bg-accent-subtle text-accent' },
-  system: { label: 'System', icon: ServerCog, iconClass: 'bg-surface-sunken text-text-secondary' },
-  security: { label: 'Security', icon: ShieldAlert, iconClass: 'bg-error-subtle text-error' },
+  laboratory: {
+    labelKey: 'notifications.category.laboratory',
+    icon: FlaskConical,
+    iconClass: 'bg-error-subtle text-error',
+  },
+  pharmacy: {
+    labelKey: 'notifications.category.pharmacy',
+    icon: Pill,
+    iconClass: 'bg-warning-subtle text-warning',
+  },
+  patients: {
+    labelKey: 'notifications.category.patients',
+    icon: UserRound,
+    iconClass: 'bg-primary-subtle text-primary',
+  },
+  // The product's own name, the same string the navigation shows.
+  ai: { labelKey: 'nav.assistant', icon: MedoraAiLogo, iconClass: 'bg-accent-subtle text-accent' },
+  system: {
+    labelKey: 'notifications.category.system',
+    icon: ServerCog,
+    iconClass: 'bg-surface-sunken text-text-secondary',
+  },
+  security: {
+    labelKey: 'notifications.category.security',
+    icon: ShieldAlert,
+    iconClass: 'bg-error-subtle text-error',
+  },
 };
 
 export const NOTIFICATION_CATEGORIES = Object.keys(
@@ -69,11 +95,11 @@ export type NotificationPriority = 'normal' | 'important' | 'critical';
 
 export const NOTIFICATION_PRIORITY_META: Record<
   NotificationPriority,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
-  normal: { label: 'Normal', kind: 'normal' },
-  important: { label: 'Important', kind: 'expiring' },
-  critical: { label: 'Critical', kind: 'critical' },
+  normal: { labelKey: 'notifications.priority.normal', kind: 'normal' },
+  important: { labelKey: 'notifications.priority.important', kind: 'expiring' },
+  critical: { labelKey: 'notifications.priority.critical', kind: 'critical' },
 };
 
 export const NOTIFICATION_PRIORITIES = Object.keys(
@@ -84,11 +110,11 @@ export type NotificationKind = 'alert' | 'reminder' | 'update';
 
 export const NOTIFICATION_KIND_META: Record<
   NotificationKind,
-  { readonly label: string; readonly icon: LucideIcon }
+  { readonly labelKey: MessageKey; readonly icon: LucideIcon }
 > = {
-  alert: { label: 'Alert', icon: BellRing },
-  reminder: { label: 'Reminder', icon: Bell },
-  update: { label: 'Update', icon: Megaphone },
+  alert: { labelKey: 'notifications.kind.alert', icon: BellRing },
+  reminder: { labelKey: 'notifications.kind.reminder', icon: Bell },
+  update: { labelKey: 'notifications.kind.update', icon: Megaphone },
 };
 
 export const NOTIFICATION_KINDS = Object.keys(
@@ -112,12 +138,12 @@ export const NOTIFICATION_STATUS_FILTERS: readonly NotificationStatusFilter[] = 
   'archived',
 ];
 
-export const NOTIFICATION_STATUS_LABELS: Record<NotificationStatusFilter, string> = {
-  active: 'Inbox',
-  unread: 'Unread',
-  read: 'Read',
-  starred: 'Starred',
-  archived: 'Archived',
+export const NOTIFICATION_STATUS_LABELS: Record<NotificationStatusFilter, MessageKey> = {
+  active: 'notifications.view.active',
+  unread: 'notifications.view.unread',
+  read: 'notifications.view.read',
+  starred: 'notifications.view.starred',
+  archived: 'notifications.view.archived',
 };
 
 /* ── Related clinical entities (mock ids only — no PHI) ─────────── */
@@ -164,11 +190,28 @@ export type ConversationKind = 'direct' | 'announcement' | 'system';
 
 export const CONVERSATION_KIND_META: Record<
   ConversationKind,
-  { readonly label: string; readonly icon: LucideIcon }
+  {
+    readonly labelKey: MessageKey;
+    /** The read-only notice for a channel of this kind. */
+    readonly readOnlyKey: MessageKey;
+    readonly icon: LucideIcon;
+  }
 > = {
-  direct: { label: 'Direct message', icon: MessageSquare },
-  announcement: { label: 'Announcement', icon: Megaphone },
-  system: { label: 'System alerts', icon: ServerCog },
+  direct: {
+    labelKey: 'notifications.conversation.direct',
+    readOnlyKey: 'notifications.chat.readOnly.direct',
+    icon: MessageSquare,
+  },
+  announcement: {
+    labelKey: 'notifications.conversation.announcement',
+    readOnlyKey: 'notifications.chat.readOnly.announcement',
+    icon: Megaphone,
+  },
+  system: {
+    labelKey: 'notifications.conversation.system',
+    readOnlyKey: 'notifications.chat.readOnly.system',
+    icon: ServerCog,
+  },
 };
 
 export interface ChatMessage {
@@ -198,13 +241,28 @@ export type NotificationChannel = 'email' | 'sms' | 'push' | 'desktop' | 'inApp'
 
 export const NOTIFICATION_CHANNEL_META: Record<
   NotificationChannel,
-  { readonly label: string; readonly description: string }
+  { readonly labelKey: MessageKey; readonly descriptionKey: MessageKey }
 > = {
-  email: { label: 'Email', description: 'Daily digest and critical alerts to your inbox.' },
-  sms: { label: 'SMS', description: 'Critical alerts only, to your registered phone.' },
-  push: { label: 'Push', description: 'Mobile push notifications from the Medora app.' },
-  desktop: { label: 'Desktop', description: 'Browser notifications while Medora is open.' },
-  inApp: { label: 'In-app', description: 'The bell feed and this notification center.' },
+  email: {
+    labelKey: 'notifications.channel.email',
+    descriptionKey: 'notifications.channel.email.description',
+  },
+  sms: {
+    labelKey: 'notifications.channel.sms',
+    descriptionKey: 'notifications.channel.sms.description',
+  },
+  push: {
+    labelKey: 'notifications.channel.push',
+    descriptionKey: 'notifications.channel.push.description',
+  },
+  desktop: {
+    labelKey: 'notifications.channel.desktop',
+    descriptionKey: 'notifications.channel.desktop.description',
+  },
+  inApp: {
+    labelKey: 'notifications.channel.inApp',
+    descriptionKey: 'notifications.channel.inApp.description',
+  },
 };
 
 export const NOTIFICATION_CHANNELS = Object.keys(

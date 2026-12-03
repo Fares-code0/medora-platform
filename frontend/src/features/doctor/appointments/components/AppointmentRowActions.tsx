@@ -2,6 +2,7 @@ import { EllipsisVertical, Eye, MessageSquare, UserRound } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 import { Dropdown, IconButton, Tooltip, type MenuEntry, type MenuItem } from '@/components/ui';
+import { isolateLtr, useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import {
@@ -31,11 +32,14 @@ export function AppointmentRowActions({
   onAction,
 }: AppointmentRowActionsProps) {
   const navigate = useNavigate();
+  const t = useT();
   const actions = availableActions(appointment);
+  // LTR-isolated, so a Latin ID keeps its order inside an Arabic label.
+  const reference = isolateLtr(appointment.id);
 
   const transitionEntries: MenuItem[] = actions.map((action) => ({
     id: action,
-    label: APPOINTMENT_ACTION_META[action].label,
+    label: t(APPOINTMENT_ACTION_META[action].labelKey),
     icon: APPOINTMENT_ACTION_META[action].icon,
     destructive: APPOINTMENT_ACTION_META[action].destructive,
     onSelect: () => onAction(action, appointment),
@@ -47,13 +51,13 @@ export function AppointmentRowActions({
   const entries: MenuEntry[] = [
     {
       id: 'view-patient',
-      label: 'View patient',
+      label: t('appointmentDetail.viewPatient'),
       icon: UserRound,
       onSelect: () => navigate(routes.doctor.patient(appointment.patient.id)),
     },
     {
       id: 'message',
-      label: 'Send message',
+      label: t('appointmentDetail.sendMessage'),
       icon: MessageSquare,
       // The patient's thread, not the bare inbox (D-24's contract, as NEW-07).
       onSelect: () => navigate(routes.doctor.composeMessage({ patientId: appointment.patient.id })),
@@ -81,23 +85,23 @@ export function AppointmentRowActions({
       className="flex items-center justify-end gap-1 leading-none"
       onClick={(event) => event.stopPropagation()}
     >
-      <Tooltip content="View details">
+      <Tooltip content={t('appointments.row.viewDetails')}>
         <IconButton
           icon={Eye}
           size="sm"
-          aria-label={`View details of ${appointment.id}`}
+          aria-label={t('appointments.row.viewDetailsOf', { reference })}
           onClick={() => onOpenDetails(appointment)}
         />
       </Tooltip>
       <Dropdown
         align="end"
-        menuLabel={`Actions for ${appointment.id}`}
+        menuLabel={t('appointments.row.actionsFor', { reference })}
         entries={entries}
         trigger={
           <IconButton
             icon={EllipsisVertical}
             size="sm"
-            aria-label={`More actions for ${appointment.id}`}
+            aria-label={t('appointments.row.moreActionsFor', { reference })}
           />
         }
       />

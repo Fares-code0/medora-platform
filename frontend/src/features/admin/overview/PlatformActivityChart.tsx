@@ -3,6 +3,7 @@ import { Activity } from 'lucide-react';
 import { LineAreaChart, type NamedSeries } from '@/components/charts';
 import { Skeleton } from '@/components/feedback';
 import { Button } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 
 import { AsyncSection, Panel } from '../components/primitives';
 
@@ -26,9 +27,9 @@ export interface PlatformActivityChartProps extends OverviewWidgetSurface {
   onRetry: () => void;
 }
 
-const RANGES: readonly { readonly key: ActivityRange; readonly label: string }[] = [
-  { key: '7d', label: '7 days' },
-  { key: '30d', label: '30 days' },
+const RANGES: readonly { readonly key: ActivityRange; readonly labelKey: MessageKey }[] = [
+  { key: '7d', labelKey: 'adminOverview.activity.range7' },
+  { key: '30d', labelKey: 'adminOverview.activity.range30' },
 ];
 
 export function PlatformActivityChart({
@@ -41,12 +42,13 @@ export function PlatformActivityChart({
   menu,
   className,
 }: PlatformActivityChartProps) {
+  const t = useT();
   return (
     <Panel
-      title="Platform activity"
+      title={t('adminOverview.widget.platformActivity.title')}
       menu={menu}
       className={className}
-      description="Daily active users, appointments booked and messages sent."
+      description={t('adminOverview.widget.platformActivity.description')}
       icon={Activity}
       tone="primary"
       action={
@@ -61,7 +63,7 @@ export function PlatformActivityChart({
               }}
               aria-pressed={option.key === range}
             >
-              {option.label}
+              {t(option.labelKey)}
             </Button>
           ))}
         </div>
@@ -73,7 +75,7 @@ export function PlatformActivityChart({
         onRetry={onRetry}
         skeleton={<ChartSkeleton />}
       >
-        <LineAreaChart series={series} ariaLabel="Platform activity over time" />
+        <LineAreaChart series={series} ariaLabel={t('adminOverview.activity.chartLabel')} />
       </AsyncSection>
     </Panel>
   );

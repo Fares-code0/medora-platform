@@ -69,7 +69,7 @@ export function NotificationViewNav({
                 )}
               >
                 <Icon aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-                <span className="lg:flex-1 lg:text-start">{NOTIFICATION_STATUS_LABELS[view]}</span>
+                <span className="lg:flex-1 lg:text-start">{t(NOTIFICATION_STATUS_LABELS[view])}</span>
                 {count !== undefined && count > 0 ? (
                   <span
                     className={cn(

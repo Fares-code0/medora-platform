@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { Stack } from '@/components/layout';
 import { Button, Modal, Select, Textarea } from '@/components/ui';
+import { useT } from '@/i18n';
 
 /**
  * Confirm-with-reason — UX P4, composed from Modal + Select + Textarea
@@ -17,6 +18,11 @@ export interface ReasonDialogProps {
   consequence: string;
   confirmLabel: string;
   reasonOptions: readonly string[];
+  /**
+   * The label shown for a reason, in the active language. The option's value
+   * — what `onConfirm` receives and the server stores — is unchanged.
+   */
+  reasonLabel?: (reason: string) => string;
   loading: boolean;
   onConfirm: (reason: string, details: string) => void;
   onClose: () => void;
@@ -28,10 +34,12 @@ export function ReasonDialog({
   consequence,
   confirmLabel,
   reasonOptions,
+  reasonLabel = (reason) => reason,
   loading,
   onConfirm,
   onClose,
 }: ReasonDialogProps) {
+  const t = useT();
   const [reason, setReason] = useState<string | null>(null);
   const [details, setDetails] = useState('');
 
@@ -52,7 +60,7 @@ export function ReasonDialog({
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={loading}>
-            Keep appointment
+            {t('appointments.reason.keep')}
           </Button>
           <Button
             variant="destructive"
@@ -69,16 +77,16 @@ export function ReasonDialog({
     >
       <Stack gap={4}>
         <Select
-          label="Reason"
+          label={t('appointments.reason.label')}
           required
-          placeholder="Select a reason…"
-          options={reasonOptions.map((option) => ({ value: option, label: option }))}
+          placeholder={t('appointments.reason.placeholder')}
+          options={reasonOptions.map((option) => ({ value: option, label: reasonLabel(option) }))}
           value={reason}
           onChange={setReason}
         />
         <Textarea
-          label="Additional details (optional)"
-          placeholder="Anything the patient should know…"
+          label={t('appointments.reason.details')}
+          placeholder={t('appointments.reason.detailsPlaceholder')}
           value={details}
           onChange={(event) => setDetails(event.target.value)}
           rows={3}

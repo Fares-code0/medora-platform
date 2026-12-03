@@ -42,6 +42,7 @@ export type AppointmentPriority = 'low' | 'normal' | 'high' | 'urgent';
  */
 function statusMeta(key: MessageKey, kind: StatusKind) {
   return {
+    labelKey: key,
     get label(): string {
       return translate(formatLocale(), key);
     },
@@ -51,7 +52,7 @@ function statusMeta(key: MessageKey, kind: StatusKind) {
 
 export const APPOINTMENT_STATUS_META: Record<
   AppointmentStatus,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly labelKey: MessageKey; readonly label: string; readonly kind: StatusKind }
 > = {
   scheduled: statusMeta('appointmentStatus.scheduled', 'scheduled'),
   confirmed: statusMeta('appointmentStatus.confirmed', 'confirmed'),
@@ -69,14 +70,15 @@ export const APPOINTMENT_STATUS_META: Record<
   'awaiting-patient': statusMeta('appointmentStatus.awaitingPatient', 'awaiting'),
 };
 
+/** A priority's badge kind and its label key, rendered with `t(meta.labelKey)`. */
 export const APPOINTMENT_PRIORITY_META: Record<
   AppointmentPriority,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
-  low: { label: 'Low', kind: 'archived' },
-  normal: { label: 'Normal', kind: 'normal' },
-  high: { label: 'High', kind: 'expiring' },
-  urgent: { label: 'Urgent', kind: 'critical' },
+  low: { labelKey: 'appointmentPriority.low', kind: 'archived' },
+  normal: { labelKey: 'appointmentPriority.normal', kind: 'normal' },
+  high: { labelKey: 'appointmentPriority.high', kind: 'expiring' },
+  urgent: { labelKey: 'appointmentPriority.urgent', kind: 'critical' },
 };
 
 export const APPOINTMENT_STATUSES = Object.keys(
@@ -117,6 +119,28 @@ export interface Appointment {
    * to ask; `availableActions` then falls back to the local machine.
    */
   readonly allowedActions?: readonly AppointmentAction[] | undefined;
+  /**
+   * The IANA zone this appointment's own hospital keeps (`timezone`, #101),
+   * when the server sent a usable one. Its date and time are shown on that
+   * wall clock: an appointment at a hospital other than the doctor's current
+   * one must not borrow the current hospital's zone. Absent for the mock and
+   * an older server, which fall back to the clinic's zone.
+   */
+  readonly timeZone?: string | undefined;
+  /**
+   * Where `timeZone` came from (`timezoneSource`, #101): the hospital's own
+   * zone, or the platform's default because the appointment has no hospital
+   * or its hospital's stored zone is unusable. Absent for the mock and an
+   * older server, which say neither.
+   */
+  readonly timeZoneSource?: 'hospital' | 'platform_fallback' | undefined;
+  /**
+   * The appointment's hospital as the server names it (`hospital`, #101), or
+   * `null` when the server says it has none or cannot read it. Absent when
+   * the server did not send the field. Never inferred from the doctor's
+   * current hospital.
+   */
+  readonly hospital?: { readonly id: string; readonly name: string } | null | undefined;
 }
 
 export const VISIT_TYPES: readonly string[] = [
@@ -141,17 +165,26 @@ export const DEPARTMENTS: readonly string[] = [
 export type AppointmentAction =
   'approve' | 'reject' | 'propose-slots' | 'cancel' | 'reschedule' | 'complete' | 'no-show';
 
+/** Each transition's label key (rendered with `t(meta.labelKey)`), tone and icon. */
 export const APPOINTMENT_ACTION_META: Record<
   AppointmentAction,
-  { readonly label: string; readonly destructive: boolean; readonly icon: LucideIcon }
+  { readonly labelKey: MessageKey; readonly destructive: boolean; readonly icon: LucideIcon }
 > = {
-  approve: { label: 'Approve', destructive: false, icon: Check },
-  reject: { label: 'Reject', destructive: true, icon: X },
-  'propose-slots': { label: 'Propose other times', destructive: false, icon: CalendarRange },
-  cancel: { label: 'Cancel appointment', destructive: true, icon: Ban },
-  reschedule: { label: 'Reschedule', destructive: false, icon: CalendarClock },
-  complete: { label: 'Mark completed', destructive: false, icon: CheckCheck },
-  'no-show': { label: 'Mark no-show', destructive: true, icon: UserRoundX },
+  approve: { labelKey: 'appointments.action.approve', destructive: false, icon: Check },
+  reject: { labelKey: 'appointments.action.reject', destructive: true, icon: X },
+  'propose-slots': {
+    labelKey: 'appointments.action.proposeSlots',
+    destructive: false,
+    icon: CalendarRange,
+  },
+  cancel: { labelKey: 'appointments.action.cancel', destructive: true, icon: Ban },
+  reschedule: {
+    labelKey: 'appointments.action.reschedule',
+    destructive: false,
+    icon: CalendarClock,
+  },
+  complete: { labelKey: 'appointments.action.complete', destructive: false, icon: CheckCheck },
+  'no-show': { labelKey: 'appointments.action.noShow', destructive: true, icon: UserRoundX },
 };
 
 /**

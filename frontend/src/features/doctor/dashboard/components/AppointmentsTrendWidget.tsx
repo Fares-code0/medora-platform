@@ -2,6 +2,7 @@ import { LineAreaChart } from '@/components/charts';
 import type { NamedSeries } from '@/components/charts';
 import { DashboardWidget } from '@/components/patterns';
 import type { MenuEntry } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { NoSourceYet } from './NoSourceYet';
 
@@ -25,20 +26,21 @@ export function AppointmentsTrendWidget({
   menu?: readonly MenuEntry[] | undefined;
   className?: string | undefined;
 }) {
+  const t = useT();
   return (
     <DashboardWidget
-      title="Appointments trend"
-      subtitle="Completed vs cancelled · last 14 days"
+      title={t('doctorDashboard.widget.trend.title')}
+      subtitle={t('doctorDashboard.trend.subtitle')}
       menu={menu}
       className={className}
       loading={loading}
       error={error}
-      empty={series === null ? <NoSourceYet what="an appointments trend" /> : undefined}
+      empty={series === null ? <NoSourceYet bodyKey="doctorDashboard.noSource.trend" /> : undefined}
     >
       <LineAreaChart
         series={series ?? []}
         variant="area"
-        ariaLabel="Completed versus cancelled appointments per day over the last 14 days"
+        ariaLabel={t('doctorDashboard.trend.chartLabel')}
       />
     </DashboardWidget>
   );

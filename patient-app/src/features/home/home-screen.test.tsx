@@ -80,14 +80,15 @@ function spyOnList() {
   return spy;
 }
 
-function stubAuthService(): AuthService {
+function stubAuthService(displayName = IDENTITY.identity.displayName): AuthService {
+  const signedIn: SignInResult = { ...IDENTITY, identity: { ...IDENTITY.identity, displayName } };
   return {
     login: jest.fn(),
     verifyOtp: jest.fn(),
     resendOtp: jest.fn(),
     // Boot reads the seeded refresh token and calls this, which is how a
     // test reaches the authenticated state without driving the login form.
-    refresh: jest.fn(() => Promise.resolve(IDENTITY)),
+    refresh: jest.fn(() => Promise.resolve(signedIn)),
     logout: jest.fn(() => Promise.resolve()),
     register: jest.fn(),
     verifyEmail: jest.fn(),
@@ -113,6 +114,7 @@ async function renderHome(
     reject?: unknown;
     signedIn?: boolean;
     locale?: 'en' | 'ar';
+    displayName?: string;
   } = {},
 ) {
   const list = spyOnList();
@@ -122,7 +124,7 @@ async function renderHome(
     list.mockResolvedValue({ items, totalItems: items.length, hasMore: false });
   }
 
-  const authService = stubAuthService();
+  const authService = stubAuthService(options.displayName);
   const tokenStorage = createTokenStorage(createInMemorySecureStore());
   if (options.signedIn !== false) await tokenStorage.writeRefreshToken('refresh-1');
 
@@ -167,7 +169,9 @@ describe('the shell (F-01)', () => {
   it('greets the patient by first name only', async () => {
     const { findByText } = await renderHome();
 
-    expect(await findByText('Hello, Amina')).toBeTruthy();
+    // The name is a first-strong isolate (#47); the dedicated tests are in
+    // "the greeting isolates the name" below.
+    expect(await findByText('Hello, ⁨Amina⁩')).toBeTruthy();
   });
 
   it('greets a patient it does not know yet without a blank or a placeholder token', async () => {
@@ -534,5 +538,62 @@ describe('the emergency card in Arabic (W-10 translation approval, 2026-11-23)',
     expect(card.props.accessibilityHint).toBe('يفتح إرشادات الطوارئ. ولا يُجري مكالمة.');
     expect(await findByText('ما يجب فعله، وبمن تتصل. تعمل دون اتصال بالإنترنت.')).toBeTruthy();
     expect(queryByText(/Works offline/i)).toBeNull();
+  });
+});
+
+/**
+ * The doctor's name inside the next-appointment label is bidi-isolated
+ * (issue #47), as on the doctor and appointment cards
+ * (`src/accessibility/name-isolation.test.tsx`): a Latin name inside the
+ * Arabic sentence, and an Arabic name inside the English one, are each
+ * one first-strong isolate (FSI … PDI).
+ */
+describe('the next-appointment label isolates the doctor name (#47)', () => {
+  const FSI = '⁨';
+  const PDI = '⁩';
+
+  it('isolates an English name inside the Arabic label', async () => {
+    const view = await renderHome({ locale: 'ar' });
+    const label: string = (await view.findByTestId('home-next-appointment-card')).props
+      .accessibilityLabel;
+    expect(label.startsWith('الموعد القادم، ')).toBe(true);
+    expect(label.endsWith(` مع ${FSI}Dr Layla Hassan${PDI}`)).toBe(true);
+  });
+
+  it('isolates an Arabic name inside the English label', async () => {
+    const view = await renderHome({
+      appointments: [{ ...NEXT, doctor: { ...NEXT.doctor, title: null, fullName: 'ليلى حسن' } }],
+    });
+    const label: string = (await view.findByTestId('home-next-appointment-card')).props
+      .accessibilityLabel;
+    expect(label.startsWith('Next appointment, ')).toBe(true);
+    expect(label.endsWith(` with ${FSI}ليلى حسن${PDI}`)).toBe(true);
+  });
+});
+
+/**
+ * The greeting's first name is bidi-isolated (issue #47). A Latin name
+ * inside "مرحبًا، {name}", an Arabic name inside "Hello, {name}", and a
+ * name carrying digits or punctuation are each one first-strong isolate
+ * (FSI … PDI), so the catalogue's comma stays on its own side. The name
+ * itself is not altered: stripping the isolates gives it back unchanged.
+ */
+describe('the greeting isolates the name (#47)', () => {
+  const FSI = '⁨';
+  const PDI = '⁩';
+
+  it('isolates a Latin name inside the Arabic greeting', async () => {
+    const view = await renderHome({ locale: 'ar' });
+    expect(await view.findByText(`مرحبًا، ${FSI}Amina${PDI}`)).toBeTruthy();
+  });
+
+  it('isolates an Arabic name inside the English greeting', async () => {
+    const view = await renderHome({ displayName: 'أمينة يوسف' });
+    expect(await view.findByText(`Hello, ${FSI}أمينة${PDI}`)).toBeTruthy();
+  });
+
+  it('isolates a name with digits and punctuation as one unit', async () => {
+    const view = await renderHome({ locale: 'ar', displayName: "O'Neil-2 (Jr.) Smith" });
+    expect(await view.findByText(`مرحبًا، ${FSI}O'Neil-2${PDI}`)).toBeTruthy();
   });
 });

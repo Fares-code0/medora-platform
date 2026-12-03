@@ -446,7 +446,7 @@ describe('confirming an email address (D-09)', () => {
     });
 
     await waitFor(() => expect(view.getByTestId('verify-error')).toBeTruthy());
-    expect(view.getByText(/couldn't reach the clinic/i)).toBeTruthy();
+    expect(view.getByText(/couldn't connect/i)).toBeTruthy();
     expect(view.getByText(/amina@example\.com/)).toBeTruthy();
   });
 

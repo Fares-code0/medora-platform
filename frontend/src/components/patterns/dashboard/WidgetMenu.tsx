@@ -2,6 +2,7 @@ import { EllipsisVertical } from 'lucide-react';
 
 import { Dropdown, type MenuEntry } from '@/components/ui/Dropdown';
 import { IconButton } from '@/components/ui/IconButton';
+import { useT } from '@/i18n';
 
 /**
  * A dashboard widget's ⋯ overflow menu — the control every customizable
@@ -23,11 +24,13 @@ export interface WidgetMenuProps {
 }
 
 export function WidgetMenu({ title, entries }: WidgetMenuProps) {
+  const t = useT();
+  const label = t('dashboard.widgetOptions', { title });
   return (
     <Dropdown
-      trigger={<IconButton icon={EllipsisVertical} aria-label={`${title} options`} size="sm" />}
+      trigger={<IconButton icon={EllipsisVertical} aria-label={label} size="sm" />}
       entries={entries}
-      menuLabel={`${title} options`}
+      menuLabel={label}
     />
   );
 }

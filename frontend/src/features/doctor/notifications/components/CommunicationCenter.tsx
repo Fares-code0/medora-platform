@@ -5,8 +5,9 @@ import { ArrowLeft, RotateCcw, SendHorizonal } from 'lucide-react';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Avatar, Badge, Button, Card, CountBadge, Textarea } from '@/components/ui';
+import { useT, useTx } from '@/i18n';
 import { cn } from '@/utils/cn';
-import { formatDate, formatTime, relativeDayLabel } from '@/utils/dates';
+import { formatDate, formatTime, localizedRelativeDayLabel } from '@/utils/dates';
 
 import {
   useConversationsQuery,
@@ -32,6 +33,8 @@ function ConversationRow({
   active: boolean;
   onOpen: (conversation: Conversation) => void;
 }) {
+  const t = useT();
+  const tx = useTx();
   const last = conversation.messages[conversation.messages.length - 1];
   const kindMeta = CONVERSATION_KIND_META[conversation.kind];
   return (
@@ -55,24 +58,31 @@ function ConversationRow({
             </span>
             {last ? (
               <span className="shrink-0 text-caption text-text-tertiary">
-                {relativeDayLabel(last.at)}
+                {localizedRelativeDayLabel(last.at)}
               </span>
             ) : null}
           </span>
           <span className="mt-0.5 flex items-center justify-between gap-2">
             <span className="truncate text-caption text-text-secondary">
-              {last ? `${last.from === 'me' ? 'You: ' : ''}${last.body}` : conversation.caption}
+              {last
+                ? last.from === 'me'
+                  ? // The body is isolated: an English message in an Arabic line
+                    // (or the reverse) must not pull «أنت:» or its full stop
+                    // across to the wrong side.
+                    tx('notifications.chat.you', { body: <bdi>{last.body}</bdi> })
+                  : last.body
+                : conversation.caption}
             </span>
             {conversation.unreadCount > 0 ? (
               <CountBadge
                 count={conversation.unreadCount}
-                aria-label={`${String(conversation.unreadCount)} unread messages`}
+                aria-label={t('notifications.chat.unread', { count: conversation.unreadCount })}
               />
             ) : null}
           </span>
           <span className="mt-1 inline-flex">
             <Badge variant={conversation.kind === 'direct' ? 'neutral' : 'info'}>
-              {conversation.kind === 'direct' ? conversation.caption : kindMeta.label}
+              {conversation.kind === 'direct' ? conversation.caption : t(kindMeta.labelKey)}
             </Badge>
           </span>
         </span>
@@ -119,6 +129,7 @@ export function CommunicationCenter({
   conversationId,
   onOpenConversation,
 }: CommunicationCenterProps) {
+  const t = useT();
   const conversationsQuery = useConversationsQuery();
   const markRead = useMarkConversationReadMutation();
   const sendMutation = useSendMessageMutation();
@@ -175,7 +186,7 @@ export function CommunicationCenter({
   if (conversationsQuery.isError) {
     return (
       <ErrorState
-        title="Couldn't load conversations"
+        title={t('notifications.chat.loadError')}
         error={conversationsQuery.error}
         onRetry={() => void conversationsQuery.refetch()}
       />
@@ -197,7 +208,7 @@ export function CommunicationCenter({
 
   const listPanel = (
     <Card padding="compact">
-      <ul className="flex flex-col gap-1" aria-label="Conversations">
+      <ul className="flex flex-col gap-1" aria-label={t('notifications.chat.listLabel')}>
         {conversations.map((conversation) => (
           <ConversationRow
             key={conversation.id}
@@ -221,7 +232,7 @@ export function CommunicationCenter({
             className="lg:hidden"
             onClick={() => onOpenConversation(null)}
           >
-            Back
+            {t('notifications.chat.back')}
           </Button>
           <Avatar name={active.name} size="sm" decorative />
           <div className="min-w-0">
@@ -231,8 +242,11 @@ export function CommunicationCenter({
         </div>
 
         <div
-          className="flex max-h-[46vh] min-h-[16rem] flex-col gap-3 overflow-y-auto p-1"
-          aria-label={`Messages with ${active.name}`}
+          // On lg+ the thread fills the viewport below the page header and
+          // above the composer instead of stopping at 46vh and leaving the
+          // lower half of the screen empty; 46vh stays the cap below lg.
+          className="flex max-h-[46vh] min-h-[16rem] flex-col gap-3 overflow-y-auto p-1 lg:max-h-[calc(100dvh-25rem)]"
+          aria-label={t('notifications.chat.thread', { name: active.name })}
         >
           {active.messages.map((message) => (
             <MessageBubble key={message.id} message={message} senderName={active.name} />
@@ -243,7 +257,7 @@ export function CommunicationCenter({
         {failedBody !== null ? (
           <Alert
             variant="error"
-            title="Message failed to send"
+            title={t('notifications.chat.sendFailed')}
             actions={
               <Button
                 variant="secondary"
@@ -251,25 +265,24 @@ export function CommunicationCenter({
                 leadingIcon={RotateCcw}
                 onClick={() => send(failedBody, 2)}
               >
-                Retry
+                {t('ui.retry')}
               </Button>
             }
           >
-            The message was not delivered. Retry to send it again.
+            {t('notifications.chat.sendFailed.body')}
           </Alert>
         ) : null}
 
         {active.readOnly ? (
           <p className="rounded-surface bg-surface-sunken px-3 py-2 text-caption text-text-secondary">
-            This channel is read-only — replies are disabled for{' '}
-            {CONVERSATION_KIND_META[active.kind].label.toLowerCase()}.
+            {t(CONVERSATION_KIND_META[active.kind].readOnlyKey)}
           </p>
         ) : (
           <div className="flex items-end gap-2">
             <div className="min-w-0 flex-1">
               <Textarea
-                label={`Message ${active.name}`}
-                placeholder="Write a message… (Enter to send)"
+                label={t('notifications.chat.composerLabel', { name: active.name })}
+                placeholder={t('notifications.chat.placeholder')}
                 rows={2}
                 value={draft}
                 onChange={(event) => setDraft(event.target.value)}
@@ -282,7 +295,7 @@ export function CommunicationCenter({
               onClick={() => send(draft, 1)}
               disabled={draft.trim() === '' || sendMutation.isPending}
             >
-              Send
+              {t('notifications.chat.send')}
             </Button>
           </div>
         )}
@@ -290,8 +303,8 @@ export function CommunicationCenter({
     </Card>
   ) : (
     <EmptyState
-      title="Select a conversation"
-      description="Choose a colleague, the announcements channel, or system alerts."
+      title={t('notifications.chat.empty.title')}
+      description={t('notifications.chat.empty.body')}
     />
   );
 

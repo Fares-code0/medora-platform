@@ -160,7 +160,8 @@ describe('Admin Overview · first visit', () => {
     expect(h1s).toHaveLength(1);
     // The Doctor Overview's greeting, for the signed-in administrator — not
     // the generic "Overview" section title it used to open on.
-    expect(h1s[0]).toHaveTextContent(/^Good (morning|afternoon|evening), Marcus Reed$/);
+    // The name travels first-strong isolated (FSI … PDI) inside the greeting.
+    expect(h1s[0]).toHaveTextContent(/^Good (morning|afternoon|evening), ⁨Marcus Reed⁩$/);
   });
 
   it('greets the administrator by the name on their profile once it loads', async () => {
@@ -173,7 +174,7 @@ describe('Admin Overview · first visit', () => {
     expect(
       await screen.findByRole('heading', {
         level: 1,
-        name: /^Good (morning|afternoon|evening), Dr\. Marcus A\. Reed$/,
+        name: /^Good (morning|afternoon|evening), ⁨Dr\. Marcus A\. Reed⁩$/,
       }),
     ).toBeInTheDocument();
   });

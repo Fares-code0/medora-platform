@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 
 import { Alert, CriticalNotice } from '@/components/feedback';
 import { Badge, Button } from '@/components/ui';
+import { isolate, useT } from '@/i18n';
 
 import { alertDestination, ALERT_SEVERITY_VARIANT } from './overview';
 import type { SecurityAlert } from './overview.types';
@@ -22,19 +23,19 @@ export interface SecurityAlertsBannerProps {
 }
 
 export function SecurityAlertsBanner({ alerts, isError, onRetry }: SecurityAlertsBannerProps) {
+  const t = useT();
   if (isError) {
     return (
       <Alert
         variant="warning"
-        title="Security status unavailable"
+        title={t('adminOverview.security.unavailableTitle')}
         actions={
           <Button variant="secondary" size="sm" onClick={onRetry}>
-            Retry
+            {t('ui.retry')}
           </Button>
         }
       >
-        The platform could not be checked for unresolved security events. This is not a report that
-        there are none.
+        {t('adminOverview.security.unavailableBody')}
       </Alert>
     );
   }
@@ -44,15 +45,21 @@ export function SecurityAlertsBanner({ alerts, isError, onRetry }: SecurityAlert
   return (
     <CriticalNotice
       icon={ShieldAlert}
-      title={`${String(alerts.length)} unresolved security ${alerts.length === 1 ? 'alert' : 'alerts'}`}
+      title={t('adminOverview.security.count', { count: alerts.length })}
     >
       <ul className="flex flex-col divide-y divide-border">
         {alerts.map((alert) => (
           <li key={alert.id} className="flex items-center gap-3 py-2">
             <Badge variant={ALERT_SEVERITY_VARIANT[alert.severity]}>
-              {alert.severity === 'critical' ? 'Critical' : 'Warning'}
+              {t(
+                alert.severity === 'critical'
+                  ? 'adminOverview.security.critical'
+                  : 'adminOverview.security.warning',
+              )}
             </Badge>
-            <span className="min-w-0 flex-1 truncate text-body-sm text-text-primary">{alert.summary}</span>
+            <span dir="auto" className="min-w-0 flex-1 truncate text-body-sm text-text-primary">
+              {alert.summary}
+            </span>
             {/*
              * A router Link rather than LinkButton: LinkButton is a plain
              * anchor (router-agnostic by design), and an in-app destination
@@ -62,10 +69,12 @@ export function SecurityAlertsBanner({ alerts, isError, onRetry }: SecurityAlert
              */}
             <Link
               to={alertDestination(alert)}
-              aria-label={`Investigate: ${alert.summary}`}
+              aria-label={t('adminOverview.security.investigateLabel', {
+                summary: isolate(alert.summary),
+              })}
               className="touch-target shrink-0 rounded-control text-caption font-semibold text-primary [--touch-y:14px] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              Investigate
+              {t('adminOverview.security.investigate')}
             </Link>
           </li>
         ))}

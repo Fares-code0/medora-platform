@@ -270,6 +270,7 @@ describe('publishing', () => {
         kind: 'conflict',
         code: 'slot_conflict',
         detail: 'Slot 2: The doctor is unavailable at that time',
+        fieldErrors: { reason: ['time_off'], slotIndex: ['1'] },
       }),
     );
     renderPage();
@@ -282,6 +283,36 @@ describe('publishing', () => {
     const alert = await screen.findByText(/It falls in your time off\./, undefined, LOAD);
     expect(alert).toHaveTextContent(/The slot at .*09:30.*: It falls in your time off\./);
     expect(screen.getByText('Nothing was published')).toBeInTheDocument();
+    // The refused slot (0-based `slotIndex` 1) is the one marked in the preview.
+    const items = within(screen.getByRole('region', { name: 'Slots to publish' })).getAllByRole(
+      'listitem',
+    );
+    expect(items.map((item) => item.hasAttribute('data-refused'))).toEqual([false, true]);
+  });
+
+  it('locks publishing after 409 employment_ended and offers a reload', async () => {
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    const publish = vi.spyOn(publishedSlotService, 'publish').mockRejectedValue(
+      Object.assign(new Error('conflict'), {
+        kind: 'conflict',
+        code: 'employment_ended',
+        detail: 'The slot cannot be published: you have no active employment at this hospital',
+        fieldErrors: { reason: ['employment_ended'] },
+      }),
+    );
+    renderPage();
+
+    await fillSeries({});
+    await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
+
+    expect(
+      await screen.findByText(/You have no active employment at this hospital/, undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+    // An edit clears the message but not the lock.
+    fireEvent.change(screen.getByLabelText(/^Duration/), { target: { value: '45' } });
+    expect(screen.getByRole('button', { name: 'Publish slot' })).toBeDisabled();
+    expect(publish).toHaveBeenCalledTimes(1);
   });
 
   it('places a 422 on the field it names', async () => {

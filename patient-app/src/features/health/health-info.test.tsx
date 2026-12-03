@@ -182,6 +182,33 @@ describe('Tests screen', () => {
     expect(screen.queryByText(/mg|mmol|normal|high|low|critical/i)).toBeNull();
   });
 
+  it('isolates the test and hospital names inside the spoken label (#47)', async () => {
+    jest.spyOn(healthService, 'listLabTests').mockResolvedValue({
+      items: [
+        {
+          id: 'LO-1',
+          testName: 'Full blood count',
+          category: null,
+          specimenType: null,
+          status: 'in_progress',
+          requestedAt: '2026-11-01T08:00:00Z',
+          collectedAt: null,
+          completedAt: null,
+          hospitalName: 'City Hospital',
+        },
+      ],
+      totalItems: 1,
+      hasMore: false,
+    });
+    renderWithProviders(<TestsScreen />, { locale: 'ar' });
+    await waitFor(() => expect(screen.getByTestId('test-status-LO-1')).toBeTruthy());
+
+    const label = screen.getByLabelText(/City Hospital/).props.accessibilityLabel as string;
+    // FSI … PDI (`accessibility/bidi.ts`): a Latin name inside Arabic text.
+    expect(label).toContain('⁨City Hospital⁩');
+    expect(label).toContain('⁨Full blood count⁩');
+  });
+
   it('sends an unlinked account to LinkRecord', async () => {
     jest
       .spyOn(healthService, 'listLabTests')

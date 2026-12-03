@@ -1,5 +1,6 @@
 import { Alert, CriticalNotice } from '@/components/feedback';
 import { Button, LinkButton } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { CRITICAL_ALERT_PRESENTATION, type CriticalAlert } from '../model/critical-alerts';
 
@@ -30,6 +31,7 @@ export function CriticalAlertsBanner({
   retrying: boolean;
   onRetry: () => void;
 }) {
+  const t = useT();
   if (!failed && alerts.length === 0) return null;
   return (
     <div className="flex flex-col gap-3">
@@ -37,26 +39,18 @@ export function CriticalAlertsBanner({
         <Alert
           variant="error"
           critical
-          title="Couldn't check for critical alerts"
+          title={t('doctorDashboard.alerts.failedTitle')}
           actions={
             <Button variant="secondary" size="sm" loading={retrying} onClick={onRetry}>
-              Check again
+              {t('doctorDashboard.alerts.checkAgain')}
             </Button>
           }
         >
-          Unreviewed critical results, critical alerts on today&rsquo;s patients and urgent
-          reschedules could not be loaded. Until this check succeeds, look at Labs and today&rsquo;s
-          appointments directly.
+          {t('doctorDashboard.alerts.failedBody')}
         </Alert>
       ) : null}
       {alerts.length > 0 ? (
-        <CriticalNotice
-          title={
-            alerts.length === 1
-              ? '1 critical alert needs your attention'
-              : `${String(alerts.length)} critical alerts need your attention`
-          }
-        >
+        <CriticalNotice title={t('doctorDashboard.alerts.count', { count: alerts.length })}>
           <ul className="flex flex-col divide-y divide-border">
             {alerts.map((alert) => (
               <CriticalAlertRow key={alert.id} alert={alert} />

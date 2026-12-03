@@ -9,10 +9,16 @@
  *   `{ patient: { id }, unlinkedAt, sessionsRevoked }`; the account is signed
  *   out everywhere.
  *
- * Both need `patients.manageAccounts` at hospital scope; a record the
- * caller's hospital does not hold is a 404. Refusals carry a stable `code`:
- * `link_code_invalid` and `account_not_patient` (422), `account_already_linked`,
- * `patient_already_linked` and `patient_account_not_linked` (409).
+ * Both need `patients.manageAccounts` at hospital scope. A record the
+ * caller's hospital does not hold, or holds without a clinical relationship
+ * with the patient (D4), is the same 404. Once the record is found, every
+ * code that cannot link it is one 422 `link_code_invalid` (D3, #96) — unknown,
+ * expired, used, a non-patient account, or an account or record already
+ * linked, possibly at another hospital — so the desk never learns another
+ * hospital's link state. The matched code is consumed. Unlinking a record
+ * that is not linked is 409 `patient_account_not_linked`. Linking is rate
+ * limited: 429 `rate_limited` with `Retry-After`, or 503
+ * `rate_limit_unavailable` when the limiter cannot count.
  *
  * The patient payloads do not say whether a record is linked, so this
  * client cannot show the current link state — only what a link or unlink it

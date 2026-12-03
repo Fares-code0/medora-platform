@@ -76,6 +76,11 @@ export type ApiError = ApiErrorBase &
          * does not say "5xx". `isStaleDataSafeError` reads this.
          */
         readonly status?: number;
+        /**
+         * A 503's `Retry-After`, in seconds, when the server sent a usable
+         * one — `503 rate_limit_unavailable` always does (issue #97).
+         */
+        readonly retryAfterSeconds?: number;
       }
   );
 

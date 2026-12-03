@@ -62,7 +62,7 @@ const SUMMARY = {
     specialty: 'Cardiology',
     photoUrl: null,
   },
-  hospital: { id: 'hos-1', name: 'Medora Central' },
+  hospital: { id: 'hos-1', name: 'Medora Central', timezone: 'Asia/Amman' },
   availableActions: ['cancel', 'reschedule'],
 };
 
@@ -211,7 +211,11 @@ describe('what the adapter passes through, untouched', () => {
 
     const detail = await httpAppointmentService.getById('APT-3007');
 
-    expect(detail.hospital).toEqual({ id: 'hos-1', name: 'Medora Central' });
+    expect(detail.hospital).toEqual({
+      id: 'hos-1',
+      name: 'Medora Central',
+      timezone: 'Asia/Amman',
+    });
     expect(detail.availableActions).toEqual(['cancel', 'reschedule']);
     expect(detail.pendingRescheduleRequest).toBeNull();
   });
@@ -270,6 +274,70 @@ const REQUEST = {
   decidedAt: null,
 };
 
+/**
+ * Issue #41: each appointment renders in its hospital's zone.
+ *
+ * On a LIST the page's `clinicTimezone` is the platform zone — one page
+ * spans hospitals — so it must not win over an item's own
+ * `hospital.timezone`. It is only the fallback for a legacy row with no
+ * hospital (`patient-appointment.service.ts`, D8).
+ */
+describe("the hospital's time zone (#41)", () => {
+  const TOKYO = { id: 'hos-2', name: 'Medora East', timezone: 'Asia/Tokyo' };
+
+  it("formats each list item in its own hospital's zone, not the page's platform zone", async () => {
+    stubFetch([
+      json(
+        200,
+        listBody(
+          [
+            { ...SUMMARY, id: 'APT-1', hospital: TOKYO },
+            { ...SUMMARY, id: 'APT-2' },
+            { ...SUMMARY, id: 'APT-3', hospital: null },
+          ],
+          { clinicTimezone: 'UTC' },
+        ),
+      ),
+    ]);
+
+    const { items } = await httpAppointmentService.list('upcoming');
+
+    expect(items.map((item) => [item.id, item.clinicTimezone])).toEqual([
+      ['APT-1', 'Asia/Tokyo'],
+      ['APT-2', 'Asia/Amman'],
+      // Legacy row: no hospital, so the page's zone is all there is.
+      ['APT-3', 'UTC'],
+    ]);
+    expect(items[0]?.hospital).toEqual(TOKYO);
+  });
+
+  it("uses the detail's hospital zone", async () => {
+    stubFetch([
+      json(200, { data: { ...DETAIL.data, hospital: TOKYO, clinicTimezone: 'Asia/Tokyo' } }),
+    ]);
+
+    expect((await httpAppointmentService.getById('APT-3007')).clinicTimezone).toBe('Asia/Tokyo');
+  });
+
+  it('falls back to clinicTimezone on a detail with no hospital', async () => {
+    stubFetch([
+      json(200, { data: { ...DETAIL.data, hospital: null, clinicTimezone: 'Africa/Cairo' } }),
+    ]);
+
+    expect((await httpAppointmentService.getById('APT-3007')).clinicTimezone).toBe('Africa/Cairo');
+  });
+
+  it('rejects a hospital that names no zone, at the seam', async () => {
+    stubFetch([
+      json(200, listBody([{ ...SUMMARY, hospital: { id: 'hos-1', name: 'Medora Central' } }])),
+    ]);
+
+    await expect(httpAppointmentService.list('upcoming')).rejects.toBeInstanceOf(
+      ResponseContractError,
+    );
+  });
+});
+
 describe('slots and visit types', () => {
   it('reads published slots for one doctor in a window', async () => {
     const { calls } = stubFetch([
@@ -279,7 +347,7 @@ describe('slots and visit types', () => {
             id: 'slot-1',
             startsAt: '2026-10-02T09:00:00.000Z',
             durationMin: 30,
-            hospital: { id: 'hos-1', name: 'Medora Central' },
+            hospital: { id: 'hos-1', name: 'Medora Central', timezone: 'Asia/Tokyo' },
           },
         ],
       }),
@@ -296,6 +364,7 @@ describe('slots and visit types', () => {
     expect(url.searchParams.get('from')).toBe('2026-10-02T00:00:00.000Z');
     expect(url.searchParams.get('to')).toBe('2026-10-03T00:00:00.000Z');
     expect(slots[0]?.hospital.name).toBe('Medora Central');
+    expect(slots[0]?.hospital.timezone).toBe('Asia/Tokyo');
   });
 
   it('reads the visit types', async () => {

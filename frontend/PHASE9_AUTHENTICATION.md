@@ -55,8 +55,7 @@ src/features/auth/
 │   ├── OtpInput.tsx Countdown.tsx useCountdown.ts
 │   └── index.ts
 ├── layout/
-│   ├── AuthLayout.tsx             # two-column split (brand + content)
-│   └── BrandPanel.tsx             # illustration, welcome, benefits, security badge
+│   └── AuthLayout.tsx             # single centered column on the themed page ground
 └── pages/
     ├── LoginPage.tsx SignupPage.tsx ForgotPasswordPage.tsx ResetPasswordPage.tsx
     └── VerifyEmailPage.tsx VerifyOtpPage.tsx LockScreenPage.tsx
@@ -129,7 +128,7 @@ interface AuthContextValue {
 `Button`, `LinkButton`, `IconButton`, `Input`, `PasswordInput`, `Checkbox`, `Select`,
 `Card`, `Alert`, `Divider`, `Spinner`, `Tooltip`, `Dropdown`, plus `ContentHeader` /
 `PageContainer` / `Stack` layout primitives and the `ThemeProvider` / `ToastProvider` /
-`useDisclosure` hooks. Auth-specific compositions (`AuthCard`, `AuthLayout`, `BrandPanel`,
+`useDisclosure` hooks. Auth-specific compositions (`AuthCard`, `AuthLayout`,
 `OtpInput`, `PasswordStrengthMeter`, `MedoraLogo`, …) are thin arrangements of those
 primitives — no new design-system components, no inline styles, no hardcoded colors.
 
