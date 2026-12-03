@@ -54,11 +54,14 @@ const FEED_SELECT = {
   favorite: true,
   pinned: true,
   createdAt: true,
-  patientId: true,
-  recordId: true,
-  labOrderId: true,
-  prescriptionId: true,
-  appointmentId: true,
+  // Public ids only (never the FK columns): the join runs under the
+  // recipient's own Row-Level Security scope, so a related row the recipient
+  // cannot see comes back `null` rather than falling back to the row UUID.
+  patient: { select: { publicId: true, deletedAt: true } },
+  record: { select: { publicId: true, deletedAt: true } },
+  labOrder: { select: { publicId: true, deletedAt: true } },
+  prescription: { select: { publicId: true, deletedAt: true } },
+  appointment: { select: { publicId: true, deletedAt: true } },
 } as const;
 
 /** Translates the contract's `status` vocabulary into column predicates. */
@@ -263,6 +266,16 @@ export class NotificationRepository {
   }
 }
 
+/**
+ * A related row's public handle. `deletedAt` is read because nested relation
+ * reads are not soft-delete filtered (`shared/database/soft-delete.ts`): a
+ * soft-deleted row must project as `null`, like a hidden one (review L1).
+ */
+export interface RelatedRef {
+  readonly publicId: string;
+  readonly deletedAt: Date | null;
+}
+
 export interface FeedRow {
   readonly id: string;
   readonly title: string;
@@ -276,11 +289,11 @@ export interface FeedRow {
   readonly favorite: boolean;
   readonly pinned: boolean;
   readonly createdAt: Date;
-  readonly patientId: string | null;
-  readonly recordId: string | null;
-  readonly labOrderId: string | null;
-  readonly prescriptionId: string | null;
-  readonly appointmentId: string | null;
+  readonly patient: RelatedRef | null;
+  readonly record: RelatedRef | null;
+  readonly labOrder: RelatedRef | null;
+  readonly prescription: RelatedRef | null;
+  readonly appointment: RelatedRef | null;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

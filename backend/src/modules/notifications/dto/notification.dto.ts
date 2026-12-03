@@ -21,6 +21,11 @@
  * — that is ADR-031's decision to make, and a notification body is not
  * where it gets made. The client follows the id to a route that enforces
  * its own authorization.
+ *
+ * Every `related.*Id` is the resource's **public** id (`PT-…`, `APT-…`,
+ * `LAB-…`, the record's and prescription's `public_id`), resolved at read
+ * time — never an internal row UUID. A related row the recipient cannot see
+ * (Row-Level Security, or since deleted) is `null`.
  */
 
 export interface NotificationRelated {
