@@ -100,6 +100,23 @@ export class ConfigService {
     };
   }
 
+  /**
+   * Issue #100: how many instances share the protected buckets' budget while
+   * Redis is down, and what a protected bucket does on the memory fallback.
+   * `explicit` is false when `RATE_LIMIT_MAX_INSTANCES` was never set.
+   */
+  get rateLimitFallback(): {
+    readonly maxInstances: number;
+    readonly explicit: boolean;
+    readonly mode: 'partition' | 'refuse';
+  } {
+    return {
+      maxInstances: this.env.RATE_LIMIT_MAX_INSTANCES ?? 1,
+      explicit: this.env.RATE_LIMIT_MAX_INSTANCES !== undefined,
+      mode: this.env.RATE_LIMIT_PROTECTED_FALLBACK ?? 'partition',
+    };
+  }
+
   /** The scrape token for `GET /metrics`; `undefined` means the endpoint is off (M38.1). */
   get metricsToken(): string | undefined {
     return this.env.METRICS_TOKEN;

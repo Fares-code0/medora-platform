@@ -90,6 +90,15 @@ describe('M37.1 — CORS is exact-origin and credentialed', () => {
     expect(response.headers['access-control-allow-credentials']).toBe('true');
   });
 
+  it('exposes Retry-After and the correlation id to an allowed origin, so the web app can read them (Phase 2 M1)', async () => {
+    const response = await request(harness.server).get(HEALTH).set('Origin', ALLOWED_ORIGIN);
+
+    const exposed = String(response.headers['access-control-expose-headers'] ?? '')
+      .split(',')
+      .map((name) => name.trim().toLowerCase());
+    expect(exposed).toEqual(expect.arrayContaining(['retry-after', 'x-correlation-id']));
+  });
+
   it('gives an unlisted origin no Access-Control-Allow-Origin at all', async () => {
     const response = await request(harness.server)
       .get(HEALTH)

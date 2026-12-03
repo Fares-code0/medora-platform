@@ -5,14 +5,34 @@ import { describe, expect, it } from 'vitest';
 import { AUTHENTICATED_USER } from '../../common/auth/authenticated-user';
 import { AppException } from '../../common/errors/app.exception';
 import { ConfigService } from '../../config';
-import type { Env } from '../../config/env.schema';
+import { type Env, productionEnvSchema } from '../../config/env.schema';
 import { RateLimitMetrics, renderRateLimitMetrics } from '../metrics';
 
 import { MemoryRateLimiter } from './memory-rate-limiter';
 import { RATE_LIMIT_BUCKET } from './rate-limit.decorator';
-import { PrincipalRateLimitGuard, RateLimitGuard } from './rate-limit.guard';
+import { PrincipalRateLimitGuard, RateLimitGuard, fallbackMax } from './rate-limit.guard';
 import type { CounterStore, RateLimitHit, RateLimiter, RateLimitResult } from './rate-limit.types';
 import { ResilientRateLimiter } from './resilient-rate-limiter';
+
+/** A complete valid environment, for the specs that build a full `Env` (no partial casts). */
+const BASE_ENV: Readonly<Record<string, string>> = {
+  APP_ENV: 'test',
+  CORS_ORIGINS: 'http://localhost:5173',
+  DATABASE_URL: 'postgresql://medora:medora@localhost:5432/medora?schema=public',
+  REDIS_URL: 'redis://localhost:6379',
+  S3_ENDPOINT: 'http://localhost:9000',
+  S3_REGION: 'us-east-1',
+  S3_BUCKET: 'medora-files',
+  S3_ACCESS_KEY_ID: 'key',
+  S3_SECRET_ACCESS_KEY: 'secret',
+  JWT_SECRET: 'a-signing-key-that-is-long-enough-000000',
+  COOKIE_DOMAIN: 'localhost',
+  APP_PUBLIC_URL: 'http://localhost:5173',
+  DATA_ENCRYPTION_KEY: 'ZW52ZWxvcGUta2V5LWZvci11bml0LXRlc3RzISEhISE=',
+  SMTP_HOST: 'localhost',
+  SMTP_PORT: '1025',
+  SMTP_FROM: 'Medora <no-reply@medora.health>',
+};
 
 /**
  * The guards (M37.2, #78, D2), with the counter faked or built from real
@@ -23,6 +43,7 @@ import { ResilientRateLimiter } from './resilient-rate-limiter';
  * read, so a key the guard starts reading and the spec forgets to set is
  * `undefined` in a visible way rather than silently defaulted by a cast.
  */
+
 const BOOKING_MAX = 2;
 const LINK_MAX = 2;
 
@@ -336,5 +357,100 @@ describe('the guards over the resilient limiter', () => {
     await guard.canActivate(contextFor('A'));
     await guard.canActivate(contextFor('A'));
     expect((await refusalOf(guard.canActivate(contextFor('A')))).getStatus()).toBe(429);
+  });
+});
+
+/** Issue #100: the per-instance budget partition and the refuse mode. */
+describe('the protected fallback on the memory source (#100)', () => {
+  const memoryHit = (count: number, resetSeconds = 12): RateLimitResult => ({
+    source: 'memory',
+    hit: { count, resetSeconds },
+  });
+
+  function configWith(
+    N: number | undefined,
+    L: number,
+    mode?: 'partition' | 'refuse',
+  ): ConfigService {
+    return new ConfigService(
+      productionEnvSchema.parse({
+        ...BASE_ENV,
+        RATE_LIMIT_ENABLED: 'true',
+        RATE_LIMIT_PATIENT_BOOKING_MAX: String(L),
+        RATE_LIMIT_ACCOUNT_LINK_MAX: String(L),
+        ...(N === undefined ? {} : { RATE_LIMIT_MAX_INSTANCES: String(N) }),
+        ...(mode === undefined ? {} : { RATE_LIMIT_PROTECTED_FALLBACK: mode }),
+      }),
+    );
+  }
+
+  function guardOver(config: ConfigService, bucket: string, answers: (n: number) => RateLimitResult) {
+    let n = 0;
+    const limiter: RateLimiter = { hit: () => Promise.resolve(answers((n += 1))) };
+    const metrics = new RateLimitMetrics();
+    return { guard: new PrincipalRateLimitGuard(reflectorFor(bucket), config, limiter, metrics), metrics };
+  }
+
+  it('computes the budget as max(1, floor(max / n))', () => {
+    expect(fallbackMax(10, 1)).toBe(10);
+    expect(fallbackMax(10, 3)).toBe(3);
+    expect(fallbackMax(10, 10)).toBe(1);
+    expect(fallbackMax(2, 5)).toBe(1);
+  });
+
+  it('with N=2, L=10 admits requests 1-5 on memory and answers the 6th 429 with Retry-After', async () => {
+    const { guard, metrics } = guardOver(configWith(2, 10), 'patient_booking', memoryHit);
+    for (let i = 1; i <= 5; i += 1) await expect(guard.canActivate(contextFor('A'))).resolves.toBe(true);
+    const refusal = await refusalOf(guard.canActivate(contextFor('A')));
+    expect(refusal.getStatus()).toBe(429);
+    expect(refusal.retryAfterSeconds).toBe(12);
+    expect(renderRateLimitMetrics(metrics.snapshot())).toContain(
+      'medora_rate_limit_refused_total{bucket="patient_booking",source="memory"} 1',
+    );
+  });
+
+  it.each([undefined, 1])('with N=%s the memory source keeps the full max (unchanged behaviour)', async (n) => {
+    const { guard } = guardOver(configWith(n, 10), 'account_link', memoryHit);
+    for (let i = 1; i <= 10; i += 1) await expect(guard.canActivate(contextFor('A'))).resolves.toBe(true);
+    expect((await refusalOf(guard.canActivate(contextFor('A')))).getStatus()).toBe(429);
+  });
+
+  it('does not apply N to a Redis count, and counts the refusal as source redis', async () => {
+    const { guard, metrics } = guardOver(configWith(5, 10), 'patient_booking', (n) => redisHit(n));
+    for (let i = 1; i <= 10; i += 1) await expect(guard.canActivate(contextFor('A'))).resolves.toBe(true);
+    expect((await refusalOf(guard.canActivate(contextFor('A')))).getStatus()).toBe(429);
+    expect(renderRateLimitMetrics(metrics.snapshot())).toContain(
+      'medora_rate_limit_refused_total{bucket="patient_booking",source="redis"} 1',
+    );
+  });
+
+  it('does not apply N to a non-protected bucket counted in memory', async () => {
+    const config = configWith(5, 10);
+    const limiter: RateLimiter = { hit: () => Promise.resolve(memoryHit(config.rateLimit.max)) };
+    const guard = new RateLimitGuard(reflectorFor('auth'), config, limiter);
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+  });
+
+  it.each(['patient_booking', 'account_link'])(
+    'refuse mode answers %s 503 rate_limit_unavailable on the memory source',
+    async (bucket) => {
+      const { guard } = guardOver(configWith(2, 10, 'refuse'), bucket, () => memoryHit(1));
+      const refusal = await refusalOf(guard.canActivate(contextFor('A')));
+      expect(refusal.getStatus()).toBe(503);
+      expect(refusal.code).toBe('rate_limit_unavailable');
+      expect(refusal.retryAfterSeconds).toBeGreaterThan(0);
+    },
+  );
+
+  it('refuse mode still enforces normally on the Redis source', async () => {
+    const { guard } = guardOver(configWith(2, 10, 'refuse'), 'patient_booking', (n) => redisHit(n));
+    for (let i = 1; i <= 10; i += 1) await expect(guard.canActivate(contextFor('A'))).resolves.toBe(true);
+    expect((await refusalOf(guard.canActivate(contextFor('A')))).getStatus()).toBe(429);
+  });
+
+  it('refuse mode leaves a non-protected bucket on memory alone', async () => {
+    const config = configWith(2, 10, 'refuse');
+    const limiter: RateLimiter = { hit: () => Promise.resolve(memoryHit(1)) };
+    await expect(new RateLimitGuard(reflectorFor('auth'), config, limiter).canActivate(context)).resolves.toBe(true);
   });
 });

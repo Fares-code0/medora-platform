@@ -27,7 +27,10 @@ function worst(a: RateLimitBackendState, b: RateLimitBackendState): RateLimitBac
  * 2. Redis cannot (no connection, timeout, malformed reply): the same key is
  *    counted in this process's memory with the same window, so the limit
  *    stays finite: `{ source: 'memory' }`. Counters are per instance, so with
- *    N instances a user can spend up to N x the limit until Redis returns.
+ *    N instances a user can spend up to N x the limit until Redis returns —
+ *    unless `RATE_LIMIT_MAX_INSTANCES` partitions the protected budget
+ *    (floor(limit / N) per instance, Issue #100), or
+ *    `RATE_LIMIT_PROTECTED_FALLBACK=refuse` refuses memory-sourced requests.
  *    The memory counters are not copied back on recovery; the next window
  *    starts from Redis's own count.
  * 3. Memory cannot enforce either (its key cap is full of live counters, or
@@ -71,6 +74,15 @@ export class ResilientRateLimiter implements RateLimiter, OnModuleDestroy {
      * buckets answer 503 for everyone.
      */
     private readonly protectedMemory: CounterStore = memory,
+    /**
+     * Fallback partition (#100), for the transition log only: the instances
+     * the protected budget is split across, and each protected bucket's
+     * resulting per-instance budget. The guard enforces it, not this class.
+     */
+    private readonly partition: {
+      readonly maxInstances: number;
+      readonly budgets: Readonly<Partial<Record<RateLimitBucket, number>>>;
+    } = { maxInstances: 1, budgets: {} },
   ) {
     this.state = primary === null ? 'memory' : 'redis';
     this.poolStates = { protected: this.state, address: this.state };
@@ -134,7 +146,15 @@ export class ResilientRateLimiter implements RateLimiter, OnModuleDestroy {
       this.observer?.setBackend(aggregate);
     }
 
-    const rateLimit = { rateLimit: 'backend-changed', from: previous, to: next, bucket };
+    const rateLimit = {
+      rateLimit: 'backend-changed',
+      from: previous,
+      to: next,
+      bucket,
+      ...(pool === 'protected'
+        ? { maxInstances: this.partition.maxInstances, perInstanceBudget: this.partition.budgets[bucket] }
+        : {}),
+    };
     if (next === 'redis') {
       this.logger.log(rateLimit, 'Rate-limit counter recovered: counting in Redis again.');
     } else if (next === 'memory') {
@@ -142,7 +162,9 @@ export class ResilientRateLimiter implements RateLimiter, OnModuleDestroy {
         rateLimit,
         this.primary === null
           ? 'Rate limiting in memory only (per instance).'
-          : 'Redis rate-limit counter unavailable: counting in memory (per instance, so up to N x the limit across N instances).',
+          : pool === 'protected'
+            ? `Redis rate-limit counter unavailable: counting in memory, per instance (RATE_LIMIT_MAX_INSTANCES=${String(this.partition.maxInstances)}, per-instance budget ${String(this.partition.budgets[bucket] ?? 'max')} per window).`
+            : 'Redis rate-limit counter unavailable: counting in memory (per instance, so up to N x the limit across N instances).',
       );
     } else {
       this.logger.error(
