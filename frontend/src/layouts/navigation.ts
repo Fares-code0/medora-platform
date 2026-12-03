@@ -5,6 +5,7 @@ import {
   Building2,
   Calendar,
   CalendarCheck,
+  CalendarClock,
   CalendarOff,
   CalendarRange,
   ChartColumnBig,
@@ -483,6 +484,18 @@ export const receptionNavigation: NavigationConfig = {
           icon: CalendarCheck,
           path: routes.reception.appointments,
           requiredPermission: 'appointments.reassign',
+        },
+        {
+          /*
+           * The desk's reschedule-request queue (ADR-049, #94). The API's
+           * capability; the server then scopes the queue to the hospital the
+           * receptionist works at, and refuses an account with none.
+           */
+          id: 'reschedule-requests',
+          labelKey: 'nav.appointmentsRescheduleRequests',
+          icon: CalendarClock,
+          path: routes.reception.rescheduleRequests,
+          requiredPermission: 'appointments.manageOwn',
         },
         /*
          * No `requiredPermission`: the server admits these two by ROLE

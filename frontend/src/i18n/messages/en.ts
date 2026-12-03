@@ -218,7 +218,7 @@ export const en = {
   'nav.reports': 'Reports',
 
   /* ── Navigation — administrator ─────────────────────────────── */
-  'nav.clinicOverview': 'Clinic Overview',
+  'nav.clinicOverview': 'Hospital Overview',
   'nav.section.liveOperations': 'Live operations',
   'nav.doctors': 'Doctors',
   'nav.queue': 'Queue',
@@ -236,7 +236,7 @@ export const en = {
   'nav.communications': 'Communication Monitoring',
   'nav.logs': 'System Logs',
   'nav.announcements': 'Announcements',
-  'nav.policies': 'Clinic Policies',
+  'nav.policies': 'Hospital Policies',
   'nav.templates': 'Document Templates',
   'nav.section.account': 'Account',
 
@@ -437,7 +437,7 @@ export const en = {
   'admin.section.overview': 'Overview',
   'admin.section.overview.description':
     'Platform health, security alerts and the work waiting on you.',
-  'admin.section.clinic': 'Clinic Overview',
+  'admin.section.clinic': 'Hospital Overview',
   'admin.section.clinic.description': 'Live snapshot of today’s clinic activity and utilization.',
   'admin.section.doctors': 'Doctors',
   'admin.section.doctors.description':
@@ -468,7 +468,7 @@ export const en = {
   'admin.section.resources.description': 'Equipment and consumable stock across the clinic.',
   'admin.section.announcements': 'Announcements',
   'admin.section.announcements.description': 'Internal notices for the clinic team.',
-  'admin.section.policies': 'Clinic Policies',
+  'admin.section.policies': 'Hospital Policies',
   'admin.section.policies.description': 'Operating policies and compliance documents.',
   'admin.section.templates': 'Document Templates',
   'admin.section.templates.description': 'Reusable clinical document templates.',
@@ -1053,6 +1053,8 @@ export const en = {
   'rescheduleRequests.listLabel': 'Pending reschedule requests',
   'rescheduleRequests.unknownPatient': 'Appointment {reference}',
   'rescheduleRequests.unavailable': 'Not available',
+  'rescheduleRequests.zone.device':
+    "Times are in this device's time zone — this request arrived without its hospital's.",
   'rescheduleRequests.field.current': 'Current time',
   'rescheduleRequests.field.requested': 'Requested time',
   'rescheduleRequests.field.received': 'Received',
@@ -1063,6 +1065,12 @@ export const en = {
   'rescheduleRequests.status.rejected': 'Rejected',
   'rescheduleRequests.status.withdrawn': 'Withdrawn',
   'rescheduleRequests.status.superseded': 'Superseded',
+  'rescheduleRequests.status.expired': 'Expired',
+  'rescheduleRequests.forbidden.title': "You can't view reschedule requests here",
+  'rescheduleRequests.forbidden.body':
+    'Your account does not have access to this queue at this hospital. Retrying will not change that; ask an administrator if you need it.',
+  'rescheduleRequests.forbidden.noHospital':
+    'Your account is not assigned to a hospital desk, so there is no queue to show. Ask an administrator to link your account to a hospital.',
   'rescheduleRequests.approve': 'Approve',
   'rescheduleRequests.approveLabel': 'Approve the reschedule request for {patient}',
   'rescheduleRequests.reject': 'Reject',
@@ -1092,6 +1100,8 @@ export const en = {
     'This request is no longer pending: the patient withdrew it, the appointment changed, or it was already decided. The list has been refreshed.',
   'rescheduleRequests.error.notFound':
     'This request is no longer in your book. The list has been refreshed.',
+  'rescheduleRequests.error.notFoundDesk':
+    'This request is no longer in this hospital’s queue. The list has been refreshed.',
   'rescheduleRequests.error.stale':
     'The appointment changed while you were deciding. The list has been refreshed; try again.',
   'rescheduleRequests.error.generic': 'Nothing was changed. Try again.',
@@ -1338,6 +1348,7 @@ export const en = {
   'appointments.refusal.slotConflict':
     'That time is not free: it is outside your working hours, in your time off, or overlaps another appointment. Nothing was changed.',
   'appointments.calendar.otherZone': '{zone} time',
+  'appointments.calendar.labelSeparator': ', ',
   'appointments.booking.notBooked': 'The appointment was not booked',
   'appointments.booking.limitReached':
     'This patient already has the maximum number of upcoming appointments allowed. Nothing was booked.',
@@ -1358,6 +1369,8 @@ export const en = {
     'Patient names and current times are shown once it loads. You can still decide each request.',
   'rescheduleRequests.bookError.retry': 'Try again',
   'accountLink.error.rateLimitedFor': 'Too many attempts. Try again in {seconds} seconds.',
+  'accountLink.error.limiterUnavailableFor':
+    'Account linking is briefly unavailable. Try again in {seconds} seconds.',
   'admin.refusal.notAccepted': 'The platform did not accept that change. Nothing was altered.',
   'admin.refusal.validation': 'The server did not accept those details. Check them and try again.',
   'admin.refusal.forbidden':
@@ -1389,6 +1402,47 @@ export const en = {
   'appointmentStatus.noShow': 'No-show',
   'appointmentStatus.awaitingPatient': 'Awaiting patient',
   'oversight.status.all': 'All statuses',
+  // Appointment detail drawer — hospital, zone provenance, reschedule request (#94, #101)
+  'appointmentDetail.title': 'Appointment {reference}',
+  'appointmentDetail.viewPatient': 'View patient',
+  'appointmentDetail.newPatient': 'New patient',
+  'appointmentDetail.followUp': 'Follow-up',
+  'appointmentDetail.date': 'Date',
+  'appointmentDetail.time': 'Time',
+  'appointmentDetail.visitType': 'Visit type',
+  'appointmentDetail.department': 'Department',
+  'appointmentDetail.doctor': 'Doctor',
+  'appointmentDetail.reference': 'Appointment ID',
+  'appointmentDetail.visitReason': 'Visit reason',
+  'appointmentDetail.notes': 'Notes',
+  'appointmentDetail.noNotes': 'No notes for this appointment.',
+  'appointmentDetail.attachments': 'Attachments',
+  'appointmentDetail.noAttachments':
+    'No attachments — file uploads arrive with the backend files service.',
+  'appointmentDetail.sendMessage': 'Send message',
+  'appointmentDetail.hospital': 'Hospital',
+  'appointmentDetail.hospitalNone': 'No hospital recorded',
+  'appointmentDetail.zone.fallback':
+    "Times are shown in the platform's default time zone ({zone}) because this appointment's hospital time zone is not available.",
+  'appointmentDetail.zone.fallbackUnknown':
+    "This appointment's hospital time zone is not available, so its times may not match the hospital's clock.",
+  'appointmentDetail.reschedule.title': 'Reschedule request',
+  'appointmentDetail.reschedule.loading': 'Loading the reschedule request',
+  'appointmentDetail.reschedule.none': 'The patient has not asked to move this appointment.',
+  'appointmentDetail.reschedule.error': "Couldn't check for a reschedule request",
+  'appointmentDetail.reschedule.retry': 'Try again',
+  'appointmentDetail.reschedule.unavailable': 'Reschedule request not available',
+  'appointmentDetail.reschedule.forbidden':
+    "Your account can't view this appointment's reschedule requests.",
+  'appointmentDetail.reschedule.notFound': 'This appointment is no longer in your book.',
+  'appointmentDetail.reschedule.stale':
+    'This may be out of date: the latest check did not complete.',
+  'appointmentDetail.reschedule.review': 'Review in reschedule requests',
+  // Calendar date navigator (#49, #101)
+  'appointments.calendar.today': 'Today',
+  'appointments.calendar.previous': 'Previous period',
+  'appointments.calendar.next': 'Next period',
+  'appointments.calendar.jumpTo': 'Jump to date',
 } as const;
 
 /**

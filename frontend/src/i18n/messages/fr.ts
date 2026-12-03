@@ -212,7 +212,7 @@ export const fr: PartialMessages = {
   'nav.reports': 'Rapports',
 
   // Navigation — administrator
-  'nav.clinicOverview': 'Vue d’ensemble du cabinet',
+  'nav.clinicOverview': 'Vue d’ensemble de l’hôpital',
   'nav.section.liveOperations': 'Activité en cours',
   'nav.doctors': 'Médecins',
   'nav.queue': 'File d’attente',
@@ -230,8 +230,11 @@ export const fr: PartialMessages = {
   'nav.communications': 'Surveillance des échanges',
   'nav.logs': 'Journaux système',
   'nav.announcements': 'Annonces',
-  'nav.policies': 'Règlement du cabinet',
+  'nav.policies': 'Politiques de l’hôpital',
   'nav.templates': 'Modèles de documents',
+  // Page titles of the same two sections (#49), so the heading matches the menu.
+  'admin.section.clinic': 'Vue d’ensemble de l’hôpital',
+  'admin.section.policies': 'Politiques de l’hôpital',
   'nav.section.account': 'Compte',
 
   // Shared states
@@ -367,4 +370,5 @@ export const fr: PartialMessages = {
     'Vous n’avez plus d’emploi actif dans cet hôpital : aucun créneau ne peut être publié.',
   'publishedSlots.error.reload': 'Recharger',
   'appointments.calendar.otherZone': 'heure de {zone}',
+  'appointments.calendar.labelSeparator': ', ',
 };

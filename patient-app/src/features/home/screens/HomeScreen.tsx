@@ -2,6 +2,7 @@ import { useNavigation, type NavigationProp } from '@react-navigation/native';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import {
   AsyncBoundary,
   Avatar,
@@ -85,12 +86,14 @@ export function HomeScreen() {
 
   // Two keys rather than a name defaulting to "there": the English
   // sentence needs a word in the slot and the Arabic one does not, and a
-  // greeting is the first thing a patient reads.
+  // greeting is the first thing a patient reads. The name is isolated
+  // (#47): a Latin name in "مرحبًا، {name}" or an Arabic one in
+  // "Hello, {name}" must not pull the comma across.
   const firstName = identity?.displayName.split(' ')[0];
   const greeting =
     firstName === undefined || firstName === ''
       ? t('home.greetingAnonymous')
-      : t('home.greeting', { name: firstName });
+      : t('home.greeting', { name: isolate(firstName) });
 
   const quickActions: readonly QuickAction[] = [
     {
@@ -219,7 +222,7 @@ export function HomeScreen() {
                 }
                 accessibilityLabel={t('home.nextAppointment.a11y', {
                   when: formatDateTime(next.startsAt, next.clinicTimezone),
-                  doctor: doctorName,
+                  doctor: isolate(doctorName),
                 })}
                 accessibilityHint={t('home.nextAppointment.hint')}
               >

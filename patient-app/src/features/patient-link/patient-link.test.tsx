@@ -434,7 +434,8 @@ describe('the link screen', () => {
     expect(await t.view.findByTestId('link-record-linked')).toBeTruthy();
     expect(getState).toHaveBeenCalledTimes(2);
     expect(
-      t.view.getByText('Your account is linked to the hospital record of Sara Ahmed.'),
+      // The name is isolated (#47) — see "the linked record's name" below.
+      t.view.getByText('Your account is linked to the hospital record of ⁨Sara Ahmed⁩.'),
     ).toBeTruthy();
     expect(t.view.queryByTestId('link-code-error')).toBeNull();
   });
@@ -511,6 +512,63 @@ describe('switching accounts', () => {
     });
     await waitFor(() => expect(t.queryClient.getQueryData(['patient-link'])).toBeUndefined());
     expect(t.status()).toBe('authenticated');
+  });
+});
+
+/**
+ * The linked record's name is bidi-isolated (issue #47) in the linking
+ * message: a Latin name in the Arabic sentence, an Arabic name in the
+ * English one, and a name with digits and punctuation are each one
+ * first-strong isolate (FSI … PDI), so the full stop stays outside it.
+ */
+describe("the linked record's name is isolated in the linking message (#47)", () => {
+  const FSI = '⁨';
+  const PDI = '⁩';
+
+  function linkedTo(fullName: string): PatientLinkState {
+    return { linked: true, patient: { id: 'PT-1', fullName } };
+  }
+
+  it('isolates a Latin name inside the Arabic message', async () => {
+    track(jest.spyOn(patientLinkService, 'getState').mockResolvedValue(LINKED_A));
+    const t = await mount(
+      <SignedIn>
+        <LinkRecordScreen />
+      </SignedIn>,
+      { locale: 'ar' },
+    );
+    expect(
+      await t.view.findByText(`حسابك مرتبط بسجلّ المستشفى الخاص بـ${FSI}Sara Ahmed${PDI}.`),
+    ).toBeTruthy();
+  });
+
+  it('isolates an Arabic name inside the English message', async () => {
+    track(jest.spyOn(patientLinkService, 'getState').mockResolvedValue(linkedTo('سارة أحمد')));
+    const t = await mount(
+      <SignedIn>
+        <LinkRecordScreen />
+      </SignedIn>,
+    );
+    expect(
+      await t.view.findByText(
+        `Your account is linked to the hospital record of ${FSI}سارة أحمد${PDI}.`,
+      ),
+    ).toBeTruthy();
+  });
+
+  it('isolates a mixed name with digits and punctuation as one unit', async () => {
+    track(
+      jest.spyOn(patientLinkService, 'getState').mockResolvedValue(linkedTo('سارة Ahmed-2 (Jr.)')),
+    );
+    const t = await mount(
+      <SignedIn>
+        <LinkRecordScreen />
+      </SignedIn>,
+      { locale: 'ar' },
+    );
+    expect(
+      await t.view.findByText(`حسابك مرتبط بسجلّ المستشفى الخاص بـ${FSI}سارة Ahmed-2 (Jr.)${PDI}.`),
+    ).toBeTruthy();
   });
 });
 

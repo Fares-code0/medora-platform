@@ -23,6 +23,7 @@ import { isDeviceTimeZone } from '@/utils/datetime';
 
 import { describeCancelledReason, EVENT_ACTOR_KEYS, isPatientAuthored } from '../cancel-reasons';
 import { AppointmentActions } from '../components/AppointmentActions';
+import { AppointmentLocation } from '../components/AppointmentLocation';
 import { RescheduleRequestPanel } from '../components/RescheduleRequestPanel';
 import { useAppointment } from '../hooks';
 
@@ -143,6 +144,16 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
                     )}
                   </View>
                 </View>
+                <Divider />
+                {/*
+                  Backend dependency (#41): the appointment payload has no
+                  location field yet — expected `location: { id, name,
+                  addressLine, city } | null` on `GET /me/appointments/:id`,
+                  the hospital-location view. Until it exists this is
+                  `null`, deliberately: never filled in from the hospital
+                  directory, the department or a previous appointment.
+                */}
+                <AppointmentLocation location={null} />
               </Card>
 
               <Section title={t('appointment.details')}>

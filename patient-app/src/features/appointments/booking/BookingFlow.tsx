@@ -28,6 +28,7 @@ import { dayOffsetIn, startOfDayIn } from '@/utils/datetime';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { ActionFailureCard } from '../components/ActionFailureCard';
+import { AppointmentLocation } from '../components/AppointmentLocation';
 import { classifyActionError, waitsBeforeRetry, type ActionFailure } from '../errors';
 import { useBookAppointment, useClinicTimezone, useSlots, useVisitTypes } from '../hooks';
 import { openPatientLink } from '../link-account';
@@ -588,6 +589,14 @@ export function BookingFlow({ route }: Props) {
                 <Text variant="body" testID="booking-confirm-hospital">
                   {slotHospital}
                 </Text>
+                <Divider />
+                {/*
+                  Backend dependency (#41): a slot names its hospital but
+                  no location — expected `location: { id, name,
+                  addressLine, city } | null` on the slot payload. `null`
+                  until then; never guessed from the hospital directory.
+                */}
+                <AppointmentLocation location={null} testID="booking-confirm-location" />
               </>
             )}
             <Divider />

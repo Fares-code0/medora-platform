@@ -57,6 +57,16 @@ export async function normalizeHttpError(response: Response): Promise<ApiError &
         retryAfterSeconds: Number.isNaN(retryAfter) ? 30 : retryAfter,
       });
     }
+    case 503: {
+      // `rate_limit_unavailable` sends `Retry-After`; a 503 without a usable one carries none.
+      const retryAfter = Number(response.headers.get('Retry-After') ?? 'NaN');
+      return toThrowable({
+        ...code,
+        kind: 'server',
+        ref: body.ref ?? 'HTTP-503',
+        ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
+      });
+    }
     default:
       return toThrowable({ ...code, kind: 'server', ref: body.ref ?? `HTTP-${response.status}` });
   }

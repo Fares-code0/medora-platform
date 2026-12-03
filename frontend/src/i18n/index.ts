@@ -48,7 +48,7 @@ export {
   type RichMessageParams,
 } from './useT';
 export { LocaleSwitcher, type LocaleSwitcherProps } from './LocaleSwitcher';
-export { isolateLtr, withoutIsolates } from './bidi';
+export { isolate, isolateLtr, withoutIsolates } from './bidi';
 export {
   LOCALE_SWITCHER_ATTRIBUTE,
   requestSwitcherFocus,

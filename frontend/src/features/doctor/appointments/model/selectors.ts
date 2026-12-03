@@ -32,10 +32,25 @@ function matchesQuery(appointment: Appointment, query: string): boolean {
   return qDigits.length >= 3 && digitsOnly(appointment.patient.phone).includes(qDigits);
 }
 
+/**
+ * With `timeZone` (the clinic's; `null` for the device's) the From/To date
+ * filters compare a visit's civil day read on one clock, chosen by `dayIn`:
+ *
+ * - `'appointment'` (the list): the visit's own hospital zone when the server
+ *   named one, else the clinic's (#101) — the day its row prints;
+ * - `'clinic'` (the day/week/month grids): the clinic's zone always — the day
+ *   the grid files it under (`groupByDate(…, clinic zone)`), which is how the
+ *   server windows the calendar. A visit that passes the filter is then drawn
+ *   inside the filtered range, never on a neighbouring day.
+ *
+ * Without `timeZone`, the device's day, as before.
+ */
 export function filterAppointments(
   appointments: readonly Appointment[],
   query: string,
   filters: AppointmentListFilters,
+  timeZone?: string | null,
+  dayIn: 'appointment' | 'clinic' = 'appointment',
 ): readonly Appointment[] {
   return appointments.filter((appointment) => {
     if (!matchesQuery(appointment, query)) return false;
@@ -46,7 +61,13 @@ export function filterAppointments(
     if (filters.priority && appointment.priority !== filters.priority) return false;
     if (filters.newPatient && !appointment.isNewPatient) return false;
     if (filters.followUp && !appointment.isFollowUp) return false;
-    const dateKey = appointmentDateKey(appointment);
+    const dateKey =
+      timeZone === undefined
+        ? appointmentDateKey(appointment)
+        : appointmentDateKey(
+            appointment,
+            dayIn === 'clinic' ? timeZone : (appointment.timeZone ?? timeZone),
+          );
     if (filters.from && dateKey < filters.from) return false;
     if (filters.to && dateKey > filters.to) return false;
     return true;

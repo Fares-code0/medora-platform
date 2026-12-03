@@ -66,7 +66,15 @@ export type ApiError = ApiErrorBase &
       }
     | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number }
     | { readonly kind: 'network' }
-    | { readonly kind: 'server'; readonly ref: string }
+    | {
+        readonly kind: 'server';
+        readonly ref: string;
+        /**
+         * A 503's `Retry-After`, in seconds, when the server sent a usable one
+         * (`rate_limit_unavailable` does, #96). Absent otherwise.
+         */
+        readonly retryAfterSeconds?: number;
+      }
   );
 
 /** Type guard: is this unknown thrown value a normalized ApiError? */

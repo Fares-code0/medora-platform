@@ -114,7 +114,8 @@ function renderAt(path: string) {
 }
 
 /** The Administrator Overview's h1 — the dashboard greeting, for the mocked user. */
-const ADMIN_GREETING = /^Good (morning|afternoon|evening), Marcus Reed$/;
+// The name travels first-strong isolated (FSI … PDI) inside the greeting.
+const ADMIN_GREETING = /^Good (morning|afternoon|evening), ⁨Marcus Reed⁩$/;
 
 describe('the admin area index', () => {
   it('serves the Administrator Overview at /admin', async () => {
@@ -130,7 +131,7 @@ describe('the admin area index', () => {
         { timeout: LAZY_ROUTE_MS },
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText('Clinic Overview')).not.toBeInTheDocument();
+    expect(screen.queryByText('Hospital Overview')).not.toBeInTheDocument();
   });
 
   it('serves the System Logs page at /admin/logs', async () => {
@@ -148,7 +149,7 @@ describe('the admin area index', () => {
     ).toBeInTheDocument();
   });
 
-  it('serves the Clinic Overview at /admin/clinic', async () => {
+  it('serves the Hospital Overview at /admin/clinic', async () => {
     renderAt(routes.admin.clinic);
 
     // The clinic page titles itself with the CLINIC'S NAME, which only arrives

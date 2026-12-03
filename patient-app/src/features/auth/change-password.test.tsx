@@ -160,7 +160,7 @@ describe('a failed change lands where the patient can act on it', () => {
       Object.assign(new Error('API error: network'), { kind: 'network' as const }),
     );
     expect(mapped.fields.currentPassword).toBeUndefined();
-    expect(render(mapped.banner)).toContain("couldn't reach");
+    expect(render(mapped.banner)).toContain("couldn't connect");
   });
 });
 

@@ -1,9 +1,15 @@
 import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 
-import { LocaleProvider } from '@/i18n';
+import { LocaleProvider, loadCatalogue, setFormatLocale } from '@/i18n';
+import { setPreference } from '@/services/preferences';
 
 import { DashboardGreeting } from './DashboardGreeting';
+
+afterEach(() => {
+  window.localStorage.clear();
+  setFormatLocale('en');
+});
 
 /**
  * The greeting is the dashboard's heading on the page ground, not a band of
@@ -22,6 +28,39 @@ describe('DashboardGreeting', () => {
     renderGreeting();
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/Dr\. Amelia Chen/);
     expect(screen.getByText(/5 appointments today/)).toBeInTheDocument();
+  });
+
+  /*
+   * The signed-in name travels first-strong isolated (FSI … PDI): an Arabic
+   * name inside the English greeting keeps its own order, and a Latin name
+   * ending in "Jr." or a digit does not pull the Arabic comma into itself.
+   * Exactly once — the caller passes the raw name.
+   */
+  it('isolates an Arabic name inside the English greeting', () => {
+    render(
+      <LocaleProvider>
+        <DashboardGreeting name="د. فاطمة الزهراء" />
+      </LocaleProvider>,
+    );
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading.textContent).toMatch(/^Good (morning|afternoon|evening), ⁨د\. فاطمة الزهراء⁩$/);
+  });
+
+  it('isolates a Latin name inside the Arabic greeting', async () => {
+    await loadCatalogue('ar');
+    setPreference('locale', 'ar');
+    render(
+      <LocaleProvider>
+        <DashboardGreeting name="Dr. Amelia Chen Jr." />
+      </LocaleProvider>,
+    );
+    const heading = screen.getByRole('heading', { level: 1 });
+    expect(heading.textContent).toMatch(
+      /^(صباح الخير|نهارك سعيد|مساء الخير)، ⁨Dr\. Amelia Chen Jr\.⁩$/,
+    );
+    // Once, not twice: one FSI and one PDI.
+    expect(heading.textContent?.match(/⁨/g)).toHaveLength(1);
+    expect(heading.textContent?.match(/⁩/g)).toHaveLength(1);
   });
 
   it('draws no tinted band, border or card behind itself', () => {

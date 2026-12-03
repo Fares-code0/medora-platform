@@ -203,7 +203,7 @@ export const ar: Messages = {
   'nav.reports': 'التقارير',
 
   // Navigation — administrator
-  'nav.clinicOverview': 'نظرة عامة على العيادة',
+  'nav.clinicOverview': 'نظرة عامة على المستشفى',
   'nav.section.liveOperations': 'العمليات الجارية',
   'nav.doctors': 'الأطباء',
   'nav.queue': 'قائمة الانتظار',
@@ -221,7 +221,7 @@ export const ar: Messages = {
   'nav.communications': 'مراقبة المراسلات',
   'nav.logs': 'سجلات النظام',
   'nav.announcements': 'الإعلانات',
-  'nav.policies': 'سياسات العيادة',
+  'nav.policies': 'سياسات المستشفى',
   'nav.templates': 'قوالب المستندات',
   'nav.section.account': 'الحساب',
 
@@ -442,7 +442,7 @@ export const ar: Messages = {
   /* ── Administration sections (SECTION_META) ───────────────── */
   'admin.section.overview': 'نظرة عامة',
   'admin.section.overview.description': 'صحة المنصة والتنبيهات الأمنية والأعمال التي تنتظرك.',
-  'admin.section.clinic': 'نظرة عامة على العيادة',
+  'admin.section.clinic': 'نظرة عامة على المستشفى',
   'admin.section.clinic.description': 'لمحة مباشرة عن نشاط العيادة اليوم ومعدل الاستخدام.',
   'admin.section.doctors': 'الأطباء',
   'admin.section.doctors.description': 'انضمام الأطباء والتحقق منهم ووضع كل طبيب على المنصة.',
@@ -471,7 +471,7 @@ export const ar: Messages = {
   'admin.section.resources.description': 'المعدات ومخزون المستهلكات في العيادة.',
   'admin.section.announcements': 'الإعلانات',
   'admin.section.announcements.description': 'إشعارات داخلية لفريق العيادة.',
-  'admin.section.policies': 'سياسات العيادة',
+  'admin.section.policies': 'سياسات المستشفى',
   'admin.section.policies.description': 'سياسات التشغيل ووثائق الامتثال.',
   'admin.section.templates': 'قوالب المستندات',
   'admin.section.templates.description': 'قوالب مستندات سريرية قابلة لإعادة الاستخدام.',
@@ -1119,6 +1119,8 @@ export const ar: Messages = {
   'rescheduleRequests.listLabel': 'طلبات تغيير الموعد المعلّقة',
   'rescheduleRequests.unknownPatient': 'الموعد {reference}',
   'rescheduleRequests.unavailable': 'غير متوفر',
+  'rescheduleRequests.zone.device':
+    'الأوقات بتوقيت المنطقة الزمنية لهذا الجهاز، إذ وصل هذا الطلب دون منطقة مستشفاه.',
   'rescheduleRequests.field.current': 'الوقت الحالي',
   'rescheduleRequests.field.requested': 'الوقت المطلوب',
   'rescheduleRequests.field.received': 'تاريخ الاستلام',
@@ -1129,6 +1131,12 @@ export const ar: Messages = {
   'rescheduleRequests.status.rejected': 'مرفوض',
   'rescheduleRequests.status.withdrawn': 'مسحوب',
   'rescheduleRequests.status.superseded': 'لم يعد ساريًا',
+  'rescheduleRequests.status.expired': 'منتهي الصلاحية',
+  'rescheduleRequests.forbidden.title': 'لا يمكنك عرض طلبات تغيير المواعيد هنا',
+  'rescheduleRequests.forbidden.body':
+    'لا يملك حسابك صلاحية الوصول إلى هذه القائمة في هذا المستشفى. لن تغيّر إعادة المحاولة ذلك؛ اطلب من المسؤول إن كنت بحاجة إليها.',
+  'rescheduleRequests.forbidden.noHospital':
+    'حسابك غير مرتبط بمكتب استقبال في أي مستشفى، لذا لا توجد قائمة لعرضها. اطلب من المسؤول ربط حسابك بمستشفى.',
   'rescheduleRequests.approve': 'قبول',
   'rescheduleRequests.approveLabel': 'قبول طلب تغيير الموعد للمريض {patient}',
   'rescheduleRequests.reject': 'رفض',
@@ -1156,6 +1164,8 @@ export const ar: Messages = {
   'rescheduleRequests.error.notPending':
     'لم يعد هذا الطلب معلّقًا: سحبه المريض، أو تغيّر الموعد، أو بُتّ فيه مسبقًا. حُدّثت القائمة.',
   'rescheduleRequests.error.notFound': 'لم يعد هذا الطلب في جدولك. حُدّثت القائمة.',
+  'rescheduleRequests.error.notFoundDesk':
+    'لم يعد هذا الطلب في قائمة هذا المستشفى. حُدّثت القائمة.',
   'rescheduleRequests.error.stale':
     'تغيّر الموعد أثناء اتخاذك القرار. حُدّثت القائمة؛ حاول مرة أخرى.',
   'rescheduleRequests.error.generic': 'لم يتغيّر شيء. حاول مرة أخرى.',
@@ -1431,6 +1441,7 @@ export const ar: Messages = {
   'appointments.refusal.slotConflict':
     'هذا الوقت غير متاح: إنه خارج ساعات عملك، أو ضمن إجازتك، أو يتداخل مع موعد آخر. لم يتغيّر شيء.',
   'appointments.calendar.otherZone': 'بتوقيت {zone}',
+  'appointments.calendar.labelSeparator': '، ',
   'appointments.booking.notBooked': 'لم يُحجز الموعد',
   'appointments.booking.limitReached':
     'لدى هذا المريض بالفعل الحد الأقصى المسموح به من المواعيد القادمة. لم يُحجز شيء.',
@@ -1450,6 +1461,8 @@ export const ar: Messages = {
     'تظهر أسماء المرضى والأوقات الحالية بعد تحميله. لا يزال بإمكانك البتّ في كل طلب.',
   'rescheduleRequests.bookError.retry': 'حاول مرة أخرى',
   'accountLink.error.rateLimitedFor': 'محاولات كثيرة جدًا. حاول مرة أخرى بعد {seconds} ثانية.',
+  'accountLink.error.limiterUnavailableFor':
+    'ربط الحسابات غير متاح مؤقتًا. حاول مرة أخرى بعد {seconds} ثانية.',
   'admin.refusal.notAccepted': 'لم تقبل المنصة هذا التغيير. لم يتغيّر شيء.',
   'admin.refusal.validation': 'لم يقبل الخادم هذه التفاصيل. راجعها ثم حاول مرة أخرى.',
   'admin.refusal.forbidden': 'لا يملك حسابك الصلاحية التي يتطلبها هذا الإجراء. لم يتغيّر شيء.',
@@ -1479,4 +1492,41 @@ export const ar: Messages = {
   'appointmentStatus.noShow': 'لم يحضر',
   'appointmentStatus.awaitingPatient': 'بانتظار المريض',
   'oversight.status.all': 'كل الحالات',
+  'appointmentDetail.title': 'الموعد {reference}',
+  'appointmentDetail.viewPatient': 'عرض المريض',
+  'appointmentDetail.newPatient': 'مريض جديد',
+  'appointmentDetail.followUp': 'متابعة',
+  'appointmentDetail.date': 'التاريخ',
+  'appointmentDetail.time': 'الوقت',
+  'appointmentDetail.visitType': 'نوع الزيارة',
+  'appointmentDetail.department': 'القسم',
+  'appointmentDetail.doctor': 'الطبيب',
+  'appointmentDetail.reference': 'رقم الموعد',
+  'appointmentDetail.visitReason': 'سبب الزيارة',
+  'appointmentDetail.notes': 'الملاحظات',
+  'appointmentDetail.noNotes': 'لا توجد ملاحظات لهذا الموعد.',
+  'appointmentDetail.attachments': 'المرفقات',
+  'appointmentDetail.noAttachments':
+    'لا توجد مرفقات — رفع الملفات متاح عند توفّر خدمة الملفات في الخادم.',
+  'appointmentDetail.sendMessage': 'إرسال رسالة',
+  'appointmentDetail.hospital': 'المستشفى',
+  'appointmentDetail.hospitalNone': 'لا يوجد مستشفى مسجَّل',
+  'appointmentDetail.zone.fallback':
+    'تُعرض الأوقات بالمنطقة الزمنية الافتراضية للمنصة ({zone}) لأن المنطقة الزمنية لمستشفى هذا الموعد غير متاحة.',
+  'appointmentDetail.zone.fallbackUnknown':
+    'المنطقة الزمنية لمستشفى هذا الموعد غير متاحة، لذا قد لا تطابق أوقاته توقيت المستشفى.',
+  'appointmentDetail.reschedule.title': 'طلب تغيير الموعد',
+  'appointmentDetail.reschedule.loading': 'جارٍ تحميل طلب تغيير الموعد',
+  'appointmentDetail.reschedule.none': 'لم يطلب المريض تغيير هذا الموعد.',
+  'appointmentDetail.reschedule.error': 'تعذّر التحقق من وجود طلب لتغيير الموعد',
+  'appointmentDetail.reschedule.retry': 'حاول مرة أخرى',
+  'appointmentDetail.reschedule.unavailable': 'طلب تغيير الموعد غير متاح',
+  'appointmentDetail.reschedule.forbidden': 'لا يمكن لحسابك عرض طلبات تغيير هذا الموعد.',
+  'appointmentDetail.reschedule.notFound': 'لم يعد هذا الموعد ضمن جدولك.',
+  'appointmentDetail.reschedule.stale': 'قد لا تكون هذه المعلومات محدَّثة: لم يكتمل آخر تحقق.',
+  'appointmentDetail.reschedule.review': 'مراجعة في طلبات تغيير المواعيد',
+  'appointments.calendar.today': 'اليوم',
+  'appointments.calendar.previous': 'الفترة السابقة',
+  'appointments.calendar.next': 'الفترة التالية',
+  'appointments.calendar.jumpTo': 'الانتقال إلى تاريخ',
 };
