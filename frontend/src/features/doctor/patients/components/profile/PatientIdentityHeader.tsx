@@ -14,6 +14,7 @@ import { Alert } from '@/components/feedback';
 import { PAGE_TITLE_CLASS } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import { Avatar, Button, Card, Dropdown, IconButton } from '@/components/ui';
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { dataErrorReportService } from '@/features/shared-domain/data-error-reports';
 import {
   PATIENT_STATUS_META,
@@ -104,15 +105,17 @@ export function PatientIdentityHeader({
             <Button variant="secondary" leadingIcon={FileText} onClick={onViewRecord}>
               Medical record
             </Button>
-            <Button
-              variant="ai"
-              leadingIcon={MedoraAiLogo}
-              onClick={() =>
-                navigate(`${routes.doctor.assistant}?context=patient&patientId=${patient.id}`)
-              }
-            >
-              Medora AI
-            </Button>
+            {isAiAssistantAvailable() ? (
+              <Button
+                variant="ai"
+                leadingIcon={MedoraAiLogo}
+                onClick={() =>
+                  navigate(`${routes.doctor.assistant}?context=patient&patientId=${patient.id}`)
+                }
+              >
+                Medora AI
+              </Button>
+            ) : null}
             <Dropdown
               align="end"
               menuLabel={`More actions for ${patient.name}`}

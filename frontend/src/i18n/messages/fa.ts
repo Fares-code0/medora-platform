@@ -335,6 +335,11 @@ export const fa: PartialMessages = {
   'doctorDashboard.noSource.satisfaction':
     'سرور مدورا هنوز نظرسنجی‌های رضایت بیماران را ارائه نمی‌دهد.',
   'doctorDashboard.noSource.activity': 'سرور مدورا هنوز فهرست فعالیت‌های اخیر را ارائه نمی‌دهد.',
+  'ai.unavailable.title': 'Medora AI در دسترس نیست',
+  'ai.unavailable.body':
+    'دستیار هوش مصنوعی هنوز در این استقرار در دسترس نیست. هیچ چیزی تولید یا ذخیره نمی‌شود و هیچ داده بیماری به دستیار ارسال نمی‌شود.',
+  'ai.unavailable.back': 'بازگشت به نمای کلی',
+  'doctorDashboard.ai.unavailable': 'Medora AI هنوز در این استقرار در دسترس نیست.',
   'doctorDashboard.ai.body':
     'سوابق را خلاصه کنید، پیش‌نویس یادداشت ویزیت بنویسید و نتایج آزمایش را تفسیر کنید؛ همیشه پیش از ورود به پرونده، خودتان بازبینی می‌کنید.',
   'doctorDashboard.ai.disclaimer': 'Medora AI از قضاوت بالینی پشتیبانی می‌کند، اما هرگز جای آن را نمی‌گیرد.',

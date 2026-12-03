@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { DashboardWidget } from '@/components/patterns';
 import { Button } from '@/components/ui';
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
@@ -70,13 +71,15 @@ export function QuickActionsWidget({ menu, className }: Partial<DashboardWidgetS
         >
           {t('doctorDashboard.quick.orderLab')}
         </Button>
-        <Button
-          variant="ai"
-          leadingIcon={MedoraAiLogo}
-          onClick={() => navigate(routes.doctor.assistant)}
-        >
-          {t('shell.openAssistant')}
-        </Button>
+        {isAiAssistantAvailable() ? (
+          <Button
+            variant="ai"
+            leadingIcon={MedoraAiLogo}
+            onClick={() => navigate(routes.doctor.assistant)}
+          >
+            {t('shell.openAssistant')}
+          </Button>
+        ) : null}
         <Button
           variant="secondary"
           leadingIcon={MessageSquarePlus}

@@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/api/client';
 import { sessionPolicy } from '@/configs/session';
 import { authService } from '@/features/auth/service';
+import { readConversations } from '@/features/doctor/ai/mock/conversation-store';
 import { LEGACY_AI_STORAGE_KEYS } from '@/features/doctor/ai/model/session-storage';
-import { readConversations, readSettings, writeSettings } from '@/features/doctor/ai/model/store';
+import { readSettings, writeSettings } from '@/features/doctor/ai/model/store';
 import { DEFAULT_AI_SETTINGS } from '@/features/doctor/ai/model/types';
 import { aiService } from '@/features/doctor/ai/service';
 import {
