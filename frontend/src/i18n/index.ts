@@ -56,6 +56,7 @@ export {
 } from './focus-after-remount';
 export {
   formatDate,
+  formatDateRangeWith,
   formatDateTime,
   formatDateWith,
   formatLocale,

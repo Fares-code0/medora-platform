@@ -1,5 +1,5 @@
 import { StatusBadge } from '@/components/patterns';
-import { isolate, isolateLtr, useT } from '@/i18n';
+import { isolate, isolateLtr, useT, useTx } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { formatTimeIn } from '../../model/clinic-time';
@@ -32,6 +32,7 @@ export function CalendarAppointmentCard({
   timeZone = null,
 }: CalendarAppointmentCardProps) {
   const t = useT();
+  const tx = useTx();
   const formatTime = (iso: string) => formatTimeIn(iso, appointment.timeZone ?? timeZone);
   /*
    * QA M3: the calendar files and rows every card on its own (the clinic's)
@@ -46,6 +47,7 @@ export function CalendarAppointmentCard({
       ? t('appointments.calendar.otherZone', { zone: isolateLtr(ownZone) })
       : null;
   const statusMeta = APPOINTMENT_STATUS_META[appointment.status];
+  const statusLabel = t(statusMeta.labelKey);
   const isMuted = appointment.status === 'cancelled' || appointment.status === 'no-show';
   const showPriority = appointment.priority === 'high' || appointment.priority === 'urgent';
 
@@ -71,7 +73,7 @@ export function CalendarAppointmentCard({
     const label = [
       `${when} ${isolate(appointment.patient.name)}`,
       ...hospitalText(isolate),
-      statusMeta.label,
+      statusLabel,
     ].join(separator);
     // The tooltip is for sighted pointer users, so it carries no invisible
     // isolates; it sits on the content, not the button, so a screen reader
@@ -79,7 +81,7 @@ export function CalendarAppointmentCard({
     const tooltip = [
       `${when} ${appointment.patient.name}`,
       ...hospitalText((name) => name),
-      statusMeta.label,
+      statusLabel,
     ].join(separator);
     return (
       <button
@@ -126,14 +128,35 @@ export function CalendarAppointmentCard({
         isMuted && 'opacity-60',
       )}
     >
-      <span className="flex items-center justify-between gap-2">
-        <span className="font-mono text-caption text-text-secondary tabular-nums">
-          {formatTime(appointment.dateTime)} · {appointment.durationMin}m
+      {/*
+       * One compact line. Only the clock digits are monospaced: a localized
+       * duration («لمدة 30 دقيقة», «به مدت 30 دقیقه») set in the mono face
+       * letter-spaced the Arabic script and wrapped the line two or three
+       * times in a week column. The words take the normal face, and the line
+       * truncates rather than wraps; the badge wraps beneath it when the
+       * column is too narrow for both.
+       */}
+      <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span
+          data-time-line=""
+          className="min-w-0 max-w-full truncate whitespace-nowrap text-caption text-text-secondary"
+        >
+          {tx('appointments.calendar.timeAndDuration', {
+            time: (
+              <span data-time="" className="font-mono tabular-nums">
+                {formatTime(appointment.dateTime)}
+              </span>
+            ),
+            duration: t('appointments.durationMinutes', {
+              minutes: appointment.durationMin,
+              count: appointment.durationMin,
+            }),
+          })}
         </span>
         {showPriority ? (
           <StatusBadge
             status={APPOINTMENT_PRIORITY_META[appointment.priority].kind}
-            label={APPOINTMENT_PRIORITY_META[appointment.priority].label}
+            label={t(APPOINTMENT_PRIORITY_META[appointment.priority].labelKey)}
           />
         ) : null}
       </span>
@@ -147,9 +170,16 @@ export function CalendarAppointmentCard({
       </span>
       {/* #101: Day/Week cards have the width for the hospital as its own line. */}
       <AppointmentHospitalLine appointment={appointment} className="max-w-full" />
-      <span className="flex items-center justify-between gap-2">
-        <span className="truncate text-caption text-text-tertiary">{appointment.visitType}</span>
-        <StatusBadge status={statusMeta.kind} label={statusMeta.label} />
+      {/* Wraps instead of squeezing: on a narrow week column the status badge
+          drops beneath the visit type rather than cutting it to one letter. */}
+      <span className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <span
+          data-visit-type=""
+          className="max-w-full shrink-0 truncate text-caption text-text-tertiary"
+        >
+          {appointment.visitType}
+        </span>
+        <StatusBadge status={statusMeta.kind} label={statusLabel} />
       </span>
     </button>
   );

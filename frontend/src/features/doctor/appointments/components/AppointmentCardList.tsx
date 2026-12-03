@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Card } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import type { Appointment, AppointmentAction } from '../model/types';
@@ -41,6 +42,7 @@ export function AppointmentCardList({
   emptyState,
   timeZone = null,
 }: AppointmentCardListProps) {
+  const t = useT();
   if (loading) {
     return (
       <div aria-busy="true" className="flex flex-col gap-3">
@@ -59,7 +61,7 @@ export function AppointmentCardList({
 
   if (error) {
     return (
-      <ErrorState title={error.title ?? "Couldn't load appointments"} onRetry={error.onRetry} />
+      <ErrorState title={error.title ?? t('appointments.page.loadError')} onRetry={error.onRetry} />
     );
   }
 
@@ -85,23 +87,28 @@ export function AppointmentCardList({
               <AppointmentPriorityBadge appointment={appointment} />
             </div>
             <FactGrid className="mt-3">
-              <Fact label="Appointment">
+              <Fact label={t('appointments.card.appointment')}>
                 <span className="font-mono">{appointment.id}</span>
               </Fact>
-              <Fact label="MRN">
+              <Fact label={t('appointments.column.mrn')}>
                 <span className="font-mono">{appointment.patient.mrn}</span>
               </Fact>
-              <Fact label="When">
-                {formatDateIn(appointment.dateTime, appointment.timeZone ?? timeZone)} ·{' '}
-                {formatTimeIn(appointment.dateTime, appointment.timeZone ?? timeZone)}
+              <Fact label={t('appointments.card.when')}>
+                {t('appointments.card.dateTime', {
+                  date: formatDateIn(appointment.dateTime, appointment.timeZone ?? timeZone),
+                  time: formatTimeIn(appointment.dateTime, appointment.timeZone ?? timeZone),
+                })}
                 {/* #101: the hospital under the time, as in the table's Time cell. */}
                 <AppointmentHospitalLine appointment={appointment} className="max-w-full" />
               </Fact>
-              <Fact label="Duration">
-                <span dir="ltr">{appointment.durationMin} min</span>
+              <Fact label={t('appointments.column.duration')}>
+                {t('appointments.durationMinutes', {
+                  minutes: appointment.durationMin,
+                  count: appointment.durationMin,
+                })}
               </Fact>
-              <Fact label="Type">{appointment.visitType}</Fact>
-              <Fact label="Department">{appointment.department}</Fact>
+              <Fact label={t('appointments.card.type')}>{appointment.visitType}</Fact>
+              <Fact label={t('appointments.column.department')}>{appointment.department}</Fact>
             </FactGrid>
           </Card>
         </li>

@@ -88,6 +88,21 @@ export function formatDateWith(
   return dateFormatter(options, locale).format(toDate(value));
 }
 
+/**
+ * A date range in the active language, shaped by `Intl` rather than by a
+ * hand-built "start – end, year": the language decides the separator, which
+ * parts it shares ("Dec 7 – 13, 2026", «7–13 ديسمبر 2026»), and its own
+ * punctuation — no Latin comma in Arabic or Persian.
+ */
+export function formatDateRangeWith(
+  start: DateInput,
+  end: DateInput,
+  options: Intl.DateTimeFormatOptions,
+  locale: Locale = activeLocale,
+): string {
+  return dateFormatter(options, locale).formatRange(toDate(start), toDate(end));
+}
+
 /** "Mar 12, 2026" · "12 مارس 2026" · "12 mars 2026" */
 export function formatDate(value: DateInput, locale: Locale = activeLocale): string {
   return formatDateWith(value, { day: 'numeric', month: 'short', year: 'numeric' }, locale);

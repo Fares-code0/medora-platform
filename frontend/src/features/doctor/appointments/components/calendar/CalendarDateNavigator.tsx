@@ -1,7 +1,7 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { Button, IconButton, Input } from '@/components/ui';
-import { formatDateWith, useT } from '@/i18n';
+import { formatDateRangeWith, formatDateWith, useT } from '@/i18n';
 
 import type { AppointmentsView } from '../../hooks/useAppointmentListState';
 import { clinicToday } from '../../model/booking';
@@ -31,16 +31,14 @@ const DAY_LABEL: Intl.DateTimeFormatOptions = {
   month: 'long',
   year: 'numeric',
 };
-const SHORT_DAY: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
+const WEEK_RANGE: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' };
 
 function rangeLabel(view: AppointmentsView, date: DateKey): string {
   if (view === 'month') return formatDateWith(parseDateKey(date), MONTH_LABEL);
   if (view === 'week') {
     const start = startOfWeek(date);
-    return `${formatDateWith(parseDateKey(start), SHORT_DAY)} – ${formatDateWith(
-      parseDateKey(addDays(start, 6)),
-      SHORT_DAY,
-    )}, ${String(parseDateKey(start).getFullYear())}`;
+    // Intl shapes the range: the language's own separator and punctuation.
+    return formatDateRangeWith(parseDateKey(start), parseDateKey(addDays(start, 6)), WEEK_RANGE);
   }
   return formatDateWith(parseDateKey(date), DAY_LABEL);
 }

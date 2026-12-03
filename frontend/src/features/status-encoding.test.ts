@@ -428,7 +428,8 @@ describe('non-status direct Badge consumers are untouched', () => {
     ['features/admin/patients/AccessGrid.tsx', 'SCOPE_LABEL'],
     ['features/admin/sections/PoliciesSection.tsx', 'policy.version'],
     ['features/doctor/labs/components/LabCells.tsx', 'test.category'],
-    ['features/doctor/appointments/components/AppointmentCells.tsx', 'New'],
+    // The "New" badge's text is its catalogue key now (`t('appointments.patient.newBadge')`).
+    ['features/doctor/appointments/components/AppointmentCells.tsx', 'appointments.patient.newBadge'],
     ['features/doctor/medical-records/components/detail/RecordDiagnosesSection.tsx', 'Primary'],
   ] as const;
 

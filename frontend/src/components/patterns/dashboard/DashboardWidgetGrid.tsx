@@ -101,7 +101,7 @@ export function DashboardWidgetGrid<TId extends string, TProps extends object>({
                 menu={[
                   {
                     id: 'remove',
-                    label: 'Remove from dashboard',
+                    label: t('dashboard.removeWidget'),
                     icon: EyeOff,
                     onSelect: () => {
                       onRemove(id);

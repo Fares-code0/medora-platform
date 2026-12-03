@@ -3,6 +3,7 @@ import { History } from 'lucide-react';
 import { EmptyState } from '@/components/feedback';
 import { DashboardWidget } from '@/components/patterns';
 import type { MenuEntry } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import type { ActivityEntry } from '../model/mock-data';
 
@@ -29,21 +30,22 @@ export function RecentActivityWidget({
   menu?: readonly MenuEntry[] | undefined;
   className?: string | undefined;
 }) {
+  const t = useT();
   return (
     <DashboardWidget
-      title="Recent activity"
+      title={t('doctorDashboard.widget.activity.title')}
       menu={menu}
       className={className}
       loading={loading}
       error={error}
       empty={
         entries === null ? (
-          <NoSourceYet what="a recent-activity feed" />
+          <NoSourceYet bodyKey="doctorDashboard.noSource.activity" />
         ) : entries.length === 0 ? (
           <EmptyState
             icon={History}
-            title="No recent activity"
-            description="Notes you sign, prescriptions you issue and lab results released to you appear here."
+            title={t('doctorDashboard.activity.emptyTitle')}
+            description={t('doctorDashboard.activity.emptyBody')}
           />
         ) : undefined
       }

@@ -1,4 +1,5 @@
 import { type DataTableColumn } from '@/components/ui';
+import { formatLocale, translate, type TranslateFn } from '@/i18n';
 
 import { formatDateIn, formatTimeIn, relativeDayIn } from '../model/clinic-time';
 import { type Appointment, type AppointmentAction } from '../model/types';
@@ -37,19 +38,25 @@ export function buildAppointmentColumns(callbacks: {
    * device's. A row that carries its own hospital's zone uses that instead.
    */
   timeZone?: string | null;
+  /**
+   * The page's translator: headers and the duration are in the active
+   * language. Without one, the active format locale is read directly.
+   */
+  t?: TranslateFn;
 }): ReadonlyArray<DataTableColumn<Appointment>> {
   const zone = callbacks.timeZone ?? null;
+  const t: TranslateFn = callbacks.t ?? ((key, params) => translate(formatLocale(), key, params));
   return [
     {
       id: 'id',
-      header: 'ID',
+      header: t('appointments.column.id'),
       sortable: true,
       mono: true,
       cell: (a) => <span className="whitespace-nowrap">{a.id}</span>,
     },
     {
       id: 'patient',
-      header: 'Patient',
+      header: t('appointments.column.patient'),
       sortable: true,
       width: '240px',
       // The floor is on the content, not only the column: the name truncates
@@ -71,13 +78,13 @@ export function buildAppointmentColumns(callbacks: {
     },
     {
       id: 'mrn',
-      header: 'MRN',
+      header: t('appointments.column.mrn'),
       mono: true,
       cell: (a) => <span className="whitespace-nowrap">{a.patient.mrn}</span>,
     },
     {
       id: 'date',
-      header: 'Date',
+      header: t('appointments.column.date'),
       sortable: true,
       // Single line for the same reason as the patient cell: the date is
       // the datum, the relative label ("Today") is metadata riding beside
@@ -95,7 +102,7 @@ export function buildAppointmentColumns(callbacks: {
     },
     {
       id: 'time',
-      header: 'Time',
+      header: t('appointments.column.time'),
       /*
        * The hospital (#101) rides under the time as a secondary line: the time
        * is read on that hospital's clock, so the two belong together, and no
@@ -113,23 +120,23 @@ export function buildAppointmentColumns(callbacks: {
     },
     {
       id: 'duration',
-      header: 'Duration',
+      header: t('appointments.column.duration'),
       sortable: true,
       numeric: true,
       cell: (a) => (
-        <span className="whitespace-nowrap" dir="ltr">
-          {`${String(a.durationMin)} min`}
+        <span className="whitespace-nowrap">
+          {t('appointments.durationMinutes', { minutes: a.durationMin, count: a.durationMin })}
         </span>
       ),
     },
     {
       id: 'status',
-      header: 'Status',
+      header: t('appointments.column.status'),
       cell: (a) => <AppointmentStatusBadge appointment={a} />,
     },
     {
       id: 'priority',
-      header: 'Priority',
+      header: t('appointments.column.priority'),
       sortable: true,
       cell: (a) => <AppointmentPriorityBadge appointment={a} />,
     },
@@ -138,17 +145,17 @@ export function buildAppointmentColumns(callbacks: {
       // Without this the two longest values ("Medication review", "Annual
       // check-up") wrap, and a single wrapped cell sets the height of
       // every row in the worklist.
-      header: 'Visit type',
+      header: t('appointments.column.visitType'),
       cell: (a) => <span className="whitespace-nowrap">{a.visitType}</span>,
     },
     {
       id: 'department',
-      header: 'Department',
+      header: t('appointments.column.department'),
       cell: (a) => <span className="whitespace-nowrap">{a.department}</span>,
     },
     {
       id: 'actions',
-      header: 'Actions',
+      header: t('appointments.column.actions'),
       align: 'right',
       width: '110px',
       cell: (a) => (

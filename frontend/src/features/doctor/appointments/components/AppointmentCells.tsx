@@ -17,6 +17,7 @@ import {
  */
 
 export function AppointmentPatientCell({ appointment }: { appointment: Appointment }) {
+  const t = useT();
   /*
    * One line, not two. The stacked name-over-demographics block was the
    * tallest cell in the row and set the height of the whole worklist; age
@@ -26,15 +27,22 @@ export function AppointmentPatientCell({ appointment }: { appointment: Appointme
   return (
     <div className="flex items-center gap-2">
       <Avatar name={appointment.patient.name} size="xs" decorative />
-      <span className="truncate text-body-sm font-medium text-text-primary">
+      <span dir="auto" className="truncate text-body-sm font-medium text-text-primary">
         {appointment.patient.name}
       </span>
       <span className="shrink-0 text-caption text-text-tertiary tabular-nums">
-        <span dir="ltr">
-          {appointment.patient.age} · {appointment.patient.gender === 'female' ? 'F' : 'M'}
-        </span>
+        {t('appointments.patient.ageSex', {
+          age: t('appointments.patient.age', { count: appointment.patient.age }),
+          sex: t(
+            appointment.patient.gender === 'female'
+              ? 'appointments.patient.femaleShort'
+              : 'appointments.patient.maleShort',
+          ),
+        })}
       </span>
-      {appointment.isNewPatient ? <Badge variant="info">New</Badge> : null}
+      {appointment.isNewPatient ? (
+        <Badge variant="info">{t('appointments.patient.newBadge')}</Badge>
+      ) : null}
     </div>
   );
 }
@@ -85,8 +93,9 @@ export function AppointmentHospitalLine({
 }
 
 export function AppointmentStatusBadge({ appointment }: { appointment: Appointment }) {
+  const t = useT();
   const meta = APPOINTMENT_STATUS_META[appointment.status];
-  return <StatusBadge status={meta.kind} label={meta.label} />;
+  return <StatusBadge status={meta.kind} label={t(meta.labelKey)} />;
 }
 
 /**
@@ -105,10 +114,12 @@ export function AppointmentStatusBadge({ appointment }: { appointment: Appointme
  * cannot. It also keeps priority off colour alone, per WCAG 1.4.1.
  */
 export function AppointmentPriorityBadge({ appointment }: { appointment: Appointment }) {
+  const t = useT();
   const meta = APPOINTMENT_PRIORITY_META[appointment.priority];
+  const label = t(meta.labelKey);
 
   if (appointment.priority !== 'high' && appointment.priority !== 'urgent') {
-    return <span className="text-caption text-text-tertiary">{meta.label}</span>;
+    return <span className="text-caption text-text-tertiary">{label}</span>;
   }
 
   const isUrgent = appointment.priority === 'urgent';
@@ -121,7 +132,7 @@ export function AppointmentPriorityBadge({ appointment }: { appointment: Appoint
       )}
     >
       <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2.25} />
-      {meta.label}
+      {label}
     </span>
   );
 }

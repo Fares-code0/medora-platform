@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppProviders } from '@/app/providers';
-import { loadCatalogue, setFormatLocale, wallClockIn } from '@/i18n';
+import { isolateLtr, loadCatalogue, setFormatLocale, wallClockIn } from '@/i18n';
 import { setPreference } from '@/services/preferences';
 
 import { WEEKDAYS, type WeeklyAvailability } from '../model/availability';
@@ -86,7 +86,8 @@ function renderBook(entry = '/doctor/appointments') {
 
 async function openRowMenu(id: string) {
   await userEvent.click(
-    await screen.findByRole('button', { name: `More actions for ${id}` }, LOAD),
+    // The ID travels LTR-isolated inside the label (bidi-safe in Arabic).
+    await screen.findByRole('button', { name: `More actions for ${isolateLtr(id)}` }, LOAD),
   );
   return screen.findByRole('menu');
 }
@@ -265,8 +266,16 @@ describe('AppointmentsPage — transitions', () => {
       );
       renderBook();
 
-      const menu = await openRowMenu('APT-3001');
-      await userEvent.click(within(menu).getByRole('menuitem', { name: /Approve/ }));
+      // The row menu is Arabic too now, trigger and transitions alike.
+      await userEvent.click(
+        await screen.findByRole(
+          'button',
+          { name: `مزيد من الإجراءات لـ ${isolateLtr('APT-3001')}` },
+          LOAD,
+        ),
+      );
+      const menu = await screen.findByRole('menu');
+      await userEvent.click(within(menu).getByRole('menuitem', { name: 'قبول' }));
 
       expect(await screen.findByText(/أُكِّد/, undefined, LOAD)).toHaveTextContent('APT-3001');
       expect(screen.queryByText('APT-3001 confirmed')).not.toBeInTheDocument();

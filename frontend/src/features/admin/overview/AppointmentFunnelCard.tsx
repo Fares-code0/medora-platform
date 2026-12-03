@@ -1,6 +1,7 @@
 import { Filter } from 'lucide-react';
 
 import { Skeleton } from '@/components/feedback';
+import { useT } from '@/i18n';
 
 import { AsyncSection, Panel } from '../components/primitives';
 
@@ -35,10 +36,11 @@ export function AppointmentFunnelCard({
   menu,
   className,
 }: AppointmentFunnelCardProps) {
+  const t = useT();
   return (
     <Panel
-      title="Appointment funnel"
-      description="Last 7 days"
+      title={t('adminOverview.widget.funnel.title')}
+      description={t('adminOverview.funnel.window')}
       icon={Filter}
       tone="success"
       menu={menu}
@@ -51,9 +53,7 @@ export function AppointmentFunnelCard({
         skeleton={<FunnelSkeleton />}
       >
         {funnel.window7dTotal === 0 ? (
-          <p className="text-body-sm text-text-secondary">
-            No appointments in the last 7 days — no basis to quote a rate.
-          </p>
+          <p className="text-body-sm text-text-secondary">{t('adminOverview.funnel.empty')}</p>
         ) : (
           <Stages funnel={funnel} />
         )}
@@ -65,6 +65,7 @@ export function AppointmentFunnelCard({
 function Stages({ funnel }: { funnel: AppointmentFunnel }) {
   // Bars are drawn against the widest stage, not against the window total, so
   // the top stage always fills the track and the drop-off is what varies.
+  const t = useT();
   const top = funnel.stages[0]?.value ?? 0;
 
   return (
@@ -91,7 +92,11 @@ function Stages({ funnel }: { funnel: AppointmentFunnel }) {
         ))}
       </ul>
       <p className="text-caption text-text-tertiary tabular-nums">
-        {`${String(funnel.cancellationRate7d)}% cancelled · ${String(funnel.noShowRate7d)}% no-show, of ${String(funnel.window7dTotal)} appointments`}
+        {t('adminOverview.funnel.rates', {
+          cancelled: funnel.cancellationRate7d,
+          noShow: funnel.noShowRate7d,
+          count: funnel.window7dTotal,
+        })}
       </p>
     </div>
   );
