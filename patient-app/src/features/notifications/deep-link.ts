@@ -46,6 +46,18 @@ import type { RootStackParamList } from '@/navigation/routes';
 const SCHEME = 'medora://';
 
 /**
+ * The public appointment id (`APT-<digits>`, the backend's
+ * `appointments.public_id`). Notification links carry public ids only: a
+ * uuid, a malformed or an overlong id is refused here, so an internal id
+ * can never open a detail screen.
+ */
+const APPOINTMENT_PUBLIC_ID = /^APT-\d{1,12}$/;
+
+export function isAppointmentPublicId(value: string): boolean {
+  return APPOINTMENT_PUBLIC_ID.test(value);
+}
+
+/**
  * A navigation target, as `navigation.navigate(...)` takes it.
  *
  * Tupled rather than an object so the call site spreads it, and typed
@@ -78,6 +90,7 @@ export function notificationTarget(deepLink: string | null): NotificationTarget 
     return ['Tabs', { screen: 'ProfileTab', params: { screen: 'Tests' } }];
   }
   if (destination !== 'appointments' || id === undefined) return null;
+  if (!isAppointmentPublicId(id)) return null;
 
   return [
     'Tabs',
