@@ -80,6 +80,12 @@ describe('httpAuthService.restore', () => {
     await expect(httpAuthService.restore()).resolves.toBeNull();
   });
 
+  it('rejects on a network failure instead of reporting "no session" (Phase 3 QA H2)', async () => {
+    fetchMock.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch')));
+
+    await expect(httpAuthService.restore()).rejects.toMatchObject({ kind: 'network' });
+  });
+
   it('collapses concurrent restores into one rotation', async () => {
     // Not an optimization. The backend retires the presented token and
     // revokes the family when it sees the retired one again, so a second
