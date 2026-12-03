@@ -458,6 +458,90 @@ describe('the per-user rate limits (#78)', () => {
   });
 });
 
+describe('the protected fallback partition (#100)', () => {
+  const productionEnv = {
+    APP_ENV: 'production',
+    COOKIE_DOMAIN: 'medora.health',
+    CORS_ORIGINS: 'https://app.medora.health',
+    SMTP_USER: 'mailer',
+    APP_PUBLIC_URL: 'https://app.medora.health',
+    CLAMAV_HOST: 'clamav',
+    DATABASE_TENANT_CONTEXT: 'true',
+    LINK_CODE_HMAC_SECRET: 'a-generated-link-code-secret-0000000000',
+  };
+
+  it('defaults to one instance in partition mode, and says it was not set', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_MAX_INSTANCES).toBeUndefined();
+    expect(env.RATE_LIMIT_PROTECTED_FALLBACK).toBe('partition');
+    expect(new ConfigService(env).rateLimitFallback).toEqual({
+      maxInstances: 1,
+      explicit: false,
+      mode: 'partition',
+    });
+  });
+
+  it('treats an empty fallback mode as not set (review L6)', () => {
+    setEnv({ RATE_LIMIT_PROTECTED_FALLBACK: '' });
+    expect(loadEnv().RATE_LIMIT_PROTECTED_FALLBACK).toBe('partition');
+  });
+
+  it('parses an explicit count and the refuse mode', () => {
+    setEnv({ RATE_LIMIT_MAX_INSTANCES: '3', RATE_LIMIT_PROTECTED_FALLBACK: 'refuse' });
+    expect(new ConfigService(loadEnv()).rateLimitFallback).toEqual({
+      maxInstances: 3,
+      explicit: true,
+      mode: 'refuse',
+    });
+  });
+
+  it('reads an empty RATE_LIMIT_MAX_INSTANCES (the .env.example line) as not set', () => {
+    setEnv({ RATE_LIMIT_MAX_INSTANCES: '' });
+    expect(new ConfigService(loadEnv()).rateLimitFallback.explicit).toBe(false);
+  });
+
+  it.each(['0', '-1', '65', 'many'])('refuses RATE_LIMIT_MAX_INSTANCES=%j', (value) => {
+    setEnv({ RATE_LIMIT_MAX_INSTANCES: value });
+    expect(captureError().message).toContain('RATE_LIMIT_MAX_INSTANCES');
+  });
+
+  it('refuses an unknown fallback mode', () => {
+    setEnv({ RATE_LIMIT_PROTECTED_FALLBACK: 'open' });
+    expect(captureError().message).toContain('RATE_LIMIT_PROTECTED_FALLBACK');
+  });
+
+  it.each(['RATE_LIMIT_PATIENT_BOOKING_MAX', 'RATE_LIMIT_ACCOUNT_LINK_MAX'])(
+    'refuses more instances than %s',
+    (variable) => {
+      setEnv({ RATE_LIMIT_MAX_INSTANCES: '6', [variable]: '5' });
+      const message = captureError().message;
+      expect(message).toContain('RATE_LIMIT_MAX_INSTANCES');
+      expect(message).toContain(variable);
+    },
+  );
+
+  it('accepts instances equal to both maxima', () => {
+    setEnv({
+      RATE_LIMIT_MAX_INSTANCES: '5',
+      RATE_LIMIT_PATIENT_BOOKING_MAX: '5',
+      RATE_LIMIT_ACCOUNT_LINK_MAX: '5',
+    });
+    expect(loadEnv().RATE_LIMIT_MAX_INSTANCES).toBe(5);
+  });
+
+  it('does not require it in production', () => {
+    setEnv(productionEnv);
+    let message = '';
+    try {
+      loadEnv();
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).not.toContain('RATE_LIMIT_MAX_INSTANCES');
+  });
+});
+
 describe('the database pool bounds (OPS-03)', () => {
   const keys = [
     'DATABASE_POOL_MAX',

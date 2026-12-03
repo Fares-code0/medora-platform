@@ -16,7 +16,10 @@ interface Window {
  *
  * The count is **this instance's only**. With N instances behind a load
  * balancer and Redis down, one user may spend up to N x the limit per
- * window. That is the price of staying finite while Redis is away; it is
+ * window — unless `RATE_LIMIT_MAX_INSTANCES` is set: then the guard admits
+ * only floor(limit / N) per instance from this counter (Issue #100), which
+ * bounds the total at the limit while N really bounds the serving processes
+ * (see `fallbackMax` in rate-limit.guard.ts). That is the price of staying finite while Redis is away; it is
  * bounded, unlike the previous fail-open behaviour. There is no
  * gateway-level protection in this repository (the compose file is a
  * development stack; `frontend/vercel.json` has no API proxy), so a

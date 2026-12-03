@@ -50,4 +50,26 @@ describe('MetricsController', () => {
     expect(text).toContain('medora_rate_limit_backend{state="memory"} 1');
     expect(text).toContain('medora_rate_limit_backend{state="redis"} 0');
   });
+
+  it('renders the refused counter by bucket and source, and the max-instances gauge (#100)', () => {
+    const metrics = new RateLimitMetrics();
+
+    const initial = renderRateLimitMetrics(metrics.snapshot());
+    expect(initial).toContain('# TYPE medora_rate_limit_refused_total counter');
+    expect(initial).toContain('# TYPE medora_rate_limit_max_instances gauge');
+    expect(initial).toContain('medora_rate_limit_max_instances 1\n');
+    expect(initial).not.toContain('medora_rate_limit_refused_total{');
+
+    metrics.observeRefused('patient_booking', 'memory');
+    metrics.observeRefused('patient_booking', 'memory');
+    metrics.observeRefused('patient_booking', 'redis');
+    metrics.observeRefused('account_link', 'redis');
+    metrics.setMaxInstances(4);
+
+    const text = renderRateLimitMetrics(metrics.snapshot());
+    expect(text).toContain('medora_rate_limit_refused_total{bucket="patient_booking",source="memory"} 2');
+    expect(text).toContain('medora_rate_limit_refused_total{bucket="patient_booking",source="redis"} 1');
+    expect(text).toContain('medora_rate_limit_refused_total{bucket="account_link",source="redis"} 1');
+    expect(text).toContain('medora_rate_limit_max_instances 4\n');
+  });
 });
