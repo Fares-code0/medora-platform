@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 
 import { Stack } from '@/components/layout';
 import { Button, Chip, ConfirmationDialog, Modal, Textarea } from '@/components/ui';
-import { useT } from '@/i18n';
+import { isolate, useT } from '@/i18n';
 
 import { useClinicZone } from '../hooks/useClinicZone';
 import { MAX_PROPOSED_SLOTS } from '../model/appointment-service';
@@ -130,7 +130,7 @@ export function ProposeSlotsDialog({
         size="md"
         title={t('appointments.propose.title', { reference: appointment.id })}
         description={t('appointments.propose.description', {
-          patient: appointment.patient.name,
+          patient: isolate(appointment.patient.name),
           date: formatDateIn(appointment.dateTime, clinic.zone),
           time: formatTimeIn(appointment.dateTime, clinic.zone),
           max: MAX_PROPOSED_SLOTS,
@@ -154,6 +154,7 @@ export function ProposeSlotsDialog({
           <SlotPicker
             dateLabel={t('appointments.propose.date')}
             date={date}
+            minDate={clinicToday(new Date(), clinic.zone)}
             onDateChange={setDate}
             slots={slots}
             isSelected={isChosen}
@@ -206,7 +207,7 @@ export function ProposeSlotsDialog({
         title={t('appointments.propose.send')}
         description={t('appointments.propose.confirmBody', {
           count: chosen.length,
-          patient: appointment.patient.name,
+          patient: isolate(appointment.patient.name),
           times: chosen.map(label).join('; '),
         })}
         confirmLabel={t('appointments.propose.send')}

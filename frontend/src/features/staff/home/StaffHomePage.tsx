@@ -1,8 +1,16 @@
-import { CalendarCheck, FlaskConical, LayoutDashboard, Settings, Users, type LucideIcon } from 'lucide-react';
+import {
+  CalendarCheck,
+  FlaskConical,
+  LayoutDashboard,
+  Settings,
+  Users,
+  type LucideIcon,
+} from 'lucide-react';
 
 import { useAuth, useCan } from '@/app/providers';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
 import { Card, LinkButton } from '@/components/ui';
+import { isolate, useT, type MessageKey } from '@/i18n';
 import { routes } from '@/routes';
 import type { Permission } from '@/types/auth';
 
@@ -19,8 +27,10 @@ import type { Permission } from '@/types/auth';
 export type StaffRole = 'reception' | 'laboratory' | 'pharmacy';
 
 interface Destination {
-  readonly title: string;
-  readonly description: string;
+  readonly titleKey: MessageKey;
+  readonly descriptionKey: MessageKey;
+  /** The card's button, one whole label per destination ("Open the test catalogue"). */
+  readonly openKey: MessageKey;
   readonly href: string;
   readonly icon: LucideIcon;
   /** The capability the sidebar item for this destination requires; none for always-open ones. */
@@ -28,22 +38,27 @@ interface Destination {
 }
 
 interface StaffHome {
-  readonly title: string;
+  readonly titleKey: MessageKey;
   readonly available: readonly Destination[];
-  readonly unavailable: readonly { readonly title: string; readonly description: string }[];
+  readonly unavailable: readonly {
+    readonly titleKey: MessageKey;
+    readonly descriptionKey: MessageKey;
+  }[];
 }
 
 const SHARED_TAIL = (settings: string, patients: string): readonly Destination[] => [
   {
-    title: 'Patient directory',
-    description: 'Look up a registered patient by Patient ID. Identifiers are masked.',
+    titleKey: 'route.patientDirectory',
+    descriptionKey: 'staffHome.directory.description',
+    openKey: 'staffHome.directory.open',
     href: patients,
     icon: Users,
     permission: 'patients.view',
   },
   {
-    title: 'Account and security',
-    description: 'Your sign-in details, password, two-factor authentication and sessions.',
+    titleKey: 'staffHome.account.title',
+    descriptionKey: 'staffHome.account.description',
+    openKey: 'staffHome.account.open',
     href: settings,
     icon: Settings,
   },
@@ -51,12 +66,12 @@ const SHARED_TAIL = (settings: string, patients: string): readonly Destination[]
 
 const HOMES: { readonly [R in StaffRole]: StaffHome } = {
   reception: {
-    title: 'Reception',
+    titleKey: 'staffHome.title.reception',
     available: [
       {
-        title: 'Appointment oversight',
-        description:
-          'Every appointment across the clinic: what is waiting too long, reminders, and reassigning to another doctor.',
+        titleKey: 'staffHome.oversight.title',
+        descriptionKey: 'staffHome.oversight.description',
+        openKey: 'staffHome.oversight.open',
         href: routes.reception.appointments,
         icon: CalendarCheck,
         permission: 'appointments.reassign',
@@ -65,23 +80,22 @@ const HOMES: { readonly [R in StaffRole]: StaffHome } = {
     ],
     unavailable: [
       {
-        title: 'Booking, rescheduling and cancelling for a doctor',
-        description:
-          'The appointment book can only be changed by the doctor who owns it. Booking on a doctor’s behalf needs a server capability that does not exist yet.',
+        titleKey: 'staffHome.booking.title',
+        descriptionKey: 'staffHome.booking.description',
       },
       {
-        title: 'Check-in and the waiting room',
-        description:
-          'The queue and waiting room are not connected to live data yet; where they are shown they are read-only for reception. Changing them is administrator-only.',
+        titleKey: 'staffHome.checkIn.title',
+        descriptionKey: 'staffHome.checkIn.description',
       },
     ],
   },
   laboratory: {
-    title: 'Laboratory',
+    titleKey: 'staffHome.title.laboratory',
     available: [
       {
-        title: 'Test catalogue',
-        description: 'The tests the laboratory offers, with specimen, container and analytes.',
+        titleKey: 'nav.testCatalogue',
+        descriptionKey: 'staffHome.catalogue.description',
+        openKey: 'staffHome.catalogue.open',
         href: routes.laboratory.catalogue,
         icon: FlaskConical,
         permission: 'labs.review',
@@ -90,26 +104,25 @@ const HOMES: { readonly [R in StaffRole]: StaffHome } = {
     ],
     unavailable: [
       {
-        title: 'Lab orders, result entry and order progress',
-        description:
-          'The server does not yet give laboratory accounts access to orders. Until it decides which orders a technician may work on, the worklist, entering results and moving an order along cannot be offered here.',
+        titleKey: 'staffHome.labOrders.title',
+        descriptionKey: 'staffHome.labOrders.description',
       },
     ],
   },
   pharmacy: {
-    title: 'Pharmacy',
+    titleKey: 'staffHome.title.pharmacy',
     available: [...SHARED_TAIL(routes.pharmacy.settings(), routes.pharmacy.patients)],
     unavailable: [
       {
-        title: 'Viewing and dispensing prescriptions',
-        description:
-          'The server does not yet give pharmacy accounts any access to prescriptions, so the prescription queue and dispensing cannot be offered here.',
+        titleKey: 'staffHome.prescriptions.title',
+        descriptionKey: 'staffHome.prescriptions.description',
       },
     ],
   },
 };
 
 export function StaffHomePage({ role }: { role: StaffRole }) {
+  const t = useT();
   const { user } = useAuth();
   const can = useCan();
   const home = HOMES[role];
@@ -122,14 +135,16 @@ export function StaffHomePage({ role }: { role: StaffRole }) {
     <PageContainer width="xl">
       <PageSections>
         <ContentHeader
-          title={home.title}
-          caption={user === null ? undefined : `Signed in as ${user.name}`}
+          title={t(home.titleKey)}
+          caption={
+            user === null ? undefined : t('staffHome.signedInAs', { name: isolate(user.name) })
+          }
           icon={LayoutDashboard}
         />
 
         <section aria-labelledby="staff-available">
           <h2 id="staff-available" className="mb-3 text-h5 text-text-primary">
-            What you can do here
+            {t('staffHome.availableHeading')}
           </h2>
           <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {available.map((destination) => {
@@ -141,15 +156,15 @@ export function StaffHomePage({ role }: { role: StaffRole }) {
                       <div className="flex items-center gap-2">
                         <Icon aria-hidden="true" className="h-4 w-4 text-text-secondary" />
                         <h3 className="text-body-sm font-semibold text-text-primary">
-                          {destination.title}
+                          {t(destination.titleKey)}
                         </h3>
                       </div>
                       <p className="flex-1 text-body-sm text-text-secondary">
-                        {destination.description}
+                        {t(destination.descriptionKey)}
                       </p>
                       <div>
                         <LinkButton href={destination.href} variant="secondary" size="sm">
-                          Open {destination.title.toLowerCase()}
+                          {t(destination.openKey)}
                         </LinkButton>
                       </div>
                     </div>
@@ -162,14 +177,16 @@ export function StaffHomePage({ role }: { role: StaffRole }) {
 
         <section aria-labelledby="staff-unavailable">
           <h2 id="staff-unavailable" className="mb-3 text-h5 text-text-primary">
-            Not available yet
+            {t('dashboard.notAvailableYet')}
           </h2>
           <Card padding="compact">
             <ul className="flex flex-col divide-y divide-border">
               {home.unavailable.map((item) => (
-                <li key={item.title} className="py-3 first:pt-0 last:pb-0">
-                  <p className="text-body-sm font-medium text-text-primary">{item.title}</p>
-                  <p className="mt-0.5 text-body-sm text-text-secondary">{item.description}</p>
+                <li key={item.titleKey} className="py-3 first:pt-0 last:pb-0">
+                  <p className="text-body-sm font-medium text-text-primary">{t(item.titleKey)}</p>
+                  <p className="mt-0.5 text-body-sm text-text-secondary">
+                    {t(item.descriptionKey)}
+                  </p>
                 </li>
               ))}
             </ul>

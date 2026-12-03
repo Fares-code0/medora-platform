@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import {
   AsyncBoundary,
   Avatar,
@@ -76,7 +77,7 @@ export function ProfileScreen({ navigation }: Props) {
                 align="center"
                 testID="profile-linked-record"
               >
-                {t('link.profile.linkedAs', { name: linkedName })}
+                {t('link.profile.linkedAs', { name: isolate(linkedName) })}
               </Text>
             )}
           </View>

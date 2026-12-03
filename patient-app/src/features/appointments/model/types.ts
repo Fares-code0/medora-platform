@@ -41,6 +41,8 @@ export const CANCEL_REASONS = CANCEL_REASON_CODES;
 export interface AppointmentHospital {
   readonly id: string;
   readonly name: string;
+  /** The hospital's IANA zone (issue #41). Times at this hospital render in it. */
+  readonly timezone: string;
 }
 
 export type RescheduleRequestStatus = (typeof RESCHEDULE_REQUEST_STATUSES)[number];
@@ -109,8 +111,11 @@ export interface Appointment {
   readonly notes: string | null;
   readonly cancelledReason: string | null;
   /**
-   * The clinic's IANA zone, as the server sends it — on the page for a
-   * list row, on the appointment itself for a detail.
+   * The IANA zone this appointment's times render in: `hospital.timezone`
+   * (issue #41), or — for a legacy row with no hospital — the
+   * `clinicTimezone` the server sent (the platform zone on a list page,
+   * the appointment's own on a detail). The name is kept from before the
+   * hospital carried a zone; every consumer already formats with it.
    *
    * **Every time on this appointment renders in it.** "Today" is a
    * question about the clinic's zone and not the device's: a travelling

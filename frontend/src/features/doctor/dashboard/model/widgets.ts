@@ -13,12 +13,14 @@ import {
 } from 'lucide-react';
 
 import { selectService } from '@/api/seam';
-import type {
-  DashboardWidgetChrome,
-  DashboardWidgetDefinition as SharedWidgetDefinition,
-  DashboardWidgetGroupDefinition,
-  DashboardWidgetSize,
-  DashboardWidgetSource,
+import {
+  withLocalizedCopy,
+  withLocalizedLabel,
+  type DashboardWidgetChrome,
+  type DashboardWidgetDefinition as SharedWidgetDefinition,
+  type DashboardWidgetGroupDefinition,
+  type DashboardWidgetSize,
+  type DashboardWidgetSource,
 } from '@/components/patterns';
 import { MedoraAiLogo } from '@/shared/components/branding';
 
@@ -86,10 +88,26 @@ export type { DashboardWidgetSize, DashboardWidgetSource };
 
 /** Drawer grouping, in the order the drawer shows the groups. */
 export const DASHBOARD_WIDGET_GROUPS = [
-  { id: 'today', label: 'Today', tone: 'bg-primary-subtle text-primary' },
-  { id: 'metrics', label: 'Key metrics', tone: 'bg-info-subtle text-info' },
-  { id: 'analytics', label: 'Analytics', tone: 'bg-secondary-subtle text-secondary' },
-  { id: 'tools', label: 'Activity & tools', tone: 'bg-surface-sunken text-text-secondary' },
+  withLocalizedLabel({
+    id: 'today',
+    labelKey: 'doctorDashboard.group.today',
+    tone: 'bg-primary-subtle text-primary',
+  } as const),
+  withLocalizedLabel({
+    id: 'metrics',
+    labelKey: 'doctorDashboard.group.metrics',
+    tone: 'bg-info-subtle text-info',
+  } as const),
+  withLocalizedLabel({
+    id: 'analytics',
+    labelKey: 'doctorDashboard.group.analytics',
+    tone: 'bg-secondary-subtle text-secondary',
+  } as const),
+  withLocalizedLabel({
+    id: 'tools',
+    labelKey: 'doctorDashboard.group.tools',
+    tone: 'bg-surface-sunken text-text-secondary',
+  } as const),
 ] as const satisfies readonly DashboardWidgetGroupDefinition[];
 
 export type DashboardWidgetGroup = (typeof DASHBOARD_WIDGET_GROUPS)[number]['id'];
@@ -144,126 +162,126 @@ export type DashboardWidgetDefinition = SharedWidgetDefinition<
 > & { readonly source: DashboardWidgetSource };
 
 export const DASHBOARD_WIDGETS: readonly DashboardWidgetDefinition[] = [
-  {
+  withLocalizedCopy({
     id: 'todays-schedule',
-    title: "Today's schedule",
-    description: 'Every appointment today, with its status and who is up next.',
+    titleKey: 'doctorDashboard.widget.schedule.title',
+    descriptionKey: 'doctorDashboard.widget.schedule.description',
     icon: CalendarClock,
     size: 'wide',
     group: 'today',
     source: overviewSource(true),
     component: ScheduleSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'notifications',
-    title: 'Notifications',
-    description: 'Critical results, booking requests and messages that need you.',
+    titleKey: 'doctorDashboard.widget.notifications.title',
+    descriptionKey: 'doctorDashboard.widget.notifications.description',
     icon: Bell,
     size: 'standard',
     group: 'today',
     source: overviewSource(true),
     component: NotificationsSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'quick-actions',
-    title: 'Quick actions',
-    description: 'Start a prescription, record, lab order or message in one click.',
+    titleKey: 'doctorDashboard.widget.quickActions.title',
+    descriptionKey: 'doctorDashboard.widget.quickActions.description',
     icon: Zap,
     size: 'standard',
     group: 'today',
     source: 'none',
     component: QuickActionsWidget,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'metric-appointments-today',
-    title: "Today's appointments",
-    description: 'How many visits are booked today, and when the next one is.',
+    titleKey: 'doctorDashboard.widget.appointmentsToday.title',
+    descriptionKey: 'doctorDashboard.widget.appointmentsToday.description',
     icon: Calendar,
     size: 'compact',
     group: 'metrics',
     source: overviewSource(true),
     component: TodaysAppointmentsMetric,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'metric-pending-requests',
-    title: 'Pending requests',
-    description: 'Booking requests waiting for your decision.',
+    titleKey: 'doctorDashboard.widget.pendingRequests.title',
+    descriptionKey: 'doctorDashboard.widget.pendingRequests.description',
     icon: ClipboardList,
     size: 'compact',
     group: 'metrics',
     source: overviewSource(true),
     component: PendingRequestsMetric,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'metric-active-patients',
-    title: 'Active patients',
-    description: 'Patients under your care, and how many are high risk.',
+    titleKey: 'doctorDashboard.widget.activePatients.title',
+    descriptionKey: 'doctorDashboard.widget.activePatients.description',
     icon: Users,
     size: 'compact',
     group: 'metrics',
     source: overviewSource(true),
     component: ActivePatientsMetric,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'metric-completed-week',
-    title: 'Completed this week',
-    description: 'Visits completed this week against last week.',
+    titleKey: 'doctorDashboard.widget.completedWeek.title',
+    descriptionKey: 'doctorDashboard.widget.completedWeek.description',
     icon: CalendarCheck,
     size: 'compact',
     group: 'metrics',
     source: overviewSource(true),
     component: CompletedThisWeekMetric,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'practice-pulse',
-    title: 'Practice pulse',
-    description: 'Consultation length, response time and no-show rate.',
+    titleKey: 'doctorDashboard.widget.pulse.title',
+    descriptionKey: 'doctorDashboard.widget.pulse.description',
     icon: Gauge,
     size: 'standard',
     group: 'analytics',
     source: overviewSource(false),
     component: PracticePulseSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'appointments-trend',
-    title: 'Appointments trend',
-    description: 'Completed against cancelled visits over the last 14 days.',
+    titleKey: 'doctorDashboard.widget.trend.title',
+    descriptionKey: 'doctorDashboard.widget.trend.description',
     icon: LineChart,
     size: 'wide',
     group: 'analytics',
     source: overviewSource(true),
     component: AppointmentsTrendSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'patient-satisfaction',
-    title: 'Patient satisfaction',
-    description: 'Post-visit survey ratings for this month.',
+    titleKey: 'doctorDashboard.widget.satisfaction.title',
+    descriptionKey: 'doctorDashboard.widget.satisfaction.description',
     icon: Smile,
     size: 'standard',
     group: 'analytics',
     source: overviewSource(true),
     component: SatisfactionSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'recent-activity',
-    title: 'Recent activity',
-    description: 'Your latest signed notes, issued prescriptions and released lab results.',
+    titleKey: 'doctorDashboard.widget.activity.title',
+    descriptionKey: 'doctorDashboard.widget.activity.description',
     icon: History,
     size: 'standard',
     group: 'tools',
     source: overviewSource(true),
     component: RecentActivitySlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'ai-assistant',
-    title: 'Medora AI',
-    description: 'A shortcut into the clinical assistant workspace.',
+    titleKey: 'nav.assistant',
+    descriptionKey: 'doctorDashboard.widget.ai.description',
     icon: MedoraAiLogo,
     size: 'standard',
     group: 'tools',
     source: 'none',
     component: AiAssistantWidget,
-  },
+  }),
 ];
 
 const BY_ID = new Map<string, DashboardWidgetDefinition>(

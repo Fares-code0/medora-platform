@@ -59,6 +59,29 @@ export function useAppointmentsQuery(options?: { readonly enabled?: boolean }) {
   });
 }
 
+/**
+ * One appointment's detail (`GET /appointments/:id`) — read only for the
+ * drawer that is open, for what the list row does not carry (the patient's
+ * open reschedule request, #94). Under `appointmentKeys.all`, so every
+ * appointment change and every reschedule decision re-reads it.
+ *
+ * A refusal (403, 404) is not retried: asking again cannot change it.
+ */
+export function useAppointmentDetailQuery(
+  appointmentId: string | null,
+  options?: { readonly enabled?: boolean },
+) {
+  return useQuery({
+    queryKey: appointmentKeys.detail(appointmentId ?? ''),
+    queryFn: () => appointmentService.getAppointment(appointmentId ?? ''),
+    enabled: appointmentId !== null && (options?.enabled ?? true),
+    staleTime: 30_000,
+    retry: (failureCount, error) =>
+      !(isApiError(error) && (error.kind === 'forbidden' || error.kind === 'not_found')) &&
+      failureCount < 2,
+  });
+}
+
 export function useAppointmentActionMutation() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -192,11 +215,12 @@ export function useResolveTimeOffMutation() {
 /** The doctor's weekly working hours (DEC-005, API §3.8). */
 export const availabilityKey = [...appointmentKeys.all, 'availability'] as const;
 
-export function useAvailabilityQuery() {
+export function useAvailabilityQuery(options?: { readonly enabled?: boolean }) {
   return useQuery({
     queryKey: availabilityKey,
     queryFn: () => availabilityService.get(),
     staleTime: 30_000,
+    enabled: options?.enabled ?? true,
   });
 }
 
@@ -235,11 +259,12 @@ export function useFreshAppointmentsFetcher() {
  */
 export const rescheduleRequestsKey = [...appointmentKeys.all, 'reschedule-requests'] as const;
 
-export function useRescheduleRequestsQuery(status: RescheduleRequestStatus = 'pending') {
+export function useRescheduleRequestsQuery(status: RescheduleRequestStatus = 'pending', page = 1) {
   return useQuery({
-    queryKey: [...rescheduleRequestsKey, status] as const,
-    queryFn: () => rescheduleRequestService.list(status),
+    queryKey: [...rescheduleRequestsKey, status, page] as const,
+    queryFn: () => rescheduleRequestService.list(status, page),
     staleTime: 30_000,
+    placeholderData: (previous) => previous,
   });
 }
 

@@ -87,9 +87,9 @@ describe('NewMessagePage — choose a recipient', () => {
     const list = await screen.findByRole('list', { name: 'Patients' }, LOAD);
     const rows = within(list).getAllByRole('button');
     expect(rows).toHaveLength(2);
-    // Sorted by name.
-    expect(rows[0]).toHaveAccessibleName('Message Karim Fouad, patient ID PT-1007');
-    expect(rows[1]).toHaveAccessibleName('Message Mona Adel, patient ID PT-1002');
+    // Sorted by name. Each name travels first-strong isolated (FSI … PDI).
+    expect(rows[0]).toHaveAccessibleName('Message ⁨Karim Fouad⁩, patient ID PT-1007');
+    expect(rows[1]).toHaveAccessibleName('Message ⁨Mona Adel⁩, patient ID PT-1002');
     expect(within(list).getByText('KF')).toBeInTheDocument();
     expect(within(list).getByText(/Patient ID PT-1002/)).toBeInTheDocument();
     // A colleague is on the other tab; a contact with no patient record nowhere.
@@ -115,8 +115,8 @@ describe('NewMessagePage — choose a recipient', () => {
     const list = await screen.findByRole('list', { name: 'Colleagues' });
     const rows = within(list).getAllByRole('button');
     expect(rows).toHaveLength(2);
-    expect(rows[0]).toHaveAccessibleName('Message Dr. Sara Nabil, Doctor');
-    expect(rows[1]).toHaveAccessibleName('Message Rami Saad, Nurse');
+    expect(rows[0]).toHaveAccessibleName('Message ⁨Dr. Sara Nabil⁩, Doctor');
+    expect(rows[1]).toHaveAccessibleName('Message ⁨Rami Saad⁩, Nurse');
     expect(within(list).getByText('Doctor · Cardiology')).toBeInTheDocument();
     expect(within(list).queryByText('Mona Adel')).not.toBeInTheDocument();
     expect(screen.getByTestId('location')).toHaveTextContent('?group=colleagues');
@@ -195,7 +195,7 @@ describe('NewMessagePage — choose a recipient', () => {
   it('selecting a patient leads to the compose step for that patient', async () => {
     const user = userEvent.setup();
     renderAt(routes.doctor.newMessage);
-    await user.click(await screen.findByRole('button', { name: /Message Mona Adel/ }, LOAD));
+    await user.click(await screen.findByRole('button', { name: /Message ⁨Mona Adel⁩/ }, LOAD));
 
     expect(screen.getByTestId('location')).toHaveTextContent(
       '/doctor/messages/new?patient=PT-1002',
@@ -210,7 +210,7 @@ describe('NewMessagePage — choose a recipient', () => {
   it('selecting a colleague leads to the compose step addressed by contact id', async () => {
     const user = userEvent.setup();
     renderAt(`${routes.doctor.newMessage}?group=colleagues`);
-    await user.click(await screen.findByRole('button', { name: /Message Rami Saad/ }, LOAD));
+    await user.click(await screen.findByRole('button', { name: /Message ⁨Rami Saad⁩/ }, LOAD));
 
     expect(screen.getByTestId('location')).toHaveTextContent(
       '/doctor/messages/new?contact=ct-rn-1',

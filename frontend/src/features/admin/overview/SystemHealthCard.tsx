@@ -2,6 +2,7 @@ import { HeartPulse } from 'lucide-react';
 
 import { Skeleton } from '@/components/feedback';
 import { Badge } from '@/components/ui';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { AsyncSection, Panel } from '../components/primitives';
@@ -67,14 +68,15 @@ export function SystemHealthCard({
    * "operational", so a badge computed before the list lands would report the
    * platform healthy on the strength of knowing nothing about it.
    */
+  const t = useT();
   const verdict = services.length === 0 ? null : worstStatus(services);
 
   return (
     <Panel
-      title="System health"
+      title={t('adminOverview.widget.systemHealth.title')}
       menu={menu}
       className={className}
-      description="Platform services"
+      description={t('adminOverview.systemHealth.description')}
       icon={HeartPulse}
       tone={verdict === null || verdict === 'operational' ? 'success' : 'warning'}
       action={

@@ -12,12 +12,8 @@ import { Logo } from '@/shared/components/branding';
  *
  * The shell names the browser tab from the same `title` it renders as the
  * `h1`, so a 404 in history is distinguishable from a 403 (WCAG 2.4.2). The
- * 403 is translated (`errorPage.forbidden.*`): every staff role meets it on a
- * URL of another role's area. The 404 and route-error strings are still
- * English literals, unlike the auth branch's: they belong to
- * the ~2,045 untranslated feature-interior strings `docs/handoff/i18n.md` §6
- * tracks, and inventing translations for them here would put four unverified
- * clinical-adjacent renderings in the catalogue for no gain.
+ * 403, 404 and route-error pages are all translated (`errorPage.*`): every
+ * staff role meets them, and none of their copy is clinical (#49).
  */
 
 function ErrorPageShell({
@@ -29,6 +25,7 @@ function ErrorPageShell({
   title: string;
   description: string;
 }) {
+  const t = useT();
   useDocumentTitle(title);
 
   return (
@@ -41,18 +38,19 @@ function ErrorPageShell({
         to={routes.root}
         className="mt-4 rounded-surface bg-primary-fill px-5 py-3 text-body-sm font-semibold text-primary-fill-text transition-colors duration-fast hover:bg-primary-fill-hover"
       >
-        Go to dashboard
+        {t('errorPage.goToDashboard')}
       </Link>
     </div>
   );
 }
 
 export function NotFoundPage() {
+  const t = useT();
   return (
     <ErrorPageShell
       code="404"
-      title="Page not found"
-      description="The page you're looking for doesn't exist or may have been moved."
+      title={t('errorPage.notFound.title')}
+      description={t('errorPage.notFound.description')}
     />
   );
 }
@@ -70,12 +68,13 @@ export function ForbiddenPage() {
 
 export function RouteErrorPage() {
   const error = useRouteError();
+  const t = useT();
   console.error('Route error', error);
   return (
     <ErrorPageShell
-      code="Error"
-      title="This page couldn't be loaded"
-      description="Something went wrong while loading this page. Going back to the dashboard usually resolves it."
+      code={t('errorPage.routeError.code')}
+      title={t('errorPage.routeError.title')}
+      description={t('errorPage.routeError.description')}
     />
   );
 }

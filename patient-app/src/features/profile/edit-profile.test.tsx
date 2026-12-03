@@ -57,7 +57,7 @@ async function renderEdit(profile: PatientProfile) {
   // Both sections render unconditionally once the query resolves, so
   // this is the signal that the boundary has children rather than a
   // skeleton — and that the draft has been seeded from the payload.
-  await waitFor(() => expect(view.getByText('Held by your clinic')).toBeTruthy());
+  await waitFor(() => expect(view.getByText('Held by your hospital')).toBeTruthy());
   return { ...view, get, update };
 }
 

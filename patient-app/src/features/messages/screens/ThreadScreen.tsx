@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyboardAvoidingView, StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import { AsyncBoundary, Badge, Button, Icon, Input, Screen, Text } from '@/components';
 import { useKeyboardAvoidance } from '@/components/layout/screen-content';
 import { useT, type MessageKey, useDateFormat } from '@/i18n';
@@ -222,7 +223,7 @@ export function ThreadScreen({ route }: Props) {
           {...headingA11y(
             conversation.data === undefined
               ? t('nav.title.conversation')
-              : t('thread.a11y', { name: conversation.data.title }),
+              : t('thread.a11y', { name: isolate(conversation.data.title) }),
           )}
         >
           {conversation.data?.title ?? t('nav.title.conversation')}

@@ -397,7 +397,37 @@ describe('the bubbles (M-02)', () => {
   it('names the clinician in a heading, so a rotor has something to jump to', async () => {
     const view = await renderThread();
 
-    expect(await view.findByLabelText('Conversation with Dr Layla Hassan')).toBeTruthy();
+    // The title is a first-strong isolate (#47); see the tests below.
+    expect(await view.findByLabelText('Conversation with ⁨Dr Layla Hassan⁩')).toBeTruthy();
+  });
+
+  /*
+    #47: the conversation title is a person's name inside a translated
+    heading, so it is isolated (FSI … PDI) in both directions — a Latin
+    name in the Arabic heading, an Arabic one in the English heading, and
+    a name with digits and punctuation, each as one unit.
+  */
+  it('isolates a Latin title inside the Arabic heading (#47)', async () => {
+    const view = await renderThread({ locale: 'ar' });
+
+    expect(await view.findByLabelText('محادثة مع ⁨Dr Layla Hassan⁩')).toBeTruthy();
+  });
+
+  it('isolates an Arabic title inside the English heading (#47)', async () => {
+    const view = await renderThread({ conversation: { ...CONVERSATION, title: 'د. ليلى حسن' } });
+
+    expect(await view.findByLabelText('Conversation with ⁨د. ليلى حسن⁩')).toBeTruthy();
+    // The visible title is the name itself, unaltered.
+    expect(view.getByText('د. ليلى حسن')).toBeTruthy();
+  });
+
+  it('isolates a mixed title with digits and punctuation as one unit (#47)', async () => {
+    const view = await renderThread({
+      locale: 'ar',
+      conversation: { ...CONVERSATION, title: 'Dr. Layla Hassan-2 (ليلى)' },
+    });
+
+    expect(await view.findByLabelText('محادثة مع ⁨Dr. Layla Hassan-2 (ليلى)⁩')).toBeTruthy();
   });
 });
 
@@ -422,7 +452,7 @@ describe('a closed thread offers no way to write into it (M-02, M-03)', () => {
     // Named, not merely absent: a composer that vanished without saying
     // why reads as a bug.
     expect(view.getByText(/This conversation is closed/i)).toBeTruthy();
-    expect(view.getByText(/Call the clinic/i)).toBeTruthy();
+    expect(view.getByText(/Call the hospital/i)).toBeTruthy();
   });
 
   it('still reads the messages, because the history is the point', async () => {

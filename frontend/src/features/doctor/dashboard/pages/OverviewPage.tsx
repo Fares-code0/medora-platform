@@ -11,6 +11,7 @@ import {
 } from '@/components/patterns';
 import { LinkButton } from '@/components/ui';
 import { useDashboardEditor } from '@/hooks/useDashboardEditor';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import { useCriticalAlertsQuery } from '../api/useCriticalAlertsQuery';
@@ -69,6 +70,7 @@ function titleOf(id: DashboardWidgetId): string {
 }
 
 export function OverviewPage() {
+  const t = useT();
   const { profile } = useDoctorProfile();
   const selection = useDashboardWidgets();
   const { activeIds } = selection;
@@ -98,15 +100,18 @@ export function OverviewPage() {
       <PageSections>
         {/* ── Welcome (executive hero band) — shared with the Admin Overview ── */}
         <DashboardGreeting
-          name={profile.fullName || 'Doctor'}
+          name={profile.fullName || t('doctorDashboard.doctorFallback')}
           summary={
             data === undefined
               ? undefined
-              : `${String(data.schedule.length)} ${
-                  data.schedule.length === 1 ? 'appointment' : 'appointments'
-                } today · ${String(
-                  data.pendingRequests,
-                )} ${data.pendingRequests === 1 ? 'request needs' : 'requests need'} your decision`
+              : t('doctorDashboard.summary', {
+                  appointments: t('doctorDashboard.summary.appointments', {
+                    count: data.schedule.length,
+                  }),
+                  requests: t('doctorDashboard.summary.requests', {
+                    count: data.pendingRequests,
+                  }),
+                })
           }
           actions={
             isEmpty ? undefined : (
@@ -129,8 +134,8 @@ export function OverviewPage() {
 
         {isEmpty ? (
           <DashboardEmptyState
-            title="Your dashboard is ready to customize"
-            description="Choose the information and tools you want to see here — today's schedule, alerts, key metrics, analytics and shortcuts. You can change it whenever you like."
+            title={t('dashboard.emptyTitle')}
+            description={t('doctorDashboard.emptyBody')}
             customizeRef={editor.emptyCustomizeRef}
             onCustomize={editor.openCustomize}
             secondaryAction={
@@ -139,7 +144,7 @@ export function OverviewPage() {
                 variant="ghost"
                 leadingIcon={CalendarDays}
               >
-                Open appointments
+                {t('doctorDashboard.openAppointments')}
               </LinkButton>
             }
           />

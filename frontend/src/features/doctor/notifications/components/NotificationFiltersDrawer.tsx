@@ -1,5 +1,6 @@
 import { Stack } from '@/components/layout';
 import { Button, Drawer, Input, Select, type SelectOption } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { isValidDateKey, type NotificationListFilters } from '../model/filters';
 import {
@@ -40,6 +41,7 @@ export function NotificationFiltersDrawer({
   onFilterChange,
   onClear,
 }: NotificationFiltersDrawerProps) {
+  const t = useT();
   const bindDate = (key: 'from' | 'to') => ({
     value: filters[key] ?? '',
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -52,25 +54,25 @@ export function NotificationFiltersDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title="Filter notifications"
+      title={t('notifications.filtersDrawer.title')}
       size="sm"
       footer={
         <>
           <Button variant="secondary" onClick={onClear}>
-            Clear filters
+            {t('notifications.clearFilters')}
           </Button>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t('ui.done')}</Button>
         </>
       }
     >
       <Stack gap={5}>
         <Select
-          label="Priority"
+          label={t('notifications.filtersDrawer.priority')}
           options={withAll(
-            'All priorities',
+            t('notifications.filtersDrawer.allPriorities'),
             NOTIFICATION_PRIORITIES.map((priority) => ({
               value: priority,
-              label: NOTIFICATION_PRIORITY_META[priority].label,
+              label: t(NOTIFICATION_PRIORITY_META[priority].labelKey),
             })),
           )}
           value={filters.priority ?? ALL}
@@ -82,12 +84,12 @@ export function NotificationFiltersDrawer({
           }
         />
         <Select
-          label="Type"
+          label={t('notifications.filtersDrawer.type')}
           options={withAll(
-            'All types',
+            t('notifications.filtersDrawer.allTypes'),
             NOTIFICATION_KINDS.map((kind) => ({
               value: kind,
-              label: NOTIFICATION_KIND_META[kind].label,
+              label: t(NOTIFICATION_KIND_META[kind].labelKey),
             })),
           )}
           value={filters.kind ?? ALL}
@@ -98,8 +100,8 @@ export function NotificationFiltersDrawer({
             )
           }
         />
-        <Input type="date" label="Received from" {...bindDate('from')} />
-        <Input type="date" label="Received to" {...bindDate('to')} />
+        <Input type="date" label={t('notifications.filtersDrawer.receivedFrom')} {...bindDate('from')} />
+        <Input type="date" label={t('notifications.filtersDrawer.receivedTo')} {...bindDate('to')} />
       </Stack>
     </Drawer>
   );

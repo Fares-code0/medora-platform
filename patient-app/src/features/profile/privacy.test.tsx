@@ -66,7 +66,7 @@ describe('asking for a copy of your data (P-09)', () => {
 
     expect(request).toHaveBeenCalledTimes(1);
     expect(
-      await view.findByText('Your clinic has your request. You will hear when the file is ready.'),
+      await view.findByText('Your request has been received. You will hear when the file is ready.'),
     ).toBeTruthy();
     // No download control anywhere: this client cannot see the job and
     // cannot show the file.
@@ -108,7 +108,7 @@ describe('asking to close your account (P-10)', () => {
     }
     expect(
       view.getByText(
-        'Your medical record is not deleted. Your clinic has to keep it, and closing this account does not change what is in it or who may see it.',
+        'Your medical record is not deleted. The hospital that holds it has to keep it, and closing this account does not change what is in it or who may see it.',
       ),
     ).toBeTruthy();
   });
@@ -140,7 +140,7 @@ describe('asking to close your account (P-10)', () => {
 
     expect(request).toHaveBeenCalledTimes(1);
     expect(
-      await view.findByText('Your clinic has your request and will be in touch.'),
+      await view.findByText('Your request has been received, and someone will be in touch.'),
     ).toBeTruthy();
   });
 });
@@ -216,7 +216,7 @@ describe('a request that outlives its session', () => {
     });
 
     expect(
-      await view.findByText('Your clinic has your request. You will hear when the file is ready.'),
+      await view.findByText('Your request has been received. You will hear when the file is ready.'),
     ).toBeTruthy();
     expect(view.queryClient.getQueryData(profileKeys.privacy())).toEqual(EXPORT_PENDING);
   });
@@ -243,7 +243,7 @@ describe('a request that outlives its session', () => {
     expect(setQueryData).not.toHaveBeenCalledWith(profileKeys.privacy(), EXPORT_PENDING);
     expect(view.queryClient.getQueryData(profileKeys.privacy())).not.toEqual(EXPORT_PENDING);
     expect(
-      view.queryByText('Your clinic has your request. You will hear when the file is ready.'),
+      view.queryByText('Your request has been received. You will hear when the file is ready.'),
     ).toBeNull();
   });
 

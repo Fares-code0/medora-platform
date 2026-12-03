@@ -6,14 +6,20 @@ import { RouteAnnouncer, ThemeSwitch, useTranslatedRouteTitle } from '@/layouts'
 import { AuthFooter } from '../components/AuthFooter';
 import { LanguageSelector } from '../components/LanguageSelector';
 
-import { BrandPanel } from './BrandPanel';
+import { AuthBackdrop } from './AuthBackdrop';
 
 /**
  * AuthLayout — the shell for every guest auth page.
- * Two-column split on lg+ (brand panel + content); a single centered column
- * below lg with the brand panel hidden. Theme + language controls live in the
- * shared header so individual pages never duplicate them. Pages render their
- * own AuthCard into the <Outlet/>.
+ * One centered column at every width, on the medical gradient ground
+ * (`auth-ground` + `AuthBackdrop`: a multi-stop blue/cyan/teal wash in light,
+ * navy with a teal undertone in dark, all from theme tokens). The workspace
+ * itself stays on the flat `bg-background`; only the guest and lock screens
+ * carry the gradient. It replaced a two-column
+ * split whose dark brand panel and line illustration held one fixed look in
+ * both themes and competed with the form. The wordmark now sits above the
+ * card (`AuthCard`). Theme + language controls live in the shared header so
+ * individual pages never duplicate them. Pages render their own AuthCard into
+ * the <Outlet/>.
  *
  * It also does what `AppShell` does for the signed-in areas, and for the same
  * reasons: names the browser tab per route (WCAG 2.4.2) and announces the page
@@ -28,25 +34,23 @@ export function AuthLayout() {
   useDocumentTitle(title);
 
   return (
-    <div className="min-h-dvh bg-background lg:grid lg:grid-cols-2">
+    <div data-auth-shell className="auth-ground relative isolate flex min-h-dvh flex-col">
+      <AuthBackdrop />
       <RouteAnnouncer title={title} />
-      <BrandPanel className="hidden lg:flex" />
 
-      <div className="flex min-h-dvh flex-col">
-        <header className="flex items-center justify-end gap-2 px-4 py-4 sm:px-6">
-          <div className="w-40">
-            <LanguageSelector />
-          </div>
-          <ThemeSwitch />
-        </header>
+      <header className="relative z-[1] flex items-center justify-end gap-2 px-4 py-4 sm:px-6">
+        <div className="w-40">
+          <LanguageSelector />
+        </div>
+        <ThemeSwitch />
+      </header>
 
-        <main className="flex flex-1 items-center justify-center px-4 pb-12 sm:px-6">
-          <div className="w-full max-w-md">
-            <Outlet />
-            <AuthFooter />
-          </div>
-        </main>
-      </div>
+      <main className="relative z-[1] flex flex-1 items-center justify-center px-4 pb-12 sm:px-6">
+        <div className="w-full max-w-md">
+          <Outlet />
+          <AuthFooter />
+        </div>
+      </main>
     </div>
   );
 }

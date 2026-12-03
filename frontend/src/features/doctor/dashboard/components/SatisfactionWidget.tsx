@@ -5,6 +5,7 @@ import type { Slice } from '@/components/charts';
 import { EmptyState } from '@/components/feedback';
 import { DashboardWidget } from '@/components/patterns';
 import type { MenuEntry } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { NoSourceYet } from './NoSourceYet';
 
@@ -28,22 +29,23 @@ export function SatisfactionWidget({
   menu?: readonly MenuEntry[] | undefined;
   className?: string | undefined;
 }) {
+  const t = useT();
   return (
     <DashboardWidget
-      title="Patient satisfaction"
-      subtitle="Post-visit surveys · this month"
+      title={t('doctorDashboard.widget.satisfaction.title')}
+      subtitle={t('doctorDashboard.satisfaction.subtitle')}
       menu={menu}
       className={className}
       loading={loading}
       error={error}
       empty={
         slices === null ? (
-          <NoSourceYet what="patient satisfaction surveys" />
+          <NoSourceYet bodyKey="doctorDashboard.noSource.satisfaction" />
         ) : slices.length === 0 ? (
           <EmptyState
             icon={Smile}
-            title="No responses this month"
-            description="Survey ratings appear here once patients answer them."
+            title={t('doctorDashboard.satisfaction.emptyTitle')}
+            description={t('doctorDashboard.satisfaction.emptyBody')}
           />
         ) : undefined
       }
@@ -51,8 +53,8 @@ export function SatisfactionWidget({
       <PieChart
         slices={slices ?? []}
         variant="donut"
-        centerLabel="Responses"
-        ariaLabel="Patient satisfaction survey results for this month"
+        centerLabel={t('doctorDashboard.satisfaction.responses')}
+        ariaLabel={t('doctorDashboard.satisfaction.chartLabel')}
       />
     </DashboardWidget>
   );

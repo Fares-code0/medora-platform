@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { announce, headingA11y } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import { AsyncBoundary, Button, Card, Icon, Screen, Section, Text } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
 import { useLocale, useT } from '@/i18n';
@@ -69,7 +70,7 @@ export function LinkRecordScreen() {
                     {t('link.linked.title')}
                   </Text>
                   <Text variant="body" color="textSecondary">
-                    {t('link.linked.body', { name: state.patient.fullName })}
+                    {t('link.linked.body', { name: isolate(state.patient.fullName) })}
                   </Text>
                 </View>
               </View>

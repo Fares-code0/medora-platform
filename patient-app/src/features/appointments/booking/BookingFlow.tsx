@@ -28,7 +28,8 @@ import { dayOffsetIn, startOfDayIn } from '@/utils/datetime';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { ActionFailureCard } from '../components/ActionFailureCard';
-import { classifyActionError, type ActionFailure } from '../errors';
+import { AppointmentLocation } from '../components/AppointmentLocation';
+import { classifyActionError, waitsBeforeRetry, type ActionFailure } from '../errors';
 import { useBookAppointment, useClinicTimezone, useSlots, useVisitTypes } from '../hooks';
 import { openPatientLink } from '../link-account';
 import type { BookableSlot } from '../model/types';
@@ -60,12 +61,19 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Booking'>;
  *    under the SAME idempotency key (`useBookAppointment`), so a lost
  *    response cannot become two appointments. Nothing here signs anyone out.
  *
- * The date strip is 14 days of the CLINIC's dates (`useClinicTimezone`;
- * the device's only when the server names no zone) — a display
- * convenience for choosing which day to ASK about, and every time on
- * screen is rendered in that same zone. It is not an availability
- * calculation: a day with no slots comes back empty from the server and
- * renders as an empty state.
+ * The date strip is 14 days of the HOSPITAL's dates — a display
+ * convenience for choosing which day to ASK about. It is not an
+ * availability calculation: a day with no slots comes back empty from the
+ * server and renders as an empty state.
+ *
+ * Which zone (issue #41): every slot carries `hospital.timezone`, and each
+ * time is rendered in its own slot's zone. Before any slot has arrived the
+ * flow only knows the platform zone (`useClinicTimezone`; the device's
+ * when the server names none), so the first day window is asked in that.
+ * The first answer whose slots all sit in one hospital zone then fixes the
+ * strip and the day window to that zone, once — a doctor published at
+ * hospitals in two zones keeps the platform window, and each time still
+ * reads in its own hospital's zone under that hospital's heading.
  */
 
 type Step = 'doctor' | 'date' | 'time' | 'reason' | 'confirm';
@@ -112,6 +120,15 @@ function hasSeveralHospitals(slots: readonly BookableSlot[]): boolean {
   return new Set(slots.map((slot) => slot.hospital.id)).size > 1;
 }
 
+/**
+ * Whether one answer spans hospitals in different zones. The day window is
+ * then the platform's, so a time alone could belong to the previous or the
+ * next local day at its hospital: each chip then carries its own date.
+ */
+function hasSeveralZones(slots: readonly BookableSlot[]): boolean {
+  return new Set(slots.map((slot) => slot.hospital.timezone)).size > 1;
+}
+
 export function BookingFlow({ route }: Props) {
   const theme = useTheme();
   const { formatDate, formatDateTime, formatTime } = useDateFormat();
@@ -128,7 +145,9 @@ export function BookingFlow({ route }: Props) {
    */
   const requestedStartsAt = route.params?.startsAt;
   const clinic = useClinicTimezone();
-  const zone = clinic.zone;
+  /** The doctor's hospital zone, once the server's slots have named one (see above). */
+  const [hospitalZone, setHospitalZone] = useState<string | null>(null);
+  const zone = hospitalZone ?? clinic.zone;
   const requestedOffset =
     requestedStartsAt === undefined ? null : dayOffsetOf(requestedStartsAt, zone);
 
@@ -142,6 +161,11 @@ export function BookingFlow({ route }: Props) {
   const [reason, setReason] = useState('');
   const [notes, setNotes] = useState('');
   const [slotHospital, setSlotHospital] = useState<string | null>(null);
+  /** The chosen slot's own hospital zone: Confirm states the time in it. */
+  const [slotZone, setSlotZone] = useState<string | null>(null);
+  /** Set once the patient picks a day themselves; a zone adopted later must not move it. */
+  const dayPicked = useRef(false);
+  const adoptedHospitalZone = useRef(false);
   const [visitTypeId, setVisitTypeId] = useState<string | null>(null);
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -194,7 +218,28 @@ export function BookingFlow({ route }: Props) {
     setSlotId((current) => (current === null ? match.id : current));
     setSlotStartsAt((current) => (current === null ? match.startsAt : current));
     setSlotHospital((current) => (current === null ? match.hospital.name : current));
+    setSlotZone((current) => (current === null ? match.hospital.timezone : current));
   }, [offered, requestedStartsAt]);
+
+  /**
+   * Adopt the doctor's hospital zone for the strip and the day window,
+   * once, from the first answer whose slots all name the same zone. The
+   * requested time's day is re-read in it unless the patient has already
+   * picked a day.
+   */
+  useEffect(() => {
+    if (adoptedHospitalZone.current || offered === undefined || offered.length === 0) return;
+    const zones = new Set(offered.map((slot) => slot.hospital.timezone));
+    const [only] = zones;
+    if (zones.size !== 1 || only === undefined) return;
+    adoptedHospitalZone.current = true;
+    if (only === zone) return;
+    setHospitalZone(only);
+    if (!dayPicked.current && requestedStartsAt !== undefined) {
+      const offset = dayOffsetOf(requestedStartsAt, only);
+      if (offset !== null) setDayOffset(offset);
+    }
+  }, [offered, zone, requestedStartsAt]);
 
   const stepIndex = STEP_ORDER.indexOf(step);
   const selectedDoctor = doctors.data?.items.find((item) => item.id === doctorId);
@@ -237,7 +282,7 @@ export function BookingFlow({ route }: Props) {
     } catch (error) {
       const classified = classifyActionError(error);
       setFailure(classified);
-      setLimited(classified.kind === 'rate_limited' ? classified : null);
+      setLimited(waitsBeforeRetry(classified) ? classified : null);
       announce(
         classified.kind === 'slot_taken'
           ? t('booking.slotTaken.a11y')
@@ -250,6 +295,7 @@ export function BookingFlow({ route }: Props) {
         setSlotId(null);
         setSlotStartsAt(null);
         setSlotHospital(null);
+        setSlotZone(null);
         setStep('time');
         void slots.refetch();
       } else if (classified.kind === 'visit_type') {
@@ -326,6 +372,18 @@ export function BookingFlow({ route }: Props) {
                     testID={`booking-doctor-${doctor.id}`}
                     doctor={doctor}
                     onPress={() => {
+                      if (doctor.id !== doctorId) {
+                        // A different doctor may work at a hospital in
+                        // another zone: forget the adopted zone so the strip
+                        // and the day window are re-learned from THEIR slots,
+                        // and drop a time chosen from the previous doctor's.
+                        adoptedHospitalZone.current = false;
+                        setHospitalZone(null);
+                        setSlotId(null);
+                        setSlotStartsAt(null);
+                        setSlotHospital(null);
+                        setSlotZone(null);
+                      }
                       setDoctorId(doctor.id);
                       setStep('date');
                     }}
@@ -353,7 +411,10 @@ export function BookingFlow({ route }: Props) {
                 testID={`booking-day-${offset}`}
                 label={formatDate(startOfDayIn(offset, zone).toISOString(), zone)}
                 selected={dayOffset === offset}
-                onPress={() => setDayOffset(offset)}
+                onPress={() => {
+                  dayPicked.current = true;
+                  setDayOffset(offset);
+                }}
               />
             ))}
           </ScrollView>
@@ -406,9 +467,13 @@ export function BookingFlow({ route }: Props) {
                         <Chip
                           key={slot.id}
                           testID={`booking-slot-${slot.id}`}
-                          label={formatTime(slot.startsAt, zone)}
+                          label={
+                            hasSeveralZones(data)
+                              ? formatDateTime(slot.startsAt, slot.hospital.timezone)
+                              : formatTime(slot.startsAt, slot.hospital.timezone)
+                          }
                           accessibilityLabel={t('booking.slot.a11y', {
-                            when: formatDateTime(slot.startsAt, zone),
+                            when: formatDateTime(slot.startsAt, slot.hospital.timezone),
                             hospital: isolate(slot.hospital.name),
                           })}
                           selected={slotId === slot.id}
@@ -416,6 +481,7 @@ export function BookingFlow({ route }: Props) {
                             setSlotId(slot.id);
                             setSlotStartsAt(slot.startsAt);
                             setSlotHospital(slot.hospital.name);
+                            setSlotZone(slot.hospital.timezone);
                           }}
                         />
                       ))}
@@ -523,6 +589,14 @@ export function BookingFlow({ route }: Props) {
                 <Text variant="body" testID="booking-confirm-hospital">
                   {slotHospital}
                 </Text>
+                <Divider />
+                {/*
+                  Backend dependency (#41): a slot names its hospital but
+                  no location — expected `location: { id, name,
+                  addressLine, city } | null` on the slot payload. `null`
+                  until then; never guessed from the hospital directory.
+                */}
+                <AppointmentLocation location={null} testID="booking-confirm-location" />
               </>
             )}
             <Divider />
@@ -530,7 +604,7 @@ export function BookingFlow({ route }: Props) {
               {t('booking.confirm.when')}
             </Text>
             <Text variant="body">
-              {slotStartsAt === null ? '' : formatDateTime(slotStartsAt, zone)}
+              {slotStartsAt === null ? '' : formatDateTime(slotStartsAt, slotZone ?? zone)}
             </Text>
             <Divider />
             <Text variant="label" color="textTertiary">

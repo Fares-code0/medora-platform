@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 
 import { MetricStrip, type MetricStripItem } from '@/components/patterns';
+import { useT } from '@/i18n';
 
 import type { AppointmentsSummary } from '../model/selectors';
 
@@ -22,45 +23,46 @@ export function AppointmentsSummaryCards({
   summary: AppointmentsSummary;
   loading: boolean;
 }) {
+  const t = useT();
   const items: readonly MetricStripItem[] = [
     {
       id: 'today',
-      label: 'Today',
+      label: t('appointments.summary.today'),
       value: String(summary.today),
       icon: CalendarDays,
       tone: 'warning',
     },
     {
       id: 'upcoming',
-      label: 'Upcoming',
+      label: t('appointments.summary.upcoming'),
       value: String(summary.upcoming),
       icon: CalendarClock,
       tone: 'primary',
     },
     {
       id: 'completed',
-      label: 'Completed',
+      label: t('appointments.summary.completed'),
       value: String(summary.completed),
       icon: CalendarCheck2,
       tone: 'success',
     },
     {
       id: 'cancelled',
-      label: 'Cancelled',
+      label: t('appointments.summary.cancelled'),
       value: String(summary.cancelled),
       icon: Ban,
       tone: 'error',
     },
     {
       id: 'pending',
-      label: 'Pending approval',
+      label: t('appointments.summary.pending'),
       value: String(summary.pending),
       icon: ClipboardList,
       tone: 'neutral',
     },
     {
       id: 'rescheduled',
-      label: 'Rescheduled',
+      label: t('appointments.summary.rescheduled'),
       value: String(summary.rescheduled),
       icon: CalendarSync,
       tone: 'info',

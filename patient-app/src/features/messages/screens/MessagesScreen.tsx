@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import { createKeyFactory } from '@/api/query-keys';
 import { AsyncBoundary, Avatar, Badge, Card, Icon, Screen, Text } from '@/components';
 import { useT, useDateFormat } from '@/i18n';
@@ -22,11 +23,13 @@ export const messageKeys = createKeyFactory('messages');
  * Both the clinic's own words, so there is no catalogue key: the comma is
  * the only thing this adds, and it is what makes a screen reader pause
  * between the name and the department instead of running them together.
+ * Each part is isolated (#47), so a Latin name beside an Arabic
+ * department — or either inside the Arabic unread sentence — keeps its
+ * own direction and the comma stays between them.
  */
 function spokenName(conversation: ConversationSummary): string {
-  return conversation.subtitle === null
-    ? conversation.title
-    : `${conversation.title}, ${conversation.subtitle}`;
+  const title = isolate(conversation.title);
+  return conversation.subtitle === null ? title : `${title}, ${isolate(conversation.subtitle)}`;
 }
 
 /**
