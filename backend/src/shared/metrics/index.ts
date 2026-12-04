@@ -18,5 +18,6 @@ export {
   RateLimitMetrics,
   renderRateLimitMetrics,
   type RateLimitBackendState,
+  type RateLimitRefusalSource,
   type RateLimitSnapshot,
 } from './rate-limit-metrics';
