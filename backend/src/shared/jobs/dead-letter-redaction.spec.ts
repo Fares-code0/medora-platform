@@ -252,22 +252,25 @@ describe('redactor run time (ReDoS regression)', () => {
     ['session_id. repeated', 'session_id.'.repeat(N / 11)],
   ];
 
-  it.each(inputs)('finishes %s at 100k characters in under 200 ms', (_label, input) => {
+  // The bounds catch super-linear blowups, not a fast machine: the linear
+  // rules take ~20-60 ms locally but over 230 ms on a loaded CI runner, while
+  // the cubic key rule took 3.2 s at only 4096 characters. Keep them loose.
+  it.each(inputs)('finishes %s at 100k characters in under 1000 ms', (_label, input) => {
     const started = performance.now();
     sanitizeDeadLetterError(input);
     describeFailure(new Error(input));
 
-    expect(performance.now() - started).toBeLessThan(200);
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it.each([
     ['otp. at the scan cap', 'otp.'.repeat(1024)],
     ['auth- at the scan cap', 'auth-'.repeat(820)],
-  ])('finishes %s (4096 characters, inside the cap) in under 50 ms', (_label, input) => {
+  ])('finishes %s (4096 characters, inside the cap) in under 500 ms', (_label, input) => {
     const started = performance.now();
     sanitizeDeadLetterError(input);
 
-    expect(performance.now() - started).toBeLessThan(50);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 
   it('still redacts a secret key matched as one whole token', () => {
