@@ -158,9 +158,21 @@ in `OWNER_CONNECTION_SPECS` with a reason; a hand-built Prisma client must be li
 (support files and subdirectories included) and fails, in the ordinary suite too, otherwise.
 The authorization specs (`authz-matrix`, `authz-repositories`, `hospital-context`,
 `hospital-patient-scope`) run their code under test as the runtime role, with fixtures written through
-a separate owner client (`connectOwnerPrisma`) and internal service calls wrapped in `runAsSystem` as
-production does. No tracked follow-up exemptions remain; the listed ones are permanent (owner-side
+a separate owner client (`connectOwnerPrisma`) and internal service calls wrapped in `runAsSystem` where
+production does the same. No tracked follow-up exemptions remain; the listed ones are permanent (owner-side
 schema/constraint tests, owner operations on isolated databases, no-database specs).
+
+Known gaps, recorded rather than hidden (#136 review):
+
+- `hospital-patient-scope` calls the Phase 22 shadow (`compare`/`evaluate`) and its repository in
+  `system` scope. Production runs the shadow in the **request's** scope (`PatientScopeService` wraps only
+  `reachesPatient` in `runAsSystem`), so this spec does not prove the shadow under request-scope RLS. The
+  shadow is observation-only. Follow-up: run it under `runWithTenantContext({ scope: 'hospital', … })`
+  and reconcile any divergence it shows.
+- The coverage spec checks app boots and hand-built Prisma clients by source pattern. It does not see
+  production classes hand-wired onto the harness's owner client (for example
+  `new PrismaPlatformPolicySource(harness.prisma)` in `platform-settings.e2e-spec.ts`), nor aliased
+  `Test` imports. Those still run as the owner.
 The runner also sweeps stale `medora_e2e_app_runtime_<8 hex>` roles left by killed runs (never one with a
 live session) and logs, rather than swallows, a failed `DROP ROLE`.
 

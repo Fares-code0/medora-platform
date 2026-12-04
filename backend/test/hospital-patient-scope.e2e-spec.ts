@@ -84,9 +84,16 @@ describe('Phase 22 hospital-aware patient scope, shadow mode (PostgreSQL)', () =
     prisma = await connectOwnerPrisma();
     scope = app.get(PatientScopeService);
     const realShadow = app.get(HospitalPatientScopeShadow);
-    // Production reaches `compare`/`evaluate` from `PatientScopeService`, inside
-    // `runAsSystem`; a direct call here does the same. The synchronous
-    // `load()` and the spies pass straight through to the real object.
+    // KNOWN GAP (#136 review): production does NOT run the shadow in `system`
+    // scope. `PatientScopeService` wraps only `reachesPatient` in
+    // `runAsSystem` (patient-scope.service.ts); `observeShadow` then calls
+    // `compare` in the request's own scope. Running it as `system` here keeps
+    // the pre-existing assertions (which used to run as the owner) but does not
+    // prove the shadow's behaviour under request-scope RLS. The shadow is
+    // observation-only and decides nothing (ADR-047). Re-scoping this spec to
+    // the request scope is a recorded follow-up in DATABASE_ROLES.md. The
+    // synchronous `load()` and the spies pass straight through to the real
+    // object.
     shadow = new Proxy(realShadow, {
       get: (target, key) =>
         key === 'compare'
