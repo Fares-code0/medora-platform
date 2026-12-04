@@ -22,6 +22,9 @@ import { openAuditRetention, runAuditRetentionCommand } from './audit-retention.
  * Runs from the **build** (`node dist/cli/audit-retention.js`), as the other
  * commands do: Nest's injector needs the decorator metadata `tsc` emits.
  */
+// Fires no schedules; keeps the production jobs-topology guard (#138) from
+// refusing this command under a production shell environment.
+process.env['JOBS_ENABLED'] = 'false';
 loadDotenvFile();
 loadEnv();
 

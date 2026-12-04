@@ -30,6 +30,7 @@ import {
 
 import { ConfigService } from '../../config';
 
+import { classifySchedulerOwnership } from './job-topology';
 import { JobRegistry } from './job-registry.service';
 import { describeSchedule } from './job-schedule';
 import { isRunnable, JOB_QUEUE, type JobQueuePort } from './job.types';
@@ -59,6 +60,21 @@ export class JobsBootstrap implements OnApplicationBootstrap, OnApplicationShutd
       },
       'Background job registry sealed',
     );
+
+    const ownership = classifySchedulerOwnership({
+      driver: this.queue.driver,
+      enabled: this.config.jobsEnabled,
+      inlineSingleInstance: this.config.jobsInlineSingleInstance,
+    });
+
+    if (ownership.topology === 'unsafe-unknown') {
+      this.logger.warn(
+        ownership,
+        'Scheduler ownership: inline timers are firing with no single-instance declaration — every replica with JOBS_ENABLED=true fires every schedule',
+      );
+    } else {
+      this.logger.log(ownership, 'Scheduler ownership');
+    }
 
     // Printed one per line rather than as a count, because "eleven
     // schedules registered" is not something anyone can check and

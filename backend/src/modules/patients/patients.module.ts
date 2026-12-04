@@ -12,6 +12,7 @@ import { PatientTabsRepository } from './repositories/patient-tabs.repository';
 import { PatientService } from './services/patient.service';
 import { PatientAccountLinkService } from './services/patient-account-link.service';
 import { PatientTabsService } from './services/patient-tabs.service';
+import { PatientsJobs } from './services/patients.jobs';
 
 /**
  * Patients — API §4. M10.
@@ -66,6 +67,7 @@ import { PatientTabsService } from './services/patient-tabs.service';
     PatientTabsRepository,
     PatientAccountLinkService,
     PatientAccountLinkRepository,
+    PatientsJobs,
   ],
 })
 export class PatientsModule {}

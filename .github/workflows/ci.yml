@@ -278,6 +278,95 @@ jobs:
       - name: Build
         run: npm run build
 
+  # The production image, built from a clean checkout (#135). The image's
+  # `npm ci` runs `postinstall: prisma generate`, and before #135 the deps
+  # stage held no schema, so the build failed on every clean machine while
+  # a developer's warm checkout hid it. Nothing else in this workflow
+  # builds the Dockerfile, so nothing caught it.
+  #
+  # Build-and-start only: no registry push and no deploy. The image never
+  # migrates (it carries no `prisma/`; migrations are a release step), so
+  # the disposable database below is migrated by a separate owner step
+  # from the checkout, exactly as a release would. The start then checks
+  # liveness, the non-root user, and that neither `prisma/` nor dev
+  # dependencies reached the runtime stage. Readiness also needs object
+  # storage and mail, which this job does not run; full readiness was
+  # verified against a disposable stack when #135 was fixed.
+  backend-image:
+    name: Backend · Docker image build
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: medora
+          POSTGRES_PASSWORD: medora
+          POSTGRES_DB: medora_image
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U medora"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build the image
+        run: docker build -t medora-backend:ci backend
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+
+      # Owner step, separate from the image: install the CLI and apply the
+      # committed migrations to the disposable database.
+      - name: Migrate the disposable database
+        working-directory: backend
+        env:
+          DATABASE_URL: postgresql://medora:medora@localhost:5432/medora_image?schema=public
+        run: |
+          npm ci
+          npm run db:deploy
+
+      - name: Start the image and check liveness
+        run: |
+          set -euo pipefail
+          docker run -d --name medora-backend-ci --network host \
+            -e APP_ENV=staging -e PORT=3000 -e CORS_ORIGINS=http://localhost:5173 \
+            -e DATABASE_URL=postgresql://medora:medora@127.0.0.1:5432/medora_image?schema=public \
+            -e REDIS_URL=redis://127.0.0.1:6379 \
+            -e S3_ENDPOINT=http://127.0.0.1:9000 -e S3_REGION=us-east-1 -e S3_BUCKET=ci \
+            -e S3_ACCESS_KEY_ID=ci -e S3_SECRET_ACCESS_KEY=ci-only-not-a-secret \
+            -e JWT_SECRET=ci-only-signing-key-not-a-secret-000000000 \
+            -e COOKIE_DOMAIN=localhost -e APP_PUBLIC_URL=http://localhost:5173 \
+            -e DATA_ENCRYPTION_KEY=Y2ktb25seS1lbnZlbG9wZS1rZXktMzItYnl0ZXMtISE= \
+            -e SMTP_HOST=127.0.0.1 -e SMTP_PORT=1025 -e "SMTP_FROM=CI <no-reply@medora.test>" \
+            -e JOBS_ENABLED=false \
+            medora-backend:ci
+          ok=0
+          for _ in $(seq 1 30); do
+            if curl -fsS http://localhost:3000/api/v1/health > /dev/null; then ok=1; break; fi
+            sleep 2
+          done
+          docker logs medora-backend-ci | tail -n 40
+          [ "$ok" = 1 ] || { echo "The image did not answer /api/v1/health."; exit 1; }
+          test "$(docker exec medora-backend-ci id -un)" = node
+          docker exec medora-backend-ci sh -c 'test ! -e /app/prisma && test ! -e /app/node_modules/.bin/nest'
+
   patient-app:
     name: Patient app · Typecheck · Lint · Test · Build
     needs: changes
@@ -352,7 +441,7 @@ jobs:
   ci:
     name: CI
     if: always()
-    needs: [frontend, backend, patient-app]
+    needs: [frontend, backend, backend-image, patient-app]
     runs-on: ubuntu-latest
     steps:
       - name: Verify no suite failed
@@ -360,8 +449,9 @@ jobs:
           set -euo pipefail
           echo "frontend:     ${{ needs.frontend.result }}"
           echo "backend:      ${{ needs.backend.result }}"
+          echo "backend-image: ${{ needs['backend-image'].result }}"
           echo "patient-app:  ${{ needs['patient-app'].result }}"
-          for result in "${{ needs.frontend.result }}" "${{ needs.backend.result }}" "${{ needs['patient-app'].result }}"; do
+          for result in "${{ needs.frontend.result }}" "${{ needs.backend.result }}" "${{ needs['backend-image'].result }}" "${{ needs['patient-app'].result }}"; do
             case "$result" in
               success|skipped) ;;
               *) echo "A required suite did not pass."; exit 1 ;;

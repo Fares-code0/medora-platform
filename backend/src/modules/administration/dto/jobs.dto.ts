@@ -64,6 +64,17 @@ export interface JobMetricsView {
   readonly lastError: string | null;
 }
 
+/**
+ * Who fires the schedules, as the configuration declares it (#138). A
+ * declaration, not an observation: this instance cannot see its peers.
+ */
+export interface SchedulerView {
+  readonly driver: 'inline' | 'bullmq';
+  /** Same as `JobsView.enabled`: whether this instance starts the driver. */
+  readonly firingEnabled: boolean;
+  readonly topology: 'broker' | 'single-instance-declared' | 'disabled' | 'unsafe-unknown';
+}
+
 export interface JobsView {
   readonly driver: 'inline' | 'bullmq';
   /** False when this instance registers the schedules but never fires. */
@@ -80,6 +91,7 @@ export interface JobsView {
    * "none", not "none on this instance".
    */
   readonly deadLettersDurable: boolean;
+  readonly scheduler: SchedulerView;
   readonly jobs: readonly JobView[];
 }
 

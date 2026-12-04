@@ -372,6 +372,19 @@ export const envSchema = z.object({
    */
   JOBS_DRIVER: z.enum(['inline', 'bullmq']).default('inline'),
   /**
+   * The operator's attestation that **exactly one process** runs with
+   * `JOBS_ENABLED=true` while `JOBS_DRIVER=inline` (#138).
+   *
+   * Inline timers are process-local, so every replica with jobs enabled
+   * fires every schedule. In `APP_ENV=production` an inline, enabled
+   * configuration is refused at boot (`productionRules`) unless this is
+   * `true`. Setting it does not make anything safe by itself — it only
+   * records that a person decided the topology; nothing in the process can
+   * verify that no other replica is also firing. It has no effect under
+   * `bullmq` or with `JOBS_ENABLED=false`.
+   */
+  JOBS_INLINE_SINGLE_INSTANCE: booleanish.default(false),
+  /**
    * How often every API instance clears lapsed refresh successors
    * (ADR-045, RA-045.2), in seconds.
    *
@@ -532,6 +545,20 @@ export const envSchema = z.object({
   // `job_dead_letters` before `jobs.dead-letter-retention-sweep` deletes it.
   // Counted from the failure, replayed or not. 30 days; at most 10 years.
   DEAD_LETTER_RETENTION_DAYS: positiveInt.max(3650).default(30),
+
+  /**
+   * How long a **spent** account-link code (`patient_account_link_codes`,
+   * `used_at IS NOT NULL`) is kept before the hourly purge deletes it (#87).
+   *
+   * **DELIBERATELY UNSET — an owner/DPO decision.** Unset, spent rows are
+   * kept, which is the behaviour before #87. Expired *unused* codes need no
+   * decision: they are purged about an hour after expiry regardless. 1 to
+   * 3650 days; empty is unset.
+   */
+  LINK_CODE_SPENT_RETENTION_DAYS: z.preprocess(
+    (value) => (value === '' || value === undefined ? undefined : value),
+    positiveInt.max(3650).optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -554,6 +581,21 @@ const DEVELOPMENT_PLACEHOLDERS = ['replace-me', 'medora-dev-secret', 'changeme']
  */
 export function productionRules(env: Env, ctx: z.RefinementCtx): void {
   if (env.APP_ENV !== 'production') return;
+
+  // #138: inline timers fire on every replica. Refuse the combination that
+  // silently multiplies every sweep unless the operator has declared it.
+  if (env.JOBS_ENABLED && env.JOBS_DRIVER === 'inline' && !env.JOBS_INLINE_SINGLE_INSTANCE) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['JOBS_DRIVER'],
+      message:
+        'is `inline` with JOBS_ENABLED=true in production, which fires every schedule on every replica. ' +
+        'Choose one supported topology: (a) JOBS_DRIVER=bullmq on every replica; ' +
+        '(b) exactly one scheduler instance with JOBS_ENABLED=true and every other instance JOBS_ENABLED=false, ' +
+        'declared with JOBS_INLINE_SINGLE_INSTANCE=true on that one instance; ' +
+        'or (c) JOBS_ENABLED=false everywhere (no scheduled jobs)',
+    });
+  }
 
   const isPlaceholder = (value: string): boolean =>
     DEVELOPMENT_PLACEHOLDERS.some((placeholder) => value.toLowerCase().includes(placeholder));

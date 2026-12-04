@@ -90,6 +90,11 @@ interface JobsView {
   driver: string;
   enabled: boolean;
   processLocal: boolean;
+  scheduler: {
+    driver: string;
+    firingEnabled: boolean;
+    topology: string;
+  };
   jobs: JobView[];
 }
 
@@ -124,6 +129,8 @@ const RUNNABLE = [
   'jobs.dead-letter-retention-sweep',
   'notifications.delivery-run',
   'notifications.event-drain',
+  // #87 — retention of account-link codes.
+  'patients.link-code-purge',
   'pharmacy.prescription-expiry-sweep',
 ] as const;
 
@@ -277,6 +284,12 @@ describe('the registry holds every schedule M30 names (M30.2)', () => {
     expect(view.enabled).toBe(false);
     // Stated rather than left to be inferred — RA-M30.1.
     expect(view.processLocal).toBe(true);
+    // #138: scheduler ownership is additive and agrees with the envelope.
+    expect(view.scheduler).toEqual({
+      driver: 'inline',
+      firingEnabled: false,
+      topology: 'disabled',
+    });
   });
 });
 

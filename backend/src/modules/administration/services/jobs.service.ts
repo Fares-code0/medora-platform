@@ -16,6 +16,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import { ConfigService } from '../../../config';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import {
+  classifySchedulerOwnership,
   DeadLetterStore,
   describeSchedule,
   isRunnable,
@@ -60,6 +61,11 @@ export class JobsService {
       // against the old meaning still gets a truthful `processLocal`.
       processLocal: true,
       deadLettersDurable: true,
+      scheduler: classifySchedulerOwnership({
+        driver: this.queue.driver,
+        enabled: this.config.jobsEnabled,
+        inlineSingleInstance: this.config.jobsInlineSingleInstance,
+      }),
       jobs: this.registry.all().map((job) => this.toView(job, now)),
     };
   }

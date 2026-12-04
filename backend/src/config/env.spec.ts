@@ -260,6 +260,8 @@ describe('production hardening (RM M3.1)', () => {
     APP_PUBLIC_URL: 'https://app.medora.health',
     CLAMAV_HOST: 'clamav',
     DATABASE_TENANT_CONTEXT: 'true',
+    // #138: production refuses unattested inline schedules.
+    JOBS_DRIVER: 'bullmq',
   } as const;
 
   it('refuses to start with the example JWT secret', () => {
@@ -374,6 +376,7 @@ describe('the hospital scope shadow switch (Phase 22, opt-in after the resource-
       APP_PUBLIC_URL: 'https://app.medora.health',
       CLAMAV_HOST: 'clamav',
       DATABASE_TENANT_CONTEXT: 'true',
+      JOBS_DRIVER: 'bullmq',
     });
     expect(loadEnv().HOSPITAL_SCOPE_SHADOW_COMPARISON).toBe(false);
   });
@@ -585,6 +588,29 @@ describe('the database pool bounds (OPS-03)', () => {
   });
 });
 
+describe('LINK_CODE_SPENT_RETENTION_DAYS (#87)', () => {
+  it('is unset by default and when empty: spent link codes are kept', () => {
+    setEnv({});
+    expect(loadEnv().LINK_CODE_SPENT_RETENTION_DAYS).toBeUndefined();
+    expect(new ConfigService(loadEnv()).linkCodeSpentRetentionDays).toBeNull();
+
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: '' });
+    expect(loadEnv().LINK_CODE_SPENT_RETENTION_DAYS).toBeUndefined();
+  });
+
+  it('reads a positive integer up to 3650', () => {
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: '30' });
+    expect(new ConfigService(loadEnv()).linkCodeSpentRetentionDays).toBe(30);
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: '3650' });
+    expect(loadEnv().LINK_CODE_SPENT_RETENTION_DAYS).toBe(3650);
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '3651'])('refuses %s at boot', (value) => {
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: value });
+    expect(captureError().message).toContain('LINK_CODE_SPENT_RETENTION_DAYS');
+  });
+});
+
 describe('.env.example (RM M3.2)', () => {
   it('is itself a valid environment', () => {
     // The classic rot: the schema gains a required variable and the
@@ -627,3 +653,60 @@ function captureError(): EnvValidationError {
   }
   throw new Error('Expected loadEnv() to throw an EnvValidationError');
 }
+
+describe('background-job topology guard (#138)', () => {
+  const PRODUCTION = {
+    APP_ENV: 'production',
+    COOKIE_DOMAIN: 'medora.health',
+    CORS_ORIGINS: 'https://app.medora.health',
+    SMTP_USER: 'mailer',
+    JWT_SECRET: 'a-signing-key-that-is-long-enough-000000',
+    APP_PUBLIC_URL: 'https://app.medora.health',
+    CLAMAV_HOST: 'clamav',
+    DATABASE_TENANT_CONTEXT: 'true',
+    S3_SECRET_ACCESS_KEY: 'a-real-production-key',
+  } as const;
+
+  // [APP_ENV, JOBS_ENABLED, JOBS_DRIVER, JOBS_INLINE_SINGLE_INSTANCE, refused]
+  const matrix: readonly (readonly [string, string, string, string | undefined, boolean])[] = [
+    ['production', 'true', 'inline', undefined, true],
+    ['production', 'true', 'inline', 'false', true],
+    ['production', 'true', 'inline', 'true', false],
+    ['production', 'true', 'bullmq', undefined, false],
+    ['production', 'true', 'bullmq', 'true', false],
+    ['production', 'false', 'inline', undefined, false],
+    ['production', 'false', 'bullmq', undefined, false],
+    ['staging', 'true', 'inline', undefined, false],
+    ['development', 'true', 'inline', undefined, false],
+    ['test', 'false', 'inline', undefined, false],
+  ];
+
+  it.each(matrix)(
+    '%s JOBS_ENABLED=%s JOBS_DRIVER=%s declared=%s -> refused=%s',
+    (appEnv, enabled, driver, declared, refused) => {
+      setEnv({
+        ...(appEnv === 'production' ? PRODUCTION : { APP_ENV: appEnv }),
+        JOBS_ENABLED: enabled,
+        JOBS_DRIVER: driver,
+        JOBS_INLINE_SINGLE_INSTANCE: declared,
+      });
+
+      if (refused) {
+        const message = captureError().message;
+        expect(message).toContain('JOBS_DRIVER');
+        expect(message).toContain('JOBS_DRIVER=bullmq');
+        expect(message).toContain('JOBS_INLINE_SINGLE_INSTANCE=true');
+        expect(message).toContain('JOBS_ENABLED=false');
+      } else {
+        expect(loadEnv().JOBS_DRIVER).toBe(driver);
+      }
+    },
+  );
+
+  it('defaults the declaration to false and exposes it on ConfigService', () => {
+    setEnv({});
+    expect(loadEnv().JOBS_INLINE_SINGLE_INSTANCE).toBe(false);
+    setEnv({ JOBS_INLINE_SINGLE_INSTANCE: 'true' });
+    expect(new ConfigService(loadEnv()).jobsInlineSingleInstance).toBe(true);
+  });
+});
