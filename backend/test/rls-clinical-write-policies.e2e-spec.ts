@@ -1,0 +1,1406 @@
+/**
+ * Clinical write policies under the runtime role (#69, #85;
+ * migration 20261204130000_rls_clinical_write_policies).
+ *
+ * Every assertion under test runs as a real LOGIN role provisioned from
+ * `prisma/roles/provision-runtime-role.sql` (NOSUPERUSER, NOBYPASSRLS, owns
+ * nothing) over a `pg` pool, with the tenant context set transaction-locally
+ * exactly as `TenantContextAdapter` sets it. Fixtures are written by the owner;
+ * every probe runs in a transaction that is always rolled back, so one probe
+ * never changes another's world.
+ *
+ * Outcomes are `ok` (statement ran, with its row count) or the SQLSTATE of the
+ * refusal. RLS refuses an INSERT, and an UPDATE whose WITH CHECK fails, with
+ * 42501; an UPDATE or DELETE whose USING fails matches no row (0 rows).
+ */
+
+import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { Client, Pool } from 'pg';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+
+const OWNER_URL = process.env['DATABASE_URL'] ?? '';
+const ROLE = 'medora_rls_cw_e2e';
+const PASSWORD = `rt_${randomUUID().replace(/-/g, '')}`;
+const TAG = randomUUID().replaceAll('-', '').slice(0, 10);
+
+interface Context {
+  readonly scope?: string;
+  readonly hospitalId?: string;
+  readonly userId?: string;
+  readonly patientId?: string;
+}
+
+interface Outcome {
+  /** `ok`, or a SQLSTATE. */
+  readonly code: string;
+  readonly rows: number;
+}
+
+let owner: Client;
+let pool: Pool;
+
+const id = {
+  hospitalA: randomUUID(),
+  hospitalB: randomUUID(),
+  patientA: randomUUID(),
+  patientA2: randomUUID(),
+  patientSpare: randomUUID(),
+  patientB: randomUUID(),
+  hmrA: randomUUID(),
+  hmrA2: randomUUID(),
+  hmrB: randomUUID(),
+  hmrSpare: randomUUID(),
+  docUser: randomUUID(),
+  doctor: randomUUID(),
+  employment: randomUUID(),
+  patientUser: randomUUID(),
+  patientUser2: randomUUID(),
+  requesterB: randomUUID(),
+  approverA: randomUUID(),
+  file: [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()],
+  provider: randomUUID(),
+  cancelledApt: randomUUID(),
+};
+const ref: {
+  visitType: string;
+  medication: string;
+  labTest: string;
+  icd: string[];
+  condition: string[];
+} = { visitType: '', medication: '', labTest: '', icd: [], condition: [] };
+
+const patientCtx: Context = { scope: 'patient', patientId: id.patientA, userId: id.patientUser };
+const otherPatientCtx: Context = {
+  scope: 'patient',
+  patientId: id.patientA2,
+  userId: id.patientUser2,
+};
+const staffA: Context = { scope: 'hospital', hospitalId: id.hospitalA, userId: id.docUser };
+const staffB: Context = { scope: 'hospital', hospitalId: id.hospitalB, userId: id.requesterB };
+const system: Context = { scope: 'system' };
+
+// ── Probes ───────────────────────────────────────────────────────────────
+
+function runtimeUrl(): string {
+  const url = new URL(OWNER_URL);
+  url.username = ROLE;
+  url.password = PASSWORD;
+  url.searchParams.delete('schema');
+  return url.toString();
+}
+
+type Query = (
+  sql: string,
+  params?: unknown[],
+) => Promise<{ rowCount: number | null; rows: Record<string, unknown>[] }>;
+
+/** Runs `work` on the runtime role under `context`, always rolled back. */
+async function probe<T>(context: Context, work: (query: Query) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const settings: [string, string | undefined][] = [
+      ['app.scope', context.scope],
+      ['app.hospital_id', context.hospitalId],
+      ['app.user_id', context.userId],
+      ['app.patient_id', context.patientId],
+    ];
+    for (const [name, value] of settings) {
+      if (value !== undefined) await client.query('SELECT set_config($1, $2, true)', [name, value]);
+    }
+    return await work((sql, params) => client.query(sql, params));
+  } finally {
+    await client.query('ROLLBACK').catch(() => undefined);
+    client.release();
+  }
+}
+
+/** One statement: `ok` with its row count, or the SQLSTATE of the refusal. */
+async function attempt(context: Context, sql: string, params: unknown[] = []): Promise<Outcome> {
+  return probe(context, async (query) => {
+    try {
+      const result = await query(sql, params);
+      return { code: 'ok', rows: result.rowCount ?? 0 };
+    } catch (error) {
+      return { code: (error as { code?: string }).code ?? 'unknown', rows: 0 };
+    }
+  });
+}
+
+const REFUSED_INSERT: Outcome = { code: '42501', rows: 0 };
+/**
+ * Four tables run a BEFORE INSERT trigger that reads another RLS-protected table (`files`, or
+ * `doctor_employments` for appointments) under the caller's own RLS, ahead of the policy's WITH CHECK: a caller
+ * that cannot read that row is refused there (23514). Either refusal is a refusal; their UPDATE and DELETE (no
+ * such trigger) pin the policy itself, and the hospital-less appointment INSERT below reaches the policy.
+ */
+const TRIGGER_FIRST = new Set([
+  'patient_documents',
+  'record_attachments',
+  'lab_attachments',
+  'appointments',
+]);
+const refusedInsert = (table: string): string[] =>
+  TRIGGER_FIRST.has(table) ? ['42501', '23514'] : ['42501'];
+const NO_ROWS: Outcome = { code: 'ok', rows: 0 };
+const ONE_ROW: Outcome = { code: 'ok', rows: 1 };
+
+// ── Table catalogue ──────────────────────────────────────────────────────
+
+type Row = Record<string, unknown>;
+type Kind = 'parent' | 'child' | 'identity';
+
+interface Table {
+  readonly name: string;
+  readonly kind: Kind;
+  /** A fresh row (`fixture` is written by the owner, `probe` by the role under test). */
+  readonly row: (variant: 'fixture' | 'probe', patientId: string) => Row;
+  /** The columns that identify one row (a fixture's key is recorded after the insert). */
+  readonly key: readonly string[];
+}
+
+const now = (): Date => new Date();
+const future = (days: number): Date => new Date(Date.now() + days * 86_400_000);
+const n = (): number => 1 + Math.floor(Math.random() * 30_000);
+const word = (): string => `${TAG}-${randomUUID().slice(0, 8)}`;
+
+/** The hospital-scope columns of a row of hospital A for `patientId`. */
+function scoped(patientId: string): Row {
+  return {
+    patient_id: patientId,
+    hospital_id: id.hospitalA,
+    hospital_medical_record_id: patientId === id.patientA ? id.hmrA : id.hmrA2,
+  };
+}
+const employed = (): Row => ({ doctor_employment_id: id.employment });
+
+const parentId: Record<string, string> = {};
+
+const TABLES: readonly Table[] = [
+  // ── Clinical parents ──
+  {
+    name: 'appointments',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      public_id: `APT-${word()}`.slice(0, 20),
+      doctor_id: id.doctor,
+      visit_type_id: ref.visitType,
+      starts_at: future(30),
+      reason: 'rls probe',
+      status: 'confirmed',
+      updated_at: now(),
+      ...scoped(p),
+      ...employed(),
+    }),
+  },
+  {
+    name: 'medical_records',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      public_id: `MR-${word()}`.slice(0, 20),
+      doctor_id: id.doctor,
+      visit_date: now(),
+      visit_type: 'consult',
+      chief_complaint: 'x',
+      history_of_present_illness: 'x',
+      physical_examination: 'x',
+      updated_at: now(),
+      ...scoped(p),
+      ...employed(),
+    }),
+  },
+  {
+    name: 'lab_orders',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      public_id: `LAB-${word()}`.slice(0, 20),
+      test_id: ref.labTest,
+      ordered_by: id.doctor,
+      clinical_indication: 'x',
+      updated_at: now(),
+      ...scoped(p),
+      ...employed(),
+    }),
+  },
+  {
+    name: 'prescriptions',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      public_id: `RX-${word()}`.slice(0, 20),
+      medication_id: ref.medication,
+      prescribing_doctor_id: id.doctor,
+      strength: '1mg',
+      dosage: '1',
+      frequency: 'daily',
+      route: 'Oral',
+      duration_days: 5,
+      quantity: 5,
+      instructions: 'x',
+      start_date: '2026-01-01',
+      end_date: '2026-01-06',
+      updated_at: now(),
+      ...scoped(p),
+      ...employed(),
+    }),
+  },
+  {
+    // A revoked assignment sits outside both live-uniqueness indexes.
+    name: 'patient_doctor_assignments',
+    kind: 'parent',
+    key: ['id'],
+    row: (v, p) => ({
+      doctor_id: id.doctor,
+      role: 'consulting',
+      ...(v === 'fixture' ? { revoked_at: now() } : {}),
+      ...scoped(p),
+      ...employed(),
+    }),
+  },
+  {
+    name: 'hospital_medical_record_conditions',
+    kind: 'parent',
+    key: ['id'],
+    row: (v, p) => ({
+      condition_id: v === 'fixture' ? ref.condition[0] : ref.condition[1],
+      hospital_id: id.hospitalA,
+      patient_id: p,
+      hospital_medical_record_id: p === id.patientA ? id.hmrA : id.hmrA2,
+    }),
+  },
+  {
+    name: 'patient_allergies',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      allergen: word(),
+      severity: 'mild',
+      reaction: 'x',
+      updated_at: now(),
+      ...scoped(p),
+    }),
+  },
+  {
+    name: 'patient_clinical_alerts',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({ severity: 'warning', message: word(), updated_at: now(), ...scoped(p) }),
+  },
+  {
+    name: 'patient_documents',
+    kind: 'parent',
+    key: ['id'],
+    row: (v, p) => ({
+      name: word(),
+      category: 'report',
+      size_kb: 1,
+      file_id: v === 'fixture' ? id.file[0] : id.file[1],
+      updated_at: now(),
+      ...scoped(p),
+    }),
+  },
+  {
+    name: 'patient_medical_history',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      kind: 'diagnosis',
+      title: word(),
+      occurred_on: '2025-01-01',
+      updated_at: now(),
+      ...scoped(p),
+    }),
+  },
+  {
+    name: 'patient_medications',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      name: word(),
+      dosage: '1',
+      frequency: 'daily',
+      start_date: '2026-01-01',
+      updated_at: now(),
+      ...scoped(p),
+    }),
+  },
+  {
+    name: 'patient_notes',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      author_id: id.docUser,
+      title: word(),
+      body: 'x',
+      updated_at: now(),
+      ...scoped(p),
+    }),
+  },
+  {
+    name: 'patient_studies',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      modality: 'lab',
+      category_label: 'x',
+      name: word(),
+      performed_on: '2026-01-01',
+      status: 'completed',
+      updated_at: now(),
+      ...scoped(p),
+    }),
+  },
+  {
+    name: 'patient_vital_signs',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      blood_pressure_systolic: 120,
+      blood_pressure_diastolic: 80,
+      heart_rate_bpm: 70,
+      temperature_c: 36.6,
+      respiratory_rate: 16,
+      oxygen_saturation: 98,
+      weight_kg: 70,
+      height_cm: 170,
+      updated_at: now(),
+      ...scoped(p),
+    }),
+  },
+  {
+    // The spare patient has no HMR, so a staff probe row does not collide on (patient, hospital).
+    name: 'hospital_medical_records',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({ patient_id: p, hospital_id: id.hospitalA, updated_at: now() }),
+  },
+  {
+    name: 'queue_entries',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      ticket: randomUUID().slice(0, 9),
+      patient_name: 'x',
+      reason: 'x',
+      estimated_minutes: 5,
+      updated_at: now(),
+      patient_id: p,
+      hospital_id: id.hospitalA,
+    }),
+  },
+  {
+    name: 'waiting_room_entries',
+    kind: 'parent',
+    key: ['id'],
+    row: (_v, p) => ({
+      patient_name: 'x',
+      area: 'x',
+      updated_at: now(),
+      patient_id: p,
+      hospital_id: id.hospitalA,
+    }),
+  },
+  // ── Clinical children ──
+  child('record_allergies', 'medical_records', 'record_id', () => ({
+    allergen: word(),
+    severity: 'mild',
+    reaction: 'x',
+    updated_at: now(),
+  })),
+  child('record_attachments', 'medical_records', 'record_id', (v) => ({
+    name: word(),
+    kind: 'imaging',
+    size_kb: 1,
+    file_id: v === 'fixture' ? id.file[2] : id.file[3],
+    updated_at: now(),
+  })),
+  child('record_diagnoses', 'medical_records', 'record_id', (v) => ({
+    icd_code_id: v === 'fixture' ? ref.icd[0] : ref.icd[1],
+  })),
+  child('record_issue_reports', 'medical_records', 'record_id', () => ({
+    description: 'x',
+    updated_at: now(),
+  })),
+  child('record_medications', 'medical_records', 'record_id', () => ({
+    name: word(),
+    dosage: '1',
+    frequency: 'daily',
+    updated_at: now(),
+  })),
+  child('record_notes', 'medical_records', 'record_id', () => ({
+    author_id: id.docUser,
+    title: word(),
+    body: 'x',
+    updated_at: now(),
+  })),
+  child('record_timeline_events', 'medical_records', 'record_id', () => ({ kind: 'created' })),
+  child('record_treatment_plan_items', 'medical_records', 'record_id', () => ({
+    position: n(),
+    text: word(),
+    updated_at: now(),
+  })),
+  child('record_versions', 'medical_records', 'record_id', () => ({ version: n(), changes: '{}' })),
+  child('lab_results', 'lab_orders', 'lab_order_id', () => ({
+    analyte: word(),
+    value_text: '1',
+    unit: 'x',
+    ref_text: 'x',
+    updated_at: now(),
+  })),
+  child('lab_specimens', 'lab_orders', 'lab_order_id', () => ({
+    type: 'Serum',
+    container: 'x',
+    collection_site: 'x',
+    collected_by: 'x',
+    collected_at: now(),
+    volume: '1',
+    updated_at: now(),
+  })),
+  child('lab_attachments', 'lab_orders', 'lab_order_id', (v) => ({
+    name: word(),
+    kind: 'report',
+    size_kb: 1,
+    file_id: v === 'fixture' ? id.file[4] : id.file[0],
+    updated_at: now(),
+  })),
+  child('lab_timeline_events', 'lab_orders', 'lab_order_id', () => ({
+    kind: 'ordered',
+    actor: 'x',
+  })),
+  child('prescription_history_entries', 'prescriptions', 'prescription_id', () => ({
+    occurred_on: '2026-01-01',
+    event: 'x',
+  })),
+  child('prescription_notes', 'prescriptions', 'prescription_id', () => ({
+    author_id: id.docUser,
+    body: 'x',
+    updated_at: now(),
+  })),
+  child('prescription_safety_warnings', 'prescriptions', 'prescription_id', () => ({
+    kind: 'interaction',
+    severity: 'info',
+    title: word(),
+    detail: 'x',
+    updated_at: now(),
+  })),
+  child('prescription_timeline_events', 'prescriptions', 'prescription_id', () => ({
+    kind: 'prescribed',
+  })),
+  child('appointment_events', 'appointments', 'appointment_id', () => ({ action: 'created' })),
+  child('appointment_reschedule_proposals', 'appointments', 'appointment_id', () => ({
+    slot_1: future(40),
+    updated_at: now(),
+  })),
+  // ── Identity children of `patients` ──
+  {
+    name: 'patient_emergency_contacts',
+    kind: 'identity',
+    key: ['id'],
+    row: (_v, p) => ({
+      patient_id: p,
+      name: word(),
+      relationship: 'x',
+      phone: '+1 555 000 0000',
+      updated_at: now(),
+    }),
+  },
+  {
+    // An inactive row sits outside the one-active-per-patient index.
+    name: 'patient_insurance',
+    kind: 'identity',
+    key: ['id'],
+    row: (_v, p) => ({
+      patient_id: p,
+      provider_id: id.provider,
+      policy_number: word(),
+      is_active: false,
+      updated_at: now(),
+    }),
+  },
+  {
+    name: 'patient_chronic_conditions',
+    kind: 'identity',
+    key: ['patient_id', 'condition_id'],
+    row: (v, p) => ({
+      patient_id: p,
+      condition_id: v === 'fixture' ? ref.condition[2] : ref.condition[3],
+    }),
+  },
+];
+
+function child(
+  name: string,
+  parent: string,
+  fk: string,
+  columns: (v: 'fixture' | 'probe') => Row,
+): Table {
+  return {
+    // `lab_specimens` is keyed by its order (one specimen per order).
+    name,
+    kind: 'child',
+    key: name === 'lab_specimens' ? ['lab_order_id'] : ['id'],
+    row: (v) => ({ [fk]: parentId[parent], ...columns(v) }),
+  };
+}
+
+const byName = (name: string): Table => TABLES.find((t) => t.name === name) as Table;
+
+function insertSql(table: string, row: Row): { sql: string; params: unknown[] } {
+  const columns = Object.keys(row);
+  return {
+    sql: `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map((_c, i) => `$${i + 1}`).join(', ')})`,
+    params: columns.map((c) => row[c]),
+  };
+}
+
+/** The key of every fixture row, by table. */
+const keyOf: Record<string, Record<string, unknown>> = {};
+
+function where(
+  table: Table,
+  override?: Record<string, unknown>,
+): { sql: string; params: unknown[] } {
+  const key = override ?? keyOf[table.name] ?? {};
+  const columns = Object.keys(key);
+  return {
+    sql: columns.map((c, i) => `${c} = $${i + 1}`).join(' AND '),
+    params: columns.map((c) => key[c]),
+  };
+}
+
+function touch(table: Table, key?: Record<string, unknown>): { sql: string; params: unknown[] } {
+  const w = where(table, key);
+  const first = table.key[0] as string;
+  return { sql: `UPDATE ${table.name} SET ${first} = ${first} WHERE ${w.sql}`, params: w.params };
+}
+
+function remove(table: Table, key?: Record<string, unknown>): { sql: string; params: unknown[] } {
+  const w = where(table, key);
+  return { sql: `DELETE FROM ${table.name} WHERE ${w.sql}`, params: w.params };
+}
+
+function select(table: Table): { sql: string; params: unknown[] } {
+  const w = where(table);
+  return { sql: `SELECT 1 FROM ${table.name} WHERE ${w.sql}`, params: w.params };
+}
+
+/** A role-side INSERT of a fresh row for hospital A's patient. */
+function probeInsert(
+  table: Table,
+  patientId: string = id.patientA,
+): { sql: string; params: unknown[] } {
+  return insertSql(table.name, table.row('probe', patientId));
+}
+
+/**
+ * The rows staff and system write: the same fixtures, except the Hospital Medical Record, which other
+ * fixtures depend on; the spare patient's own record stands in for it.
+ */
+const staffPatient = (table: Table): string =>
+  table.name === 'hospital_medical_records' ? id.patientSpare : id.patientA;
+const staffKey = (table: Table): Record<string, unknown> =>
+  table.name === 'hospital_medical_records'
+    ? { id: id.hmrSpare }
+    : (keyOf[table.name] as Record<string, unknown>);
+
+// ── Setup ────────────────────────────────────────────────────────────────
+
+async function seedUser(userId: string, local: string): Promise<void> {
+  await owner.query(
+    `INSERT INTO users (id, public_id, first_name, last_name, display_name, email, phone, role_id,
+                        terms_accepted_at, privacy_accepted_at, updated_at)
+     SELECT $1, $2, 'Rls', 'Write', 'Rls Write', $3, '+1 555 000 0000', r.id, now(), now(), now()
+       FROM roles r WHERE r.code = 'doctor'`,
+    [
+      userId,
+      `usr_w_${local}_${userId.slice(0, 8)}`.slice(0, 40),
+      `${local}.${userId.slice(0, 8)}@rls-write.e2e.test`,
+    ],
+  );
+}
+
+async function firstId(table: string): Promise<string> {
+  const row = (
+    await owner.query<{ id: string }>(`SELECT id FROM ${table} ORDER BY created_at, id LIMIT 1`)
+  ).rows[0];
+  if (row === undefined) throw new Error(`the seeded reference table ${table} is empty`);
+  return row.id;
+}
+
+async function ownerInsert(table: Table, row: Row): Promise<Record<string, unknown>> {
+  const statement = insertSql(table.name, row);
+  const returning = table.key.join(', ');
+  try {
+    const result = await owner.query(`${statement.sql} RETURNING ${returning}`, statement.params);
+    return result.rows[0] as Record<string, unknown>;
+  } catch (error) {
+    throw new Error(`fixture for ${table.name}: ${(error as Error).message}`);
+  }
+}
+
+beforeAll(async () => {
+  owner = new Client({ connectionString: OWNER_URL });
+  await owner.connect();
+
+  const ownerRole = (await owner.query<{ r: string }>('SELECT current_user AS r')).rows[0]?.r ?? '';
+  const template = readFileSync(
+    join(__dirname, '../prisma/roles/provision-runtime-role.sql'),
+    'utf8',
+  )
+    .replaceAll('__RUNTIME_ROLE__', ROLE)
+    .replaceAll('__OWNER_ROLE__', ownerRole);
+  await withRoleProvisioningLock(owner, async () => {
+    await applyRoleStatement(owner, template);
+    await owner.query(`ALTER ROLE ${ROLE} LOGIN PASSWORD '${PASSWORD}'`);
+  });
+
+  ref.visitType = await firstId('visit_types');
+  ref.medication = await firstId('medications');
+  ref.labTest = await firstId('lab_test_catalogue');
+  ref.icd = (
+    await owner.query<{ id: string }>('SELECT id FROM icd_codes ORDER BY code LIMIT 2')
+  ).rows.map((r) => r.id);
+  ref.condition = (
+    await owner.query<{ id: string }>('SELECT id FROM chronic_conditions ORDER BY name LIMIT 4')
+  ).rows.map((r) => r.id);
+  if (ref.icd.length < 2 || ref.condition.length < 4)
+    throw new Error('seeded reference data is missing');
+
+  for (const [hospital, name] of [
+    [id.hospitalA, 'A'],
+    [id.hospitalB, 'B'],
+  ] as const) {
+    await owner.query(
+      `INSERT INTO hospitals (id, public_id, name, updated_at) VALUES ($1, $2, $3, now())`,
+      [
+        hospital,
+        `hsp_w_${hospital.slice(0, 8)}`,
+        `RLS Write Hospital ${name} ${hospital.slice(0, 8)}`,
+      ],
+    );
+  }
+  for (const [user, local] of [
+    [id.docUser, 'doc'],
+    [id.patientUser, 'pat'],
+    [id.patientUser2, 'pat2'],
+    [id.requesterB, 'reqb'],
+    [id.approverA, 'appa'],
+  ] as const) {
+    await seedUser(user, local);
+  }
+  await owner.query(
+    `INSERT INTO doctors (id, user_id, full_name, specialty, license_number, contact_email, contact_phone, updated_at)
+     VALUES ($1, $2, 'Dr Rls Write', 'General', $3, $4, '+1 555 000 0002', now())`,
+    [id.doctor, id.docUser, `LIC-W-${TAG}`, `doctor.${TAG}@rls-write.e2e.test`],
+  );
+  await owner.query(
+    `INSERT INTO doctor_employments (id, doctor_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())`,
+    [id.employment, id.doctor, id.hospitalA],
+  );
+  for (const [patient, hospital, record, mrn] of [
+    [id.patientA, id.hospitalA, id.hmrA, 'A'],
+    [id.patientA2, id.hospitalA, id.hmrA2, 'A2'],
+    [id.patientB, id.hospitalB, id.hmrB, 'B'],
+    [id.patientSpare, null, null, 'S'],
+  ] as const) {
+    await owner.query(
+      `INSERT INTO patients (id, public_id, mrn, full_name, date_of_birth, gender, blood_type, phone, updated_at)
+       VALUES ($1, $2, $3, 'Rls Write Patient', '1980-01-01', 'female', 'O+', '+1 555 000 0001', now())`,
+      [patient, `PT-W${patient.slice(0, 7)}`, `MRN-W-${mrn}${patient.slice(0, 6)}`],
+    );
+    if (hospital !== null) {
+      await owner.query(
+        `INSERT INTO hospital_medical_records (id, patient_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())`,
+        [record, patient, hospital],
+      );
+    }
+  }
+  await owner.query(
+    `INSERT INTO hospital_medical_records (id, patient_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())`,
+    [id.hmrSpare, id.patientSpare, id.hospitalA],
+  );
+  await owner.query(
+    `INSERT INTO insurance_providers (id, name, updated_at) VALUES ($1, $2, now())`,
+    [id.provider, `RLS Write ${TAG}`],
+  );
+  for (const [index, file] of id.file.entries()) {
+    await owner.query(
+      `INSERT INTO files (id, storage_key, original_name, mime_type, size_bytes, checksum_sha256, kind, hospital_id)
+       VALUES ($1, $2, 'probe.pdf', 'application/pdf', 1024, $3, 'patient_document', $4)`,
+      [file, `rls-write/${TAG}/${index}`, '0'.repeat(64), id.hospitalA],
+    );
+  }
+
+  // One fixture row per table, for patient A at hospital A (parents first).
+  for (const table of TABLES) {
+    // Patient A's Hospital Medical Record at hospital A already exists (above).
+    const key =
+      table.name === 'hospital_medical_records'
+        ? { id: id.hmrA }
+        : await ownerInsert(table, table.row('fixture', id.patientA));
+    keyOf[table.name] = key;
+    if (table.kind === 'parent') parentId[table.name] = key['id'] as string;
+  }
+  // A staff-cancelled appointment of patient A (a doctor is recorded as canceller).
+  await owner.query(
+    `INSERT INTO appointments (id, public_id, patient_id, doctor_id, visit_type_id, starts_at, reason, status,
+                               cancelled_reason, cancelled_by, updated_at, hospital_id, hospital_medical_record_id,
+                               doctor_employment_id)
+     VALUES ($1, $2, $3, $4, $5, $6, 'rls probe', 'cancelled', 'Clinic cancelled', $7, now(), $8, $9, $10)`,
+    [
+      id.cancelledApt,
+      `APT-C${TAG}`,
+      id.patientA,
+      id.doctor,
+      ref.visitType,
+      future(31),
+      id.docUser,
+      id.hospitalA,
+      id.hmrA,
+      id.employment,
+    ],
+  );
+  // A second pending proposal's sibling, already declined (never `pending → expired`).
+  await owner.query(
+    `INSERT INTO appointment_reschedule_proposals (appointment_id, slot_1, status, updated_at) VALUES ($1, $2, 'declined', now())`,
+    [parentId['appointments'], future(41)],
+  );
+
+  pool = new Pool({ connectionString: runtimeUrl(), max: 1 });
+}, 120_000);
+
+afterAll(async () => {
+  await pool?.end();
+  if (owner === undefined) return;
+  const patients = [id.patientA, id.patientA2, id.patientB, id.patientSpare];
+  await owner.query('DELETE FROM exceptional_access_grants WHERE patient_id = ANY($1::uuid[])', [
+    patients,
+  ]);
+  await owner.query('DELETE FROM information_requests WHERE patient_id = ANY($1::uuid[])', [
+    patients,
+  ]);
+  // Children cascade from their parents; the parents and identity children go by patient.
+  const last = 'hospital_medical_records';
+  const ordered = [...TABLES].reverse().filter((t) => t.kind !== 'child' && t.name !== last);
+  for (const table of [...ordered, byName(last)]) {
+    await owner.query(`DELETE FROM ${table.name} WHERE patient_id = ANY($1::uuid[])`, [patients]);
+  }
+  await owner.query('DELETE FROM patients WHERE id = ANY($1::uuid[])', [patients]);
+  await owner.query('DELETE FROM files WHERE id = ANY($1::uuid[])', [id.file]);
+  await owner.query('DELETE FROM insurance_providers WHERE id = $1', [id.provider]);
+  await owner.query('DELETE FROM doctor_employments WHERE id = $1', [id.employment]);
+  await owner.query('DELETE FROM doctors WHERE id = $1', [id.doctor]);
+  await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [
+    [id.docUser, id.patientUser, id.patientUser2, id.requesterB, id.approverA],
+  ]);
+  await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [
+    [id.hospitalA, id.hospitalB],
+  ]);
+  await withRoleProvisioningLock(owner, async () => {
+    await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
+    await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+  });
+  await owner.end();
+});
+
+// ── The suite ────────────────────────────────────────────────────────────
+
+describe('the role under test is a real enforcement boundary', () => {
+  it('is not a superuser, does not bypass RLS, and owns no table', async () => {
+    const role = await probe(
+      {},
+      async (query) =>
+        (
+          await query(
+            `SELECT r.rolsuper, r.rolbypassrls,
+                  (SELECT count(*) FROM pg_tables WHERE tableowner = current_user)::text AS owned
+             FROM pg_roles r WHERE r.rolname = current_user`,
+          )
+        ).rows[0],
+    );
+    expect(role).toEqual({ rolsuper: false, rolbypassrls: false, owned: '0' });
+  });
+
+  it('has a fixture row for every table', () => {
+    expect(TABLES).toHaveLength(39);
+    for (const table of TABLES) expect(keyOf[table.name], table.name).toBeDefined();
+  });
+});
+
+describe('policy catalogue after the migration', () => {
+  it('has no FOR ALL policy on the clinical or identity children, and the expected commands', async () => {
+    const rows = await probe(
+      {},
+      async (query) =>
+        (
+          await query(
+            `SELECT tablename, string_agg(policyname || ':' || cmd, ',' ORDER BY policyname) AS policies
+             FROM pg_policies WHERE tablename = ANY($1::text[]) GROUP BY tablename`,
+            [TABLES.filter((t) => t.kind !== 'parent').map((t) => t.name)],
+          )
+        ).rows,
+    );
+    expect(rows).toHaveLength(22);
+    for (const row of rows as { tablename: string; policies: string }[]) {
+      const t = row.tablename;
+      expect(row.policies, t).toBe(
+        `${t}_delete:DELETE,${t}_insert:INSERT,${t}_read:SELECT,${t}_update:UPDATE`,
+      );
+    }
+  });
+});
+
+describe('patient scope (#69): no write to the clinical tree', () => {
+  const denied = TABLES.filter(
+    (t) =>
+      !['appointments', 'appointment_events', 'appointment_reschedule_proposals'].includes(t.name),
+  );
+
+  it.each(denied.map((t) => [t.name, t] as const))(
+    '%s: INSERT refused, UPDATE and DELETE match no row',
+    async (_name, table) => {
+      const insert = probeInsert(table);
+      const inserted = await attempt(patientCtx, insert.sql, insert.params);
+      expect(refusedInsert(table.name)).toContain(inserted.code);
+      expect(inserted.rows).toBe(0);
+      const update = touch(table);
+      expect(await attempt(patientCtx, update.sql, update.params)).toEqual(NO_ROWS);
+      const del = remove(table);
+      expect(await attempt(patientCtx, del.sql, del.params)).toEqual(NO_ROWS);
+    },
+  );
+
+  it.each(denied.filter((t) => t.kind === 'parent').map((t) => [t.name, t] as const))(
+    '%s: a row with no hospital cannot be written either',
+    async (_name, table) => {
+      if (
+        ['hospital_medical_records', 'queue_entries', 'waiting_room_entries'].includes(table.name)
+      )
+        return;
+      const row: Row = {
+        ...table.row('probe', id.patientA),
+        hospital_id: null,
+        hospital_medical_record_id: null,
+      };
+      if ('doctor_employment_id' in row) row['doctor_employment_id'] = null;
+      const insert = insertSql(table.name, row);
+      const outcome = await attempt(patientCtx, insert.sql, insert.params);
+      expect(outcome.code).toBe('42501');
+    },
+  );
+
+  it('appointments: INSERT and DELETE refused; an UPDATE that is not a cancellation is refused', async () => {
+    const table = byName('appointments');
+    // A row with no hospital passes every trigger, so only the policy can refuse it.
+    const bare: Row = {
+      ...table.row('probe', id.patientA),
+      hospital_id: null,
+      hospital_medical_record_id: null,
+      doctor_employment_id: null,
+    };
+    const insert = insertSql(table.name, bare);
+    expect(await attempt(patientCtx, insert.sql, insert.params)).toEqual(REFUSED_INSERT);
+    // A hospital row is refused too (by the employment trigger or the policy).
+    const hospital = probeInsert(table);
+    expect(['42501', '23514']).toContain(
+      (await attempt(patientCtx, hospital.sql, hospital.params)).code,
+    );
+    const del = remove(table);
+    expect(await attempt(patientCtx, del.sql, del.params)).toEqual(NO_ROWS);
+    const update = touch(table);
+    expect(await attempt(patientCtx, update.sql, update.params)).toEqual(REFUSED_INSERT);
+  });
+
+  it('appointment_events: only the CANCEL INSERT is admitted; no UPDATE or DELETE', async () => {
+    const table = byName('appointment_events');
+    const insert = probeInsert(table);
+    expect(await attempt(patientCtx, insert.sql, insert.params)).toEqual(REFUSED_INSERT);
+    expect(await attempt(patientCtx, touch(table).sql, touch(table).params)).toEqual(NO_ROWS);
+    expect(await attempt(patientCtx, remove(table).sql, remove(table).params)).toEqual(NO_ROWS);
+  });
+
+  it('appointment_reschedule_proposals: no INSERT or DELETE; UPDATE only to expired', async () => {
+    const table = byName('appointment_reschedule_proposals');
+    const insert = probeInsert(table);
+    expect(await attempt(patientCtx, insert.sql, insert.params)).toEqual(REFUSED_INSERT);
+    expect(await attempt(patientCtx, remove(table).sql, remove(table).params)).toEqual(NO_ROWS);
+    // An unchanged row is not `expired`: the WITH CHECK refuses it.
+    expect(await attempt(patientCtx, touch(table).sql, touch(table).params)).toEqual(
+      REFUSED_INSERT,
+    );
+    for (const status of ['accepted', 'declined', 'pending']) {
+      const w = where(table);
+      expect(
+        (
+          await attempt(
+            patientCtx,
+            `UPDATE appointment_reschedule_proposals SET status = '${status}' WHERE ${w.sql}`,
+            w.params,
+          )
+        ).code,
+        status,
+      ).toBe('42501');
+    }
+  });
+
+  it('cannot rebind patients.user_id, or change any column of its own patient row', async () => {
+    const statement = {
+      sql: 'UPDATE patients SET user_id = $1 WHERE id = $2',
+      params: [id.patientUser, id.patientA],
+    };
+    expect(await attempt(patientCtx, statement.sql, statement.params)).toEqual(NO_ROWS);
+    expect(
+      await attempt(patientCtx, 'UPDATE patients SET phone = $1 WHERE id = $2', [
+        '+1 555 999 9999',
+        id.patientA,
+      ]),
+    ).toEqual(NO_ROWS);
+    expect(await attempt(patientCtx, 'DELETE FROM patients WHERE id = $1', [id.patientA])).toEqual(
+      NO_ROWS,
+    );
+    const row = (
+      await owner.query<{ user_id: string | null }>('SELECT user_id FROM patients WHERE id = $1', [
+        id.patientA,
+      ])
+    ).rows[0];
+    expect(row?.user_id).toBeNull();
+  });
+
+  it.each(TABLES.filter((t) => t.kind === 'identity').map((t) => [t.name, t] as const))(
+    '%s: the patient still reads its own rows',
+    async (_name, table) => {
+      expect(await attempt(patientCtx, select(table).sql, select(table).params)).toEqual(ONE_ROW);
+      // …and nobody else's.
+      expect(await attempt(otherPatientCtx, select(table).sql, select(table).params)).toEqual(
+        NO_ROWS,
+      );
+    },
+  );
+});
+
+describe('patient scope (#69): the cancel transaction still works', () => {
+  const apt = (): string => parentId['appointments'] as string;
+  const cancelUpdate = `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'Cancelled by the patient',
+                               updated_by = $2, updated_at = now() WHERE id = $1 AND status = 'confirmed' AND starts_at > now()`;
+  const cancelEvent = (
+    actor: string | null,
+    action = 'cancel',
+    toStatus = 'cancelled',
+    appointment = apt(),
+  ) => ({
+    sql: `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail)
+          VALUES ($1, $2, 'confirmed', $3, $4, 'Patient', 'Cancelled by the patient', '{"by":"patient"}')`,
+    params: [appointment, action, toStatus, actor],
+  });
+
+  /**
+   * One statement run after the patient's own cancel UPDATE, as cancel() orders them, optionally as another
+   * caller. (The refusals below must be the policy's term under test, not "the appointment is not cancelled".)
+   */
+  async function afterCancel(
+    sql: string,
+    params: unknown[],
+    as: Context = patientCtx,
+    withUpdater = true,
+  ): Promise<Outcome> {
+    return probe(patientCtx, async (query) => {
+      // A user id that is not a uuid is not written as `updated_by` (cancel() omits it), and has no actor either.
+      const first = withUpdater
+        ? await query(cancelUpdate, [apt(), id.patientUser])
+        : await query(cancelUpdate.replace('updated_by = $2,', ''), [apt()]);
+      expect(first.rowCount).toBe(1);
+      for (const [name, value] of [
+        ['app.scope', as.scope],
+        ['app.hospital_id', as.hospitalId],
+        ['app.user_id', as.userId],
+        ['app.patient_id', as.patientId],
+      ] as const) {
+        await query('SELECT set_config($1, $2, true)', [name, value ?? '']);
+      }
+      try {
+        const result = await query(sql, params);
+        return { code: 'ok', rows: result.rowCount ?? 0 };
+      } catch (error) {
+        return { code: (error as { code?: string }).code ?? 'unknown', rows: 0 };
+      }
+    });
+  }
+
+  it('cancels, writes the CANCEL event, expires the pending proposal, and derives cancelled_by', async () => {
+    const result = await probe(patientCtx, async (query) => {
+      const updated = await query(cancelUpdate, [apt(), id.patientUser]);
+      const event = cancelEvent(id.patientUser);
+      const inserted = await query(event.sql, event.params);
+      const proposals = await query(
+        `UPDATE appointment_reschedule_proposals SET status = 'expired' WHERE appointment_id = $1 AND status = 'pending'`,
+        [apt()],
+      );
+      const after = (
+        await query(
+          'SELECT status, cancelled_by::text, cancelled_at IS NOT NULL AS stamped FROM appointments WHERE id = $1',
+          [apt()],
+        )
+      ).rows[0];
+      return {
+        updated: updated.rowCount,
+        inserted: inserted.rowCount,
+        proposals: proposals.rowCount,
+        after,
+      };
+    });
+    expect(result).toEqual({
+      updated: 1,
+      inserted: 1,
+      proposals: 1,
+      after: { status: 'cancelled', cancelled_by: id.patientUser, stamped: true },
+    });
+  });
+
+  it('admits a CANCEL event with no actor, once the appointment is cancelled', async () => {
+    const event = cancelEvent(null);
+    expect(await afterCancel(event.sql, event.params, patientCtx, false)).toEqual(ONE_ROW);
+  });
+
+  it('refuses a CANCEL event while the appointment is not cancelled', async () => {
+    const event = cancelEvent(id.patientUser);
+    expect(await attempt(patientCtx, event.sql, event.params)).toEqual(REFUSED_INSERT);
+  });
+
+  it('refuses a CANCEL event with another actor, another action, another to_status, or on another patient’s appointment', async () => {
+    const other = cancelEvent(id.docUser);
+    expect(await afterCancel(other.sql, other.params)).toEqual(REFUSED_INSERT);
+    for (const action of ['approve', 'reschedule', 'complete', 'created']) {
+      const event = cancelEvent(id.patientUser, action);
+      expect(await afterCancel(event.sql, event.params), action).toEqual(REFUSED_INSERT);
+    }
+    for (const toStatus of ['completed', 'confirmed', 'no-show']) {
+      const event = cancelEvent(id.patientUser, 'cancel', toStatus);
+      expect(await afterCancel(event.sql, event.params), toStatus).toEqual(REFUSED_INSERT);
+    }
+    const mine = cancelEvent(id.patientUser);
+    expect(await afterCancel(mine.sql, mine.params, otherPatientCtx)).toEqual(REFUSED_INSERT);
+    // A staff-cancelled appointment (no cancel by this patient) takes no patient CANCEL event either.
+    const staffCancelled = cancelEvent(id.patientUser, 'cancel', 'cancelled', id.cancelledApt);
+    expect(await attempt(patientCtx, staffCancelled.sql, staffCancelled.params)).toEqual(
+      REFUSED_INSERT,
+    );
+  });
+
+  it('refuses a first cancellation that names another user as updater or canceller', async () => {
+    for (const set of [`updated_by = '${id.docUser}'`, `cancelled_by = '${id.docUser}'`]) {
+      const outcome = await attempt(
+        patientCtx,
+        `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'x', ${set} WHERE id = $1`,
+        [apt()],
+      );
+      expect(outcome, set).toEqual(REFUSED_INSERT);
+    }
+  });
+
+  it('refuses re-cancelling an already (staff-)cancelled appointment or re-attributing it', async () => {
+    const statements = [
+      `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'rewritten' WHERE id = $1`,
+      `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'Clinic cancelled', updated_by = '${id.patientUser}' WHERE id = $1`,
+      `UPDATE appointments SET status = 'cancelled', cancelled_by = '${id.patientUser}' WHERE id = $1`,
+      `UPDATE appointments SET status = 'cancelled', cancelled_by = '${id.docUser}', updated_by = '${id.docUser}' WHERE id = $1`,
+      `UPDATE appointments SET notes = 'x' WHERE id = $1`,
+    ];
+    for (const sql of statements) {
+      expect((await attempt(patientCtx, sql, [id.cancelledApt])).code, sql).toBe('42501');
+    }
+  });
+
+  it('refuses a patient stamping themselves as canceller of a staff cancellation with no canceller', async () => {
+    // Only the patient's own cancel (updated_by = their id, written by the
+    // cancel UPDATE) may have cancelled_by stamped NULL -> their id.
+    await owner.query('UPDATE appointments SET cancelled_by = NULL WHERE id = $1', [
+      id.cancelledApt,
+    ]);
+    try {
+      const outcome = await attempt(
+        patientCtx,
+        `UPDATE appointments SET cancelled_by = '${id.patientUser}' WHERE id = $1`,
+        [id.cancelledApt],
+      );
+      expect(outcome.code).toBe('42501');
+    } finally {
+      await owner.query('UPDATE appointments SET cancelled_by = $2 WHERE id = $1', [
+        id.cancelledApt,
+        id.docUser,
+      ]);
+    }
+  });
+
+  it('refuses a proposal expiry that also changes anything but its status', async () => {
+    const key = (): string => where(byName('appointment_reschedule_proposals')).params[0] as string;
+    const changes = [
+      `slot_1 = slot_1 + interval '1 day'`,
+      `appointment_id = '${id.cancelledApt}'`,
+      `proposed_by = '${id.docUser}'`,
+      `chosen_slot = 1`,
+    ];
+    for (const set of changes) {
+      const outcome = await attempt(
+        patientCtx,
+        `UPDATE appointment_reschedule_proposals SET status = 'expired', ${set} WHERE id = $1`,
+        [key()],
+      );
+      expect(outcome.code, set).toBe('42501');
+    }
+    expect(
+      await attempt(
+        patientCtx,
+        `UPDATE appointment_reschedule_proposals SET status = 'expired' WHERE id = $1`,
+        [key()],
+      ),
+    ).toEqual(ONE_ROW);
+  });
+
+  it('refuses an appointment UPDATE to any other status', async () => {
+    for (const status of [
+      'scheduled',
+      'confirmed',
+      'pending',
+      'completed',
+      'rescheduled',
+      'no-show',
+      'awaiting-patient',
+    ]) {
+      const outcome = await attempt(
+        patientCtx,
+        `UPDATE appointments SET status = '${status}' WHERE id = $1`,
+        [apt()],
+      );
+      // The policy refuses (42501); an impossible transition is refused earlier by its trigger (23514).
+      expect(['42501', '23514'], status).toContain(outcome.code);
+      expect(outcome.rows, status).toBe(0);
+    }
+  });
+
+  it('refuses a change to any column but the cancellation columns, even alongside a cancellation', async () => {
+    const changes: [string, string][] = [
+      ['starts_at', `starts_at = starts_at + interval '1 day'`],
+      ['reason', `reason = 'rewritten'`],
+      ['notes', `notes = 'rewritten'`],
+      ['department_id', `department_id = '${randomUUID()}'`],
+      ['priority', `priority = 'urgent'`],
+      ['deleted_at', `deleted_at = now()`],
+      ['cancelled_at', `cancelled_at = now()`],
+      ['ends_at', `ends_at = now()`],
+      ['created_by', `created_by = '${id.docUser}'`],
+      ['hospital_id', `hospital_id = '${id.hospitalB}'`],
+      ['patient_id', `patient_id = '${id.patientA2}'`],
+    ];
+    for (const [column, set] of changes) {
+      const alone = await attempt(patientCtx, `UPDATE appointments SET ${set} WHERE id = $1`, [
+        apt(),
+      ]);
+      expect(alone.code, `${column} alone`).toBe('42501');
+      const withCancel = await attempt(
+        patientCtx,
+        `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'x', ${set} WHERE id = $1`,
+        [apt()],
+      );
+      // Either the guard trigger or the WITH CHECK refuses; nothing is written.
+      expect(withCancel.code, `${column} with a cancellation`).toBe('42501');
+    }
+  });
+
+  it('does not let a patient cancel another patient’s appointment', async () => {
+    expect(await attempt(otherPatientCtx, cancelUpdate, [apt(), id.patientUser2])).toEqual(NO_ROWS);
+  });
+
+  it('only expires a pending proposal, and only on the patient’s own appointment', async () => {
+    const sql = `UPDATE appointment_reschedule_proposals SET status = 'expired' WHERE appointment_id = $1`;
+    // One pending, one declined: only the pending one is touched.
+    expect(await attempt(patientCtx, sql, [apt()])).toEqual(ONE_ROW);
+    expect(await attempt(otherPatientCtx, sql, [apt()])).toEqual(NO_ROWS);
+  });
+
+  it('leaves staff cancellation (hospital scope) unchanged, including every column', async () => {
+    const outcome = await attempt(
+      staffA,
+      `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'Clinic cancelled', notes = 'staff note',
+              starts_at = starts_at + interval '1 day' WHERE id = $1`,
+      [apt()],
+    );
+    expect(outcome).toEqual(ONE_ROW);
+  });
+});
+
+describe('hospital and system scope: own-hospital writes are unchanged', () => {
+  /** UPDATE, DELETE, then INSERT (after the delete no unique key can collide), in one rolled-back transaction. */
+  async function writes(context: Context, table: Table): Promise<Outcome[]> {
+    return probe(context, async (query) => {
+      const outcomes: Outcome[] = [];
+      const statements = [
+        touch(table, staffKey(table)),
+        remove(table, staffKey(table)),
+        probeInsert(table, staffPatient(table)),
+      ];
+      for (const statement of statements) {
+        try {
+          const result = await query(statement.sql, statement.params);
+          outcomes.push({ code: 'ok', rows: result.rowCount ?? 0 });
+        } catch (error) {
+          outcomes.push({ code: (error as { code?: string }).code ?? 'unknown', rows: 0 });
+          throw error;
+        }
+      }
+      return outcomes;
+    });
+  }
+
+  it.each(TABLES.map((t) => [t.name, t] as const))(
+    '%s: hospital A staff can UPDATE, DELETE and INSERT',
+    async (_name, table) => {
+      expect(await writes(staffA, table)).toEqual([ONE_ROW, ONE_ROW, ONE_ROW]);
+    },
+  );
+
+  it.each(TABLES.map((t) => [t.name, t] as const))(
+    '%s: system can UPDATE, DELETE and INSERT',
+    async (_name, table) => {
+      expect(await writes(system, table)).toEqual([ONE_ROW, ONE_ROW, ONE_ROW]);
+    },
+  );
+
+  it.each(TABLES.map((t) => [t.name, t] as const))(
+    '%s: platform scope cannot write',
+    async (_name, table) => {
+      const platform: Context = { scope: 'platform', userId: id.approverA };
+      const insert = probeInsert(table, staffPatient(table));
+      const inserted = await attempt(platform, insert.sql, insert.params);
+      expect(['42501', '23514']).toContain(inserted.code);
+      expect(
+        await attempt(
+          platform,
+          touch(table, staffKey(table)).sql,
+          touch(table, staffKey(table)).params,
+        ),
+      ).toEqual(NO_ROWS);
+      expect(
+        await attempt(
+          platform,
+          remove(table, staffKey(table)).sql,
+          remove(table, staffKey(table)).params,
+        ),
+      ).toEqual(NO_ROWS);
+    },
+  );
+
+  it('hospital B, with no grant, neither sees nor writes hospital A’s rows', async () => {
+    for (const table of TABLES.filter((t) => t.kind !== 'identity')) {
+      expect(await attempt(staffB, select(table).sql, select(table).params), table.name).toEqual(
+        NO_ROWS,
+      );
+      expect(await attempt(staffB, touch(table).sql, touch(table).params), table.name).toEqual(
+        NO_ROWS,
+      );
+      expect(await attempt(staffB, remove(table).sql, remove(table).params), table.name).toEqual(
+        NO_ROWS,
+      );
+      const insert = probeInsert(table, staffPatient(table));
+      expect(['42501', '23514'], table.name).toContain(
+        (await attempt(staffB, insert.sql, insert.params)).code,
+      );
+    }
+  });
+});
+
+describe.each([
+  [
+    'an ACTIVE exceptional-access grant',
+    async (): Promise<string> => {
+      const grant = randomUUID();
+      await owner.query(
+        `INSERT INTO exceptional_access_grants
+           (id, kind, requester_user_id, hospital_id, patient_id, hospital_medical_record_id, categories,
+            reason, status, requires_approval, approver_user_id, reauthenticated_at, duration_minutes,
+            starts_at, expires_at, updated_at)
+         VALUES ($1, 'EXCEPTIONAL', $2, $3, $4, $5, ARRAY['records'], 'Emergency transfer of care',
+                 'ACTIVE', true, $6, now(), 30, now() - interval '1 minute', now() + interval '29 minutes', now())`,
+        [grant, id.requesterB, id.hospitalA, id.patientA, id.hmrA, id.approverA],
+      );
+      return grant;
+    },
+    'exceptional_access_grants',
+  ],
+  [
+    'an APPROVED information request',
+    async (): Promise<string> => {
+      const request = randomUUID();
+      await owner.query(
+        `INSERT INTO information_requests
+           (id, requester_user_id, requester_hospital_id, target_hospital_id, patient_id,
+            hospital_medical_record_id, requested_items, reason, status, approved_items, decided_by, decided_at,
+            share_expires_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, ARRAY['labs'], 'Continuity of care request', 'APPROVED', ARRAY['labs'],
+                 $7, now(), now() + interval '1 day', now())`,
+        [request, id.requesterB, id.hospitalB, id.hospitalA, id.patientA, id.hmrA, id.approverA],
+      );
+      return request;
+    },
+    'information_requests',
+  ],
+] as const)(
+  'controlled access (#85): %s is read-only through the whole tree',
+  (_label, grantAccess, grantTable) => {
+    let granted = '';
+    beforeAll(async () => {
+      granted = await grantAccess();
+    });
+    afterAll(async () => {
+      await owner.query(`DELETE FROM ${grantTable} WHERE id = $1`, [granted]);
+    });
+
+    it('is effective: hospital B reads hospital A’s patient', async () => {
+      expect(await attempt(staffB, 'SELECT 1 FROM patients WHERE id = $1', [id.patientA])).toEqual(
+        ONE_ROW,
+      );
+      expect(
+        await attempt(staffB, 'SELECT 1 FROM hospital_medical_records WHERE id = $1', [id.hmrA]),
+      ).toEqual(ONE_ROW);
+    });
+
+    it.each(TABLES.map((t) => [t.name, t] as const))(
+      '%s: B reads A’s row; INSERT, UPDATE and DELETE are refused',
+      async (_name, table) => {
+        expect(await attempt(staffB, select(table).sql, select(table).params)).toEqual(ONE_ROW);
+        const insert = probeInsert(table);
+        const inserted = await attempt(staffB, insert.sql, insert.params);
+        expect(refusedInsert(table.name), table.name).toContain(inserted.code);
+        expect(await attempt(staffB, touch(table).sql, touch(table).params)).toEqual(NO_ROWS);
+        expect(await attempt(staffB, remove(table).sql, remove(table).params)).toEqual(NO_ROWS);
+      },
+    );
+
+    it('patients: B cannot update or delete the patient row', async () => {
+      expect(
+        await attempt(staffB, 'UPDATE patients SET phone = $1 WHERE id = $2', [
+          '+1 555 999 9999',
+          id.patientA,
+        ]),
+      ).toEqual(NO_ROWS);
+      expect(await attempt(staffB, 'DELETE FROM patients WHERE id = $1', [id.patientA])).toEqual(
+        NO_ROWS,
+      );
+    });
+
+    it('A’s own staff still write while the grant is live', async () => {
+      for (const table of TABLES.filter((t) => t.kind !== 'parent')) {
+        expect(await attempt(staffA, touch(table).sql, touch(table).params), table.name).toEqual(
+          ONE_ROW,
+        );
+      }
+    });
+  },
+);
