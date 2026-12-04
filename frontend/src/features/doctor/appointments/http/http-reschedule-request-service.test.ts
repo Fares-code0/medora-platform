@@ -2,8 +2,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { envelope, json, stubApi } from '@/test/api-stub';
 
-import { isExpired } from '../model/reschedule-request-service';
-
 import { httpRescheduleRequestService } from './http-reschedule-request-service';
 
 /** Reschedule requests over HTTP — `RescheduleRequestController` (ADR-049). */
@@ -24,142 +22,99 @@ const VIEW = {
 };
 
 describe('httpRescheduleRequestService', () => {
-  it('asks for the page envelope and reads it', async () => {
-    const { requests } = stubApi({
-      'GET /appointments/reschedule-requests': () =>
-        envelope({ items: [VIEW], page: 2, pageSize: 20, totalItems: 21, totalPages: 2 }),
-    });
+  /** A queue row as the server embeds it since #94 (`StaffRescheduleRequestView`). */
+  const ROW = {
+    ...VIEW,
+    patient: {
+      id: 'PT-1',
+      name: 'Layla Haddad',
+      mrn: 'MRN-1',
+      phone: '+970000000',
+      age: 40,
+      gender: 'female',
+    },
+    appointment: { startsAt: '2099-10-05T09:00:00.000Z', durationMin: 30, status: 'confirmed' },
+    doctor: { id: 'DR-1', name: 'Dr. Sara' },
+    hospital: { id: 'H-1', name: 'Gaza North', timezone: 'Asia/Gaza' },
+  };
+  const page = (items: readonly unknown[]) =>
+    envelope({ items, page: 2, pageSize: 20, totalItems: 21, totalPages: 2 });
 
-    const page = await httpRescheduleRequestService.list('approved', 2);
+  it('asks for one page of one status and reads the envelope', async () => {
+    const { requests } = stubApi({ 'GET /appointments/reschedule-requests': () => page([ROW]) });
 
-    expect(requests[0]?.query.get('status')).toBe('approved');
+    const list = await httpRescheduleRequestService.list('pending', 2);
+
+    expect(requests[0]?.query.get('status')).toBe('pending');
     expect(requests[0]?.query.get('page')).toBe('2');
     expect(requests[0]?.query.get('pageSize')).toBe('20');
-    expect(page).toEqual({ items: [VIEW], page: 2, pageSize: 20, totalItems: 21, totalPages: 2 });
-  });
-
-  it('defaults to page 1', async () => {
-    const { requests } = stubApi({
-      'GET /appointments/reschedule-requests': () =>
-        envelope({ items: [], page: 1, pageSize: 20, totalItems: 0, totalPages: 0 }),
+    expect(list).toMatchObject({ page: 2, pageSize: 20, totalItems: 21, totalPages: 2 });
+    expect(list.items[0]).toEqual({
+      ...VIEW,
+      context: {
+        patientName: 'Layla Haddad',
+        appointment: { startsAt: '2099-10-05T09:00:00.000Z', durationMin: 30 },
+        hospital: { name: 'Gaza North', timezone: 'Asia/Gaza' },
+        doctor: { name: 'Dr. Sara' },
+      },
     });
-    await httpRescheduleRequestService.list('pending');
-    expect(requests[0]?.query.get('page')).toBe('1');
   });
 
-  it('tolerates the legacy bare array of an older server as one page', async () => {
-    stubApi({ 'GET /appointments/reschedule-requests': () => envelope([VIEW]) });
-
-    const page = await httpRescheduleRequestService.list('pending');
-
-    expect(page.items).toEqual([VIEW]);
-    expect(page).toMatchObject({ page: 1, totalItems: 1, totalPages: 1 });
+  it('reads a row without a doctor as naming none', async () => {
+    stubApi({
+      'GET /appointments/reschedule-requests': () => page([{ ...ROW, doctor: undefined }]),
+    });
+    const list = await httpRescheduleRequestService.list('pending', 1);
+    expect(list.items[0]?.context).not.toHaveProperty('doctor');
   });
 
-  it('reads the embedded staff context: patient, appointment, doctor and hospital timezone', async () => {
+  it('keeps only the embeds it shows: no MRN, phone, age or gender in the cache', async () => {
+    stubApi({ 'GET /appointments/reschedule-requests': () => page([ROW]) });
+    const list = await httpRescheduleRequestService.list('pending', 1);
+    expect(JSON.stringify(list)).not.toMatch(/MRN-1|\+970000000|female/);
+  });
+
+  it('degrades one unusable hospital zone to the clinic clock, not the whole page (QA L5)', async () => {
     stubApi({
       'GET /appointments/reschedule-requests': () =>
-        envelope({
-          items: [
-            {
-              ...VIEW,
-              patient: {
-                id: 'PT-1',
-                name: 'Layla Haddad',
-                mrn: 'MRN-1',
-                age: 31,
-                gender: 'female',
-                phone: '+966500000000',
-              },
-              appointment: {
-                startsAt: '2099-10-05T09:00:00.000Z',
-                durationMin: 30,
-                status: 'confirmed',
-              },
-              doctor: { id: 'DR-1', name: 'Dr. Noor' },
-              hospital: { id: 'H-1', name: 'Riyadh General', timezone: 'Asia/Riyadh' },
-            },
-          ],
-          page: 1,
-          pageSize: 20,
-          totalItems: 1,
-          totalPages: 1,
-        }),
+        page([
+          { ...ROW, hospital: { ...ROW.hospital, timezone: 'Mars/Base' } },
+          { ...ROW, id: 'rr-2' },
+        ]),
     });
-
-    const [item] = (await httpRescheduleRequestService.list('pending')).items;
-
-    expect(item).toMatchObject({
-      patient: { id: 'PT-1', name: 'Layla Haddad', mrn: 'MRN-1' },
-      appointment: { startsAt: '2099-10-05T09:00:00.000Z', durationMin: 30, status: 'confirmed' },
-      doctor: { id: 'DR-1', name: 'Dr. Noor' },
-      hospital: { id: 'H-1', name: 'Riyadh General', timezone: 'Asia/Riyadh' },
-    });
+    const list = await httpRescheduleRequestService.list('pending', 1);
+    expect(list.items.map((item) => item.context?.hospital.timezone)).toEqual([null, 'Asia/Gaza']);
   });
 
-  it('drops a malformed embedded block but keeps the row; a malformed request still throws', async () => {
-    stubApi({
-      'GET /appointments/reschedule-requests': () =>
-        envelope({
-          items: [{ ...VIEW, patient: { id: 1 }, hospital: 'nope' }],
-          page: 1,
-          pageSize: 20,
-          totalItems: 1,
-          totalPages: 1,
-        }),
-    });
-    const [item] = (await httpRescheduleRequestService.list('pending')).items;
-    expect(item?.id).toBe('rr-1');
-    expect(item?.patient).toBeUndefined();
-    expect(item?.hospital).toBeUndefined();
-
-    stubApi({
-      'GET /appointments/reschedule-requests': () =>
-        envelope({
-          items: [{ ...VIEW, createdAt: 5 }],
-          page: 1,
-          pageSize: 20,
-          totalItems: 1,
-          totalPages: 1,
-        }),
-    });
-    await expect(httpRescheduleRequestService.list('pending')).rejects.toMatchObject({
-      code: 'malformed_response',
-    });
+  it('reads a row without embeds as the narrow view', async () => {
+    stubApi({ 'GET /appointments/reschedule-requests': () => page([VIEW]) });
+    const list = await httpRescheduleRequestService.list('pending', 1);
+    expect(list.items[0]).toEqual(VIEW);
   });
 
-  it('reads an expired request as superseded with the reason "expired"', async () => {
-    stubApi({
-      'GET /appointments/reschedule-requests': () =>
-        envelope({
-          items: [{ ...VIEW, status: 'superseded', decisionReason: 'expired' }],
-          page: 1,
-          pageSize: 20,
-          totalItems: 1,
-          totalPages: 1,
-        }),
-    });
-    const [item] = (await httpRescheduleRequestService.list('superseded')).items;
-    expect(item && isExpired(item)).toBe(true);
-  });
-
-  it('refuses a body that is neither a page nor a list', async () => {
-    stubApi({ 'GET /appointments/reschedule-requests': () => envelope({ rows: [] }) });
-    await expect(httpRescheduleRequestService.list('pending')).rejects.toMatchObject({
+  it.each([
+    ['a bare array (the legacy body)', envelope([VIEW])],
+    ['a half-embedded row', page([{ ...ROW, hospital: undefined }])],
+    ['a patient without a name', page([{ ...ROW, patient: { id: 'PT-1' } }])],
+  ])('refuses %s as malformed', async (_label, body) => {
+    stubApi({ 'GET /appointments/reschedule-requests': () => body });
+    await expect(httpRescheduleRequestService.list('pending', 1)).rejects.toMatchObject({
       kind: 'server',
       code: 'malformed_response',
     });
   });
 
-  it('reports 409 request_expired with its code', async () => {
+  it('reports 409 request_expired as a conflict with its code', async () => {
     stubApi({
-      'POST /appointments/reschedule-requests/rr-1/approve': () =>
-        json({ message: 'expired', code: 'request_expired', detail: 'expired' }, 409),
+      'POST /appointments/reschedule-requests/rr-1/reject': () =>
+        json({ message: 'Conflict', code: 'request_expired', detail: 'expired' }, 409),
     });
-    await expect(httpRescheduleRequestService.approve('rr-1')).rejects.toMatchObject({
-      kind: 'conflict',
-      code: 'request_expired',
-    });
+    await expect(httpRescheduleRequestService.reject('rr-1', 'Fully booked')).rejects.toMatchObject(
+      {
+        kind: 'conflict',
+        code: 'request_expired',
+      },
+    );
   });
 
   it.each(['hospital_scope_required', 'clinical_standing_required', 'forbidden'])(
@@ -168,7 +123,7 @@ describe('httpRescheduleRequestService', () => {
       stubApi({
         'GET /appointments/reschedule-requests': () => json({ message: 'no', code }, 403),
       });
-      await expect(httpRescheduleRequestService.list('pending')).rejects.toMatchObject({
+      await expect(httpRescheduleRequestService.list('pending', 1)).rejects.toMatchObject({
         kind: 'forbidden',
         code,
       });

@@ -104,7 +104,14 @@ function renderPage() {
 
 async function openRowMenu() {
   await userEvent.click(
-    await screen.findByRole('button', { name: /Actions for "Critical result: Hemoglobin"/ }),
+    // Generous, as the views suite's: the first render lazy-loads the service,
+    // and under a loaded parallel run the default 1s ran out before the row
+    // rendered — the one failure this file showed, never in isolation.
+    await screen.findByRole(
+      'button',
+      { name: /Actions for "Critical result: Hemoglobin"/ },
+      { timeout: 5000 },
+    ),
   );
 }
 
@@ -190,8 +197,10 @@ describe('NotificationsPage over the API', () => {
     expect(header).not.toBeNull();
     expect(header).not.toContainElement(clearRead);
     expect(header).not.toContainElement(preferences);
-    // They share the toolbar row with the search and the Filters button.
-    const group = screen.getByRole('button', { name: /^Filters/ }).parentElement;
+    // They share the toolbar row with the search and the Filters button. Each
+    // action now sits in its tooltip's wrapper (icon-only below 2xl), so the
+    // group is found by its own hook rather than as the button's parent.
+    const group = screen.getByRole('button', { name: /^Filters/ }).closest('[data-toolbar-actions]');
     expect(group).toContainElement(clearRead);
     expect(group).toContainElement(preferences);
     expect(group).toHaveClass('flex-wrap');

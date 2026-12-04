@@ -1,4 +1,5 @@
 import type { ActiveFilter } from '@/components/patterns';
+import { isolate, type TranslateFn } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import {
@@ -25,28 +26,65 @@ export interface AppointmentListFilters {
   readonly followUp: boolean;
 }
 
-export function toActiveFilterChips(filters: AppointmentListFilters): readonly ActiveFilter[] {
+/**
+ * The active filters as removable chips, in the active language. Free-text
+ * values (a doctor's or department's name) travel isolated, so a Latin name
+ * keeps its order inside an Arabic chip and vice versa.
+ */
+export function toActiveFilterChips(
+  filters: AppointmentListFilters,
+  t: TranslateFn,
+): readonly ActiveFilter[] {
   const chips: ActiveFilter[] = [];
   if (filters.status) {
     chips.push({
       id: 'status',
-      label: `Status: ${APPOINTMENT_STATUS_META[filters.status].label}`,
+      label: t('appointments.filterChip.status', {
+        value: t(APPOINTMENT_STATUS_META[filters.status].labelKey),
+      }),
     });
   }
-  if (filters.doctor) chips.push({ id: 'doctor', label: `Doctor: ${filters.doctor}` });
-  if (filters.department) {
-    chips.push({ id: 'department', label: `Department: ${filters.department}` });
+  if (filters.doctor) {
+    chips.push({
+      id: 'doctor',
+      label: t('appointments.filterChip.doctor', { value: isolate(filters.doctor) }),
+    });
   }
-  if (filters.from) chips.push({ id: 'from', label: `From: ${formatDate(filters.from)}` });
-  if (filters.to) chips.push({ id: 'to', label: `To: ${formatDate(filters.to)}` });
-  if (filters.visitType) chips.push({ id: 'visitType', label: `Type: ${filters.visitType}` });
+  if (filters.department) {
+    chips.push({
+      id: 'department',
+      label: t('appointments.filterChip.department', { value: isolate(filters.department) }),
+    });
+  }
+  if (filters.from) {
+    chips.push({
+      id: 'from',
+      label: t('appointments.filterChip.from', { value: formatDate(filters.from) }),
+    });
+  }
+  if (filters.to) {
+    chips.push({
+      id: 'to',
+      label: t('appointments.filterChip.to', { value: formatDate(filters.to) }),
+    });
+  }
+  if (filters.visitType) {
+    chips.push({
+      id: 'visitType',
+      label: t('appointments.filterChip.visitType', { value: isolate(filters.visitType) }),
+    });
+  }
   if (filters.priority) {
     chips.push({
       id: 'priority',
-      label: `Priority: ${APPOINTMENT_PRIORITY_META[filters.priority].label}`,
+      label: t('appointments.filterChip.priority', {
+        value: t(APPOINTMENT_PRIORITY_META[filters.priority].labelKey),
+      }),
     });
   }
-  if (filters.newPatient) chips.push({ id: 'newPatient', label: 'New patients' });
-  if (filters.followUp) chips.push({ id: 'followUp', label: 'Follow-ups' });
+  if (filters.newPatient)
+    chips.push({ id: 'newPatient', label: t('appointments.filterChip.newPatients') });
+  if (filters.followUp)
+    chips.push({ id: 'followUp', label: t('appointments.filterChip.followUps') });
   return chips;
 }

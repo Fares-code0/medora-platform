@@ -138,9 +138,9 @@ describe('the classifiers', () => {
   });
 
   it.each([
-    // D-09: the disclosed mock assistant ships until Phase 28.
-    '/repo/frontend/src/features/doctor/ai/mock/mock-ai-service.ts',
+    // D-09: the assistant's settings store is production code; its mock is not.
     '/repo/frontend/src/features/doctor/ai/model/store.ts',
+    '/repo/frontend/src/features/doctor/ai/http/unavailable-ai-service.ts',
     // Production code that sits beside demo data.
     '/repo/frontend/src/features/doctor/settings/model/defaults.ts',
     '/repo/frontend/src/features/doctor/labs/http/http-lab-service.ts',
@@ -180,6 +180,7 @@ describe('the marker list', () => {
       src('features/auth/mock/users.ts'),
       src('features/shared-domain/clinic-operations/store.ts'),
       src('features/shared-domain/patient-identity/roster.ts'),
+      src('features/doctor/ai/mock/responses.ts'),
     ].join('\n');
     for (const marker of MOCK_BOUNDARY_MARKERS) {
       expect(sources, `marker "${marker}" no longer appears in the demo data`).toContain(marker);
@@ -228,13 +229,26 @@ describe('the scan', () => {
     ).toEqual(['assets/PhiAccessProvider.js bundles features/admin/phi/PhiAccessProvider.tsx']);
   });
 
-  it('finds nothing in a clean bundle, the D-09 exemption included', () => {
+  it('flags the assistant mock (D-09) as a mock adapter and by its canned phrases', () => {
+    expect(isMockAdapterModule('/r/src/features/doctor/ai/mock/mock-ai-service.ts')).toBe(true);
+    expect(
+      findMockLeaks([
+        {
+          fileName: 'assets/ai.js',
+          code: 'x "Sodium | 166 mmol/L" y',
+          renderedModuleIds: ['/r/src/features/doctor/ai/mock/responses.ts'],
+        },
+      ]),
+    ).toHaveLength(2);
+  });
+
+  it('finds nothing in a clean bundle', () => {
     expect(
       findMockLeaks([
         {
           fileName: 'assets/index.js',
           code: 'fetch("/api/v1/auth/login")',
-          renderedModuleIds: ['/r/src/features/doctor/ai/mock/mock-ai-service.ts'],
+          renderedModuleIds: ['/r/src/features/doctor/ai/http/unavailable-ai-service.ts'],
         },
       ]),
     ).toEqual([]);

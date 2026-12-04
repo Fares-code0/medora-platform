@@ -42,6 +42,9 @@ import type {
 /** Thrown/rejected identifier for a generation that failed. */
 export const AI_GENERATION_FAILED = 'AI_GENERATION_FAILED';
 
+/** Code carried by every call on a build that has no assistant (D-09). */
+export const AI_UNAVAILABLE = 'AI_UNAVAILABLE';
+
 export interface GenerateReplyInput {
   readonly prompt: string;
   /** Suggested-prompt id when the message came from a prompt card. */

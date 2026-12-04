@@ -149,6 +149,16 @@ export class AiContextService {
       readonly refId: string | null;
     },
   ): Promise<ResolvedContext> {
+    // A stored patient-bound thread always had a patient. If none comes back
+    // the row is no longer visible to this caller (RLS hides the patient
+    // behind the join once their reach has moved, or it is gone): that is an
+    // unreachable patient, not a malformed request, and must answer the same
+    // 404 as `reachAt` — a distinct 422 would be an existence oracle
+    // (ADR-022). Fails closed; nothing is read on the caller's behalf.
+    if (stored.patientPublicId === null && PATIENT_BOUND_MODES.includes(stored.mode)) {
+      throw AppException.notFound('Patient not found');
+    }
+
     return this.resolve(user, {
       mode: stored.mode,
       ...(stored.patientPublicId === null ? {} : { patientId: stored.patientPublicId }),

@@ -17,13 +17,42 @@ can sign in, and which credentials must be rotated and how. RM **M38.4**.
 |---|---|---|---|
 | 1 | Apply migrations | `npm run db:deploy` | A checkout with dev dependencies (the CI job or an operator machine), `DATABASE_URL` → production |
 | 2 | Reference data | `npm run db:seed:production` | Same, with the deployment's `REDIS_URL` too: the seed invalidates the API's reference-data caches on exit and **exits 1 if it cannot** (RM M31.1, `docs/CACHING.md`) |
-| 3 | Start the API | `node dist/main.js` (the image's `CMD`) | The production image. Boot refuses `APP_ENV=production` without `CLAMAV_HOST`: a clamd the API can reach on `CLAMAV_PORT` (3310), whose `StreamMaxLength` is at least 25 MB (the largest upload limit). Without one no upload could ever be downloaded (M25.3, `docs/EXTERNAL_INTEGRATIONS.md`) |
+| 3 | Start the API | `node dist/main.js` (the image's `CMD`) | The production image. Boot refuses `APP_ENV=production` without `CLAMAV_HOST`: a clamd the API can reach on `CLAMAV_PORT` (3310), whose `StreamMaxLength` is at least 25 MB (the largest upload limit). Without one no upload could ever be downloaded (M25.3, `docs/EXTERNAL_INTEGRATIONS.md`). Boot also refuses `JOBS_ENABLED=true` with `JOBS_DRIVER=inline` unless `JOBS_INLINE_SINGLE_INSTANCE=true` is declared: see §3.1 |
 | 4 | First administrator | `npm run admin:bootstrap -- --email <address> --confirm` | Anywhere with the deployment's full environment and the build — inside the production image is the intended place |
 | 5 | The invitee completes it | Opens the link, sets a password, enrols an authenticator app, signs in | Their browser |
 
 Steps 1 and 2 need `prisma/`, which the production image does not contain (`Dockerfile`
 copies `dist/`, `node_modules/` and `package.json` only). That is the existing arrangement
 for migrations, not something this file introduces.
+
+### Building the image (#135)
+
+From the repository root, on a clean checkout:
+
+```bash
+docker build -t medora-backend:<tag> backend
+```
+
+- The deps stage copies `package.json`, `package-lock.json`, `prisma.config.ts` and
+  `prisma/schema/` before `npm ci`, because `npm ci` runs `postinstall: prisma generate`.
+  Before #135 the schema was missing there and the build failed on every clean machine.
+- The build stage runs `npx prisma generate` again after copying the source: the client is
+  generated into `src/generated/prisma` (gitignored, and excluded by `.dockerignore`), not
+  into `node_modules`, so the deps stage's copy never reached `nest build`.
+- Node 20 (`node:20-alpine`), the lockfile (`npm ci`), and a non-root `node` user at
+  runtime. The runtime stage holds `dist/`, production `node_modules/` and `package.json`
+  only: no `prisma/`, no dev dependencies, and building or starting the image never runs a
+  migration.
+- CI builds and starts the image in the `backend-image` job of `.github/workflows/ci.yml`
+  against a disposable, separately migrated PostgreSQL 16 and checks liveness, the user and
+  the absence of `prisma/` and dev dependencies.
+- Verified 2026-12-04 from a clean `git archive` export: the build succeeds; started with
+  `APP_ENV=staging` against a disposable migrated PostgreSQL 16, Redis, MinIO and MailHog,
+  `GET /api/v1/ready` answered 200 (`db`, `redis`, `storage`, `mail` up) and the image's
+  `HEALTHCHECK` reported `healthy`.
+- Known, not changed here: `npm ci` warns `EBADENGINE` because `file-type@22` (an
+  `overrides` pin) and `@prisma/streams-local` declare `node >=22`. The build and the
+  boot succeed on Node 20; moving the image to Node 22 is a separate, stack-level decision.
 
 ### Step 2 — `db:seed:production`
 
@@ -356,6 +385,98 @@ The column list is in `EnvelopeReencryptionService`, and
 `test/envelope-key-rotation.e2e-spec.ts` fails if the schema gains a `bytea` column that the
 list does not cover. The regressions for the review's findings F1–F7 are in
 `test/envelope-key-rotation-hardening.e2e-spec.ts`.
+
+---
+
+## 3. Background jobs topology (#138)
+
+Source: `src/shared/jobs/` (kernel), `src/config/env.schema.ts` (`productionRules`),
+ADR-041 in `PENDING_ADRS.md`. Everything below is read from the code unless it says
+**unverified**.
+
+### 3.1 The three supported topologies
+
+The `inline` driver runs schedules on process-local timers, so **every process with
+`JOBS_ENABLED=true` fires every schedule**. With `APP_ENV=production`, `JOBS_ENABLED=true` and
+`JOBS_DRIVER=inline`, the API refuses to boot unless `JOBS_INLINE_SINGLE_INSTANCE=true` is set.
+Supported configurations:
+
+| | Topology | Settings |
+|---|---|---|
+| (a) | Broker | `JOBS_DRIVER=bullmq` on **every** replica (needs `REDIS_URL`) |
+| (b) | One scheduler | The one scheduler instance: `JOBS_ENABLED=true`, `JOBS_DRIVER=inline`, `JOBS_INLINE_SINGLE_INSTANCE=true`. Every other instance: `JOBS_ENABLED=false` |
+| (c) | No scheduled jobs | `JOBS_ENABLED=false` everywhere |
+
+`JOBS_INLINE_SINGLE_INSTANCE` is an **attestation**. Nothing in the process can see its peers, so
+the platform cannot verify that exactly one instance sets it; a rolling deploy that briefly runs
+the old and new scheduler side by side, or a second instance that was never switched to
+`JOBS_ENABLED=false`, still double-fires. There is no lease or lock for inline mode. If you
+cannot guarantee a single scheduler, use (a). The flag has no effect under `bullmq` or with
+`JOBS_ENABLED=false`, and non-production environments are unchanged.
+
+`GET /administration/jobs` reports `scheduler: { driver, firingEnabled, topology }`, where
+`topology` is `broker`, `single-instance-declared`, `disabled` or `unsafe-unknown` (inline,
+firing, undeclared: only reachable outside production). The same object is logged once at boot
+by `JobsBootstrap` (a warning for `unsafe-unknown`). It is **this instance's** configuration,
+not a fleet-wide view.
+
+### 3.2 BullMQ behaviour (bullmq 6.3.8)
+
+- **One logical schedule.** `registerSchedulers` calls `upsertJobScheduler(job.name, …)`, keyed
+  by the job name, with `startDate = nextRunAfter(…)` for interval jobs. N replicas upserting
+  the same key update one scheduler, and BullMQ holds one pending occurrence per scheduler.
+  `bullmq-job-queue.spec.ts` ("two replicas started together…") shows this against a real
+  Redis: two queues, one scheduler key, one pending occurrence. It does not show behaviour over
+  many intervals or under a real rolling deploy.
+- **Retries.** Each job is added with `attempts = retry.attempts` and a custom backoff computed
+  by `backoffDelayMs`. The broker owns the retry loop; only the final failure writes the
+  kernel's (process-local) dead letter on the instance that observed it.
+- **Redis down mid-run.** The worker and queue use ioredis, which reconnects. The `error`
+  listener logs `The job broker reported an error` and the API keeps serving requests. Jobs
+  stop firing while Redis is away. What BullMQ does with an occurrence that fell due during the
+  outage on reconnect (catch-up versus skip) is **unverified**; no test stops Redis.
+- **Redis down at boot.** `JobsBootstrap.onApplicationBootstrap` awaits `queue.start()`, which
+  awaits `upsertJobScheduler` for each job. Whether that rejects (failing boot) or waits on
+  ioredis's offline queue until Redis returns (blocking boot) is **unverified**. Note that
+  Redis being unreachable is also visible on `/health`.
+- **Lock expiry and stalled jobs.** The worker uses BullMQ's defaults (`lockDuration` 30 s,
+  renewed at half that, `stalledInterval` 30 s, `maxStalledCount` 1). A worker that dies or
+  whose event loop stalls beyond the lock has its job treated as stalled and re-delivered to
+  another worker, so **a job can execute twice** (once partially). Handlers must therefore be
+  safe under duplicate execution; see 3.3. This was not tested by killing a worker.
+- **Per-attempt timeout.** `JobRunner.withTimeout` races the handler against `timeoutMs` but
+  does not cancel it. A timed-out handler can keep running while the retry starts, under either
+  driver, so overlap is possible even on a single instance for a slow handler.
+- **Overlap guard.** Inline has a per-job, per-process overlap guard (`InlineJobQueue.running`).
+  BullMQ runs one job at a time per worker (`concurrency` 1), but different replicas' workers
+  can run different occurrences of one job concurrently if a run outlasts its interval.
+- **Metrics and dead letters are process-local** under both drivers (`processLocal: true`).
+
+### 3.3 Idempotence under duplicate execution
+
+Nine schedules are runnable; four are registered but blocked and run nothing
+(`ai.usage-log-retention`, `appointments.satisfaction-survey-dispatch`,
+`platform-settings.backup-run`, `reports.scheduled-run`). "Safe" means a duplicate or concurrent
+second execution leaves the same end state, judged from the code; it is not a tested
+property, except where a spec is cited elsewhere in the repository.
+
+| Job | Duplicate / concurrent run | Why (code) |
+|---|---|---|
+| `appointments.reschedule-request-sweep` | Safe | `PatientBookingRepository.retire` flips `pending` to `superseded` with a compare-and-set on `status='pending'`; the repository documents it as idempotent. Bounded batch |
+| `audit.retention-sweep` | Safe; a truly concurrent pair can fail one attempt, no data loss | `drop_audit_events_partition` returns silently when the partition is already gone (migration `20261125100000_audit_retention_maintenance_role`), so a repeat run is a no-op. `create_audit_events_partition` checks `to_regclass` and then creates (`20261125090000_audit_partition_hardening`), a check-then-create race: two concurrent creates can make one fail with "relation already exists", and a concurrent DROP after both passed the check can fail one too. The failed attempt is retried and then finds the work done. In production the runtime role is not entitled to drop, so drops are deferred to the maintenance CLI (`AuditRetentionService.sweep`) and the job mostly creates partitions |
+| `auth.refresh-successor-sweep` | Safe | One `UPDATE … FOR UPDATE SKIP LOCKED` that re-checks the predicate; clearing an already-NULL column is a no-op (`SessionService.clearLapsedSuccessors`) |
+| `doctors.license-expiry-warning` | Safe | Publishes to the outbox with `dedupeKey = license-expiry:<doctor>:<band>:<expiresOn>` and `createMany … skipDuplicates` (`LicenseExpiryService`, `PrismaOutbox`). Result counts are reported per run, not per distinct warning |
+| `files.malware-scan` | Safe, with wasted work | `markScanned` is `updateMany … WHERE scanResult IS NULL`, so the first verdict wins and a concurrent scan of the same file is discarded. The batch cursor is in-process, so two processes can scan the same batch |
+| `files.orphan-sweep` | Safe | Object removal is idempotent on S3 (`DeleteObject` of an absent key succeeds, per `s3-file-storage.ts`); `markObjectRemoved` blanks `storageKey`, which drops the row from `sweepable` |
+| `notifications.event-drain` | Safe against concurrent runs; **not retry-safe on crash** | `claim` uses `FOR UPDATE SKIP LOCKED` and marks the event `delivered` in the claiming statement, so two drains never take the same event. The flip side: the claim commits before fan-out, so a process that dies mid fan-out loses the whole claimed batch (up to 100 events, `notification-dispatch.service.ts`): they stay marked `delivered` with no notification (at-most-once), and `recordFailure` deliberately does not re-queue. This is existing behaviour, not made worse by duplicates, and is **reported, not changed** |
+| `notifications.delivery-run` | Safe against concurrent runs; at-least-once on crash or on a slow batch | `claim` takes up to 50 rows with `SKIP LOCKED` and stamps `last_attempt_at` once for the batch; a `sending` row is re-claimable after `DELIVERY_LEASE_SECONDS` (600 s). A worker that dies after the provider accepted a send but before recording it re-sends after the lease. **No crash is needed**: the job timeout is 120 s (`notification.jobs.ts`) but `JobRunner.withTimeout` never cancels the handler, and the SMTP transport uses nodemailer's default timeouts, so a batch that outlasts the lease can be re-claimed and re-sent even on a single instance. Attempts are capped (`DELIVERY_MAX_ATTEMPTS` = 5). **Reported, not changed** |
+| `pharmacy.prescription-expiry-sweep` | Safe | `expirePast` updates with a compare-and-set on the status it read; `markRefillsDue` updates `WHERE refillStatus = 'AVAILABLE'`. A concurrent pair can report overlapping counts in their results; the state change happens once |
+
+`auth.refresh-successor-sweep` also runs on every instance regardless of topology: `SuccessorRetentionService` (ADR-045, RA-045.2) performs the same sweep independently of `JOBS_ENABLED` and `JOBS_DRIVER`, which is why the job's own duplicate runs are harmless (`auth.jobs.ts` header).
+
+No handler was found whose duplicate execution corrupts state. The two items flagged above
+(`notifications.event-drain` loss window, `notifications.delivery-run` double send after a crash)
+exist with a single instance too and are not caused by the topology.
 
 ---
 

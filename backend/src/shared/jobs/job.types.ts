@@ -164,6 +164,14 @@ export interface DeadLetter {
   readonly error: string;
   readonly correlationId: string;
   readonly trigger: JobTrigger;
+  /**
+   * Replay history (ADR-051). All three are `null` until the entry is
+   * replayed; `replayedBy` may become `null` again if that account is
+   * later deleted. A replayed entry is kept, not removed.
+   */
+  readonly replayedAt: Date | null;
+  readonly replayedBy: string | null;
+  readonly replayCorrelationId: string | null;
 }
 
 /** Per-job counters, since boot. */
@@ -174,6 +182,10 @@ export interface JobMetrics {
   /** Attempts that threw, including those a later attempt recovered. */
   readonly failedAttempts: number;
   readonly deadLettered: number;
+  /** Dead letters PostgreSQL refused to store (ADR-051). */
+  readonly deadLetterWriteFailures: number;
+  /** Replays whose claim could not be released after a failure (ADR-051). */
+  readonly replayReleaseFailures: number;
   readonly lastRunAt: Date | null;
   readonly lastDurationMs: number | null;
   readonly lastOutcome: JobOutcome | null;

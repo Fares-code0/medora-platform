@@ -9,7 +9,14 @@ FROM node:20-alpine AS deps
 WORKDIR /app
 
 # Copied separately so a source-only change reuses the cached install.
-COPY package.json package-lock.json ./
+#
+# `npm ci` runs the `postinstall` script, which is `prisma generate`, so the
+# Prisma schema and `prisma.config.ts` must be in the stage before the
+# install or the step exits 1 on a clean checkout (#135, OPS-01). Only the
+# schema is copied: a migration-only or source-only change still reuses
+# this layer.
+COPY package.json package-lock.json prisma.config.ts ./
+COPY prisma/schema ./prisma/schema
 RUN npm ci
 
 # ── Stage 2: build ─────────────────────────────────────────────────────
@@ -18,6 +25,13 @@ WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# The generator writes the client into `src/generated/prisma` (gitignored,
+# and excluded by `.dockerignore`), not into `node_modules`, so the deps
+# stage's copy does not reach this stage. Generating again here, from the
+# schema that is being built, makes the image independent of whatever a
+# developer's working tree holds. It reads no database and runs no
+# migration.
+RUN npx prisma generate
 RUN npm run build
 
 # Drop dev dependencies from the tree that gets copied forward.

@@ -1,16 +1,12 @@
 import { AI_PROMPTS } from './prompts';
-import { registerAiSessionReset } from './session-storage';
 import {
   AI_LANGUAGE_META,
   AI_RESPONSE_LENGTHS,
   AI_TEMPERATURES,
   DEFAULT_AI_SETTINGS,
-  GENERAL_CONTEXT,
-  type AiConversation,
   type AiLanguage,
   type AiResponseLength,
   type AiSettings,
-  type ChatMessage,
 } from './types';
 
 /**
@@ -43,97 +39,12 @@ function settingsKey(userId: string): string {
   return `medora.${userId}.ai.settings.v1`;
 }
 
-/** The session's conversations; `null` until first read (then seeded). */
-let memoryConversations: readonly AiConversation[] | null = null;
-
-registerAiSessionReset(() => {
-  memoryConversations = null;
-});
-
-const HOUR_MS = 3_600_000;
-
 let idCounter = 0;
 
 /** Unique-enough id for local entities (no crypto dependency needed). */
 export function localId(prefix: string): string {
   idCounter += 1;
   return `${prefix}-${Date.now().toString(36)}-${String(idCounter)}`;
-}
-
-/* ── Seed conversations (first run only) ────────────────────────── */
-
-function hoursAgo(hours: number): string {
-  return new Date(Date.now() - hours * HOUR_MS).toISOString();
-}
-
-function seedMessage(
-  id: string,
-  role: ChatMessage['role'],
-  content: string,
-  atHoursAgo: number,
-): ChatMessage {
-  return { id, role, content, createdAt: hoursAgo(atHoursAgo), status: 'complete', error: null };
-}
-
-function seedConversations(): readonly AiConversation[] {
-  return [
-    {
-      id: 'conv-seed-metformin',
-      title: 'Metformin renal dosing',
-      context: GENERAL_CONTEXT,
-      favorite: true,
-      createdAt: hoursAgo(52),
-      updatedAt: hoursAgo(52),
-      messages: [
-        seedMessage(
-          'conv-seed-metformin-m1',
-          'user',
-          'When should metformin be dose-reduced or stopped based on renal function?',
-          52,
-        ),
-        seedMessage(
-          'conv-seed-metformin-m2',
-          'assistant',
-          '## Metformin & renal function\n\n- **eGFR ≥ 60** — no adjustment; review annually.\n- **eGFR 45–59** — continue; review dose and monitor renal function every 3–6 months.\n- **eGFR 30–44** — do not initiate; if already on it, halve the dose and monitor closely.\n- **eGFR < 30** — stop metformin.\n\nHold during acute illness with dehydration and around iodinated-contrast studies.\n\n---\n*Medora AI supports, but never replaces, clinical judgment.*',
-          52,
-        ),
-      ],
-    },
-    {
-      id: 'conv-seed-cbc',
-      title: 'CBC interpretation basics',
-      context: { mode: 'labs', patientId: null, patientName: null, refId: null },
-      favorite: false,
-      createdAt: hoursAgo(6),
-      updatedAt: hoursAgo(6),
-      messages: [
-        seedMessage(
-          'conv-seed-cbc-m1',
-          'user',
-          'Give me a quick framework for interpreting a CBC.',
-          6,
-        ),
-        seedMessage(
-          'conv-seed-cbc-m2',
-          'assistant',
-          '## CBC in three passes\n\n1. **Red line** — hemoglobin first, then MCV to classify anemia (micro/normo/macrocytic).\n2. **White line** — total WBC, then the differential; neutrophilia vs lymphocytosis point to different causes.\n3. **Platelets** — confirm true thrombocytopenia (clumping artifact) before acting.\n\nAlways interpret against the patient’s baseline, not just the reference range.\n\n---\n*Medora AI supports, but never replaces, clinical judgment.*',
-          6,
-        ),
-      ],
-    },
-  ];
-}
-
-/* ── Conversations ──────────────────────────────────────────────── */
-
-/** This session's conversations — seeded on first read, never persisted. */
-export function readConversations(): readonly AiConversation[] {
-  memoryConversations ??= seedConversations();
-  return memoryConversations;
-}
-
-export function writeConversations(conversations: readonly AiConversation[]): void {
-  memoryConversations = conversations;
 }
 
 /* ── Settings ───────────────────────────────────────────────────── */

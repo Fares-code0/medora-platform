@@ -1,3 +1,4 @@
+import { assertMockTransportAllowed } from '@/configs/demo-isolation';
 import { env } from '@/configs/env';
 
 import { normalizeHttpError, normalizeNetworkError } from './errors';
@@ -162,6 +163,9 @@ export class ApiClient {
     options: TransportOptions,
     isRetry = false,
   ): Promise<T> {
+    // M1: a mock-only build (the public demo) sends nothing, ever. Checked
+    // before the URL exists, so no request — and no refresh replay — can start.
+    assertMockTransportAllowed(method);
     const url = new URL(path.replace(/^\//, ''), `${this.baseUrl.replace(/\/?$/, '/')}`);
     if (options.params) {
       for (const [key, value] of Object.entries(options.params)) {

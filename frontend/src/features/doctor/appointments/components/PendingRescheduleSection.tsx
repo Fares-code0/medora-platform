@@ -1,85 +1,137 @@
+import { CalendarClock } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { Alert, Skeleton } from '@/components/feedback';
-import { Stack } from '@/components/layout';
+import { Fact, FactGrid } from '@/components/patterns';
+import { Button } from '@/components/ui';
 import { useT } from '@/i18n';
 import { routes } from '@/routes';
+import { isApiError } from '@/types/api';
 
-import { usePendingRescheduleRequestQuery } from '../api/useAppointmentsQuery';
-import { appointmentZone, formatDateIn, formatTimeIn } from '../model/clinic-time';
-import type { Appointment } from '../model/types';
+import { useAppointmentDetailQuery } from '../api/useAppointmentsQuery';
+import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 
 /**
- * The patient's open reschedule request on this appointment (#94), read from
- * `GET /appointments/:id` when the drawer opens. The requested slot and the
- * filing time are shown on the APPOINTMENT's own hospital clock. Deciding
- * stays in the queue (a link), where the reasons and confirmations live.
+ * The patient's open reschedule request on one appointment (#94), read from
+ * `GET /appointments/:id` → `pendingRescheduleRequest`: the requested slot and
+ * when the request was filed, with a way to the queue where it is decided.
  *
- * A failed read is a small note with a retry — it never blocks the drawer.
- * Nothing is rendered while there is no request.
+ * The list row carries no request, so this is the drawer's one detail read;
+ * it runs only while the drawer shows this appointment. The answer keeps the
+ * patient's identity the list already holds — no new field is stored, and
+ * nothing about the patient goes into an error or a log.
+ *
+ * Deciding stays on the queue page (`…/reschedule-requests`), which already
+ * carries the confirmation, the `slot_taken` and `request_expired` handling
+ * and the reason the server requires for a rejection.
  */
 export function PendingRescheduleSection({
-  appointment,
-  fallbackZone,
+  appointmentId,
+  timeZone,
 }: {
-  readonly appointment: Appointment;
-  readonly fallbackZone: string | null;
+  readonly appointmentId: string;
+  /** The zone the drawer shows this appointment in; `null` for the device's. */
+  readonly timeZone: string | null;
 }) {
   const t = useT();
-  const query = usePendingRescheduleRequestQuery(appointment.id);
-  const zone = appointmentZone(appointment, fallbackZone);
+  const detail = useAppointmentDetailQuery(appointmentId);
+  const at = (iso: string) => `${formatDateIn(iso, timeZone)} ${formatTimeIn(iso, timeZone)}`;
 
-  if (query.isPending) {
+  const heading = (
+    <h3 className="flex items-center gap-2 text-body-sm font-semibold text-text-primary">
+      <CalendarClock aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+      {t('appointmentDetail.reschedule.title')}
+    </h3>
+  );
+
+  if (detail.isPending) {
     return (
-      <Stack gap={2} aria-busy="true" aria-label={t('appointments.pendingReschedule.loading')}>
-        <Skeleton className="h-12 w-full" />
-      </Stack>
+      <section aria-busy="true" aria-label={t('appointmentDetail.reschedule.loading')}>
+        {heading}
+        <Skeleton className="mt-2 h-12 w-full" />
+      </section>
     );
   }
-  if (query.isError) {
+
+  if (detail.isError && detail.data === undefined) {
+    const error = detail.error;
+    const refused = isApiError(error) && (error.kind === 'forbidden' || error.kind === 'not_found');
     return (
-      <Alert
-        variant="info"
-        title={t('appointments.pendingReschedule.error')}
-        actions={
-          <button
-            type="button"
-            className="text-body-sm font-medium text-primary underline"
-            onClick={() => void query.refetch()}
-          >
-            {t('appointments.pendingReschedule.retry')}
-          </button>
-        }
-      />
+      <section>
+        {heading}
+        <div className="mt-2">
+          {refused ? (
+            <Alert variant="info" title={t('appointmentDetail.reschedule.unavailable')}>
+              {error.kind === 'forbidden'
+                ? t('appointmentDetail.reschedule.forbidden')
+                : t('appointmentDetail.reschedule.notFound')}
+            </Alert>
+          ) : (
+            <Alert
+              variant="warning"
+              title={t('appointmentDetail.reschedule.error')}
+              actions={
+                <Button size="sm" variant="secondary" onClick={() => void detail.refetch()}>
+                  {t('appointmentDetail.reschedule.retry')}
+                </Button>
+              }
+            />
+          )}
+        </div>
+      </section>
     );
   }
-  const request = query.data;
-  if (request === null || request.status !== 'pending') return null;
 
-  const at = (iso: string) => `${formatDateIn(iso, zone)} ${formatTimeIn(iso, zone)}`;
+  const request = detail.data?.pendingRescheduleRequest ?? null;
+
   return (
-    <section
-      aria-label={t('appointments.pendingReschedule.title')}
-      className="rounded-surface border border-warning bg-warning-subtle p-3"
-    >
-      <h3 className="text-body-sm font-semibold text-text-primary">
-        {t('appointments.pendingReschedule.title')}
-      </h3>
-      <p className="mt-1 text-body-sm text-text-primary">
-        {t('appointments.pendingReschedule.requested', {
-          time: at(request.requestedSlot.startsAt),
-          minutes: request.requestedSlot.durationMin,
-        })}
-      </p>
-      <p className="text-caption text-text-secondary">
-        {t('appointments.pendingReschedule.filed', { time: at(request.createdAt) })}
-      </p>
-      <Link
-        to={routes.doctor.rescheduleRequests}
-        className="mt-2 inline-block text-body-sm font-medium text-primary underline"
-      >
-        {t('appointments.pendingReschedule.review')}
-      </Link>
+    <section>
+      {heading}
+      {/* A re-read that failed keeps the last answer, and says it may be out of date. */}
+      {detail.isError ? (
+        <p role="status" className="mt-1 text-caption text-text-secondary">
+          {t('appointmentDetail.reschedule.stale')}
+        </p>
+      ) : null}
+      {request === null ? (
+        <p className="mt-1 text-body-sm text-text-secondary">
+          {t('appointmentDetail.reschedule.none')}
+        </p>
+      ) : (
+        <div className="mt-2 flex flex-col gap-3">
+          <FactGrid>
+            <Fact label={t('rescheduleRequests.field.requested')}>
+              <span className="tabular-nums">
+                {t('rescheduleRequests.requestedValue', {
+                  time: at(request.requestedSlot.startsAt),
+                  minutes: request.requestedSlot.durationMin,
+                })}
+              </span>
+            </Fact>
+            <Fact label={t('rescheduleRequests.field.received')}>
+              <span className="tabular-nums">{at(request.createdAt)}</span>
+            </Fact>
+          </FactGrid>
+          {request.note === null ? null : (
+            <div>
+              <p className="text-caption text-text-secondary">
+                {t('rescheduleRequests.field.note')}
+              </p>
+              <p dir="auto" className="whitespace-pre-line text-body-sm text-text-primary">
+                {request.note}
+              </p>
+            </div>
+          )}
+          <div>
+            <Link
+              to={routes.doctor.rescheduleRequests}
+              className="inline-block rounded text-body-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+            >
+              {t('appointmentDetail.reschedule.review')}
+            </Link>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

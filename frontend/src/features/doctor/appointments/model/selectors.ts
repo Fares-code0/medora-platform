@@ -1,8 +1,7 @@
 import type { SortState } from '@/components/ui';
-import { dayDiffFromToday } from '@/utils/dates';
 
-import { appointmentOwnDateKey } from './calendar';
-import { appointmentZone } from './clinic-time';
+import { appointmentDateKey } from './calendar';
+import { dayDiffIn } from './clinic-time';
 import type { AppointmentListFilters } from './filters';
 import { APPOINTMENT_PRIORITIES, type Appointment } from './types';
 
@@ -33,11 +32,25 @@ function matchesQuery(appointment: Appointment, query: string): boolean {
   return qDigits.length >= 3 && digitsOnly(appointment.patient.phone).includes(qDigits);
 }
 
+/**
+ * With `timeZone` (the clinic's; `null` for the device's) the From/To date
+ * filters compare a visit's civil day read on one clock, chosen by `dayIn`:
+ *
+ * - `'appointment'` (the list): the visit's own hospital zone when the server
+ *   named one, else the clinic's (#101) — the day its row prints;
+ * - `'clinic'` (the day/week/month grids): the clinic's zone always — the day
+ *   the grid files it under (`groupByDate(…, clinic zone)`), which is how the
+ *   server windows the calendar. A visit that passes the filter is then drawn
+ *   inside the filtered range, never on a neighbouring day.
+ *
+ * Without `timeZone`, the device's day, as before.
+ */
 export function filterAppointments(
   appointments: readonly Appointment[],
   query: string,
   filters: AppointmentListFilters,
-  fallbackZone: string | null = null,
+  timeZone?: string | null,
+  dayIn: 'appointment' | 'clinic' = 'appointment',
 ): readonly Appointment[] {
   return appointments.filter((appointment) => {
     if (!matchesQuery(appointment, query)) return false;
@@ -48,7 +61,13 @@ export function filterAppointments(
     if (filters.priority && appointment.priority !== filters.priority) return false;
     if (filters.newPatient && !appointment.isNewPatient) return false;
     if (filters.followUp && !appointment.isFollowUp) return false;
-    const dateKey = appointmentOwnDateKey(appointment, fallbackZone);
+    const dateKey =
+      timeZone === undefined
+        ? appointmentDateKey(appointment)
+        : appointmentDateKey(
+            appointment,
+            dayIn === 'clinic' ? timeZone : (appointment.timeZone ?? timeZone),
+          );
     if (filters.from && dateKey < filters.from) return false;
     if (filters.to && dateKey > filters.to) return false;
     return true;
@@ -91,7 +110,9 @@ const ACTIVE_STATUSES = new Set(['scheduled', 'confirmed', 'pending', 'reschedul
 /** Summary cards over the whole dataset (not the filtered view). */
 export function summarizeAppointments(
   appointments: readonly Appointment[],
-  fallbackZone: string | null = null,
+  /** The clinic's zone "today" is counted in; `null` for the device's. */
+  zone: string | null = null,
+  now: Date = new Date(),
 ): AppointmentsSummary {
   let today = 0;
   let upcoming = 0;
@@ -101,7 +122,7 @@ export function summarizeAppointments(
   let rescheduled = 0;
 
   for (const appointment of appointments) {
-    const diff = dayDiffFromToday(appointment.dateTime, appointmentZone(appointment, fallbackZone));
+    const diff = dayDiffIn(appointment.dateTime, appointment.timeZone ?? zone, now);
     if (diff === 0 && appointment.status !== 'cancelled') today += 1;
     if (diff > 0 && ACTIVE_STATUSES.has(appointment.status)) upcoming += 1;
     if (appointment.status === 'completed') completed += 1;

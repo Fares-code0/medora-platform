@@ -125,3 +125,72 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    patient read path, so it needs the same approval as the migration. Ship it as a **new** migration (a
    later timestamp, same SQL) so that `_prisma_migrations` stays truthful. Never edit or delete the
    applied R-02 migration.
+9. **Migration `20261204130000_rls_clinical_write_policies` (#69, #85): run the pre-apply check first.**
+   As the owner role, before `db:deploy` reaches it:
+
+   ```bash
+   psql "<owner connection>" -v ON_ERROR_STOP=1 -f backend/prisma/roles/rls-clinical-write-preapply-check.sql
+   ```
+
+   Read-only; prints `RLS clinical write pre-apply checks passed`. Any `RLS write check N failed` means
+   **stop**: the policies the migration drops are not the expected ones. Rollback:
+   `backend/prisma/rollbacks/20261204130000_rls_clinical_write_policies.down.sql` restores the previous
+   policies exactly (it reopens patient-scope and controlled-access writes); ship it as a **new** migration,
+   as in step 8.
+
+## Running the e2e suite as the runtime role (#136)
+
+The `backend` CI job runs the e2e suite as the database **owner**, which RLS does not bind. The
+restricted role is therefore exercised by a separate required job, `backend-runtime-role`
+(`.github/workflows/ci.yml`), that the `ci` aggregate gate also waits for. It runs for the same
+changes as `backend` (`needs.changes.outputs.backend`); a skipped job is accepted, a failed one is not.
+
+What the job does, in order, against its **own** `postgres:16-alpine` and `redis:7-alpine` services (a
+database created empty for the job and discarded with the runner, never one that outlives it):
+
+1. `npm ci`, then the owner-only setup: `npm run db:deploy`, `npm run db:seed`.
+2. `npm run test:e2e:runtime-role` (`backend/test/support/run-e2e-as-runtime-role.ts`), which:
+   - provisions a LOGIN role from `prisma/roles/provision-runtime-role.sql` under a per-run name
+     (`medora_e2e_app_runtime_<suffix>`; roles are cluster-wide), logging the step that failed if
+     provisioning fails, and asserts `rolsuper` and `rolbypassrls` are both false;
+   - runs the whole `backend/test/` directory with `E2E_RUNTIME_DATABASE_URL` set, so every harness boots
+     the application as that role with `DATABASE_TENANT_CONTEXT=true`, while migrations, fixtures,
+     cleanup and assertions keep the owner connection;
+   - sets `E2E_REQUIRE_RUNTIME_ROLE=true`, then prints a summary (applications that proved the role,
+     exempt boots with their reasons, the owner-connection spec list) and drops the role in `finally`.
+
+**No silent fallback.** With `E2E_REQUIRE_RUNTIME_ROLE=true`, every application booted through
+`createAuthHarness` or `withRuntimeRole` (`backend/test/support/runtime-role.ts`) queries
+`current_user, rolsuper, rolbypassrls` through **its own** Prisma connection after boot and fails the
+suite unless it is the runtime role, NOSUPERUSER and NOBYPASSRLS. A harness that cannot use the role
+(it builds a database of its own) must pass `ownerConnectionReason`; a spec that boots Nest or Prisma by
+hand must wrap each boot in `withRuntimeRole(...)` followed by `proveRuntimeRole`, or its file must be listed
+in `OWNER_CONNECTION_SPECS` with a reason; a hand-built Prisma client must be listed in
+`DATABASE_CLIENT_FILES`. `runtime-role-coverage.e2e-spec.ts` checks this per boot over all of `test/`
+(support files and subdirectories included) and fails, in the ordinary suite too, otherwise.
+The authorization specs (`authz-matrix`, `authz-repositories`, `hospital-context`,
+`hospital-patient-scope`) run their code under test as the runtime role, with fixtures written through
+a separate owner client (`connectOwnerPrisma`) and internal service calls wrapped in `runAsSystem` where
+production does the same. No tracked follow-up exemptions remain; the listed ones are permanent (owner-side
+schema/constraint tests, owner operations on isolated databases, no-database specs).
+
+Known gaps, recorded rather than hidden (#136 review):
+
+- `hospital-patient-scope` calls the Phase 22 shadow (`compare`/`evaluate`) and its repository in
+  `system` scope. Production runs the shadow in the **request's** scope (`PatientScopeService` wraps only
+  `reachesPatient` in `runAsSystem`), so this spec does not prove the shadow under request-scope RLS. The
+  shadow is observation-only. Follow-up: run it under `runWithTenantContext({ scope: 'hospital', … })`
+  and reconcile any divergence it shows.
+- The coverage spec checks app boots and hand-built Prisma clients by source pattern. It does not see
+  production classes hand-wired onto the harness's owner client (for example
+  `new PrismaPlatformPolicySource(harness.prisma)` in `platform-settings.e2e-spec.ts`), nor aliased
+  `Test` imports. Those still run as the owner.
+The runner also sweeps stale `medora_e2e_app_runtime_<8 hex>` roles left by killed runs (never one with a
+live session) and logs, rather than swallows, a failed `DROP ROLE`.
+
+Two-hospital RLS-negative coverage (allowed and denied) is `rls-runtime-role.e2e-spec.ts` ("hospital
+scope (two hospitals)", "controlled cross-hospital access", the audit-ledger scoping) and, through HTTP,
+`rls-app-runtime.e2e-spec.ts` ("cannot reach another hospital's patient").
+
+Locally: `npm --prefix backend run test:e2e:runtime-role [-- <spec files>]` against a migrated and seeded
+database whose owner can create roles.

@@ -258,3 +258,41 @@ model IdempotencyRecord {
   @@index([expiresAt])
   @@map("idempotency_records")
 }
+
+/// A background job that exhausted its retry policy (RM M30.1, ADR-051,
+/// #137). Durable and shared by every API instance.
+///
+/// A platform operations table, not clinical data: no `hospital_id` and no
+/// RLS policy — classified like `platform_settings` (RLS_DESIGN.md,
+/// Appendix A); a defence-in-depth platform-scope policy is an open
+/// follow-up (ADR-051). It holds a job name, a
+/// correlation id, counters and an error *classification*
+/// (`classifyFailure`); never a payload, a stack, a message or a credential.
+///
+/// A replay is an atomic claim: `UPDATE … SET replayed_at = now() WHERE id =
+/// $1 AND replayed_at IS NULL`, so exactly one of N concurrent replays wins.
+/// A replayed row stays (history) until the retention sweep removes it.
+model JobDeadLetter {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  job           String   @db.VarChar(100)
+  /// schedule | manual | replay — closed by CHECK.
+  trigger       String   @db.VarChar(16)
+  attempts      Int
+  /// A classification (class, code, constraint names), never message text
+  /// (`classifyFailure`, ADR-051).
+  error         String   @db.VarChar(1000)
+  correlationId String   @map("correlation_id") @db.VarChar(128)
+  failedAt      DateTime @map("failed_at") @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  replayedAt          DateTime? @map("replayed_at") @db.Timestamptz(3)
+  replayedBy          String?   @map("replayed_by") @db.Uuid
+  replayCorrelationId String?   @map("replay_correlation_id") @db.VarChar(128)
+
+  replayer User? @relation("DeadLetterReplayedBy", fields: [replayedBy], references: [id], onDelete: SetNull)
+
+  /// The listing and the retention sweep both read by age.
+  @@index([failedAt], map: "job_dead_letters_failed_at_idx")
+  @@index([job, failedAt], map: "job_dead_letters_job_failed_at_idx")
+  @@map("job_dead_letters")
+}

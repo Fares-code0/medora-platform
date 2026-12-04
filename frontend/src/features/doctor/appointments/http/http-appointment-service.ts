@@ -12,6 +12,7 @@ import {
   readString,
 } from '@/api/http';
 import type { Gender } from '@/features/shared-domain/patient-identity';
+import { isUsableTimeZone } from '@/i18n';
 
 import type { AppointmentCommand, AppointmentService } from '../model/appointment-service';
 import type {
@@ -98,43 +99,43 @@ export function toAppointment(value: unknown): Appointment {
     reason: readString(dto, 'reason', what),
     notes: readOptionalString(dto, 'notes', what),
     allowedActions,
-    ...readTimezone(dto, what),
+    ...zoneOf(dto),
   };
 }
 
 /**
- * #101 / D8: the appointment's own hospital zone. Additive on the server, so an
- * older answer without them is read as "none named" (the page then falls back to
- * the clinic's zone) rather than rejected; a *present but malformed* value is
- * dropped the same way, never guessed.
+ * `timezone` (#101) when it is a zone this runtime can read. A missing or
+ * unusable one is left out rather than refused: the row still renders, on
+ * the clinic's zone, as it did before the field existed.
  */
-function readTimezone(
+function zoneOf(
   dto: Record<string, unknown>,
-  what: string,
-): Pick<Appointment, 'timezone' | 'timezoneSource' | 'hospital'> {
-  const timezone =
-    typeof dto.timezone === 'string' && dto.timezone !== '' ? dto.timezone : undefined;
-  const source =
-    dto.timezoneSource === 'hospital' || dto.timezoneSource === 'platform_fallback'
-      ? dto.timezoneSource
-      : undefined;
-  let hospital: Appointment['hospital'];
-  if (dto.hospital === null) hospital = null;
-  else if (typeof dto.hospital === 'object') {
-    const row = asRecord(dto.hospital, `${what}.hospital`);
-    if (
-      typeof row.id === 'string' &&
-      typeof row.name === 'string' &&
-      typeof row.timezone === 'string'
-    ) {
-      hospital = { id: row.id, name: row.name, timezone: row.timezone };
-    }
-  }
+): Pick<Appointment, 'timeZone' | 'timeZoneSource' | 'hospital'> {
+  const zone = dto.timezone;
+  const source = dto.timezoneSource;
   return {
-    ...(timezone === undefined ? {} : { timezone }),
-    ...(source === undefined ? {} : { timezoneSource: source }),
-    ...(hospital === undefined ? {} : { hospital }),
+    ...(typeof zone === 'string' && isUsableTimeZone(zone) ? { timeZone: zone } : {}),
+    ...(source === 'hospital' || source === 'platform_fallback' ? { timeZoneSource: source } : {}),
+    ...hospitalOf(dto),
   };
+}
+
+/**
+ * `hospital` (#101): `{ id, name }` when the server names one, `null` when it
+ * says there is none. Absent (an older server) stays absent; a malformed
+ * value is treated as unknown rather than refusing the row or inventing a
+ * name.
+ */
+function hospitalOf(dto: Record<string, unknown>): Pick<Appointment, 'hospital'> {
+  if (!('hospital' in dto) || dto.hospital === undefined) return {};
+  if (dto.hospital === null) return { hospital: null };
+  const hospital = dto.hospital as Record<string, unknown>;
+  return typeof hospital === 'object' &&
+    typeof hospital.id === 'string' &&
+    typeof hospital.name === 'string' &&
+    hospital.name.trim() !== ''
+    ? { hospital: { id: hospital.id, name: hospital.name } }
+    : {};
 }
 
 /** The request each command is, against API §5.3–5.8. */
@@ -183,17 +184,18 @@ export const httpAppointmentService: AppointmentService = {
     return items.map(toAppointment);
   },
 
-  async pendingRescheduleRequest(appointmentId) {
-    const detail = asRecord(
-      readData(
-        await apiClient.get(`/appointments/${encodeURIComponent(appointmentId)}`),
-        'appointment',
-      ),
+  async getAppointment(id) {
+    const dto = asRecord(
+      readData(await apiClient.get(`/appointments/${encodeURIComponent(id)}`), 'appointment'),
       'appointment',
     );
-    const pending = detail.pendingRescheduleRequest;
-    // Absent (an older server) or null: nothing is pending.
-    return pending === undefined || pending === null ? null : toRescheduleRequest(pending);
+    // `null` and an older server's absent field both mean "no open request".
+    const pending = dto.pendingRescheduleRequest;
+    return {
+      appointment: toAppointment(dto),
+      pendingRescheduleRequest:
+        pending === null || pending === undefined ? null : toRescheduleRequest(pending),
+    };
   },
 
   async createAppointment(input) {

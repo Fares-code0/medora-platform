@@ -52,7 +52,7 @@ function slot(id: string, hours: number): BookableSlot {
     id,
     startsAt: hoursFromNow(hours),
     durationMin: 30,
-    hospital: { id: 'HOS-1', name: 'Medora Central' },
+    hospital: { id: 'HOS-1', name: 'Medora Central', timezone: 'Asia/Amman' },
   };
 }
 

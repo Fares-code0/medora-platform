@@ -5,7 +5,8 @@ import { useSearchParams } from 'react-router-dom';
 import type { SortState } from '@/components/ui';
 import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from '@/constants';
 
-import { isValidDateKey, todayKey } from '../model/calendar';
+import { clinicToday } from '../model/booking';
+import { isValidDateKey } from '../model/calendar';
 import type { AppointmentListFilters } from '../model/filters';
 import { isAppointmentSortColumn } from '../model/selectors';
 import {
@@ -71,7 +72,17 @@ function readSort(params: URLSearchParams): SortState | null {
   return { columnId, direction };
 }
 
-export function useAppointmentListState() {
+/**
+ * `timeZone` is the clinic's (`null` for the device's): the calendar's
+ * default anchor and its "today" are the clinic's civil day (#101), the day
+ * the grids are laid out on.
+ *
+ * `zoneReady` is false while the clinic zone is still being read. A date
+ * picked then is always written to the URL: dropping `?date=` because it
+ * equals the device's today would let the view move by itself when the
+ * clinic zone arrives and its today is another day.
+ */
+export function useAppointmentListState(timeZone: string | null = null, zoneReady = true) {
   const [searchParams, setSearchParams] = useSearchParams();
 
   const state = useMemo(() => {
@@ -79,7 +90,7 @@ export function useAppointmentListState() {
     const pageSizeRaw = Number(searchParams.get('pageSize'));
     return {
       view: readEnum(searchParams, 'view', VIEWS) ?? 'list',
-      date: readDate(searchParams, 'date') ?? todayKey(),
+      date: readDate(searchParams, 'date') ?? clinicToday(new Date(), timeZone),
       q: searchParams.get('q') ?? '',
       filters: {
         status: readEnum<AppointmentStatus>(searchParams, 'status', APPOINTMENT_STATUSES),
@@ -99,7 +110,7 @@ export function useAppointmentListState() {
         ? pageSizeRaw
         : DEFAULT_PAGE_SIZE,
     };
-  }, [searchParams]);
+  }, [searchParams, timeZone]);
 
   const update = useCallback(
     (mutate: (params: URLSearchParams) => void, options?: { replace?: boolean }) => {
@@ -128,12 +139,12 @@ export function useAppointmentListState() {
     (date: string) =>
       update(
         (params) => {
-          if (date === todayKey()) params.delete('date');
+          if (zoneReady && date === clinicToday(new Date(), timeZone)) params.delete('date');
           else params.set('date', date);
         },
         { replace: true },
       ),
-    [update],
+    [update, timeZone, zoneReady],
   );
 
   const setQuery = useCallback(

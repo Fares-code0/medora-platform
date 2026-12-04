@@ -1,16 +1,16 @@
 import { type DataTableColumn } from '@/components/ui';
-import { relativeDayLabel } from '@/utils/dates';
+import { formatLocale, translate, type TranslateFn } from '@/i18n';
 
-import { appointmentZone, formatAppointmentDate, formatAppointmentTime } from '../model/clinic-time';
+import { formatDateIn, formatTimeIn, relativeDayIn } from '../model/clinic-time';
 import { type Appointment, type AppointmentAction } from '../model/types';
 
 import {
+  AppointmentHospitalLine,
   AppointmentPatientCell,
   AppointmentPriorityBadge,
   AppointmentStatusBadge,
 } from './AppointmentCells';
 import { AppointmentRowActions } from './AppointmentRowActions';
-import { PlatformTimeNote } from './PlatformTimeNote';
 
 /**
  * Column set for the appointments DataTable (UX 2.4 list view).
@@ -34,24 +34,29 @@ export function buildAppointmentColumns(callbacks: {
   onOpenDetails: (appointment: Appointment) => void;
   onAction: (action: AppointmentAction, appointment: Appointment) => void;
   /**
-   * The zone for an appointment that names none of its own (a legacy row, the
-   * mock): the clinic's, `null`/absent for the device's. An appointment's own
-   * hospital zone always wins.
+   * The clinic's zone dates and times are shown in; `null`/absent for the
+   * device's. A row that carries its own hospital's zone uses that instead.
    */
   timeZone?: string | null;
+  /**
+   * The page's translator: headers and the duration are in the active
+   * language. Without one, the active format locale is read directly.
+   */
+  t?: TranslateFn;
 }): ReadonlyArray<DataTableColumn<Appointment>> {
   const zone = callbacks.timeZone ?? null;
+  const t: TranslateFn = callbacks.t ?? ((key, params) => translate(formatLocale(), key, params));
   return [
     {
       id: 'id',
-      header: 'ID',
+      header: t('appointments.column.id'),
       sortable: true,
       mono: true,
       cell: (a) => <span className="whitespace-nowrap">{a.id}</span>,
     },
     {
       id: 'patient',
-      header: 'Patient',
+      header: t('appointments.column.patient'),
       sortable: true,
       width: '240px',
       // The floor is on the content, not only the column: the name truncates
@@ -73,53 +78,65 @@ export function buildAppointmentColumns(callbacks: {
     },
     {
       id: 'mrn',
-      header: 'MRN',
+      header: t('appointments.column.mrn'),
       mono: true,
       cell: (a) => <span className="whitespace-nowrap">{a.patient.mrn}</span>,
     },
     {
       id: 'date',
-      header: 'Date',
+      header: t('appointments.column.date'),
       sortable: true,
       // Single line for the same reason as the patient cell: the date is
       // the datum, the relative label ("Today") is metadata riding beside
       // it rather than below it.
       cell: (a) => (
         <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-          <span className="text-body-sm tabular-nums">{formatAppointmentDate(a, zone)}</span>
-          <span className="text-caption text-text-tertiary">{relativeDayLabel(a.dateTime, appointmentZone(a, zone))}</span>
+          <span className="text-body-sm tabular-nums">
+            {formatDateIn(a.dateTime, a.timeZone ?? zone)}
+          </span>
+          <span className="text-caption text-text-tertiary">
+            {relativeDayIn(a.dateTime, a.timeZone ?? zone)}
+          </span>
         </span>
       ),
     },
     {
       id: 'time',
-      header: 'Time',
+      header: t('appointments.column.time'),
+      /*
+       * The hospital (#101) rides under the time as a secondary line: the time
+       * is read on that hospital's clock, so the two belong together, and no
+       * fourteenth column is spent on it. Long names truncate at a fixed
+       * width with the full name in the tooltip.
+       */
       cell: (a) => (
-        <span className="whitespace-nowrap tabular-nums">
-          {formatAppointmentTime(a, zone)}
-          <PlatformTimeNote appointment={a} />
-        </span>
+        <div className="flex min-w-0 flex-col">
+          <span className="whitespace-nowrap tabular-nums">
+            {formatTimeIn(a.dateTime, a.timeZone ?? zone)}
+          </span>
+          <AppointmentHospitalLine appointment={a} className="max-w-[12rem]" />
+        </div>
       ),
     },
     {
       id: 'duration',
-      header: 'Duration',
+      header: t('appointments.column.duration'),
       sortable: true,
       numeric: true,
       cell: (a) => (
-        <span className="whitespace-nowrap" dir="ltr">
-          {`${String(a.durationMin)} min`}
+        <span className="whitespace-nowrap">
+          {t('appointments.durationMinutes', { minutes: a.durationMin, count: a.durationMin })}
         </span>
       ),
     },
     {
       id: 'status',
-      header: 'Status',
+      header: t('appointments.column.status'),
       cell: (a) => <AppointmentStatusBadge appointment={a} />,
     },
     {
       id: 'priority',
-      header: 'Priority',
+      header: t('appointments.column.priority'),
       sortable: true,
       cell: (a) => <AppointmentPriorityBadge appointment={a} />,
     },
@@ -128,17 +145,17 @@ export function buildAppointmentColumns(callbacks: {
       // Without this the two longest values ("Medication review", "Annual
       // check-up") wrap, and a single wrapped cell sets the height of
       // every row in the worklist.
-      header: 'Visit type',
+      header: t('appointments.column.visitType'),
       cell: (a) => <span className="whitespace-nowrap">{a.visitType}</span>,
     },
     {
       id: 'department',
-      header: 'Department',
+      header: t('appointments.column.department'),
       cell: (a) => <span className="whitespace-nowrap">{a.department}</span>,
     },
     {
       id: 'actions',
-      header: 'Actions',
+      header: t('appointments.column.actions'),
       align: 'right',
       width: '110px',
       cell: (a) => (

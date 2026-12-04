@@ -48,7 +48,7 @@ export {
   type RichMessageParams,
 } from './useT';
 export { LocaleSwitcher, type LocaleSwitcherProps } from './LocaleSwitcher';
-export { isolateLtr, withoutIsolates } from './bidi';
+export { isolate, isolateLtr, withoutIsolates } from './bidi';
 export {
   LOCALE_SWITCHER_ATTRIBUTE,
   requestSwitcherFocus,
@@ -56,10 +56,13 @@ export {
 } from './focus-after-remount';
 export {
   formatDate,
+  formatDateRangeWith,
   formatDateTime,
   formatDateWith,
   formatLocale,
   formatNumber,
+  formatRelative,
+  formatRelativeNumeric,
   formatTime,
   isUsableTimeZone,
   setFormatLocale,

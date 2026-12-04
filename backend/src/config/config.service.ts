@@ -100,9 +100,44 @@ export class ConfigService {
     };
   }
 
+  /**
+   * Issue #100: how many instances share the protected buckets' budget while
+   * Redis is down, and what a protected bucket does on the memory fallback.
+   * `explicit` is false when `RATE_LIMIT_MAX_INSTANCES` was never set.
+   */
+  get rateLimitFallback(): {
+    readonly maxInstances: number;
+    readonly explicit: boolean;
+    readonly mode: 'partition' | 'refuse';
+  } {
+    return {
+      maxInstances: this.env.RATE_LIMIT_MAX_INSTANCES ?? 1,
+      explicit: this.env.RATE_LIMIT_MAX_INSTANCES !== undefined,
+      mode: this.env.RATE_LIMIT_PROTECTED_FALLBACK ?? 'partition',
+    };
+  }
+
   /** The scrape token for `GET /metrics`; `undefined` means the endpoint is off (M38.1). */
   get metricsToken(): string | undefined {
     return this.env.METRICS_TOKEN;
+  }
+
+  /** Days a dead letter is kept before the retention sweep deletes it (ADR-051). */
+  get deadLetterRetentionDays(): number {
+    return this.env.DEAD_LETTER_RETENTION_DAYS;
+  }
+
+  /** Operator attestation: exactly one process fires inline schedules (#138). */
+  get jobsInlineSingleInstance(): boolean {
+    return this.env.JOBS_INLINE_SINGLE_INSTANCE;
+  }
+
+  /**
+   * Days a spent account-link code is kept (#87), or `null` when no
+   * retention has been decided — in which case spent rows are kept.
+   */
+  get linkCodeSpentRetentionDays(): number | null {
+    return this.env.LINK_CODE_SPENT_RETENTION_DAYS ?? null;
   }
 
   /** `inline` timers or the BullMQ broker (M30.1). */

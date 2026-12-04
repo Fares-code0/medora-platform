@@ -41,6 +41,33 @@ export function assertMultiHospitalSeedEnvironment(): string {
 }
 
 /**
+ * Canonical appointment public ids for the fixtures below: `APT-<digits>`, the
+ * only shape the web drawer and the patient app accept (`^APT-\d{1,12}$`).
+ *
+ * They are fixed, in a reserved range far above `appointment_reference_seq`,
+ * which starts at 3000 and increments by one: runtime booking would need ~9
+ * million appointments to reach them, and `appointments.public_id` is UNIQUE,
+ * so a collision would be a constraint error rather than a shared reference.
+ * A fixed value (not `nextval`) keeps the seed deterministic for demos and
+ * docs, leaves the sequence untouched, and gives re-runs a stable lookup key.
+ * Both ids are globally unique, hence unique across hospitals.
+ */
+export const MULTIHOSPITAL_APPOINTMENT_PUBLIC_IDS = {
+  northstar: 'APT-9000001',
+  harborview: 'APT-9000002',
+} as const;
+
+/**
+ * Ids this seed used before they were made canonical. A development database
+ * seeded earlier holds these rows; the seed renames them in place (see below)
+ * instead of creating a second appointment on the same published slot.
+ */
+export const LEGACY_MULTIHOSPITAL_APPOINTMENT_PUBLIC_IDS = {
+  northstar: 'APT-MH-0001',
+  harborview: 'APT-MH-0002',
+} as const;
+
+/**
  * Fictional multi-hospital fixtures for a local development database.
  * This seed is intentionally separate from the shared reference-data seed:
  * the separate runner also requires the explicit disposable-database marker and URL.
@@ -458,7 +485,8 @@ export async function seedMultiHospital(prisma: PrismaClient): Promise<Record<st
   const slotSpecs = [
     {
       id: 'a3000000-0000-4000-8000-000000000001',
-      publicId: 'APT-MH-0001',
+      publicId: MULTIHOSPITAL_APPOINTMENT_PUBLIC_IDS.northstar,
+      legacyPublicId: LEGACY_MULTIHOSPITAL_APPOINTMENT_PUBLIC_IDS.northstar,
       hospital: northstar,
       patient: northstarPatient,
       employment: employmentByEmail.get('doctor@medora.health'),
@@ -467,7 +495,8 @@ export async function seedMultiHospital(prisma: PrismaClient): Promise<Record<st
     },
     {
       id: 'a3000000-0000-4000-8000-000000000002',
-      publicId: 'APT-MH-0002',
+      publicId: MULTIHOSPITAL_APPOINTMENT_PUBLIC_IDS.harborview,
+      legacyPublicId: LEGACY_MULTIHOSPITAL_APPOINTMENT_PUBLIC_IDS.harborview,
       hospital: harborview,
       patient: harborviewPatient,
       employment: employmentByEmail.get('omar.khalil@medora.health'),
@@ -494,6 +523,19 @@ export async function seedMultiHospital(prisma: PrismaClient): Promise<Record<st
       throw new Error('Missing hospital medical record for fictional appointment');
     const existing = await prisma.appointment.findUnique({ where: { publicId: spec.publicId } });
     if (existing === null) {
+      // A database seeded before the ids were canonical holds the legacy row:
+      // rename it (only its public id changes; every relation is by row id).
+      // Only the fixture's own row: same legacy id AND same published slot.
+      const legacy = await prisma.appointment.findFirst({
+        where: { publicId: spec.legacyPublicId, publishedSlotId: slot.id },
+      });
+      if (legacy !== null) {
+        await prisma.appointment.update({
+          where: { id: legacy.id },
+          data: { publicId: spec.publicId },
+        });
+        continue;
+      }
       await prisma.appointment.create({
         data: {
           publicId: spec.publicId,

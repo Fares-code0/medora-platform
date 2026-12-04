@@ -45,61 +45,6 @@ function appointmentView(overrides: Record<string, unknown> = {}) {
 }
 
 describe('httpAppointmentService.listAppointments', () => {
-  it('reads the appointment’s own hospital zone, its source and its hospital (#101)', async () => {
-    stubApi({
-      'GET /appointments': () =>
-        pageOf([
-          appointmentView({
-            timezone: 'Europe/Istanbul',
-            timezoneSource: 'hospital',
-            hospital: { id: 'H-1', name: 'Istanbul General', timezone: 'Europe/Istanbul' },
-          }),
-          appointmentView({
-            id: 'APT-3001',
-            timezone: 'UTC',
-            timezoneSource: 'platform_fallback',
-            hospital: null,
-          }),
-        ]),
-    });
-
-    const [own, fallback] = await httpAppointmentService.listAppointments();
-
-    expect(own).toMatchObject({
-      timezone: 'Europe/Istanbul',
-      timezoneSource: 'hospital',
-      hospital: { id: 'H-1', name: 'Istanbul General', timezone: 'Europe/Istanbul' },
-    });
-    expect(fallback).toMatchObject({
-      timezone: 'UTC',
-      timezoneSource: 'platform_fallback',
-      hospital: null,
-    });
-  });
-
-  it('reads an older answer without the zone fields as "none named"', async () => {
-    stubApi({ 'GET /appointments': () => pageOf([appointmentView()]) });
-
-    const [appointment] = await httpAppointmentService.listAppointments();
-
-    expect(appointment?.timezone).toBeUndefined();
-    expect(appointment?.timezoneSource).toBeUndefined();
-    expect(appointment?.hospital).toBeUndefined();
-  });
-
-  it('ignores a malformed zone block rather than failing the whole book', async () => {
-    stubApi({
-      'GET /appointments': () =>
-        pageOf([appointmentView({ timezone: 7, timezoneSource: 'moon', hospital: { id: 1 } })]),
-    });
-
-    const [appointment] = await httpAppointmentService.listAppointments();
-
-    expect(appointment?.timezone).toBeUndefined();
-    expect(appointment?.timezoneSource).toBeUndefined();
-    expect(appointment?.hospital).toBeUndefined();
-  });
-
   it('maps the backend projection, keeping the server’s allowed actions', async () => {
     stubApi({ 'GET /appointments': () => pageOf([appointmentView()]) });
 
@@ -112,6 +57,28 @@ describe('httpAppointmentService.listAppointments', () => {
       status: 'scheduled',
       allowedActions: ['complete', 'no-show', 'reschedule', 'cancel'],
     });
+  });
+
+  it("keeps the appointment's own hospital timezone when it is usable (#101)", async () => {
+    stubApi({
+      'GET /appointments': () =>
+        pageOf([
+          appointmentView({
+            timezone: 'Asia/Gaza',
+            timezoneSource: 'hospital',
+            hospital: { id: 'H-1', name: 'Gaza North', timezone: 'Asia/Gaza' },
+          }),
+          appointmentView({ id: 'APT-3001', timezone: 'Not/AZone' }),
+          appointmentView({ id: 'APT-3002' }),
+        ]),
+    });
+
+    const [own, unusable, absent] = await httpAppointmentService.listAppointments();
+
+    expect(own?.timeZone).toBe('Asia/Gaza');
+    // An unusable or missing zone falls back to the clinic's rather than refusing the row.
+    expect(unusable && 'timeZone' in unusable).toBe(false);
+    expect(absent && 'timeZone' in absent).toBe(false);
   });
 
   it('lets the server, not the local machine, decide what the row offers', async () => {
@@ -339,31 +306,124 @@ describe('httpAppointmentService.createAppointment', () => {
   });
 });
 
-describe('httpAppointmentService.pendingRescheduleRequest', () => {
-  const REQ = {
+describe('httpAppointmentService — hospital provenance (#101)', () => {
+  it('keeps two appointments at hospitals in different zones on their own clocks', async () => {
+    stubApi({
+      'GET /appointments': () =>
+        pageOf([
+          appointmentView({
+            timezone: 'Asia/Riyadh',
+            timezoneSource: 'hospital',
+            hospital: { id: 'H-1', name: 'Riyadh North', timezone: 'Asia/Riyadh' },
+          }),
+          appointmentView({
+            id: 'APT-3001',
+            timezone: 'Europe/Istanbul',
+            timezoneSource: 'hospital',
+            hospital: { id: 'H-2', name: 'Istanbul Central', timezone: 'Europe/Istanbul' },
+          }),
+        ]),
+    });
+
+    const [riyadh, istanbul] = await httpAppointmentService.listAppointments();
+
+    expect(riyadh).toMatchObject({
+      timeZone: 'Asia/Riyadh',
+      timeZoneSource: 'hospital',
+      hospital: { id: 'H-1', name: 'Riyadh North' },
+    });
+    expect(istanbul).toMatchObject({
+      timeZone: 'Europe/Istanbul',
+      timeZoneSource: 'hospital',
+      hospital: { id: 'H-2', name: 'Istanbul Central' },
+    });
+  });
+
+  it('reads platform_fallback and a null hospital without inventing one', async () => {
+    stubApi({
+      'GET /appointments': () =>
+        pageOf([
+          appointmentView({
+            timezone: 'Asia/Gaza',
+            timezoneSource: 'platform_fallback',
+            hospital: null,
+          }),
+        ]),
+    });
+
+    const [appointment] = await httpAppointmentService.listAppointments();
+
+    expect(appointment?.timeZoneSource).toBe('platform_fallback');
+    expect(appointment?.hospital).toBeNull();
+  });
+
+  it('leaves an absent or malformed hospital unknown rather than refusing the row', async () => {
+    stubApi({
+      'GET /appointments': () =>
+        pageOf([
+          appointmentView(),
+          appointmentView({ id: 'APT-3001', hospital: { id: 'H-1' }, timezoneSource: 'nope' }),
+        ]),
+    });
+
+    const [absent, malformed] = await httpAppointmentService.listAppointments();
+
+    expect(absent && 'hospital' in absent).toBe(false);
+    expect(absent && 'timeZoneSource' in absent).toBe(false);
+    expect(malformed && 'hospital' in malformed).toBe(false);
+    expect(malformed && 'timeZoneSource' in malformed).toBe(false);
+  });
+});
+
+describe('httpAppointmentService.getAppointment (#94)', () => {
+  const pending = {
     id: 'rr-1',
     appointmentId: 'APT-3000',
     status: 'pending',
-    requestedSlot: { id: 's1', startsAt: '2099-10-06T09:00:00.000Z', durationMin: 30 },
+    requestedSlot: { id: 'slot-1', startsAt: '2026-10-06T09:00:00.000Z', durationMin: 30 },
     note: null,
     decisionReason: null,
-    createdAt: '2099-10-01T08:00:00.000Z',
+    createdAt: '2026-10-03T08:00:00.000Z',
     decidedAt: null,
   };
 
-  it('reads it from the staff detail', async () => {
-    stubApi({
+  it('reads GET /appointments/:id with its pendingRescheduleRequest', async () => {
+    const { requests } = stubApi({
       'GET /appointments/APT-3000': () =>
-        envelope({ ...appointmentView(), pendingRescheduleRequest: REQ }),
+        envelope({
+          ...appointmentView(),
+          cancelledReason: null,
+          createdAt: '2026-10-01T08:00:00.000Z',
+          events: [],
+          proposals: [],
+          pendingRescheduleRequest: pending,
+        }),
     });
-    expect((await httpAppointmentService.pendingRescheduleRequest('APT-3000'))?.id).toBe('rr-1');
+
+    const detail = await httpAppointmentService.getAppointment('APT-3000');
+
+    expect(detail.appointment.id).toBe('APT-3000');
+    expect(detail.pendingRescheduleRequest).toEqual({
+      id: 'rr-1',
+      appointmentId: 'APT-3000',
+      status: 'pending',
+      requestedSlot: { id: 'slot-1', startsAt: '2026-10-06T09:00:00.000Z', durationMin: 30 },
+      note: null,
+      decisionReason: null,
+      createdAt: '2026-10-03T08:00:00.000Z',
+      decidedAt: null,
+    });
+    expect(requests.map((r) => `${r.method} ${r.path}`)).toEqual(['GET /appointments/APT-3000']);
   });
 
-  it.each([null, undefined])('reads %s as nothing pending', async (value) => {
+  it.each([null, undefined])('reads %s as no open request', async (value) => {
     stubApi({
       'GET /appointments/APT-3000': () =>
         envelope({ ...appointmentView(), pendingRescheduleRequest: value }),
     });
-    expect(await httpAppointmentService.pendingRescheduleRequest('APT-3000')).toBeNull();
+
+    const detail = await httpAppointmentService.getAppointment('APT-3000');
+
+    expect(detail.pendingRescheduleRequest).toBeNull();
   });
 });

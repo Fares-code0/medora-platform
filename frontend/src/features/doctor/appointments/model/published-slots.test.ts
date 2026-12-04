@@ -89,14 +89,11 @@ describe('planSlots', () => {
 });
 
 describe('publishRefusal', () => {
-  const conflict = (
-    reason: string | undefined,
-    slotIndex?: string,
-    extra: { code?: string; detail?: string } = {},
-  ) => ({
+  /** A 409 as the server sends it since #95: machine reason and 0-based slot index. */
+  const conflict = (reason: string | undefined, slotIndex?: string, code = 'slot_conflict') => ({
     kind: 'conflict',
-    code: extra.code ?? 'slot_conflict',
-    detail: extra.detail ?? 'whatever the server words today',
+    code,
+    detail: 'Slot 9: an English sentence the client must not parse',
     fieldErrors: {
       ...(reason === undefined ? {} : { reason: [reason] }),
       ...(slotIndex === undefined ? {} : { slotIndex: [slotIndex] }),
@@ -105,63 +102,64 @@ describe('publishRefusal', () => {
 
   it.each([
     ['past_midnight', 'publishedSlots.conflict.pastMidnight'],
+    ['outside_working_hours', 'publishedSlots.conflict.outsideHours'],
     ['time_off', 'publishedSlots.conflict.timeOff'],
     ['overlaps_appointment', 'publishedSlots.conflict.otherAppointment'],
     ['overlaps_slot', 'publishedSlots.conflict.ownSlot'],
     ['overlaps_in_batch', 'publishedSlots.conflict.withinRequest'],
-    ['outside_working_hours', 'publishedSlots.conflict.outsideWorkingHours'],
-  ])('words reason %s without reading the detail', (reason, key) => {
-    expect(publishRefusal(conflict(reason, '2')).key).toBe(key);
-    expect(publishRefusal(conflict(reason, '2'))).toMatchObject({ slotIndex: 2, slotNumber: 3 });
+    ['something_new', 'publishedSlots.conflict.generic'],
+    ['toString', 'publishedSlots.conflict.generic'],
+  ])('reads reason %s by value', (reason, key) => {
+    expect(publishRefusal(conflict(reason, '0')).key).toBe(key);
   });
 
-  it('points an outside_working_hours refusal at the availability page', () => {
-    expect(publishRefusal(conflict('outside_working_hours', '0')).linkToAvailability).toBe(true);
-    expect(publishRefusal(conflict('time_off', '0')).linkToAvailability).toBeUndefined();
-  });
-
-  it('is 0-based: a single-object body names slot 0, shown as slot 1', () => {
-    expect(publishRefusal(conflict('time_off', '0'))).toEqual({
-      key: 'publishedSlots.conflict.timeOff',
-      slotIndex: 0,
-      slotNumber: 1,
-    });
-  });
-
-  it('ignores an English sentence that used to be matched, when a reason is present', () => {
-    expect(
-      publishRefusal(
-        conflict('overlaps_slot', '1', { detail: 'The doctor is unavailable at that time' }),
-      ).key,
-    ).toBe('publishedSlots.conflict.ownSlot');
+  it('never reads the English detail: a reason-less 409 is generic', () => {
+    expect(publishRefusal(conflict(undefined))).toEqual({ key: 'publishedSlots.conflict.generic' });
   });
 
   it('keeps the detail only as the fallback for a reason it has no copy for', () => {
-    expect(publishRefusal(conflict('brand_new_reason', '4', { detail: 'Something new' }))).toEqual({
+    expect(publishRefusal(conflict('brand_new_reason', '4'))).toEqual({
       key: 'publishedSlots.conflict.generic',
-      slotIndex: 4,
       slotNumber: 5,
-      detail: 'Something new',
+      detail: 'Slot 9: an English sentence the client must not parse',
     });
-    // No reason at all (an older server) never parses the sentence.
-    expect(
-      publishRefusal(
-        conflict(undefined, undefined, { detail: 'An appointment cannot run past midnight' }),
-      ).key,
-    ).toBe('publishedSlots.conflict.generic');
+    expect(publishRefusal(conflict('time_off', '0')).detail).toBeUndefined();
   });
 
-  it('reads employment_ended by reason and by code, with no slot index', () => {
-    const byReason = publishRefusal(
-      conflict('employment_ended', undefined, { code: 'employment_ended' }),
+  it('turns the 0-based slotIndex into a 1-based slot number', () => {
+    expect(publishRefusal(conflict('overlaps_slot', '2'))).toEqual({
+      key: 'publishedSlots.conflict.ownSlot',
+      slotNumber: 3,
+    });
+    expect(publishRefusal(conflict('time_off', '0')).slotNumber).toBe(1);
+  });
+
+  it('ignores a malformed slotIndex rather than pointing at a wrong slot', () => {
+    for (const index of ['-1', '1.5', 'two', '']) {
+      expect(publishRefusal(conflict('time_off', index)).slotNumber).toBeUndefined();
+    }
+    expect(
+      publishRefusal({
+        kind: 'conflict',
+        code: 'slot_conflict',
+        detail: 'x',
+        fieldErrors: { reason: 'time_off', slotIndex: 3 } as unknown as Record<string, string[]>,
+      }),
+    ).toEqual({ key: 'publishedSlots.conflict.generic' });
+  });
+
+  it('adds the re-save hint to outside_working_hours only', () => {
+    expect(publishRefusal(conflict('outside_working_hours', '0')).hint).toBe(
+      'publishedSlots.conflict.outsideHoursHint',
     );
-    expect(byReason).toEqual({
+    expect(publishRefusal(conflict('time_off', '0')).hint).toBeUndefined();
+  });
+
+  it('reads 409 employment_ended as a lock on publishing, with no slot', () => {
+    expect(publishRefusal(conflict('employment_ended', undefined, 'employment_ended'))).toEqual({
       key: 'publishedSlots.error.employmentEnded',
       employmentEnded: true,
     });
-    expect(
-      publishRefusal(conflict(undefined, undefined, { code: 'employment_ended' })).employmentEnded,
-    ).toBe(true);
   });
 
   it('reads a missing employment and a 422', () => {
@@ -178,7 +176,6 @@ describe('publishRefusal', () => {
         durationMin: 'publishedSlots.issue.duration',
       },
       slotNumber: 3,
-      slotIndex: 2,
     });
   });
 });

@@ -13,6 +13,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 
 import { Button, Dropdown, IconButton, Select } from '@/components/ui';
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { useShareLink } from '@/hooks/useShareLink';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
@@ -87,7 +88,8 @@ export function RecordQuickActions({
       >
         View patient
       </Button>
-      <Button
+      {isAiAssistantAvailable() ? (
+<Button
         variant="ai"
         leadingIcon={MedoraAiLogo}
         onClick={() =>
@@ -98,6 +100,7 @@ export function RecordQuickActions({
       >
         Ask AI
       </Button>
+) : null}
       <Dropdown
         align="end"
         menuLabel={`More actions for ${record.id}`}

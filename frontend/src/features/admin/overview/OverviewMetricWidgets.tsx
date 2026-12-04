@@ -4,6 +4,7 @@ import { Radio, type LucideIcon } from 'lucide-react';
 
 import { Skeleton } from '@/components/feedback';
 import { StatisticCard, WidgetMenu, type StatisticTone } from '@/components/patterns';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { AsyncSection } from '../components/primitives';
@@ -52,8 +53,7 @@ interface DocumentMetricProps extends MetricWidgetProps {
  * and settles the hint at the bottom, so a tall tile reads as a tile, not a
  * gap. At its natural height the two simply meet.
  */
-const FILL_ROW =
-  'flex flex-col [&>div]:flex-1 [&>div>div]:h-full [&>div>div>:last-child]:mt-auto';
+const FILL_ROW = 'flex flex-col [&>div]:flex-1 [&>div>div]:h-full [&>div>div>:last-child]:mt-auto';
 
 function menuFor(label: string, menu: OverviewWidgetSurface['menu']): ReactNode {
   return menu ? <WidgetMenu title={label} entries={menu} /> : undefined;
@@ -172,8 +172,9 @@ export function ActiveUsersMetric({
   menu,
   className,
 }: { activeUsers: number | undefined } & OverviewWidgetSurface) {
+  const t = useT();
   const { shown, visible } = useFadedValue(activeUsers);
-  const label = 'Active users now';
+  const label = t('adminOverview.widget.activeUsers.title');
 
   return (
     <StatisticCard
@@ -194,7 +195,7 @@ export function ActiveUsersMetric({
       }
       icon={Radio}
       tone="ai"
-      hint="Live · updates every 15s"
+      hint={t('adminOverview.activeUsers.hint')}
       action={menuFor(label, menu)}
       className={cn(FILL_ROW, className)}
     />

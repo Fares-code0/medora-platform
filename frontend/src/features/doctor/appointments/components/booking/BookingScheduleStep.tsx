@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Select } from '@/components/ui';
-import { isolateLtr } from '@/i18n';
+import { isolateLtr, useT } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
@@ -66,6 +66,7 @@ export function BookingScheduleStep({
   issues,
   failure,
 }: BookingScheduleStepProps) {
+  const t = useT();
   const { availability, schedule, timeZone, today, occupancyFailed } = scheduling;
 
   /*
@@ -93,8 +94,8 @@ export function BookingScheduleStep({
 
   const zoneNote =
     timeZone === null
-      ? "Times are in this device's time zone — the server did not report the clinic's."
-      : `Times are in the clinic's time zone (${timeZone}).`;
+      ? t('publishedSlots.zone.device')
+      : t('publishedSlots.zone.clinic', { zone: isolateLtr(timeZone) });
 
   return (
     <Stack gap={5}>

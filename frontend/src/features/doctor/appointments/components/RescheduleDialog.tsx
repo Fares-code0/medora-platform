@@ -3,12 +3,12 @@ import { useMemo, useState } from 'react';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, ConfirmationDialog, Modal, Textarea } from '@/components/ui';
-import { useT } from '@/i18n';
+import { isolate, useT } from '@/i18n';
 
 import { useClinicZone } from '../hooks/useClinicZone';
 import { clinicToday, instantForWallClock } from '../model/booking';
 import { addDays, groupByDate, slotAvailabilityFor, type DateKey } from '../model/calendar';
-import { appointmentZone, formatDateIn, formatTimeIn } from '../model/clinic-time';
+import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import type { Appointment } from '../model/types';
 
 import { SlotPicker } from './SlotPicker';
@@ -50,22 +50,22 @@ export function RescheduleDialog({
 }: RescheduleDialogProps) {
   const t = useT();
   const clinic = useClinicZone();
-  // The new time is picked on the APPOINTMENT's hospital wall clock (its own zone,
-  // the clinic's only when it names none): the zone the server validates it in.
-  const zone = appointment ? appointmentZone(appointment, clinic.zone) : clinic.zone;
   // `null` until the doctor picks one: the default — tomorrow on the clinic's
   // clock — is read once the clinic's zone is known, not at mount.
   const [pickedDate, setDate] = useState<DateKey | null>(null);
-  const date = pickedDate ?? addDays(clinicToday(new Date(), zone), 1);
+  const date = pickedDate ?? addDays(clinicToday(new Date(), clinic.zone), 1);
   const [slot, setSlot] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
   const [reason, setReason] = useState('');
 
   // Days and booked slots read on the clinic's clock, as the slot labels are.
-  const byDate = useMemo(() => groupByDate(allAppointments, zone), [allAppointments, zone]);
+  const byDate = useMemo(
+    () => groupByDate(allAppointments, clinic.zone),
+    [allAppointments, clinic.zone],
+  );
   const slots = useMemo(
-    () => slotAvailabilityFor(date, byDate.get(date) ?? [], simulateBusy, zone),
-    [date, byDate, simulateBusy, zone],
+    () => slotAvailabilityFor(date, byDate.get(date) ?? [], simulateBusy, clinic.zone),
+    [date, byDate, simulateBusy, clinic.zone],
   );
   if (!appointment) return null;
 
@@ -81,9 +81,9 @@ export function RescheduleDialog({
   const selectedIso =
     slot === null || !clinic.ready
       ? null
-      : (instantForWallClock(date, slot, zone)?.toISOString() ?? null);
-  const dateOf = (iso: string) => formatDateIn(iso, zone);
-  const timeOf = (iso: string) => formatTimeIn(iso, zone);
+      : (instantForWallClock(date, slot, clinic.zone)?.toISOString() ?? null);
+  const dateOf = (iso: string) => formatDateIn(iso, clinic.zone);
+  const timeOf = (iso: string) => formatTimeIn(iso, clinic.zone);
 
   return (
     <>
@@ -95,7 +95,7 @@ export function RescheduleDialog({
         description={t('appointments.reschedule.current', {
           date: dateOf(appointment.dateTime),
           time: timeOf(appointment.dateTime),
-          patient: appointment.patient.name,
+          patient: isolate(appointment.patient.name),
         })}
         dismissible={!loading}
         footer={
@@ -116,6 +116,7 @@ export function RescheduleDialog({
           <SlotPicker
             dateLabel={t('appointments.reschedule.newDate')}
             date={date}
+            minDate={clinicToday(new Date(), clinic.zone)}
             onDateChange={(next) => {
               setDate(next);
               setSlot(null);
@@ -154,7 +155,7 @@ export function RescheduleDialog({
         description={
           selectedIso !== null
             ? t('appointments.reschedule.confirmBody', {
-                patient: appointment.patient.name,
+                patient: isolate(appointment.patient.name),
                 date: dateOf(selectedIso),
                 time: timeOf(selectedIso),
               })

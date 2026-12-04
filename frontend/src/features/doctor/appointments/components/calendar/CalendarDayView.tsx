@@ -1,11 +1,10 @@
 import { CalendarPlus } from 'lucide-react';
 
 import { EmptyState } from '@/components/feedback';
-import { wallClockIn } from '@/i18n';
+import { useT, wallClockIn } from '@/i18n';
 import { cn } from '@/utils/cn';
 
-import { groupByOwnDate, type DateKey } from '../../model/calendar';
-import { appointmentZone } from '../../model/clinic-time';
+import { groupByDate, type DateKey } from '../../model/calendar';
 import type { Appointment } from '../../model/types';
 
 import { CalendarAppointmentCard } from './CalendarAppointmentCard';
@@ -21,18 +20,9 @@ const DAY_GRID_SLOTS: readonly string[] = Array.from({ length: 20 }, (_, index) 
   return `${String(hour).padStart(2, '0')}:${index % 2 === 0 ? '00' : '30'}`;
 });
 
-/** The half-hour slot the appointment starts in, on ITS zone's wall clock. */
-function slotOf(appointment: Appointment, fallback: string | null): string {
-  const zone = appointmentZone(appointment, fallback);
-  const date = new Date(appointment.dateTime);
-  const clock =
-    zone === null
-      ? { hours: date.getHours(), minutes: date.getMinutes() }
-      : (() => {
-          const { minutes } = wallClockIn(date, zone);
-          return { hours: Math.floor(minutes / 60), minutes: minutes % 60 };
-        })();
-  return `${String(clock.hours).padStart(2, '0')}:${clock.minutes < 30 ? '00' : '30'}`;
+function slotOf(appointment: Appointment, timeZone: string | null): string {
+  const { minutes } = wallClockIn(appointment.dateTime, timeZone);
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${minutes % 60 < 30 ? '00' : '30'}`;
 }
 
 export function CalendarDayView({
@@ -44,17 +34,18 @@ export function CalendarDayView({
   date: DateKey;
   appointments: readonly Appointment[];
   onOpen: (appointment: Appointment) => void;
-  /** The clinic's zone, for an appointment that names none of its own. */
+  /** The clinic's zone the days are read in (the zone the server windows by); `null` for the device's. */
   timeZone?: string | null;
 }) {
-  const dayAppointments = groupByOwnDate(appointments, timeZone).get(date) ?? [];
+  const t = useT();
+  const dayAppointments = groupByDate(appointments, timeZone).get(date) ?? [];
 
   if (dayAppointments.length === 0) {
     return (
       <EmptyState
         icon={CalendarPlus}
-        title="No appointments this day"
-        description="Appointments scheduled for this date will appear on the timeline."
+        title={t('appointments.calendar.dayEmptyTitle')}
+        description={t('appointments.calendar.dayEmptyBody')}
       />
     );
   }

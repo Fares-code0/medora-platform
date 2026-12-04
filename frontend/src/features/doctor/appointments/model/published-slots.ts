@@ -152,84 +152,64 @@ export function toPublishInput(slots: readonly PlannedSlot[]): readonly PublishS
 export interface Refusal {
   readonly key: MessageKey;
   readonly params?: Readonly<Record<string, string | number>>;
-  /** 1-based position in the request, when the server named one (`slotIndex + 1`). */
+  /** 1-based position in the request, from the server's 0-based `slotIndex`. */
   readonly slotNumber?: number;
-  /** 0-based position of the offending slot in the request: the row to highlight. */
-  readonly slotIndex?: number;
-  /** The server's own sentence, kept only for a reason this client has no copy for. */
-  readonly detail?: string;
   /** Field problems from a 422, already localized by key. */
   readonly fields?: Readonly<Partial<Record<DraftField, MessageKey>>>;
-  /** The refusal is the doctor's employment having ended: publishing cannot work. */
-  readonly employmentEnded?: true;
-  /** The remedy lives on the availability page (an empty or too narrow grid). */
-  readonly linkToAvailability?: true;
+  /** A second sentence that says what to do next. */
+  readonly hint?: MessageKey;
+  /** `409 employment_ended`: nothing can be published until the session is refreshed. */
+  readonly employmentEnded?: boolean;
+  /** The server's own sentence, kept only for a reason this client has no copy for. */
+  readonly detail?: string;
 }
 
 /**
- * The `409 slot_conflict` reasons the server names in `fieldErrors.reason[0]`
- * (`published-slot.service.ts` `PUBLISH_CONFLICT_REASONS`). The English
- * `detail` is never read to tell them apart.
+ * The `409` publish reasons (#95), carried as `fieldErrors.reason[0]` beside
+ * a 0-based `fieldErrors.slotIndex[0]` (`published-slot.service.ts`
+ * `PUBLISH_CONFLICT_REASONS`). Read by value, never from the English
+ * `detail`, so a reworded sentence cannot silently lose its translation.
  */
-const CONFLICT_REASON_KEY: Readonly<Record<string, Refusal>> = {
-  past_midnight: { key: 'publishedSlots.conflict.pastMidnight' },
-  time_off: { key: 'publishedSlots.conflict.timeOff' },
-  overlaps_appointment: { key: 'publishedSlots.conflict.otherAppointment' },
-  overlaps_slot: { key: 'publishedSlots.conflict.ownSlot' },
-  overlaps_in_batch: { key: 'publishedSlots.conflict.withinRequest' },
-  outside_working_hours: {
-    key: 'publishedSlots.conflict.outsideWorkingHours',
-    linkToAvailability: true,
-  },
-  employment_ended: { key: 'publishedSlots.error.employmentEnded', employmentEnded: true },
+const CONFLICT_REASON_KEYS: Readonly<Record<string, MessageKey>> = {
+  past_midnight: 'publishedSlots.conflict.pastMidnight',
+  outside_working_hours: 'publishedSlots.conflict.outsideHours',
+  time_off: 'publishedSlots.conflict.timeOff',
+  // The server names no appointment it may not show (PR #93); neither do we.
+  overlaps_appointment: 'publishedSlots.conflict.otherAppointment',
+  overlaps_slot: 'publishedSlots.conflict.ownSlot',
+  overlaps_in_batch: 'publishedSlots.conflict.withinRequest',
+  employment_ended: 'publishedSlots.error.employmentEnded',
 };
 
-/** `fieldErrors.slotIndex[0]`, a 0-based index as a string, or `undefined`. */
-function slotIndexOf(fieldErrors: Readonly<Record<string, readonly string[]>> | undefined) {
-  const raw = fieldErrors?.slotIndex?.[0];
-  if (raw === undefined || !/^\d+$/.test(raw)) return undefined;
-  return Number(raw);
+function firstOf(
+  fieldErrors: Readonly<Record<string, readonly string[]>> | undefined,
+  name: string,
+): string | undefined {
+  const values: unknown = fieldErrors?.[name];
+  if (!Array.isArray(values)) return undefined;
+  const first: unknown = values[0];
+  return typeof first === 'string' ? first : undefined;
 }
 
-function conflictRefusal(error: {
-  readonly code?: string;
-  readonly detail: string;
-  readonly fieldErrors?: Readonly<Record<string, readonly string[]>>;
-}): Refusal {
-  const reason = error.fieldErrors?.reason?.[0];
-  const known =
-    reason === undefined
-      ? undefined
-      : Object.prototype.hasOwnProperty.call(CONFLICT_REASON_KEY, reason)
-        ? CONFLICT_REASON_KEY[reason]
-        : undefined;
-  const slotIndex = slotIndexOf(error.fieldErrors);
-  const position = slotIndex === undefined ? {} : { slotIndex, slotNumber: slotIndex + 1 };
-  if (known !== undefined) return { ...known, ...position };
-  // `employment_ended` is also its own code, whatever the reason said.
-  if (error.code === 'employment_ended') {
-    return { ...CONFLICT_REASON_KEY.employment_ended!, ...position };
-  }
-  // An unknown reason: say what the server said, in its own words, as the
-  // fallback — the page shows `detail` rather than a guess.
-  return { key: 'publishedSlots.conflict.generic', ...position, detail: error.detail };
+/** `slotIndex` as a 1-based number, or nothing for a missing or malformed one. */
+function slotNumberOf(
+  fieldErrors: Readonly<Record<string, readonly string[]>> | undefined,
+): number | undefined {
+  const raw = firstOf(fieldErrors, 'slotIndex');
+  return raw !== undefined && /^\d+$/.test(raw) ? Number(raw) + 1 : undefined;
 }
 
 /** Where a 422 field path (`startsAt`, `3.startsAt`, `durationMin`, …) lands. */
 function fieldsFrom(fieldErrors: Readonly<Record<string, readonly string[]>>): Refusal {
   const fields: Partial<Record<DraftField, MessageKey>> = {};
   let slotNumber: number | undefined;
-  let slotIndex: number | undefined;
   for (const path of Object.keys(fieldErrors)) {
     const leaf = path.split('.').at(-1);
     const index = /^(\d+)\./.exec(path);
     if (leaf === 'durationMin') fields.durationMin = 'publishedSlots.issue.duration';
     else if (leaf === 'startsAt') {
       fields.firstStart = 'publishedSlots.issue.past';
-      if (index !== null && slotIndex === undefined) {
-        slotIndex = Number(index[1]);
-        slotNumber = slotIndex + 1;
-      }
+      if (index !== null && slotNumber === undefined) slotNumber = Number(index[1]) + 1;
     }
   }
   return {
@@ -238,7 +218,7 @@ function fieldsFrom(fieldErrors: Readonly<Record<string, readonly string[]>>): R
         ? 'publishedSlots.error.fields'
         : 'publishedSlots.error.validation',
     fields,
-    ...(slotNumber === undefined || slotIndex === undefined ? {} : { slotNumber, slotIndex }),
+    ...(slotNumber === undefined ? {} : { slotNumber }),
   };
 }
 
@@ -253,8 +233,26 @@ export function publishRefusal(error: unknown): Refusal {
       if (error.code === 'idempotency_request_in_progress') {
         return { key: 'publishedSlots.error.inProgress' };
       }
-      if (error.code === 'slot_conflict' || error.code === 'employment_ended') {
-        return conflictRefusal(error);
+      const reason = firstOf(error.fieldErrors, 'reason');
+      if (error.code === 'employment_ended' || reason === 'employment_ended') {
+        return { key: 'publishedSlots.error.employmentEnded', employmentEnded: true };
+      }
+      if (error.code === 'slot_conflict') {
+        const known = reason !== undefined && Object.hasOwn(CONFLICT_REASON_KEYS, reason);
+        const key = known
+          ? (CONFLICT_REASON_KEYS[reason] ?? 'publishedSlots.conflict.generic')
+          : 'publishedSlots.conflict.generic';
+        const slotNumber = slotNumberOf(error.fieldErrors);
+        return {
+          key,
+          ...(slotNumber === undefined ? {} : { slotNumber }),
+          // A reason this client has no copy for keeps the server's sentence as
+          // the fallback (#95), rather than a bare "could not publish".
+          ...(known || reason === undefined ? {} : { detail: error.detail }),
+          ...(reason === 'outside_working_hours'
+            ? { hint: 'publishedSlots.conflict.outsideHoursHint' as const }
+            : {}),
+        };
       }
       return { key: 'publishedSlots.conflict.generic' };
     }

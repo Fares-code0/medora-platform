@@ -83,8 +83,10 @@ function toAppointment(wire: WireAppointmentSummary, clinicTimezone: string | nu
     // The list projection carries neither; the detail one carries both.
     notes: null,
     cancelledReason: null,
-    // The list sends one zone for the page; the detail sends its own.
-    clinicTimezone,
+    // The hospital's own zone (issue #41). `clinicTimezone` is only the
+    // fallback for a legacy row with no hospital: on a list page it is the
+    // platform zone, which is wrong for any hospital in another zone.
+    clinicTimezone: wire.hospital?.timezone ?? clinicTimezone,
     hospital: wire.hospital ?? null,
     // The server's own list, passed through. Never derived from `status`.
     availableActions: wire.availableActions,

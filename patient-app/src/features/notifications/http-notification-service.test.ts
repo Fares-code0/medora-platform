@@ -184,6 +184,20 @@ describe('the deep link', () => {
     expect(item?.deepLink).toBeNull();
   });
 
+  it.each([
+    ['a uuid', '3f2b8c1e-5a47-4d0e-9b61-0c2f7a9d1e54'],
+    ['a malformed id', 'APT-30a7'],
+    ['an overlong id', `APT-${'9'.repeat(40)}`],
+  ])('builds no link from %s — never an internal id', async (_label, id) => {
+    stubFetch([
+      json(200, feed([{ ...NOTIFICATION, related: { ...RELATED, appointmentId: id } }])),
+    ]);
+
+    const [item] = (await httpNotificationService.list()).items;
+
+    expect(item?.deepLink).toBeNull();
+  });
+
   it('carries an id and never content', async () => {
     stubFetch([json(200, feed([NOTIFICATION]))]);
 
@@ -192,7 +206,7 @@ describe('the deep link', () => {
     // The link reaches the OS notification history and a lock-screen
     // preview. An id is not PHI; a name or a reason would be.
     expect(item?.deepLink).not.toContain('Chen');
-    expect(item?.deepLink).toMatch(/^medora:\/\/appointments\/[\w-]+$/);
+    expect(item?.deepLink).toMatch(/^medora:\/\/appointments\/APT-\d+$/);
   });
 });
 

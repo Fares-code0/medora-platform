@@ -52,23 +52,25 @@ export async function normalizeHttpError(response: Response): Promise<ApiError &
     case 429: {
       // No header (or an unreadable one, e.g. not exposed by CORS) means the wait
       // is unknown: 0, which callers word as "a moment" — never an invented figure.
-      const retryAfter = Number(response.headers.get('Retry-After'));
+      const retryAfter = Number(response.headers.get('Retry-After') ?? 'NaN');
       return toThrowable({
         ...code,
         kind: 'rate_limited',
         retryAfterSeconds: Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 0,
       });
     }
-    default: {
-      // A 503 may say when to come back (`rate_limit_unavailable`).
-      const retryAfter = Number(response.headers.get('Retry-After'));
+    case 503: {
+      // `rate_limit_unavailable` sends `Retry-After`; a 503 without a usable one carries none.
+      const retryAfter = Number(response.headers.get('Retry-After') ?? 'NaN');
       return toThrowable({
         ...code,
         kind: 'server',
-        ref: body.ref ?? `HTTP-${response.status}`,
+        ref: body.ref ?? 'HTTP-503',
         ...(Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterSeconds: retryAfter } : {}),
       });
     }
+    default:
+      return toThrowable({ ...code, kind: 'server', ref: body.ref ?? `HTTP-${response.status}` });
   }
 }
 

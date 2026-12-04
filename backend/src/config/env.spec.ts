@@ -260,6 +260,8 @@ describe('production hardening (RM M3.1)', () => {
     APP_PUBLIC_URL: 'https://app.medora.health',
     CLAMAV_HOST: 'clamav',
     DATABASE_TENANT_CONTEXT: 'true',
+    // #138: production refuses unattested inline schedules.
+    JOBS_DRIVER: 'bullmq',
   } as const;
 
   it('refuses to start with the example JWT secret', () => {
@@ -374,6 +376,7 @@ describe('the hospital scope shadow switch (Phase 22, opt-in after the resource-
       APP_PUBLIC_URL: 'https://app.medora.health',
       CLAMAV_HOST: 'clamav',
       DATABASE_TENANT_CONTEXT: 'true',
+      JOBS_DRIVER: 'bullmq',
     });
     expect(loadEnv().HOSPITAL_SCOPE_SHADOW_COMPARISON).toBe(false);
   });
@@ -458,6 +461,90 @@ describe('the per-user rate limits (#78)', () => {
   });
 });
 
+describe('the protected fallback partition (#100)', () => {
+  const productionEnv = {
+    APP_ENV: 'production',
+    COOKIE_DOMAIN: 'medora.health',
+    CORS_ORIGINS: 'https://app.medora.health',
+    SMTP_USER: 'mailer',
+    APP_PUBLIC_URL: 'https://app.medora.health',
+    CLAMAV_HOST: 'clamav',
+    DATABASE_TENANT_CONTEXT: 'true',
+    LINK_CODE_HMAC_SECRET: 'a-generated-link-code-secret-0000000000',
+  };
+
+  it('defaults to one instance in partition mode, and says it was not set', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_MAX_INSTANCES).toBeUndefined();
+    expect(env.RATE_LIMIT_PROTECTED_FALLBACK).toBe('partition');
+    expect(new ConfigService(env).rateLimitFallback).toEqual({
+      maxInstances: 1,
+      explicit: false,
+      mode: 'partition',
+    });
+  });
+
+  it('treats an empty fallback mode as not set (review L6)', () => {
+    setEnv({ RATE_LIMIT_PROTECTED_FALLBACK: '' });
+    expect(loadEnv().RATE_LIMIT_PROTECTED_FALLBACK).toBe('partition');
+  });
+
+  it('parses an explicit count and the refuse mode', () => {
+    setEnv({ RATE_LIMIT_MAX_INSTANCES: '3', RATE_LIMIT_PROTECTED_FALLBACK: 'refuse' });
+    expect(new ConfigService(loadEnv()).rateLimitFallback).toEqual({
+      maxInstances: 3,
+      explicit: true,
+      mode: 'refuse',
+    });
+  });
+
+  it('reads an empty RATE_LIMIT_MAX_INSTANCES (the .env.example line) as not set', () => {
+    setEnv({ RATE_LIMIT_MAX_INSTANCES: '' });
+    expect(new ConfigService(loadEnv()).rateLimitFallback.explicit).toBe(false);
+  });
+
+  it.each(['0', '-1', '65', 'many'])('refuses RATE_LIMIT_MAX_INSTANCES=%j', (value) => {
+    setEnv({ RATE_LIMIT_MAX_INSTANCES: value });
+    expect(captureError().message).toContain('RATE_LIMIT_MAX_INSTANCES');
+  });
+
+  it('refuses an unknown fallback mode', () => {
+    setEnv({ RATE_LIMIT_PROTECTED_FALLBACK: 'open' });
+    expect(captureError().message).toContain('RATE_LIMIT_PROTECTED_FALLBACK');
+  });
+
+  it.each(['RATE_LIMIT_PATIENT_BOOKING_MAX', 'RATE_LIMIT_ACCOUNT_LINK_MAX'])(
+    'refuses more instances than %s',
+    (variable) => {
+      setEnv({ RATE_LIMIT_MAX_INSTANCES: '6', [variable]: '5' });
+      const message = captureError().message;
+      expect(message).toContain('RATE_LIMIT_MAX_INSTANCES');
+      expect(message).toContain(variable);
+    },
+  );
+
+  it('accepts instances equal to both maxima', () => {
+    setEnv({
+      RATE_LIMIT_MAX_INSTANCES: '5',
+      RATE_LIMIT_PATIENT_BOOKING_MAX: '5',
+      RATE_LIMIT_ACCOUNT_LINK_MAX: '5',
+    });
+    expect(loadEnv().RATE_LIMIT_MAX_INSTANCES).toBe(5);
+  });
+
+  it('does not require it in production', () => {
+    setEnv(productionEnv);
+    let message = '';
+    try {
+      loadEnv();
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).not.toContain('RATE_LIMIT_MAX_INSTANCES');
+  });
+});
+
 describe('the database pool bounds (OPS-03)', () => {
   const keys = [
     'DATABASE_POOL_MAX',
@@ -498,6 +585,29 @@ describe('the database pool bounds (OPS-03)', () => {
   ])('refuses %s=%j', (key, value) => {
     setEnv({ [key]: value });
     expect(captureError().message).toContain(key);
+  });
+});
+
+describe('LINK_CODE_SPENT_RETENTION_DAYS (#87)', () => {
+  it('is unset by default and when empty: spent link codes are kept', () => {
+    setEnv({});
+    expect(loadEnv().LINK_CODE_SPENT_RETENTION_DAYS).toBeUndefined();
+    expect(new ConfigService(loadEnv()).linkCodeSpentRetentionDays).toBeNull();
+
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: '' });
+    expect(loadEnv().LINK_CODE_SPENT_RETENTION_DAYS).toBeUndefined();
+  });
+
+  it('reads a positive integer up to 3650', () => {
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: '30' });
+    expect(new ConfigService(loadEnv()).linkCodeSpentRetentionDays).toBe(30);
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: '3650' });
+    expect(loadEnv().LINK_CODE_SPENT_RETENTION_DAYS).toBe(3650);
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '3651'])('refuses %s at boot', (value) => {
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: value });
+    expect(captureError().message).toContain('LINK_CODE_SPENT_RETENTION_DAYS');
   });
 });
 
@@ -543,3 +653,60 @@ function captureError(): EnvValidationError {
   }
   throw new Error('Expected loadEnv() to throw an EnvValidationError');
 }
+
+describe('background-job topology guard (#138)', () => {
+  const PRODUCTION = {
+    APP_ENV: 'production',
+    COOKIE_DOMAIN: 'medora.health',
+    CORS_ORIGINS: 'https://app.medora.health',
+    SMTP_USER: 'mailer',
+    JWT_SECRET: 'a-signing-key-that-is-long-enough-000000',
+    APP_PUBLIC_URL: 'https://app.medora.health',
+    CLAMAV_HOST: 'clamav',
+    DATABASE_TENANT_CONTEXT: 'true',
+    S3_SECRET_ACCESS_KEY: 'a-real-production-key',
+  } as const;
+
+  // [APP_ENV, JOBS_ENABLED, JOBS_DRIVER, JOBS_INLINE_SINGLE_INSTANCE, refused]
+  const matrix: readonly (readonly [string, string, string, string | undefined, boolean])[] = [
+    ['production', 'true', 'inline', undefined, true],
+    ['production', 'true', 'inline', 'false', true],
+    ['production', 'true', 'inline', 'true', false],
+    ['production', 'true', 'bullmq', undefined, false],
+    ['production', 'true', 'bullmq', 'true', false],
+    ['production', 'false', 'inline', undefined, false],
+    ['production', 'false', 'bullmq', undefined, false],
+    ['staging', 'true', 'inline', undefined, false],
+    ['development', 'true', 'inline', undefined, false],
+    ['test', 'false', 'inline', undefined, false],
+  ];
+
+  it.each(matrix)(
+    '%s JOBS_ENABLED=%s JOBS_DRIVER=%s declared=%s -> refused=%s',
+    (appEnv, enabled, driver, declared, refused) => {
+      setEnv({
+        ...(appEnv === 'production' ? PRODUCTION : { APP_ENV: appEnv }),
+        JOBS_ENABLED: enabled,
+        JOBS_DRIVER: driver,
+        JOBS_INLINE_SINGLE_INSTANCE: declared,
+      });
+
+      if (refused) {
+        const message = captureError().message;
+        expect(message).toContain('JOBS_DRIVER');
+        expect(message).toContain('JOBS_DRIVER=bullmq');
+        expect(message).toContain('JOBS_INLINE_SINGLE_INSTANCE=true');
+        expect(message).toContain('JOBS_ENABLED=false');
+      } else {
+        expect(loadEnv().JOBS_DRIVER).toBe(driver);
+      }
+    },
+  );
+
+  it('defaults the declaration to false and exposes it on ConfigService', () => {
+    setEnv({});
+    expect(loadEnv().JOBS_INLINE_SINGLE_INSTANCE).toBe(false);
+    setEnv({ JOBS_INLINE_SINGLE_INSTANCE: 'true' });
+    expect(new ConfigService(loadEnv()).jobsInlineSingleInstance).toBe(true);
+  });
+});

@@ -7,8 +7,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '@/api/client';
 import { sessionPolicy } from '@/configs/session';
 import { authService } from '@/features/auth/service';
+import { readConversations } from '@/features/doctor/ai/mock/conversation-store';
 import { LEGACY_AI_STORAGE_KEYS } from '@/features/doctor/ai/model/session-storage';
-import { readConversations, readSettings, writeSettings } from '@/features/doctor/ai/model/store';
+import { readSettings, writeSettings } from '@/features/doctor/ai/model/store';
 import { DEFAULT_AI_SETTINGS } from '@/features/doctor/ai/model/types';
 import { aiService } from '@/features/doctor/ai/service';
 import {
@@ -395,6 +396,22 @@ describe('AuthProvider — a session the server ended', () => {
 
     expect(result.current.status).toBe('unauthenticated');
     expect(result.current.sessionEnded).toBe(true);
+  });
+
+  it('keeps the session when the refresh fails on the network, not on the server (Phase 3 QA H2)', async () => {
+    const { result, refresh } = await signedInWithCapturedHandler();
+
+    vi.spyOn(authService, 'restore').mockRejectedValue(
+      Object.assign(new Error('API error: network'), { kind: 'network' as const }),
+    );
+    let token: string | null = 'unset';
+    await settle(async () => {
+      token = await refresh();
+    });
+
+    expect(token).toBeNull();
+    expect(result.current.status).toBe('authenticated');
+    expect(result.current.sessionEnded).toBe(false);
   });
 
   it('is cleared by the next sign-in', async () => {

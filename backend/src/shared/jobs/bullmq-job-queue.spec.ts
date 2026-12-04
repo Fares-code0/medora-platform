@@ -2,7 +2,7 @@ import { Queue } from 'bullmq';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
 import { BullmqJobQueue, QUEUE_NAME } from './bullmq-job-queue';
-import { DeadLetterStore } from './dead-letter.store';
+import { InMemoryDeadLetterStore } from './dead-letter.store';
 import { JobMetricsService } from './job-metrics.service';
 import { JobRegistry } from './job-registry.service';
 import { JobRunner } from './job-runner.service';
@@ -88,7 +88,7 @@ describe('BullmqJobQueue', () => {
   it('runs an enqueued job through a worker', async () => {
     const registry = new JobRegistry();
     const metrics = new JobMetricsService();
-    const queue = new BullmqJobQueue(registry, new JobRunner(metrics, new DeadLetterStore()), REDIS_URL);
+    const queue = new BullmqJobQueue(registry, new JobRunner(metrics, new InMemoryDeadLetterStore()), REDIS_URL);
     let ran = 0;
 
     registry.register(
@@ -116,7 +116,7 @@ describe('BullmqJobQueue', () => {
     // name, so a redeploy updates the entry rather than adding a second
     // one. Without that, every deploy would double the schedule.
     const registry = new JobRegistry();
-    const queue = new BullmqJobQueue(registry, new JobRunner(new JobMetricsService(), new DeadLetterStore()), REDIS_URL);
+    const queue = new BullmqJobQueue(registry, new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()), REDIS_URL);
 
     registry.register(job({ schedule: everyMinutes(15) }));
     registry.register(job({ name: 'test.bullmq-daily', schedule: dailyAtUtc(3, 10) }));
@@ -131,7 +131,7 @@ describe('BullmqJobQueue', () => {
     await queue.stop();
 
     // A second process over the same Redis — the redeploy.
-    const second = new BullmqJobQueue(registry, new JobRunner(new JobMetricsService(), new DeadLetterStore()), REDIS_URL);
+    const second = new BullmqJobQueue(registry, new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()), REDIS_URL);
     await second.start();
     await second.stop();
 
@@ -151,13 +151,45 @@ describe('BullmqJobQueue', () => {
     expect(daily?.tz).toBe('UTC');
   });
 
+  it('two replicas started together share one repeatable schedule and one pending occurrence (#138)', async () => {
+    // Two independent processes' worth of kernel (separate registry, runner
+    // and metrics) over the same Redis, started concurrently — a rolling
+    // deploy's overlap. The broker keys the scheduler by job name, so the
+    // second `upsertJobScheduler` updates the first rather than adding to it,
+    // and the single next occurrence is one delayed job, not two.
+    const replica = () => {
+      const registry = new JobRegistry();
+      registry.register(job({ schedule: everyMinutes(15) }));
+
+      return new BullmqJobQueue(
+        registry,
+        new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()),
+        REDIS_URL,
+      );
+    };
+    const a = replica();
+    const b = replica();
+
+    await Promise.all([a.start(), b.start()]);
+
+    try {
+      const schedulers = await inspector.getJobSchedulers();
+      expect(schedulers.map((entry) => entry.key)).toEqual(['test.bullmq-sweep']);
+
+      const pending = await inspector.getJobs(['delayed', 'waiting', 'active']);
+      expect(pending.filter((entry) => entry.name === 'test.bullmq-sweep')).toHaveLength(1);
+    } finally {
+      await Promise.all([a.stop(), b.stop()]);
+    }
+  });
+
   it('applies the registry’s retry policy and dead-letters the final failure once', async () => {
     // Both halves matter. The broker owns the retry loop here, so the
     // count proves the policy crossed the boundary; and only the *last*
     // failure is a dead letter, because the intermediate ones are
     // retries the broker is about to make.
     const registry = new JobRegistry();
-    const deadLetters = new DeadLetterStore();
+    const deadLetters = new InMemoryDeadLetterStore();
     const metrics = new JobMetricsService();
     const queue = new BullmqJobQueue(registry, new JobRunner(metrics, deadLetters), REDIS_URL);
     let attempts = 0;
@@ -180,8 +212,9 @@ describe('BullmqJobQueue', () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     expect(attempts).toBe(3);
-    expect(deadLetters.list()[0]?.error).toBe('still broken');
-    expect(deadLetters.list()[0]?.trigger).toBe('manual');
+    // Classification only: no message text is persisted (ADR-051).
+    expect((await deadLetters.list())[0]?.error).toBe('Error');
+    expect((await deadLetters.list())[0]?.trigger).toBe('manual');
     expect(metrics.snapshot('test.bullmq-sweep').failedAttempts).toBe(3);
 
     await queue.stop();
@@ -191,7 +224,7 @@ describe('BullmqJobQueue', () => {
     // Left in Redis by a previous deployment. Dropping it is right;
     // failing it would retry something with no handler for ever.
     const registry = new JobRegistry();
-    const deadLetters = new DeadLetterStore();
+    const deadLetters = new InMemoryDeadLetterStore();
     const queue = new BullmqJobQueue(registry, new JobRunner(new JobMetricsService(), deadLetters), REDIS_URL);
 
     registry.register(job());

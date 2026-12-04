@@ -364,8 +364,9 @@ describe('New Appointment page — scheduling', () => {
 
       await toSchedule(user);
       expect(
+        // The zone is a bidi-isolated LTR run inside the (now catalogued) sentence.
         await screen.findByText(
-          "Times are in the clinic's time zone (Asia/Tokyo).",
+          /^Times are in the clinic's time zone \(⁦?Asia\/Tokyo⁩?\)\.$/,
           undefined,
           LOAD,
         ),

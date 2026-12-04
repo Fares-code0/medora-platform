@@ -54,10 +54,25 @@ export interface JobMetricsView {
   readonly succeeded: number;
   readonly failedAttempts: number;
   readonly deadLettered: number;
+  /** Dead letters that could not be stored in PostgreSQL, since this process booted (ADR-051). */
+  readonly deadLetterWriteFailures: number;
+  /** Replays whose claim could not be released after a failure; those entries need a manual reset (ADR-051). */
+  readonly replayReleaseFailures: number;
   readonly lastRunAt: string | null;
   readonly lastDurationMs: number | null;
   readonly lastOutcome: Readonly<Record<string, string | number | boolean | null>> | null;
   readonly lastError: string | null;
+}
+
+/**
+ * Who fires the schedules, as the configuration declares it (#138). A
+ * declaration, not an observation: this instance cannot see its peers.
+ */
+export interface SchedulerView {
+  readonly driver: 'inline' | 'bullmq';
+  /** Same as `JobsView.enabled`: whether this instance starts the driver. */
+  readonly firingEnabled: boolean;
+  readonly topology: 'broker' | 'single-instance-declared' | 'disabled' | 'unsafe-unknown';
 }
 
 export interface JobsView {
@@ -65,11 +80,18 @@ export interface JobsView {
   /** False when this instance registers the schedules but never fires. */
   readonly enabled: boolean;
   /**
-   * True while the counters and the dead-letter list come from this
-   * process alone (RA-M30.1). Stated rather than left to be inferred: an
-   * empty dead-letter list means "none here", not "none".
+   * True while the **counters** (`jobs[].metrics`) come from this process
+   * alone (RA-M30.1): an all-zero counter on a second replica means "none
+   * here", not "none". It no longer describes the dead letters.
    */
   readonly processLocal: boolean;
+  /**
+   * True: the dead-letter list is read from PostgreSQL and is the same on
+   * every replica and across restarts (ADR-051). An empty list now means
+   * "none", not "none on this instance".
+   */
+  readonly deadLettersDurable: boolean;
+  readonly scheduler: SchedulerView;
   readonly jobs: readonly JobView[];
 }
 
@@ -81,6 +103,11 @@ export interface DeadLetterView {
   readonly error: string;
   readonly correlationId: string;
   readonly trigger: string;
+  /** Replay history (ADR-051): all `null` until the entry is replayed. */
+  readonly replayedAt: string | null;
+  /** The user id of whoever replayed it; `null` if not replayed or the account was deleted. */
+  readonly replayedBy: string | null;
+  readonly replayCorrelationId: string | null;
 }
 
 /** What `POST …/run` and `POST …/dead-letters/{id}/replay` answer. */

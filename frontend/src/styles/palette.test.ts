@@ -44,6 +44,15 @@ const PALETTE = {
   'ink-900': '#111519',
   'ink-800': '#1b252e',
   'ink-700': '#25303b',
+  // The sign-in ground's medical wash, read only by the --auth-ground-*
+  // tokens (auth-ground.test.ts holds them to the same built-from-palette
+  // rule), never by a role colour.
+  'cyan-100': '#e1f4f8',
+  'cyan-300': '#8fd3e3',
+  'teal-100': '#dcf2ec',
+  'teal-700': '#0e5a5e',
+  'navy-950': '#06111f',
+  'navy-800': '#0e2740',
 } as const;
 
 const APPROVED = new Set<string>(Object.values(PALETTE));
@@ -99,7 +108,6 @@ const EXCEPTIONS: Record<string, readonly string[]> = {
   // Mask luminance, not paint — white is "fully shown" inside an SVG mask.
   // The visible ink is --color-text-primary / the panel's own accent.
   'shared/components/branding/MedoraIntro.css': ['#ffffff'],
-  'features/auth/layout/BrandPanel.tsx': ['#ffffff'],
   // Theme Playground, compiled out of every build (see DEV_ONLY_FILES). White
   // is the WCAG reference ground `contrastRatio` composites a colour onto…
   'features/theme-playground/model/color.ts': ['#ffffff'],
@@ -183,15 +191,14 @@ describe('palette — application source', () => {
   });
 
   it('reads the primitives only where a non-flipping value is the point', () => {
-    // A component on --palette-* has opted out of theming. The token files
-    // build the roles from them; the auth brand panel holds one look in both
-    // themes on purpose (BrandPanel.css explains why).
+    // A component on --palette-* has opted out of theming. Only the token
+    // files build the roles from them; the fixed-dark auth brand panel that
+    // used to be the one other reader was retired with the split sign-in.
     const readers = sourceFiles(SRC)
       .filter((file) => /var\(--palette-/.test(stripComments(readFileSync(file, 'utf8'))))
       .map(rel)
       .sort();
     expect(readers).toStrictEqual([
-      'features/auth/layout/BrandPanel.css',
       'styles/globals.css',
       'styles/tokens.css',
     ]);

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { inRequestScope, memoizeInRequest, runInRequestScope } from '../authz/request-scope';
 
-import { DeadLetterStore } from './dead-letter.store';
+import { InMemoryDeadLetterStore } from './dead-letter.store';
 import { InlineJobQueue } from './inline-job-queue';
 import { JobMetricsService } from './job-metrics.service';
 import { JobRegistry } from './job-registry.service';
@@ -26,7 +26,7 @@ const HOOKS: RunHooks = { sleep: () => Promise.resolve(), clock: () => new Date(
 function build() {
   const registry = new JobRegistry();
   const metrics = new JobMetricsService();
-  const runner = new JobRunner(metrics, new DeadLetterStore());
+  const runner = new JobRunner(metrics, new InMemoryDeadLetterStore());
   const queue = new InlineJobQueue(registry, runner, HOOKS);
 
   return { registry, metrics, queue };
@@ -236,7 +236,7 @@ describe('InlineJobQueue request-scope isolation (F5)', () => {
 
   it('keeps two jobs started by two concurrent requests apart', async () => {
     const registry = new JobRegistry();
-    const runner = new JobRunner(new JobMetricsService(), new DeadLetterStore());
+    const runner = new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore());
     const queue = new InlineJobQueue(registry, runner, HOOKS);
     const seen: string[] = [];
     for (const name of ['test.a', 'test.b']) {

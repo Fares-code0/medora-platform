@@ -286,23 +286,6 @@ const receptionWorkspace = staffWorkspace(
         },
       ],
     },
-    {
-      // D6: reception answers patients' reschedule requests at its hospital desk.
-      // The doctor's queue page, reused; the capability is the server's own.
-      element: <RequirePermission permission="appointments.manageOwn" />,
-      children: [
-        {
-          path: 'reschedule-requests',
-          handle: { titleKey: 'route.rescheduleRequests' } satisfies RouteHandle,
-          lazy: async () => {
-            const { RescheduleRequestsPage } = await import(
-              '@/features/doctor/appointments/pages/RescheduleRequestsPage'
-            );
-            return { Component: RescheduleRequestsPage };
-          },
-        },
-      ],
-    },
     /*
      * The admin area's Queue and Waiting Room screens, unchanged — the same
      * components through the same demo/live loader. Reception owns them in
@@ -318,6 +301,27 @@ const receptionWorkspace = staffWorkspace(
       path: 'waiting-room',
       handle: { titleKey: 'admin.section.waitingRoom' } satisfies RouteHandle,
       lazy: clinicOperationsLoaders.waitingRoom,
+    },
+    /*
+     * The reschedule-request queue (ADR-049, #94): the doctor's screen in its
+     * desk form. Same capability as the API and the sidebar item, so a
+     * revoked grant closes the deep link too. The server scopes the queue to
+     * the receptionist's hospital (403 `hospital_scope_required` without
+     * one); the page sends no hospital and offers no picker.
+     */
+    {
+      element: <RequirePermission permission="appointments.manageOwn" />,
+      children: [
+        {
+          path: 'reschedule-requests',
+          handle: { titleKey: 'route.rescheduleRequests' } satisfies RouteHandle,
+          lazy: async () => {
+            const { RescheduleRequestsPage } =
+              await import('@/features/doctor/appointments/pages/RescheduleRequestsPage');
+            return { Component: () => <RescheduleRequestsPage workspace="reception" /> };
+          },
+        },
+      ],
     },
   ],
   // Identifiers on the oversight rows go through the ADM-10 gate; reception
@@ -425,7 +429,9 @@ export const appRoutes: readonly RouteObject[] = [
                   ...medicalRecordsRoutes,
                   ...labsRoutes,
                   ...pharmacyRoutes,
-                  ...aiRoutes,
+                  // D-09: defence in depth — the page itself is the unavailable
+                  // state in a production build, and still needs `ai.use`.
+                  { element: <RequirePermission permission="ai.use" />, children: [...aiRoutes] },
                   ...clinicRoutes,
                   ...messagingRoutes,
                   ...notificationsRoutes,

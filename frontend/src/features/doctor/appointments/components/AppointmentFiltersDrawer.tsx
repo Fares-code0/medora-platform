@@ -1,5 +1,6 @@
 import { Stack } from '@/components/layout';
 import { Button, Checkbox, Drawer, Input, Select, type SelectOption } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { isValidDateKey } from '../model/calendar';
 import type { AppointmentListFilters } from '../model/filters';
@@ -44,6 +45,7 @@ export function AppointmentFiltersDrawer({
   onFilterChange,
   onClear,
 }: AppointmentFiltersDrawerProps) {
+  const t = useT();
   const bindSelect = <K extends 'status' | 'doctor' | 'department' | 'visitType' | 'priority'>(
     key: K,
   ) => ({
@@ -64,73 +66,73 @@ export function AppointmentFiltersDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title="Filter appointments"
+      title={t('appointments.filters.title')}
       size="sm"
       footer={
         <>
           <Button variant="secondary" onClick={onClear}>
-            Clear filters
+            {t('ui.clearFilters')}
           </Button>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t('ui.done')}</Button>
         </>
       }
     >
       <Stack gap={5}>
         <Select
-          label="Status"
+          label={t('appointments.column.status')}
           options={withAll(
-            'All statuses',
+            t('oversight.status.all'),
             APPOINTMENT_STATUSES.map((status) => ({
               value: status,
-              label: APPOINTMENT_STATUS_META[status].label,
+              label: t(APPOINTMENT_STATUS_META[status].labelKey),
             })),
           )}
           {...bindSelect('status')}
         />
         <Select
-          label="Doctor"
+          label={t('appointmentDetail.doctor')}
           options={withAll(
-            'All doctors',
+            t('appointments.filters.allDoctors'),
             doctors.map((doctor) => ({ value: doctor, label: doctor })),
           )}
           {...bindSelect('doctor')}
         />
         <Select
-          label="Department"
+          label={t('appointments.column.department')}
           options={withAll(
-            'All departments',
+            t('appointments.filters.allDepartments'),
             DEPARTMENTS.map((department) => ({ value: department, label: department })),
           )}
           {...bindSelect('department')}
         />
-        <Input type="date" label="From date" {...bindDate('from')} />
-        <Input type="date" label="To date" {...bindDate('to')} />
+        <Input type="date" label={t('appointments.filters.fromDate')} {...bindDate('from')} />
+        <Input type="date" label={t('appointments.filters.toDate')} {...bindDate('to')} />
         <Select
-          label="Visit type"
+          label={t('appointments.column.visitType')}
           options={withAll(
-            'All types',
+            t('appointments.filters.allTypes'),
             VISIT_TYPES.map((type) => ({ value: type, label: type })),
           )}
           {...bindSelect('visitType')}
         />
         <Select
-          label="Priority"
+          label={t('appointments.column.priority')}
           options={withAll(
-            'All priorities',
+            t('appointments.filters.allPriorities'),
             APPOINTMENT_PRIORITIES.map((priority) => ({
               value: priority,
-              label: APPOINTMENT_PRIORITY_META[priority].label,
+              label: t(APPOINTMENT_PRIORITY_META[priority].labelKey),
             })),
           )}
           {...bindSelect('priority')}
         />
         <Checkbox
-          label="New patients only"
+          label={t('appointments.filters.newPatientsOnly')}
           checked={filters.newPatient}
           onChange={(event) => onFilterChange('newPatient', event.target.checked ? true : null)}
         />
         <Checkbox
-          label="Follow-ups only"
+          label={t('appointments.filters.followUpsOnly')}
           checked={filters.followUp}
           onChange={(event) => onFilterChange('followUp', event.target.checked ? true : null)}
         />

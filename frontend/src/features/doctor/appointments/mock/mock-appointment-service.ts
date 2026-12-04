@@ -3,6 +3,7 @@ import { formatDateTime } from '@/i18n';
 import type { AppointmentService } from '../model/appointment-service';
 import { REJECT_CATEGORY_LABELS } from '../model/appointment-service';
 import { MOCK_APPOINTMENTS } from '../model/mock-data';
+import type { RescheduleRequest } from '../model/reschedule-request-service';
 import type { Appointment, AppointmentStatus } from '../model/types';
 
 /**
@@ -57,6 +58,24 @@ export function mockUpdateAppointment(id: string, patch: Partial<Appointment>): 
   return update(id, patch);
 }
 
+/**
+ * The open reschedule request on an appointment, as the mock queue holds it.
+ * The queue registers itself here (`mock-reschedule-request-service`), so the
+ * detail answers from the same store the queue decides — without this module
+ * importing the queue, which already imports it.
+ */
+let pendingRescheduleLookup: (appointmentId: string) => RescheduleRequest | null = () => null;
+
+export function registerMockPendingRescheduleLookup(
+  lookup: (appointmentId: string) => RescheduleRequest | null,
+): void {
+  pendingRescheduleLookup = lookup;
+}
+
+function notFound(): Error {
+  return Object.assign(new Error('Appointment not found'), { kind: 'not_found' });
+}
+
 function withStatus(status: AppointmentStatus, notes?: string): Partial<Appointment> {
   return notes === undefined ? { status } : { status, notes };
 }
@@ -64,12 +83,16 @@ function withStatus(status: AppointmentStatus, notes?: string): Partial<Appointm
 export const mockAppointmentService: AppointmentService = {
   capabilities: { simulatedBusySlots: true },
 
-  // The mock book carries no patient-filed requests against its appointments.
-  pendingRescheduleRequest: () => Promise.resolve(null),
-
   async listAppointments() {
     await delay();
     return Array.from(store.values());
+  },
+
+  async getAppointment(id) {
+    await delay();
+    const appointment = store.get(id);
+    if (appointment === undefined) throw notFound();
+    return { appointment, pendingRescheduleRequest: pendingRescheduleLookup(id) };
   },
 
   async createAppointment(input) {

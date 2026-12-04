@@ -22,11 +22,11 @@ describe('what it opens', () => {
     ]);
   });
 
-  it('carries the id through verbatim, without re-encoding it', () => {
-    const target = notificationTarget('medora://appointments/APT-2026-09-09-a');
+  it('carries the public id through verbatim', () => {
+    const target = notificationTarget('medora://appointments/APT-3001');
 
     expect(target?.[1]).toMatchObject({
-      params: { params: { appointmentId: 'APT-2026-09-09-a' } },
+      params: { params: { appointmentId: 'APT-3001' } },
     });
   });
 });
@@ -70,6 +70,23 @@ describe('what it refuses', () => {
       'Tabs',
       { screen: 'ProfileTab', params: { screen: 'Tests' } },
     ]);
+  });
+
+  it.each([
+    ['uuid', '3f2b8c1e-5a47-4d0e-9b61-0c2f7a9d1e54'],
+    ['uppercase uuid', '3F2B8C1E-5A47-4D0E-9B61-0C2F7A9D1E54'],
+    ['lowercase prefix', 'apt-3001'],
+    ['no digits', 'APT-'],
+    ['non-numeric', 'APT-30a1'],
+    ['legacy slug', 'APT-2026-09-09-a'],
+    ['another public id type', 'PT-1004'],
+    ['overlong', `APT-${'9'.repeat(40)}`],
+    ['encoded slash', 'APT-1%2Fcancel'],
+    ['nonexistent shape', 'nonexistent'],
+  ])('refuses an appointment link with a %s id', (_label, id) => {
+    // Never opens a detail screen with an internal or malformed id; the
+    // caller stays on the notification list.
+    expect(notificationTarget(`medora://appointments/${id}`)).toBeNull();
   });
 
   it('refuses an appointment link with no id', () => {

@@ -1,12 +1,8 @@
+import { formatDateWith, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
-import {
-  monthGrid,
-  parseDateKey,
-  todayKey,
-  groupByOwnDate,
-  type DateKey,
-} from '../../model/calendar';
+import { clinicToday } from '../../model/booking';
+import { monthGrid, parseDateKey, groupByDate, type DateKey } from '../../model/calendar';
 import type { Appointment } from '../../model/types';
 
 import { CalendarAppointmentCard } from './CalendarAppointmentCard';
@@ -15,10 +11,19 @@ import { CalendarAppointmentCard } from './CalendarAppointmentCard';
  * Month view — density overview (UX 2.4): day cells show up to three
  * appointment chips plus "+N more", which jumps to the day view.
  * Scrolls horizontally on narrow screens rather than dropping days.
+ *
+ * The weekday headings are the first week's own dates, named by the active
+ * language's formatter (Monday-first, as the grid is), not an English list.
  */
 
-const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 const MAX_CHIPS = 3;
+const WEEKDAY_HEADING: Intl.DateTimeFormatOptions = { weekday: 'short' };
+const DAY_LABEL: Intl.DateTimeFormatOptions = {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+};
 
 export function CalendarMonthView({
   date,
@@ -31,23 +36,28 @@ export function CalendarMonthView({
   appointments: readonly Appointment[];
   onOpen: (appointment: Appointment) => void;
   onOpenDay: (date: DateKey) => void;
-  /** The clinic's zone, for an appointment that names none of its own. */
+  /** The clinic's zone the days are read in (the zone the server windows by); `null` for the device's. */
   timeZone?: string | null;
 }) {
-  const byDate = groupByOwnDate(appointments, timeZone);
+  const t = useT();
+  const byDate = groupByDate(appointments, timeZone);
   const weeks = monthGrid(date);
-  const today = todayKey();
+  const today = clinicToday(new Date(), timeZone);
+  const weekdays = (weeks[0] ?? []).map((cell) => ({
+    key: cell.key,
+    label: formatDateWith(parseDateKey(cell.key), WEEKDAY_HEADING),
+  }));
 
   return (
     <div className="overflow-x-auto">
       <div className="min-w-[840px]">
         <div className="grid grid-cols-7 gap-2 pb-2">
-          {WEEKDAYS.map((weekday) => (
+          {weekdays.map((weekday) => (
             <p
-              key={weekday}
+              key={weekday.key}
               className="px-1 text-caption font-semibold uppercase tracking-wider text-text-tertiary"
             >
-              {weekday}
+              {weekday.label}
             </p>
           ))}
         </div>
@@ -70,7 +80,9 @@ export function CalendarMonthView({
                     <button
                       type="button"
                       onClick={() => onOpenDay(cell.key)}
-                      aria-label={`Open day view for ${parseDateKey(cell.key).toDateString()}`}
+                      aria-label={t('appointments.calendar.openDay', {
+                        date: formatDateWith(parseDateKey(cell.key), DAY_LABEL),
+                      })}
                       className={cn(
                         'self-start rounded-pill px-1.5 text-caption font-semibold tabular-nums',
                         'transition-colors duration-fast hover:text-primary',
@@ -96,7 +108,7 @@ export function CalendarMonthView({
                         onClick={() => onOpenDay(cell.key)}
                         className="self-start rounded-control px-1.5 text-caption font-medium text-primary transition-colors duration-fast hover:text-primary-hover"
                       >
-                        +{overflow} more
+                        {t('appointments.calendar.more', { count: overflow })}
                       </button>
                     ) : null}
                   </div>

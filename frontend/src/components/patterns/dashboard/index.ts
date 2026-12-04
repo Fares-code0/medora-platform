@@ -22,4 +22,5 @@ export type {
   DashboardWidgetSize,
   DashboardWidgetSource,
 } from './types';
+export { withLocalizedCopy, withLocalizedLabel } from './localized';
 export { WidgetMenu, type WidgetMenuProps } from './WidgetMenu';

@@ -208,6 +208,7 @@ export function AppSidebar({
           label={section.labelKey ? t(section.labelKey) : undefined}
         >
           {section.items
+            .filter((item) => item.isAvailable?.() !== false)
             .filter((item) => !item.requiredPermission || can(item.requiredPermission))
             .map((item) => {
               const active = isItemActive(pathname, item.path, allPaths, item.end);

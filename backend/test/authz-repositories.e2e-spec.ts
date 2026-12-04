@@ -24,6 +24,8 @@ import {
   type PatientAssignmentRepository,
   type RoleRepository,
 } from '../src/shared/authz';
+import { asJob } from './support/auth-app';
+import { connectOwnerPrisma, proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 import { PrismaService } from '../src/shared/database';
 import { createTestDoctor, destroyTestDoctor, type DoctorRecord } from './support/doctor-fixture';
 import {
@@ -39,22 +41,47 @@ describe('the authorization repositories', () => {
   let prisma: PrismaService;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule, AuthzKernelModule],
-    }).compile();
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({ imports: [ConfigModule, AuthzKernelModule] }),
+      'authz-repositories app',
+    ).compile();
 
     app = moduleRef.createNestApplication();
     await app.init();
-    roles = app.get<RoleRepository>(ROLE_REPOSITORY);
-    assignments = app.get<PatientAssignmentRepository>(PATIENT_ASSIGNMENT_REPOSITORY);
-    prisma = app.get(PrismaService);
+    await proveRuntimeRole(app, 'authz-repositories app');
+    roles = asJob(app.get<RoleRepository>(ROLE_REPOSITORY));
+    // `PatientScopeService` calls these inside `runAsSystem`; `asJob` does the
+    // same for each call here.
+    assignments = asJob(app.get<PatientAssignmentRepository>(PATIENT_ASSIGNMENT_REPOSITORY));
+    // Fixtures and assertions through the owner; the code under test runs as
+    // the app's own (runtime-role) connection.
+    prisma = await connectOwnerPrisma();
   });
 
   afterAll(async () => {
     await app.close();
+    await prisma.$disconnect();
   });
 
   describe('PrismaRoleRepository', () => {
+    // A user owned by this file. The override tests used to borrow
+    // `user.findFirst()`, an arbitrary seeded or other-suite user that
+    // concurrent files also write, and the cleanup deleted *every* override
+    // that user held. A borrowed row is the hazard doctor-fixture.ts
+    // documents; the borrow surfaced as a TransactionWriteConflict on the
+    // cleanup's deleteMany in the runtime-role CI job.
+    const TAG = 'azovr';
+    let owned: DoctorRecord;
+
+    beforeAll(async () => {
+      owned = await createTestDoctor(prisma, TAG);
+    });
+
+    afterAll(async () => {
+      await prisma.db.userPermission.deleteMany({ where: { userId: owned.userId } });
+      await destroyTestDoctor(prisma, TAG);
+    });
+
     it('reads back the matrix the seed wrote', async () => {
       // The end-to-end check on M5.1's seed, M7's catalogue and this
       // query all agreeing. `seed-parity.spec.ts` compares the two
@@ -67,19 +94,16 @@ describe('the authorization repositories', () => {
     });
 
     it('reports no overrides for a user that has none', async () => {
-      const user = await prisma.db.user.findFirst({ select: { id: true } });
-      expect(user, 'the seed produced no users').not.toBeNull();
-
-      const overrides = await roles.overridesFor(user?.id ?? '');
+      const overrides = await roles.overridesFor(owned.userId);
 
       expect(overrides.granted).toEqual([]);
       expect(overrides.revoked).toEqual([]);
     });
 
     it('splits stored overrides by their allowed flag', async () => {
-      // Written and rolled back: the seed deliberately ships none, and a
-      // leftover override would change what every later suite resolves.
-      const user = await prisma.db.user.findFirstOrThrow({ select: { id: true } });
+      // Written and deleted again, on this file's own user only: a leftover
+      // override would change what that user resolves.
+      const user = { id: owned.userId };
       const [granted, revoked] = await Promise.all([
         prisma.db.permission.findFirstOrThrow({ where: { code: 'logs.view' } }),
         prisma.db.permission.findFirstOrThrow({ where: { code: 'patients.view' } }),
@@ -126,7 +150,10 @@ describe('the authorization repositories', () => {
       const make = async (name: string) =>
         (
           await prisma.hospital.create({
-            data: { publicId: `hsp_${TAG}_${name}_${Date.now()}`, name: `DR05 ${name} ${Date.now()}` },
+            data: {
+              publicId: `hsp_${TAG}_${name}_${Date.now()}`,
+              name: `DR05 ${name} ${Date.now()}`,
+            },
             select: { id: true },
           })
         ).id;
@@ -136,11 +163,17 @@ describe('the authorization repositories', () => {
         where: { id: doctor.id },
         data: { verificationStatus: 'VERIFIED', practiceStatus: 'ACTIVE' },
       });
-      await prisma.doctorEmployment.create({ data: { doctorId: doctor.id, hospitalId: hospitalA } });
+      await prisma.doctorEmployment.create({
+        data: { doctorId: doctor.id, hospitalId: hospitalA },
+      });
       const [atA, atB] = patients;
       if (atA === undefined || atB === undefined) throw new Error('fixture');
-      await prisma.hospitalMedicalRecord.create({ data: { patientId: atA.id, hospitalId: hospitalA } });
-      await prisma.hospitalMedicalRecord.create({ data: { patientId: atB.id, hospitalId: hospitalB } });
+      await prisma.hospitalMedicalRecord.create({
+        data: { patientId: atA.id, hospitalId: hospitalA },
+      });
+      await prisma.hospitalMedicalRecord.create({
+        data: { patientId: atB.id, hospitalId: hospitalB },
+      });
     });
 
     afterAll(async () => {
@@ -192,10 +225,16 @@ describe('the authorization repositories', () => {
         where: { doctorId: doctor.id, endedAt: null },
       });
       try {
-        await prisma.doctorEmployment.update({ where: { id: employment.id }, data: { endedAt: new Date() } });
+        await prisma.doctorEmployment.update({
+          where: { id: employment.id },
+          data: { endedAt: new Date() },
+        });
         expect(await assignments.reachesPatient(doctor.userId, at(0).publicId)).toBe(false);
       } finally {
-        await prisma.doctorEmployment.update({ where: { id: employment.id }, data: { endedAt: null } });
+        await prisma.doctorEmployment.update({
+          where: { id: employment.id },
+          data: { endedAt: null },
+        });
       }
       try {
         await prisma.hospital.update({ where: { id: hospitalA }, data: { status: 'SUSPENDED' } });

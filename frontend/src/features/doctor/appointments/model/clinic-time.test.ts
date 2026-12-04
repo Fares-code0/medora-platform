@@ -1,96 +1,71 @@
 import { describe, expect, it } from 'vitest';
 
-import { appointmentOwnDateKey, groupByOwnDate } from './calendar';
-import {
-  appointmentZone,
-  formatAppointmentDate,
-  formatAppointmentTime,
-  isPlatformTime,
-} from './clinic-time';
+import { dayDiffIn, formatTimeIn, relativeDayIn } from './clinic-time';
+import { MOCK_APPOINTMENTS } from './mock-data';
+import { summarizeAppointments } from './selectors';
+import type { Appointment } from './types';
 
 /**
- * An appointment's times are read in its OWN hospital's zone (#101, D8), not
- * the browser's and not the doctor's current employment's.
+ * PR #99 residual: "Today"/"Tomorrow" beside a date printed on the clinic's
+ * wall clock must count days on that same clock, in the app's language.
  */
 
-const NY = 'America/New_York';
+// 21:30 UTC on 5 Oct is 00:30 on 6 Oct in Gaza (UTC+3 in October).
+const NOW = new Date('2099-10-05T12:00:00.000Z');
+const LATE = '2099-10-05T21:30:00.000Z';
 
-describe('appointmentZone', () => {
-  it('prefers the appointment’s own usable zone over the fallback', () => {
-    expect(appointmentZone({ timezone: NY }, 'Asia/Riyadh')).toBe(NY);
-  });
-
-  it('falls back when the appointment names none, or an unusable one', () => {
-    expect(appointmentZone({}, 'Asia/Riyadh')).toBe('Asia/Riyadh');
-    expect(appointmentZone({ timezone: 'Not/AZone' }, 'Asia/Riyadh')).toBe('Asia/Riyadh');
-    expect(appointmentZone({}, null)).toBeNull();
+describe('dayDiffIn', () => {
+  it('counts civil days on the given zone, not the device', () => {
+    expect(dayDiffIn(LATE, 'UTC', NOW)).toBe(0);
+    expect(dayDiffIn(LATE, 'Asia/Gaza', NOW)).toBe(1);
   });
 });
 
-describe('formatting in the appointment’s own zone', () => {
-  const instant = '2099-10-09T08:00:00.000Z';
-
-  it('shows one instant at two hospitals as two wall clocks', () => {
-    expect(formatAppointmentTime({ dateTime: instant, timezone: 'Asia/Dubai' }, null)).toBe(
-      '12:00',
-    );
-    expect(formatAppointmentTime({ dateTime: instant, timezone: NY }, null)).toBe('04:00');
+describe('relativeDayIn', () => {
+  it('says Today or Tomorrow on the clinic calendar', () => {
+    expect(relativeDayIn(LATE, 'UTC', NOW, 'en')).toBe('Today');
+    expect(relativeDayIn(LATE, 'Asia/Gaza', NOW, 'en')).toBe('Tomorrow');
   });
 
-  it('crosses the date line with the zone', () => {
-    const late = '2099-10-09T23:30:00.000Z';
-    expect(formatAppointmentDate({ dateTime: late, timezone: 'Pacific/Kiritimati' }, null)).toMatch(
-      /10/,
-    );
-    expect(formatAppointmentTime({ dateTime: late, timezone: 'Pacific/Kiritimati' }, null)).toBe(
-      '13:30',
-    );
+  it('keeps weeks, months and the past', () => {
+    expect(relativeDayIn('2099-10-19T12:00:00.000Z', 'UTC', NOW, 'en')).toBe('In 2 weeks');
+    expect(relativeDayIn('2099-10-02T12:00:00.000Z', 'UTC', NOW, 'en')).toBe('3 days ago');
   });
 
-  describe('a daylight-saving day (America/New_York, 2026-03-08, a 23-hour day)', () => {
-    it('reads 06:30Z as 01:30 EST and 07:30Z as 03:30 EDT: 02:xx never exists', () => {
-      expect(
-        formatAppointmentTime({ dateTime: '2026-03-08T06:30:00.000Z', timezone: NY }, null),
-      ).toBe('01:30');
-      expect(
-        formatAppointmentTime({ dateTime: '2026-03-08T07:30:00.000Z', timezone: NY }, null),
-      ).toBe('03:30');
-    });
-
-    it('keeps 23:30 EDT on 2026-03-08 even though it is already the 9th in UTC', () => {
-      const lateEvening = { dateTime: '2026-03-09T03:30:00.000Z', timezone: NY } as never;
-      expect(appointmentOwnDateKey(lateEvening)).toBe('2026-03-08');
-    });
-
-    it('buckets the 23-hour day by the hospital’s civil day', () => {
-      const make = (id: string, dateTime: string) =>
-        ({ id, dateTime, timezone: NY }) as unknown as Parameters<typeof groupByOwnDate>[0][number];
-      const groups = groupByOwnDate([
-        make('a', '2026-03-08T05:00:00.000Z'), // 00:00 EST, the 8th
-        make('b', '2026-03-09T03:59:00.000Z'), // 23:59 EDT, still the 8th
-        make('c', '2026-03-09T04:00:00.000Z'), // 00:00 EDT, the 9th
-      ]);
-      expect(groups.get('2026-03-08')?.map((a) => a.id)).toEqual(['a', 'b']);
-      expect(groups.get('2026-03-09')?.map((a) => a.id)).toEqual(['c']);
-    });
-  });
-
-  it('groups one doctor’s two hospitals by each one’s own day', () => {
-    const make = (id: string, timezone: string) =>
-      ({ id, dateTime: '2099-10-09T22:30:00.000Z', timezone }) as unknown as Parameters<
-        typeof groupByOwnDate
-      >[0][number];
-    // 22:30Z is still the 9th in New York and already the 10th in Dubai.
-    const groups = groupByOwnDate([make('ny', NY), make('dxb', 'Asia/Dubai')]);
-    expect(groups.get('2099-10-09')?.map((a) => a.id)).toEqual(['ny']);
-    expect(groups.get('2099-10-10')?.map((a) => a.id)).toEqual(['dxb']);
+  it('is in the app language, with Latin digits', () => {
+    expect(relativeDayIn(LATE, 'Asia/Gaza', NOW, 'ar')).toBe('غدًا');
+    expect(relativeDayIn('2099-10-08T12:00:00.000Z', 'UTC', NOW, 'ar')).toMatch(/3/);
+    expect(relativeDayIn(LATE, 'Asia/Gaza', NOW, 'fr')).toBe('Demain');
   });
 });
 
-describe('isPlatformTime', () => {
-  it('is true only for the platform fallback', () => {
-    expect(isPlatformTime({ timezoneSource: 'platform_fallback' })).toBe(true);
-    expect(isPlatformTime({ timezoneSource: 'hospital' })).toBe(false);
-    expect(isPlatformTime({})).toBe(false);
+describe('summarizeAppointments — "Today" in the clinic zone', () => {
+  const late: Appointment = {
+    ...(MOCK_APPOINTMENTS[0] as Appointment),
+    dateTime: LATE,
+    status: 'confirmed',
+  };
+
+  it('counts a visit after the clinic midnight as upcoming, not today', () => {
+    expect(summarizeAppointments([late], 'UTC', NOW)).toMatchObject({ today: 1, upcoming: 0 });
+    expect(summarizeAppointments([late], 'Asia/Gaza', NOW)).toMatchObject({
+      today: 0,
+      upcoming: 1,
+    });
+  });
+
+  it("prefers the appointment's own hospital zone when it carries one (#101)", () => {
+    expect(summarizeAppointments([{ ...late, timeZone: 'Asia/Gaza' }], 'UTC', NOW)).toMatchObject({
+      today: 0,
+      upcoming: 1,
+    });
+  });
+});
+
+describe('formatTimeIn', () => {
+  it('prints a just-after-midnight time as 00:30, never 24:30 (h23, not ICU h24)', () => {
+    // Asia/Riyadh is a fixed UTC+3; Node 20's ICU turned `hour12: false` into h24.
+    expect(formatTimeIn('2099-10-05T21:30:00.000Z', 'Asia/Riyadh')).toBe('00:30');
+    expect(formatTimeIn('2099-10-05T21:00:00.000Z', 'UTC')).toBe('21:00');
   });
 });

@@ -1,7 +1,6 @@
 import { hashString } from '@/features/shared-domain/patient-identity';
 import { wallClockIn } from '@/i18n';
 
-import { appointmentZone } from './clinic-time';
 import type { Appointment } from './types';
 
 /**
@@ -92,40 +91,6 @@ export function monthGrid(key: DateKey): ReadonlyArray<readonly MonthCell[]> {
 export function appointmentDateKey(appointment: Appointment, timeZone?: string | null): DateKey {
   const instant = new Date(appointment.dateTime);
   return timeZone === undefined ? toDateKey(instant) : wallClockIn(instant, timeZone).date;
-}
-
-/**
- * The appointment's civil day in ITS OWN hospital's zone (#101 D8), falling
- * back to `fallback` (`null`: the device's) for one that names none.
- */
-export function appointmentOwnDateKey(
-  appointment: Appointment,
-  fallback: string | null = null,
-): DateKey {
-  const zone = appointmentZone(appointment, fallback);
-  const instant = new Date(appointment.dateTime);
-  return zone === null ? toDateKey(instant) : wallClockIn(instant, zone).date;
-}
-
-/**
- * Group per day, each appointment read in its own zone — what the calendar
- * views use, so a doctor of two hospitals sees each visit on its own day.
- */
-export function groupByOwnDate(
-  appointments: readonly Appointment[],
-  fallback: string | null = null,
-): ReadonlyMap<DateKey, readonly Appointment[]> {
-  const map = new Map<DateKey, Appointment[]>();
-  for (const appointment of appointments) {
-    const key = appointmentOwnDateKey(appointment, fallback);
-    const bucket = map.get(key);
-    if (bucket) bucket.push(appointment);
-    else map.set(key, [appointment]);
-  }
-  for (const bucket of map.values()) {
-    bucket.sort((a, b) => a.dateTime.localeCompare(b.dateTime));
-  }
-  return map;
 }
 
 /**

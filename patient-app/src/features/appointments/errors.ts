@@ -22,6 +22,9 @@ import { isApiError } from '@/types/api';
  * | `slot_not_eligible` | 422 `slot_not_eligible` (reschedule to another doctor or hospital) | ask for another time |
  * | `busy` | 503 `service_unavailable` (the schedule is being changed) | say try again in a moment; the form and the idempotency key are kept |
  * | `rate_limited` | 429 `rate_limited` | say how long to wait; the action stays disabled until then, the idempotency key is kept |
+ * | `limit_unavailable` | 503 `rate_limit_unavailable` (the limiter could not count; nothing was written) | say try again in `Retry-After` seconds; the action stays disabled until then, the idempotency key is kept |
+ * | `limit_reached` | 409 `appointment_limit_reached` (the cap of open upcoming appointments) | say why; the form is kept |
+ * | `request_expired` | 409 `request_expired` (a reschedule request lapsed before a decision) | say so; the cache is refreshed |
  * | `not_linked` | 409 `patient_not_linked` | point at account linking |
  * | `offline` | network or timeout | offer a retry — never sign out |
  * | `generic` | anything else | say it did not go through |
@@ -39,6 +42,9 @@ export type ActionFailureKind =
   | 'slot_not_eligible'
   | 'busy'
   | 'rate_limited'
+  | 'limit_unavailable'
+  | 'limit_reached'
+  | 'request_expired'
   | 'not_linked'
   | 'offline'
   | 'generic';
@@ -54,7 +60,7 @@ export interface ActionFailure {
    * screen shows it only while the patient is reading English.
    */
   readonly detail: string | null;
-  /** On `rate_limited`, the server's wait (`Retry-After`); otherwise null. */
+  /** On `rate_limited` and `limit_unavailable`, the server's wait (`Retry-After`); otherwise null. */
   readonly retryAfterSeconds: number | null;
 }
 
@@ -68,6 +74,9 @@ const MESSAGE: Readonly<Record<ActionFailureKind, MessageKey>> = {
   slot_not_eligible: 'appointment.error.slotNotEligible',
   busy: 'appointment.error.busy',
   rate_limited: 'appointment.error.rateLimited',
+  limit_unavailable: 'appointment.error.limitUnavailable',
+  limit_reached: 'appointment.error.limitReached',
+  request_expired: 'appointment.error.requestExpired',
   not_linked: 'appointment.error.notLinked',
   offline: 'appointment.error.offline',
   generic: 'appointment.action.failed',
@@ -91,9 +100,11 @@ export function classifyActionError(error: unknown, target: ActionTarget = 'slot
     error.detail.trim() !== ''
       ? error.detail
       : null;
-  if (kind === 'rate_limited') {
+  if (kind === 'rate_limited' || kind === 'limit_unavailable') {
     const seconds =
-      isApiError(error) && error.kind === 'rate_limited' ? error.retryAfterSeconds : null;
+      isApiError(error) && (error.kind === 'rate_limited' || error.kind === 'server')
+        ? (error.retryAfterSeconds ?? null)
+        : null;
     if (seconds !== null && Number.isFinite(seconds) && seconds > 0) {
       const whole = Math.ceil(seconds);
       return {
@@ -106,7 +117,10 @@ export function classifyActionError(error: unknown, target: ActionTarget = 'slot
     }
     return {
       kind,
-      messageKey: 'appointment.error.rateLimitedNoWait',
+      messageKey:
+        kind === 'rate_limited'
+          ? 'appointment.error.rateLimitedNoWait'
+          : 'appointment.error.limitUnavailableNoWait',
       detail,
       retryAfterSeconds: null,
     };
@@ -129,6 +143,14 @@ function kindOf(error: unknown, target: ActionTarget): ActionFailureKind {
       return 'visit_type';
     case 'slot_not_eligible':
       return 'slot_not_eligible';
+    // The patient_booking limiter could not count (Redis and its fallback
+    // both down): refused before anything ran, and `Retry-After` says when.
+    case 'rate_limit_unavailable':
+      return 'limit_unavailable';
+    case 'appointment_limit_reached':
+      return 'limit_reached';
+    case 'request_expired':
+      return 'request_expired';
     // A lock wait gave up (`scheduleBusy`) or maintenance: nothing was
     // written, and the same request may succeed in a moment.
     case 'service_unavailable':
@@ -152,4 +174,12 @@ function kindOf(error: unknown, target: ActionTarget): ActionFailureKind {
     default:
       return 'generic';
   }
+}
+
+/**
+ * Whether the action waits out the server's `Retry-After` before it may
+ * be pressed again: a 429, and a 503 from a limiter that could not count.
+ */
+export function waitsBeforeRetry(failure: ActionFailure): boolean {
+  return failure.kind === 'rate_limited' || failure.kind === 'limit_unavailable';
 }

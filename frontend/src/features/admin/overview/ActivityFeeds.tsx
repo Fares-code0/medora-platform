@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { Skeleton } from '@/components/feedback';
 import { StatusBadge } from '@/components/patterns';
 import {} from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
@@ -49,14 +50,15 @@ export function AdminActivityFeed({
   menu,
   className,
 }: AdminActivityFeedProps) {
+  const t = useT();
   const lines = events.slice(0, ACTIVITY_FEED_LIMIT);
 
   return (
     <Panel
-      title="Recent admin activity"
+      title={t('adminOverview.widget.adminActivity.title')}
       menu={menu}
       className={className}
-      description="From the audit log."
+      description={t('adminOverview.adminActivity.description')}
       icon={FileClock}
       tone="warning"
       action={
@@ -64,7 +66,7 @@ export function AdminActivityFeed({
           to={routes.admin.settings('audit')}
           className="inline-flex items-center gap-1 rounded text-caption text-text-secondary transition-colors duration-fast hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          View all
+          {t('adminOverview.viewAll')}
           <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
         </Link>
       }
@@ -80,7 +82,7 @@ export function AdminActivityFeed({
         skeleton={<FeedSkeleton />}
       >
         {lines.length === 0 ? (
-          <EmptyLine>No admin activity has been logged yet.</EmptyLine>
+          <EmptyLine>{t('adminOverview.adminActivity.empty')}</EmptyLine>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {lines.map((event) => (
@@ -137,12 +139,13 @@ export function SignupsFeed({
   menu,
   className,
 }: SignupsFeedProps) {
+  const t = useT();
   return (
     <Panel
-      title="Recent signups"
+      title={t('adminOverview.widget.recentSignups.title')}
       menu={menu}
       className={className}
-      description="Newest doctor and patient accounts."
+      description={t('adminOverview.signups.description')}
       icon={UserRoundPlus}
       tone="accent"
       bodyClassName={isError ? undefined : 'p-0'}
@@ -154,7 +157,7 @@ export function SignupsFeed({
         skeleton={<FeedSkeleton />}
       >
         {entries.length === 0 ? (
-          <EmptyLine>No signups yet.</EmptyLine>
+          <EmptyLine>{t('adminOverview.signups.empty')}</EmptyLine>
         ) : (
           <ul className="flex flex-col divide-y divide-border">
             {entries.map((entry) => (

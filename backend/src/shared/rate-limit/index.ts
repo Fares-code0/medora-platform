@@ -8,6 +8,7 @@ export {
   PrincipalRateLimitGuard,
   RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS,
   RateLimitGuard,
+  fallbackMax,
 } from './rate-limit.guard';
 export { RateLimitKernelModule } from './rate-limit.module';
 export {

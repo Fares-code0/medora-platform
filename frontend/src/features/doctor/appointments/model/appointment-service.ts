@@ -66,16 +66,23 @@ export interface CreateAppointmentInput {
   readonly idempotencyKey?: string;
 }
 
+/**
+ * One appointment as `GET /appointments/:id` answers it (API §5.2), reduced to
+ * what the detail drawer adds to the list row: the patient's open reschedule
+ * request on it (`pendingRescheduleRequest`, #83/#94), or `null`. The history
+ * and proposals the server also sends are not read — nothing shows them yet.
+ */
+export interface AppointmentDetail {
+  readonly appointment: Appointment;
+  readonly pendingRescheduleRequest: RescheduleRequest | null;
+}
+
 export interface AppointmentService {
   /** Every appointment in the doctor's book. */
   listAppointments(): Promise<readonly Appointment[]>;
+  /** One appointment, with the patient's open reschedule request on it. */
+  getAppointment(appointmentId: string): Promise<AppointmentDetail>;
   createAppointment(input: CreateAppointmentInput): Promise<Appointment>;
-  /**
-   * The patient's open reschedule request on this appointment, or `null`
-   * (`GET /appointments/:id` → `pendingRescheduleRequest`, #83). Read on its
-   * own because the list rows do not carry it.
-   */
-  pendingRescheduleRequest(appointmentId: string): Promise<RescheduleRequest | null>;
   /** Runs one transition; resolves with the appointment as the server now holds it. */
   runAction(appointmentId: string, command: AppointmentCommand): Promise<Appointment>;
   readonly capabilities: {

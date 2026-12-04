@@ -31,6 +31,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { runOutsideRequestScope } from '../authz/request-scope';
 import { runAsSystem } from '../database';
 
+import { describeFailure } from './dead-letter-redaction';
 import { DeadLetterStore } from './dead-letter.store';
 import { JobMetricsService } from './job-metrics.service';
 import { backoffDelayMs } from './retry-policy';
@@ -59,6 +60,19 @@ export const REAL_HOOKS: RunHooks = {
     }),
   clock: () => new Date(),
 };
+
+/**
+ * A run exceeded its timeout. A class of its own so the durable dead letter
+ * can say so (`JobTimeoutError job_timeout`) without keeping message text.
+ */
+export class JobTimeoutError extends Error {
+  readonly code = 'job_timeout';
+
+  constructor(job: string, timeoutMs: number) {
+    super(`Job \`${job}\` exceeded its ${String(timeoutMs)} ms timeout.`);
+    this.name = 'JobTimeoutError';
+  }
+}
 
 export interface RunReport {
   readonly job: string;
@@ -144,36 +158,64 @@ export class JobRunner {
     }
   }
 
-  /** Files the failure and counts it. The run is over. */
-  deadLetter(input: {
+  /**
+   * Files the failure and counts it. The run is over.
+   *
+   * Never rejects: the dead letter is now a database write, and a write
+   * that failed must not turn a failed sweep into an unhandled rejection
+   * in a timer or a broker callback. A failed write is logged with the
+   * error's class only (a driver message can quote a value), counted in
+   * `deadLetterWriteFailures`, and reported as `null`. There is no
+   * in-memory fallback: the entry would be invisible to every other
+   * replica and lost on restart, which is the behaviour this replaced —
+   * the failure counters and the log line are the record of last resort,
+   * and under the BullMQ driver the broker's own failed set still holds it.
+   */
+  async deadLetter(input: {
     job: string;
     attempts: number;
     error: unknown;
     correlationId: string;
     trigger: JobTrigger;
     failedAt: Date;
-  }): DeadLetter {
-    const entry = this.deadLetters.record({
-      job: input.job,
-      failedAt: input.failedAt,
-      attempts: input.attempts,
-      error: messageOf(input.error),
-      correlationId: input.correlationId,
-      trigger: input.trigger,
-    });
-
+  }): Promise<DeadLetter | null> {
     this.metrics.deadLettered(input.job);
-    this.logger.error(
-      {
-        job: input.job,
-        attempts: input.attempts,
-        correlationId: input.correlationId,
-        deadLetterId: entry.id,
-      },
-      'Job exhausted its retry policy and was dead-lettered',
-    );
 
-    return entry;
+    try {
+      const entry = await this.deadLetters.record({
+        job: input.job,
+        failedAt: input.failedAt,
+        attempts: input.attempts,
+        error: input.error,
+        correlationId: input.correlationId,
+        trigger: input.trigger,
+      });
+
+      this.logger.error(
+        {
+          job: input.job,
+          attempts: input.attempts,
+          correlationId: input.correlationId,
+          deadLetterId: entry.id,
+        },
+        'Job exhausted its retry policy and was dead-lettered',
+      );
+
+      return entry;
+    } catch (error) {
+      this.metrics.deadLetterWriteFailed(input.job);
+      this.logger.error(
+        {
+          job: input.job,
+          attempts: input.attempts,
+          correlationId: input.correlationId,
+          writeError: error instanceof Error ? error.name : 'UnknownError',
+        },
+        'Job exhausted its retry policy but its dead letter could not be stored',
+      );
+
+      return null;
+    }
   }
 
   /**
@@ -224,7 +266,7 @@ export class JobRunner {
       }
     }
 
-    const deadLetter = this.deadLetter({
+    const deadLetter = await this.deadLetter({
       job: job.name,
       attempts: job.retry.attempts,
       error: lastError,
@@ -251,7 +293,7 @@ export class JobRunner {
 
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new Error(`Job \`${job.name}\` exceeded its ${String(job.timeoutMs)} ms timeout.`));
+        reject(new JobTimeoutError(job.name, job.timeoutMs));
       }, job.timeoutMs);
     });
 
@@ -278,10 +320,12 @@ export class JobRunner {
 const MAX_ERROR_CHARS = 300;
 
 export function messageOf(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error);
-  const trimmed = raw.replaceAll(/\s+/g, ' ').trim();
-
-  if (trimmed.length === 0) return 'The job failed without a message.';
+  // Classified and redacted FIRST, then capped: a cut can never leave the
+  // head of a secret, and a database error's row text is never read
+  // (`describeFailure`, ADR-051). This text feeds the log and the metrics
+  // `lastError`; the dead letter stores only `classifyFailure`'s
+  // classification of the raw error, never this text.
+  const trimmed = describeFailure(error);
 
   return trimmed.length > MAX_ERROR_CHARS ? `${trimmed.slice(0, MAX_ERROR_CHARS)}…` : trimmed;
 }

@@ -27,6 +27,7 @@ import {
   unlockConversationsSession,
 } from '@/features/shared-domain/conversations/session-boundary';
 import { clearUserPreferences } from '@/services/preferences';
+import { isApiError } from '@/types/api';
 import { AuthError } from '@/types/auth';
 import type {
   AuthSession,
@@ -236,7 +237,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 401s from destroying the session it is trying to save.
   useEffect(() => {
     apiClient.setUnauthorizedHandler(async () => {
-      const session = await authService.restore();
+      let session: Awaited<ReturnType<typeof authService.restore>>;
+      try {
+        session = await authService.restore();
+      } catch (error) {
+        // A network failure is not a refused refresh: the cookie may still
+        // be valid. Keep the session (and any unsaved work); this request
+        // fails with its own 401 and the next one tries the refresh again.
+        // Only the server's answer ends the session (Phase 3 QA H2).
+        if (isApiError(error) && error.kind === 'network') return null;
+        throw error;
+      }
       if (!session) {
         // Refresh failed: the session is gone (expired, revoked, or a
         // detected reuse). Terminal by contract — hard log out, and say so.

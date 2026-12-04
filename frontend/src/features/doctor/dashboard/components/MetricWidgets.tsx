@@ -8,6 +8,7 @@ import {
   type StatisticTone,
 } from '@/components/patterns';
 import { Badge, type BadgeVariant } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import type { OverviewKpi } from '../model/mock-data';
@@ -55,21 +56,24 @@ const SPOKEN_DIRECTION = { up: 'up', down: 'down', flat: 'unchanged' } as const;
 
 function MetricWidget({
   kpiId,
-  title,
+  titleKey,
   overview,
   menu,
   className,
-}: { kpiId: string; title: string } & DashboardWidgetSlotProps) {
+}: { kpiId: string; titleKey: MessageKey } & DashboardWidgetSlotProps) {
   const navigate = useNavigate();
+  const t = useT();
   const metric = overview.data?.kpis.find((entry) => entry.id === kpiId);
 
   return (
     <DashboardWidget
-      title={title}
+      title={t(titleKey)}
       loading={overview.loading}
       error={overview.error}
       // Loaded, and the document carries no such figure.
-      empty={metric === undefined ? <NoSourceYet what="this figure" /> : undefined}
+      empty={
+        metric === undefined ? <NoSourceYet bodyKey="doctorDashboard.noSource.figure" /> : undefined
+      }
       /*
        * Fill the card, top to bottom. The layout gives every widget in a row
        * the row's height, and a metric often shares a row with a list or a
@@ -89,7 +93,7 @@ function MetricWidget({
           : [
               {
                 id: 'view-details',
-                label: 'View details',
+                label: t('doctorDashboard.viewDetails'),
                 icon: ArrowUpRight,
                 onSelect: () => {
                   navigate(metric.href);
@@ -139,7 +143,11 @@ function MetricBody({ metric }: { metric: OverviewKpi }) {
               </Badge>
             ) : null}
             {metric.caption ? (
-              <span className="text-caption text-text-secondary">{metric.caption}</span>
+              // `dir="auto"`: the caption arrives as built text, so it keeps its
+              // own direction rather than having its punctuation reordered.
+              <span dir="auto" className="text-caption text-text-secondary">
+                {metric.caption}
+              </span>
             ) : null}
           </div>
           {metric.sparkline ? <Sparkline points={metric.sparkline} className="shrink-0" /> : null}
@@ -150,17 +158,41 @@ function MetricBody({ metric }: { metric: OverviewKpi }) {
 }
 
 export function TodaysAppointmentsMetric(props: DashboardWidgetSlotProps) {
-  return <MetricWidget kpiId="appointments-today" title="Today's appointments" {...props} />;
+  return (
+    <MetricWidget
+      kpiId="appointments-today"
+      titleKey="doctorDashboard.widget.appointmentsToday.title"
+      {...props}
+    />
+  );
 }
 
 export function PendingRequestsMetric(props: DashboardWidgetSlotProps) {
-  return <MetricWidget kpiId="pending-requests" title="Pending requests" {...props} />;
+  return (
+    <MetricWidget
+      kpiId="pending-requests"
+      titleKey="doctorDashboard.widget.pendingRequests.title"
+      {...props}
+    />
+  );
 }
 
 export function ActivePatientsMetric(props: DashboardWidgetSlotProps) {
-  return <MetricWidget kpiId="total-patients" title="Active patients" {...props} />;
+  return (
+    <MetricWidget
+      kpiId="total-patients"
+      titleKey="doctorDashboard.widget.activePatients.title"
+      {...props}
+    />
+  );
 }
 
 export function CompletedThisWeekMetric(props: DashboardWidgetSlotProps) {
-  return <MetricWidget kpiId="completed-week" title="Completed this week" {...props} />;
+  return (
+    <MetricWidget
+      kpiId="completed-week"
+      titleKey="doctorDashboard.widget.completedWeek.title"
+      {...props}
+    />
+  );
 }

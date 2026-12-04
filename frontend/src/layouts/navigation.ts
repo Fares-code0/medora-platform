@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import type { MessageKey } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
@@ -52,6 +53,14 @@ export interface NavigationItem {
    * nav entry pointing at a message that does not exist is a compile error.
    */
   readonly labelKey: MessageKey;
+  /**
+   * The bottom tab bar's label, when `labelKey`'s text cannot fit a fifth of
+   * a 360px phone even on two lines — a single long word, such as English
+   * "Appointments". Set only on items in a five-slot bar (four tabs + More);
+   * the sidebar, search and page titles keep `labelKey`. Every locale carries
+   * the key, so none falls back to the English short form.
+   */
+  readonly shortLabelKey?: MessageKey;
   readonly icon: LucideIcon;
   readonly path: string;
   /**
@@ -61,6 +70,8 @@ export interface NavigationItem {
    */
   readonly end?: boolean;
   readonly requiredPermission?: Permission;
+  /** Hidden when this answers false (build-level availability, e.g. the AI assistant, D-09). */
+  readonly isAvailable?: () => boolean;
   /** Which `ShellBadgesContext` count the item shows (none when 0). */
   readonly badgeSource?: 'messages' | 'notifications' | 'pendingRequests';
   /**
@@ -70,6 +81,11 @@ export interface NavigationItem {
    * (bottom tabs, search destinations) keep using `path`.
    */
   readonly children?: readonly NavigationChild[];
+}
+
+/** The label key the bottom tab bar shows for `item`. */
+export function bottomTabLabelKey(item: NavigationItem): MessageKey {
+  return item.shortLabelKey ?? item.labelKey;
 }
 
 /** A nested sidebar destination, under a parent `NavigationItem`. */
@@ -146,6 +162,7 @@ export const doctorNavigation: NavigationConfig = {
         {
           id: 'appointments',
           labelKey: 'nav.appointments',
+          shortLabelKey: 'nav.short.appointments',
           icon: Calendar,
           path: routes.doctor.appointments,
           children: [
@@ -213,6 +230,7 @@ export const doctorNavigation: NavigationConfig = {
           icon: MedoraAiLogo,
           path: routes.doctor.assistant,
           requiredPermission: 'ai.use',
+          isAvailable: isAiAssistantAvailable,
         },
       ],
     },
@@ -351,6 +369,7 @@ export const adminNavigation: NavigationConfig = {
         {
           id: 'appointments',
           labelKey: 'nav.appointments',
+          shortLabelKey: 'nav.short.appointments',
           icon: CalendarCheck,
           path: routes.admin.section('appointments'),
         },
@@ -486,7 +505,11 @@ export const receptionNavigation: NavigationConfig = {
           requiredPermission: 'appointments.reassign',
         },
         {
-          // D6: reception answers the queue at its own hospital — the API's capability.
+          /*
+           * The desk's reschedule-request queue (ADR-049, #94). The API's
+           * capability; the server then scopes the queue to the hospital the
+           * receptionist works at, and refuses an account with none.
+           */
           id: 'reschedule-requests',
           labelKey: 'nav.appointmentsRescheduleRequests',
           icon: CalendarClock,

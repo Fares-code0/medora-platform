@@ -57,7 +57,11 @@ export type ApiError = ApiErrorBase &
     | {
         readonly kind: 'conflict';
         readonly detail: string;
-        /** The envelope's machine reasons (e.g. `reason`, `slotIndex`), when it carried any. */
+        /**
+         * Machine detail some 409s carry in the envelope's `fieldErrors` —
+         * a publish conflict's `reason` and `slotIndex` (#95). Absent when
+         * the body had none.
+         */
         readonly fieldErrors?: Readonly<Record<string, string[]>>;
       }
     | { readonly kind: 'rate_limited'; readonly retryAfterSeconds: number }
@@ -65,7 +69,10 @@ export type ApiError = ApiErrorBase &
     | {
         readonly kind: 'server';
         readonly ref: string;
-        /** `Retry-After` seconds, when the server sent one (503 `rate_limit_unavailable`). */
+        /**
+         * A 503's `Retry-After`, in seconds, when the server sent a usable one
+         * (`rate_limit_unavailable` does, #96). Absent otherwise.
+         */
         readonly retryAfterSeconds?: number;
       }
   );

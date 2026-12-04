@@ -3,6 +3,7 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '../../config';
 
 import { BullmqJobQueue } from './bullmq-job-queue';
+import { DeadLetterJobs } from './dead-letter.jobs';
 import { DeadLetterStore } from './dead-letter.store';
 import { InlineJobQueue } from './inline-job-queue';
 import { JobMetricsService } from './job-metrics.service';
@@ -10,6 +11,7 @@ import { JobRegistry } from './job-registry.service';
 import { JobRunner, REAL_HOOKS } from './job-runner.service';
 import { JOB_QUEUE, type JobQueuePort } from './job.types';
 import { JobsBootstrap } from './jobs-bootstrap.service';
+import { PrismaDeadLetterStore } from './prisma-dead-letter.store';
 
 /**
  * The job kernel (RM M30.1).
@@ -41,7 +43,9 @@ import { JobsBootstrap } from './jobs-bootstrap.service';
   providers: [
     JobRegistry,
     JobMetricsService,
-    DeadLetterStore,
+    // Durable and shared by every replica (ADR-051): PostgreSQL, not memory.
+    { provide: DeadLetterStore, useClass: PrismaDeadLetterStore },
+    DeadLetterJobs,
     JobRunner,
     {
       provide: JOB_QUEUE,

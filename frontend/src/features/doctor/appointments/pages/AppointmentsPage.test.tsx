@@ -4,7 +4,9 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppProviders } from '@/app/providers';
-import { wallClockIn } from '@/i18n';
+import { isolateLtr, loadCatalogue, setFormatLocale, wallClockIn } from '@/i18n';
+import { setPreference } from '@/services/preferences';
+import { runExport } from '@/utils/export';
 
 import { WEEKDAYS, type WeeklyAvailability } from '../model/availability';
 import { clinicToday, instantForWallClock } from '../model/booking';
@@ -27,6 +29,12 @@ import { AppointmentsPage } from './AppointmentsPage';
  */
 
 const LOAD = { timeout: 10_000 };
+
+// The export's file writer, captured rather than run (jsdom has no downloads).
+vi.mock('@/utils/export', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/utils/export')>()),
+  runExport: vi.fn(),
+}));
 
 beforeAll(() => {
   const proto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>;
@@ -85,7 +93,8 @@ function renderBook(entry = '/doctor/appointments') {
 
 async function openRowMenu(id: string) {
   await userEvent.click(
-    await screen.findByRole('button', { name: `More actions for ${id}` }, LOAD),
+    // The ID travels LTR-isolated inside the label (bidi-safe in Arabic).
+    await screen.findByRole('button', { name: `More actions for ${isolateLtr(id)}` }, LOAD),
   );
   return screen.findByRole('menu');
 }
@@ -229,6 +238,11 @@ describe('AppointmentsPage — transitions', () => {
       'The appointment was modified concurrently',
       'This appointment was changed in another session. Refresh to see it, then try again.',
     ],
+    [
+      'appointment_limit_reached',
+      'The patient already has 5 open future appointments',
+      'This patient already has the maximum number of upcoming appointments allowed. Nothing was changed.',
+    ],
   ])(
     'reports a refused transition (%s) by its code, in the catalogue’s words, and claims no success',
     async (code, detail, sentence) => {
@@ -249,29 +263,34 @@ describe('AppointmentsPage — transitions', () => {
     },
   );
 
-  it('words 409 appointment_limit_reached, by its code', async () => {
-    // A doctor moving a past visit into the future can meet the cap (#101 D1).
-    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
-    vi.spyOn(appointmentService, 'runAction').mockRejectedValue(
-      Object.assign(new Error('API error: conflict'), {
-        kind: 'conflict',
-        code: 'appointment_limit_reached',
-        detail: 'The patient already has 5 open future appointments',
-      }),
-    );
-    renderBook();
+  it('confirms in the reader’s language (PR #99 residual: toasts were English)', async () => {
+    await loadCatalogue('ar');
+    setPreference('locale', 'ar');
+    try {
+      vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
+      vi.spyOn(appointmentService, 'runAction').mockResolvedValue(
+        appointment({ status: 'confirmed', allowedActions: ['cancel'] }),
+      );
+      renderBook();
 
-    const menu = await openRowMenu('APT-3001');
-    await userEvent.click(within(menu).getByRole('menuitem', { name: /Approve/ }));
+      // The row menu is Arabic too now, trigger and transitions alike.
+      await userEvent.click(
+        await screen.findByRole(
+          'button',
+          { name: `مزيد من الإجراءات لـ ${isolateLtr('APT-3001')}` },
+          LOAD,
+        ),
+      );
+      const menu = await screen.findByRole('menu');
+      await userEvent.click(within(menu).getByRole('menuitem', { name: 'قبول' }));
 
-    expect(
-      await screen.findByText(
-        'This patient already has 5 upcoming appointments. Cancel or complete one before booking another.',
-        undefined,
-        LOAD,
-      ),
-    ).toBeInTheDocument();
-  });
+      expect(await screen.findByText(/أُكِّد/, undefined, LOAD)).toHaveTextContent('APT-3001');
+      expect(screen.queryByText('APT-3001 confirmed')).not.toBeInTheDocument();
+    } finally {
+      window.localStorage.clear();
+      setFormatLocale('en');
+    }
+  }, 20_000);
 
   it('asks for a moment while the schedule is being changed (503 service_unavailable)', async () => {
     vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
@@ -364,7 +383,8 @@ describe('AppointmentsPage — proposing other times', () => {
       });
     });
     expect(
-      await screen.findByText('Proposed 2 times to Omar Farouk', undefined, LOAD),
+      // The patient's name travels first-strong isolated (FSI … PDI).
+      await screen.findByText('Proposed 2 times to ⁨Omar Farouk⁩', undefined, LOAD),
     ).toBeInTheDocument();
   });
 
@@ -408,7 +428,7 @@ describe('AppointmentsPage — proposing other times', () => {
     await userEvent.click(slot);
     await reviewProposal(first);
     await userEvent.click(await screen.findByRole('button', { name: 'Send proposal' }, LOAD));
-    await screen.findByText('Proposed 1 time to Omar Farouk', undefined, LOAD);
+    await screen.findByText('Proposed 1 time to ⁨Omar Farouk⁩', undefined, LOAD);
 
     await userEvent.click(
       within(await openRowMenu('APT-3002')).getByRole('menuitem', { name: /Propose other times/ }),
@@ -502,82 +522,26 @@ describe('AppointmentsPage — the clinic’s time zone', () => {
     expect(await screen.findByText(/22:00/, undefined, LOAD)).toBeInTheDocument();
   });
 
-  it('shows each appointment in its own hospital’s zone, not the clinic’s or the browser’s', async () => {
+  it('exports each row on its own hospital clock, with the zone as its own column (#101)', async () => {
     vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
-    // 08:00 UTC: 12:00 in Dubai (UTC+4), 04:00 in New York (EDT, UTC-4 in October).
+    // 08:00 UTC: 12:00 in Dubai (UTC+4), 22:00 on the clinic's (Kiritimati) clock.
     vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
-      appointment({
-        id: 'APT-4001',
-        timezone: 'Asia/Dubai',
-        timezoneSource: 'hospital',
-        hospital: { id: 'H-1', name: 'Dubai Clinic', timezone: 'Asia/Dubai' },
-      }),
-      appointment({
-        id: 'APT-4002',
-        dateTime: '2099-10-09T08:00:00.000Z',
-        timezone: 'America/New_York',
-        timezoneSource: 'hospital',
-        hospital: { id: 'H-2', name: 'NYC Clinic', timezone: 'America/New_York' },
-      }),
+      appointment({ id: 'APT-4001', timeZone: 'Asia/Dubai' }),
+      appointment({ id: 'APT-4002', dateTime: '2099-10-09T08:30:00.000Z' }),
     ]);
+    vi.mocked(runExport).mockClear();
     renderBook();
 
-    expect(await screen.findByText(/12:00/, undefined, LOAD)).toBeInTheDocument();
-    expect(screen.getByText(/04:00/)).toBeInTheDocument();
-    // Neither is the clinic's own (Kiritimati) 22:00.
-    expect(screen.queryByText(/22:00/)).toBeNull();
-    expect(screen.queryByText('(platform time)')).toBeNull();
-  });
+    await screen.findByText(/12:00/, undefined, LOAD);
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Export as CSV' }));
 
-  it('shows the pending reschedule request in the drawer, on the appointment’s own clock', async () => {
-    // 2099-10-10T08:00Z is 12:00 in Dubai.
-    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
-      appointment({ timezone: 'Asia/Dubai', timezoneSource: 'hospital' }),
-    ]);
-    vi.spyOn(appointmentService, 'pendingRescheduleRequest').mockResolvedValue({
-      id: 'rr-1',
-      appointmentId: 'APT-3001',
-      status: 'pending',
-      requestedSlot: { id: 's', startsAt: '2099-10-10T08:00:00.000Z', durationMin: 30 },
-      note: null,
-      decisionReason: null,
-      createdAt: '2099-10-01T08:00:00.000Z',
-      decidedAt: null,
-    });
-    renderBook('/doctor/appointments/APT-3001');
-
-    expect(
-      await screen.findByText('Reschedule request pending', undefined, LOAD),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/12:00 · 30 min/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Review in the queue/ })).toHaveAttribute(
-      'href',
-      '/doctor/appointments/reschedule-requests',
-    );
-  });
-
-  it('does not let a failed pending-request read break the drawer', async () => {
-    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
-    vi.spyOn(appointmentService, 'pendingRescheduleRequest').mockRejectedValue(
-      Object.assign(new Error('x'), { kind: 'server', ref: 'E' }),
-    );
-    renderBook('/doctor/appointments/APT-3001');
-
-    expect(
-      await screen.findByText("Couldn't check for a reschedule request.", undefined, LOAD),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Visit reason')).toBeInTheDocument();
-  });
-
-  it('says so, subtly, when the zone is the platform’s fallback', async () => {
-    vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
-    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
-      appointment({ timezone: 'UTC', timezoneSource: 'platform_fallback', hospital: null }),
-    ]);
-    renderBook();
-
-    expect(await screen.findByText(/08:00/, undefined, LOAD)).toBeInTheDocument();
-    expect(screen.getByText('(platform time)')).toBeInTheDocument();
+    expect(runExport).toHaveBeenCalledTimes(1);
+    const dataset = vi.mocked(runExport).mock.calls[0]?.[1];
+    expect(dataset?.columns.slice(3, 5)).toEqual(['Date & time', 'Time zone']);
+    const byId = new Map(dataset?.rows.map((row) => [row[0], row]));
+    expect(byId.get('APT-4001')?.slice(3, 5)).toEqual(['Oct 9, 2099 12:00', 'Asia/Dubai']);
+    expect(byId.get('APT-4002')?.slice(3, 5)).toEqual(['Oct 9, 2099 22:30', ZONE]);
   });
 
   it('opens on tomorrow by the clinic’s clock and blocks the slot a booking holds on it', async () => {
@@ -610,6 +574,10 @@ describe('AppointmentsPage — the clinic’s time zone', () => {
       await waitFor(() => {
         expect(within(dialog).getByLabelText<HTMLInputElement>('New date').value).toBe(tomorrow);
       }, LOAD);
+      // The earliest date offered is the clinic's today, not the device's (PR #99 residual).
+      expect(within(dialog).getByLabelText<HTMLInputElement>('New date').min).toBe(
+        clinicToday(new Date(), ZONE),
+      );
       await waitFor(() => {
         const blocked = within(dialog)
           .getAllByRole('button', { name: /^\d{2}:\d{2}$/ })

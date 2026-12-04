@@ -29,6 +29,8 @@ interface MutableMetrics {
   succeeded: number;
   failedAttempts: number;
   deadLettered: number;
+  deadLetterWriteFailures: number;
+  replayReleaseFailures: number;
   lastRunAt: Date | null;
   lastDurationMs: number | null;
   lastOutcome: JobOutcome | null;
@@ -41,6 +43,8 @@ function blank(): MutableMetrics {
     succeeded: 0,
     failedAttempts: 0,
     deadLettered: 0,
+    deadLetterWriteFailures: 0,
+    replayReleaseFailures: 0,
     lastRunAt: null,
     lastDurationMs: null,
     lastOutcome: null,
@@ -77,6 +81,16 @@ export class JobMetricsService {
 
   deadLettered(job: string): void {
     this.entry(job).deadLettered += 1;
+  }
+
+  /** The dead letter could not be written to PostgreSQL (ADR-051). */
+  deadLetterWriteFailed(job: string): void {
+    this.entry(job).deadLetterWriteFailures += 1;
+  }
+
+  /** A replay's compensating release failed: the entry stays marked replayed (ADR-051). */
+  replayReleaseFailed(job: string): void {
+    this.entry(job).replayReleaseFailures += 1;
   }
 
   snapshot(job: string): JobMetrics {

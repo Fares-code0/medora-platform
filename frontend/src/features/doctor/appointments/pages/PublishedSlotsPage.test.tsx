@@ -269,7 +269,7 @@ describe('publishing', () => {
       Object.assign(new Error('conflict'), {
         kind: 'conflict',
         code: 'slot_conflict',
-        detail: 'Reworded by the server',
+        detail: 'Slot 2: The doctor is unavailable at that time',
         fieldErrors: { reason: ['time_off'], slotIndex: ['1'] },
       }),
     );
@@ -283,50 +283,20 @@ describe('publishing', () => {
     const alert = await screen.findByText(/It falls in your time off\./, undefined, LOAD);
     expect(alert).toHaveTextContent(/The slot at .*09:30.*: It falls in your time off\./);
     expect(screen.getByText('Nothing was published')).toBeInTheDocument();
-    // `slotIndex` 1 (0-based) is the second chip of the preview.
-    const chips = within(screen.getByRole('region', { name: /./ })).getAllByRole('listitem');
-    expect(chips[0]).not.toHaveAttribute('data-refused');
-    expect(chips[1]).toHaveAttribute('data-refused', 'true');
+    // The refused slot (0-based `slotIndex` 1) is the one marked in the preview.
+    const items = within(screen.getByRole('region', { name: 'Slots to publish' })).getAllByRole(
+      'listitem',
+    );
+    expect(items.map((item) => item.hasAttribute('data-refused'))).toEqual([false, true]);
   });
 
-  it('sends an outside_working_hours refusal to the working hours', async () => {
-    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
-    vi.spyOn(publishedSlotService, 'publish').mockRejectedValue(
-      Object.assign(new Error('conflict'), {
-        kind: 'conflict',
-        code: 'slot_conflict',
-        detail: 'x',
-        fieldErrors: { reason: ['outside_working_hours'], slotIndex: ['0'] },
-      }),
-    );
-    renderPage();
-
-    await fillSeries({});
-    await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
-
-    expect(
-      await screen.findByText(
-        /Outside your working hours\. Adjust your weekly schedule first\./,
-        undefined,
-        LOAD,
-      ),
-    ).toBeInTheDocument();
-    const alert = screen
-      .getByText('Nothing was published')
-      .closest('[role="alert"]') as HTMLElement;
-    expect(within(alert).getByRole('link', { name: 'Open working hours' })).toHaveAttribute(
-      'href',
-      '/doctor/settings/availability',
-    );
-  });
-
-  it('locks publishing when the employment has ended, until it is checked again', async () => {
+  it('locks publishing after 409 employment_ended and offers a reload', async () => {
     vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
     const publish = vi.spyOn(publishedSlotService, 'publish').mockRejectedValue(
       Object.assign(new Error('conflict'), {
         kind: 'conflict',
         code: 'employment_ended',
-        detail: 'x',
+        detail: 'The slot cannot be published: you have no active employment at this hospital',
         fieldErrors: { reason: ['employment_ended'] },
       }),
     );
@@ -334,47 +304,18 @@ describe('publishing', () => {
 
     await fillSeries({});
     await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
+
     expect(
-      await screen.findByText(/no active employment at this hospital/, undefined, LOAD),
+      await screen.findByText(/You have no active employment at this hospital/, undefined, LOAD),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Publish slot' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
+    expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+    // An edit clears the message but not the lock.
+    fireEvent.change(screen.getByLabelText(/^Duration/), { target: { value: '45' } });
+    expect(screen.getByRole('button', { name: 'Publish slot' })).toBeDisabled();
     expect(publish).toHaveBeenCalledTimes(1);
-
-    // A failed re-read keeps the lock: nothing proves the employment is back.
-    const get = vi
-      .spyOn(availabilityService, 'get')
-      .mockRejectedValueOnce(Object.assign(new Error('x'), { kind: 'not_found' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
-    await waitFor(() => expect(get).toHaveBeenCalled());
-    expect(await screen.findByText(/Couldn't|couldn't/, undefined, LOAD)).toBeInTheDocument();
   });
 
-  it('unlocks only when the re-read succeeds', async () => {
-    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
-    vi.spyOn(publishedSlotService, 'publish').mockRejectedValue(
-      Object.assign(new Error('conflict'), {
-        kind: 'conflict',
-        code: 'employment_ended',
-        detail: 'x',
-        fieldErrors: { reason: ['employment_ended'] },
-      }),
-    );
-    renderPage();
-    await fillSeries({});
-    await userEvent.click(screen.getByRole('button', { name: 'Publish slot' }));
-    await screen.findByText(/no active employment at this hospital/, undefined, LOAD);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Check again' }));
-    await waitFor(() =>
-      expect(screen.queryByText(/no active employment at this hospital/)).toBeNull(),
-    );
-  });
-
-  it('hints at the working hours when there is no grid at all', async () => {
+  it('hints at the working hours when the weekly grid is empty', async () => {
     vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
     renderPage();
     expect(
@@ -384,6 +325,21 @@ describe('publishing', () => {
       'href',
       '/doctor/settings/availability',
     );
+  });
+
+  it('shows no empty-grid hint once a day has working hours', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue({
+      ...AVAILABILITY,
+      week: AVAILABILITY.week.map((day, index) =>
+        index === 0
+          ? { ...day, open: true, windows: [{ start: '09:00', end: '17:00' }] }
+          : day,
+      ),
+    });
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    renderPage();
+    await screen.findByLabelText(/^Date/, undefined, LOAD);
+    expect(screen.queryByText('You have no working hours set')).toBeNull();
   });
 
   it('places a 422 on the field it names', async () => {

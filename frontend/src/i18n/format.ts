@@ -88,6 +88,21 @@ export function formatDateWith(
   return dateFormatter(options, locale).format(toDate(value));
 }
 
+/**
+ * A date range in the active language, shaped by `Intl` rather than by a
+ * hand-built "start – end, year": the language decides the separator, which
+ * parts it shares ("Dec 7 – 13, 2026", «7–13 ديسمبر 2026»), and its own
+ * punctuation — no Latin comma in Arabic or Persian.
+ */
+export function formatDateRangeWith(
+  start: DateInput,
+  end: DateInput,
+  options: Intl.DateTimeFormatOptions,
+  locale: Locale = activeLocale,
+): string {
+  return dateFormatter(options, locale).formatRange(toDate(start), toDate(end));
+}
+
 /** "Mar 12, 2026" · "12 مارس 2026" · "12 mars 2026" */
 export function formatDate(value: DateInput, locale: Locale = activeLocale): string {
   return formatDateWith(value, { day: 'numeric', month: 'short', year: 'numeric' }, locale);
@@ -150,6 +165,45 @@ export function isUsableTimeZone(timeZone: string): boolean {
   } catch {
     return false;
   }
+}
+
+const relativeFormatters = new Map<Locale, Intl.RelativeTimeFormat>();
+
+/**
+ * "today", "tomorrow", "in 3 days", "2 weeks ago" — in the active language,
+ * Latin digits (DEC-009). `numeric: 'auto'` gives the words for ±1 day.
+ */
+export function formatRelative(
+  amount: number,
+  unit: Intl.RelativeTimeFormatUnit,
+  locale: Locale = activeLocale,
+): string {
+  let formatter = relativeFormatters.get(locale);
+  if (formatter === undefined) {
+    formatter = new Intl.RelativeTimeFormat(`${locale}-u-nu-latn`, { numeric: 'auto' });
+    relativeFormatters.set(locale, formatter);
+  }
+  return formatter.format(amount, unit);
+}
+
+const numericRelativeFormatters = new Map<Locale, Intl.RelativeTimeFormat>();
+
+/**
+ * `formatRelative` with `numeric: 'always'`: "1 week ago", "in 1 month" —
+ * never the words Intl substitutes for ±1 ("last week", "next month"), for
+ * labels that must read as a distance rather than a calendar name.
+ */
+export function formatRelativeNumeric(
+  amount: number,
+  unit: Intl.RelativeTimeFormatUnit,
+  locale: Locale = activeLocale,
+): string {
+  let formatter = numericRelativeFormatters.get(locale);
+  if (formatter === undefined) {
+    formatter = new Intl.RelativeTimeFormat(`${locale}-u-nu-latn`, { numeric: 'always' });
+    numericRelativeFormatters.set(locale, formatter);
+  }
+  return formatter.format(amount, unit);
 }
 
 /** "Mar 12, 2026, 14:30" */

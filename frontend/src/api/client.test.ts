@@ -203,7 +203,7 @@ describe('ApiClient', () => {
     });
   });
 
-  it("keeps a 409 envelope's fieldErrors (reason, slotIndex) next to its detail", async () => {
+  it('keeps the machine fieldErrors a 409 carries (#95 reason and slotIndex)', async () => {
     fetchMock.mockResolvedValue(
       jsonResponse(
         {
@@ -227,33 +227,6 @@ describe('ApiClient', () => {
     await expect(new ApiClient(BASE).post('/x', {})).rejects.toMatchObject({
       kind: 'rate_limited',
       retryAfterSeconds: 0,
-    });
-  });
-
-  it('reads Retry-After on a 429 when it is present', async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse(
-        { code: 'rate_limited' },
-        { status: 429, headers: { 'Content-Type': 'application/json', 'Retry-After': '12' } },
-      ),
-    );
-    await expect(new ApiClient(BASE).post('/x', {})).rejects.toMatchObject({
-      retryAfterSeconds: 12,
-    });
-  });
-
-  it('carries Retry-After on a 503 as retryAfterSeconds', async () => {
-    fetchMock.mockResolvedValue(
-      jsonResponse(
-        { code: 'rate_limit_unavailable' },
-        { status: 503, headers: { 'Content-Type': 'application/json', 'Retry-After': '5' } },
-      ),
-    );
-
-    await expect(new ApiClient(BASE).post('/x', {})).rejects.toMatchObject({
-      kind: 'server',
-      code: 'rate_limit_unavailable',
-      retryAfterSeconds: 5,
     });
   });
 
