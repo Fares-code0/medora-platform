@@ -72,13 +72,14 @@ Applied whenever two documents disagree. Derived from the roadmap header, `PROJE
 | [ADR-048](#adr-048--staff-mediated-patient-account-linking) | Staff-Mediated Patient Account Linking | **Accepted** — owner decision, 2026-11-26 (resolves the method of RA-030.1 / OQ-02) |
 | [ADR-049](#adr-049--patient-appointment-actions-booking-cancellation-reschedule-requests) | Patient Appointment Actions: Booking, Cancellation, Reschedule Requests | **Accepted** — owner decisions, 2026-11-26 (answers ADR-033 Q1/Q2) |
 | [ADR-050](#adr-050--patient-facing-information-layer-and-patient-ai) | Patient-Facing Information Layer and Patient AI | **Accepted** — owner decision, 2026-11-26 (ADR-031 stays proposed) |
+| [ADR-051](#adr-051--dead-letters-are-durable-in-postgresql) | Dead Letters Are Durable in PostgreSQL | **Proposed** (Backend, 2026-12-04) — accepted when its pull request is approved |
 
 **Numbering notes (swept 2026-11-22).** ADR-042 is registered below. ADR-040 and ADR-041 remain
 Accepted with their full text in [`backend/docs/PENDING_ADRS.md`](../backend/docs/PENDING_ADRS.md).
 ADR-043 remains reserved by Phase 20 for a possible split of cross-hospital access and AI retention.
-ADR-044 to ADR-050 are registered (ADR-048, ADR-049 and ADR-050 allocated 2026-11-26 by the Patient App end-to-end work after the `CLAUDE.md` sweep found them free on every remote branch).
+ADR-044 to ADR-051 are registered (ADR-048, ADR-049 and ADR-050 allocated 2026-11-26 by the Patient App end-to-end work after the `CLAUDE.md` sweep found them free on every remote branch).
 
-The next unallocated number is **ADR-051**. Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
+The next unallocated number is **ADR-052**. (ADR-051 was allocated 2026-12-04 to durable dead letters, #137.) Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
 authorization enforcement after the sweep below found it free on every remote branch; ADR-046 was allocated 2026-11-23 to the stale role
 claim, audit F3, after the sweep below found it free on every remote branch; ADR-045 was allocated
 2026-11-21 to the refresh grace window the same way; ADR-044 was allocated 2026-10-24 to BR-DEC-002
@@ -5260,6 +5261,34 @@ not triage.
   mutually exclusive query filters, and is tested in both directions (`test/patient-ai.e2e-spec.ts`).
 - The personal context is always current and never persisted on the thread; each turn costs three
   indexed reads plus an audit row.
+
+## ADR-051 — Dead Letters Are Durable in PostgreSQL
+
+**Status:** Proposed (Backend, 2026-12-04); accepted when its pull request is approved. **Issue:** #137. **Milestone:** M30.1 (closes the dead-letter half of RA-M30.1).
+**Relates to:** ADR-041 (background jobs), ADR-019 (ports), ADR-042/047 (RLS classification), ADR-014 (the same "database picks the winner" claim pattern).
+**Migration:** `20261204100000_job_dead_letters`.
+
+### Context
+
+`DeadLetterStore` was a per-process array capped at 100. On more than one replica an administrator saw only the failures the instance answering the request had seen; a restart erased them; and two operators on two replicas could each replay the same failure, because "take it out of the list" was a local operation.
+
+### Decision
+
+1. **Table.** `job_dead_letters` holds job name, trigger, attempts, `failed_at`, a sanitized error (CHECK-bounded by `VARCHAR(1000)`), the run's correlation id and the replay history (`replayed_at`, `replayed_by` → `users` ON DELETE SET NULL, `replay_correlation_id`). CHECKs close the trigger vocabulary, `attempts >= 1`, and that `replayed_at` and `replay_correlation_id` are set together.
+2. **No RLS, no new grants.** It is platform operations data with no `hospital_id` and no patient data — the same classification as `idempotency_records` and `platform_settings`. The restricted runtime role reaches it through the schema's existing default privileges (SELECT/INSERT/UPDATE/DELETE on new tables), exactly as those peers; nothing broader is granted. Runs execute in `system` scope or none; with no policy the table behaves the same under every scope. Verified by running the e2e specs as the restricted role (`npm run test:e2e:runtime-role`).
+3. **Port and adapter.** `DeadLetterStore` stays the injectable token, now an async abstract class; `PrismaDeadLetterStore` is bound, `InMemoryDeadLetterStore` exists for unit tests only.
+4. **Replay is an atomic claim.** `UPDATE … SET replayed_at = now(), replayed_by = $1, replay_correlation_id = $2 WHERE id = $3 AND replayed_at IS NULL RETURNING *`: of N concurrent replays exactly one wins across any number of replicas; the others get the 404 an unknown id always got. The HTTP contract is unchanged (202 / 404 / 409). Order in `JobsService.replay`: runnable check (409, claims nothing) → claim → audit `job.replay` → enqueue, so a request that lost the race leaves no audit row for work it did not do. **If the audit write or enqueue fails after the claim, the claim is released** by a compensating update matched on that request's correlation id, and the error propagates so the operator can retry. If the release itself fails the entry stays marked replayed (the conservative side: never run twice). A replayed row is kept as history, hidden from the default list, and returned by `?includeReplayed=true`.
+5. **Redaction before persistence.** `sanitizeDeadLetterError` runs inside the store, whatever the caller did. It strips URLs and connection strings, bearer/basic values and JWTs, `password|secret|token|api key|credential|authorization = value` pairs, e-mail addresses, `PT-`/`APT-` public ids and any unbroken 32+ character token (UUIDs are kept), then collapses whitespace and cuts to 1000 characters — redaction first, so a cut cannot leave the head of a secret. No payload, stack or outcome is ever stored. The runner's own `messageOf` (300 characters) still applies first.
+6. **Retention.** `jobs.dead-letter-retention-sweep`, hourly, registered through the `JobRegistry`, deletes entries whose `failed_at` is older than `DEAD_LETTER_RETENTION_DAYS` (default **30**, 1–3650), replayed or not, in batches of 500 (at most 100 batches per run); idempotent.
+7. **A failed write must not crash a run.** `JobRunner.deadLetter` never rejects: it logs the error class only (no message, no PHI), increments `deadLetterWriteFailures` (on each job's metrics) and returns `null`. There is deliberately **no in-memory fallback**: an entry only one replica could see, lost on restart, is the behaviour this ADR removes. The failure counter, the log line and, under BullMQ, the broker's own failed set are the record of last resort.
+8. **Wire changes are additive.** `JobsView.deadLettersDurable: true` (new); `processLocal` stays `true` and now means **the counters only**; dead-letter views gain `replayedAt`, `replayedBy`, `replayCorrelationId` (null until replayed); metrics views gain `deadLetterWriteFailures`; the list accepts `includeReplayed`.
+
+### Consequences
+
+- A dead letter survives a restart and every replica lists the same rows; the list is capped to the newest 100 per request, the table by retention.
+- The metrics counters are still process-local (RA-M30.1's remaining half).
+- The replay correlation id is the replay *request's* correlation id (API §0.1); the job run it enqueues still mints its own, because `JobQueuePort.enqueue` carries none. Changing that port is outside this issue.
+- A dead letter is no longer deleted by replay, so a repeatedly failing job's history accumulates until retention removes it.
 
 ---
 

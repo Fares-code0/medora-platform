@@ -526,6 +526,12 @@ export const envSchema = z.object({
   // same relationship the five SECURITY_* defaults have to the security
   // panel.
   RETENTION_AUDIT_LOG_DAYS: positiveInt.default(365),
+
+  // ── Dead-letter retention (ADR-051, #137) ────────────────────────────
+  // How long a dead letter (and its replay history) is kept in
+  // `job_dead_letters` before `jobs.dead-letter-retention-sweep` deletes it.
+  // Counted from the failure, replayed or not. 30 days; at most 10 years.
+  DEAD_LETTER_RETENTION_DAYS: positiveInt.max(3650).default(30),
 });
 
 export type Env = z.infer<typeof envSchema>;

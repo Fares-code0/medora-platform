@@ -122,6 +122,11 @@ export class ConfigService {
     return this.env.METRICS_TOKEN;
   }
 
+  /** Days a dead letter is kept before the retention sweep deletes it (ADR-051). */
+  get deadLetterRetentionDays(): number {
+    return this.env.DEAD_LETTER_RETENTION_DAYS;
+  }
+
   /** `inline` timers or the BullMQ broker (M30.1). */
   get jobsDriver(): Env['JOBS_DRIVER'] {
     return this.env.JOBS_DRIVER;

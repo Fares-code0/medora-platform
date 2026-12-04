@@ -120,6 +120,8 @@ const RUNNABLE = [
   'files.malware-scan',
   'files.orphan-sweep',
   'idempotency.expiry-sweep',
+  // ADR-051, #137 — bounds the now-durable dead-letter table.
+  'jobs.dead-letter-retention-sweep',
   'notifications.delivery-run',
   'notifications.event-drain',
   'pharmacy.prescription-expiry-sweep',
@@ -448,7 +450,7 @@ describe('running a job on demand (M30.1)', () => {
 describe('dead letters (M30.1)', () => {
   it('lists an entry, filters by job, replays it once and audits the replay', async () => {
     const store = harness.app.get(DeadLetterStore);
-    const planted = store.record({
+    const planted = await store.record({
       job: 'files.orphan-sweep',
       failedAt: new Date(),
       attempts: 3,

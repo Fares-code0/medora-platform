@@ -144,36 +144,64 @@ export class JobRunner {
     }
   }
 
-  /** Files the failure and counts it. The run is over. */
-  deadLetter(input: {
+  /**
+   * Files the failure and counts it. The run is over.
+   *
+   * Never rejects: the dead letter is now a database write, and a write
+   * that failed must not turn a failed sweep into an unhandled rejection
+   * in a timer or a broker callback. A failed write is logged with the
+   * error's class only (a driver message can quote a value), counted in
+   * `deadLetterWriteFailures`, and reported as `null`. There is no
+   * in-memory fallback: the entry would be invisible to every other
+   * replica and lost on restart, which is the behaviour this replaced —
+   * the failure counters and the log line are the record of last resort,
+   * and under the BullMQ driver the broker's own failed set still holds it.
+   */
+  async deadLetter(input: {
     job: string;
     attempts: number;
     error: unknown;
     correlationId: string;
     trigger: JobTrigger;
     failedAt: Date;
-  }): DeadLetter {
-    const entry = this.deadLetters.record({
-      job: input.job,
-      failedAt: input.failedAt,
-      attempts: input.attempts,
-      error: messageOf(input.error),
-      correlationId: input.correlationId,
-      trigger: input.trigger,
-    });
-
+  }): Promise<DeadLetter | null> {
     this.metrics.deadLettered(input.job);
-    this.logger.error(
-      {
-        job: input.job,
-        attempts: input.attempts,
-        correlationId: input.correlationId,
-        deadLetterId: entry.id,
-      },
-      'Job exhausted its retry policy and was dead-lettered',
-    );
 
-    return entry;
+    try {
+      const entry = await this.deadLetters.record({
+        job: input.job,
+        failedAt: input.failedAt,
+        attempts: input.attempts,
+        error: messageOf(input.error),
+        correlationId: input.correlationId,
+        trigger: input.trigger,
+      });
+
+      this.logger.error(
+        {
+          job: input.job,
+          attempts: input.attempts,
+          correlationId: input.correlationId,
+          deadLetterId: entry.id,
+        },
+        'Job exhausted its retry policy and was dead-lettered',
+      );
+
+      return entry;
+    } catch (error) {
+      this.metrics.deadLetterWriteFailed(input.job);
+      this.logger.error(
+        {
+          job: input.job,
+          attempts: input.attempts,
+          correlationId: input.correlationId,
+          writeError: error instanceof Error ? error.name : 'UnknownError',
+        },
+        'Job exhausted its retry policy but its dead letter could not be stored',
+      );
+
+      return null;
+    }
   }
 
   /**
@@ -224,7 +252,7 @@ export class JobRunner {
       }
     }
 
-    const deadLetter = this.deadLetter({
+    const deadLetter = await this.deadLetter({
       job: job.name,
       attempts: job.retry.attempts,
       error: lastError,
