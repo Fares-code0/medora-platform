@@ -322,8 +322,9 @@ const MAX_ERROR_CHARS = 300;
 export function messageOf(error: unknown): string {
   // Classified and redacted FIRST, then capped: a cut can never leave the
   // head of a secret, and a database error's row text is never read
-  // (`describeFailure`, ADR-051). The same text feeds the log, the metrics
-  // `lastError` and the dead letter.
+  // (`describeFailure`, ADR-051). This text feeds the log and the metrics
+  // `lastError`; the dead letter stores only `classifyFailure`'s
+  // classification of the raw error, never this text.
   const trimmed = describeFailure(error);
 
   return trimmed.length > MAX_ERROR_CHARS ? `${trimmed.slice(0, MAX_ERROR_CHARS)}…` : trimmed;

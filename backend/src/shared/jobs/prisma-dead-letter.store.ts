@@ -4,7 +4,8 @@
  * The table is platform operations data with no RLS policy, so these
  * queries need no tenant scope and behave the same under a request, under
  * a job's `system` scope and with none. Nothing here is hospital data: the
- * row is a job name, counters, correlation ids and a sanitized message.
+ * row is a job name, counters, correlation ids and an error classification
+ * (class, code, constraint identifiers; never message text).
  *
  * Every mutation that decides between concurrent callers is a single
  * conditional `UPDATE` — the database picks the winner, so the guarantee

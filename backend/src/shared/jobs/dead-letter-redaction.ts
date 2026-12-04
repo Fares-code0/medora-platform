@@ -1,11 +1,10 @@
 /**
- * What may be written to `job_dead_letters.error` (ADR-051, #137).
+ * Error text for logs and metrics, and the classification written to
+ * `job_dead_letters.error` (ADR-051, #137).
  *
- * A dead letter now outlives the process and is read by every replica, so
- * the message is sanitized **before** it is persisted — not on the way out
- * of the screen. The runner's `messageOf` already collapses whitespace and
- * caps the text at 300 characters; this is the persistence boundary's own
- * rule and does not rely on the caller having done that.
+ * The durable row holds **only** `classifyFailure`'s classification (class,
+ * code, constraint identifiers) — never message text. The redactor below is
+ * best-effort protection for the process log and the metrics `lastError`.
  *
  * ## Database errors are classified, never quoted (H2)
  *
@@ -15,8 +14,9 @@
  * for days, has no RLS and is shown to administrators who hold no standing
  * PHI (ADR-047), so for those errors `describeFailure` keeps **only** the
  * class name, the code (Prisma `P2002`, SQLSTATE) and the constraint or
- * `meta.target` name — never message text. For every other error the message
- * is kept, with those row-quoting segments cut out as a second line of defence.
+ * `meta.target` name — never message text. For every other error the log
+ * text keeps the redacted message, with those row-quoting segments cut out;
+ * the dead letter keeps no message at all.
  *
  * ## Removed from a message, in this order (a URL is stripped before the pieces inside it can
  * be matched on their own):
@@ -44,8 +44,18 @@ export const DEAD_LETTER_ERROR_MAX_CHARS = 1000;
 
 const FALLBACK = 'The job failed without a message.';
 
-const SECRET_NAME =
-  '[A-Za-z0-9_.-]*(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|credential|authorization|auth|session[_-]?id|otp)[A-Za-z0-9_.-]*';
+const SECRET_KEYWORD =
+  '(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|credential|authorization|auth|session[_-]?id|otp)';
+/**
+ * A whole key token that contains a secret keyword, matched once. The
+ * lookbehind pins the token's start; the first lookahead requires the
+ * keyword within the token (bounded, so at most 64 steps per position); the
+ * second captures the token greedily (a lookahead never backtracks into
+ * itself) and the backreference consumes exactly that. The earlier form,
+ * `[A-Za-z0-9_.-]*(?:keyword)[A-Za-z0-9_.-]*`, backtracked cubically on
+ * `otp.otp.otp.…` (3.2 s at 4096 characters).
+ */
+const KEY_TOKEN = String.raw`(?<![A-Za-z0-9_.-])(?=[A-Za-z0-9_.-]{0,64}?${SECRET_KEYWORD})(?=([A-Za-z0-9_.-]{1,64}))\1`;
 const VALUE = String.raw`(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)`;
 // An optional closing quote of the key (JSON), then the separator.
 const SEP = String.raw`["']?\s*[=:]\s*`;
@@ -55,19 +65,25 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\binvocation:[\s\S]*/gi, 'invocation: [redacted]'],
   [/\bFailing row contains[\s\S]*/gi, 'Failing row contains [redacted]'],
   [/\bDETAIL:[\s\S]*/g, 'DETAIL: [redacted]'],
-  [/\bKey\s*\([^)]*\)\s*=\s*\([\s\S]*?\)(?=\s+(?:already|is not|conflicts|violates)|\s*$)/gi, 'Key [redacted]'],
+  [
+    /\bKey\s*\([^)]*\)\s*=\s*\([\s\S]*?\)(?=\s+(?:already|is not|conflicts|violates)|\s*$)/gi,
+    'Key [redacted]',
+  ],
   // userinfo of a URL, up to the last `@` of the token, quotes and `)` included.
   [/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^@\s"]|"[^"]*")*@/gi, '$1[redacted]@'],
   [/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"<>)]+/gi, '[redacted-url]'],
   // `Authorization: Token abc` — the scheme and the value go together.
-  [new RegExp(String.raw`\b(authorization${SEP})(?:${VALUE}(?:\s+${VALUE})?)`, 'gi'), '$1[redacted]'],
+  [
+    new RegExp(String.raw`\b(authorization${SEP})(?:${VALUE}(?:\s+${VALUE})?)`, 'gi'),
+    '$1[redacted]',
+  ],
   [new RegExp(String.raw`\b((?:set-)?cookie${SEP})[^\r\n]*`, 'gi'), '$1[redacted]'],
   [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[redacted-token]'],
   [/\bsk-[A-Za-z0-9_-]{16,}/g, '[redacted-token]'],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]'],
   [/\bBasic\s+[A-Za-z0-9+/]{2,}={0,2}/g, 'Basic [redacted]'],
   [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '[redacted-token]'],
-  [new RegExp(String.raw`\b(${SECRET_NAME})(${SEP})${VALUE}`, 'gi'), '$1$2[redacted]'],
+  [new RegExp(String.raw`${KEY_TOKEN}(${SEP})${VALUE}`, 'gi'), '$1$2[redacted]'],
   [new RegExp(String.raw`\b(pass)(${SEP})${VALUE}`, 'gi'), '$1$2[redacted]'],
   [/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+/g, '[redacted-email]'],
   [/\b(?:APT|PT)-[A-Za-z0-9][A-Za-z0-9-]*/gi, '[redacted-id]'],
@@ -87,7 +103,11 @@ const MAX_SCAN_CHARS = 4096;
 
 export function sanitizeDeadLetterError(raw: string): string {
   // NFKC folds full-width `＝` / `：` and look-alike letters before matching.
-  let text = raw.slice(0, MAX_SCAN_CHARS).normalize('NFKC').replaceAll(INVISIBLE, '').slice(0, MAX_SCAN_CHARS);
+  let text = raw
+    .slice(0, MAX_SCAN_CHARS)
+    .normalize('NFKC')
+    .replaceAll(INVISIBLE, '')
+    .slice(0, MAX_SCAN_CHARS);
 
   for (const [pattern, replacement] of RULES) {
     text = text.replaceAll(pattern, replacement);
@@ -108,7 +128,7 @@ export function sanitizeDeadLetterError(raw: string): string {
  * A Prisma error (`PrismaClient*` class or a `P####` code) or a `pg` error
  * (five-character SQLSTATE beside `severity`/`routine`/`constraint`) is
  * reduced to class, code and constraint / `meta.target` names; its message is
- * never read. Anything else keeps its sanitized message.
+ * never read. Anything else keeps its redacted message (log text only).
  */
 function describeUnsafe(error: unknown): string {
   if (typeof error === 'object' && error !== null) {
@@ -121,10 +141,15 @@ function describeUnsafe(error: unknown): string {
       routine?: unknown;
       clientVersion?: unknown;
     };
-    const name = typeof candidate.name === 'string' && /^[A-Za-z0-9_]{1,80}$/.test(candidate.name) ? candidate.name : 'Error';
+    const name =
+      typeof candidate.name === 'string' && /^[A-Za-z0-9_]{1,80}$/.test(candidate.name)
+        ? candidate.name
+        : 'Error';
     const code = typeof candidate.code === 'string' ? candidate.code : '';
     const prisma =
-      /^PrismaClient/.test(name) || /^P\d{4}$/.test(code) || typeof candidate.clientVersion === 'string';
+      /^PrismaClient/.test(name) ||
+      /^P\d{4}$/.test(code) ||
+      typeof candidate.clientVersion === 'string';
     const postgres =
       /^[0-9A-Z]{5}$/.test(code) &&
       (typeof candidate.severity === 'string' ||
@@ -172,7 +197,9 @@ function readString(read: () => unknown): string | null {
 function identifiersOf(value: unknown): string[] {
   const candidates = Array.isArray(value) ? value.slice(0, 50) : [value];
 
-  return candidates.filter((item): item is string => typeof item === 'string' && DB_IDENTIFIER.test(item));
+  return candidates.filter(
+    (item): item is string => typeof item === 'string' && DB_IDENTIFIER.test(item),
+  );
 }
 
 /**
@@ -205,7 +232,9 @@ export function classifyFailure(error: unknown): string {
       try {
         const value = target['meta'];
 
-        return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+        return typeof value === 'object' && value !== null
+          ? (value as Record<string, unknown>)
+          : null;
       } catch {
         return null;
       }

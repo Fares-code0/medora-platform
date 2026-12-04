@@ -15,21 +15,37 @@ describe('sanitizeDeadLetterError (ADR-051)', () => {
   });
 
   it.each([
-    ['a postgres connection string', 'connect failed postgresql://medora:s3cret@db.internal:5432/medora', 's3cret'],
+    [
+      'a postgres connection string',
+      'connect failed postgresql://medora:s3cret@db.internal:5432/medora',
+      's3cret',
+    ],
     ['a redis url', 'ECONNREFUSED redis://:hunter2@cache:6379/1', 'hunter2'],
-    ['an https url with a token', 'GET https://api.example.com/v1?token=abc123def failed', 'abc123def'],
+    [
+      'an https url with a token',
+      'GET https://api.example.com/v1?token=abc123def failed',
+      'abc123def',
+    ],
     ['a bearer token', 'upstream said 401 for Bearer abc.def-ghi_123', 'abc.def-ghi_123'],
     [
       'a jwt',
       'bad token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk',
       'eyJhbGciOiJIUzI1NiJ9',
     ],
-    ['a key=value secret', 'config invalid: api_key=AKIA1234 and password: "p@ss word"', 'AKIA1234'],
+    [
+      'a key=value secret',
+      'config invalid: api_key=AKIA1234 and password: "p@ss word"',
+      'AKIA1234',
+    ],
     ['a quoted password', 'config invalid: password: "p@ss word"', 'p@ss'],
     ['an email address', 'could not notify jane.doe+x@hospital.example.org', 'jane.doe'],
     ['a patient public id', 'row for PT-1004 locked', 'PT-1004'],
     ['an appointment public id', 'appointment APT-20260101-0042 stale', 'APT-20260101-0042'],
-    ['a long hex digest', 'hash mismatch 0123456789abcdef0123456789abcdef0123456789abcdef', '0123456789abcdef0123'],
+    [
+      'a long hex digest',
+      'hash mismatch 0123456789abcdef0123456789abcdef0123456789abcdef',
+      '0123456789abcdef0123',
+    ],
   ])('strips %s', (_label, raw, leaked) => {
     const out = sanitizeDeadLetterError(raw);
 
@@ -67,7 +83,11 @@ describe('sanitizeDeadLetterError — review H1', () => {
   it.each([
     ['a JSON password', '{"password":"hunter2"}', 'hunter2'],
     ['a JSON password with a space', '{"password": "a b"}', 'a b'],
-    ['a JSON password whose value has a space after the colon', 'body {"password" : "two words"} rejected', 'two words'],
+    [
+      'a JSON password whose value has a space after the colon',
+      'body {"password" : "two words"} rejected',
+      'two words',
+    ],
     ['an escaped quote inside a value', 'password="ab\\"cd"', 'cd'],
     ['an Authorization scheme and value', 'Authorization: Token sk_live_abcdef', 'sk_live_abcdef'],
     ['an Authorization scheme in JSON', '{"authorization":"ApiKey zzz999"}', 'zzz999'],
@@ -86,15 +106,29 @@ describe('sanitizeDeadLetterError — review H1', () => {
   });
 
   it('does not touch an unrelated word that merely contains `pass`', () => {
-    expect(sanitizeDeadLetterError('compass bypassed: 3 checks')).toBe('compass bypassed: 3 checks');
+    expect(sanitizeDeadLetterError('compass bypassed: 3 checks')).toBe(
+      'compass bypassed: 3 checks',
+    );
   });
 });
 
 describe('sanitizeDeadLetterError — row-quoting segments (H2)', () => {
   it.each([
-    ['a prisma invocation', 'Invalid `prisma.patient.create()` invocation: { data: { firstName: "Maria" } }', 'Maria'],
-    ['a failing row', 'null value in column "x" Failing row contains (1, Maria Gonzalez, 2980101)', 'Maria'],
-    ['a duplicate key', 'duplicate key Key (national_id)=(29801010101) already exists.', '29801010101'],
+    [
+      'a prisma invocation',
+      'Invalid `prisma.patient.create()` invocation: { data: { firstName: "Maria" } }',
+      'Maria',
+    ],
+    [
+      'a failing row',
+      'null value in column "x" Failing row contains (1, Maria Gonzalez, 2980101)',
+      'Maria',
+    ],
+    [
+      'a duplicate key',
+      'duplicate key Key (national_id)=(29801010101) already exists.',
+      '29801010101',
+    ],
     ['a DETAIL line', 'insert failed\nDETAIL: Key (email)=(a@b.c) is duplicated', 'duplicated'],
   ])('cuts %s', (_label, raw, leaked) => {
     expect(sanitizeDeadLetterError(raw)).not.toContain(leaked);
@@ -130,20 +164,25 @@ describe('describeFailure (H2)', () => {
   });
 
   it('recognises a Prisma error by its P-code even without the class name', () => {
-    const out = describeFailure(Object.assign(new Error('Key (x)=(secret-value)'), { code: 'P2025' }));
+    const out = describeFailure(
+      Object.assign(new Error('Key (x)=(secret-value)'), { code: 'P2025' }),
+    );
 
     expect(out).not.toContain('secret-value');
     expect(out).toContain('P2025');
   });
 
   it('keeps only class, SQLSTATE and constraint of a pg error', () => {
-    const error = Object.assign(new Error('duplicate key value violates unique constraint "u" Key (email)=(a@b.c)'), {
-      name: 'error',
-      code: '23505',
-      severity: 'ERROR',
-      constraint: 'patients_national_id_key',
-      detail: 'Key (national_id)=(2980) already exists.',
-    });
+    const error = Object.assign(
+      new Error('duplicate key value violates unique constraint "u" Key (email)=(a@b.c)'),
+      {
+        name: 'error',
+        code: '23505',
+        severity: 'ERROR',
+        constraint: 'patients_national_id_key',
+        detail: 'Key (national_id)=(2980) already exists.',
+      },
+    );
 
     const out = describeFailure(error);
 
@@ -155,7 +194,11 @@ describe('describeFailure (H2)', () => {
 
   it('drops an unsafe constraint name rather than quote it', () => {
     const out = describeFailure(
-      Object.assign(new Error('x'), { code: '23505', severity: 'ERROR', constraint: 'Maria "Gonzalez"; secret' }),
+      Object.assign(new Error('x'), {
+        code: '23505',
+        severity: 'ERROR',
+        constraint: 'Maria "Gonzalez"; secret',
+      }),
     );
 
     expect(out).not.toContain('Maria');
@@ -200,6 +243,13 @@ describe('redactor run time (ReDoS regression)', () => {
     ['authorization: repeated', 'authorization: '.repeat(N / 15)],
     ['Bearer repeated', 'Bearer '.repeat(N / 7)],
     ['blank run', ' '.repeat(N)],
+    // Cubic in the old `[…]*(?:keyword)[…]*` key rule (3.2 s at 4096 characters).
+    ['otp. repeated', 'otp.'.repeat(N / 4)],
+    ['auth- repeated', 'auth-'.repeat(N / 5)],
+    ['x.secret. repeated', 'x.secret.'.repeat(N / 9)],
+    ['token. repeated', 'token.'.repeat(N / 6)],
+    ['full-width token. repeated', 'ｔｏｋｅｎ．'.repeat(N / 6)],
+    ['session_id. repeated', 'session_id.'.repeat(N / 11)],
   ];
 
   it.each(inputs)('finishes %s at 100k characters in under 200 ms', (_label, input) => {
@@ -208,6 +258,21 @@ describe('redactor run time (ReDoS regression)', () => {
     describeFailure(new Error(input));
 
     expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it.each([
+    ['otp. at the scan cap', 'otp.'.repeat(1024)],
+    ['auth- at the scan cap', 'auth-'.repeat(820)],
+  ])('finishes %s (4096 characters, inside the cap) in under 50 ms', (_label, input) => {
+    const started = performance.now();
+    sanitizeDeadLetterError(input);
+
+    expect(performance.now() - started).toBeLessThan(50);
+  });
+
+  it('still redacts a secret key matched as one whole token', () => {
+    expect(sanitizeDeadLetterError('x.secret.key: sss')).toBe('x.secret.key: [redacted]');
+    expect(sanitizeDeadLetterError('compass=north')).toBe('compass=north');
   });
 
   it('cuts the input before any rule runs, so a late secret is simply not kept', () => {
@@ -223,7 +288,9 @@ describe('classifyFailure — the only text a durable dead letter keeps', () => 
       meta: { target: ['patients_national_id_key'] },
     });
 
-    expect(classifyFailure(error)).toBe('PrismaClientKnownRequestError P2002 (patients_national_id_key)');
+    expect(classifyFailure(error)).toBe(
+      'PrismaClientKnownRequestError P2002 (patients_national_id_key)',
+    );
   });
 
   it('keeps a plain error to its class: no message, ever', () => {
@@ -252,9 +319,13 @@ describe('classifyFailure — the only text a durable dead letter keeps', () => 
     expect(classifyFailure(error)).toBe('Error 23505 (a,b,c,d,e)');
   });
 
-  it('accepts this repository\'s own lowercase code and a Node code, and rejects other shapes', () => {
-    expect(classifyFailure(Object.assign(new Error('x'), { code: 'job_blocked' }))).toBe('Error job_blocked');
-    expect(classifyFailure(Object.assign(new Error('x'), { code: 'ECONNREFUSED' }))).toBe('Error ECONNREFUSED');
+  it("accepts this repository's own lowercase code and a Node code, and rejects other shapes", () => {
+    expect(classifyFailure(Object.assign(new Error('x'), { code: 'job_blocked' }))).toBe(
+      'Error job_blocked',
+    );
+    expect(classifyFailure(Object.assign(new Error('x'), { code: 'ECONNREFUSED' }))).toBe(
+      'Error ECONNREFUSED',
+    );
     expect(classifyFailure(Object.assign(new Error('x'), { code: 'Maria Lopez' }))).toBe('Error');
     expect(classifyFailure(Object.assign(new Error('x'), { code: 42 }))).toBe('Error');
   });
@@ -279,7 +350,17 @@ describe('classifyFailure — the only text a durable dead letter keeps', () => 
         throw new Error('boom');
       },
     };
-    const hostile = new Proxy({}, { get: () => { throw new Error('trap'); }, has: () => { throw new Error('trap'); } });
+    const hostile = new Proxy(
+      {},
+      {
+        get: () => {
+          throw new Error('trap');
+        },
+        has: () => {
+          throw new Error('trap');
+        },
+      },
+    );
     const values: unknown[] = [
       throwing,
       hostile,
@@ -291,7 +372,13 @@ describe('classifyFailure — the only text a durable dead letter keeps', () => 
       Symbol('x'),
       10n,
       () => 1,
-      { name: { toString: () => { throw new Error('x'); } } },
+      {
+        name: {
+          toString: () => {
+            throw new Error('x');
+          },
+        },
+      },
     ];
 
     for (const value of values) {
