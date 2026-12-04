@@ -64,6 +64,24 @@ describe('the authorization repositories', () => {
   });
 
   describe('PrismaRoleRepository', () => {
+    // A user owned by this file. The override tests used to borrow
+    // `user.findFirst()`, an arbitrary seeded or other-suite user that
+    // concurrent files also write, and the cleanup deleted *every* override
+    // that user held. A borrowed row is the hazard doctor-fixture.ts
+    // documents; the borrow surfaced as a TransactionWriteConflict on the
+    // cleanup's deleteMany in the runtime-role CI job.
+    const TAG = 'azovr';
+    let owned: DoctorRecord;
+
+    beforeAll(async () => {
+      owned = await createTestDoctor(prisma, TAG);
+    });
+
+    afterAll(async () => {
+      await prisma.db.userPermission.deleteMany({ where: { userId: owned.userId } });
+      await destroyTestDoctor(prisma, TAG);
+    });
+
     it('reads back the matrix the seed wrote', async () => {
       // The end-to-end check on M5.1's seed, M7's catalogue and this
       // query all agreeing. `seed-parity.spec.ts` compares the two
@@ -76,19 +94,16 @@ describe('the authorization repositories', () => {
     });
 
     it('reports no overrides for a user that has none', async () => {
-      const user = await prisma.db.user.findFirst({ select: { id: true } });
-      expect(user, 'the seed produced no users').not.toBeNull();
-
-      const overrides = await roles.overridesFor(user?.id ?? '');
+      const overrides = await roles.overridesFor(owned.userId);
 
       expect(overrides.granted).toEqual([]);
       expect(overrides.revoked).toEqual([]);
     });
 
     it('splits stored overrides by their allowed flag', async () => {
-      // Written and rolled back: the seed deliberately ships none, and a
-      // leftover override would change what every later suite resolves.
-      const user = await prisma.db.user.findFirstOrThrow({ select: { id: true } });
+      // Written and deleted again, on this file's own user only: a leftover
+      // override would change what that user resolves.
+      const user = { id: owned.userId };
       const [granted, revoked] = await Promise.all([
         prisma.db.permission.findFirstOrThrow({ where: { code: 'logs.view' } }),
         prisma.db.permission.findFirstOrThrow({ where: { code: 'patients.view' } }),

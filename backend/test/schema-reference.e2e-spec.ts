@@ -173,7 +173,13 @@ describe('reference data and enums (RM M5.1)', () => {
     );
 
     it('seeds no role outside the platform and staff vocabularies', async () => {
-      const stored = await prisma.role.findMany({ select: { code: true } });
+      // The role set is open. An administrator's custom role, and the test
+      // roles other spec files commit while this one runs, are
+      // `is_system = false`. `is_system = true` marks the seed's rows
+      // (02-lookups.prisma; reference-data.ts writes every role with it), so
+      // the seed's set is exactly the system roles. Comparing every row raced
+      // whichever concurrent file had a test role committed at that moment.
+      const stored = await prisma.role.findMany({ where: { isSystem: true }, select: { code: true } });
 
       expect(stored.map((row) => row.code).sort()).toEqual(ROLES.map((role) => role.code).sort());
     });
