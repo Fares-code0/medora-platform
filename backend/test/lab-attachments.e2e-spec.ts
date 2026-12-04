@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { type AuthHarness, createAuthHarness, dataOf, errorBody } from './support/auth-app';
+import { proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 import {
   destroyLabFixtures,
   LAB_ORDERS,
@@ -114,7 +115,7 @@ async function withWorkingStorage<T>(
   const stored = new Map<string, Buffer>();
   let sequence = 0;
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  const moduleRef = await withRuntimeRole(Test.createTestingModule({ imports: [AppModule] }), 'lab-attachments stub-storage app')
     .overrideProvider(PLATFORM_POLICY_SOURCE)
     .useValue({ load: () => Promise.resolve({}) })
     .overrideProvider(FILE_STORAGE)
@@ -144,6 +145,7 @@ async function withWorkingStorage<T>(
   const app = moduleRef.createNestApplication();
   app.setGlobalPrefix('api/v1');
   await app.init();
+  await proveRuntimeRole(app, 'lab-attachments stub-storage app');
 
   try {
     return await run(app.getHttpServer() as Parameters<typeof request>[0]);

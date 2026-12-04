@@ -1,4 +1,4 @@
-import type { AiConversationContext, AiResponseLength } from './types';
+import type { AiConversationContext, AiResponseLength } from '../model/types';
 
 /**
  * Deterministic canned assistant responses — the "model" behind the mock
@@ -13,12 +13,14 @@ const DISCLAIMER =
   '\n\n---\n*Medora AI supports, but never replaces, clinical judgment. Verify before acting; ' +
   'this mock response is generated from seeded demo data.*';
 
-function subject(context: AiConversationContext): string {
-  return context.patientName ?? 'this patient';
+// D-09: canned clinical prose never carries a real patient's name or a real
+// record id — the context is only ever named neutrally.
+function subject(_context: AiConversationContext): string {
+  return 'this patient [demo]';
 }
 
-function ref(context: AiConversationContext): string {
-  return context.refId ?? 'the attached document';
+function ref(_context: AiConversationContext): string {
+  return 'the attached document [demo]';
 }
 
 /* ── Response bodies (arrays of markdown sections) ──────────────── */
@@ -132,7 +134,7 @@ export function buildContextGreeting(context: AiConversationContext): string {
 }
 
 function contextSentence(context: AiConversationContext): string {
-  const name = context.patientName ? `**${context.patientName}**` : 'the selected patient';
+  const name = 'the selected patient [demo]';
   switch (context.mode) {
     case 'patient':
       return `${name}’s profile`;

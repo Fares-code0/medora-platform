@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import type { MessageKey } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
@@ -69,6 +70,8 @@ export interface NavigationItem {
    */
   readonly end?: boolean;
   readonly requiredPermission?: Permission;
+  /** Hidden when this answers false (build-level availability, e.g. the AI assistant, D-09). */
+  readonly isAvailable?: () => boolean;
   /** Which `ShellBadgesContext` count the item shows (none when 0). */
   readonly badgeSource?: 'messages' | 'notifications' | 'pendingRequests';
   /**
@@ -227,6 +230,7 @@ export const doctorNavigation: NavigationConfig = {
           icon: MedoraAiLogo,
           path: routes.doctor.assistant,
           requiredPermission: 'ai.use',
+          isAvailable: isAiAssistantAvailable,
         },
       ],
     },

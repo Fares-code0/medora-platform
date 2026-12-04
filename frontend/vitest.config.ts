@@ -27,6 +27,9 @@ export default defineConfig({
      */
     env: {
       VITE_ENABLE_MOCKS: 'true',
+      // Explicit, like the demo: the AI mock is available only where this is
+      // stated (configs/demo-isolation.ts), never by the schema default.
+      VITE_APP_ENV: 'development',
     },
     setupFiles: ['./src/test/setup.ts'],
     // `scripts/` is in the net because the build guards live there, and they

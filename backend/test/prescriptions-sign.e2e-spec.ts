@@ -16,6 +16,7 @@ import {
   soleRecordOf,
   clinicalStampFor,
 } from './support/auth-app';
+import { proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 
 /**
  * Create a draft, then sign it (RM M13.3 — API §7.6, §7.7).
@@ -592,7 +593,7 @@ describe('409 branch 3 + the chaos test — safety_check_unavailable', () => {
     const { AppModule } = await import('../src/app.module');
     const { PLATFORM_POLICY_SOURCE } = await import('../src/config/policy.types');
 
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    const moduleRef = await withRuntimeRole(Test.createTestingModule({ imports: [AppModule] }), 'prescriptions-sign chaos app')
       .overrideProvider(PLATFORM_POLICY_SOURCE)
       .useValue({ load: () => Promise.resolve({}) })
       .overrideProvider(INTERACTION_SOURCE)
@@ -606,6 +607,7 @@ describe('409 branch 3 + the chaos test — safety_check_unavailable', () => {
     const chaosApp = moduleRef.createNestApplication();
     chaosApp.setGlobalPrefix('api/v1');
     await chaosApp.init();
+    await proveRuntimeRole(chaosApp, 'prescriptions-sign chaos app');
 
     try {
       const server = chaosApp.getHttpServer() as Parameters<typeof request>[0];

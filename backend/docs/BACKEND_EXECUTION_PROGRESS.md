@@ -16,7 +16,7 @@ This file tracks what the implementation mission changed; the audit's original f
 | PostgreSQL | 16.15, local throwaway cluster; role `medora` (superuser, as CI's service container), dbs `medora_test`, `medora_shadow` |
 | Redis | 7.x local (`redis-server`, snapshots disabled) |
 | Database prep | `db:check` → "No difference detected"; `db:deploy` (all migrations); `db:seed` |
-| Runtime-role runs | `npm run test:e2e:runtime-role -- <specs>` (provisions `medora_e2e_app_runtime`, NOSUPERUSER/NOBYPASSRLS, from `prisma/roles/provision-runtime-role.sql`) |
+| Runtime-role runs | `npm run test:e2e:runtime-role -- <specs>` (provisions `medora_e2e_app_runtime_<run suffix>`, NOSUPERUSER/NOBYPASSRLS, from `prisma/roles/provision-runtime-role.sql`) |
 
 Every change below was run **as owner and under the restricted runtime role**.
 
@@ -29,7 +29,7 @@ Every change below was run **as owner and under the restricted runtime role**.
 | `npm run test` (unit + e2e, owner connection) | 4342 passed, 7 skipped, 2 failed + 3 files refused to start. The 2 failures (`schema-reference`) were leftover `az04_*` roles from an early iteration of this mission's own test, removed from the local DB; the 3 files (`facility-foundation`, `multi-hospital-data-model`, `rls-proposal`) refuse to run outside CI without a disposable-DB opt-in. Re-run with `CI=true`: 4 files, 55 passed |
 | `npm run build` | exit 0 |
 | `npm run test:e2e:runtime-role` (whole `test/` directory as `medora_e2e_app_runtime`) | **162 files passed, 2 skipped; 2920 passed, 7 skipped, 0 failed** | The audit's RLS-02 point stands:
-CI still runs e2e as owner only (changing CI was not authorized).
+Superseded by #136: CI now also runs this command, as the required `backend-runtime-role` job (see `docs/multi-hospital/DATABASE_ROLES.md`, "Running the e2e suite as the runtime role"). The `backend` job still runs the suite as owner.
 
 ## 2. Task ledger (audit IDs)
 
@@ -191,3 +191,5 @@ discovery next slot has no 31-day window while main's listing defaults to one (U
 mode): 4567 passed, 1 failed — `doctor-soft-delete.e2e-spec.ts`, identical to main's file, a global row
 count shifted by concurrent suites (passes alone, twice); the whole e2e suite under the restricted runtime
 role: 171 files, 3016 tests, 0 failures.
+
+**Open product/ADR question (found by #136, no code change):** under RLS, once a doctor's reach moves away from a patient, `GET /ai/conversations` and `/ai/conversations/:id` (`ai-conversation.repository.ts` `list`/`detail`) still return the owning doctor's thread title and earlier AI answers with `patient: null`. Sending is refused with the uniform 404; whether the history itself should stay readable is undecided.

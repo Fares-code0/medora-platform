@@ -353,6 +353,11 @@ export const fr: PartialMessages = {
     'Le serveur Medora ne fournit pas encore les questionnaires de satisfaction.',
   'doctorDashboard.noSource.activity':
     'Le serveur Medora ne fournit pas encore de fil d’activité récente.',
+  'ai.unavailable.title': 'Medora AI n’est pas disponible',
+  'ai.unavailable.body':
+    'L’assistant IA n’est pas encore disponible dans ce déploiement. Rien n’est généré ni enregistré, et aucune donnée patient n’est envoyée à un assistant.',
+  'ai.unavailable.back': 'Retour à l’aperçu',
+  'doctorDashboard.ai.unavailable': 'Medora AI n’est pas encore disponible dans ce déploiement.',
   'doctorDashboard.ai.body':
     'Résumez des antécédents, rédigez des notes de consultation et interprétez des résultats d’analyse, toujours relus par vous avant d’atteindre un dossier.',
   'doctorDashboard.ai.disclaimer':

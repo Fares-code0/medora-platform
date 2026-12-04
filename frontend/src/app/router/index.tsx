@@ -429,7 +429,9 @@ export const appRoutes: readonly RouteObject[] = [
                   ...medicalRecordsRoutes,
                   ...labsRoutes,
                   ...pharmacyRoutes,
-                  ...aiRoutes,
+                  // D-09: defence in depth — the page itself is the unavailable
+                  // state in a production build, and still needs `ai.use`.
+                  { element: <RequirePermission permission="ai.use" />, children: [...aiRoutes] },
                   ...clinicRoutes,
                   ...messagingRoutes,
                   ...notificationsRoutes,

@@ -47,6 +47,12 @@ export {
 
 export { DEFAULT_RETRY, FREQUENT_RETRY, backoffDelayMs } from './retry-policy';
 
+export {
+  classifySchedulerOwnership,
+  type SchedulerOwnership,
+  type SchedulerTopology,
+} from './job-topology';
+
 export { JobRegistry } from './job-registry.service';
 export { JobMetricsService } from './job-metrics.service';
 export { DeadLetterStore, DEAD_LETTER_CAPACITY } from './dead-letter.store';

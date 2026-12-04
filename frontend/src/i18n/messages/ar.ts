@@ -438,6 +438,11 @@ export const ar: Messages = {
   'doctorDashboard.noSource.pulse': 'لا يوفّر خادم ميدورا المؤشرات التشغيلية بعد.',
   'doctorDashboard.noSource.satisfaction': 'لا يوفّر خادم ميدورا استبيانات رضا المرضى بعد.',
   'doctorDashboard.noSource.activity': 'لا يوفّر خادم ميدورا سجل النشاط الأخير بعد.',
+  'ai.unavailable.title': 'Medora AI غير متاح',
+  'ai.unavailable.body':
+    'مساعد الذكاء الاصطناعي غير متاح في هذا النشر حتى الآن. لا يتم إنشاء أو حفظ أي شيء، ولا تُرسل أي بيانات مرضى إلى المساعد.',
+  'ai.unavailable.back': 'العودة إلى النظرة العامة',
+  'doctorDashboard.ai.unavailable': 'Medora AI غير متاح في هذا النشر حتى الآن.',
   'doctorDashboard.ai.body':
     'لخّص السجلات المرضية، واكتب مسودات ملاحظات الاستشارة، وفسّر نتائج الفحوص، مع مراجعتك دائمًا قبل أن يصل أي شيء إلى السجل.',
   'doctorDashboard.ai.disclaimer': 'يدعم Medora AI الحكم السريري ولا يحل محله أبدًا.',

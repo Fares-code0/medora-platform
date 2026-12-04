@@ -20,6 +20,8 @@ import type { AuthenticatedUser } from '../src/common/auth/authenticated-user';
 import { ConfigModule } from '../src/config';
 import { AuthzKernelModule } from '../src/shared/authz';
 import { HospitalContextService } from '../src/shared/authz/hospital-context.service';
+import { asJob } from './support/auth-app';
+import { connectOwnerPrisma, proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 import { PrismaService } from '../src/shared/database';
 
 describe('Phase 22 hospital context resolution (PostgreSQL)', () => {
@@ -34,14 +36,20 @@ describe('Phase 22 hospital context resolution (PostgreSQL)', () => {
   };
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule, AuthzKernelModule],
-    }).compile();
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({ imports: [ConfigModule, AuthzKernelModule] }),
+      'hospital-context app',
+    ).compile();
 
     app = moduleRef.createNestApplication();
     await app.init();
-    prisma = app.get(PrismaService);
-    contexts = app.get(HospitalContextService);
+    await proveRuntimeRole(app, 'hospital-context app');
+    // Fixtures and assertions through the owner; the code under test runs as
+    // the app's own (runtime-role) connection.
+    prisma = await connectOwnerPrisma();
+    // Production calls the resolver inside `runAsSystem` (staffing lookup of the
+    // caller's own); `asJob` does the same for each call here.
+    contexts = asJob(app.get(HospitalContextService));
   });
 
   afterEach(async () => {
@@ -60,6 +68,7 @@ describe('Phase 22 hospital context resolution (PostgreSQL)', () => {
 
   afterAll(async () => {
     await app.close();
+    await prisma.$disconnect();
   });
 
   async function hospital(
