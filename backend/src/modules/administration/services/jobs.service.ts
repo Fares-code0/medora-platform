@@ -28,6 +28,7 @@ import {
   type JobDefinition,
   type JobMetrics,
   type JobQueuePort,
+  type QueueHealth,
 } from '../../../shared/jobs';
 import type {
   DeadLetterView,
@@ -35,6 +36,7 @@ import type {
   JobTriggerView,
   JobsView,
   JobView,
+  QueueHealthView,
 } from '../dto/jobs.dto';
 
 @Injectable()
@@ -50,7 +52,9 @@ export class JobsService {
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
-  overview(now: Date = new Date()): JobsView {
+  async overview(now: Date = new Date()): Promise<JobsView> {
+    const queue = await this.queueHealth();
+
     return {
       driver: this.queue.driver,
       enabled: this.config.jobsEnabled,
@@ -66,8 +70,35 @@ export class JobsService {
         enabled: this.config.jobsEnabled,
         inlineSingleInstance: this.config.jobsInlineSingleInstance,
       }),
+      queue,
       jobs: this.registry.all().map((job) => this.toView(job, now)),
     };
+  }
+
+  /**
+   * The port promises never to reject; this is the belt to those braces,
+   * so a driver bug still leaves the rest of the view standing.
+   */
+  private async queueHealth(): Promise<QueueHealthView> {
+    try {
+      return toQueueHealthView(await this.queue.health());
+    } catch (error) {
+      this.logger.warn(
+        { err: error instanceof Error ? error.name : 'UnknownError' },
+        'The queue health probe failed; reporting the broker as unavailable',
+      );
+
+      return {
+        driver: this.queue.driver,
+        status: this.queue.driver === 'inline' ? 'not_applicable' : 'unavailable',
+        reasons: this.queue.driver === 'inline' ? [] : ['broker_unreachable'],
+        broker: this.queue.driver === 'inline' ? null : { reachable: false, latencyMs: null },
+        counts: null,
+        workers: null,
+        oldestWaitingAgeMs: null,
+        checkedAt: new Date().toISOString(),
+      };
+    }
   }
 
   async deadLetterList(job?: string, includeReplayed = false): Promise<readonly DeadLetterView[]> {
@@ -232,6 +263,22 @@ function toMetricsView(metrics: JobMetrics): JobMetricsView {
     lastDurationMs: metrics.lastDurationMs,
     lastOutcome: metrics.lastOutcome,
     lastError: metrics.lastError,
+  };
+}
+
+function toQueueHealthView(health: QueueHealth): QueueHealthView {
+  return {
+    driver: health.driver,
+    status: health.status,
+    reasons: [...health.reasons],
+    broker:
+      health.brokerReachable === null
+        ? null
+        : { reachable: health.brokerReachable, latencyMs: health.brokerLatencyMs },
+    counts: health.counts === null ? null : { ...health.counts },
+    workers: health.workers,
+    oldestWaitingAgeMs: health.oldestWaitingAgeMs,
+    checkedAt: health.checkedAt.toISOString(),
   };
 }
 

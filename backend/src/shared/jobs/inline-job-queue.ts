@@ -37,6 +37,7 @@ import { JobRegistry } from './job-registry.service';
 import { JobRunner, REAL_HOOKS, type RunHooks } from './job-runner.service';
 import { describeSchedule, nextRunAfter } from './job-schedule';
 import type { JobQueuePort, JobTrigger, RunnableJob } from './job.types';
+import { classifyQueueHealth, type QueueHealth } from './queue-health';
 
 @Injectable()
 export class InlineJobQueue implements JobQueuePort {
@@ -80,6 +81,20 @@ export class InlineJobQueue implements JobQueuePort {
     // rolling deploy is safe (every job is idempotent), but an unsettled
     // promise after `app.close()` is an open handle a test suite hangs on.
     await Promise.allSettled([...this.running.values()]);
+  }
+
+  /** No broker: `not_applicable`, and nothing to count (#137). */
+  health(): Promise<QueueHealth> {
+    return Promise.resolve(
+      classifyQueueHealth({
+        driver: 'inline',
+        brokerReachable: null,
+        brokerLatencyMs: null,
+        counts: null,
+        workers: null,
+        oldestWaitingAgeMs: null,
+      }),
+    );
   }
 
   enqueue(name: string, trigger: JobTrigger): Promise<void> {

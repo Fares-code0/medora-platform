@@ -53,6 +53,17 @@ export {
   type SchedulerTopology,
 } from './job-topology';
 
+export {
+  QUEUE_BACKLOG_DEGRADED_MS,
+  QUEUE_PROBE_TIMEOUT_MS,
+  classifyQueueHealth,
+  type QueueHealth,
+  type QueueHealthReason,
+  type QueueHealthStatus,
+  type QueueJobCounts,
+  type QueueObservation,
+} from './queue-health';
+
 export { JobRegistry } from './job-registry.service';
 export { JobMetricsService } from './job-metrics.service';
 export {

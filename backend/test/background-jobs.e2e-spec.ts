@@ -95,6 +95,7 @@ interface JobsView {
     firingEnabled: boolean;
     topology: string;
   };
+  queue: { driver: string; status: string; reasons: string[]; broker: unknown; counts: unknown };
   jobs: JobView[];
 }
 
@@ -289,6 +290,14 @@ describe('the registry holds every schedule M30 names (M30.2)', () => {
       driver: 'inline',
       firingEnabled: false,
       topology: 'disabled',
+    });
+    // #137: queue health is additive; the inline driver has no broker.
+    expect(view.queue).toMatchObject({
+      driver: 'inline',
+      status: 'not_applicable',
+      reasons: [],
+      broker: null,
+      counts: null,
     });
   });
 });
