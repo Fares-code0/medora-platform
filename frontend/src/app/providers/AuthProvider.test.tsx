@@ -398,6 +398,22 @@ describe('AuthProvider — a session the server ended', () => {
     expect(result.current.sessionEnded).toBe(true);
   });
 
+  it('keeps the session when the refresh fails on the network, not on the server (Phase 3 QA H2)', async () => {
+    const { result, refresh } = await signedInWithCapturedHandler();
+
+    vi.spyOn(authService, 'restore').mockRejectedValue(
+      Object.assign(new Error('API error: network'), { kind: 'network' as const }),
+    );
+    let token: string | null = 'unset';
+    await settle(async () => {
+      token = await refresh();
+    });
+
+    expect(token).toBeNull();
+    expect(result.current.status).toBe('authenticated');
+    expect(result.current.sessionEnded).toBe(false);
+  });
+
   it('is cleared by the next sign-in', async () => {
     const { result, refresh } = await signedInWithCapturedHandler();
     const restore = vi.spyOn(authService, 'restore').mockResolvedValue(null);

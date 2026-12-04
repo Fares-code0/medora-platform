@@ -1,6 +1,8 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import helmet from 'helmet';
 
+import { CORRELATION_ID_HEADER } from '../logging/correlation';
+
 /**
  * The response-header policy (RM M37.1 "Helmet headers verified", MG §11.7).
  *
@@ -58,5 +60,15 @@ export function applyCors(app: NestExpressApplication, origins: readonly string[
   app.enableCors({
     origin: [...origins],
     credentials: true,
+    exposedHeaders: [...CORS_EXPOSED_HEADERS],
   });
 }
+
+/**
+ * Response headers a cross-origin browser client may read. Neither is
+ * CORS-safelisted, so without this `response.headers.get(...)` returns null
+ * in the web app: the 429 / 503 `Retry-After` countdown could never be shown
+ * (Phase 2 review M1), nor the support reference on an error. Both carry no
+ * personal data — a number of seconds and an opaque request id.
+ */
+export const CORS_EXPOSED_HEADERS = ['Retry-After', CORRELATION_ID_HEADER] as const;

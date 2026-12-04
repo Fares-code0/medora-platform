@@ -260,7 +260,11 @@ async function runRestore(): Promise<AuthSession | null> {
     const body = await refreshClient.post<Envelope<AuthenticatedPayloadDto>>('/auth/refresh');
     return await adoptOrRefuse(unwrap(body));
   } catch (error) {
-    if (isApiError(error) && (error.kind === 'auth' || error.kind === 'network')) return null;
+    // Only the server's refusal means "no session". A network failure is
+    // transient — the refresh cookie may still be valid — so it rejects and
+    // the caller decides: boot shows the sign-in screen (a reload recovers),
+    // the 401 handler keeps the session (Phase 3 QA H2).
+    if (isApiError(error) && error.kind === 'auth') return null;
     throw error;
   }
 }

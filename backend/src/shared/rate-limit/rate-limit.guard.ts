@@ -1,10 +1,18 @@
-import { type CanActivate, type ExecutionContext, HttpStatus, Inject, Injectable } from '@nestjs/common';
+import {
+  type CanActivate,
+  type ExecutionContext,
+  HttpStatus,
+  Inject,
+  Injectable,
+  Optional,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../common/auth/authenticated-user';
 import { AppException } from '../../common/errors/app.exception';
 import { ConfigService } from '../../config';
+import { RateLimitMetrics } from '../metrics';
 
 import { RATE_LIMIT_BUCKET } from './rate-limit.decorator';
 import {
@@ -51,6 +59,17 @@ function isEnforced(config: ConfigService, bucket: RateLimitBucket, flag: boolea
   return config.env.APP_ENV === 'production' && PROTECTED_BUCKETS.includes(bucket);
 }
 
+/**
+ * The per-instance admission ceiling while counting in memory (#100, option
+ * C): `floor(max / n)`, never below 1. With `n` bounding the processes that
+ * can serve one user in one window, the sum across instances is at most `max`.
+ * The env schema guarantees `n <= max`, so the floor of 1 only matters to a
+ * caller that bypasses it.
+ */
+export function fallbackMax(max: number, n: number): number {
+  return Math.max(1, Math.floor(max / n));
+}
+
 /** Seconds a client is told to wait when no counter can enforce. */
 export const RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS = 5;
 
@@ -85,8 +104,10 @@ export const rateLimitUnavailable = (): AppException =>
  *
  * The limiter counts in Redis and, when Redis cannot answer, in this
  * instance's memory with the same max and window (`ResilientRateLimiter`).
- * Memory counters are per instance: N instances allow up to N x the limit
- * while Redis is down. Nothing in this repository sits in front of the API
+ * Memory counters are per instance: unpartitioned, N instances would allow
+ * up to N x the limit while Redis is down. `RATE_LIMIT_MAX_INSTANCES` (#100)
+ * splits a protected bucket's budget to `floor(max / N)` per instance, and
+ * `RATE_LIMIT_PROTECTED_FALLBACK=refuse` fails closed instead. Nothing in this repository sits in front of the API
  * (the compose file is a development stack; `frontend/vercel.json` proxies
  * nothing), so there is no gateway-level limit behind this one.
  *
@@ -107,6 +128,7 @@ abstract class BucketRateLimitGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly config: ConfigService,
     private readonly limiter: RateLimiter,
+    private readonly metrics?: RateLimitMetrics,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -137,7 +159,16 @@ abstract class BucketRateLimitGuard implements CanActivate {
         if (PROTECTED_BUCKETS.includes(bucket)) throw rateLimitUnavailable();
         continue;
       }
-      if (result.hit.count > max) {
+      let ceiling = max;
+      if (result.source === 'memory' && PROTECTED_BUCKETS.includes(bucket)) {
+        // Redis is not counting: this instance's memory is. Either fail
+        // closed, or admit only this instance's share of the budget (#100).
+        const { maxInstances, mode } = this.config.rateLimitFallback;
+        if (mode === 'refuse') throw rateLimitUnavailable();
+        ceiling = fallbackMax(max, maxInstances);
+      }
+      if (result.hit.count > ceiling) {
+        this.metrics?.observeRefused(bucket, result.source);
         throw AppException.rateLimited(result.hit.resetSeconds, 'Too many requests. Try again shortly.');
       }
     }
@@ -154,8 +185,13 @@ abstract class BucketRateLimitGuard implements CanActivate {
 export class RateLimitGuard extends BucketRateLimitGuard {
   protected readonly principalKeyed = false;
 
-  constructor(reflector: Reflector, config: ConfigService, @Inject(RATE_LIMITER) limiter: RateLimiter) {
-    super(reflector, config, limiter);
+  constructor(
+    reflector: Reflector,
+    config: ConfigService,
+    @Inject(RATE_LIMITER) limiter: RateLimiter,
+    @Optional() metrics?: RateLimitMetrics,
+  ) {
+    super(reflector, config, limiter, metrics);
   }
 }
 
@@ -169,7 +205,12 @@ export class RateLimitGuard extends BucketRateLimitGuard {
 export class PrincipalRateLimitGuard extends BucketRateLimitGuard {
   protected readonly principalKeyed = true;
 
-  constructor(reflector: Reflector, config: ConfigService, @Inject(RATE_LIMITER) limiter: RateLimiter) {
-    super(reflector, config, limiter);
+  constructor(
+    reflector: Reflector,
+    config: ConfigService,
+    @Inject(RATE_LIMITER) limiter: RateLimiter,
+    @Optional() metrics?: RateLimitMetrics,
+  ) {
+    super(reflector, config, limiter, metrics);
   }
 }
