@@ -122,6 +122,14 @@ export class ConfigService {
     return this.env.METRICS_TOKEN;
   }
 
+  /**
+   * Days a spent account-link code is kept (#87), or `null` when no
+   * retention has been decided — in which case spent rows are kept.
+   */
+  get linkCodeSpentRetentionDays(): number | null {
+    return this.env.LINK_CODE_SPENT_RETENTION_DAYS ?? null;
+  }
+
   /** `inline` timers or the BullMQ broker (M30.1). */
   get jobsDriver(): Env['JOBS_DRIVER'] {
     return this.env.JOBS_DRIVER;

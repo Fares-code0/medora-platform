@@ -526,6 +526,20 @@ export const envSchema = z.object({
   // same relationship the five SECURITY_* defaults have to the security
   // panel.
   RETENTION_AUDIT_LOG_DAYS: positiveInt.default(365),
+
+  /**
+   * How long a **spent** account-link code (`patient_account_link_codes`,
+   * `used_at IS NOT NULL`) is kept before the hourly purge deletes it (#87).
+   *
+   * **DELIBERATELY UNSET — an owner/DPO decision.** Unset, spent rows are
+   * kept, which is the behaviour before #87. Expired *unused* codes need no
+   * decision: they are purged about an hour after expiry regardless. 1 to
+   * 3650 days; empty is unset.
+   */
+  LINK_CODE_SPENT_RETENTION_DAYS: z.preprocess(
+    (value) => (value === '' || value === undefined ? undefined : value),
+    positiveInt.max(3650).optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;
