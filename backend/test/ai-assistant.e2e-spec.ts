@@ -547,19 +547,22 @@ describe('RM M16.3 verify — context binding is server-authoritative', () => {
       await fixtureHospital(harness.prisma, 'b'),
     );
 
-    const refused = await send(doctorToken, thread.id);
-    expect(refused.status).toBe(404);
-
-    // Restored, so the rest of the file is unaffected.
-    await harness.prisma.doctorEmployment.updateMany({
-      where: { ...owner, endedAt: null },
-      data: { endedAt: new Date() },
-    });
-    await harness.prisma.doctorEmployment.update({
-      where: { id: atA.id },
-      data: { endedAt: null },
-    });
-    await makeClinicalDoctor(harness.prisma, testEmail('ai-owner'));
+    try {
+      const refused = await send(doctorToken, thread.id);
+      expect(refused.status).toBe(404);
+    } finally {
+      // Restored whatever the assertion said, so the rest of the file is
+      // unaffected.
+      await harness.prisma.doctorEmployment.updateMany({
+        where: { ...owner, endedAt: null },
+        data: { endedAt: new Date() },
+      });
+      await harness.prisma.doctorEmployment.update({
+        where: { id: atA.id },
+        data: { endedAt: null },
+      });
+      await makeClinicalDoctor(harness.prisma, testEmail('ai-owner'));
+    }
   });
 });
 
