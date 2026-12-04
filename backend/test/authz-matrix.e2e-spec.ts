@@ -73,6 +73,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 
 /* ── Fixture routes, one per decorator shape ──────────────────── */
 
@@ -330,10 +331,11 @@ describe('every route in the application carries an authorization rule', () => {
 
   beforeAll(async () => {
     const { AppModule } = await import('../src/app.module');
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await withRuntimeRole(Test.createTestingModule({ imports: [AppModule] }), 'authz-matrix annotations app').compile();
 
     app = moduleRef.createNestApplication();
     await app.init();
+    await proveRuntimeRole(app, 'authz-matrix annotations app');
   });
 
   afterAll(async () => {
@@ -373,11 +375,12 @@ describe('the gate holds on the routes that actually exist', () => {
 
   beforeAll(async () => {
     const { AppModule } = await import('../src/app.module');
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await withRuntimeRole(Test.createTestingModule({ imports: [AppModule] }), 'authz-matrix route-table app').compile();
 
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('api/v1');
     await app.init();
+    await proveRuntimeRole(app, 'authz-matrix route-table app');
     server = app.getHttpServer() as Server;
   });
 

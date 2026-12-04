@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { type AuthHarness, createAuthHarness, dataOf, errorBody } from './support/auth-app';
+import { proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 import {
   destroyLabFixtures,
   get,
@@ -399,7 +400,7 @@ describe('individual review (§8.7)', () => {
 
     const recorded: { action: string; entityId: string; metadata?: unknown }[] = [];
 
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+    const moduleRef = await withRuntimeRole(Test.createTestingModule({ imports: [AppModule] }), 'lab-review recording app')
       .overrideProvider(PLATFORM_POLICY_SOURCE)
       .useValue({ load: () => Promise.resolve({}) })
       .overrideProvider(AUDIT_DISPATCHER)
@@ -414,6 +415,7 @@ describe('individual review (§8.7)', () => {
     const recordingApp = moduleRef.createNestApplication();
     recordingApp.setGlobalPrefix('api/v1');
     await recordingApp.init();
+    await proveRuntimeRole(recordingApp, 'lab-review recording app');
 
     try {
       const server = recordingApp.getHttpServer() as Parameters<typeof request>[0];

@@ -1,0 +1,150 @@
+/**
+ * The runtime-role e2e mode, made explicit and fail-closed (issue #136).
+ *
+ * `npm run test:e2e:runtime-role` provisions the restricted role and runs the
+ * whole e2e directory with `E2E_RUNTIME_DATABASE_URL` pointing at it. Until
+ * #136 a suite that could not use the role (it builds a database of its own)
+ * or that booted Nest without `createAuthHarness` silently kept the owner
+ * connection, so a green run proved less than it said. The runner now also
+ * sets `E2E_REQUIRE_RUNTIME_ROLE=true`, and in that mode:
+ *
+ * - every application booted through `createAuthHarness` or `withRuntimeRole`
+ *   must, once it is up, prove through ITS OWN Prisma connection that it is
+ *   the runtime role, NOSUPERUSER and NOBYPASSRLS — otherwise it throws;
+ * - an application that cannot use the role must say so with a reason
+ *   (`ownerConnectionReason` on the harness, or an entry in
+ *   `OWNER_CONNECTION_SPECS`), and every such exemption is reported at the end;
+ * - `runtime-role-coverage.e2e-spec.ts` fails if a spec boots Nest in a way
+ *   that is neither routed through here nor listed with a reason.
+ *
+ * Outside that mode (plain `npm test`) nothing here changes behaviour.
+ */
+
+import { appendFileSync } from 'node:fs';
+
+import type { INestApplication } from '@nestjs/common';
+import type { TestingModuleBuilder } from '@nestjs/testing';
+
+import { ConfigService } from '../../src/config';
+import { loadEnv } from '../../src/config/env';
+import { PrismaService } from '../../src/shared/database';
+
+/** Set by the runner; turns every "may fall back to the owner" into a failure. */
+export const REQUIRE_RUNTIME_ROLE_ENV = 'E2E_REQUIRE_RUNTIME_ROLE';
+/** Set by the runner: the connection string of the provisioned runtime role. */
+export const RUNTIME_URL_ENV = 'E2E_RUNTIME_DATABASE_URL';
+/** Set by the runner: a file the workers append proof / exemption lines to. */
+export const REPORT_FILE_ENV = 'E2E_RUNTIME_ROLE_REPORT';
+
+/**
+ * Specs that boot Nest (or Prisma) directly and keep the owner connection on
+ * purpose. Keyed by file name under `test/`; the reason is printed in the
+ * runner's summary. Keep each reason specific: "it is a schema test" is a
+ * reason, "it is easier" is not.
+ */
+export const OWNER_CONNECTION_SPECS: Readonly<Record<string, string>> = {
+  'transport.e2e-spec.ts': 'boots DemoModule only; no database connection at all',
+  'database-pool.e2e-spec.ts': 'measures the pool bounds of the owner connection string it builds itself',
+  'database.e2e-spec.ts': 'proves the owner-side DatabaseModule/Prisma wiring and migrations are applied',
+  'envelope-key-rotation.e2e-spec.ts':
+    'rotates keys in a fresh isolated database where the runtime role is not provisioned; rotation is an owner operation',
+  'seed-reference-data.e2e-spec.ts': 'runs the owner-only seed against the database and asserts its rows',
+  'permission-version.e2e-spec.ts': 'asserts owner-side trigger behaviour (authz_version) with owner fixtures',
+  'authz-repositories.e2e-spec.ts': 'queries the authorization repositories with owner-created fixtures',
+  'hospital-context.e2e-spec.ts': 'resolver decisions over owner-created staffing rows (shadow-only service)',
+  'hospital-patient-scope.e2e-spec.ts':
+    'shadow-mode comparison over fixtures written through the app connection; the enforced RLS path is covered by rls-*.e2e-spec.ts',
+  'schema-adr010.e2e-spec.ts': 'schema/constraint test; needs the owner to insert rows that policies would refuse',
+  'schema-catalogues.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-communication.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-db-branch.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-identity.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-labs-pharmacy.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-patients.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-people.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-platform.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-records.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-reference.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-scalar-lists.e2e-spec.ts': 'schema/constraint test run as the owner',
+  'schema-scheduling.e2e-spec.ts': 'schema/constraint test run as the owner',
+};
+
+export function runtimeRoleRequired(): boolean {
+  return process.env[REQUIRE_RUNTIME_ROLE_ENV] === 'true';
+}
+
+function report(line: string): void {
+  const file = process.env[REPORT_FILE_ENV];
+  if (file !== undefined && file !== '') appendFileSync(file, `${line}\n`);
+}
+
+/** `true` when `runtimeUrl` addresses the very database `ownerUrl` does. */
+export function sameDatabase(runtimeUrl: string | undefined, ownerUrl: string): boolean {
+  if (runtimeUrl === undefined || runtimeUrl === '') return false;
+  const a = new URL(runtimeUrl);
+  const b = new URL(ownerUrl);
+  return a.host === b.host && a.pathname === b.pathname;
+}
+
+/**
+ * The runtime URL this app must use, or `undefined` for the owner connection.
+ * In required mode the owner connection is only allowed with a reason.
+ */
+export function runtimeUrlFor(
+  ownerUrl: string,
+  label: string,
+  ownerConnectionReason?: string,
+): string | undefined {
+  const runtimeUrl = process.env[RUNTIME_URL_ENV];
+  if (sameDatabase(runtimeUrl, ownerUrl)) return runtimeUrl;
+  if (!runtimeRoleRequired()) return undefined;
+  if (ownerConnectionReason === undefined || ownerConnectionReason.trim() === '') {
+    throw new Error(
+      `${label}: ${REQUIRE_RUNTIME_ROLE_ENV}=true but this application would connect as the database owner ` +
+        `(${RUNTIME_URL_ENV} is unset or targets another database). Boot it against the provisioned database, ` +
+        'or declare why it cannot with an `ownerConnectionReason`.',
+    );
+  }
+  report(`EXEMPT\t${label}\t${ownerConnectionReason}`);
+  return undefined;
+}
+
+/** The ConfigService an app uses to connect as the runtime role. */
+export function runtimeConfigService(runtimeUrl: string): ConfigService {
+  return new ConfigService({ ...loadEnv(), DATABASE_URL: runtimeUrl, DATABASE_TENANT_CONTEXT: true });
+}
+
+/**
+ * Routes a testing module builder through the runtime role when the mode is
+ * on. Call it on any `Test.createTestingModule(...)` that boots the real
+ * database; follow `app.init()` with `proveRuntimeRole(app, label)`.
+ */
+export function withRuntimeRole(
+  builder: TestingModuleBuilder,
+  label: string,
+  ownerConnectionReason?: string,
+): TestingModuleBuilder {
+  const url = runtimeUrlFor(loadEnv().DATABASE_URL, label, ownerConnectionReason);
+  return url === undefined ? builder : builder.overrideProvider(ConfigService).useValue(runtimeConfigService(url));
+}
+
+/**
+ * The fail-closed proof, asked of the application's OWN connection: it is the
+ * runtime role, and that role is neither superuser nor BYPASSRLS. A no-op
+ * outside the required mode.
+ */
+export async function proveRuntimeRole(app: INestApplication, label: string): Promise<void> {
+  if (!runtimeRoleRequired()) return;
+  const prisma = app.get(PrismaService);
+  const rows = await prisma.$queryRaw<{ current_user: string; rolsuper: boolean; rolbypassrls: boolean }[]>`
+    SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`;
+  const row = rows[0];
+  const expected = new URL(process.env[RUNTIME_URL_ENV] ?? 'postgresql://unset').username;
+  if (row === undefined || row.current_user !== decodeURIComponent(expected) || row.rolsuper || row.rolbypassrls) {
+    throw new Error(
+      `${label}: the application is NOT connected as the restricted runtime role ` +
+        `(expected ${expected}, got ${JSON.stringify(row)}).`,
+    );
+  }
+  report(`PROVEN\t${label}\t${row.current_user}`);
+}
