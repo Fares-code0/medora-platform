@@ -500,7 +500,7 @@ exist with a single instance too and are not caused by the topology.
 ### 3.4 Inline slot leases (#138, ADR-052)
 
 Source: `src/shared/jobs/schedule-lease.ts`, `prisma-schedule-lease.store.ts`,
-`inline-job-queue.ts`; migration `20261204150000_job_schedule_leases`; tests
+`inline-job-queue.ts`; migration `20261204160000_job_schedule_leases`; tests
 `test/schedule-lease.e2e-spec.ts`.
 
 Each inline timer fire is for a **slot**: the instant on the epoch grid that `nextRunAfter`

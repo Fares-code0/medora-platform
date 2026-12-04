@@ -5305,7 +5305,7 @@ not triage.
 
 **Status:** Proposed (Backend, 2026-12-04); accepted when its pull request is approved. §6 is a recommendation for an owner decision, not a decision. **Issue:** #138. **Milestone:** M30.1.
 **Relates to:** ADR-041 (background jobs, two drivers), ADR-051 (durable dead letters; the same classification and privilege reasoning), ADR-042/047 (RLS classification).
-**Migration:** `20261204150000_job_schedule_leases`.
+**Migration:** `20261204160000_job_schedule_leases`.
 
 ### Context
 
