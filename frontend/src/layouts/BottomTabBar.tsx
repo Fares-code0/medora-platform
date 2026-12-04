@@ -91,6 +91,7 @@ export function BottomTabBar({ config, onMore }: BottomTabBarProps) {
 
   const items = config.sections
     .flatMap((section) => section.items)
+    .filter((item) => item.isAvailable?.() !== false)
     .filter((item) => !item.requiredPermission || can(item.requiredPermission))
     .filter((item) => config.bottomTabIds.includes(item.id))
     .slice(0, 4);

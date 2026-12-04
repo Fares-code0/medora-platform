@@ -340,6 +340,11 @@ export const tr: PartialMessages = {
   'doctorDashboard.noSource.satisfaction':
     'Medora sunucusu hasta memnuniyeti anketlerini henüz sağlamıyor.',
   'doctorDashboard.noSource.activity': 'Medora sunucusu son etkinlik akışını henüz sağlamıyor.',
+  'ai.unavailable.title': 'Medora AI kullanılamıyor',
+  'ai.unavailable.body':
+    'Yapay zekâ asistanı bu dağıtımda henüz kullanılamıyor. Hiçbir şey üretilmez veya kaydedilmez ve asistana hasta verisi gönderilmez.',
+  'ai.unavailable.back': 'Genel bakışa dön',
+  'doctorDashboard.ai.unavailable': 'Medora AI bu dağıtımda henüz kullanılamıyor.',
   'doctorDashboard.ai.body':
     'Öyküleri özetleyin, muayene notu taslakları hazırlayın ve tetkik sonuçlarını yorumlayın; her şey bir kayda girmeden önce daima sizin onayınızdan geçer.',
   'doctorDashboard.ai.disclaimer':

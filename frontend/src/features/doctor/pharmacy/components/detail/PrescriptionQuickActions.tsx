@@ -11,6 +11,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 
 import { Button, Dropdown, IconButton, type MenuEntry } from '@/components/ui';
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
@@ -85,17 +86,19 @@ export function PrescriptionQuickActions({
       >
         Medical record
       </Button>
-      <Button
-        variant="ai"
-        leadingIcon={MedoraAiLogo}
-        onClick={() =>
-          navigate(
-            `${routes.doctor.assistant}?context=pharmacy&refId=${prescription.id}&patientId=${patientId}`,
-          )
-        }
-      >
-        Ask AI
-      </Button>
+      {isAiAssistantAvailable() ? (
+        <Button
+          variant="ai"
+          leadingIcon={MedoraAiLogo}
+          onClick={() =>
+            navigate(
+              `${routes.doctor.assistant}?context=pharmacy&refId=${prescription.id}&patientId=${patientId}`,
+            )
+          }
+        >
+          Ask AI
+        </Button>
+      ) : null}
       <Dropdown
         align="end"
         menuLabel={`More actions for ${prescription.id}`}

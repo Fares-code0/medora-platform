@@ -13,6 +13,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 
 import { Button, Dropdown, IconButton, Tooltip, type MenuEntry } from '@/components/ui';
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
@@ -114,15 +115,19 @@ export function LabRowActions({ test, onOpenTest, review }: LabRowActionsProps) 
       icon: FileDown,
       onSelect: () => exportPdf(labReportDataset(test)),
     },
-    {
-      id: 'ai',
-      label: 'AI analysis',
-      icon: MedoraAiLogo,
-      onSelect: () =>
-        navigate(
-          `${routes.doctor.assistant}?context=labs&refId=${test.id}&patientId=${test.patient.id}`,
-        ),
-    },
+    ...(isAiAssistantAvailable()
+      ? [
+          {
+            id: 'ai',
+            label: 'AI analysis',
+            icon: MedoraAiLogo,
+            onSelect: () =>
+              navigate(
+                `${routes.doctor.assistant}?context=labs&refId=${test.id}&patientId=${test.patient.id}`,
+              ),
+          } satisfies MenuEntry,
+        ]
+      : []),
   ];
 
   return (

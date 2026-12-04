@@ -2,6 +2,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { DashboardWidget, StatusBadge } from '@/components/patterns';
 import { Button } from '@/components/ui';
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
@@ -21,6 +22,15 @@ import type { DashboardWidgetSlotProps } from '../model/widgets';
 export function AiAssistantWidget({ menu, className }: Partial<DashboardWidgetSlotProps>) {
   const navigate = useNavigate();
   const t = useT();
+
+  // D-09: no assistant in this build — say so, and offer no way in.
+  if (!isAiAssistantAvailable()) {
+    return (
+      <DashboardWidget title={t('nav.assistant')} menu={menu} className={className}>
+        <p className="text-body-sm text-text-secondary">{t('doctorDashboard.ai.unavailable')}</p>
+      </DashboardWidget>
+    );
+  }
 
   return (
     <DashboardWidget

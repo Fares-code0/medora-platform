@@ -6,6 +6,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { useCan } from '@/app/providers';
 import { IconButton, Tooltip, TopNavbar } from '@/components/ui';
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useOutsideClick } from '@/hooks/useOutsideClick';
 import { useT } from '@/i18n';
@@ -56,7 +57,7 @@ export function AppNavbar({ config, elevated, onMenuToggle }: AppNavbarProps) {
   // both of those showed the entry and the route mounted unconditionally —
   // one module, three doors, two different rules, and this was the door that
   // lied about it.
-  const showAiEntry = config.role === 'doctor' && can('ai.use');
+  const showAiEntry = config.role === 'doctor' && can('ai.use') && isAiAssistantAvailable();
   // A shell with no search index offers no search: an empty one would answer
   // every query with "No matches" (D-26's defect). The staff shells have none.
   const searchKey = config.searchPlaceholderKey;

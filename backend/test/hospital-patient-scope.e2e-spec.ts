@@ -19,6 +19,14 @@ import { Test } from '@nestjs/testing';
 import { Logger, type INestApplication } from '@nestjs/common';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { runAsSystem } from '../src/shared/database';
+import { asJob } from './support/auth-app';
+import {
+  connectOwnerPrisma,
+  proveRuntimeRole,
+  runtimeRoleEnv,
+  withRuntimeRole,
+} from './support/runtime-role';
 import { ConfigModule, ConfigService } from '../src/config';
 import { loadEnv } from '../src/config/env';
 import { envSchema } from '../src/config/env.schema';
@@ -49,23 +57,54 @@ describe('Phase 22 hospital-aware patient scope, shadow mode (PostgreSQL)', () =
   beforeAll(async () => {
     // The shadow is opt-in (default off); this suite tests the enabled mode,
     // so it turns the switch on explicitly.
-    const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule, AuthzKernelModule],
-    })
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({
+        imports: [ConfigModule, AuthzKernelModule],
+      }),
+      'hospital-patient-scope app 1',
+    )
       .overrideProvider(ConfigService)
       .useFactory({
         factory: () => {
           const real = new ConfigService(loadEnv());
-          return new ConfigService({ ...real.env, HOSPITAL_SCOPE_SHADOW_COMPARISON: true });
+          return new ConfigService(
+            runtimeRoleEnv(
+              { ...real.env, HOSPITAL_SCOPE_SHADOW_COMPARISON: true },
+              'hospital-patient-scope app 1',
+            ),
+          );
         },
       })
       .compile();
     app = moduleRef.createNestApplication();
     await app.init();
-    prisma = app.get(PrismaService);
+    await proveRuntimeRole(app, 'hospital-patient-scope app 1');
+    // Fixtures and assertions through the owner; the code under test runs as
+    // the app's own (runtime-role) connection.
+    prisma = await connectOwnerPrisma();
     scope = app.get(PatientScopeService);
-    shadow = app.get(HospitalPatientScopeShadow);
-    repository = app.get<HospitalPatientScopeRepository>(HOSPITAL_PATIENT_SCOPE_REPOSITORY);
+    const realShadow = app.get(HospitalPatientScopeShadow);
+    // KNOWN GAP (#136 review): production does NOT run the shadow in `system`
+    // scope. `PatientScopeService` wraps only `reachesPatient` in
+    // `runAsSystem` (patient-scope.service.ts); `observeShadow` then calls
+    // `compare` in the request's own scope. Running it as `system` here keeps
+    // the pre-existing assertions (which used to run as the owner) but does not
+    // prove the shadow's behaviour under request-scope RLS. The shadow is
+    // observation-only and decides nothing (ADR-047). Re-scoping this spec to
+    // the request scope is a recorded follow-up in DATABASE_ROLES.md. The
+    // synchronous `load()` and the spies pass straight through to the real
+    // object.
+    shadow = new Proxy(realShadow, {
+      get: (target, key) =>
+        key === 'compare'
+          ? (...args: Parameters<HospitalPatientScopeShadow['compare']>) =>
+              runAsSystem(() => target.compare(...args))
+          : key === 'evaluate'
+            ? (...args: Parameters<HospitalPatientScopeShadow['evaluate']>) =>
+                runAsSystem(() => target.evaluate(...args))
+            : (Reflect.get(target, key) as unknown),
+    });
+    repository = asJob(app.get<HospitalPatientScopeRepository>(HOSPITAL_PATIENT_SCOPE_REPOSITORY));
   });
 
   afterEach(async () => {
@@ -88,6 +127,7 @@ describe('Phase 22 hospital-aware patient scope, shadow mode (PostgreSQL)', () =
 
   afterAll(async () => {
     await app.close();
+    await prisma.$disconnect();
   });
 
   const suffix = (): string => randomUUID().replaceAll('-', '').slice(0, 12);
@@ -389,7 +429,9 @@ describe('Phase 22 hospital-aware patient scope, shadow mode (PostgreSQL)', () =
           async (tx) => {
             // Never queue indefinitely behind another suite's DDL.
             await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '2s'`);
-            await tx.$executeRawUnsafe('LOCK TABLE public.patient_doctor_assignments IN ACCESS EXCLUSIVE MODE');
+            await tx.$executeRawUnsafe(
+              'LOCK TABLE public.patient_doctor_assignments IN ACCESS EXCLUSIVE MODE',
+            );
             result = { value: await work() };
             throw new Error('rollback');
           },
@@ -528,7 +570,7 @@ describe('Phase 22 hospital-aware patient scope, shadow mode (PostgreSQL)', () =
     });
   });
 
-  it("lets a colleague at the same hospital reach the chart (DR-05); the assignment-based shadow still denies", async () => {
+  it('lets a colleague at the same hospital reach the chart (DR-05); the assignment-based shadow still denies', async () => {
     const owner = await doctor();
     const other = await doctor();
     const a = await hospital('P22S Shared Hospital');
@@ -630,19 +672,28 @@ describe('Phase 22 shadow switch off (HOSPITAL_SCOPE_SHADOW_COMPARISON=false)', 
   let app: INestApplication;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule, AuthzKernelModule],
-    })
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({
+        imports: [ConfigModule, AuthzKernelModule],
+      }),
+      'hospital-patient-scope app 2',
+    )
       .overrideProvider(ConfigService)
       .useFactory({
         factory: () => {
           const real = new ConfigService(loadEnv());
-          return new ConfigService({ ...real.env, HOSPITAL_SCOPE_SHADOW_COMPARISON: false });
+          return new ConfigService(
+            runtimeRoleEnv(
+              { ...real.env, HOSPITAL_SCOPE_SHADOW_COMPARISON: false },
+              'hospital-patient-scope app 2',
+            ),
+          );
         },
       })
       .compile();
     app = moduleRef.createNestApplication();
     await app.init();
+    await proveRuntimeRole(app, 'hospital-patient-scope app 2');
   });
 
   afterAll(async () => {
@@ -673,19 +724,28 @@ describe('Phase 22 shadow default (HOSPITAL_SCOPE_SHADOW_COMPARISON unset)', () 
     // so a developer's local .env cannot change what this test proves.
     const unsetDefault = envSchema.shape.HOSPITAL_SCOPE_SHADOW_COMPARISON.parse(undefined);
     expect(unsetDefault).toBe(false);
-    const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule, AuthzKernelModule],
-    })
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({
+        imports: [ConfigModule, AuthzKernelModule],
+      }),
+      'hospital-patient-scope app 3',
+    )
       .overrideProvider(ConfigService)
       .useFactory({
         factory: () => {
           const real = new ConfigService(loadEnv());
-          return new ConfigService({ ...real.env, HOSPITAL_SCOPE_SHADOW_COMPARISON: unsetDefault });
+          return new ConfigService(
+            runtimeRoleEnv(
+              { ...real.env, HOSPITAL_SCOPE_SHADOW_COMPARISON: unsetDefault },
+              'hospital-patient-scope app 3',
+            ),
+          );
         },
       })
       .compile();
     app = moduleRef.createNestApplication();
     await app.init();
+    await proveRuntimeRole(app, 'hospital-patient-scope app 3');
   });
 
   afterAll(async () => {

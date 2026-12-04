@@ -463,6 +463,25 @@ describe('tapping a notification (O-04)', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 
+  it('does not open a detail screen for a link carrying a uuid', async () => {
+    stub('list').mockResolvedValue(
+      page([
+        {
+          ...LINKED,
+          deepLink: 'medora://appointments/3f2b8c1e-5a47-4d0e-9b61-0c2f7a9d1e54',
+        },
+      ]),
+    );
+    stub('markRead').mockResolvedValue(undefined);
+    const { findByTestId } = renderWithProviders(<NotificationsScreen />);
+
+    await act(async () => {
+      fireEvent.press(await findByTestId('notification-NT-LINK'));
+    });
+
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it('tells a screen reader which of the two the tap will do', async () => {
     stub('list').mockResolvedValue(page([LINKED, UNREAD]));
     stub('markRead').mockResolvedValue(undefined);

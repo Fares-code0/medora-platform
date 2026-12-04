@@ -11,6 +11,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 
 import { Button, Dropdown, IconButton } from '@/components/ui';
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
@@ -64,7 +65,8 @@ export function LabQuickActions({
           View trend
         </Button>
       ) : null}
-      <Button
+      {isAiAssistantAvailable() ? (
+<Button
         variant="ai"
         leadingIcon={MedoraAiLogo}
         onClick={() =>
@@ -75,6 +77,7 @@ export function LabQuickActions({
       >
         Ask AI
       </Button>
+) : null}
       <Dropdown
         align="end"
         menuLabel={`More actions for ${test.id}`}

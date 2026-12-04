@@ -438,6 +438,11 @@ export const en = {
     'The Medora server does not provide patient satisfaction surveys yet.',
   'doctorDashboard.noSource.activity':
     'The Medora server does not provide a recent-activity feed yet.',
+  'ai.unavailable.title': 'Medora AI is not available',
+  'ai.unavailable.body':
+    'The AI assistant is not available in this deployment yet. Nothing is generated or saved, and no patient data is sent to an assistant.',
+  'ai.unavailable.back': 'Back to overview',
+  'doctorDashboard.ai.unavailable': 'Medora AI is not available in this deployment yet.',
   'doctorDashboard.ai.body':
     'Summarize histories, draft consultation notes, and interpret lab results — always reviewed by you before anything reaches a record.',
   'doctorDashboard.ai.disclaimer': 'Medora AI supports, but never replaces, clinical judgment.',
@@ -1356,7 +1361,7 @@ export const en = {
   'notifications.detail.viewPatient': 'View patient',
   'notifications.detail.labResults': 'Lab results',
   'notifications.detail.prescriptions': 'Prescriptions',
-  'notifications.detail.linksNote': 'Entity links open the module filtered to this patient — direct deep links land here when the API provides canonical ids.',
+  'notifications.detail.unavailable': 'Not available',
 
   // Notifications — messages tab (communication center)
   'notifications.chat.loadError': 'Couldn\'t load conversations',
