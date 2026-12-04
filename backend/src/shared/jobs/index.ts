@@ -74,6 +74,15 @@ export {
   type ReplayClaim,
 } from './dead-letter.store';
 export { PrismaDeadLetterStore } from './prisma-dead-letter.store';
+export { PrismaScheduleLeaseStore } from './prisma-schedule-lease.store';
+export {
+  SCHEDULE_LEASE_RENEW_MS,
+  SCHEDULE_LEASE_RETENTION_DAYS,
+  SCHEDULE_LEASE_TTL_MS,
+  ScheduleLeaseStore,
+  scheduleLeaseInstanceId,
+  type ScheduleLeaseOptions,
+} from './schedule-lease';
 export { DEAD_LETTER_ERROR_MAX_CHARS, classifyFailure, describeFailure, sanitizeDeadLetterError } from './dead-letter-redaction';
 export { JobRunner, JobTimeoutError, messageOf, REAL_HOOKS, type RunHooks, type RunReport } from './job-runner.service';
 export { InlineJobQueue } from './inline-job-queue';

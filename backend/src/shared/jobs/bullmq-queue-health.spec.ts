@@ -27,6 +27,7 @@ function driver(redisUrl = REDIS_URL, registry = new JobRegistry()): BullmqJobQu
     registry,
     new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()),
     redisUrl,
+    {},
     QUEUE,
   );
 }

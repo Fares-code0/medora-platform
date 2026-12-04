@@ -128,6 +128,8 @@ const RUNNABLE = [
   'idempotency.expiry-sweep',
   // ADR-051, #137 — bounds the now-durable dead-letter table.
   'jobs.dead-letter-retention-sweep',
+  // #138, ADR-052 — bounds the inline schedule-lease table.
+  'jobs.schedule-lease-retention-sweep',
   'notifications.delivery-run',
   'notifications.event-drain',
   // #87 — retention of account-link codes.

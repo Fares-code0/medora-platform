@@ -73,13 +73,14 @@ Applied whenever two documents disagree. Derived from the roadmap header, `PROJE
 | [ADR-049](#adr-049--patient-appointment-actions-booking-cancellation-reschedule-requests) | Patient Appointment Actions: Booking, Cancellation, Reschedule Requests | **Accepted** — owner decisions, 2026-11-26 (answers ADR-033 Q1/Q2) |
 | [ADR-050](#adr-050--patient-facing-information-layer-and-patient-ai) | Patient-Facing Information Layer and Patient AI | **Accepted** — owner decision, 2026-11-26 (ADR-031 stays proposed) |
 | [ADR-051](#adr-051--dead-letters-are-durable-in-postgresql) | Dead Letters Are Durable in PostgreSQL | **Proposed** (Backend, 2026-12-04) — accepted when its pull request is approved |
+| [ADR-052](#adr-052--inline-schedules-claim-each-slot-in-postgresql) | Inline Schedules Claim Each Slot in PostgreSQL | **Proposed** (Backend, 2026-12-04) — accepted when its pull request is approved; the boot-guard question in it is an owner decision |
 
 **Numbering notes (swept 2026-11-22).** ADR-042 is registered below. ADR-040 and ADR-041 remain
 Accepted with their full text in [`backend/docs/PENDING_ADRS.md`](../backend/docs/PENDING_ADRS.md).
 ADR-043 remains reserved by Phase 20 for a possible split of cross-hospital access and AI retention.
-ADR-044 to ADR-051 are registered (ADR-048, ADR-049 and ADR-050 allocated 2026-11-26 by the Patient App end-to-end work after the `CLAUDE.md` sweep found them free on every remote branch).
+ADR-044 to ADR-052 are registered (ADR-048, ADR-049 and ADR-050 allocated 2026-11-26 by the Patient App end-to-end work after the `CLAUDE.md` sweep found them free on every remote branch).
 
-The next unallocated number is **ADR-052**. (ADR-051 was allocated 2026-12-04 to durable dead letters, #137.) Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
+The next unallocated number is **ADR-053**. (ADR-052 was allocated 2026-12-04 to inline schedule slot leases, #138, after the sweep found it free on every remote branch. ADR-051 was allocated 2026-12-04 to durable dead letters, #137.) Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
 authorization enforcement after the sweep below found it free on every remote branch; ADR-046 was allocated 2026-11-23 to the stale role
 claim, audit F3, after the sweep below found it free on every remote branch; ADR-045 was allocated
 2026-11-21 to the refresh grace window the same way; ADR-044 was allocated 2026-10-24 to BR-DEC-002
@@ -5297,6 +5298,44 @@ not triage.
 - The release matches on the replay request's correlation id, which comes from the client's `X-Correlation-Id` (sanitized, 128 characters). Only the claim holder releases, so this is not exploitable, but the id is not a server secret.
 - An ambiguous enqueue failure (BullMQ `add` reached Redis and was then rejected to the caller) releases the claim although the job may have been queued, so a second replay can run the job twice. The jobs are idempotent sweeps; the claim cannot make this exactly-once.
 - The `job.replay` audit row is written after the claim and **remains** if the claim is then released; it records an attempt, not a completed replay.
+
+---
+
+## ADR-052 — Inline Schedules Claim Each Slot in PostgreSQL
+
+**Status:** Proposed (Backend, 2026-12-04); accepted when its pull request is approved. §6 is a recommendation for an owner decision, not a decision. **Issue:** #138. **Milestone:** M30.1.
+**Relates to:** ADR-041 (background jobs, two drivers), ADR-051 (durable dead letters; the same classification and privilege reasoning), ADR-042/047 (RLS classification).
+**Migration:** `20261204160000_job_schedule_leases`.
+
+### Context
+
+The inline driver's timers are process-local. Every replica with `JOBS_ENABLED=true` fired every schedule, and #164 made production refuse that unless the operator attests `JOBS_INLINE_SINGLE_INSTANCE=true`. The attestation is not enforced by anything: a rolling deploy that overlaps old and new schedulers, or a replica left with jobs enabled, still ran each slot twice.
+
+### Decision
+
+1. **Table.** `job_schedule_leases(job_name, slot_start, owner_instance, acquired_at, expires_at, finished_at)`, primary key `(job_name, slot_start)`, an index on `slot_start`, CHECKs that `expires_at` and `finished_at` are not before `acquired_at`. Every timestamp is the database's `now()`.
+2. **Claim.** Each timer fire is for the slot `nextRunAfter` computed (the epoch grid every replica shares). The replica inserts the slot with `ON CONFLICT DO NOTHING RETURNING`; only the replica that gets the row back runs. The same statement refuses the claim while another lease of the job is unfinished and unexpired (**no overlap**) and for a slot older than one already claimed (**no late catch-up**). Claims of one job are serialized by `pg_advisory_xact_lock` on the job name so that those two checks see concurrent claims of other slots; the lock is released at commit and never held while the job runs.
+3. **Expiry and takeover.** The owner renews `expires_at` (TTL 30 s, every 10 s) while the run, with its retries, lasts, and sets `finished_at` when it settles. A crashed owner's slot is **not re-run**; its lease stops blocking the next slot at most one TTL after its last renewal. A slot nobody claimed is **skipped, not caught up** (as both drivers already behaved, apart from BullMQ's one overdue occurrence); every registered sweep selects its work by predicate, so the next run does it.
+4. **Fail closed.** A claim that throws (database unreachable) runs nothing. Manual runs and replays take no lease (unchanged).
+5. **Why a row per slot and not `pg_try_advisory_lock`.** A session lock says "J is running now", not "slot S of J ran": a replica whose timer fires after the winner finished would take the free lock and run the slot again, and a session lock lives on a pooled connection. The row records the slot, survives the owner's crash, and makes the claim one atomic insert.
+6. **Boot guard: recommendation, owner decision.** The lease makes several inline schedulers run each scheduled slot once (tested with three schedulers over 100 slots, real timers, a crash, a long run and an overlapping deploy). The recommendation is that the production guard **could** accept `JOBS_DRIVER=inline` on several replicas without the attestation, i.e. the lease could replace `JOBS_INLINE_SINGLE_INSTANCE`. This change does **not** relax the guard; it still refuses an unattested inline schedule in production.
+7. **Classification and privileges.** Platform operations data (job name, slot time, an instance label of host name, pid and a random suffix; no hospital, no PHI): Internal/system, no RLS policy, like `job_dead_letters` (ADR-051 §2). The runtime role reaches it through the schema's default privileges (SELECT, INSERT, UPDATE, DELETE), which are exactly what it uses: claim (INSERT, and SELECT for `RETURNING`), renew and finish (UPDATE), retention (DELETE). No grant is added. Proven by `test/schedule-lease.e2e-spec.ts` under `npm run test:e2e:runtime-role`.
+8. **Retention.** `jobs.schedule-lease-retention-sweep`, hourly, deletes finished or expired leases whose slot is older than 7 days, in batches of 1000, at most 100 batches per run; a live lease is never deleted.
+9. **BullMQ boot.** Measured: with Redis unreachable `upsertJobScheduler` never settles, which held `onApplicationBootstrap` for ever. `BullmqJobQueue.start()` now waits at most 10 s, logs an error, and lets the API boot; the registration completes when Redis returns.
+
+### Consequences
+
+- Scheduled inline runs are single per slot across replicas without relying on the attestation; the guard is unchanged until the owner decides §6.
+- A run longer than its interval makes the next slots skip on every replica, where before each replica's own guard only skipped its own.
+- The table grows one row per scheduled run and is bounded by §8.
+
+### Limitations and open follow-ups
+
+- `JobRunner.withTimeout` does not cancel a timed-out handler. The lease is finished when the run settles, so a handler still running after its last timeout is no longer covered and can overlap the next slot (existing behaviour, PR #164).
+- A run that stops renewing without crashing (for example its database connection is lost for longer than the TTL) loses its lease while it may still be running; the next slot can then overlap it. Logged as `Lost the slot lease…` / `Could not renew…`.
+- Manual runs and replays are not leased and can overlap a scheduled run on another replica.
+- A slot fires only on replicas whose timer is armed; a slot during a deploy gap is skipped (§3).
+- The metrics counters remain process-local.
 
 ---
 

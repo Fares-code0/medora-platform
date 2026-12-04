@@ -40,6 +40,7 @@ const bullmq = (redisUrl: string) =>
     new JobRegistry(),
     new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()),
     redisUrl,
+    {},
     QUEUE,
   );
 
