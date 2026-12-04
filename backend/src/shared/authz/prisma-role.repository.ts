@@ -26,7 +26,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../database';
-import { DoctorVerificationStatus } from '../../generated/prisma/enums';
+import { type DoctorPracticeStatus, DoctorVerificationStatus } from '../../generated/prisma/enums';
 import type {
   PermissionOverrides,
   RoleRepository,
@@ -41,6 +41,17 @@ import { isPermission, type Permission } from './permission-catalogue';
  * type says the relations are never null, which holds for the foreign key
  * but not for a read that races a delete.
  */
+/** One row of `doctorStanding`'s read: the doctor, joined to one employment (or none). */
+interface DoctorStandingRow {
+  readonly deletedAt: Date | null;
+  readonly verificationStatus: string;
+  readonly practiceStatus: string;
+  readonly endedAt: Date | null;
+  readonly hospitalId: string | null;
+  readonly hospitalStatus: string | null;
+  readonly hospitalDeletedAt: Date | null;
+}
+
 interface MatrixRow {
   readonly role: { readonly code: string } | null;
   readonly permission: { readonly code: string } | null;
@@ -145,20 +156,61 @@ export class PrismaRoleRepository implements RoleRepository {
     return row?.hospitalId ?? null;
   }
 
+  /**
+   * One statement (#175). This runs on every clinical request (the F-09
+   * standing check), and the same read written as a nested Prisma select
+   * is three statements — the doctor, then the employments, then their
+   * hospitals — each a round trip, and under tenant context each its own
+   * `BEGIN` / `set_config` / `COMMIT`. The rows and the decision below are
+   * the same: the doctor whatever its `deleted_at` (`findUnique` is not
+   * soft-delete filtered, so the check is explicit), and their two latest
+   * employments by `started_at`, newest first, each with its hospital.
+   *
+   * The two doctor enums are stored under lower-case labels (`@map`), and
+   * `upper()` turns a label back into the Prisma enum name the checks below
+   * compare against. A label that ever stopped following that convention
+   * would compare unequal to `VERIFIED` / `ACTIVE` / `VACATION` and so fail
+   * closed (restricted), never open; the standing e2e suites
+   * would see every clinical doctor refused.
+   */
   private async doctorStanding(userId: string, hospitalId?: string): Promise<Standing> {
-    const doctor = await this.prisma.db.doctor.findUnique({
-      where: { userId },
-      select: {
-        deletedAt: true,
-        verificationStatus: true,
-        practiceStatus: true,
-        employments: {
-          select: { endedAt: true, hospitalId: true, hospital: { select: { status: true, deletedAt: true } } },
-          orderBy: { startedAt: 'desc' },
-          take: 2,
-        },
-      },
-    });
+    const rows = await this.prisma.$queryRaw<DoctorStandingRow[]>`
+      SELECT d.deleted_at AS "deletedAt",
+             upper(d.verification_status::text) AS "verificationStatus",
+             upper(d.practice_status::text) AS "practiceStatus",
+             e.ended_at AS "endedAt",
+             e.hospital_id::text AS "hospitalId",
+             h.status::text AS "hospitalStatus",
+             h.deleted_at AS "hospitalDeletedAt"
+        FROM doctors d
+        LEFT JOIN LATERAL (
+          SELECT ended_at, hospital_id, started_at
+            FROM doctor_employments
+           WHERE doctor_id = d.id
+           ORDER BY started_at DESC
+           LIMIT 2
+        ) e ON TRUE
+        LEFT JOIN hospitals h ON h.id = e.hospital_id
+       WHERE d.user_id = ${userId}::uuid
+       ORDER BY e.started_at DESC`;
+    const first = rows[0];
+    const doctor =
+      first === undefined
+        ? null
+        : {
+            deletedAt: first.deletedAt,
+            verificationStatus: first.verificationStatus,
+            practiceStatus: first.practiceStatus as DoctorPracticeStatus,
+            employments: rows
+              .filter(
+                (row): row is DoctorStandingRow & { hospitalId: string } => row.hospitalId !== null,
+              )
+              .map((row) => ({
+                endedAt: row.endedAt,
+                hospitalId: row.hospitalId,
+                hospital: { status: row.hospitalStatus, deletedAt: row.hospitalDeletedAt },
+              })),
+          };
     if (doctor === null || doctor.deletedAt !== null) return 'restricted';
 
     const active = doctor.employments.find((employment) => employment.endedAt === null);
