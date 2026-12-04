@@ -349,11 +349,43 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
   let appointmentCount = 0;
   let apt = 0;
   let batch: Prisma.AppointmentCreateManyInput[] = [];
+  // `appointments_no_overlap` (migration 20261113100000) refuses two live
+  // appointments (scheduled, confirmed, pending, …) of one doctor that
+  // overlap. Random half-hour starts with up to 45-minute visits, skewed
+  // onto a few doctors, collide within a few hundred rows, so every nightly
+  // run failed here before k6 started. A live appointment that would
+  // overlap moves to the doctor's next free half-hour start, from 08:00 to
+  // 16:30, rolling over to the next day. Past (completed, no-show,
+  // cancelled) rows are outside the constraint and keep their random slot,
+  // like real history. Row counts and status mix are unchanged.
+  const HALF_HOUR = 30 * 60 * 1_000;
+  const FIRST_START = 8 * 60 * 60 * 1_000;
+  const LAST_START = 16.5 * 60 * 60 * 1_000;
+  const liveBusy = new Map<string, [number, number][]>();
+  const bookLive = (doctorId: string, wanted: number, minutes: number): Date => {
+    let start = wanted;
+    for (;;) {
+      const dayStart = Math.floor(start / DAY) * DAY;
+      if (start - dayStart > LAST_START) {
+        start = dayStart + DAY + FIRST_START;
+        continue;
+      }
+      const end = start + minutes * 60 * 1_000;
+      const key = `${doctorId}|${String(dayStart)}`;
+      const busy = liveBusy.get(key) ?? [];
+      if (!busy.some(([from, to]) => start < to && from < end)) {
+        busy.push([start, end]);
+        liveBusy.set(key, busy);
+        return new Date(start);
+      }
+      start += HALF_HOUR;
+    }
+  };
   for (const [index, patient] of patients.entries()) {
     const count = Math.round(-Math.log(1 - random()) * v.appointmentsPerPatient);
     for (let k = 0; k < count; k += 1) {
       const day = Math.floor(random() * 790) - 730;
-      const startsAt = new Date(
+      let startsAt = new Date(
         Math.floor((now + day * DAY) / DAY) * DAY +
           (8 + Math.floor(random() * 18) / 2) * 60 * 60 * 1_000,
       );
@@ -370,13 +402,18 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
           : roll < 0.8
             ? 'CONFIRMED'
             : 'PENDING';
+      const doctorId = (primaryOf[index] as { id: string }).id;
+      // Drawn in the same order as before, so the seeded sequence is kept.
+      const visitTypeId = pick(visitTypes).id;
+      const durationMin = pick([15, 20, 30, 30, 45]);
+      if (!past) startsAt = bookLive(doctorId, startsAt.getTime(), durationMin);
       batch.push({
         publicId: `APT-${String(1_000_000 + apt++)}`,
         patientId: patient.id,
-        doctorId: (primaryOf[index] as { id: string }).id,
-        visitTypeId: pick(visitTypes).id,
+        doctorId,
+        visitTypeId,
         startsAt,
-        durationMin: pick([15, 20, 30, 30, 45]),
+        durationMin,
         status,
         priority: pick(['NORMAL', 'NORMAL', 'NORMAL', 'HIGH', 'URGENT', 'LOW'] as const),
         reason: pick(COMPLAINTS),
