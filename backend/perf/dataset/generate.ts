@@ -279,6 +279,33 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
   });
   log('doctors', doctors.length);
 
+  // ── Hospital and employments (multi-hospital model) ────────────────
+  // A doctor reaches clinical routes only with clinical standing: verified,
+  // actively practising, and an active employment at a hospital (owner
+  // decision #18; L6). Without it every route the k6 suite reads answers
+  // 403 `clinical_standing_required`. The data below is attributed to that
+  // hospital, through each patient's Hospital Medical Record (DR-05), as the
+  // application itself writes it.
+  const hospital = await prisma.hospital.create({
+    data: { publicId: 'hsp_perf', name: 'Perf Synthetic Hospital' },
+    select: { id: true },
+  });
+  await prisma.doctor.updateMany({
+    where: { id: { in: doctors.map((doctor) => doctor.id) } },
+    data: { verificationStatus: 'VERIFIED', practiceStatus: 'ACTIVE' },
+  });
+  await prisma.doctorEmployment.createMany({
+    data: doctors.map((doctor) => ({ doctorId: doctor.id, hospitalId: hospital.id })),
+  });
+  const employmentOf = new Map(
+    (
+      await prisma.doctorEmployment.findMany({
+        where: { hospitalId: hospital.id },
+        select: { id: true, doctorId: true },
+      })
+    ).map((employment) => [employment.doctorId, employment.id]),
+  );
+
   // ── Patients and their care relationships ──────────────────────────
   const mrns = new Set<string>();
   const patientRows: Prisma.PatientCreateManyInput[] = [];
@@ -326,6 +353,27 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
     orderBy: { publicId: 'asc' },
   });
   log('patients', patients.length);
+  for (let i = 0; i < patients.length; i += BATCH) {
+    await prisma.hospitalMedicalRecord.createMany({
+      data: patients
+        .slice(i, i + BATCH)
+        .map((patient) => ({ patientId: patient.id, hospitalId: hospital.id })),
+    });
+  }
+  const recordOf = new Map(
+    (
+      await prisma.hospitalMedicalRecord.findMany({
+        where: { hospitalId: hospital.id },
+        select: { id: true, patientId: true },
+      })
+    ).map((record) => [record.patientId, record.id]),
+  );
+  /** The hospital columns of a clinical row: the patient's record there, the doctor's employment. */
+  const at = (patientId: string, doctorId: string) => ({
+    hospitalId: hospital.id,
+    hospitalMedicalRecordId: recordOf.get(patientId) as string,
+    doctorEmploymentId: employmentOf.get(doctorId) as string,
+  });
 
   // A patient's primary doctor is skewed: a few doctors carry large lists.
   const primaryOf = patients.map(
@@ -334,10 +382,20 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
   const assignments: Prisma.PatientDoctorAssignmentCreateManyInput[] = [];
   patients.forEach((patient, index) => {
     const primary = primaryOf[index] as { id: string };
-    assignments.push({ patientId: patient.id, doctorId: primary.id, role: 'primary' });
+    assignments.push({
+      patientId: patient.id,
+      doctorId: primary.id,
+      role: 'primary',
+      ...at(patient.id, primary.id),
+    });
     if (random() < 0.15) {
       const other = pick(doctors);
-      if (other.id !== primary.id) assignments.push({ patientId: patient.id, doctorId: other.id });
+      if (other.id !== primary.id)
+        assignments.push({
+          patientId: patient.id,
+          doctorId: other.id,
+          ...at(patient.id, other.id),
+        });
     }
   });
   for (let i = 0; i < assignments.length; i += BATCH) {
@@ -411,6 +469,7 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
         publicId: `APT-${String(1_000_000 + apt++)}`,
         patientId: patient.id,
         doctorId,
+        ...at(patient.id, doctorId),
         visitTypeId,
         startsAt,
         durationMin,
@@ -446,6 +505,7 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
         publicId: `MR-${String(1_000_000 + recordRows.length)}`,
         patientId: patient.id,
         doctorId: doctor.id,
+        ...at(patient.id, doctor.id),
         visitDate,
         visitType: pick(visitTypes).name,
         chiefComplaint: pick(COMPLAINTS),
@@ -473,6 +533,7 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
         patientId: patient.id,
         medicationId: medication.id,
         prescribingDoctorId: doctor.id,
+        ...at(patient.id, doctor.id),
         strength: medication.strengths[0]?.strength ?? '500 mg',
         dosage: '1 tablet',
         frequency: 'Twice daily',
@@ -493,6 +554,7 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
         patientId: patient.id,
         testId: pick(labTests).id,
         orderedBy: doctor.id,
+        ...at(patient.id, doctor.id),
         clinicalIndication: 'Synthetic indication.',
         priority: pick(['ROUTINE', 'ROUTINE', 'ROUTINE', 'URGENT', 'STAT'] as const),
         status:
