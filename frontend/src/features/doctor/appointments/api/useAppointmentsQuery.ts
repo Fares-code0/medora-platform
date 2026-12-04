@@ -264,7 +264,10 @@ export function useRescheduleRequestsQuery(status: RescheduleRequestStatus = 'pe
     queryKey: [...rescheduleRequestsKey, status, page] as const,
     queryFn: () => rescheduleRequestService.list(status, page),
     staleTime: 30_000,
-    placeholderData: (previous) => previous,
+    // Paging within one status keeps the old page on screen (so the pager and
+    // focus stay put); a different status never shows another status's rows.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[rescheduleRequestsKey.length] === status ? previous : undefined,
   });
 }
 

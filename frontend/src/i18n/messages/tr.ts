@@ -578,6 +578,8 @@ export const tr: PartialMessages = {
   'appointments.column.department': 'Bölüm',
   'appointments.column.actions': 'İşlemler',
   'appointments.export.dateTime': 'Tarih ve saat',
+  'appointments.export.timeZone': 'Saat dilimi',
+  'appointments.export.deviceTime': 'Cihaz saati',
   'appointments.durationMinutes': { one: '{minutes} dk', other: '{minutes} dk' },
   'appointments.patient.femaleShort': 'K',
   'appointments.patient.maleShort': 'E',
@@ -704,6 +706,8 @@ export const tr: PartialMessages = {
   'appointments.booking.notBooked': 'Randevu oluşturulmadı',
   'appointments.booking.limitReached':
     'Bu hastanın izin verilen en fazla sayıda yaklaşan randevusu zaten var. Randevu oluşturulmadı.',
+  'appointments.booking.rateLimitedShortly':
+    'Biraz bekleyip tekrar deneyin. Girdileriniz değişmedi.',
   'appointmentDetail.zone.fallback':
     'Bu randevunun hastanesine ait saat dilimi kullanılamadığı için saatler platformun varsayılan saat diliminde ({zone}) gösteriliyor.',
   'appointmentDetail.zone.fallbackUnknown':
@@ -870,6 +874,10 @@ export const tr: PartialMessages = {
     'O gün çalışma saatlerinizin dışında ya da bir molayla çakışıyor.',
   'publishedSlots.conflict.outsideHoursHint':
     'Çalışma saatleriniz bu zamanı zaten kapsıyorsa çalışma saatlerinizi açıp yeniden kaydedin, ardından tekrar deneyin.',
+  'publishedSlots.conflict.availabilityLink': 'Çalışma saatlerini aç',
+  'publishedSlots.emptyGrid.title': 'Tanımlı çalışma saatiniz yok',
+  'publishedSlots.emptyGrid.body':
+    'Zaman dilimleri yalnızca çalışma saatleriniz içinde yayımlanabilir, bu yüzden henüz hiçbiri yayımlanamaz.',
   'publishedSlots.conflict.timeOff': 'İzin zamanınıza denk geliyor.',
   'publishedSlots.conflict.otherAppointment':
     'Ara süreniz dahil, başka bir randevunuzla çakışıyor.',
@@ -948,6 +956,15 @@ export const tr: PartialMessages = {
   'rescheduleRequests.error.stale':
     'Siz karar verirken randevu değişti. Liste yenilendi; tekrar deneyin.',
   'rescheduleRequests.error.generic': 'Hiçbir şey değiştirilmedi. Tekrar deneyin.',
+  'rescheduleRequests.filter.status': 'Durum',
+  'rescheduleRequests.empty.approved': 'Onaylanmış randevu değişikliği talebi yok',
+  'rescheduleRequests.empty.rejected': 'Reddedilmiş randevu değişikliği talebi yok',
+  'rescheduleRequests.empty.withdrawn': 'Geri çekilmiş randevu değişikliği talebi yok',
+  'rescheduleRequests.empty.superseded': 'Geçersiz kılınmış veya süresi dolmuş randevu değişikliği talebi yok',
+  'rescheduleRequests.field.hospital': 'Hastane',
+  'rescheduleRequests.field.doctor': 'Doktor',
+  'rescheduleRequests.error.noProfile':
+    'Hesabınızın doktor profili yok, bu yüzden gösterilecek bir kuyruk yok.',
   'rescheduleRequests.openAppointment': '{reference} randevusunu aç',
   'rescheduleRequests.bookError.title': 'Randevu defteriniz yüklenemedi',
   'rescheduleRequests.bookError.body':

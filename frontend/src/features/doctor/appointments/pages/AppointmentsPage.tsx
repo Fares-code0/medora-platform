@@ -30,14 +30,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import {
-  formatDateTime,
-  isolate,
-  isolateLtr,
-  useT,
-  type MessageKey,
-  type TranslateFn,
-} from '@/i18n';
+import { isolate, isolateLtr, useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 import { runExport, type ExportDataset } from '@/utils/export';
@@ -63,6 +56,7 @@ import { RescheduleDialog } from '../components/RescheduleDialog';
 import { useAppointmentListState, type AppointmentsView } from '../hooks/useAppointmentListState';
 import { useClinicZone } from '../hooks/useClinicZone';
 import { REJECT_CATEGORY_LABELS, type RejectCategory } from '../model/appointment-service';
+import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import { toActiveFilterChips } from '../model/filters';
 import { filterAppointments, sortAppointments, summarizeAppointments } from '../model/selectors';
 import { type Appointment, type AppointmentAction } from '../model/types';
@@ -150,7 +144,16 @@ type PendingDialog = {
   readonly appointment: Appointment;
 } | null;
 
-function appointmentsDataset(t: TranslateFn, rows: readonly Appointment[]): ExportDataset {
+/**
+ * Each row's "Date & time" is read on that appointment's own hospital clock
+ * (`timeZone`, #101), the clinic's for one that names none, and the zone is a
+ * column of its own — so a file spanning two hospitals is unambiguous.
+ */
+function appointmentsDataset(
+  t: TranslateFn,
+  rows: readonly Appointment[],
+  clinicZone: string | null,
+): ExportDataset {
   return {
     filename: 'medora-appointments',
     title: t('nav.appointments'),
@@ -159,6 +162,7 @@ function appointmentsDataset(t: TranslateFn, rows: readonly Appointment[]): Expo
       t('appointments.column.patient'),
       t('appointments.column.mrn'),
       t('appointments.export.dateTime'),
+      t('appointments.export.timeZone'),
       t('appointments.column.visitType'),
       t('appointments.column.department'),
       t('appointments.column.status'),
@@ -168,7 +172,8 @@ function appointmentsDataset(t: TranslateFn, rows: readonly Appointment[]): Expo
       a.id,
       a.patient.name,
       a.patient.mrn,
-      formatDateTime(a.dateTime),
+      `${formatDateIn(a.dateTime, a.timeZone ?? clinicZone)} ${formatTimeIn(a.dateTime, a.timeZone ?? clinicZone)}`,
+      a.timeZone ?? clinicZone ?? t('appointments.export.deviceTime'),
       a.visitType,
       a.department,
       a.status,
@@ -436,7 +441,7 @@ export function AppointmentsPage() {
                   />
                 </Tooltip>
                 <ExportButton
-                  getDataset={() => appointmentsDataset(t, sorted)}
+                  getDataset={() => appointmentsDataset(t, sorted, clinic.zone)}
                   onExported={(format) =>
                     toast({
                       variant: 'success',
@@ -507,7 +512,7 @@ export function AppointmentsPage() {
                       onClick={() => {
                         const selected = sorted.filter((a) => selectedIds.includes(a.id));
                         runExport('csv', {
-                          ...appointmentsDataset(t, selected),
+                          ...appointmentsDataset(t, selected, clinic.zone),
                           filename: 'medora-appointments-selected',
                         });
                         toast({

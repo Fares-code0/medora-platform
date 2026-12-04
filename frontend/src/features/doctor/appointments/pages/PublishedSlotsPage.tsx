@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 
 import { ArrowLeft, CalendarPlus, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { useToast } from '@/app/providers';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
@@ -18,7 +18,14 @@ import {
   RadioGroup,
   type BadgeVariant,
 } from '@/components/ui';
-import { formatDateWith, isolateLtr, useT, type MessageKey, type TranslateFn } from '@/i18n';
+import {
+  formatDateWith,
+  isolate,
+  isolateLtr,
+  useT,
+  type MessageKey,
+  type TranslateFn,
+} from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
@@ -29,7 +36,7 @@ import {
   useWithdrawSlotMutation,
 } from '../api/useAppointmentsQuery';
 import { zoneOrDevice, type WeeklyAvailability } from '../model/availability';
-import { clinicToday, instantForWallClock } from '../model/booking';
+import { clinicToday, hasWorkingHours, instantForWallClock } from '../model/booking';
 import { addDays, type DateKey } from '../model/calendar';
 import {
   MAX_SLOTS_PER_REQUEST,
@@ -90,7 +97,11 @@ const slotTime = (iso: string, zone: string | null) =>
   isolateLtr(formatIn(iso, zone, { hour: '2-digit', minute: '2-digit', hour12: false }));
 
 function refusalText(t: TranslateFn, refusal: Refusal, times: readonly string[]): string {
-  const sentence = t(refusal.key, refusal.params);
+  const base = t(refusal.key, refusal.params);
+  // A reason this client has no copy for keeps the server's own sentence (#95).
+  // Isolated: the server's sentence is English, and in an RTL locale its
+  // punctuation would otherwise reorder against the surrounding text.
+  const sentence = refusal.detail === undefined ? base : `${base} (${isolate(refusal.detail)})`;
   if (refusal.slotNumber === undefined) return sentence;
   const time = times[refusal.slotNumber - 1];
   return time === undefined
@@ -288,6 +299,18 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
     <>
       <Card>
         <Stack gap={4}>
+          {hasWorkingHours(availability) ? null : (
+            // An empty weekly grid: every slot would be refused as outside working hours.
+            <Alert variant="info" title={t('publishedSlots.emptyGrid.title')}>
+              {t('publishedSlots.emptyGrid.body')}{' '}
+              <Link
+                className="font-medium text-primary underline"
+                to={routes.doctor.settings('availability')}
+              >
+                {t('publishedSlots.conflict.availabilityLink')}
+              </Link>
+            </Alert>
+          )}
           <div>
             <h2 className="text-h5 font-semibold text-text-primary">
               {t('publishedSlots.form.title')}

@@ -117,6 +117,15 @@ describe('publishRefusal', () => {
     expect(publishRefusal(conflict(undefined))).toEqual({ key: 'publishedSlots.conflict.generic' });
   });
 
+  it('keeps the detail only as the fallback for a reason it has no copy for', () => {
+    expect(publishRefusal(conflict('brand_new_reason', '4'))).toEqual({
+      key: 'publishedSlots.conflict.generic',
+      slotNumber: 5,
+      detail: 'Slot 9: an English sentence the client must not parse',
+    });
+    expect(publishRefusal(conflict('time_off', '0')).detail).toBeUndefined();
+  });
+
   it('turns the 0-based slotIndex into a 1-based slot number', () => {
     expect(publishRefusal(conflict('overlaps_slot', '2'))).toEqual({
       key: 'publishedSlots.conflict.ownSlot',

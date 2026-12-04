@@ -315,6 +315,31 @@ describe('publishing', () => {
     expect(publish).toHaveBeenCalledTimes(1);
   });
 
+  it('hints at the working hours when the weekly grid is empty', async () => {
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    renderPage();
+    expect(
+      await screen.findByText('You have no working hours set', undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open working hours' })).toHaveAttribute(
+      'href',
+      '/doctor/settings/availability',
+    );
+  });
+
+  it('shows no empty-grid hint once a day has working hours', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue({
+      ...AVAILABILITY,
+      week: AVAILABILITY.week.map((day, index) =>
+        index === 0 ? { ...day, open: true, windows: [{ start: '09:00', end: '17:00' }] } : day,
+      ),
+    });
+    vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
+    renderPage();
+    await screen.findByLabelText(/^Date/, undefined, LOAD);
+    expect(screen.queryByText('You have no working hours set')).toBeNull();
+  });
+
   it('places a 422 on the field it names', async () => {
     vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));
     vi.spyOn(publishedSlotService, 'publish').mockRejectedValue(

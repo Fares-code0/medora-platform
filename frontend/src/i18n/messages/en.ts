@@ -683,6 +683,8 @@ export const en = {
   'appointments.column.department': 'Department',
   'appointments.column.actions': 'Actions',
   'appointments.export.dateTime': 'Date & time',
+  'appointments.export.timeZone': 'Time zone',
+  'appointments.export.deviceTime': 'Device time',
   'appointments.durationMinutes': { one: '{minutes} min', other: '{minutes} min' },
   'appointments.patient.age': { one: '{count}', other: '{count}' },
   'appointments.patient.ageSex': '{age} · {sex}',
@@ -1492,6 +1494,15 @@ export const en = {
   'rescheduleRequests.error.stale':
     'The appointment changed while you were deciding. The list has been refreshed; try again.',
   'rescheduleRequests.error.generic': 'Nothing was changed. Try again.',
+  'rescheduleRequests.filter.status': 'Status',
+  'rescheduleRequests.empty.approved': 'No approved reschedule requests',
+  'rescheduleRequests.empty.rejected': 'No rejected reschedule requests',
+  'rescheduleRequests.empty.withdrawn': 'No withdrawn reschedule requests',
+  'rescheduleRequests.empty.superseded': 'No superseded or expired reschedule requests',
+  'rescheduleRequests.field.hospital': 'Hospital',
+  'rescheduleRequests.field.doctor': 'Doctor',
+  'rescheduleRequests.error.noProfile':
+    'Your account has no doctor profile, so there is no queue to show.',
   'accountLink.title': 'Patient app account',
   'accountLink.description':
     "Link this record to the patient's Medora app account, at the desk, with the code the app shows and an identity document checked in person.",
@@ -1605,6 +1616,10 @@ export const en = {
     'It is outside your working hours for that day, or overlaps a break.',
   'publishedSlots.conflict.outsideHoursHint':
     'If your working hours already cover this time, open your working hours and save them again, then try once more.',
+  'publishedSlots.conflict.availabilityLink': 'Open working hours',
+  'publishedSlots.emptyGrid.title': 'You have no working hours set',
+  'publishedSlots.emptyGrid.body':
+    'Slots can only be published inside your working hours, so none can be published yet.',
   'publishedSlots.error.reload': 'Reload',
   'publishedSlots.conflict.appointment':
     'It overlaps appointment {reference}, including your buffer time.',
@@ -1739,6 +1754,8 @@ export const en = {
   'appointments.booking.notBooked': 'The appointment was not booked',
   'appointments.booking.limitReached':
     'This patient already has the maximum number of upcoming appointments allowed. Nothing was booked.',
+  'appointments.booking.rateLimitedShortly':
+    'Wait a moment, then try again. Your entries are unchanged.',
   'appointments.refusal.limitReached':
     'This patient already has the maximum number of upcoming appointments allowed. Nothing was changed.',
   'appointments.refusal.stale':
@@ -1765,6 +1782,7 @@ export const en = {
   'admin.refusal.notFound': 'That record is no longer on the platform. Refresh and try again.',
   'admin.refusal.sessionEnded': 'Your session has ended. Sign in again to continue.',
   'admin.refusal.rateLimited': 'Too many attempts. Try again in {seconds} seconds.',
+  'admin.refusal.rateLimitedShortly': 'Too many attempts. Try again shortly.',
   'admin.refusal.notConnected': 'This is not connected to the Medora server yet.',
   'admin.refusal.server': 'The server could not complete this ({ref}). Nothing was changed.',
   'admin.refusal.loadForbidden': 'Your account does not hold the permission this section needs.',

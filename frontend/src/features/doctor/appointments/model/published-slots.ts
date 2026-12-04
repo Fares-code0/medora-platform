@@ -160,6 +160,8 @@ export interface Refusal {
   readonly hint?: MessageKey;
   /** `409 employment_ended`: nothing can be published until the session is refreshed. */
   readonly employmentEnded?: boolean;
+  /** The server's own sentence, kept only for a reason this client has no copy for. */
+  readonly detail?: string;
 }
 
 /**
@@ -236,14 +238,17 @@ export function publishRefusal(error: unknown): Refusal {
         return { key: 'publishedSlots.error.employmentEnded', employmentEnded: true };
       }
       if (error.code === 'slot_conflict') {
-        const key =
-          reason === undefined || !Object.hasOwn(CONFLICT_REASON_KEYS, reason)
-            ? 'publishedSlots.conflict.generic'
-            : (CONFLICT_REASON_KEYS[reason] ?? 'publishedSlots.conflict.generic');
+        const known = reason !== undefined && Object.hasOwn(CONFLICT_REASON_KEYS, reason);
+        const key = known
+          ? (CONFLICT_REASON_KEYS[reason] ?? 'publishedSlots.conflict.generic')
+          : 'publishedSlots.conflict.generic';
         const slotNumber = slotNumberOf(error.fieldErrors);
         return {
           key,
           ...(slotNumber === undefined ? {} : { slotNumber }),
+          // A reason this client has no copy for keeps the server's sentence as
+          // the fallback (#95), rather than a bare "could not publish".
+          ...(known || reason === undefined ? {} : { detail: error.detail }),
           ...(reason === 'outside_working_hours'
             ? { hint: 'publishedSlots.conflict.outsideHoursHint' as const }
             : {}),

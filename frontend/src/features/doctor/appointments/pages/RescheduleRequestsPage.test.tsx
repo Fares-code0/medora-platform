@@ -11,7 +11,10 @@ import { routes } from '@/routes';
 import type { Permission } from '@/types/auth';
 
 import { MOCK_APPOINTMENTS } from '../model/mock-data';
-import type { RescheduleRequest } from '../model/reschedule-request-service';
+import type {
+  RescheduleRequest,
+  RescheduleRequestStatus,
+} from '../model/reschedule-request-service';
 import type { Appointment } from '../model/types';
 import { appointmentsRoutes } from '../routes';
 import { appointmentService, rescheduleRequestService } from '../service';
@@ -193,6 +196,7 @@ describe('the queue', () => {
     expect(
       await screen.findByRole('heading', { name: 'No pending reschedule requests' }, LOAD),
     ).toBeInTheDocument();
+    expect(screen.getByText(/the request appears here/)).toBeInTheDocument();
   });
 
   it('shows an error state with a retry', async () => {
@@ -398,6 +402,149 @@ describe('the queue — embedded rows (#94)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and move' }));
 
     expect(await screen.findByText(/This request expired/, undefined, LOAD)).toBeInTheDocument();
+  });
+});
+
+describe('the queue — status filter, row context and refusals (#94)', () => {
+  const EMBEDDED: RescheduleRequest = {
+    ...REQUEST,
+    context: {
+      patientName: 'Omar Saleh',
+      appointment: { startsAt: '2099-10-05T21:30:00.000Z', durationMin: 30 },
+      hospital: { name: 'Riyadh North', timezone: 'Asia/Riyadh' },
+      doctor: { name: 'Dr. Sara Nasser' },
+    },
+  };
+
+  async function chooseStatus(label: string) {
+    await userEvent.click(screen.getByRole('combobox', { name: 'Status' }));
+    await userEvent.click(await screen.findByRole('option', { name: label }));
+  }
+
+  it('names the hospital and the doctor from the row', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([EMBEDDED]));
+    renderQueue();
+
+    const row = await findRow();
+    expect(within(row).getByText('Riyadh North')).toBeInTheDocument();
+    expect(within(row).getByText('Dr. Sara Nasser')).toBeInTheDocument();
+  });
+
+  it("reads the chosen status, back on page 1, with that status's empty state", async () => {
+    stubBook();
+    const list = vi
+      .spyOn(rescheduleRequestService, 'list')
+      .mockImplementation((status: RescheduleRequestStatus, page: number) =>
+        Promise.resolve(
+          status === 'pending'
+            ? pageOf([{ ...EMBEDDED, id: `rr-p${String(page)}` }], page, 25)
+            : pageOf([]),
+        ),
+      );
+    renderQueue();
+
+    await findRow();
+    await userEvent.click(screen.getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith('pending', 2));
+
+    await chooseStatus('Rejected');
+    await waitFor(() => expect(list).toHaveBeenLastCalledWith('rejected', 1));
+    expect(
+      await screen.findByRole('heading', { name: 'No rejected reschedule requests' }, LOAD),
+    ).toBeInTheDocument();
+    // The "a request appears here" hint belongs to the pending queue only.
+    expect(screen.queryByText(/the request appears here/)).toBeNull();
+  });
+
+  it('omits the hospital row when the server has no hospital name', async () => {
+    stubBook();
+    const noHospital: RescheduleRequest = {
+      ...EMBEDDED,
+      context: { ...EMBEDDED.context!, hospital: { name: '', timezone: 'Asia/Riyadh' } },
+    };
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([noHospital]));
+    renderQueue();
+
+    const row = await findRow();
+    expect(within(row).queryByText('Hospital')).toBeNull();
+    expect(within(row).getByText('Dr. Sara Nasser')).toBeInTheDocument();
+  });
+
+  it('lists a decided status without decision buttons', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockImplementation(
+      (status: RescheduleRequestStatus) =>
+        Promise.resolve(
+          pageOf(
+            status === 'approved'
+              ? [{ ...EMBEDDED, status: 'approved', decidedAt: '2099-10-02T08:00:00.000Z' }]
+              : [],
+          ),
+        ),
+    );
+    renderQueue();
+
+    await screen.findByRole('heading', { name: 'No pending reschedule requests' }, LOAD);
+    await chooseStatus('Approved');
+    const list = await screen.findByRole('list', { name: 'Reschedule requests' }, LOAD);
+    const row = within(list).getAllByRole('listitem')[0] as HTMLElement;
+    expect(within(row).getByText('Approved')).toBeInTheDocument();
+    expect(within(row).queryByRole('button')).toBeNull();
+  });
+
+  it('says a 404 queue is an account with no doctor profile', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockRejectedValue(
+      Object.assign(new Error('x'), { kind: 'not_found' }),
+    );
+    renderQueue();
+
+    expect(
+      await screen.findByText(/no doctor profile, so there is no queue to show/, undefined, LOAD),
+    ).toBeInTheDocument();
+    // A retry cannot create a doctor profile.
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
+  });
+
+  it.each([
+    ['hospital_scope_required', /not assigned to a hospital desk/],
+    ['clinical_standing_required', /does not have access to this queue/],
+    ['forbidden', /does not have access to this queue/],
+  ])('words a 403 %s on a decision by its code', async (code, message) => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([EMBEDDED]));
+    vi.spyOn(rescheduleRequestService, 'approve').mockRejectedValue(
+      Object.assign(new Error('x'), { kind: 'forbidden', code }),
+    );
+    renderQueue();
+
+    const row = await findRow();
+    await userEvent.click(within(row).getByRole('button', { name: /^Approve the/ }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Move this appointment?' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Approve and move' }));
+
+    expect(await screen.findByText(message, undefined, LOAD)).toBeInTheDocument();
+  });
+
+  it('closes the reject dialog on 409 request_expired: nothing is left to reject', async () => {
+    stubBook();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([EMBEDDED]));
+    vi.spyOn(rescheduleRequestService, 'reject').mockRejectedValue(
+      Object.assign(new Error('x'), { kind: 'conflict', code: 'request_expired', detail: 'x' }),
+    );
+    renderQueue();
+
+    const row = await findRow();
+    await userEvent.click(within(row).getByRole('button', { name: /^Reject the/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Reject this reschedule request?' });
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Fully booked');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Reject request' }));
+
+    expect(await screen.findByText(/This request expired/, undefined, LOAD)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Reject this reschedule request?' })).toBeNull(),
+    );
   });
 });
 

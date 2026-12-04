@@ -508,7 +508,10 @@ export function bookingFailureFrom(error: unknown, refusedTime: string | null): 
       return {
         kind: 'general',
         title: 'Too many requests',
-        message: `Wait ${String(error.retryAfterSeconds)} seconds, then try again. Your entries are unchanged.`,
+        message:
+          error.retryAfterSeconds > 0
+            ? `Wait ${String(error.retryAfterSeconds)} seconds, then try again. Your entries are unchanged.`
+            : translate(formatLocale(), 'appointments.booking.rateLimitedShortly'),
       };
     case 'network':
       return {

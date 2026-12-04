@@ -55,8 +55,17 @@ describe('httpRescheduleRequestService', () => {
         patientName: 'Layla Haddad',
         appointment: { startsAt: '2099-10-05T09:00:00.000Z', durationMin: 30 },
         hospital: { name: 'Gaza North', timezone: 'Asia/Gaza' },
+        doctor: { name: 'Dr. Sara' },
       },
     });
+  });
+
+  it('reads a row without a doctor as naming none', async () => {
+    stubApi({
+      'GET /appointments/reschedule-requests': () => page([{ ...ROW, doctor: undefined }]),
+    });
+    const list = await httpRescheduleRequestService.list('pending', 1);
+    expect(list.items[0]?.context).not.toHaveProperty('doctor');
   });
 
   it('keeps only the embeds it shows: no MRN, phone, age or gender in the cache', async () => {
@@ -107,6 +116,19 @@ describe('httpRescheduleRequestService', () => {
       },
     );
   });
+
+  it.each(['hospital_scope_required', 'clinical_standing_required', 'forbidden'])(
+    'reports 403 %s with its code',
+    async (code) => {
+      stubApi({
+        'GET /appointments/reschedule-requests': () => json({ message: 'no', code }, 403),
+      });
+      await expect(httpRescheduleRequestService.list('pending', 1)).rejects.toMatchObject({
+        kind: 'forbidden',
+        code,
+      });
+    },
+  );
 
   it('approves with no body', async () => {
     const { requests } = stubApi({

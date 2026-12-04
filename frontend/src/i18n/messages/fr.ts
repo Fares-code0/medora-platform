@@ -596,6 +596,8 @@ export const fr: PartialMessages = {
   'appointments.column.department': 'Service',
   'appointments.column.actions': 'Actions',
   'appointments.export.dateTime': 'Date et heure',
+  'appointments.export.timeZone': 'Fuseau horaire',
+  'appointments.export.deviceTime': 'Heure de l’appareil',
   'appointments.patient.femaleShort': 'F',
   'appointments.patient.maleShort': 'H',
   'appointments.patient.female': 'Femme',
@@ -724,6 +726,8 @@ export const fr: PartialMessages = {
   'appointments.booking.notBooked': 'Le rendez-vous n’a pas été pris',
   'appointments.booking.limitReached':
     'Ce patient a déjà le nombre maximal de rendez-vous à venir autorisé. Aucun rendez-vous n’a été pris.',
+  'appointments.booking.rateLimitedShortly':
+    'Patientez un instant, puis réessayez. Vos saisies sont inchangées.',
   'appointmentDetail.zone.fallback':
     'Les horaires sont affichés dans le fuseau horaire par défaut de la plateforme ({zone}), car celui de l’hôpital de ce rendez-vous n’est pas disponible.',
   'appointmentDetail.zone.fallbackUnknown':
@@ -894,6 +898,10 @@ export const fr: PartialMessages = {
     'Il est en dehors de vos horaires de travail ce jour-là, ou chevauche une pause.',
   'publishedSlots.conflict.outsideHoursHint':
     'Si vos horaires de travail couvrent déjà ce créneau, ouvrez-les et enregistrez-les à nouveau, puis réessayez.',
+  'publishedSlots.conflict.availabilityLink': 'Ouvrir les horaires de travail',
+  'publishedSlots.emptyGrid.title': 'Vous n’avez défini aucun horaire de travail',
+  'publishedSlots.emptyGrid.body':
+    'Les créneaux ne peuvent être publiés que pendant vos horaires de travail ; aucun ne peut donc encore être publié.',
   'publishedSlots.conflict.timeOff': 'Il tombe pendant votre absence.',
   'publishedSlots.conflict.otherAppointment':
     'Il chevauche un autre de vos rendez-vous, temps tampon compris.',
@@ -972,6 +980,15 @@ export const fr: PartialMessages = {
   'rescheduleRequests.error.stale':
     'Le rendez-vous a changé pendant que vous décidiez. La liste a été actualisée ; réessayez.',
   'rescheduleRequests.error.generic': 'Rien n’a été modifié. Réessayez.',
+  'rescheduleRequests.filter.status': 'Statut',
+  'rescheduleRequests.empty.approved': 'Aucune demande de déplacement approuvée',
+  'rescheduleRequests.empty.rejected': 'Aucune demande de déplacement refusée',
+  'rescheduleRequests.empty.withdrawn': 'Aucune demande de déplacement retirée',
+  'rescheduleRequests.empty.superseded': 'Aucune demande de déplacement remplacée ou expirée',
+  'rescheduleRequests.field.hospital': 'Hôpital',
+  'rescheduleRequests.field.doctor': 'Médecin',
+  'rescheduleRequests.error.noProfile':
+    'Votre compte n’a pas de profil de médecin, il n’y a donc aucune file à afficher.',
   'rescheduleRequests.openAppointment': 'Ouvrir le rendez-vous {reference}',
   'rescheduleRequests.bookError.title': 'Impossible de charger votre agenda',
   'rescheduleRequests.bookError.body':

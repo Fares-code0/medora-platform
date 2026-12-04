@@ -14,6 +14,7 @@ import {
   ConfirmationDialog,
   Modal,
   Pagination,
+  Select,
   Textarea,
   type BadgeVariant,
 } from '@/components/ui';
@@ -31,6 +32,7 @@ import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import {
   REJECT_REASON_MAX,
   REJECT_REASON_MIN,
+  RESCHEDULE_REQUEST_STATUSES,
   type RescheduleRequest,
   type RescheduleRequestStatus,
 } from '../model/reschedule-request-service';
@@ -96,6 +98,30 @@ function statusBadge(request: RescheduleRequest): { key: MessageKey; variant: Ba
 const atIn = (iso: string, zone: string | null) =>
   `${formatDateIn(iso, zone)} ${formatTimeIn(iso, zone)}`;
 
+/** The empty state for each status the filter can show (#94). */
+const EMPTY_KEY: Readonly<Record<RescheduleRequestStatus, MessageKey>> = {
+  pending: 'rescheduleRequests.empty',
+  approved: 'rescheduleRequests.empty.approved',
+  rejected: 'rescheduleRequests.empty.rejected',
+  withdrawn: 'rescheduleRequests.empty.withdrawn',
+  superseded: 'rescheduleRequests.empty.superseded',
+};
+
+/**
+ * A 403 by its stable code (#94, D6): `hospital_scope_required` is a desk
+ * account with no hospital, and says so; every other 403 (`forbidden`,
+ * `clinical_standing_required`) is the general permission refusal.
+ */
+function forbiddenMessage(t: TranslateFn, code: string | undefined): string {
+  return code === 'hospital_scope_required'
+    ? t('rescheduleRequests.forbidden.noHospital')
+    : t('rescheduleRequests.forbidden.body');
+}
+
+function isRequestExpired(error: unknown): boolean {
+  return isApiError(error) && error.code === 'request_expired';
+}
+
 function isSlotTaken(error: unknown): boolean {
   return isApiError(error) && error.kind === 'conflict' && error.code === 'slot_taken';
 }
@@ -119,6 +145,7 @@ function refusalMessage(
   if (isApiError(error)) {
     // 503 `service_unavailable`: the doctor's schedule is locked mid-change.
     if (error.code === 'service_unavailable') return t('appointments.error.scheduleBusy');
+    if (error.kind === 'forbidden') return forbiddenMessage(t, error.code);
     if (error.kind === 'not_found') {
       return t(
         workspace === 'reception'
@@ -157,8 +184,10 @@ export function RescheduleRequestsPage({
   const t = useT();
   const navigate = useNavigate();
   const { toast } = useToast();
+  const [status, setStatus] = useState<RescheduleRequestStatus>('pending');
   const [page, setPage] = useState(1);
-  const query = useRescheduleRequestsQuery('pending', page);
+  const query = useRescheduleRequestsQuery(status, page);
+  const refused = query.isError && isApiError(query.error) && query.error.kind === 'forbidden';
   const rows = query.data?.items ?? [];
   /*
    * A page emptied under the doctor — the last row on page 2 decided, the
@@ -253,7 +282,22 @@ export function RescheduleRequestsPage({
           });
           toast({ variant: 'success', title: t('rescheduleRequests.toast.rejected') });
         },
-        onError: (error) => setRejectError(refusalMessage(t, error, workspace)),
+        onError: (error) => {
+          if (isRequestExpired(error)) {
+            // Nothing is left to reject (D7): close the dialog; the re-read list drops it.
+            setRejecting(null);
+            setReason('');
+            setReasonTouched(false);
+            setRejectError(null);
+            toast({
+              variant: 'error',
+              title: t('rescheduleRequests.toast.failed'),
+              description: refusalMessage(t, error, workspace),
+            });
+            return;
+          }
+          setRejectError(refusalMessage(t, error, workspace));
+        },
       },
     );
   };
@@ -314,192 +358,250 @@ export function RescheduleRequestsPage({
         ) : null}
 
         <Card>
-          {query.isPending || strandedPage || (rows.length === 0 && query.isPlaceholderData) ? (
-            <Stack gap={3} aria-busy="true" aria-label={t('rescheduleRequests.loading')}>
-              <Skeleton className="h-20 w-full" />
-              <Skeleton className="h-20 w-full" />
-            </Stack>
-          ) : query.isError && isApiError(query.error) && query.error.kind === 'forbidden' ? (
-            /*
-             * 403 (`forbidden`, `hospital_scope_required`,
-             * `clinical_standing_required`): this account may not use the
-             * queue. Retrying cannot change that, so no Retry is offered.
-             */
-            <ErrorState
-              title={t('rescheduleRequests.forbidden.title')}
-              description={
+          <Stack gap={4}>
+            {/* A refused queue (403) has nothing to filter: the filter is not offered. */}
+            {refused ? null : (
+              <Select
+                label={t('rescheduleRequests.filter.status')}
+                containerClassName="sm:max-w-xs"
+                options={RESCHEDULE_REQUEST_STATUSES.map((value) => ({
+                  value,
+                  label: t(STATUS_KEY[value]),
+                }))}
+                value={status}
+                onChange={(value) => {
+                  const next = RESCHEDULE_REQUEST_STATUSES.find((known) => known === value);
+                  if (next === undefined) return;
+                  setStatus(next);
+                  setPage(1);
+                }}
+              />
+            )}
+            {query.isPending || strandedPage || (rows.length === 0 && query.isPlaceholderData) ? (
+              <Stack gap={3} aria-busy="true" aria-label={t('rescheduleRequests.loading')}>
+                <Skeleton className="h-20 w-full" />
+                <Skeleton className="h-20 w-full" />
+              </Stack>
+            ) : query.isError && isApiError(query.error) && query.error.kind === 'forbidden' ? (
+              /*
+               * 403 (`forbidden`, `hospital_scope_required`,
+               * `clinical_standing_required`): this account may not use the
+               * queue. Retrying cannot change that, so no Retry is offered.
+               */
+              <ErrorState
+                title={t('rescheduleRequests.forbidden.title')}
                 // A desk account with no hospital affiliation: say what is missing.
-                query.error.code === 'hospital_scope_required'
-                  ? t('rescheduleRequests.forbidden.noHospital')
-                  : t('rescheduleRequests.forbidden.body')
-              }
-              headingLevel="h2"
-            />
-          ) : query.isError ? (
-            <ErrorState
-              title={t('rescheduleRequests.error')}
-              error={query.error}
-              onRetry={() => void query.refetch()}
-              headingLevel="h2"
-            />
-          ) : rows.length === 0 ? (
-            <EmptyState
-              icon={CalendarClock}
-              title={t('rescheduleRequests.empty')}
-              description={t('rescheduleRequests.emptyHint')}
-              headingLevel="h2"
-            />
-          ) : (
-            <>
-              <ul
-                className="flex flex-col divide-y divide-border"
-                aria-label={t('rescheduleRequests.listLabel')}
-              >
-                {rows.map((request) => {
-                  const appointment = appointments.get(request.appointmentId);
-                  const patient = patientLabel(t, request, appointment);
-                  const taken = slotTaken.has(request.id);
-                  return (
-                    <li key={request.id} className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p dir="auto" className="text-body-sm font-medium text-text-primary">
-                            {patient}
-                          </p>
-                          {atDesk && request.context === undefined ? null : atDesk ? (
-                            /*
-                             * The desk has no appointment-detail page, and the
-                             * doctor's is not one it may open: the reference
-                             * is shown, not linked. A bare row (no embedded
-                             * details) is already named "Appointment APT-…"
-                             * above, so the reference is not repeated.
-                             */
-                            <span
-                              className="mt-0.5 inline-block font-mono text-caption text-text-secondary"
-                              dir="ltr"
-                            >
-                              {request.appointmentId}
-                            </span>
-                          ) : (
-                            <Link
-                              to={routes.doctor.appointment(request.appointmentId)}
-                              className="mt-0.5 inline-block rounded font-mono text-caption text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
-                              dir="ltr"
-                              aria-label={t('rescheduleRequests.openAppointment', {
-                                reference: request.appointmentId,
-                              })}
-                            >
-                              {request.appointmentId}
-                            </Link>
-                          )}
+                description={forbiddenMessage(t, query.error.code)}
+                headingLevel="h2"
+              />
+            ) : query.isError ? (
+              <ErrorState
+                title={t('rescheduleRequests.error')}
+                // 404: a doctor account with no doctor profile has no queue to
+                // read (the server answers 404 to doctors only), and a retry
+                // cannot create one.
+                {...(isApiError(query.error) && query.error.kind === 'not_found'
+                  ? atDesk
+                    ? {}
+                    : { description: t('rescheduleRequests.error.noProfile') }
+                  : {})}
+                error={query.error}
+                {...(isApiError(query.error) && query.error.kind === 'not_found'
+                  ? {}
+                  : { onRetry: () => void query.refetch() })}
+                headingLevel="h2"
+              />
+            ) : rows.length === 0 ? (
+              <EmptyState
+                icon={CalendarClock}
+                title={t(EMPTY_KEY[status])}
+                // The hint describes a new request arriving: pending only.
+                {...(status === 'pending'
+                  ? { description: t('rescheduleRequests.emptyHint') }
+                  : {})}
+                headingLevel="h2"
+              />
+            ) : (
+              <>
+                <ul
+                  className="flex flex-col divide-y divide-border"
+                  aria-label={
+                    status === 'pending'
+                      ? t('rescheduleRequests.listLabel')
+                      : t('route.rescheduleRequests')
+                  }
+                >
+                  {rows.map((request) => {
+                    const appointment = appointments.get(request.appointmentId);
+                    const patient = patientLabel(t, request, appointment);
+                    const taken = slotTaken.has(request.id);
+                    return (
+                      <li
+                        key={request.id}
+                        className="flex flex-col gap-3 py-4 first:pt-0 last:pb-0"
+                      >
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p dir="auto" className="text-body-sm font-medium text-text-primary">
+                              {patient}
+                            </p>
+                            {atDesk && request.context === undefined ? null : atDesk ? (
+                              /*
+                               * The desk has no appointment-detail page, and the
+                               * doctor's is not one it may open: the reference
+                               * is shown, not linked. A bare row (no embedded
+                               * details) is already named "Appointment APT-…"
+                               * above, so the reference is not repeated.
+                               */
+                              <span
+                                className="mt-0.5 inline-block font-mono text-caption text-text-secondary"
+                                dir="ltr"
+                              >
+                                {request.appointmentId}
+                              </span>
+                            ) : (
+                              <Link
+                                to={routes.doctor.appointment(request.appointmentId)}
+                                className="mt-0.5 inline-block rounded font-mono text-caption text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
+                                dir="ltr"
+                                aria-label={t('rescheduleRequests.openAppointment', {
+                                  reference: request.appointmentId,
+                                })}
+                              >
+                                {request.appointmentId}
+                              </Link>
+                            )}
+                          </div>
+                          <Badge variant={statusBadge(request).variant}>
+                            {t(statusBadge(request).key)}
+                          </Badge>
                         </div>
-                        <Badge variant={statusBadge(request).variant}>
-                          {t(statusBadge(request).key)}
-                        </Badge>
-                      </div>
 
-                      <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-sm">
-                        <dt className="text-text-secondary">
-                          {t('rescheduleRequests.field.current')}
-                        </dt>
-                        <dd className="tabular-nums text-text-primary">
-                          {request.context !== undefined
-                            ? at(request.context.appointment.startsAt, request)
-                            : appointment === undefined
-                              ? t('rescheduleRequests.unavailable')
-                              : at(appointment.dateTime)}
-                        </dd>
-                        <dt className="text-text-secondary">
-                          {t('rescheduleRequests.field.requested')}
-                        </dt>
-                        <dd className="tabular-nums text-text-primary">
-                          {t('rescheduleRequests.requestedValue', {
-                            time: at(request.requestedSlot.startsAt, request),
-                            minutes: request.requestedSlot.durationMin,
-                          })}
-                        </dd>
-                        <dt className="text-text-secondary">
-                          {t('rescheduleRequests.field.received')}
-                        </dt>
-                        <dd className="tabular-nums text-text-primary">
-                          {at(request.createdAt, request)}
-                        </dd>
-                        {request.note === null ? null : (
-                          <>
-                            <dt className="text-text-secondary">
-                              {t('rescheduleRequests.field.note')}
-                            </dt>
-                            <dd className="whitespace-pre-line text-text-primary">
-                              {request.note}
-                            </dd>
-                          </>
-                        )}
-                      </dl>
+                        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-sm">
+                          {/* The server sends `name: ''` when the hospital row is gone. */}
+                          {request.context === undefined ||
+                          request.context.hospital.name === '' ? null : (
+                            <>
+                              <dt className="text-text-secondary">
+                                {t('rescheduleRequests.field.hospital')}
+                              </dt>
+                              <dd dir="auto" className="text-text-primary">
+                                {request.context.hospital.name}
+                              </dd>
+                            </>
+                          )}
+                          {request.context?.doctor === undefined ? null : (
+                            <>
+                              <dt className="text-text-secondary">
+                                {t('rescheduleRequests.field.doctor')}
+                              </dt>
+                              <dd dir="auto" className="text-text-primary">
+                                {request.context.doctor.name}
+                              </dd>
+                            </>
+                          )}
+                          <dt className="text-text-secondary">
+                            {t('rescheduleRequests.field.current')}
+                          </dt>
+                          <dd className="tabular-nums text-text-primary">
+                            {request.context !== undefined
+                              ? at(request.context.appointment.startsAt, request)
+                              : appointment === undefined
+                                ? t('rescheduleRequests.unavailable')
+                                : at(appointment.dateTime)}
+                          </dd>
+                          <dt className="text-text-secondary">
+                            {t('rescheduleRequests.field.requested')}
+                          </dt>
+                          <dd className="tabular-nums text-text-primary">
+                            {t('rescheduleRequests.requestedValue', {
+                              time: at(request.requestedSlot.startsAt, request),
+                              minutes: request.requestedSlot.durationMin,
+                            })}
+                          </dd>
+                          <dt className="text-text-secondary">
+                            {t('rescheduleRequests.field.received')}
+                          </dt>
+                          <dd className="tabular-nums text-text-primary">
+                            {at(request.createdAt, request)}
+                          </dd>
+                          {request.note === null ? null : (
+                            <>
+                              <dt className="text-text-secondary">
+                                {t('rescheduleRequests.field.note')}
+                              </dt>
+                              <dd className="whitespace-pre-line text-text-primary">
+                                {request.note}
+                              </dd>
+                            </>
+                          )}
+                        </dl>
 
-                      {atDesk && request.context === undefined ? (
-                        /*
-                         * The desk reads no clinic zone, so a row without its
-                         * hospital's falls to the device clock. Say so rather
-                         * than let it pass for the hospital's time.
-                         */
-                        <p data-zone-note="device" className="text-caption text-text-secondary">
-                          {t('rescheduleRequests.zone.device')}
-                        </p>
-                      ) : null}
+                        {atDesk && request.context === undefined ? (
+                          /*
+                           * The desk reads no clinic zone, so a row without its
+                           * hospital's falls to the device clock. Say so rather
+                           * than let it pass for the hospital's time.
+                           */
+                          <p data-zone-note="device" className="text-caption text-text-secondary">
+                            {t('rescheduleRequests.zone.device')}
+                          </p>
+                        ) : null}
 
-                      {taken ? (
-                        <Alert variant="warning" title={t('rescheduleRequests.slotTaken.title')}>
-                          {t('rescheduleRequests.slotTaken.body')}
-                        </Alert>
-                      ) : null}
+                        {taken ? (
+                          <Alert variant="warning" title={t('rescheduleRequests.slotTaken.title')}>
+                            {t('rescheduleRequests.slotTaken.body')}
+                          </Alert>
+                        ) : null}
 
-                      {request.status === 'pending' ? (
-                        <div className="flex flex-wrap gap-2">
-                          {taken ? null : (
+                        {request.status === 'pending' ? (
+                          <div className="flex flex-wrap gap-2">
+                            {taken ? null : (
+                              <Button
+                                size="sm"
+                                leadingIcon={Check}
+                                disabled={decide.isPending}
+                                onClick={() => setApproving(request)}
+                                aria-label={t('rescheduleRequests.approveLabel', {
+                                  patient: isolate(patient),
+                                })}
+                              >
+                                {t('rescheduleRequests.approve')}
+                              </Button>
+                            )}
                             <Button
                               size="sm"
-                              leadingIcon={Check}
+                              variant="secondary"
+                              leadingIcon={X}
                               disabled={decide.isPending}
-                              onClick={() => setApproving(request)}
-                              aria-label={t('rescheduleRequests.approveLabel', {
+                              onClick={() => {
+                                setRejectError(null);
+                                setRejecting(request);
+                              }}
+                              aria-label={t('rescheduleRequests.rejectLabel', {
                                 patient: isolate(patient),
                               })}
                             >
-                              {t('rescheduleRequests.approve')}
+                              {t('rescheduleRequests.reject')}
                             </Button>
-                          )}
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            leadingIcon={X}
-                            disabled={decide.isPending}
-                            onClick={() => {
-                              setRejectError(null);
-                              setRejecting(request);
-                            }}
-                            aria-label={t('rescheduleRequests.rejectLabel', {
-                              patient: isolate(patient),
-                            })}
-                          >
-                            {t('rescheduleRequests.reject')}
-                          </Button>
-                        </div>
-                      ) : null}
-                    </li>
-                  );
-                })}
-              </ul>
-              {query.data.totalPages > 1 ? (
-                <Pagination
-                  page={query.data.page}
-                  pageSize={query.data.pageSize}
-                  totalItems={query.data.totalItems}
-                  onPageChange={setPage}
-                  disabled={query.isFetching}
-                />
-              ) : null}
-            </>
-          )}
+                          </div>
+                        ) : null}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {query.data.totalPages > 1 ? (
+                  <Pagination
+                    page={query.data.page}
+                    pageSize={query.data.pageSize}
+                    totalItems={query.data.totalItems}
+                    onPageChange={setPage}
+                    disabled={query.isFetching}
+                  />
+                ) : null}
+              </>
+            )}
+          </Stack>
         </Card>
       </PageSections>
 

@@ -638,6 +638,26 @@ describe('Capability-gated staff routes', () => {
     });
   });
 
+  it('drops the reschedule-request nav entry and closes the route once appointments.manageOwn is revoked', async () => {
+    const router = await signInWithout('reception@medora.health', 'appointments.manageOwn');
+    await screen.findByRole('heading', { level: 1, name: 'Reception' }, { timeout: LAZY_ROUTE_MS });
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Navigation' });
+    expect(
+      within(within(dialog).getByRole('navigation', { name: 'Main' })).queryByRole('link', {
+        name: 'Reschedule Requests',
+      }),
+    ).toBeNull();
+    await userEvent.setup().keyboard('{Escape}');
+
+    await router.navigate(routes.reception.rescheduleRequests);
+
+    expect(
+      await screen.findByText(DENIED, undefined, { timeout: LAZY_ROUTE_MS }),
+    ).toBeInTheDocument();
+  });
+
   it('flips an open gated page to the 403 when a session refresh returns fewer permissions', async () => {
     const router = await signInAs('lab@medora.health');
     await screen.findByRole('heading', { level: 1, name: 'Laboratory' }, { timeout: LAZY_ROUTE_MS });

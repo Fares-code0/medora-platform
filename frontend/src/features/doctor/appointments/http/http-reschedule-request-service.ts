@@ -63,6 +63,11 @@ function contextOf(dto: Record<string, unknown>, what: string): RescheduleReques
   // An unusable zone degrades this row to the clinic's clock (as
   // `http-appointment-service` does) instead of refusing the whole page.
   const timezone = isUsableTimeZone(zone) ? zone : null;
+  // The doctor is optional: a row without one simply does not name them.
+  const doctor =
+    dto.doctor === undefined || dto.doctor === null
+      ? undefined
+      : { name: readString(asRecord(dto.doctor, `${what}.doctor`), 'name', `${what}.doctor`) };
   return {
     patientName: readString(patient, 'name', `${what}.patient`),
     appointment: {
@@ -70,6 +75,7 @@ function contextOf(dto: Record<string, unknown>, what: string): RescheduleReques
       durationMin: readNumber(appointment, 'durationMin', `${what}.appointment`),
     },
     hospital: { name: readString(hospital, 'name', `${what}.hospital`), timezone },
+    ...(doctor === undefined ? {} : { doctor }),
   };
 }
 

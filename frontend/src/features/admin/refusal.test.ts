@@ -30,6 +30,12 @@ describe('adminRefusal', () => {
     expect(adminRefusal(apiError({ kind: 'validation', fieldErrors: {} }))).toMatch(/not accept/);
   });
 
+  it('does not invent a wait when the server gave none', () => {
+    expect(adminRefusal(apiError({ kind: 'rate_limited', retryAfterSeconds: 0 }))).toBe(
+      'Too many attempts. Try again shortly.',
+    );
+  });
+
   it('words every other kind plainly, never as "API error"', () => {
     const cases: ApiError[] = [
       { kind: 'forbidden' },

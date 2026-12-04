@@ -6,6 +6,8 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers';
 import { isolateLtr, loadCatalogue, setFormatLocale, wallClockIn } from '@/i18n';
 import { setPreference } from '@/services/preferences';
+import { runExport } from '@/utils/export';
+import type * as ExportModule from '@/utils/export';
 
 import { WEEKDAYS, type WeeklyAvailability } from '../model/availability';
 import { clinicToday, instantForWallClock } from '../model/booking';
@@ -28,6 +30,12 @@ import { AppointmentsPage } from './AppointmentsPage';
  */
 
 const LOAD = { timeout: 10_000 };
+
+// The export's file writer, captured rather than run (jsdom has no downloads).
+vi.mock('@/utils/export', async (importOriginal) => ({
+  ...(await importOriginal<typeof ExportModule>()),
+  runExport: vi.fn(),
+}));
 
 beforeAll(() => {
   const proto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>;
@@ -513,6 +521,28 @@ describe('AppointmentsPage — the clinic’s time zone', () => {
     renderBook();
 
     expect(await screen.findByText(/22:00/, undefined, LOAD)).toBeInTheDocument();
+  });
+
+  it('exports each row on its own hospital clock, with the zone as its own column (#101)', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
+    // 08:00 UTC: 12:00 in Dubai (UTC+4), 22:00 on the clinic's (Kiritimati) clock.
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
+      appointment({ id: 'APT-4001', timeZone: 'Asia/Dubai' }),
+      appointment({ id: 'APT-4002', dateTime: '2099-10-09T08:30:00.000Z' }),
+    ]);
+    vi.mocked(runExport).mockClear();
+    renderBook();
+
+    await screen.findByText(/12:00/, undefined, LOAD);
+    await userEvent.click(screen.getByRole('button', { name: 'Export' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Export as CSV' }));
+
+    expect(runExport).toHaveBeenCalledTimes(1);
+    const dataset = vi.mocked(runExport).mock.calls[0]?.[1];
+    expect(dataset?.columns.slice(3, 5)).toEqual(['Date & time', 'Time zone']);
+    const byId = new Map(dataset?.rows.map((row) => [row[0], row]));
+    expect(byId.get('APT-4001')?.slice(3, 5)).toEqual(['Oct 9, 2099 12:00', 'Asia/Dubai']);
+    expect(byId.get('APT-4002')?.slice(3, 5)).toEqual(['Oct 9, 2099 22:30', ZONE]);
   });
 
   it('opens on tomorrow by the clinic’s clock and blocks the slot a booking holds on it', async () => {

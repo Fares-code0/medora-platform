@@ -68,6 +68,8 @@ export interface RescheduleRequestContext {
    * that row is shown on the clinic's clock rather than refusing the page.
    */
   readonly hospital: { readonly name: string; readonly timezone: string | null };
+  /** The appointment's doctor, when the row names one — what the desk reads it by. */
+  readonly doctor?: { readonly name: string };
 }
 
 /** One page of the queue — the standard list envelope. */

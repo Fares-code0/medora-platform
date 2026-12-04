@@ -269,6 +269,11 @@ describe('Queue and Waiting Room ownership', () => {
       'waiting-room',
       'patients',
     ]);
+    expect(item(receptionNavigation, 'reschedule-requests')).toMatchObject({
+      labelKey: 'nav.appointmentsRescheduleRequests',
+      path: '/reception/reschedule-requests',
+      requiredPermission: 'appointments.manageOwn',
+    });
     expect(item(receptionNavigation, 'queue')).toMatchObject({
       labelKey: 'nav.queue',
       path: '/reception/queue',

@@ -730,6 +730,8 @@ export const ar: Messages = {
   'appointments.column.department': 'القسم',
   'appointments.column.actions': 'الإجراءات',
   'appointments.export.dateTime': 'التاريخ والوقت',
+  'appointments.export.timeZone': 'المنطقة الزمنية',
+  'appointments.export.deviceTime': 'توقيت الجهاز',
   'appointments.durationMinutes': {
     zero: '{minutes} دقيقة',
     one: '{minutes} دقيقة',
@@ -1631,6 +1633,14 @@ export const ar: Messages = {
   'rescheduleRequests.error.stale':
     'تغيّر الموعد أثناء اتخاذك القرار. حُدّثت القائمة؛ حاول مرة أخرى.',
   'rescheduleRequests.error.generic': 'لم يتغيّر شيء. حاول مرة أخرى.',
+  'rescheduleRequests.filter.status': 'الحالة',
+  'rescheduleRequests.empty.approved': 'لا توجد طلبات تغيير موعد موافَق عليها',
+  'rescheduleRequests.empty.rejected': 'لا توجد طلبات تغيير موعد مرفوضة',
+  'rescheduleRequests.empty.withdrawn': 'لا توجد طلبات تغيير موعد مسحوبة',
+  'rescheduleRequests.empty.superseded': 'لا توجد طلبات تغيير موعد مستبدلة أو منتهية الصلاحية',
+  'rescheduleRequests.field.hospital': 'المستشفى',
+  'rescheduleRequests.field.doctor': 'الطبيب',
+  'rescheduleRequests.error.noProfile': 'ليس لحسابك ملف طبيب، لذا لا توجد قائمة لعرضها.',
   'accountLink.title': 'حساب المريض في التطبيق',
   'accountLink.description':
     'اربط هذا السجل بحساب المريض في تطبيق ميدورا من مكتب الاستقبال، بالرمز الذي يعرضه التطبيق وبعد التحقق من وثيقة هوية حضوريًا.',
@@ -1758,6 +1768,10 @@ export const ar: Messages = {
   'publishedSlots.conflict.outsideHours': 'يقع خارج ساعات عملك في ذلك اليوم، أو يتداخل مع استراحة.',
   'publishedSlots.conflict.outsideHoursHint':
     'إن كانت ساعات عملك تشمل هذا الوقت بالفعل، فافتح ساعات العمل واحفظها مرة أخرى، ثم أعد المحاولة.',
+  'publishedSlots.conflict.availabilityLink': 'فتح ساعات العمل',
+  'publishedSlots.emptyGrid.title': 'لم تحدّد ساعات عمل',
+  'publishedSlots.emptyGrid.body':
+    'لا يمكن نشر المواعيد إلا ضمن ساعات عملك، لذا لا يمكن نشر أي موعد بعد.',
   'publishedSlots.error.reload': 'إعادة التحميل',
   'publishedSlots.conflict.appointment': 'يتداخل مع الموعد {reference}، بما في ذلك وقت الفاصل.',
   'publishedSlots.conflict.ownSlot': 'يتداخل مع أحد مواعيدك المنشورة.',
@@ -1907,6 +1921,8 @@ export const ar: Messages = {
   'appointments.booking.notBooked': 'لم يُحجز الموعد',
   'appointments.booking.limitReached':
     'لدى هذا المريض بالفعل الحد الأقصى المسموح به من المواعيد القادمة. لم يُحجز شيء.',
+  'appointments.booking.rateLimitedShortly':
+    'انتظر قليلًا ثم حاول مرة أخرى. لم تتغير مدخلاتك.',
   'appointments.refusal.limitReached':
     'لدى هذا المريض بالفعل الحد الأقصى المسموح به من المواعيد القادمة. لم يتغيّر شيء.',
   'appointments.refusal.stale':
@@ -1931,6 +1947,7 @@ export const ar: Messages = {
   'admin.refusal.notFound': 'لم يعد هذا السجل موجودًا على المنصة. حدّث الصفحة ثم حاول مرة أخرى.',
   'admin.refusal.sessionEnded': 'انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة.',
   'admin.refusal.rateLimited': 'محاولات كثيرة جدًا. حاول مرة أخرى بعد {seconds} ثانية.',
+  'admin.refusal.rateLimitedShortly': 'محاولات كثيرة جدًا. حاول مرة أخرى بعد قليل.',
   'admin.refusal.notConnected': 'هذا غير متصل بخادم ميدورا بعد.',
   'admin.refusal.server': 'تعذّر على الخادم إكمال هذا ({ref}). لم يتغيّر شيء.',
   'admin.refusal.loadForbidden': 'لا يملك حسابك الصلاحية التي يتطلبها هذا القسم.',
