@@ -1501,8 +1501,6 @@ export const en = {
   'rescheduleRequests.empty.superseded': 'No superseded or expired reschedule requests',
   'rescheduleRequests.field.hospital': 'Hospital',
   'rescheduleRequests.field.doctor': 'Doctor',
-  'rescheduleRequests.error.noStanding':
-    'Your account does not currently have the clinical standing this action requires.',
   'rescheduleRequests.error.noProfile':
     'Your account has no doctor profile, so there is no queue to show.',
   'accountLink.title': 'Patient app account',

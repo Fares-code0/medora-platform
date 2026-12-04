@@ -934,6 +934,15 @@ export const fa: PartialMessages = {
   'rescheduleRequests.error.stale':
     'نوبت در حالی که تصمیم می‌گرفتید تغییر کرد. فهرست به‌روزرسانی شد؛ دوباره تلاش کنید.',
   'rescheduleRequests.error.generic': 'چیزی تغییر نکرد. دوباره تلاش کنید.',
+  'rescheduleRequests.filter.status': 'وضعیت',
+  'rescheduleRequests.empty.approved': 'هیچ درخواست تغییر نوبتِ تأییدشده‌ای وجود ندارد',
+  'rescheduleRequests.empty.rejected': 'هیچ درخواست تغییر نوبتِ ردشده‌ای وجود ندارد',
+  'rescheduleRequests.empty.withdrawn': 'هیچ درخواست تغییر نوبتِ پس‌گرفته‌شده‌ای وجود ندارد',
+  'rescheduleRequests.empty.superseded': 'هیچ درخواست تغییر نوبتِ جایگزین‌شده یا منقضی‌شده‌ای وجود ندارد',
+  'rescheduleRequests.field.hospital': 'بیمارستان',
+  'rescheduleRequests.field.doctor': 'پزشک',
+  'rescheduleRequests.error.noProfile':
+    'حساب شما پروفایل پزشک ندارد، بنابراین صفی برای نمایش وجود ندارد.',
   'rescheduleRequests.openAppointment': 'باز کردن نوبت {reference}',
   'rescheduleRequests.bookError.title': 'بارگذاری دفتر نوبت‌های شما ممکن نشد',
   'rescheduleRequests.bookError.body':

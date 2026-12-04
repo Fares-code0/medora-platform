@@ -972,6 +972,15 @@ export const fr: PartialMessages = {
   'rescheduleRequests.error.stale':
     'Le rendez-vous a changé pendant que vous décidiez. La liste a été actualisée ; réessayez.',
   'rescheduleRequests.error.generic': 'Rien n’a été modifié. Réessayez.',
+  'rescheduleRequests.filter.status': 'Statut',
+  'rescheduleRequests.empty.approved': 'Aucune demande de déplacement approuvée',
+  'rescheduleRequests.empty.rejected': 'Aucune demande de déplacement refusée',
+  'rescheduleRequests.empty.withdrawn': 'Aucune demande de déplacement retirée',
+  'rescheduleRequests.empty.superseded': 'Aucune demande de déplacement remplacée ou expirée',
+  'rescheduleRequests.field.hospital': 'Hôpital',
+  'rescheduleRequests.field.doctor': 'Médecin',
+  'rescheduleRequests.error.noProfile':
+    'Votre compte n’a pas de profil de médecin, il n’y a donc aucune file à afficher.',
   'rescheduleRequests.openAppointment': 'Ouvrir le rendez-vous {reference}',
   'rescheduleRequests.bookError.title': 'Impossible de charger votre agenda',
   'rescheduleRequests.bookError.body':

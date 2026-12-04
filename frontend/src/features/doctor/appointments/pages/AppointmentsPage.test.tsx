@@ -7,6 +7,7 @@ import { AppProviders } from '@/app/providers';
 import { isolateLtr, loadCatalogue, setFormatLocale, wallClockIn } from '@/i18n';
 import { setPreference } from '@/services/preferences';
 import { runExport } from '@/utils/export';
+import type * as ExportModule from '@/utils/export';
 
 import { WEEKDAYS, type WeeklyAvailability } from '../model/availability';
 import { clinicToday, instantForWallClock } from '../model/booking';
@@ -32,7 +33,7 @@ const LOAD = { timeout: 10_000 };
 
 // The export's file writer, captured rather than run (jsdom has no downloads).
 vi.mock('@/utils/export', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/utils/export')>()),
+  ...(await importOriginal<typeof ExportModule>()),
   runExport: vi.fn(),
 }));
 

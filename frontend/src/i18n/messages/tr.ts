@@ -948,6 +948,15 @@ export const tr: PartialMessages = {
   'rescheduleRequests.error.stale':
     'Siz karar verirken randevu değişti. Liste yenilendi; tekrar deneyin.',
   'rescheduleRequests.error.generic': 'Hiçbir şey değiştirilmedi. Tekrar deneyin.',
+  'rescheduleRequests.filter.status': 'Durum',
+  'rescheduleRequests.empty.approved': 'Onaylanmış randevu değişikliği talebi yok',
+  'rescheduleRequests.empty.rejected': 'Reddedilmiş randevu değişikliği talebi yok',
+  'rescheduleRequests.empty.withdrawn': 'Geri çekilmiş randevu değişikliği talebi yok',
+  'rescheduleRequests.empty.superseded': 'Geçersiz kılınmış veya süresi dolmuş randevu değişikliği talebi yok',
+  'rescheduleRequests.field.hospital': 'Hastane',
+  'rescheduleRequests.field.doctor': 'Doktor',
+  'rescheduleRequests.error.noProfile':
+    'Hesabınızın doktor profili yok, bu yüzden gösterilecek bir kuyruk yok.',
   'rescheduleRequests.openAppointment': '{reference} randevusunu aç',
   'rescheduleRequests.bookError.title': 'Randevu defteriniz yüklenemedi',
   'rescheduleRequests.bookError.body':

@@ -30,13 +30,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import {
-  isolate,
-  isolateLtr,
-  useT,
-  type MessageKey,
-  type TranslateFn,
-} from '@/i18n';
+import { isolate, isolateLtr, useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 import { runExport, type ExportDataset } from '@/utils/export';
@@ -61,8 +55,8 @@ import { ReasonDialog } from '../components/ReasonDialog';
 import { RescheduleDialog } from '../components/RescheduleDialog';
 import { useAppointmentListState, type AppointmentsView } from '../hooks/useAppointmentListState';
 import { useClinicZone } from '../hooks/useClinicZone';
-import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import { REJECT_CATEGORY_LABELS, type RejectCategory } from '../model/appointment-service';
+import { formatDateIn, formatTimeIn } from '../model/clinic-time';
 import { toActiveFilterChips } from '../model/filters';
 import { filterAppointments, sortAppointments, summarizeAppointments } from '../model/selectors';
 import { type Appointment, type AppointmentAction } from '../model/types';

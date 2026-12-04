@@ -430,7 +430,7 @@ describe('the queue — status filter, row context and refusals (#94)', () => {
     expect(within(row).getByText('Dr. Sara Nasser')).toBeInTheDocument();
   });
 
-  it('reads the chosen status, back on page 1, with that status\'s empty state', async () => {
+  it("reads the chosen status, back on page 1, with that status's empty state", async () => {
     stubBook();
     const list = vi
       .spyOn(rescheduleRequestService, 'list')
@@ -490,7 +490,7 @@ describe('the queue — status filter, row context and refusals (#94)', () => {
 
   it.each([
     ['hospital_scope_required', /not assigned to a hospital desk/],
-    ['clinical_standing_required', /clinical standing this action requires/],
+    ['clinical_standing_required', /does not have access to this queue/],
     ['forbidden', /does not have access to this queue/],
   ])('words a 403 %s on a decision by its code', async (code, message) => {
     stubBook();

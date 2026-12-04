@@ -331,9 +331,7 @@ describe('publishing', () => {
     vi.spyOn(availabilityService, 'get').mockResolvedValue({
       ...AVAILABILITY,
       week: AVAILABILITY.week.map((day, index) =>
-        index === 0
-          ? { ...day, open: true, windows: [{ start: '09:00', end: '17:00' }] }
-          : day,
+        index === 0 ? { ...day, open: true, windows: [{ start: '09:00', end: '17:00' }] } : day,
       ),
     });
     vi.spyOn(publishedSlotService, 'list').mockResolvedValue(pageOf([]));

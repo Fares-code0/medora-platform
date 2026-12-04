@@ -1640,8 +1640,6 @@ export const ar: Messages = {
   'rescheduleRequests.empty.superseded': 'لا توجد طلبات تغيير موعد مستبدلة أو منتهية الصلاحية',
   'rescheduleRequests.field.hospital': 'المستشفى',
   'rescheduleRequests.field.doctor': 'الطبيب',
-  'rescheduleRequests.error.noStanding':
-    'لا يملك حسابك حاليًا الصفة السريرية التي يتطلبها هذا الإجراء.',
   'rescheduleRequests.error.noProfile': 'ليس لحسابك ملف طبيب، لذا لا توجد قائمة لعرضها.',
   'accountLink.title': 'حساب المريض في التطبيق',
   'accountLink.description':
