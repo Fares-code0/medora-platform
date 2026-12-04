@@ -52,6 +52,8 @@ export const OWNER_CONNECTION_SPECS: Readonly<Record<string, string>> = {
     'rotates keys in a fresh isolated database where the runtime role is not provisioned; rotation is an owner operation',
   'seed-reference-data.e2e-spec.ts':
     'runs the owner-only seed against the database and asserts its rows',
+  'multihospital-seed.e2e-spec.ts':
+    'runs the multi-hospital development seed (an owner operation, like the reference seed) in a transaction that is always rolled back',
   'permission-version.e2e-spec.ts':
     'asserts owner-side trigger behaviour (authz_version) with owner fixtures',
   'schema-adr010.e2e-spec.ts':
@@ -86,6 +88,8 @@ export const DATABASE_CLIENT_FILES: Readonly<Record<string, string>> = {
     'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
   'envelope-key-rotation-safety.e2e-spec.ts':
     'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
+  'appointment-open-cap-connection.e2e-spec.ts':
+    'a one-connection pool built from E2E_RUNTIME_DATABASE_URL (the runtime role, tenant context on) when the mode is on, the owner URL otherwise: it proves the cap count needs no second connection',
 };
 
 export function runtimeRoleRequired(): boolean {
