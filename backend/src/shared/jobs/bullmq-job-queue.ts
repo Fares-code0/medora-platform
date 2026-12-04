@@ -39,7 +39,7 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
-import { Queue, Worker, type Job, type MinimalJob } from 'bullmq';
+import { Queue, Worker, type Job, type MinimalJob, type WorkerOptions } from 'bullmq';
 
 import { JobRegistry } from './job-registry.service';
 import { JobRunner, messageOf } from './job-runner.service';
@@ -54,6 +54,25 @@ interface JobData {
   readonly trigger: JobTrigger;
 }
 
+/**
+ * How long `start()` waits for the broker to accept the schedulers before
+ * letting the application finish booting (#138).
+ *
+ * Measured on bullmq 6.3.8: with Redis unreachable, `upsertJobScheduler`
+ * neither resolves nor rejects; ioredis keeps the command in its offline
+ * queue and reconnects for ever. Awaited without a bound, that held
+ * `onApplicationBootstrap`, so the API never started listening. The
+ * registration is not abandoned after the wait: it completes when Redis
+ * comes back (`bullmq-job-queue.spec.ts`).
+ */
+export const BROKER_START_WAIT_MS = 10_000;
+
+/** Test seams only; production uses BullMQ's defaults and `BROKER_START_WAIT_MS`. */
+export interface BullmqTuning {
+  readonly worker?: Pick<WorkerOptions, 'lockDuration' | 'stalledInterval' | 'maxStalledCount'>;
+  readonly startWaitMs?: number;
+}
+
 @Injectable()
 export class BullmqJobQueue implements JobQueuePort {
   readonly driver = 'bullmq' as const;
@@ -66,6 +85,7 @@ export class BullmqJobQueue implements JobQueuePort {
     private readonly registry: JobRegistry,
     private readonly runner: JobRunner,
     private readonly redisUrl: string,
+    private readonly tuning: BullmqTuning = {},
   ) {}
 
   async start(): Promise<void> {
@@ -76,6 +96,7 @@ export class BullmqJobQueue implements JobQueuePort {
     this.queue = new Queue<JobData>(QUEUE_NAME, { connection });
     this.worker = new Worker<JobData>(QUEUE_NAME, (job) => this.process(job), {
       connection,
+      ...this.tuning.worker,
       settings: {
         // The ceiling `RetryPolicy` declares and BullMQ's own
         // `exponential` does not have — see the header.
@@ -117,7 +138,49 @@ export class BullmqJobQueue implements JobQueuePort {
       this.logger.error({ err: messageOf(error) }, 'The job broker reported an error');
     });
 
-    await this.registerSchedulers();
+    await this.registerWithinBound();
+  }
+
+  /**
+   * Registers the schedulers, but waits at most `BROKER_START_WAIT_MS` for
+   * it. Past that the API keeps booting with jobs not yet scheduled, logs an
+   * error, and the pending registration finishes when the broker returns.
+   */
+  private async registerWithinBound(): Promise<void> {
+    const waitMs = this.tuning.startWaitMs ?? BROKER_START_WAIT_MS;
+    let timer: NodeJS.Timeout | undefined;
+    const registration = this.registerSchedulers().then(
+      () => 'registered' as const,
+      (error: unknown) => {
+        this.logger.error(
+          { err: messageOf(error) },
+          'Could not register the repeatable jobs with the broker',
+        );
+
+        return 'failed' as const;
+      },
+    );
+    const waited = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => {
+        resolve('timeout');
+      }, waitMs);
+      timer.unref();
+    });
+
+    const result = await Promise.race([registration, waited]);
+
+    if (timer !== undefined) clearTimeout(timer);
+
+    if (result === 'timeout') {
+      this.logger.error(
+        { waitMs },
+        'The job broker did not answer at boot; the API continues without schedules until it does',
+      );
+      void registration.then((late) => {
+        if (late === 'registered')
+          this.logger.log('Registered the repeatable jobs once the broker answered');
+      });
+    }
   }
 
   async stop(): Promise<void> {
