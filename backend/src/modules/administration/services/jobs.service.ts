@@ -9,7 +9,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
@@ -38,6 +38,8 @@ import type {
 
 @Injectable()
 export class JobsService {
+  private readonly logger = new Logger('JobsService');
+
   constructor(
     private readonly registry: JobRegistry,
     private readonly metrics: JobMetricsService,
@@ -119,9 +121,9 @@ export class JobsService {
    * correlation id) and the error propagates, so the operator can retry; a
    * claim that stayed would make the failure unreplayable and silent. If
    * the release itself fails the entry stays marked replayed — the
-   * conservative side: a job is never run twice by a retry, and the
-   * failure is still in the table with `replayed_at` set for an operator
-   * to see.
+   * conservative side: a job is never run twice by a retry — and the
+   * failure is logged and counted (`replayReleaseFailures`); the manual
+   * reset is in ADR-051.
    */
   async replay(
     user: AuthenticatedUser,
@@ -157,7 +159,20 @@ export class JobsService {
 
       await this.queue.enqueue(claimed.job, 'replay');
     } catch (error) {
-      await this.deadLetters.releaseReplay(id, claim).catch(() => undefined);
+      await this.deadLetters.releaseReplay(id, claim).catch((releaseError: unknown) => {
+        // Never silent: the entry now reads "replayed" though nothing ran.
+        // Class and correlation id only — no message, which could quote a row.
+        this.metrics.replayReleaseFailed(claimed.job);
+        this.logger.error(
+          {
+            deadLetterId: id,
+            job: claimed.job,
+            correlationId,
+            releaseError: releaseError instanceof Error ? releaseError.name : 'UnknownError',
+          },
+          'A dead-letter replay failed and its claim could not be released; reset it manually (ADR-051)',
+        );
+      });
 
       throw error;
     }
@@ -206,6 +221,7 @@ function toMetricsView(metrics: JobMetrics): JobMetricsView {
     failedAttempts: metrics.failedAttempts,
     deadLettered: metrics.deadLettered,
     deadLetterWriteFailures: metrics.deadLetterWriteFailures,
+    replayReleaseFailures: metrics.replayReleaseFailures,
     lastRunAt: metrics.lastRunAt?.toISOString() ?? null,
     lastDurationMs: metrics.lastDurationMs,
     lastOutcome: metrics.lastOutcome,

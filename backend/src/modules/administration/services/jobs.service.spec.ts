@@ -16,7 +16,9 @@ import { JobsService } from './jobs.service';
 
 const user = { id: 'u-1', role: 'admin', sessionId: 's-1' } as AuthenticatedUser;
 
-async function build(options: { auditFails?: boolean; enqueueFails?: boolean } = {}) {
+async function build(
+  options: { auditFails?: boolean; enqueueFails?: boolean; releaseFails?: boolean } = {},
+) {
   const registry = new JobRegistry();
   registry.register({
     name: 'test.sweep',
@@ -27,6 +29,8 @@ async function build(options: { auditFails?: boolean; enqueueFails?: boolean } =
     handler: () => Promise.resolve({}),
   });
   const store = new InMemoryDeadLetterStore();
+  if (options.releaseFails) store.releaseReplay = () => Promise.reject(new Error('db down'));
+  const metrics = new JobMetricsService();
   const audits: unknown[] = [];
   const enqueued: string[] = [];
   const queue = {
@@ -46,7 +50,7 @@ async function build(options: { auditFails?: boolean; enqueueFails?: boolean } =
   } as unknown as AuditDispatcher;
   const service = new JobsService(
     registry,
-    new JobMetricsService(),
+    metrics,
     store,
     { jobsEnabled: false } as ConfigService,
     queue,
@@ -61,7 +65,7 @@ async function build(options: { auditFails?: boolean; enqueueFails?: boolean } =
     trigger: 'schedule',
   });
 
-  return { service, store, audits, enqueued, entry };
+  return { service, store, audits, enqueued, entry, metrics };
 }
 
 describe('JobsService.replay (ADR-051)', () => {
@@ -116,6 +120,16 @@ describe('JobsService.replay (ADR-051)', () => {
 
     expect(enqueued).toEqual([]);
     expect(await store.list()).toHaveLength(1);
+  });
+
+  it('counts and reports a release that failed, and still surfaces the original error', async () => {
+    const { service, store, entry, metrics } = await build({ enqueueFails: true, releaseFails: true });
+
+    await expect(service.replay(user, entry.id, 'req-1')).rejects.toThrow('broker down');
+
+    expect(metrics.snapshot('test.sweep').replayReleaseFailures).toBe(1);
+    // Conservative: nothing re-ran, and the entry stays claimed for manual reset.
+    expect(await store.list()).toHaveLength(0);
   });
 
   it('answers 404 for an unknown id', async () => {

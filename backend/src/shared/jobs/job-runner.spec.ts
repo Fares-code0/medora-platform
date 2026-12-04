@@ -196,12 +196,30 @@ describe('a dead letter that cannot be stored (ADR-051)', () => {
 });
 
 describe('messageOf', () => {
+  it('redacts before it caps, so a cut cannot leave the head of a secret', () => {
+    const raw = `${'x '.repeat(147)}password=${'S'.repeat(40)}`;
+
+    expect(messageOf(new Error(raw))).not.toContain('SSSS');
+  });
+
+  it('never reads a database error\'s message', () => {
+    const error = Object.assign(new Error('Invalid `prisma.patient.create()` invocation: firstName: "Maria"'), {
+      code: 'P2002',
+      meta: { target: ['national_id'] },
+    });
+
+    expect(messageOf(error)).not.toContain('Maria');
+    expect(messageOf(error)).toContain('P2002');
+  });
+
   it('caps a long provider message', () => {
     // A Prisma error's message can run to hundreds of characters of
     // query text — unreadable on an operations screen, and the one place
     // a column value could reach a log line.
-    expect(messageOf(new Error('x'.repeat(500)))).toHaveLength(301);
-    expect(messageOf(new Error('x'.repeat(500)))).toMatch(/…$/);
+    // Words, not one unbroken run: a 32+ character run is now redacted as a
+    // probable key before it is capped (ADR-051).
+    expect(messageOf(new Error('word '.repeat(100)))).toHaveLength(301);
+    expect(messageOf(new Error('word '.repeat(100)))).toMatch(/…$/);
   });
 
   it('collapses whitespace so a stacked message stays one line', () => {

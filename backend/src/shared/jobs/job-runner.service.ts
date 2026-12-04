@@ -31,6 +31,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { runOutsideRequestScope } from '../authz/request-scope';
 import { runAsSystem } from '../database';
 
+import { describeFailure } from './dead-letter-redaction';
 import { DeadLetterStore } from './dead-letter.store';
 import { JobMetricsService } from './job-metrics.service';
 import { backoffDelayMs } from './retry-policy';
@@ -306,10 +307,11 @@ export class JobRunner {
 const MAX_ERROR_CHARS = 300;
 
 export function messageOf(error: unknown): string {
-  const raw = error instanceof Error ? error.message : String(error);
-  const trimmed = raw.replaceAll(/\s+/g, ' ').trim();
-
-  if (trimmed.length === 0) return 'The job failed without a message.';
+  // Classified and redacted FIRST, then capped: a cut can never leave the
+  // head of a secret, and a database error's row text is never read
+  // (`describeFailure`, ADR-051). The same text feeds the log, the metrics
+  // `lastError` and the dead letter.
+  const trimmed = describeFailure(error);
 
   return trimmed.length > MAX_ERROR_CHARS ? `${trimmed.slice(0, MAX_ERROR_CHARS)}…` : trimmed;
 }

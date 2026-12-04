@@ -184,6 +184,8 @@ export interface JobMetrics {
   readonly deadLettered: number;
   /** Dead letters PostgreSQL refused to store (ADR-051). */
   readonly deadLetterWriteFailures: number;
+  /** Replays whose claim could not be released after a failure (ADR-051). */
+  readonly replayReleaseFailures: number;
   readonly lastRunAt: Date | null;
   readonly lastDurationMs: number | null;
   readonly lastOutcome: JobOutcome | null;

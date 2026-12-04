@@ -263,8 +263,9 @@ model IdempotencyRecord {
 /// #137). Durable and shared by every API instance.
 ///
 /// A platform operations table, not clinical data: no `hospital_id` and no
-/// RLS policy — the same classification as `idempotency_records` and
-/// `platform_settings` (RLS_DESIGN.md, Appendix A). It holds a job name, a
+/// RLS policy — classified like `platform_settings` (RLS_DESIGN.md,
+/// Appendix A); a defence-in-depth platform-scope policy is an open
+/// follow-up (ADR-051). It holds a job name, a
 /// correlation id, counters and a *sanitized, bounded* error message
 /// (`sanitizeDeadLetterError`); never a payload, a stack or a credential.
 ///

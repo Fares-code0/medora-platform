@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEAD_LETTER_ERROR_MAX_CHARS, sanitizeDeadLetterError } from './dead-letter-redaction';
+import { DEAD_LETTER_ERROR_MAX_CHARS, describeFailure, sanitizeDeadLetterError } from './dead-letter-redaction';
 
 describe('sanitizeDeadLetterError (ADR-051)', () => {
   it('keeps an ordinary message untouched', () => {
@@ -55,5 +55,110 @@ describe('sanitizeDeadLetterError (ADR-051)', () => {
     const out = sanitizeDeadLetterError(raw);
 
     expect(out).not.toContain('SSSS');
+  });
+});
+
+describe('sanitizeDeadLetterError — review H1', () => {
+  it.each([
+    ['a JSON password', '{"password":"hunter2"}', 'hunter2'],
+    ['a JSON password with a space', '{"password": "a b"}', 'a b'],
+    ['a JSON password whose value has a space after the colon', 'body {"password" : "two words"} rejected', 'two words'],
+    ['an escaped quote inside a value', 'password="ab\\"cd"', 'cd'],
+    ['an Authorization scheme and value', 'Authorization: Token sk_live_abcdef', 'sk_live_abcdef'],
+    ['an Authorization scheme in JSON', '{"authorization":"ApiKey zzz999"}', 'zzz999'],
+    ['a quoted password with ) in a URL', 'postgres://user:"pa)ss"@h/db refused', 'pa)ss'],
+    ['a password with a space in a URL', 'postgres://user:"pa ss"@h/db refused', 'pa ss'],
+    ['a password containing a slash in a URL', 'redis://u:p/w@h:6379 refused', 'p/w'],
+    ['a bare `pass`', 'login failed pass: x', 'pass: x'],
+    ['a zero-width split key', 'token\u200B=abc123', 'abc123'],
+    ['a soft-hyphen split key', 'pass\u00ADword=abc123', 'abc123'],
+    ['a full-width separator', 'password＝abc123', 'abc123'],
+  ])('strips %s', (_label, raw, leaked) => {
+    const out = sanitizeDeadLetterError(raw);
+
+    expect(out).not.toContain(leaked);
+    expect(out).toContain('[redacted');
+  });
+
+  it('does not touch an unrelated word that merely contains `pass`', () => {
+    expect(sanitizeDeadLetterError('compass bypassed: 3 checks')).toBe('compass bypassed: 3 checks');
+  });
+});
+
+describe('sanitizeDeadLetterError — row-quoting segments (H2)', () => {
+  it.each([
+    ['a prisma invocation', 'Invalid `prisma.patient.create()` invocation: { data: { firstName: "Maria" } }', 'Maria'],
+    ['a failing row', 'null value in column "x" Failing row contains (1, Maria Gonzalez, 2980101)', 'Maria'],
+    ['a duplicate key', 'duplicate key Key (national_id)=(29801010101) already exists.', '29801010101'],
+    ['a DETAIL line', 'insert failed\nDETAIL: Key (email)=(a@b.c) is duplicated', 'duplicated'],
+  ])('cuts %s', (_label, raw, leaked) => {
+    expect(sanitizeDeadLetterError(raw)).not.toContain(leaked);
+  });
+});
+
+describe('describeFailure (H2)', () => {
+  class PrismaClientKnownRequestError extends Error {
+    constructor(
+      message: string,
+      readonly code: string,
+      readonly meta: unknown,
+    ) {
+      super(message);
+      this.name = 'PrismaClientKnownRequestError';
+    }
+  }
+
+  it('keeps only class, code and target of a Prisma error', () => {
+    const error = new PrismaClientKnownRequestError(
+      'Invalid `prisma.patient.create()` invocation: { data: { firstName: "Maria" } } Unique constraint failed',
+      'P2002',
+      { target: ['national_id'], modelName: 'Patient' },
+    );
+
+    const out = describeFailure(error);
+
+    expect(out).toContain('PrismaClientKnownRequestError');
+    expect(out).toContain('P2002');
+    expect(out).toContain('national_id');
+    expect(out).not.toContain('Maria');
+    expect(out).not.toContain('invocation');
+  });
+
+  it('recognises a Prisma error by its P-code even without the class name', () => {
+    const out = describeFailure(Object.assign(new Error('Key (x)=(secret-value)'), { code: 'P2025' }));
+
+    expect(out).not.toContain('secret-value');
+    expect(out).toContain('P2025');
+  });
+
+  it('keeps only class, SQLSTATE and constraint of a pg error', () => {
+    const error = Object.assign(new Error('duplicate key value violates unique constraint "u" Key (email)=(a@b.c)'), {
+      name: 'error',
+      code: '23505',
+      severity: 'ERROR',
+      constraint: 'patients_national_id_key',
+      detail: 'Key (national_id)=(2980) already exists.',
+    });
+
+    const out = describeFailure(error);
+
+    expect(out).toContain('23505');
+    expect(out).toContain('patients_national_id_key');
+    expect(out).not.toContain('a@b.c');
+    expect(out).not.toContain('2980');
+  });
+
+  it('drops an unsafe constraint name rather than quote it', () => {
+    const out = describeFailure(
+      Object.assign(new Error('x'), { code: '23505', severity: 'ERROR', constraint: 'Maria "Gonzalez"; secret' }),
+    );
+
+    expect(out).not.toContain('Maria');
+  });
+
+  it('keeps the sanitized message of any other error', () => {
+    expect(describeFailure(new Error('store refused'))).toBe('store refused');
+    expect(describeFailure('a bare string')).toBe('a bare string');
+    expect(describeFailure(new Error('db at postgres://u:p@h/x'))).not.toContain('p@h');
   });
 });

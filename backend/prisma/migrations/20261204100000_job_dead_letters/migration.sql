@@ -6,11 +6,12 @@
 -- loses none.
 --
 -- Platform operations data, not hospital data: no hospital_id and no RLS
--- policy, the same classification as `idempotency_records` and
--- `platform_settings` (RLS_DESIGN.md, Appendix A — Internal/system). The
--- restricted runtime role reaches it through the schema's default
--- privileges (SELECT, INSERT, UPDATE, DELETE on new tables), exactly like
--- those peers; no grant is added here and none is broader than theirs.
+-- policy, classified like `platform_settings` (RLS_DESIGN.md, Appendix A —
+-- Internal/system). The restricted runtime role reaches it through the
+-- schema's default privileges (SELECT, INSERT, UPDATE, DELETE on new
+-- tables), as it reaches `platform_settings`; no grant is added here. A
+-- defence-in-depth platform/system-scope policy is an open follow-up
+-- (ADR-051) that needs a database-owner decision.
 -- Generated DDL first, then hand-written constraints Prisma cannot express.
 
 -- CreateTable

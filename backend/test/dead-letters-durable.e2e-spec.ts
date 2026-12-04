@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { DeadLetterJobs } from '../src/shared/jobs/dead-letter.jobs';
 import { DeadLetterStore, InlineJobQueue, JOB_QUEUE } from '../src/shared/jobs';
+import { makeHospital, seedAdminToken } from './support/hospital-admin-fixture';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -256,6 +257,45 @@ describe('replay', () => {
       .set(as(adminToken));
 
     expect(response.status).toBe(404);
+  });
+});
+
+describe('a Hospital Admin holds no platform-wide job authority (ADR-047 §3)', () => {
+  it('is refused on the list and on replay, leaving the entry unreplayed', async () => {
+    const hospitalId = await makeHospital(harness, 'DLQ Hospital');
+    const hospitalAdmin = await seedAdminToken(harness, 'dlq-hospital-admin', { hospitalId });
+    const planted = await plant({ correlationId: 'c-e2e-hospital-admin' });
+
+    try {
+      const list = await request(harness.server).get(`${JOBS}/dead-letters`).set(as(hospitalAdmin.token));
+      const replay = await request(harness.server)
+        .post(`${JOBS}/dead-letters/${planted.id}/replay`)
+        .set(as(hospitalAdmin.token));
+
+      expect(list.status).toBe(403);
+      expect(replay.status).toBe(403);
+
+      const row = await harness.prisma.jobDeadLetter.findUniqueOrThrow({ where: { id: planted.id } });
+      expect(row.replayedAt).toBeNull();
+    } finally {
+      await harness.prisma.hospitalRoleAssignment.deleteMany({ where: { userId: hospitalAdmin.userId } });
+      await harness.prisma.hospital.delete({ where: { id: hospitalId } }).catch(() => undefined);
+    }
+  });
+});
+
+describe('database error text is never persisted (review H2)', () => {
+  it('stores class and code for a Prisma-shaped error, not its message', async () => {
+    const error = Object.assign(
+      new Error('Invalid `prisma.patient.create()` invocation: { data: { firstName: "Maria" } }'),
+      { name: 'PrismaClientKnownRequestError', code: 'P2002', meta: { target: ['national_id'] } },
+    );
+    const { messageOf } = await import('../src/shared/jobs');
+    const planted = await plant({ correlationId: 'c-e2e-prisma', error: messageOf(error) });
+
+    const row = await harness.prisma.jobDeadLetter.findUniqueOrThrow({ where: { id: planted.id } });
+    expect(row.error).toContain('P2002');
+    expect(row.error).not.toContain('Maria');
   });
 });
 

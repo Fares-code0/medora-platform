@@ -56,6 +56,8 @@ export interface JobMetricsView {
   readonly deadLettered: number;
   /** Dead letters that could not be stored in PostgreSQL, since this process booted (ADR-051). */
   readonly deadLetterWriteFailures: number;
+  /** Replays whose claim could not be released after a failure; those entries need a manual reset (ADR-051). */
+  readonly replayReleaseFailures: number;
   readonly lastRunAt: string | null;
   readonly lastDurationMs: number | null;
   readonly lastOutcome: Readonly<Record<string, string | number | boolean | null>> | null;
