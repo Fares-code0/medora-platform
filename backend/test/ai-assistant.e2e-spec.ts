@@ -18,6 +18,7 @@ import {
   testEmail,
 } from './support/auth-app';
 import { orderTest, seedDoctor, seedPatient } from './support/lab-fixture';
+import { proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 
 /**
  * The AI assistant (RM M16, API §11).
@@ -242,7 +243,7 @@ function parseSse(raw: string): { event: string; data: Record<string, unknown> }
 beforeAll(async () => {
   harness = await createAuthHarness('ai-assistant');
 
-  const moduleRef = await Test.createTestingModule({ imports: [AppModule] })
+  const moduleRef = await withRuntimeRole(Test.createTestingModule({ imports: [AppModule] }), 'ai-assistant fake-gateway app')
     .overrideProvider(PLATFORM_POLICY_SOURCE)
     .useValue({ load: () => Promise.resolve({}) })
     .overrideProvider(AI_GATEWAY)
@@ -252,6 +253,7 @@ beforeAll(async () => {
   fakeApp = moduleRef.createNestApplication();
   fakeApp.setGlobalPrefix('api/v1');
   await fakeApp.init();
+  await proveRuntimeRole(fakeApp, 'ai-assistant fake-gateway app');
   fakeServer = fakeApp.getHttpServer() as Server;
 
   // `init()` wires the application but does not bind a port — supertest
@@ -545,19 +547,22 @@ describe('RM M16.3 verify — context binding is server-authoritative', () => {
       await fixtureHospital(harness.prisma, 'b'),
     );
 
-    const refused = await send(doctorToken, thread.id);
-    expect(refused.status).toBe(404);
-
-    // Restored, so the rest of the file is unaffected.
-    await harness.prisma.doctorEmployment.updateMany({
-      where: { ...owner, endedAt: null },
-      data: { endedAt: new Date() },
-    });
-    await harness.prisma.doctorEmployment.update({
-      where: { id: atA.id },
-      data: { endedAt: null },
-    });
-    await makeClinicalDoctor(harness.prisma, testEmail('ai-owner'));
+    try {
+      const refused = await send(doctorToken, thread.id);
+      expect(refused.status).toBe(404);
+    } finally {
+      // Restored whatever the assertion said, so the rest of the file is
+      // unaffected.
+      await harness.prisma.doctorEmployment.updateMany({
+        where: { ...owner, endedAt: null },
+        data: { endedAt: new Date() },
+      });
+      await harness.prisma.doctorEmployment.update({
+        where: { id: atA.id },
+        data: { endedAt: null },
+      });
+      await makeClinicalDoctor(harness.prisma, testEmail('ai-owner'));
+    }
   });
 });
 

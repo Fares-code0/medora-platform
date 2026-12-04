@@ -24,6 +24,8 @@ import {
   type PatientAssignmentRepository,
   type RoleRepository,
 } from '../src/shared/authz';
+import { asJob } from './support/auth-app';
+import { connectOwnerPrisma, proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 import { PrismaService } from '../src/shared/database';
 import { createTestDoctor, destroyTestDoctor, type DoctorRecord } from './support/doctor-fixture';
 import {
@@ -39,19 +41,26 @@ describe('the authorization repositories', () => {
   let prisma: PrismaService;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule, AuthzKernelModule],
-    }).compile();
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({ imports: [ConfigModule, AuthzKernelModule] }),
+      'authz-repositories app',
+    ).compile();
 
     app = moduleRef.createNestApplication();
     await app.init();
-    roles = app.get<RoleRepository>(ROLE_REPOSITORY);
-    assignments = app.get<PatientAssignmentRepository>(PATIENT_ASSIGNMENT_REPOSITORY);
-    prisma = app.get(PrismaService);
+    await proveRuntimeRole(app, 'authz-repositories app');
+    roles = asJob(app.get<RoleRepository>(ROLE_REPOSITORY));
+    // `PatientScopeService` calls these inside `runAsSystem`; `asJob` does the
+    // same for each call here.
+    assignments = asJob(app.get<PatientAssignmentRepository>(PATIENT_ASSIGNMENT_REPOSITORY));
+    // Fixtures and assertions through the owner; the code under test runs as
+    // the app's own (runtime-role) connection.
+    prisma = await connectOwnerPrisma();
   });
 
   afterAll(async () => {
     await app.close();
+    await prisma.$disconnect();
   });
 
   describe('PrismaRoleRepository', () => {
@@ -126,7 +135,10 @@ describe('the authorization repositories', () => {
       const make = async (name: string) =>
         (
           await prisma.hospital.create({
-            data: { publicId: `hsp_${TAG}_${name}_${Date.now()}`, name: `DR05 ${name} ${Date.now()}` },
+            data: {
+              publicId: `hsp_${TAG}_${name}_${Date.now()}`,
+              name: `DR05 ${name} ${Date.now()}`,
+            },
             select: { id: true },
           })
         ).id;
@@ -136,11 +148,17 @@ describe('the authorization repositories', () => {
         where: { id: doctor.id },
         data: { verificationStatus: 'VERIFIED', practiceStatus: 'ACTIVE' },
       });
-      await prisma.doctorEmployment.create({ data: { doctorId: doctor.id, hospitalId: hospitalA } });
+      await prisma.doctorEmployment.create({
+        data: { doctorId: doctor.id, hospitalId: hospitalA },
+      });
       const [atA, atB] = patients;
       if (atA === undefined || atB === undefined) throw new Error('fixture');
-      await prisma.hospitalMedicalRecord.create({ data: { patientId: atA.id, hospitalId: hospitalA } });
-      await prisma.hospitalMedicalRecord.create({ data: { patientId: atB.id, hospitalId: hospitalB } });
+      await prisma.hospitalMedicalRecord.create({
+        data: { patientId: atA.id, hospitalId: hospitalA },
+      });
+      await prisma.hospitalMedicalRecord.create({
+        data: { patientId: atB.id, hospitalId: hospitalB },
+      });
     });
 
     afterAll(async () => {
@@ -192,10 +210,16 @@ describe('the authorization repositories', () => {
         where: { doctorId: doctor.id, endedAt: null },
       });
       try {
-        await prisma.doctorEmployment.update({ where: { id: employment.id }, data: { endedAt: new Date() } });
+        await prisma.doctorEmployment.update({
+          where: { id: employment.id },
+          data: { endedAt: new Date() },
+        });
         expect(await assignments.reachesPatient(doctor.userId, at(0).publicId)).toBe(false);
       } finally {
-        await prisma.doctorEmployment.update({ where: { id: employment.id }, data: { endedAt: null } });
+        await prisma.doctorEmployment.update({
+          where: { id: employment.id },
+          data: { endedAt: null },
+        });
       }
       try {
         await prisma.hospital.update({ where: { id: hospitalA }, data: { status: 'SUSPENDED' } });

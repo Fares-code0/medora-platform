@@ -12,6 +12,7 @@ import { ACTIVITY_RECORDER, type ActivityRecorder } from '../src/shared/activity
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../src/shared/audit';
 import { FILE_STORAGE, type FileStoragePort } from '../src/shared/files';
 import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
+import { proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 
 /**
  * The M2 exit gate, executable: the skeleton boots with every module
@@ -57,9 +58,10 @@ describe('module graph (RM M2)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleRef = await withRuntimeRole(Test.createTestingModule({ imports: [AppModule] }), 'module-graph').compile();
     app = moduleRef.createNestApplication();
     await app.init();
+    await proveRuntimeRole(app, 'module-graph');
   });
 
   afterAll(async () => {
