@@ -596,34 +596,42 @@ describe('M34.2 — route × role over HTTP', () => {
 });
 
 describe('M34.2 — route × role through the real guard', () => {
-  it.each(ROLES)('admits %s to every route its capabilities reach', async (role) => {
-    const guard = harness.app.get(AuthorizationGuard);
-    const principal = account(role);
-    const admitted = guarded.filter((route) => admits(route.rule, role));
-    const wrong: string[] = [];
+  it.each(ROLES)(
+    'admits %s to every route its capabilities reach',
+    async (role) => {
+      const guard = harness.app.get(AuthorizationGuard);
+      const principal = account(role);
+      const admitted = guarded.filter((route) => admits(route.rule, role));
+      const wrong: string[] = [];
 
-    for (const route of admitted) {
-      const req = {
-        [AUTHENTICATED_USER]: {
-          id: principal.userId,
-          publicId: principal.publicId,
-          role,
-          permissions: [],
-          sessionId: principal.sessionId,
-        },
-      };
-      const context = new ExecutionContextHost(
-        [req, {}, () => undefined],
-        route.controller,
-        route.handler,
-      );
+      for (const route of admitted) {
+        const req = {
+          [AUTHENTICATED_USER]: {
+            id: principal.userId,
+            publicId: principal.publicId,
+            role,
+            permissions: [],
+            sessionId: principal.sessionId,
+          },
+        };
+        const context = new ExecutionContextHost(
+          [req, {}, () => undefined],
+          route.controller,
+          route.handler,
+        );
 
-      const decision = await guard.canActivate(context).catch((error: unknown) => error);
-      if (decision !== true) wrong.push(route.key);
-    }
+        const decision = await guard.canActivate(context).catch((error: unknown) => error);
+        if (decision !== true) wrong.push(route.key);
+      }
 
-    expect(wrong).toEqual([]);
-  });
+      expect(wrong).toEqual([]);
+      // Every admitted route goes through the real guard, which reads the
+      // database for each one. Under the restricted runtime role (tenant context
+      // on, #136) on a loaded CI runner the doctor's walk exceeded the default
+      // 5 s; the assertion is unchanged.
+    },
+    60_000,
+  );
 
   it('leaves no role without a route and no guarded route without a role', () => {
     // A rule no role satisfies is a route nobody can call; a role that
