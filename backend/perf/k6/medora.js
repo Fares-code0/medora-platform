@@ -39,6 +39,7 @@
 
 import http from 'k6/http';
 import { check, sleep } from 'k6';
+import crypto from 'k6/crypto';
 import exec from 'k6/execution';
 import { Counter } from 'k6/metrics';
 
@@ -243,6 +244,52 @@ function signIn(email, kind) {
 
 const doctorEmail = (n) => `perf-doctor-${String(n).padStart(3, '0')}@perf.medora.test`;
 
+/**
+ * The current TOTP code (RFC 6238: SHA-1, six digits, 30 s) for the perf
+ * admin, whose key the dataset generator derives from PERF_PASSWORD the
+ * same way (`perfTotpKey` in `perf/dataset/generate.ts`).
+ */
+function perfTotp() {
+  const key = crypto.sha256(`medora-perf-totp:${PASSWORD}`, 'binary').slice(0, 20);
+  const step = Math.floor(Date.now() / 1000 / 30);
+  const counter = new Uint8Array(8);
+  for (let i = 7, rest = step; i >= 0; i -= 1, rest = Math.floor(rest / 256))
+    counter[i] = rest % 256;
+  const mac = new Uint8Array(crypto.hmac('sha1', key, counter.buffer, 'binary'));
+  const offset = mac[19] & 0x0f;
+  const binary =
+    ((mac[offset] & 0x7f) << 24) |
+    (mac[offset + 1] << 16) |
+    (mac[offset + 2] << 8) |
+    mac[offset + 3];
+  return String(binary % 1000000).padStart(6, '0');
+}
+
+/**
+ * The audit-log reader. The ledger is administrator-only (T6) and an
+ * administrator signs in only with a second factor (ADR-035 §7), so this
+ * is the generator's TOTP-enrolled Platform Admin: password, then code.
+ */
+function signInAuditor() {
+  const first = http.post(
+    `${BASE_URL}/auth/login`,
+    JSON.stringify({ email: 'perf-admin@perf.medora.test', password: PASSWORD, rememberMe: false }),
+    { headers: json, tags: { kind: 'setup', endpoint: 'login' }, timeout: TIMEOUT },
+  );
+  const otpToken = first.status === 200 ? first.json('data.otpToken') : null;
+  if (!otpToken) {
+    check(first, { 'auditor challenged': () => false });
+    return null;
+  }
+  const second = http.post(
+    `${BASE_URL}/auth/otp/verify`,
+    JSON.stringify({ otpToken, code: perfTotp() }),
+    { headers: json, tags: { kind: 'setup', endpoint: 'login' }, timeout: TIMEOUT },
+  );
+  check(second, { 'auditor signed in': (r) => r.status === 200 });
+  return second.status === 200 ? second.json('data.accessToken') : null;
+}
+
 /** Signs every doctor in once, and gathers the ids the scenarios act on. */
 export function setup() {
   const doctors = [];
@@ -270,7 +317,7 @@ export function setup() {
   }
   if (doctors.length === 0)
     throw new Error('No synthetic doctor could sign in — is the dataset generated?');
-  return { doctors };
+  return { doctors, auditorToken: signInAuditor() };
 }
 
 function doctorFor(data) {
@@ -321,10 +368,10 @@ export function reader(data) {
   });
 
   // Audit pagination (keyset): one reader iteration in five, as the
-  // auditor (perf-doctor-001 holds `logs.view`), walks three pages.
-  const auditor = data.doctors.find((d) => d.n === 1);
-  if (auditor && Math.random() < 0.2) {
-    const t = auditor.token;
+  // auditor (the perf Platform Admin; see `signInAuditor`), walks three
+  // pages. A failed auditor sign-in already failed a setup check.
+  if (data.auditorToken && Math.random() < 0.2) {
+    const t = data.auditorToken;
     let cursor = null;
     for (let page = 0; page < 3; page += 1) {
       const response = call(
