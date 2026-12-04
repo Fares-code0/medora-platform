@@ -136,7 +136,18 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    **stop**: the policies the migration drops are not the expected ones. Rollback:
    `backend/prisma/rollbacks/20261204130000_rls_clinical_write_policies.down.sql` restores the previous
    policies exactly (it reopens patient-scope and controlled-access writes); ship it as a **new** migration,
-   as in step 8.
+   as in step 8. The check also refuses a table with row level security disabled, or a policy that does
+   not apply `TO PUBLIC` (check 5).
+10. **Migration `20261204140000_rls_patient_cancel_attribution` (#169 review L-a, L-b).** Applies after
+   step 9 and needs no pre-apply check: it replaces three policies that step 9's migration created
+   (`appointments_update`, `appointment_events_insert`, `appointment_reschedule_proposals_update`) inside
+   one transaction, and a `DROP POLICY` on a missing policy aborts it. A patient's cancel must name the
+   patient as `updated_by`, its CANCEL event must carry the patient as `actor_id` and `detail.by =
+   'patient'`, with one CANCEL event per appointment, and a pending proposal may be expired only on an
+   appointment the patient has cancelled. It adds `app_rls.own_appointment_has_cancel_event(uuid)`
+   (SECURITY DEFINER, no PUBLIC EXECUTE; granted to the roles that may insert `appointment_events`).
+   Rollback: `backend/prisma/rollbacks/20261204140000_rls_patient_cancel_attribution.down.sql` restores
+   step 9's three policies exactly and drops the helper; ship it as a **new** migration, as in step 8.
 
 ## Running the e2e suite as the runtime role (#136)
 
