@@ -596,6 +596,8 @@ export const fr: PartialMessages = {
   'appointments.column.department': 'Service',
   'appointments.column.actions': 'Actions',
   'appointments.export.dateTime': 'Date et heure',
+  'appointments.export.timeZone': 'Fuseau horaire',
+  'appointments.export.deviceTime': 'Heure de l’appareil',
   'appointments.patient.femaleShort': 'F',
   'appointments.patient.maleShort': 'H',
   'appointments.patient.female': 'Femme',
@@ -724,6 +726,8 @@ export const fr: PartialMessages = {
   'appointments.booking.notBooked': 'Le rendez-vous n’a pas été pris',
   'appointments.booking.limitReached':
     'Ce patient a déjà le nombre maximal de rendez-vous à venir autorisé. Aucun rendez-vous n’a été pris.',
+  'appointments.booking.rateLimitedShortly':
+    'Patientez un instant, puis réessayez. Vos saisies sont inchangées.',
   'appointmentDetail.zone.fallback':
     'Les horaires sont affichés dans le fuseau horaire par défaut de la plateforme ({zone}), car celui de l’hôpital de ce rendez-vous n’est pas disponible.',
   'appointmentDetail.zone.fallbackUnknown':
@@ -894,6 +898,10 @@ export const fr: PartialMessages = {
     'Il est en dehors de vos horaires de travail ce jour-là, ou chevauche une pause.',
   'publishedSlots.conflict.outsideHoursHint':
     'Si vos horaires de travail couvrent déjà ce créneau, ouvrez-les et enregistrez-les à nouveau, puis réessayez.',
+  'publishedSlots.conflict.availabilityLink': 'Ouvrir les horaires de travail',
+  'publishedSlots.emptyGrid.title': 'Vous n’avez défini aucun horaire de travail',
+  'publishedSlots.emptyGrid.body':
+    'Les créneaux ne peuvent être publiés que pendant vos horaires de travail ; aucun ne peut donc encore être publié.',
   'publishedSlots.conflict.timeOff': 'Il tombe pendant votre absence.',
   'publishedSlots.conflict.otherAppointment':
     'Il chevauche un autre de vos rendez-vous, temps tampon compris.',

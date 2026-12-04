@@ -564,6 +564,8 @@ export const fa: PartialMessages = {
   'appointments.column.department': 'بخش',
   'appointments.column.actions': 'اقدامات',
   'appointments.export.dateTime': 'تاریخ و ساعت',
+  'appointments.export.timeZone': 'منطقهٔ زمانی',
+  'appointments.export.deviceTime': 'زمان دستگاه',
   'appointments.durationMinutes': { one: '{minutes} دقیقه', other: '{minutes} دقیقه' },
   'appointments.patient.age': { one: '{count} سال', other: '{count} سال' },
   'appointments.patient.ageSex': '{age}، {sex}',
@@ -691,6 +693,8 @@ export const fa: PartialMessages = {
   'appointments.booking.notBooked': 'نوبت ثبت نشد',
   'appointments.booking.limitReached':
     'این بیمار هم‌اکنون بیشترین تعداد مجاز نوبت‌های آینده را دارد. نوبتی ثبت نشد.',
+  'appointments.booking.rateLimitedShortly':
+    'لحظه‌ای صبر کنید و دوباره تلاش کنید. اطلاعات واردشده تغییری نکرده است.',
   'appointmentDetail.zone.fallback':
     'زمان‌ها به وقت پیش‌فرض سامانه ({zone}) نمایش داده می‌شوند، چون منطقه‌ی زمانی بیمارستانِ این نوبت در دسترس نیست.',
   'appointmentDetail.zone.fallbackUnknown':
@@ -856,6 +860,10 @@ export const fa: PartialMessages = {
     'خارج از ساعت کاری شما در آن روز است یا با زمان استراحت هم‌پوشانی دارد.',
   'publishedSlots.conflict.outsideHoursHint':
     'اگر ساعت کاری شما این زمان را پوشش می‌دهد، ساعت کاری را باز کنید و دوباره ذخیره کنید، سپس دوباره تلاش کنید.',
+  'publishedSlots.conflict.availabilityLink': 'باز کردن ساعت کاری',
+  'publishedSlots.emptyGrid.title': 'هیچ ساعت کاری تعیین نکرده‌اید',
+  'publishedSlots.emptyGrid.body':
+    'نوبت‌ها فقط در ساعت کاری شما منتشر می‌شوند، بنابراین هنوز هیچ نوبتی قابل انتشار نیست.',
   'publishedSlots.conflict.timeOff': 'در زمان مرخصی شما قرار می‌گیرد.',
   'publishedSlots.conflict.otherAppointment':
     'با یکی دیگر از نوبت‌های شما، با احتساب زمان فاصله، هم‌پوشانی دارد.',

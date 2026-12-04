@@ -18,7 +18,14 @@ import {
   RadioGroup,
   type BadgeVariant,
 } from '@/components/ui';
-import { formatDateWith, isolateLtr, useT, type MessageKey, type TranslateFn } from '@/i18n';
+import {
+  formatDateWith,
+  isolate,
+  isolateLtr,
+  useT,
+  type MessageKey,
+  type TranslateFn,
+} from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
@@ -92,7 +99,9 @@ const slotTime = (iso: string, zone: string | null) =>
 function refusalText(t: TranslateFn, refusal: Refusal, times: readonly string[]): string {
   const base = t(refusal.key, refusal.params);
   // A reason this client has no copy for keeps the server's own sentence (#95).
-  const sentence = refusal.detail === undefined ? base : `${base} (${refusal.detail})`;
+  // Isolated: the server's sentence is English, and in an RTL locale its
+  // punctuation would otherwise reorder against the surrounding text.
+  const sentence = refusal.detail === undefined ? base : `${base} (${isolate(refusal.detail)})`;
   if (refusal.slotNumber === undefined) return sentence;
   const time = times[refusal.slotNumber - 1];
   return time === undefined

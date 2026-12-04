@@ -397,19 +397,28 @@ export function RescheduleRequestsPage({
             ) : query.isError ? (
               <ErrorState
                 title={t('rescheduleRequests.error')}
-                // 404: a doctor account with no doctor profile has no queue to read.
+                // 404: a doctor account with no doctor profile has no queue to
+                // read (the server answers 404 to doctors only), and a retry
+                // cannot create one.
                 {...(isApiError(query.error) && query.error.kind === 'not_found'
-                  ? { description: t('rescheduleRequests.error.noProfile') }
+                  ? atDesk
+                    ? {}
+                    : { description: t('rescheduleRequests.error.noProfile') }
                   : {})}
                 error={query.error}
-                onRetry={() => void query.refetch()}
+                {...(isApiError(query.error) && query.error.kind === 'not_found'
+                  ? {}
+                  : { onRetry: () => void query.refetch() })}
                 headingLevel="h2"
               />
             ) : rows.length === 0 ? (
               <EmptyState
                 icon={CalendarClock}
                 title={t(EMPTY_KEY[status])}
-                description={t('rescheduleRequests.emptyHint')}
+                // The hint describes a new request arriving: pending only.
+                {...(status === 'pending'
+                  ? { description: t('rescheduleRequests.emptyHint') }
+                  : {})}
                 headingLevel="h2"
               />
             ) : (
@@ -469,7 +478,9 @@ export function RescheduleRequestsPage({
                         </div>
 
                         <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-sm">
-                          {request.context === undefined ? null : (
+                          {/* The server sends `name: ''` when the hospital row is gone. */}
+                          {request.context === undefined ||
+                          request.context.hospital.name === '' ? null : (
                             <>
                               <dt className="text-text-secondary">
                                 {t('rescheduleRequests.field.hospital')}

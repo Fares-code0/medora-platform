@@ -196,6 +196,7 @@ describe('the queue', () => {
     expect(
       await screen.findByRole('heading', { name: 'No pending reschedule requests' }, LOAD),
     ).toBeInTheDocument();
+    expect(screen.getByText(/the request appears here/)).toBeInTheDocument();
   });
 
   it('shows an error state with a retry', async () => {
@@ -452,6 +453,22 @@ describe('the queue — status filter, row context and refusals (#94)', () => {
     expect(
       await screen.findByRole('heading', { name: 'No rejected reschedule requests' }, LOAD),
     ).toBeInTheDocument();
+    // The "a request appears here" hint belongs to the pending queue only.
+    expect(screen.queryByText(/the request appears here/)).toBeNull();
+  });
+
+  it('omits the hospital row when the server has no hospital name', async () => {
+    stubBook();
+    const noHospital: RescheduleRequest = {
+      ...EMBEDDED,
+      context: { ...EMBEDDED.context!, hospital: { name: '', timezone: 'Asia/Riyadh' } },
+    };
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([noHospital]));
+    renderQueue();
+
+    const row = await findRow();
+    expect(within(row).queryByText('Hospital')).toBeNull();
+    expect(within(row).getByText('Dr. Sara Nasser')).toBeInTheDocument();
   });
 
   it('lists a decided status without decision buttons', async () => {
@@ -486,6 +503,8 @@ describe('the queue — status filter, row context and refusals (#94)', () => {
     expect(
       await screen.findByText(/no doctor profile, so there is no queue to show/, undefined, LOAD),
     ).toBeInTheDocument();
+    // A retry cannot create a doctor profile.
+    expect(screen.queryByRole('button', { name: /retry/i })).toBeNull();
   });
 
   it.each([
