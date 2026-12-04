@@ -114,7 +114,8 @@ describe('JobRunner', () => {
     const [entry] = await deadLetters.list();
     expect(entry?.job).toBe('test.sweep');
     expect(entry?.attempts).toBe(DEFAULT_RETRY.attempts);
-    expect(entry?.error).toBe('still broken');
+    // Classification only, never the message (ADR-051).
+    expect(entry?.error).toBe('Error');
     expect(entry?.trigger).toBe('schedule');
     expect(metrics.snapshot('test.sweep').deadLettered).toBe(1);
   });
@@ -149,7 +150,7 @@ describe('JobRunner', () => {
       hooks,
     );
 
-    expect(report.deadLetter?.error).toMatch(/exceeded its 1000 ms timeout/);
+    expect(report.deadLetter?.error).toBe('JobTimeoutError job_timeout');
     expect(deadLetters.size).toBe(1);
   });
 
@@ -170,7 +171,7 @@ describe('JobRunner', () => {
       hooks,
     );
 
-    expect((await deadLetters.list())[0]?.error).toBe('a bare string');
+    expect((await deadLetters.list())[0]?.error).toBe('Error');
   });
 });
 
@@ -244,12 +245,12 @@ describe('InMemoryDeadLetterStore', () => {
     const store = new InMemoryDeadLetterStore();
 
     for (let index = 0; index < DEAD_LETTER_CAPACITY + 5; index += 1) {
-      await store.record({ ...base, job: 'test.sweep', attempts: 3, error: `failure ${String(index)}` });
+      await store.record({ ...base, job: 'test.sweep', attempts: 3, correlationId: `failure ${String(index)}` });
     }
 
     expect(store.size).toBe(DEAD_LETTER_CAPACITY);
     // Newest first, and the newest is the one being diagnosed.
-    expect((await store.list())[0]?.error).toBe(`failure ${String(DEAD_LETTER_CAPACITY + 4)}`);
+    expect((await store.list())[0]?.correlationId).toBe(`failure ${String(DEAD_LETTER_CAPACITY + 4)}`);
   });
 
   it('claims an entry once, so a replay cannot happen twice, and keeps the history', async () => {

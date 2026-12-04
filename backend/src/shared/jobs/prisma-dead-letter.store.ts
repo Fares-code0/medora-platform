@@ -18,7 +18,7 @@ import { Injectable } from '@nestjs/common';
 import type { JobDeadLetter } from '../../generated/prisma/client';
 import { PrismaService } from '../database';
 
-import { sanitizeDeadLetterError } from './dead-letter-redaction';
+import { classifyFailure } from './dead-letter-redaction';
 import {
   DEAD_LETTER_CAPACITY,
   DeadLetterStore,
@@ -42,7 +42,7 @@ export class PrismaDeadLetterStore extends DeadLetterStore {
         job: input.job.slice(0, 100),
         trigger: input.trigger,
         attempts: Math.max(1, input.attempts),
-        error: sanitizeDeadLetterError(input.error),
+        error: classifyFailure(input.error),
         correlationId: input.correlationId.slice(0, 128),
         failedAt: input.failedAt,
       },

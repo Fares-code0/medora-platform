@@ -30,7 +30,7 @@
 
 import { randomUUID } from 'node:crypto';
 
-import { sanitizeDeadLetterError } from './dead-letter-redaction';
+import { classifyFailure } from './dead-letter-redaction';
 import type { DeadLetter, JobTrigger } from './job.types';
 
 /** How many entries one listing returns: the newest, as it always did. */
@@ -40,7 +40,11 @@ export interface DeadLetterInput {
   readonly job: string;
   readonly failedAt: Date;
   readonly attempts: number;
-  readonly error: string;
+  /**
+   * The thrown value, or anything. Only `classifyFailure(error)` is kept —
+   * class, code and constraint names, never message text (ADR-051).
+   */
+  readonly error: unknown;
   readonly correlationId: string;
   readonly trigger: JobTrigger;
 }
@@ -52,7 +56,7 @@ export interface ReplayClaim {
 }
 
 export abstract class DeadLetterStore {
-  /** Persists one entry. The error is sanitized here, whatever the caller did. */
+  /** Persists one entry. Only the error's classification is kept, whatever the caller passed. */
   abstract record(input: DeadLetterInput): Promise<DeadLetter>;
 
   /**
@@ -92,7 +96,7 @@ export class InMemoryDeadLetterStore extends DeadLetterStore {
     const entry: DeadLetter = {
       id: randomUUID(),
       ...input,
-      error: sanitizeDeadLetterError(input.error),
+      error: classifyFailure(input.error),
       replayedAt: null,
       replayedBy: null,
       replayCorrelationId: null,

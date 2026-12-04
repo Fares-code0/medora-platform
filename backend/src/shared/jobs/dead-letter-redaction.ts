@@ -45,7 +45,7 @@ export const DEAD_LETTER_ERROR_MAX_CHARS = 1000;
 const FALLBACK = 'The job failed without a message.';
 
 const SECRET_NAME =
-  '[A-Za-z0-9_.-]*(?:password|passwd|pwd|secret|token|api[_-]?key|credential|authorization|auth)[A-Za-z0-9_.-]*';
+  '[A-Za-z0-9_.-]*(?:password|passwd|pwd|passphrase|secret|token|api[_-]?key|credential|authorization|auth|session[_-]?id|otp)[A-Za-z0-9_.-]*';
 const VALUE = String.raw`(?:"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\S+)`;
 // An optional closing quote of the key (JSON), then the separator.
 const SEP = String.raw`["']?\s*[=:]\s*`;
@@ -57,12 +57,15 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
   [/\bDETAIL:[\s\S]*/g, 'DETAIL: [redacted]'],
   [/\bKey\s*\([^)]*\)\s*=\s*\([\s\S]*?\)(?=\s+(?:already|is not|conflicts|violates)|\s*$)/gi, 'Key [redacted]'],
   // userinfo of a URL, up to the last `@` of the token, quotes and `)` included.
-  [/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^@\s]|"[^"]*")*@/gi, '$1[redacted]@'],
+  [/\b([a-z][a-z0-9+.-]*:\/\/)(?:[^@\s"]|"[^"]*")*@/gi, '$1[redacted]@'],
   [/\b[a-z][a-z0-9+.-]*:\/\/[^\s'"<>)]+/gi, '[redacted-url]'],
   // `Authorization: Token abc` — the scheme and the value go together.
   [new RegExp(String.raw`\b(authorization${SEP})(?:${VALUE}(?:\s+${VALUE})?)`, 'gi'), '$1[redacted]'],
+  [new RegExp(String.raw`\b((?:set-)?cookie${SEP})[^\r\n]*`, 'gi'), '$1[redacted]'],
+  [/\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, '[redacted-token]'],
+  [/\bsk-[A-Za-z0-9_-]{16,}/g, '[redacted-token]'],
   [/\bBearer\s+[A-Za-z0-9._~+/=-]+/gi, 'Bearer [redacted]'],
-  [/\bBasic\s+[A-Za-z0-9+/=]{8,}/g, 'Basic [redacted]'],
+  [/\bBasic\s+[A-Za-z0-9+/]{2,}={0,2}/g, 'Basic [redacted]'],
   [/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '[redacted-token]'],
   [new RegExp(String.raw`\b(${SECRET_NAME})(${SEP})${VALUE}`, 'gi'), '$1$2[redacted]'],
   [new RegExp(String.raw`\b(pass)(${SEP})${VALUE}`, 'gi'), '$1$2[redacted]'],
@@ -74,9 +77,17 @@ const RULES: ReadonlyArray<readonly [RegExp, string]> = [
 /** Zero-width, soft-hyphen, BOM and bidi marks: invisible, and used to split a key. */
 const INVISIBLE = /[\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF]/g;
 
+/**
+ * The most of a message any rule ever sees. Several rules scan from every
+ * position and are quadratic in the worst case; a 100 000-character
+ * adversarial message must not stall the run loop, so the input is cut
+ * **before** the first regex runs. The final cap is applied after redaction.
+ */
+const MAX_SCAN_CHARS = 4096;
+
 export function sanitizeDeadLetterError(raw: string): string {
   // NFKC folds full-width `＝` / `：` and look-alike letters before matching.
-  let text = raw.normalize('NFKC').replaceAll(INVISIBLE, '');
+  let text = raw.slice(0, MAX_SCAN_CHARS).normalize('NFKC').replaceAll(INVISIBLE, '').slice(0, MAX_SCAN_CHARS);
 
   for (const [pattern, replacement] of RULES) {
     text = text.replaceAll(pattern, replacement);
@@ -91,28 +102,15 @@ export function sanitizeDeadLetterError(raw: string): string {
     : text;
 }
 
-const IDENTIFIER = /^[A-Za-z0-9_.,() -]{1,100}$/;
-
-function identifier(value: unknown): string | null {
-  if (typeof value === 'string') return IDENTIFIER.test(value) ? value : null;
-  if (Array.isArray(value)) {
-    const parts = value.filter((part): part is string => typeof part === 'string' && IDENTIFIER.test(part));
-
-    return parts.length > 0 ? parts.join(',') : null;
-  }
-
-  return null;
-}
-
 /**
- * The text a dead letter may keep for a thrown value (H2).
+ * The text for logs and metrics for a thrown value (H2).
  *
  * A Prisma error (`PrismaClient*` class or a `P####` code) or a `pg` error
  * (five-character SQLSTATE beside `severity`/`routine`/`constraint`) is
  * reduced to class, code and constraint / `meta.target` names; its message is
  * never read. Anything else keeps its sanitized message.
  */
-export function describeFailure(error: unknown): string {
+function describeUnsafe(error: unknown): string {
   if (typeof error === 'object' && error !== null) {
     const candidate = error as {
       name?: unknown;
@@ -133,19 +131,107 @@ export function describeFailure(error: unknown): string {
         typeof candidate.routine === 'string' ||
         typeof candidate.constraint === 'string');
 
-    if (prisma || postgres) {
-      const where = identifier(candidate.meta?.target) ?? identifier(candidate.meta?.constraint) ?? identifier(candidate.constraint);
-
-      return [
-        name,
-        /^[A-Za-z0-9]{1,10}$/.test(code) ? code : null,
-        where === null ? null : `(${where})`,
-        '— database error text withheld',
-      ]
-        .filter((part) => part !== null)
-        .join(' ');
-    }
+    if (prisma || postgres) return classifyFailure(error);
   }
 
   return sanitizeDeadLetterError(error instanceof Error ? error.message : String(error));
+}
+
+/**
+ * The text for logs and `lastError`: the redacted message, or — for a
+ * database error — only its class, code and constraint. Never throws.
+ */
+export function describeFailure(error: unknown): string {
+  try {
+    return describeUnsafe(error);
+  } catch {
+    return 'Error';
+  }
+}
+
+const CLASS_NAME = /^[A-Z][A-Za-z0-9]{0,60}(?:Error|Exception)$/;
+const CODE_SHAPES: readonly RegExp[] = [
+  /^P\d{4}$/, // Prisma
+  /^[0-9A-Z]{5}$/, // SQLSTATE
+  /^E[A-Z0-9_]{2,30}$/, // Node / libuv
+  /^[a-z][a-z0-9_]{1,60}$/, // this repository's own error codes
+];
+const DB_IDENTIFIER = /^[a-z_][a-z0-9_]{0,62}$/;
+const MAX_TARGETS = 5;
+
+function readString(read: () => unknown): string | null {
+  try {
+    const value = read();
+
+    return typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function identifiersOf(value: unknown): string[] {
+  const candidates = Array.isArray(value) ? value.slice(0, 50) : [value];
+
+  return candidates.filter((item): item is string => typeof item === 'string' && DB_IDENTIFIER.test(item));
+}
+
+/**
+ * What the **durable** dead-letter row keeps (ADR-051): a classification and
+ * nothing a person typed. Built only from
+ *
+ * · the error class — `name`, else the constructor name — if it looks like
+ *   `FooError` / `FooException`, otherwise `Error`;
+ * · the `code`, if it has the shape of a Prisma, SQLSTATE, Node or this
+ *   repository's own code;
+ * · up to five lowercase database identifiers from `meta.target`,
+ *   `meta.constraint` and `constraint`.
+ *
+ * Every field is read behind its own guard, so a throwing getter, a Proxy, a
+ * null-prototype object or a non-Error throwable yields a shorter result,
+ * never an exception. Free text — `message`, `detail`, `cause` — is not read.
+ * Example: `PrismaClientKnownRequestError P2002 (patients_national_id_key)`.
+ */
+export function classifyFailure(error: unknown): string {
+  try {
+    if (typeof error !== 'object' || error === null) return 'Error';
+
+    const target = error as Record<string, unknown>;
+    const name = [
+      readString(() => target['name']),
+      readString(() => (target['constructor'] as { name?: unknown } | undefined)?.name),
+    ].find((candidate): candidate is string => candidate !== null && CLASS_NAME.test(candidate));
+    const code = readString(() => target['code']);
+    const meta = ((): Record<string, unknown> | null => {
+      try {
+        const value = target['meta'];
+
+        return typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
+      } catch {
+        return null;
+      }
+    })();
+    const identifiers = new Set<string>();
+
+    for (const read of [
+      () => meta?.['target'],
+      () => meta?.['constraint'],
+      () => target['constraint'],
+    ]) {
+      try {
+        for (const id of identifiersOf(read())) identifiers.add(id);
+      } catch {
+        // Skip an unreadable field.
+      }
+    }
+
+    return [
+      name ?? 'Error',
+      code !== null && CODE_SHAPES.some((shape) => shape.test(code)) ? code : null,
+      identifiers.size > 0 ? `(${[...identifiers].slice(0, MAX_TARGETS).join(',')})` : null,
+    ]
+      .filter((part): part is string => part !== null)
+      .join(' ');
+  } catch {
+    return 'Error';
+  }
 }

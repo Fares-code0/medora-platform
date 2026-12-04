@@ -155,7 +155,8 @@ describe('durability across API instances', () => {
       attempts: 2,
       trigger: 'manual',
       correlationId: 'c-e2e-shared',
-      error: 'store refused',
+      // Classification only (ADR-051): the planted message is not kept.
+      error: 'Error',
       replayedAt: null,
       replayedBy: null,
       replayCorrelationId: null,
@@ -284,42 +285,49 @@ describe('a Hospital Admin holds no platform-wide job authority (ADR-047 §3)', 
   });
 });
 
-describe('database error text is never persisted (review H2)', () => {
-  it('stores class and code for a Prisma-shaped error, not its message', async () => {
+describe('the durable row keeps a classification, never message text (ADR-051)', () => {
+  const persisted = async (error: unknown): Promise<string> => {
+    const planted = await plant({ correlationId: 'c-e2e-class', error });
+
+    return (await harness.prisma.jobDeadLetter.findUniqueOrThrow({ where: { id: planted.id } })).error;
+  };
+
+  it('stores `Error` for a plain error whose message names a person', async () => {
+    expect(await persisted(new Error('SMS to Maria Lopez failed'))).toBe('Error');
+  });
+
+  it('stores class, code and constraint for a Prisma-shaped error', async () => {
     const error = Object.assign(
       new Error('Invalid `prisma.patient.create()` invocation: { data: { firstName: "Maria" } }'),
-      { name: 'PrismaClientKnownRequestError', code: 'P2002', meta: { target: ['national_id'] } },
+      { name: 'PrismaClientKnownRequestError', code: 'P2002', meta: { target: ['patients_national_id_key'] } },
     );
-    const { messageOf } = await import('../src/shared/jobs');
-    const planted = await plant({ correlationId: 'c-e2e-prisma', error: messageOf(error) });
 
-    const row = await harness.prisma.jobDeadLetter.findUniqueOrThrow({ where: { id: planted.id } });
-    expect(row.error).toContain('P2002');
-    expect(row.error).not.toContain('Maria');
+    expect(await persisted(error)).toBe('PrismaClientKnownRequestError P2002 (patients_national_id_key)');
   });
-});
 
-describe('redaction before persistence', () => {
-  it('never writes a secret, an address or a public id to the table', async () => {
-    const planted = await plant({
-      correlationId: 'c-e2e-redact',
-      error:
-        'connect postgresql://medora:hunter2@db:5432/x failed for jane@hospital.example, PT-1004, APT-20260101-0042; Authorization: Bearer abc.def.ghi password=swordfish',
+  it('drops a meta.target that is not a database identifier', async () => {
+    const error = Object.assign(new Error('x'), {
+      name: 'PrismaClientKnownRequestError',
+      code: 'P2002',
+      meta: { target: 'Maria Lopez' },
     });
 
-    const row = await harness.prisma.jobDeadLetter.findUniqueOrThrow({ where: { id: planted.id } });
-
-    for (const leaked of ['hunter2', 'jane@', 'PT-1004', 'APT-2026', 'abc.def.ghi', 'swordfish']) {
-      expect(row.error).not.toContain(leaked);
-    }
-    expect(row.error.length).toBeLessThanOrEqual(1000);
+    expect(await persisted(error)).toBe('PrismaClientKnownRequestError P2002');
   });
 
-  it('bounds an oversized message', async () => {
-    const planted = await plant({ correlationId: 'c-e2e-long', error: 'x '.repeat(5_000) });
+  it('stores nothing of a row-quoting message', async () => {
+    expect(await persisted(new Error('Key (national_id)=(29901011234567), retrying'))).toBe('Error');
+  });
 
-    const row = await harness.prisma.jobDeadLetter.findUniqueOrThrow({ where: { id: planted.id } });
-    expect(row.error).toHaveLength(1000);
+  it('refuses an attacker-shaped error name', async () => {
+    const error = new Error('x');
+    error.name = 'Maria_Lopez_29901011234567';
+
+    expect(await persisted(error)).toBe('Error');
+  });
+
+  it('stores a bare string throw as `Error`', async () => {
+    expect(await persisted('password=hunter2 for jane@hospital.example')).toBe('Error');
   });
 });
 

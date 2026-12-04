@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEAD_LETTER_ERROR_MAX_CHARS, describeFailure, sanitizeDeadLetterError } from './dead-letter-redaction';
+import {
+  DEAD_LETTER_ERROR_MAX_CHARS,
+  classifyFailure,
+  describeFailure,
+  sanitizeDeadLetterError,
+} from './dead-letter-redaction';
 
 describe('sanitizeDeadLetterError (ADR-051)', () => {
   it('keeps an ordinary message untouched', () => {
@@ -160,5 +165,141 @@ describe('describeFailure (H2)', () => {
     expect(describeFailure(new Error('store refused'))).toBe('store refused');
     expect(describeFailure('a bare string')).toBe('a bare string');
     expect(describeFailure(new Error('db at postgres://u:p@h/x'))).not.toContain('p@h');
+  });
+});
+
+describe('sanitizeDeadLetterError — cheap residual leaks', () => {
+  it.each([
+    ['a Cookie header', 'Cookie: sid=SESSIONVAL; other=2', 'SESSIONVAL'],
+    ['a Set-Cookie header', 'Set-Cookie: session=SESSIONVAL2; HttpOnly', 'SESSIONVAL2'],
+    ['an AWS key id', 'AKIAIOSFODNN7EXAMPLE failed', 'AKIAIOSFODNN7EXAMPLE'],
+    ['an sk- key', 'rejected sk-ant-api03-abcDEF12345xyz', 'abcDEF12345xyz'],
+    ['a short Basic value', 'Basic dTpw', 'dTpw'],
+    ['a padded short Basic value', 'Basic YQ==', 'YQ'],
+    ['a passphrase', 'passphrase=hello', 'hello'],
+    ['a session id', 'sessionId=abcd1234 expired', 'abcd1234'],
+    ['an otp', 'otp=123456 invalid', '123456'],
+  ])('strips %s', (_label, raw, leaked) => {
+    expect(sanitizeDeadLetterError(raw)).not.toContain(leaked);
+  });
+});
+
+describe('redactor run time (ReDoS regression)', () => {
+  const N = 100_000;
+  const inputs: Array<[string, string]> = [
+    ['quoted userinfo', `http://${'"a"'.repeat(22)}`],
+    ['quoted userinfo, long', `http://${'"a"'.repeat(N / 3)}`],
+    ['a. repeated', 'a.'.repeat(N / 2)],
+    ['email-ish', `${'a.'.repeat(N / 2)}@`],
+    ['PT- repeated', 'PT-'.repeat(N / 3)],
+    ['one long token', 'A'.repeat(N)],
+    ['a:// repeated', 'a://'.repeat(N / 4)],
+    ['a@a@ repeated', 'a@a@'.repeat(N / 4)],
+    ['Key ( repeated', 'Key (a)=('.repeat(N / 9)],
+    ['password= repeated', 'password='.repeat(N / 9)],
+    ['authorization: repeated', 'authorization: '.repeat(N / 15)],
+    ['Bearer repeated', 'Bearer '.repeat(N / 7)],
+    ['blank run', ' '.repeat(N)],
+  ];
+
+  it.each(inputs)('finishes %s at 100k characters in under 200 ms', (_label, input) => {
+    const started = performance.now();
+    sanitizeDeadLetterError(input);
+    describeFailure(new Error(input));
+
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  it('cuts the input before any rule runs, so a late secret is simply not kept', () => {
+    expect(sanitizeDeadLetterError(`${'x '.repeat(3000)}password=late`)).not.toContain('late');
+  });
+});
+
+describe('classifyFailure — the only text a durable dead letter keeps', () => {
+  it('names the class, code and constraint of a Prisma error', () => {
+    const error = Object.assign(new Error('message with Maria Lopez'), {
+      name: 'PrismaClientKnownRequestError',
+      code: 'P2002',
+      meta: { target: ['patients_national_id_key'] },
+    });
+
+    expect(classifyFailure(error)).toBe('PrismaClientKnownRequestError P2002 (patients_national_id_key)');
+  });
+
+  it('keeps a plain error to its class: no message, ever', () => {
+    expect(classifyFailure(new Error('SMS to Maria Lopez failed'))).toBe('Error');
+    expect(classifyFailure(new TypeError('Key (national_id)=(299), retrying'))).toBe('TypeError');
+  });
+
+  it('refuses an attacker-shaped name, code and targets', () => {
+    const error = Object.assign(new Error('x'), {
+      name: 'Maria_Lopez_29901011234567',
+      code: 'P2002 Maria Lopez',
+      meta: { target: 'Maria Lopez' },
+      constraint: 'Mixed_Case',
+    });
+
+    expect(classifyFailure(error)).toBe('Error');
+  });
+
+  it('keeps only lowercase identifiers, at most five', () => {
+    const error = Object.assign(new Error('x'), {
+      code: '23505',
+      constraint: 'patients_nid_key',
+      meta: { target: ['a', 'b', 'c', 'd', 'e', 'f', 'Maria Lopez'] },
+    });
+
+    expect(classifyFailure(error)).toBe('Error 23505 (a,b,c,d,e)');
+  });
+
+  it('accepts this repository\'s own lowercase code and a Node code, and rejects other shapes', () => {
+    expect(classifyFailure(Object.assign(new Error('x'), { code: 'job_blocked' }))).toBe('Error job_blocked');
+    expect(classifyFailure(Object.assign(new Error('x'), { code: 'ECONNREFUSED' }))).toBe('Error ECONNREFUSED');
+    expect(classifyFailure(Object.assign(new Error('x'), { code: 'Maria Lopez' }))).toBe('Error');
+    expect(classifyFailure(Object.assign(new Error('x'), { code: 42 }))).toBe('Error');
+  });
+
+  it('falls back to the constructor name when `name` is not class-shaped', () => {
+    class ProviderError extends Error {}
+    const error = new ProviderError('x');
+    error.name = 'maria lopez';
+
+    expect(classifyFailure(error)).toBe('ProviderError');
+  });
+
+  it('never throws, whatever it is given', () => {
+    const throwing = {
+      get name(): string {
+        throw new Error('boom');
+      },
+      get code(): string {
+        throw new Error('boom');
+      },
+      get meta(): never {
+        throw new Error('boom');
+      },
+    };
+    const hostile = new Proxy({}, { get: () => { throw new Error('trap'); }, has: () => { throw new Error('trap'); } });
+    const values: unknown[] = [
+      throwing,
+      hostile,
+      Object.create(null),
+      null,
+      undefined,
+      42,
+      'password=x Maria',
+      Symbol('x'),
+      10n,
+      () => 1,
+      { name: { toString: () => { throw new Error('x'); } } },
+    ];
+
+    for (const value of values) {
+      expect(() => classifyFailure(value), String(typeof value)).not.toThrow();
+      expect(() => describeFailure(value), String(typeof value)).not.toThrow();
+      expect(classifyFailure(value)).toMatch(/^[A-Za-z0-9_ ,()]+$/);
+    }
+    expect(classifyFailure(throwing)).toBe('Error');
+    expect(classifyFailure(null)).toBe('Error');
   });
 });

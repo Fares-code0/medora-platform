@@ -57,7 +57,7 @@ export {
   type ReplayClaim,
 } from './dead-letter.store';
 export { PrismaDeadLetterStore } from './prisma-dead-letter.store';
-export { DEAD_LETTER_ERROR_MAX_CHARS, sanitizeDeadLetterError } from './dead-letter-redaction';
-export { JobRunner, messageOf, REAL_HOOKS, type RunHooks, type RunReport } from './job-runner.service';
+export { DEAD_LETTER_ERROR_MAX_CHARS, classifyFailure, describeFailure, sanitizeDeadLetterError } from './dead-letter-redaction';
+export { JobRunner, JobTimeoutError, messageOf, REAL_HOOKS, type RunHooks, type RunReport } from './job-runner.service';
 export { InlineJobQueue } from './inline-job-queue';
 export { JobsKernelModule } from './jobs-kernel.module';

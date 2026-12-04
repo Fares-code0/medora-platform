@@ -44,9 +44,9 @@ ALTER TABLE "job_dead_letters" ADD CONSTRAINT "job_dead_letters_replayed_by_fkey
 -- ── Hand-written ─────────────────────────────────────────────────────────
 
 -- Vocabulary and bounds the application already promises, restated where a
--- direct write cannot bypass them. `error` is sanitized and at most 1000
--- characters before it is written (sanitizeDeadLetterError); the column type
--- is the second bound.
+-- direct write cannot bypass them. `error` holds a classification (error
+-- class, code, constraint names — classifyFailure), never message text; the
+-- column type bounds it.
 ALTER TABLE "job_dead_letters"
   ADD CONSTRAINT "job_dead_letters_trigger_check" CHECK (trigger IN ('schedule', 'manual', 'replay')),
   ADD CONSTRAINT "job_dead_letters_attempts_check" CHECK (attempts >= 1),

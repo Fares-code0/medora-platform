@@ -266,8 +266,8 @@ model IdempotencyRecord {
 /// RLS policy — classified like `platform_settings` (RLS_DESIGN.md,
 /// Appendix A); a defence-in-depth platform-scope policy is an open
 /// follow-up (ADR-051). It holds a job name, a
-/// correlation id, counters and a *sanitized, bounded* error message
-/// (`sanitizeDeadLetterError`); never a payload, a stack or a credential.
+/// correlation id, counters and an error *classification*
+/// (`classifyFailure`); never a payload, a stack, a message or a credential.
 ///
 /// A replay is an atomic claim: `UPDATE … SET replayed_at = now() WHERE id =
 /// $1 AND replayed_at IS NULL`, so exactly one of N concurrent replays wins.
@@ -278,7 +278,8 @@ model JobDeadLetter {
   /// schedule | manual | replay — closed by CHECK.
   trigger       String   @db.VarChar(16)
   attempts      Int
-  /// Sanitized and at most 1000 characters; closed by CHECK.
+  /// A classification (class, code, constraint names), never message text
+  /// (`classifyFailure`, ADR-051).
   error         String   @db.VarChar(1000)
   correlationId String   @map("correlation_id") @db.VarChar(128)
   failedAt      DateTime @map("failed_at") @db.Timestamptz(3)

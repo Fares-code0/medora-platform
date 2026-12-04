@@ -61,6 +61,19 @@ export const REAL_HOOKS: RunHooks = {
   clock: () => new Date(),
 };
 
+/**
+ * A run exceeded its timeout. A class of its own so the durable dead letter
+ * can say so (`JobTimeoutError job_timeout`) without keeping message text.
+ */
+export class JobTimeoutError extends Error {
+  readonly code = 'job_timeout';
+
+  constructor(job: string, timeoutMs: number) {
+    super(`Job \`${job}\` exceeded its ${String(timeoutMs)} ms timeout.`);
+    this.name = 'JobTimeoutError';
+  }
+}
+
 export interface RunReport {
   readonly job: string;
   readonly attempts: number;
@@ -173,7 +186,7 @@ export class JobRunner {
         job: input.job,
         failedAt: input.failedAt,
         attempts: input.attempts,
-        error: messageOf(input.error),
+        error: input.error,
         correlationId: input.correlationId,
         trigger: input.trigger,
       });
@@ -280,7 +293,7 @@ export class JobRunner {
 
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
-        reject(new Error(`Job \`${job.name}\` exceeded its ${String(job.timeoutMs)} ms timeout.`));
+        reject(new JobTimeoutError(job.name, job.timeoutMs));
       }, job.timeoutMs);
     });
 

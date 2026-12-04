@@ -180,7 +180,8 @@ describe('BullmqJobQueue', () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
 
     expect(attempts).toBe(3);
-    expect((await deadLetters.list())[0]?.error).toBe('still broken');
+    // Classification only: no message text is persisted (ADR-051).
+    expect((await deadLetters.list())[0]?.error).toBe('Error');
     expect((await deadLetters.list())[0]?.trigger).toBe('manual');
     expect(metrics.snapshot('test.bullmq-sweep').failedAttempts).toBe(3);
 
