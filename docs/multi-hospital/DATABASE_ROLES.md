@@ -148,6 +148,21 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    (SECURITY DEFINER, no PUBLIC EXECUTE; granted to the roles that may insert `appointment_events`).
    Rollback: `backend/prisma/rollbacks/20261204140000_rls_patient_cancel_attribution.down.sql` restores
    step 9's three policies exactly and drops the helper; ship it as a **new** migration, as in step 8.
+   - **Any role later given INSERT on `appointment_events` also needs EXECUTE on the helper.** PostgreSQL
+     checks it whenever the policy is evaluated, staff inserts included, so without it every insert by
+     that role fails (closed, but an outage). `provision-runtime-role.sql` grants it to the runtime role.
+   - **An environment that applied step 9 before check 5 existed** has never run check 5. Once, as the
+     owner, after `db:deploy`, confirm that both queries return no rows:
+
+     ```sql
+     SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
+        AND c.relname IN ('appointments','appointment_events','appointment_reschedule_proposals','patients')
+        AND NOT c.relrowsecurity;
+     SELECT c.relname, p.polname FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND p.polroles <> ARRAY[0]::oid[];
+     ```
+
+     The full table list is check 5 of `rls-clinical-write-preapply-check.sql`.
 
 ## Running the e2e suite as the runtime role (#136)
 
