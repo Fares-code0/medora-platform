@@ -15,6 +15,7 @@ import {
   grantPlatformAdmin,
   patientRegistrationBody,
 } from './support/auth-app';
+import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
 
 /**
  * The administrator's doctor surface (RM M9.3, M9.5 — API §3.4–3.7).
@@ -584,9 +585,15 @@ describe('suspension (§3.7, M9.5)', () => {
     const token = await adminToken('suspender');
     const { email, doctorId } = await seedDoctor('suspended');
 
-    const patient = await harness.prisma.patient.findFirstOrThrow({ select: { id: true } });
+    // A patient owned by this test. `patient.findFirstOrThrow()` borrowed an
+    // arbitrary row, often a chart a concurrent file had just created, and
+    // left this appointment on it until the end of the test: that file's
+    // own cleanup then failed on `appointments_patient_id_fkey` (main CI,
+    // prescriptions-safety). The hazard doctor-fixture.ts documents.
+    const [patient] = await createPatientRecords(harness.prisma, 'dasus', 1);
+    if (patient === undefined) throw new Error('fixture');
     const visitType = await harness.prisma.visitType.findFirstOrThrow({ select: { id: true } });
-    const appointment = await harness.prisma.appointment.create({
+    await harness.prisma.appointment.create({
       data: {
         publicId: `APT-SUS-${Date.now().toString(36)}`,
         patientId: patient.id,
@@ -632,7 +639,9 @@ describe('suspension (§3.7, M9.5)', () => {
 
     // What changed for patients is that they no longer see them.
     const patientEmail = testEmail('suspension-patient');
-    await request(harness.server).post(REGISTER).send(patientRegistrationBody({ email: patientEmail }));
+    await request(harness.server)
+      .post(REGISTER)
+      .send(patientRegistrationBody({ email: patientEmail }));
     await markVerified(harness.prisma, patientEmail);
     const patientLogin = await request(harness.server)
       .post(LOGIN)
@@ -640,11 +649,12 @@ describe('suspension (§3.7, M9.5)', () => {
     const patientView = await request(harness.server)
       .get('/api/v1/patient/doctors?pageSize=100')
       .set('Authorization', `Bearer ${dataOf<SessionPayload>(patientLogin).accessToken}`);
-    expect(
-      dataOf<Page<{ id: string }>>(patientView).items.map((row) => row.id),
-    ).not.toContain(doctorId);
+    expect(dataOf<Page<{ id: string }>>(patientView).items.map((row) => row.id)).not.toContain(
+      doctorId,
+    );
 
-    await harness.prisma.appointment.delete({ where: { id: appointment.id } });
+    // Removes the appointment too.
+    await destroyPatientRecords(harness.prisma, 'dasus');
   });
 
   it('requires a reason to suspend but not to reactivate', async () => {
