@@ -122,6 +122,11 @@ export class ConfigService {
     return this.env.METRICS_TOKEN;
   }
 
+  /** Operator attestation: exactly one process fires inline schedules (#138). */
+  get jobsInlineSingleInstance(): boolean {
+    return this.env.JOBS_INLINE_SINGLE_INSTANCE;
+  }
+
   /**
    * Days a spent account-link code is kept (#87), or `null` when no
    * retention has been decided — in which case spent rows are kept.
