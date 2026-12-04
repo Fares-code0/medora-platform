@@ -38,14 +38,14 @@ import type { Plugin } from 'vite';
  * the host. The public demo is `npm run build:demo` (`--mode development`)
  * and keeps its mock backend, as `DEPLOYMENT.md` documents.
  *
- * ## The one exemption
+ * ## The assistant is no longer exempt (D-09)
  *
- * The Medora AI assistant ships its mock adapter on purpose. Owner decision
- * D-09 holds the live assistant until Phase 28 binds the hospital server-side
- * (DR-12), and its replies carry a mock-output disclaimer
- * (`features/doctor/ai/service.ts`). Removing it would delete a route, not a
- * mock. It is named here so that exemption is a reviewed line, not an
- * accident of the classifier.
+ * The Medora AI assistant used to ship its mock adapter on purpose, behind a
+ * disclaimer. Owner decision D-09 reversed that: its mock writes fabricated
+ * diagnoses, doses and critical labs under real patient names, so it is
+ * stripped like every other mock — `features/doctor/ai/service.ts` selects
+ * through `selectService`, and a production build answers the unavailable
+ * service. The distinctive canned phrases are scanned for below.
  */
 
 /** The define key `vite.config.ts` sets to `true` for a production build. */
@@ -55,11 +55,7 @@ export const MOCKS_STRIPPED_FLAG = 'import.meta.env.MEDORA_MOCKS_STRIPPED';
  * Mock modules a production bundle may still carry, each with its decision.
  * Matched as a path fragment under `src/`.
  */
-export const MOCK_BOUNDARY_EXEMPTIONS: Readonly<Record<string, string>> = {
-  'features/doctor/ai/mock/': 'D-09 — disclosed mock assistant until Phase 28',
-  'features/doctor/ai/model/store.ts':
-    'D-09 — the disclosed assistant keeps its conversations here',
-};
+export const MOCK_BOUNDARY_EXEMPTIONS: Readonly<Record<string, string>> = {};
 
 /**
  * Demo *fixture* modules — seeded datasets and the demo stores built on them.
@@ -116,6 +112,10 @@ export const MOCK_BOUNDARY_MARKERS: readonly string[] = [
   // (`patient-identity/roster.ts`): the identity every demo dataset reuses.
   'Khaled Nassar',
   'Dr. Amelia Chen',
+  // D-09: canned assistant prose (`features/doctor/ai/mock/responses.ts`).
+  'this mock response is generated from seeded demo data',
+  'Sodium | 166 mmol/L',
+  'verify before prescribing beta-lactams',
 ];
 
 function srcPath(id: string): string | null {

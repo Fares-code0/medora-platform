@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { clearUserPreferences } from '@/services/preferences';
 
+import { readConversations, writeConversations } from '../mock/conversation-store';
+
 import { clearAiSessionData, LEGACY_AI_STORAGE_KEYS } from './session-storage';
-import { readConversations, readSettings, writeConversations, writeSettings } from './store';
+import { readSettings, writeSettings } from './store';
 import { DEFAULT_AI_SETTINGS } from './types';
 
 /**

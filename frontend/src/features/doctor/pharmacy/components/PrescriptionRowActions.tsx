@@ -12,6 +12,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 
 import { Dropdown, IconButton, Tooltip, type MenuEntry } from '@/components/ui';
+import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
@@ -89,15 +90,19 @@ export function PrescriptionRowActions({
       onSelect: () => navigate(`${routes.doctor.labs}?patient=${patientId}`),
     },
     { type: 'separator', id: 'sep-documents' },
-    {
-      id: 'ai',
-      label: 'AI medication review',
-      icon: MedoraAiLogo,
-      onSelect: () =>
-        navigate(
-          `${routes.doctor.assistant}?context=pharmacy&refId=${prescription.id}&patientId=${patientId}`,
-        ),
-    },
+    ...(isAiAssistantAvailable()
+      ? [
+          {
+            id: 'ai',
+            label: 'AI medication review',
+            icon: MedoraAiLogo,
+            onSelect: () =>
+              navigate(
+                `${routes.doctor.assistant}?context=pharmacy&refId=${prescription.id}&patientId=${patientId}`,
+              ),
+          } satisfies MenuEntry,
+        ]
+      : []),
     {
       id: 'print',
       label: 'Print prescription',
