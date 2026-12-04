@@ -29,17 +29,25 @@
  * clinic's are rather than uniform (see `perf/README.md`).
  *
  * Accounts: `perf-doctor-NNN@perf.medora.test`, all with `PERF_PASSWORD`
- * (required; never defaulted, never logged). `perf-doctor-001` also holds
- * a `logs.view` override, so the load suite can page the audit log
- * without enrolling a second factor.
+ * (required; never defaulted, never logged), and one Platform Admin,
+ * `perf-admin@perf.medora.test`, that the load suite pages the audit log
+ * as. The ledger is administrator-only (the hospital-scoped ledger, T6),
+ * and an administrator signs in only with a second factor (ADR-035 §7),
+ * so the admin is enrolled in TOTP. Its key is derived from
+ * `PERF_PASSWORD` (`perfTotpKey`), which k6 derives the same way: no
+ * credential becomes a constant in the repository.
  */
 
 import 'dotenv/config';
 
+import { createHash } from 'node:crypto';
+
 import { hash } from '@node-rs/argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
 
+import type { ConfigService } from '../../src/config';
 import { PrismaClient, type Prisma } from '../../src/generated/prisma/client';
+import { EnvelopeService } from '../../src/shared/crypto/envelope.service';
 
 type Scale = 'small' | 'medium' | 'large';
 
@@ -100,6 +108,39 @@ export const SCALES: Readonly<Record<Scale, Volumes>> = {
 const BATCH = 5_000;
 const DAY = 24 * 60 * 60 * 1_000;
 const EMAIL_DOMAIN = 'perf.medora.test';
+
+/**
+ * The perf admin's TOTP key: the first 20 bytes of
+ * SHA-256(`medora-perf-totp:` + PERF_PASSWORD). `perf/k6/medora.js`
+ * derives the same bytes to answer the sign-in challenge.
+ */
+function perfTotpKey(password: string): Buffer {
+  return createHash('sha256').update(`medora-perf-totp:${password}`).digest().subarray(0, 20);
+}
+
+/** RFC 4648 base32, unpadded — the form the TOTP service stores. */
+function base32(bytes: Buffer): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === '') throw new Error(`${name} is required`);
+  return value;
+}
 
 const FIRST = [
   'Amira',
@@ -212,20 +253,22 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
       `${what.padEnd(22)} ${String(count).padStart(9)}  (${String(Math.round((Date.now() - started) / 1000))} s)`,
     );
 
-  const [doctorRole, visitTypes, medications, labTests, departments, logsView] = await Promise.all([
-    prisma.role.findUniqueOrThrow({ where: { code: 'doctor' } }),
-    prisma.visitType.findMany({ select: { id: true, name: true } }),
-    prisma.medication.findMany({
-      select: {
-        id: true,
-        route: true,
-        strengths: { select: { strength: true }, orderBy: { position: 'asc' } },
-      },
-    }),
-    prisma.labTestCatalogue.findMany({ select: { id: true } }),
-    prisma.department.findMany({ select: { id: true, name: true } }),
-    prisma.permission.findUniqueOrThrow({ where: { code: 'logs.view' } }),
-  ]);
+  const [doctorRole, adminRole, visitTypes, medications, labTests, departments] = await Promise.all(
+    [
+      prisma.role.findUniqueOrThrow({ where: { code: 'doctor' } }),
+      prisma.role.findUniqueOrThrow({ where: { code: 'admin' } }),
+      prisma.visitType.findMany({ select: { id: true, name: true } }),
+      prisma.medication.findMany({
+        select: {
+          id: true,
+          route: true,
+          strengths: { select: { strength: true }, orderBy: { position: 'asc' } },
+        },
+      }),
+      prisma.labTestCatalogue.findMany({ select: { id: true } }),
+      prisma.department.findMany({ select: { id: true, name: true } }),
+    ],
+  );
   if (visitTypes.length === 0 || medications.length === 0 || labTests.length === 0) {
     throw new Error('Reference data missing — run `npm run db:seed:production` first');
   }
@@ -274,10 +317,67 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
     select: { id: true, userId: true },
     orderBy: { licenseNumber: 'asc' },
   });
-  await prisma.userPermission.create({
-    data: { userId: (users[0] as { id: string }).id, permissionId: logsView.id, allowed: true },
-  });
   log('doctors', doctors.length);
+
+  // ── The auditor: a Platform Admin with a TOTP factor ───────────────
+  // Created after the doctors, so the doctor queries above never see it.
+  const admin = await prisma.user.create({
+    data: {
+      publicId: 'usr_perf_admin',
+      firstName: 'Perf',
+      lastName: 'Auditor',
+      displayName: 'Perf Auditor',
+      email: `perf-admin@${EMAIL_DOMAIN}`,
+      phone: '+20 100 000 9999',
+      roleId: adminRole.id,
+      twoFactorEnabled: true,
+      termsAcceptedAt: new Date(now - 400 * DAY),
+      privacyAcceptedAt: new Date(now - 400 * DAY),
+      emailVerifiedAt: new Date(now - 400 * DAY),
+    },
+    select: { id: true },
+  });
+  const envelope = new EnvelopeService({
+    env: { DATA_ENCRYPTION_KEY: requiredEnv('DATA_ENCRYPTION_KEY') },
+  } as unknown as ConfigService);
+  await prisma.userCredential.create({
+    data: {
+      userId: admin.id,
+      passwordHash,
+      totpSecretEnc: envelope.encrypt(base32(perfTotpKey(password))),
+    },
+  });
+  await prisma.platformAdminGrant.create({
+    data: { userId: admin.id, reason: 'Synthetic performance dataset: the audit-log reader' },
+  });
+  log('platform admin', 1);
+
+  // ── Hospital and employments (multi-hospital model) ────────────────
+  // A doctor reaches clinical routes only with clinical standing: verified,
+  // actively practising, and an active employment at a hospital (owner
+  // decision #18; L6). Without it every route the k6 suite reads answers
+  // 403 `clinical_standing_required`. The data below is attributed to that
+  // hospital, through each patient's Hospital Medical Record (DR-05), as the
+  // application itself writes it.
+  const hospital = await prisma.hospital.create({
+    data: { publicId: 'hsp_perf', name: 'Perf Synthetic Hospital' },
+    select: { id: true },
+  });
+  await prisma.doctor.updateMany({
+    where: { id: { in: doctors.map((doctor) => doctor.id) } },
+    data: { verificationStatus: 'VERIFIED', practiceStatus: 'ACTIVE' },
+  });
+  await prisma.doctorEmployment.createMany({
+    data: doctors.map((doctor) => ({ doctorId: doctor.id, hospitalId: hospital.id })),
+  });
+  const employmentOf = new Map(
+    (
+      await prisma.doctorEmployment.findMany({
+        where: { hospitalId: hospital.id },
+        select: { id: true, doctorId: true },
+      })
+    ).map((employment) => [employment.doctorId, employment.id]),
+  );
 
   // ── Patients and their care relationships ──────────────────────────
   const mrns = new Set<string>();
@@ -326,6 +426,27 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
     orderBy: { publicId: 'asc' },
   });
   log('patients', patients.length);
+  for (let i = 0; i < patients.length; i += BATCH) {
+    await prisma.hospitalMedicalRecord.createMany({
+      data: patients
+        .slice(i, i + BATCH)
+        .map((patient) => ({ patientId: patient.id, hospitalId: hospital.id })),
+    });
+  }
+  const recordOf = new Map(
+    (
+      await prisma.hospitalMedicalRecord.findMany({
+        where: { hospitalId: hospital.id },
+        select: { id: true, patientId: true },
+      })
+    ).map((record) => [record.patientId, record.id]),
+  );
+  /** The hospital columns of a clinical row: the patient's record there, the doctor's employment. */
+  const at = (patientId: string, doctorId: string) => ({
+    hospitalId: hospital.id,
+    hospitalMedicalRecordId: recordOf.get(patientId) as string,
+    doctorEmploymentId: employmentOf.get(doctorId) as string,
+  });
 
   // A patient's primary doctor is skewed: a few doctors carry large lists.
   const primaryOf = patients.map(
@@ -334,10 +455,20 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
   const assignments: Prisma.PatientDoctorAssignmentCreateManyInput[] = [];
   patients.forEach((patient, index) => {
     const primary = primaryOf[index] as { id: string };
-    assignments.push({ patientId: patient.id, doctorId: primary.id, role: 'primary' });
+    assignments.push({
+      patientId: patient.id,
+      doctorId: primary.id,
+      role: 'primary',
+      ...at(patient.id, primary.id),
+    });
     if (random() < 0.15) {
       const other = pick(doctors);
-      if (other.id !== primary.id) assignments.push({ patientId: patient.id, doctorId: other.id });
+      if (other.id !== primary.id)
+        assignments.push({
+          patientId: patient.id,
+          doctorId: other.id,
+          ...at(patient.id, other.id),
+        });
     }
   });
   for (let i = 0; i < assignments.length; i += BATCH) {
@@ -349,11 +480,43 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
   let appointmentCount = 0;
   let apt = 0;
   let batch: Prisma.AppointmentCreateManyInput[] = [];
+  // `appointments_no_overlap` (migration 20261113100000) refuses two live
+  // appointments (scheduled, confirmed, pending, …) of one doctor that
+  // overlap. Random half-hour starts with up to 45-minute visits, skewed
+  // onto a few doctors, collide within a few hundred rows, so every nightly
+  // run failed here before k6 started. A live appointment that would
+  // overlap moves to the doctor's next free half-hour start, from 08:00 to
+  // 16:30, rolling over to the next day. Past (completed, no-show,
+  // cancelled) rows are outside the constraint and keep their random slot,
+  // like real history. Row counts and status mix are unchanged.
+  const HALF_HOUR = 30 * 60 * 1_000;
+  const FIRST_START = 8 * 60 * 60 * 1_000;
+  const LAST_START = 16.5 * 60 * 60 * 1_000;
+  const liveBusy = new Map<string, [number, number][]>();
+  const bookLive = (doctorId: string, wanted: number, minutes: number): Date => {
+    let start = wanted;
+    for (;;) {
+      const dayStart = Math.floor(start / DAY) * DAY;
+      if (start - dayStart > LAST_START) {
+        start = dayStart + DAY + FIRST_START;
+        continue;
+      }
+      const end = start + minutes * 60 * 1_000;
+      const key = `${doctorId}|${String(dayStart)}`;
+      const busy = liveBusy.get(key) ?? [];
+      if (!busy.some(([from, to]) => start < to && from < end)) {
+        busy.push([start, end]);
+        liveBusy.set(key, busy);
+        return new Date(start);
+      }
+      start += HALF_HOUR;
+    }
+  };
   for (const [index, patient] of patients.entries()) {
     const count = Math.round(-Math.log(1 - random()) * v.appointmentsPerPatient);
     for (let k = 0; k < count; k += 1) {
       const day = Math.floor(random() * 790) - 730;
-      const startsAt = new Date(
+      let startsAt = new Date(
         Math.floor((now + day * DAY) / DAY) * DAY +
           (8 + Math.floor(random() * 18) / 2) * 60 * 60 * 1_000,
       );
@@ -370,13 +533,19 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
           : roll < 0.8
             ? 'CONFIRMED'
             : 'PENDING';
+      const doctorId = (primaryOf[index] as { id: string }).id;
+      // Drawn in the same order as before, so the seeded sequence is kept.
+      const visitTypeId = pick(visitTypes).id;
+      const durationMin = pick([15, 20, 30, 30, 45]);
+      if (!past) startsAt = bookLive(doctorId, startsAt.getTime(), durationMin);
       batch.push({
         publicId: `APT-${String(1_000_000 + apt++)}`,
         patientId: patient.id,
-        doctorId: (primaryOf[index] as { id: string }).id,
-        visitTypeId: pick(visitTypes).id,
+        doctorId,
+        ...at(patient.id, doctorId),
+        visitTypeId,
         startsAt,
-        durationMin: pick([15, 20, 30, 30, 45]),
+        durationMin,
         status,
         priority: pick(['NORMAL', 'NORMAL', 'NORMAL', 'HIGH', 'URGENT', 'LOW'] as const),
         reason: pick(COMPLAINTS),
@@ -409,6 +578,7 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
         publicId: `MR-${String(1_000_000 + recordRows.length)}`,
         patientId: patient.id,
         doctorId: doctor.id,
+        ...at(patient.id, doctor.id),
         visitDate,
         visitType: pick(visitTypes).name,
         chiefComplaint: pick(COMPLAINTS),
@@ -436,6 +606,7 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
         patientId: patient.id,
         medicationId: medication.id,
         prescribingDoctorId: doctor.id,
+        ...at(patient.id, doctor.id),
         strength: medication.strengths[0]?.strength ?? '500 mg',
         dosage: '1 tablet',
         frequency: 'Twice daily',
@@ -456,6 +627,7 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
         patientId: patient.id,
         testId: pick(labTests).id,
         orderedBy: doctor.id,
+        ...at(patient.id, doctor.id),
         clinicalIndication: 'Synthetic indication.',
         priority: pick(['ROUTINE', 'ROUTINE', 'ROUTINE', 'URGENT', 'STAT'] as const),
         status:

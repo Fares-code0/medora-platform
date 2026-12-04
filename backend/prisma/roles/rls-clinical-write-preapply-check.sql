@@ -25,6 +25,11 @@
 --    (with its patient branch).
 -- 4. None of the objects the migration creates exists, `app_rls.clinical_writable`
 --    exists, and the runtime-role tables are owned by the caller without FORCE RLS.
+-- 5. (#169 review L-c) Every table above exists with row level security ENABLED,
+--    and every policy on them applies TO PUBLIC (`polroles` = {0}), as the
+--    original migration created them. Checks 1-3 compare names, commands and
+--    expressions only: a policy drifted to `TO <role>`, or RLS switched off,
+--    would have passed them.
 
 DO $rls_write_check$
 DECLARE
@@ -34,6 +39,7 @@ DECLARE
   fk text;
   found text;
   expected text;
+  tables text[];
 BEGIN
   -- 1 ─────────────────────────────────────────────────────────────────────
   FOREACH t IN ARRAY ARRAY[
@@ -120,6 +126,37 @@ BEGIN
      AND (c.relowner <> current_user::regrole OR c.relforcerowsecurity);
   IF found IS NOT NULL THEN
     RAISE EXCEPTION 'RLS write check 4 failed: not owned by the running role without FORCE RLS: %', found;
+  END IF;
+
+  -- 5 ─────────────────────────────────────────────────────────────────────
+  tables := ARRAY[
+    'appointments','lab_orders','medical_records','patient_doctor_assignments','prescriptions',
+    'hospital_medical_record_conditions','patient_allergies','patient_clinical_alerts','patient_documents',
+    'patient_medical_history','patient_medications','patient_notes','patient_studies','patient_vital_signs',
+    'hospital_medical_records','queue_entries','waiting_room_entries',
+    'record_allergies','record_attachments','record_diagnoses','record_issue_reports','record_medications',
+    'record_notes','record_timeline_events','record_treatment_plan_items','record_versions',
+    'lab_results','lab_specimens','lab_attachments','lab_timeline_events',
+    'prescription_history_entries','prescription_notes','prescription_safety_warnings','prescription_timeline_events',
+    'appointment_events','appointment_reschedule_proposals',
+    'patient_emergency_contacts','patient_insurance','patient_chronic_conditions','patients'];
+  SELECT string_agg(m.t, ', ' ORDER BY m.t) INTO found
+    FROM unnest(tables) AS m(t)
+   WHERE NOT EXISTS (SELECT 1 FROM pg_class c
+                      WHERE c.relnamespace = 'public'::regnamespace AND c.relname = m.t AND c.relrowsecurity);
+  IF found IS NOT NULL THEN
+    RAISE EXCEPTION 'RLS write check 5 failed: missing, or row level security not enabled: %', found;
+  END IF;
+  SELECT string_agg(format('%s.%s TO %s', c.relname, p.polname,
+                           (SELECT string_agg(CASE r WHEN 0 THEN 'PUBLIC' ELSE r::regrole::text END, ',')
+                              FROM unnest(p.polroles) AS r)),
+                    ', ' ORDER BY c.relname, p.polname)
+    INTO found
+    FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+   WHERE c.relnamespace = 'public'::regnamespace AND c.relname = ANY (tables)
+     AND p.polroles <> ARRAY[0]::oid[];
+  IF found IS NOT NULL THEN
+    RAISE EXCEPTION 'RLS write check 5 failed: policies not applying TO PUBLIC: %', found;
   END IF;
 
   RAISE NOTICE 'RLS clinical write pre-apply checks passed';
