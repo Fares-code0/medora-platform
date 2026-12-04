@@ -927,27 +927,25 @@ describe('patient scope (#69): no write to the clinical tree', () => {
     expect(await attempt(patientCtx, remove(table).sql, remove(table).params)).toEqual(NO_ROWS);
   });
 
-  it('appointment_reschedule_proposals: no INSERT or DELETE; UPDATE only to expired', async () => {
+  it('appointment_reschedule_proposals: no INSERT or DELETE; no UPDATE while the appointment is live', async () => {
     const table = byName('appointment_reschedule_proposals');
     const insert = probeInsert(table);
     expect(await attempt(patientCtx, insert.sql, insert.params)).toEqual(REFUSED_INSERT);
     expect(await attempt(patientCtx, remove(table).sql, remove(table).params)).toEqual(NO_ROWS);
-    // An unchanged row is not `expired`: the WITH CHECK refuses it.
-    expect(await attempt(patientCtx, touch(table).sql, touch(table).params)).toEqual(
-      REFUSED_INSERT,
-    );
-    for (const status of ['accepted', 'declined', 'pending']) {
+    // #169 review L-b: the appointment is not cancelled, so the patient's
+    // branch admits no proposal row at all, `expired` included. (After the
+    // patient's own cancel, only `expired` is admitted: see the cancel tests.)
+    expect(await attempt(patientCtx, touch(table).sql, touch(table).params)).toEqual(NO_ROWS);
+    for (const status of ['expired', 'accepted', 'declined', 'pending']) {
       const w = where(table);
       expect(
-        (
-          await attempt(
-            patientCtx,
-            `UPDATE appointment_reschedule_proposals SET status = '${status}' WHERE ${w.sql}`,
-            w.params,
-          )
-        ).code,
+        await attempt(
+          patientCtx,
+          `UPDATE appointment_reschedule_proposals SET status = '${status}' WHERE ${w.sql}`,
+          w.params,
+        ),
         status,
-      ).toBe('42501');
+      ).toEqual(NO_ROWS);
     }
   });
 
@@ -1009,13 +1007,9 @@ describe('patient scope (#69): the cancel transaction still works', () => {
     sql: string,
     params: unknown[],
     as: Context = patientCtx,
-    withUpdater = true,
   ): Promise<Outcome> {
     return probe(patientCtx, async (query) => {
-      // A user id that is not a uuid is not written as `updated_by` (cancel() omits it), and has no actor either.
-      const first = withUpdater
-        ? await query(cancelUpdate, [apt(), id.patientUser])
-        : await query(cancelUpdate.replace('updated_by = $2,', ''), [apt()]);
+      const first = await query(cancelUpdate, [apt(), id.patientUser]);
       expect(first.rowCount).toBe(1);
       for (const [name, value] of [
         ['app.scope', as.scope],
@@ -1064,9 +1058,78 @@ describe('patient scope (#69): the cancel transaction still works', () => {
     });
   });
 
-  it('admits a CANCEL event with no actor, once the appointment is cancelled', async () => {
-    const event = cancelEvent(null);
-    expect(await afterCancel(event.sql, event.params, patientCtx, false)).toEqual(ONE_ROW);
+  // #169 review L-a: every patient cancellation is attributed to the patient.
+  // Scope `patient` always carries the patient's uuid user id, and cancel()
+  // always writes it as `updated_by` and `actor_id` there.
+  it('refuses an unattributed cancellation: no updater on the cancel, or no actor on its event', async () => {
+    expect(
+      await attempt(patientCtx, cancelUpdate.replace('updated_by = $2,', ''), [apt()]),
+    ).toEqual(REFUSED_INSERT);
+    const noActor = cancelEvent(null);
+    expect(await afterCancel(noActor.sql, noActor.params)).toEqual(REFUSED_INSERT);
+  });
+
+  it('refuses a CANCEL event whose detail does not record the patient as the canceller', async () => {
+    for (const detail of ['{"by":"clinic"}', '{}', 'null']) {
+      const outcome = await afterCancel(
+        `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail)
+         VALUES ($1, 'cancel', 'confirmed', 'cancelled', $2, 'Dr X', 'Cancelled by the clinic', $3::jsonb)`,
+        [apt(), id.patientUser, detail],
+      );
+      expect(outcome, detail).toEqual(REFUSED_INSERT);
+    }
+  });
+
+  it('admits exactly one CANCEL event per cancellation', async () => {
+    const result = await probe(patientCtx, async (query) => {
+      await query(cancelUpdate, [apt(), id.patientUser]);
+      const event = cancelEvent(id.patientUser);
+      const first = await query(event.sql, event.params);
+      let second = 'ok';
+      try {
+        await query('SAVEPOINT second_event');
+        await query(event.sql, event.params);
+      } catch (error) {
+        second = (error as { code?: string }).code ?? 'unknown';
+        await query('ROLLBACK TO SAVEPOINT second_event');
+      }
+      const count = (
+        await query(
+          `SELECT count(*)::int AS n FROM appointment_events WHERE appointment_id = $1 AND action = 'cancel'`,
+          [apt()],
+        )
+      ).rows[0];
+      return { first: first.rowCount, second, count };
+    });
+    expect(result).toEqual({ first: 1, second: '42501', count: { n: 1 } });
+  });
+
+  it('the no-second-event helper is not executable by PUBLIC and answers only for the caller’s own appointment', async () => {
+    const acl = await owner.query<{ public_exec: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a
+                       WHERE p.oid = 'app_rls.own_appointment_has_cancel_event(uuid)'::regprocedure
+                         AND a.grantee = 0 AND a.privilege_type = 'EXECUTE') AS public_exec`,
+    );
+    expect(acl.rows[0]?.public_exec).toBe(false);
+    // Give the staff-cancelled appointment its staff CANCEL event: patient A (its patient) is told it has one,
+    // another patient is told false, and the patient's own CANCEL event on it is refused.
+    const staffEvent = await owner.query<{ id: string }>(
+      `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail)
+       VALUES ($1, 'cancel', 'confirmed', 'cancelled', $2, 'Dr', 'Clinic cancelled', '{"by":"clinic"}') RETURNING id`,
+      [id.cancelledApt, id.docUser],
+    );
+    try {
+      const ask = (context: Context) =>
+        probe(context, (query) =>
+          query('SELECT app_rls.own_appointment_has_cancel_event($1) AS has', [id.cancelledApt]),
+        );
+      expect({
+        own: (await ask(patientCtx)).rows[0]?.has,
+        other: (await ask(otherPatientCtx)).rows[0]?.has,
+      }).toEqual({ own: true, other: false });
+    } finally {
+      await owner.query('DELETE FROM appointment_events WHERE id = $1', [staffEvent.rows[0]?.id]);
+    }
   });
 
   it('refuses a CANCEL event while the appointment is not cancelled', async () => {
@@ -1147,17 +1210,24 @@ describe('patient scope (#69): the cancel transaction still works', () => {
       `proposed_by = '${id.docUser}'`,
       `chosen_slot = 1`,
     ];
+    // After the patient's own cancel, as in cancel(): on a live appointment
+    // the proposal is not even reachable (#169 review L-b).
     for (const set of changes) {
-      const outcome = await attempt(
-        patientCtx,
+      const outcome = await afterCancel(
         `UPDATE appointment_reschedule_proposals SET status = 'expired', ${set} WHERE id = $1`,
         [key()],
       );
       expect(outcome.code, set).toBe('42501');
     }
+    for (const status of ['accepted', 'declined', 'pending']) {
+      const outcome = await afterCancel(
+        `UPDATE appointment_reschedule_proposals SET status = '${status}' WHERE id = $1`,
+        [key()],
+      );
+      expect(outcome.code, status).toBe('42501');
+    }
     expect(
-      await attempt(
-        patientCtx,
+      await afterCancel(
         `UPDATE appointment_reschedule_proposals SET status = 'expired' WHERE id = $1`,
         [key()],
       ),
@@ -1218,11 +1288,13 @@ describe('patient scope (#69): the cancel transaction still works', () => {
     expect(await attempt(otherPatientCtx, cancelUpdate, [apt(), id.patientUser2])).toEqual(NO_ROWS);
   });
 
-  it('only expires a pending proposal, and only on the patient’s own appointment', async () => {
+  it('only expires a pending proposal, only on the patient’s own appointment, and only once it is cancelled', async () => {
     const sql = `UPDATE appointment_reschedule_proposals SET status = 'expired' WHERE appointment_id = $1`;
     // One pending, one declined: only the pending one is touched.
-    expect(await attempt(patientCtx, sql, [apt()])).toEqual(ONE_ROW);
-    expect(await attempt(otherPatientCtx, sql, [apt()])).toEqual(NO_ROWS);
+    expect(await afterCancel(sql, [apt()])).toEqual(ONE_ROW);
+    expect(await afterCancel(sql, [apt()], otherPatientCtx)).toEqual(NO_ROWS);
+    // #169 review L-b: not while the appointment is live.
+    expect(await attempt(patientCtx, sql, [apt()])).toEqual(NO_ROWS);
   });
 
   it('leaves staff cancellation (hospital scope) unchanged, including every column', async () => {
