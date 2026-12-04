@@ -2,24 +2,38 @@ import { Logger, Module, type OnModuleInit } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 
 import { ConfigService } from '../../config';
+import { MetricsKernelModule, RateLimitMetrics } from '../metrics';
 
+import { MemoryRateLimiter } from './memory-rate-limiter';
 import { RateLimitGuard } from './rate-limit.guard';
 import { RATE_LIMITER, type RateLimiter } from './rate-limit.types';
 import { RedisRateLimiter } from './redis-rate-limiter';
-
-/** Bound while the limit is off: counts nothing and opens no connection. */
-const DISABLED: RateLimiter = { hit: () => Promise.resolve(null) };
+import { ResilientRateLimiter } from './resilient-rate-limiter';
 
 /**
  * The per-client rate limit (M37.2). See `rate-limit.guard.ts`.
  */
 @Module({
+  imports: [MetricsKernelModule],
   providers: [
     {
       provide: RATE_LIMITER,
-      inject: [ConfigService],
-      useFactory: (config: ConfigService): RateLimiter =>
-        config.rateLimit.enabled ? new RedisRateLimiter(config.redisUrl) : DISABLED,
+      inject: [ConfigService, RateLimitMetrics],
+      // Redis is opened only when something is counted: the flag is on, or
+      // this is production (where the protected buckets are always counted,
+      // `rate-limit.guard.ts`). Otherwise the limiter is memory-only and is
+      // never asked, so no connection is made.
+      useFactory: (config: ConfigService, metrics: RateLimitMetrics): RateLimiter => {
+        const counting = config.rateLimit.enabled || config.env.APP_ENV === 'production';
+        return new ResilientRateLimiter(
+          counting ? new RedisRateLimiter(config.redisUrl) : null,
+          new MemoryRateLimiter(),
+          metrics,
+          // Own capacity for the protected (per-user) buckets: address-keyed
+          // floods cannot fill it.
+          new MemoryRateLimiter(),
+        );
+      },
     },
     { provide: APP_GUARD, useClass: RateLimitGuard },
   ],
@@ -35,7 +49,9 @@ export class RateLimitKernelModule implements OnModuleInit {
 
     if (!enabled) {
       this.logger.log(
-        'RATE_LIMIT_ENABLED is off — the public credential routes are limited per account only.',
+        this.config.env.APP_ENV === 'production'
+          ? 'RATE_LIMIT_ENABLED is off — the public credential routes are limited per account only; the per-user protected buckets (patient_booking, account_link) are still enforced in production.'
+          : 'RATE_LIMIT_ENABLED is off — the public credential routes are limited per account only.',
       );
       return;
     }

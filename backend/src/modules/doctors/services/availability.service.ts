@@ -27,12 +27,14 @@
  * point at a specific row.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
+import { Prisma } from '../../../generated/prisma/client';
+import { isLockNotGranted, isPoolExhausted } from '../../../shared/database';
 import type { Weekday } from '../../../generated/prisma/enums';
 import type {
   AvailabilityDay,
@@ -82,7 +84,7 @@ export class AvailabilityService {
       doctor.availability,
       doctor.defaultDurationMin,
       doctor.bufferMin,
-      await this.clinicTimezone(),
+      await this.gridZone(doctor.id),
     );
   }
 
@@ -118,11 +120,11 @@ export class AvailabilityService {
       bufferMin: input.bufferMin,
     });
 
-    const clinicTimezone = await this.clinicTimezone();
+    const zone = await this.gridZone(doctorId);
     const stranded = strandedBy(
       input.week,
       await this.availability.liveAppointmentsFrom(doctorId, new Date()),
-      clinicTimezone,
+      zone.timeZone,
     );
 
     await this.audit.record({
@@ -153,13 +155,30 @@ export class AvailabilityService {
     if (saved === null) throw notADoctor();
 
     return {
-      ...toView(saved.availability, saved.defaultDurationMin, saved.bufferMin, clinicTimezone),
+      ...toView(saved.availability, saved.defaultDurationMin, saved.bufferMin, zone),
       stranded: stranded.map(toImpacted),
     };
   }
 
-  /** The clinic's zone, or `FALLBACK_TIMEZONE` when it is unset or unusable. */
-  private async clinicTimezone(): Promise<string> {
+  /**
+   * D8: the grid is the wall clock of the hospital the doctor is employed at
+   * now, so that hospital's `timezone` is the zone it is read in (and the
+   * zone stranded appointments are detected in). A doctor with no active
+   * employment, or an unusable stored zone, falls back to the platform
+   * zone — flagged `platform_fallback` — and `UTC` only if that is unset or
+   * unusable too. Never the server's zone.
+   */
+  private async gridZone(doctorId: string): Promise<GridZone> {
+    const hospital = await this.availability.currentHospitalTimezone(doctorId);
+    if (hospital !== null && isKnownTimeZone(hospital)) {
+      return { timeZone: hospital, source: 'hospital' };
+    }
+
+    return { timeZone: await this.platformTimezone(), source: 'platform_fallback' };
+  }
+
+  /** The platform's zone, or `FALLBACK_TIMEZONE` when it is unset or unusable. */
+  private async platformTimezone(): Promise<string> {
     const stored = await this.availability.clinicTimezone();
 
     return stored !== null && isKnownTimeZone(stored) ? stored : FALLBACK_TIMEZONE;
@@ -189,16 +208,32 @@ export class AvailabilityService {
     const startsAt = new Date(input.from);
     const endsAt = new Date(input.to);
 
-    const impacted = await this.availability.impactedAppointments(doctorId, startsAt, endsAt);
+    const created = await this.availability
+      .createTimeOff({
+        doctorId,
+        actorId: user.id,
+        startsAt,
+        endsAt,
+        kind: input.kind,
+        autoBehavior: input.mode,
+      })
+      .catch((error: unknown) => {
+        // L-c: also Prisma's own transaction unavailability (P2028: pool
+        // wait or transaction timeout), as appointments' mapping does.
+        if (
+          isLockNotGranted(error) ||
+          isPoolExhausted(error) ||
+          (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028')
+        ) {
+          throw scheduleBusy();
+        }
+        throw error;
+      });
 
-    const created = await this.availability.createTimeOff({
-      doctorId,
-      actorId: user.id,
-      startsAt,
-      endsAt,
-      kind: input.kind,
-      autoBehavior: input.mode,
-    });
+    // L1: read after the block commits. A booking either committed before
+    // it (and is listed here) or waited on the schedule lock and was then
+    // refused, so the list cannot miss one that landed in the window.
+    const impacted = await this.availability.impactedAppointments(doctorId, startsAt, endsAt);
 
     await this.audit.record({
       action: 'doctor.time_off_create',
@@ -327,11 +362,16 @@ function toClock(value: Date): string {
   return value.toISOString().slice(11, 16);
 }
 
+interface GridZone {
+  readonly timeZone: string;
+  readonly source: 'hospital' | 'platform_fallback';
+}
+
 function toView(
   rows: readonly AvailabilityRow[],
   defaultDurationMin: number,
   bufferMin: number,
-  clinicTimezone: string,
+  zone: GridZone,
 ): AvailabilityView {
   const week: AvailabilityDay[] = WEEKDAYS.map((weekday) => {
     const forDay = rows.filter((row) => WEEKDAY_TO_WIRE[row.weekday] === weekday);
@@ -341,7 +381,13 @@ function toView(
     return { weekday, open: windows.length > 0, windows, breaks };
   });
 
-  return { week, defaultDurationMin, bufferMin, clinicTimezone };
+  return {
+    week,
+    defaultDurationMin,
+    bufferMin,
+    clinicTimezone: zone.timeZone,
+    timezoneSource: zone.source,
+  };
 }
 
 function toRange(row: AvailabilityRow): TimeRange {
@@ -414,3 +460,12 @@ const WEEKDAY_TO_WIRE: Record<Weekday, WeekdayWire> = {
   SAT: 'Sat',
   SUN: 'Sun',
 };
+
+/** 503 `service_unavailable`: the schedule lock wait gave up; nothing was written (L1). */
+function scheduleBusy(): AppException {
+  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+    message: 'Service unavailable',
+    code: 'service_unavailable',
+    detail: "The doctor's schedule is being changed by another request. Try again.",
+  });
+}

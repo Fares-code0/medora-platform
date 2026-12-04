@@ -12,6 +12,8 @@ function resolverWith(answers: {
   doctor: { kind: 'hospital'; hospitalId: string } | { kind: 'unresolved' };
   patient: { id: string } | null;
   affiliation: { hospitalId: string } | null;
+  /** The doctor profile is verified (owner decision #18). Defaults to true. */
+  verified?: boolean;
 }): TenantContextResolver {
   const config = { databaseTenantContext: true } as never;
   const scopes = { scopeOf: () => Promise.resolve(answers.admin) } as never;
@@ -20,6 +22,7 @@ function resolverWith(answers: {
     db: {
       patient: { findFirst: () => Promise.resolve(answers.patient) },
       hospitalStaffAffiliation: { findFirst: () => Promise.resolve(answers.affiliation) },
+      doctor: { findFirst: () => Promise.resolve(answers.verified === false ? null : { id: 'd-1' }) },
     },
   } as never;
   return new TenantContextResolver(config, scopes, contexts, prisma);
@@ -48,5 +51,13 @@ describe('TenantContextResolver (F-15)', () => {
   it('derives the hospital from the server’s records, not from the caller', async () => {
     const context = await resolverWith(variants[0]).resolve(user('doctor'));
     expect(context).toEqual({ scope: 'hospital', hospitalId: 'h', userId: 'u-1' });
+  });
+
+  it('gives an unverified doctor no hospital scope, though their hospital context resolves (#18)', async () => {
+    // Unverified: login, no clinical access. The hospital context is also the
+    // session's display, so it still resolves; the RLS scope falls back to the
+    // caller's own rows (their profile and verification documents) only.
+    const context = await resolverWith({ ...variants[0], verified: false }).resolve(user('doctor'));
+    expect(context).toEqual({ scope: 'self', userId: 'u-1' });
   });
 });

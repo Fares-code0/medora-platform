@@ -13,6 +13,7 @@ import {
 
 import type { StatusKind } from '@/components/patterns';
 import type { Patient } from '@/features/shared-domain/patient-identity';
+import { formatLocale, translate, type MessageKey } from '@/i18n';
 
 /**
  * Patient-profile domain model (UX 2.3) — feature-local types mirroring
@@ -164,18 +165,30 @@ export const LIVE_APPOINTMENT_STATUSES: ReadonlySet<ProfileAppointmentStatus> = 
   'awaiting-patient',
 ]);
 
+/** A status's badge kind, and its label read in the active UI locale (a getter). */
+function statusMeta(key: MessageKey, kind: StatusKind) {
+  return {
+    get label(): string {
+      return translate(formatLocale(), key);
+    },
+    kind,
+  } as const;
+}
+
 export const APPOINTMENT_STATUS_META: Record<
   ProfileAppointmentStatus,
   { readonly label: string; readonly kind: StatusKind }
 > = {
-  scheduled: { label: 'Scheduled', kind: 'scheduled' },
-  confirmed: { label: 'Confirmed', kind: 'confirmed' },
-  pending: { label: 'Pending', kind: 'pending' },
-  rescheduled: { label: 'Rescheduled', kind: 'pending' },
-  'awaiting-patient': { label: 'Awaiting patient', kind: 'awaiting' },
-  completed: { label: 'Completed', kind: 'completed' },
-  cancelled: { label: 'Cancelled', kind: 'cancelled' },
-  'no-show': { label: 'No-show', kind: 'rejected' },
+  scheduled: statusMeta('appointmentStatus.scheduled', 'scheduled'),
+  confirmed: statusMeta('appointmentStatus.confirmed', 'confirmed'),
+  pending: statusMeta('appointmentStatus.pending', 'pending'),
+  // `scheduled`, as the appointment book and oversight map it: the move has
+  // happened, nothing waits on anyone, so it is not Pending's amber.
+  rescheduled: statusMeta('appointmentStatus.rescheduled', 'scheduled'),
+  'awaiting-patient': statusMeta('appointmentStatus.awaitingPatient', 'awaiting'),
+  completed: statusMeta('appointmentStatus.completed', 'completed'),
+  cancelled: statusMeta('appointmentStatus.cancelled', 'cancelled'),
+  'no-show': statusMeta('appointmentStatus.noShow', 'rejected'),
 };
 
 /* ── Notes & documents ──────────────────────────────────────────── */

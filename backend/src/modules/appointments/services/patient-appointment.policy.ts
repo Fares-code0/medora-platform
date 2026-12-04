@@ -62,15 +62,64 @@ export const RESCHEDULE_REQUEST_STATUSES = [
 
 export type RescheduleRequestStatus = (typeof RESCHEDULE_REQUEST_STATUSES)[number];
 
+/**
+ * Owner decision D1: at most this many OPEN FUTURE appointments per patient,
+ * across every hospital and every booking flow (patient self-booking and the
+ * doctor's own booking). Open = not deleted, a live status (scheduled,
+ * confirmed, pending, rescheduled, awaiting-patient) and `startsAt` after now.
+ * Beyond it a booking is `409 appointment_limit_reached`.
+ */
+export const MAX_OPEN_FUTURE_APPOINTMENTS = 5;
+
+/**
+ * Owner decision D7: a pending reschedule request lapses this long after it
+ * was filed. The status vocabulary has no `expired` (a CHECK, no migration),
+ * so a lapsed request is stored as `superseded` with `decision_reason` =
+ * {@link RESCHEDULE_REQUEST_EXPIRED_REASON}.
+ */
+export const RESCHEDULE_REQUEST_TTL_HOURS = 48;
+export const RESCHEDULE_REQUEST_EXPIRED_REASON = 'expired';
+
+/** The instant at or before which a pending request has lapsed. */
+export function rescheduleRequestCutoff(now: Date): Date {
+  return new Date(now.getTime() - RESCHEDULE_REQUEST_TTL_HOURS * 3_600_000);
+}
+
+/** Whether a request filed at `createdAt` has lapsed at `now` (48h reached). */
+export function isRescheduleRequestLapsed(createdAt: Date, now: Date): boolean {
+  return createdAt.getTime() <= rescheduleRequestCutoff(now).getTime();
+}
+
 export type PatientAction = 'cancel' | 'reschedule';
 
 export interface PatientActionFacts {
   readonly status: AppointmentStatus;
   readonly startsAt: Date;
-  /** Whether the appointment belongs to a hospital (legacy rows do not). */
+  /**
+   * Whether the appointment sits in a hospital book that can still take a
+   * move: stamped with a hospital and an employment (legacy rows are not)
+   * and that employment still current (#74) — see `bookOpen`.
+   */
   readonly hasHospital: boolean;
   /** Whether a reschedule request is already pending for it. */
   readonly hasPendingRequest: boolean;
+}
+
+/**
+ * #74: the one fact the read (`availableActions`) and the write (the
+ * reschedule request route) share. A reschedule must land on a slot of the
+ * same employment (`assertSameBook`), and an ended employment publishes no
+ * bookable slot, so its appointments cannot be moved by the patient.
+ */
+export function bookOpen(
+  row: { readonly hospitalId: string | null; readonly doctorEmploymentId: string | null },
+  currentEmployments: ReadonlySet<string>,
+): boolean {
+  return (
+    row.hospitalId !== null &&
+    row.doctorEmploymentId !== null &&
+    currentEmployments.has(row.doctorEmploymentId)
+  );
 }
 
 /** Strictly before the start: at `startsAt` the visit has begun. */

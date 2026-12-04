@@ -1,4 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
+import type { PoolConfig } from 'pg';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
 import { PrismaClient } from '../../generated/prisma/client';
@@ -20,6 +21,33 @@ import { type SoftDeletedClient, withSoftDelete } from './soft-delete';
 
 /** Startup options of every application database session (see the constructor). */
 export const SESSION_OPTIONS = '-c TimeZone=UTC';
+
+/**
+ * OPS-03 — the `pg` pool configuration. `statement_timeout` and
+ * `idle_in_transaction_session_timeout` are node-postgres client options sent
+ * as startup parameters, so they are session defaults for every pooled
+ * connection; transaction-local `set_config(..., true)` overrides still win.
+ */
+export function pgPoolConfig(
+  env: Pick<
+    ConfigService['env'],
+    | 'DATABASE_URL'
+    | 'DATABASE_POOL_MAX'
+    | 'DATABASE_CONNECTION_TIMEOUT_MS'
+    | 'DATABASE_IDLE_TIMEOUT_MS'
+    | 'DATABASE_STATEMENT_TIMEOUT_MS'
+    | 'DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS'
+  >,
+): PoolConfig {
+  return {
+    connectionString: env.DATABASE_URL,
+    max: env.DATABASE_POOL_MAX,
+    connectionTimeoutMillis: env.DATABASE_CONNECTION_TIMEOUT_MS,
+    idleTimeoutMillis: env.DATABASE_IDLE_TIMEOUT_MS,
+    statement_timeout: env.DATABASE_STATEMENT_TIMEOUT_MS,
+    idle_in_transaction_session_timeout: env.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+  };
+}
 
 /**
  * The database client (RM M4).
@@ -58,8 +86,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // UTC wall-clock string, which PostgreSQL reads in the session TimeZone.
     // On a non-UTC server every stored instant would be shifted, and every
     // in-database comparison with now() (grant expiry, content grants,
-    // triggers, partition routing) would be wrong by the offset.
-    const adapter = new PrismaPg({ connectionString: config.env.DATABASE_URL, options: SESSION_OPTIONS });
+    // triggers, partition routing) would be wrong by the offset. The OPS-03
+    // pool bounds come from pgPoolConfig; the startup options add TimeZone.
+    const adapter = new PrismaPg({ ...pgPoolConfig(config.env), options: SESSION_OPTIONS });
     const key = config.env.DATABASE_CONTEXT_KEY;
     const signer = key === undefined ? undefined : createContextSigner(Buffer.from(key, 'base64'));
     // §2.15: with tenant context on, every transaction opens with the

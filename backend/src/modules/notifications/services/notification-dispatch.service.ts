@@ -30,6 +30,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Injectable, Logger } from '@nestjs/common';
 
+import { PermissionResolver } from '../../../shared/authz';
 import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
 import { PrismaService } from '../../../shared/database';
 import { DomainEventRepository, type ClaimedEvent } from '../repositories/domain-event.repository';
@@ -64,6 +65,7 @@ export class NotificationDispatchService {
     private readonly events: DomainEventRepository,
     private readonly recipients: NotificationRecipientRepository,
     private readonly cache: CacheService,
+    private readonly permissions: PermissionResolver,
   ) {}
 
   async drain(limit: number = BATCH): Promise<DrainResult> {
@@ -296,7 +298,30 @@ export class NotificationDispatchService {
       return userId === null ? [] : [{ userId, ...base }];
     }
 
-    const admins = await this.recipients.administrators();
+    // D7: the reception staff who may answer a reschedule request — their
+    // hospital's, with the capability in force today. The appointment row is
+    // the authority; the payload only names it.
+    if (audience === 'reception') {
+      if (appointmentPublicId === null) return [];
+      const userIds = await this.recipients.receptionCandidatesFor(appointmentPublicId);
+      const allowed: Target[] = [];
+      for (const userId of userIds) {
+        if (await this.permissions.can({ userId, roleCode: 'reception' }, 'appointments.manageOwn')) {
+          allowed.push({ userId, ...base });
+        }
+      }
+      return allowed;
+    }
+
+    // An event about a medical record (`medical_record.issue_reported`)
+    // belongs to that record's hospital: only its Hospital Admin(s) and the
+    // Platform Admins hear of it (OD-07, #56). An event with no hospital
+    // anchor keeps the platform-wide administrator audience.
+    const recordPublicId = str(payload['recordId']);
+    const admins =
+      recordPublicId === null
+        ? await this.recipients.administrators()
+        : await this.recipients.administratorsFor(await this.recipients.recordHospital(recordPublicId));
 
     return admins.map((userId) => ({ userId, ...base }));
   }
@@ -329,10 +354,44 @@ function bodyFor(event: ClaimedEvent): string {
   if (record !== null) parts.push(`Record ${record}`);
   if (appointment !== null) parts.push(`Appointment ${appointment}`);
   if (analytes !== null) parts.push(`Analytes: ${analytes}`);
-  if (startsAt !== null) parts.push(`Scheduled for ${startsAt}`);
+  if (startsAt !== null) parts.push(`Scheduled for ${formatLocal(startsAt, str(event.payload['timezone']))}`);
   if (expiresOn !== null) parts.push(`Expires on ${expiresOn}`);
 
   return parts.length === 0 ? 'Open Medora for details.' : parts.join(' · ');
+}
+
+/**
+ * A start time for a person to read (issue #77, R-07): `2031-06-01 15:00
+ * Asia/Tokyo`, in the hospital's zone when the publisher carries one, else
+ * labelled `UTC`. A value that is not a date, or a zone this runtime cannot
+ * format, is passed through / read as UTC rather than failing the fan-out.
+ */
+export function formatLocal(iso: string, timezone: string | null): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return iso;
+  let zone = 'UTC';
+  if (timezone !== null) {
+    try {
+      new Intl.DateTimeFormat('en', { timeZone: timezone });
+      zone = timezone;
+    } catch {
+      zone = 'UTC';
+    }
+  }
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat('en-CA', {
+      timeZone: zone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    })
+      .formatToParts(at)
+      .map((part) => [part.type, part.value]),
+  );
+  return `${p['year']}-${p['month']}-${p['day']} ${p['hour']}:${p['minute']} ${zone}`;
 }
 
 function str(value: unknown): string | null {

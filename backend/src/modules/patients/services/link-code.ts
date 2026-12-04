@@ -8,14 +8,18 @@
  * limited. The client shows it grouped `ABCD-EFGH`; the server accepts it
  * with or without the separator, in any case.
  *
- * Only the SHA-256 digest is stored (`patient_account_link_codes.code_hash`).
+ * Only a keyed digest is stored (`patient_account_link_codes.code_hash`):
+ * lowercase-hex HMAC-SHA-256 of the canonical code under a server secret
+ * (R-18). A leaked table therefore cannot be brute-forced offline — the
+ * 8.5 × 10^11 code space is small enough to enumerate against a plain hash.
  * A lookup is by digest on a unique index, so the comparison the server makes
  * is digest equality inside PostgreSQL — no plaintext comparison happens in
  * the application at all, and nothing about a near-miss leaks through
- * timing of a string compare.
+ * timing of a string compare. Rotating the secret invalidates live codes
+ * (fifteen-minute TTL); patients simply issue a new one.
  */
 
-import { createHash, randomInt } from 'node:crypto';
+import { createHmac, hkdfSync, randomInt } from 'node:crypto';
 
 export const LINK_CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 export const LINK_CODE_LENGTH = 8;
@@ -46,7 +50,23 @@ export function normalizeLinkCode(input: string): string | null {
   return CODE_PATTERN.test(compact) ? compact : null;
 }
 
-/** The stored digest: lowercase hex SHA-256 of the canonical code. */
-export function hashLinkCode(code: string): string {
-  return createHash('sha256').update(code, 'utf8').digest('hex');
+/** HKDF `info` that domain-separates the derived key from every other use of the secret. */
+export const LINK_CODE_KEY_INFO = 'medora/patient-account-link-code/hmac-sha256/v1';
+
+/**
+ * The HMAC key: `LINK_CODE_HMAC_SECRET` when configured, else a key derived
+ * (HKDF-SHA-256, domain-separated by `LINK_CODE_KEY_INFO`) from `JWT_SECRET`,
+ * so a deployment that has not set the new variable still never stores a
+ * bare hash and the derived key is never the signing key itself.
+ */
+export function deriveLinkCodeKey(explicitSecret: string | undefined, jwtSecret: string): Buffer {
+  if (explicitSecret !== undefined && explicitSecret.length > 0) {
+    return Buffer.from(hkdfSync('sha256', explicitSecret, '', LINK_CODE_KEY_INFO, 32));
+  }
+  return Buffer.from(hkdfSync('sha256', jwtSecret, '', LINK_CODE_KEY_INFO, 32));
+}
+
+/** The stored digest: lowercase hex HMAC-SHA-256 of the canonical code under `key`. */
+export function hashLinkCode(code: string, key: Buffer): string {
+  return createHmac('sha256', key).update(code, 'utf8').digest('hex');
 }

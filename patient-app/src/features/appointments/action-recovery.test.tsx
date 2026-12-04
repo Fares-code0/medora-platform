@@ -4,6 +4,7 @@ import { renderWithProviders } from '@/test/render';
 import type { ApiError } from '@/types/api';
 
 import { AppointmentActions } from './components/AppointmentActions';
+import { classifyActionError } from './errors';
 import type { AppointmentDetail } from './model/types';
 import { appointmentService } from './service';
 
@@ -270,5 +271,56 @@ describe('asking to reschedule', () => {
     fireEvent.press(view.getByTestId('appointment-reschedule'));
 
     expect(onAsk).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a refused cancel refreshes the cache and says what happened (R-22)', () => {
+  it('refetches the appointment on a 409, so the action buttons are fresh again', async () => {
+    stub('cancel').mockRejectedValue(conflict('It moved.'));
+    const view = render();
+    const invalidate = jest.spyOn(view.queryClient, 'invalidateQueries');
+    installed.push(invalidate);
+
+    await openCancel(view);
+    await act(async () => {
+      fireEvent.press(view.getByTestId('appointment-cancel-confirm'));
+    });
+
+    await waitFor(() =>
+      expect(invalidate).toHaveBeenCalledWith({
+        queryKey: expect.arrayContaining(['appointments']),
+      }),
+    );
+  });
+
+  it('says the appointment is no longer available on a 404, not that the time was taken', async () => {
+    const notFound: ApiError = Object.assign(new Error('API error: not_found'), {
+      kind: 'not_found' as const,
+    });
+    stub('cancel').mockRejectedValue(notFound);
+    const view = render();
+
+    await openCancel(view);
+    await act(async () => {
+      fireEvent.press(view.getByTestId('appointment-cancel-confirm'));
+    });
+
+    expect(await view.findByText(/no longer available/)).toBeTruthy();
+    expect(view.queryByText(/Someone else booked that time/)).toBeNull();
+  });
+});
+
+describe('what a 404 is about', () => {
+  const notFound = Object.assign(new Error('x'), { kind: 'not_found' as const });
+  it('is a taken slot for a booking or a reschedule request', () => {
+    expect(classifyActionError(notFound).kind).toBe('slot_taken');
+  });
+  it('is a missing appointment or request for a cancel or a withdraw', () => {
+    expect(classifyActionError(notFound, 'appointment')).toEqual({
+      kind: 'not_found',
+      messageKey: 'appointment.error.notFound',
+      detail: null,
+      retryAfterSeconds: null,
+    });
   });
 });

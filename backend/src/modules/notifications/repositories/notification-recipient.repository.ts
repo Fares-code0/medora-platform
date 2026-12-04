@@ -131,4 +131,84 @@ export class NotificationRecipientRepository {
 
     return rows.map((row) => row.id);
   }
+
+  /**
+   * The administrators who may act on something that belongs to one
+   * hospital: that hospital's Hospital Admin(s) and the Platform Admins
+   * (OD-07: a Hospital Admin is confined to their own hospital). A Hospital
+   * Admin of another hospital is not told about a row they cannot open.
+   * With no hospital (a legacy, unattributed row — #17) only Platform Admins.
+   */
+  async administratorsFor(hospitalId: string | null): Promise<readonly string[]> {
+    const rows = await this.prisma.db.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        role: { code: 'admin' },
+        OR: [
+          { platformAdminGrants: { some: { revokedAt: null } } },
+          ...(hospitalId === null
+            ? []
+            : [
+                {
+                  hospitalRoleAssignments: {
+                    some: { hospitalId, revokedAt: null, role: { is: { code: 'admin' } } },
+                  },
+                },
+              ]),
+        ],
+      },
+      select: { id: true },
+    });
+
+    return rows.map((row) => row.id);
+  }
+
+  /**
+   * D7: the reception accounts who may answer a reschedule request about
+   * this appointment — active affiliation at the appointment's hospital,
+   * and only while the appointment's doctor is currently employed there
+   * (the same scope the clinic's queue applies, D6). Resolved from the
+   * appointment row, never from the event payload. Role and capability are
+   * the caller's to confirm (`appointments.manageOwn`, effective).
+   */
+  async receptionCandidatesFor(appointmentPublicId: string): Promise<readonly string[]> {
+    const appointment = await this.prisma.db.appointment.findFirst({
+      where: { publicId: appointmentPublicId, deletedAt: null },
+      select: { hospitalId: true, doctorEmploymentId: true },
+    });
+    if (appointment?.hospitalId == null || appointment.doctorEmploymentId === null) return [];
+
+    const employment = await this.prisma.db.doctorEmployment.findFirst({
+      where: { id: appointment.doctorEmploymentId, hospitalId: appointment.hospitalId, endedAt: null },
+      select: { id: true },
+    });
+    if (employment === null) return [];
+
+    const rows = await this.prisma.db.hospitalStaffAffiliation.findMany({
+      where: {
+        hospitalId: appointment.hospitalId,
+        endedAt: null,
+        hospital: { is: { status: 'ACTIVE', deletedAt: null } },
+        staff: {
+          is: {
+            deletedAt: null,
+            user: { is: { status: 'ACTIVE', role: { code: 'reception' } } },
+          },
+        },
+      },
+      select: { staff: { select: { userId: true } } },
+    });
+
+    return rows.flatMap((row) => (row.staff.userId === null ? [] : [row.staff.userId]));
+  }
+
+  /** The hospital a medical record belongs to (`null` if none, or no such record). */
+  async recordHospital(publicId: string): Promise<string | null> {
+    const row = await this.prisma.db.medicalRecord.findFirst({
+      where: { publicId },
+      select: { hospitalId: true },
+    });
+
+    return row?.hospitalId ?? null;
+  }
 }

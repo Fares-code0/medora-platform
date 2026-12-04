@@ -13,10 +13,11 @@ import {
   useToast,
   type BadgeTone,
 } from '@/components';
-import { useDateFormat, useT, type MessageKey } from '@/i18n';
+import { useDateFormat, useLocale, useT, type MessageKey } from '@/i18n';
 import { useTheme } from '@/theme';
+import { useRetryWait } from '@/utils/useRetryWait';
 
-import { classifyActionError } from '../errors';
+import { classifyActionError, type ActionFailure } from '../errors';
 import { useRescheduleRequests, useWithdrawRescheduleRequest } from '../hooks';
 import type { RescheduleRequest, RescheduleRequestStatus } from '../model/types';
 
@@ -67,6 +68,10 @@ export function RescheduleRequestPanel({
   const withdraw = useWithdrawRescheduleRequest();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const inFlight = useRef(false);
+  const { locale } = useLocale();
+  /** A 429's wait: Withdraw stays disabled until it ends (issue #97). */
+  const [limited, setLimited] = useState<ActionFailure | null>(null);
+  const waiting = useRetryWait(limited, limited?.retryAfterSeconds ?? null);
 
   const decided = (history.data ?? []).filter((request) => request.status !== 'pending');
 
@@ -75,16 +80,19 @@ export function RescheduleRequestPanel({
     inFlight.current = true;
     try {
       await withdraw.mutateAsync(pending.id);
+      setLimited(null);
       setConfirmOpen(false);
       toast.show(t('reschedule.withdraw.done'), 'success');
       announce(t('reschedule.withdraw.done'));
     } catch (error) {
       setConfirmOpen(false);
-      const failure = classifyActionError(error);
+      const failure = classifyActionError(error, 'appointment');
+      setLimited(failure.kind === 'rate_limited' ? failure : null);
+      // The server's `detail` is English only, so it is added in English only.
       const message =
-        failure.detail === null
-          ? t(failure.messageKey)
-          : `${t(failure.messageKey)} ${failure.detail}`;
+        failure.detail === null || locale !== 'en'
+          ? t(failure.messageKey, failure.messageParams)
+          : `${t(failure.messageKey, failure.messageParams)} ${failure.detail}`;
       toast.show(message, 'error');
       announce(message);
     } finally {
@@ -137,6 +145,7 @@ export function RescheduleRequestPanel({
             tone="secondary"
             fullWidth
             loading={withdraw.isPending}
+            disabled={waiting}
             testID="reschedule-withdraw"
             onPress={() => setConfirmOpen(true)}
           />

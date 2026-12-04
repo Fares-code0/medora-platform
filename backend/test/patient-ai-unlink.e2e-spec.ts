@@ -30,9 +30,11 @@ import { AI_GATEWAY, type AiDelta, type AiGatewayPort, type AiGenerationRequest 
 import { TransactionalAuditWriter } from '../src/shared/audit';
 import {
   type AuthHarness,
+  clinicalStampFor,
   createAuthHarness,
   dataOf,
   fixtureHospital,
+  makeClinicalDoctor,
   markVerified,
   recordPatientAt,
   registrationBody,
@@ -200,6 +202,7 @@ async function cleanup(): Promise<void> {
     data: { userId: null },
   });
   await harness.prisma.patientInsurance.deleteMany({ where: { patientId: { in: records.map((r) => r.id) } } });
+  await harness.prisma.patientDoctorAssignment.deleteMany({ where: { patientId: { in: records.map((r) => r.id) } } });
   await harness.prisma.insuranceProvider.deleteMany({ where: { name: PROVIDER_NAME } });
 }
 
@@ -211,6 +214,17 @@ beforeAll(async () => {
   await cleanup();
   hospital = await fixtureHospital(harness.prisma, 'pau');
   for (const record of records) await recordPatientAt(harness.prisma, record.id, hospital);
+  // D4: staff may link only where the patient has a genuine clinical
+  // relationship — here the doctor assignment staff registration writes.
+  const doctorEmail = testEmail('pau-dr');
+  await request(harness.server).post(`${PREFIX}/auth/register`).send(registrationBody({ email: doctorEmail })).expect(201);
+  await markVerified(harness.prisma, doctorEmail);
+  const { doctorId } = await makeClinicalDoctor(harness.prisma, doctorEmail, hospital);
+  for (const record of records) {
+    await harness.prisma.patientDoctorAssignment.create({
+      data: { ...(await clinicalStampFor(harness.prisma, doctorId, record.id)), patientId: record.id, doctorId },
+    });
+  }
   await insure(records[0]!, OLD_PLAN);
   await insure(records[1]!, NEW_PLAN);
 

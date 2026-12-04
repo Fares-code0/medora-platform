@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { NETWORK_WRITE_OUTCOME_UNKNOWN } from '@/api/errors';
 import { notConnected } from '@/api/http';
+import { loadCatalogue, setFormatLocale } from '@/i18n';
 import type { ApiError } from '@/types/api';
 
 import { adminRefusal, loadFailureDescription } from './refusal';
@@ -62,11 +63,72 @@ describe('adminRefusal', () => {
   });
 });
 
+describe('the active locale', () => {
+  it('words every refusal of its own in Arabic, keeping the numbers it carries', async () => {
+    await loadCatalogue('ar');
+    setFormatLocale('ar');
+    try {
+      const cases: ApiError[] = [
+        { kind: 'forbidden' },
+        { kind: 'not_found' },
+        { kind: 'auth' },
+        { kind: 'validation', fieldErrors: {} },
+        { kind: 'server', ref: 'ERR-9' },
+      ];
+      for (const error of cases) {
+        expect(adminRefusal(apiError(error))).toMatch(/\p{Script=Arabic}/u);
+      }
+      const limited = adminRefusal(apiError({ kind: 'rate_limited', retryAfterSeconds: 30 }));
+      expect(limited).toMatch(/\p{Script=Arabic}/u);
+      expect(limited).toContain('30');
+      expect(adminRefusal(apiError({ kind: 'server', ref: 'ERR-9' }))).toContain('ERR-9');
+      expect(adminRefusal('???')).toMatch(/\p{Script=Arabic}/u);
+      expect(loadFailureDescription(apiError({ kind: 'forbidden' }))).toMatch(/\p{Script=Arabic}/u);
+    } finally {
+      setFormatLocale('en');
+    }
+  });
+
+  it('keeps the English wording in English', () => {
+    expect(adminRefusal(apiError({ kind: 'rate_limited', retryAfterSeconds: 30 }))).toBe(
+      'Too many attempts. Try again in 30 seconds.',
+    );
+  });
+});
+
 describe('loadFailureDescription', () => {
   it('explains the failures Retry cannot fix', () => {
     expect(loadFailureDescription(apiError({ kind: 'forbidden' }))).toMatch(/permission/);
     expect(loadFailureDescription(apiError({ kind: 'auth' }))).toMatch(/Sign in/);
     expect(loadFailureDescription(apiError({ kind: 'network' }))).toBeUndefined();
     expect(loadFailureDescription(new Error('x'))).toBeUndefined();
+  });
+});
+
+describe('hospital_scope_required (403)', () => {
+  const scoped = () => apiError({ kind: 'forbidden', code: 'hospital_scope_required' });
+
+  it('says the route is a hospital function, not that a permission is missing', () => {
+    for (const text of [adminRefusal(scoped()), loadFailureDescription(scoped())]) {
+      expect(text).toMatch(/hospital function/);
+      expect(text).toMatch(/not scoped to a single hospital/);
+      expect(text).not.toMatch(/permission/);
+    }
+  });
+
+  it('keeps the permission wording for every other 403', () => {
+    expect(adminRefusal(apiError({ kind: 'forbidden', code: 'forbidden' }))).toMatch(/permission/);
+    expect(loadFailureDescription(apiError({ kind: 'forbidden' }))).toMatch(/permission/);
+  });
+
+  it('is worded in the active locale', async () => {
+    await loadCatalogue('ar');
+    setFormatLocale('ar');
+    try {
+      expect(adminRefusal(scoped())).toMatch(/وظيفة خاصة بالمستشفى/);
+      expect(loadFailureDescription(scoped())).toMatch(/وظيفة خاصة بالمستشفى/);
+    } finally {
+      setFormatLocale('en');
+    }
   });
 });

@@ -26,13 +26,15 @@
  * crash after the commit cannot lose one. Audit and activity rows are
  * still written after the commit (RA-M28.2).
  *
- * ## Why the clinic timezone is resolved once per request
+ * ## Whose timezone, and why it is resolved once per request
  *
- * `slotDateHasArrived` and the conflict rules both need it, and it is a
- * settings row. Reading it once at the top of each handler and threading
- * it down keeps a single request internally consistent — a handler that
- * read it twice could, in principle, straddle an operator's edit and
- * apply two different definitions of "today" to one decision.
+ * D8: the timezone of the hospital an appointment belongs to is the
+ * source of truth for every wall-clock rule on it — `slotDateHasArrived`,
+ * the weekly grid, the midnight limit, "today" on the summary. A row with
+ * no hospital (legacy) falls back to the platform zone, flagged as
+ * `timezoneSource: 'platform_fallback'` (see `hospital-timezone.ts`).
+ * It is resolved once at the top of each handler and threaded down, so a
+ * single request applies one definition of "today" to one decision.
  */
 
 import { Inject, Injectable } from '@nestjs/common';
@@ -57,6 +59,7 @@ import type {
   AppointmentSummaryView,
   AppointmentView,
 } from '../dto/appointment.dto';
+import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type {
   AppointmentListQuery,
   CancelAppointmentInput,
@@ -68,15 +71,21 @@ import type {
 import {
   AppointmentRepository,
   AppointmentUnattributable,
+  OpenAppointmentLimitReached,
   type BookRow,
   type ScheduleTx,
+  type TransitionResult,
 } from '../repositories/appointment.repository';
+import { PatientBookingRepository } from '../repositories/patient-booking.repository';
 
 import { assertSlotDateArrived, appointmentStatusMachine } from './appointment-status.machine';
-import { civilDate, civilMoment } from './clinic-calendar';
-import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
+import { addCivilDays, clinicDayBounds, startOfCivilDate } from './civil-day';
+import { civilDate } from './clinic-calendar';
+import { HospitalTimezoneResolver, type ResolvedTimezone } from './hospital-timezone';
 import { toDetailView, toView } from './appointment-projection';
-import { isSlotTriggerRefusal } from './patient-booking.service';
+import { toRequestView } from './reschedule-request.projection';
+import { isDoctorOverlapViolation } from './booking-errors';
+import { appointmentLimitReached, isSlotTriggerRefusal } from './patient-booking.service';
 import { SlotConflictChecker } from './slot-conflict.checker';
 
 export interface PaginatedAppointments {
@@ -87,16 +96,14 @@ export interface PaginatedAppointments {
   readonly totalPages: number;
 }
 
-/** One day in milliseconds — the calendar-window arithmetic. */
-const DAY_MS = 86_400_000;
-
 @Injectable()
 export class AppointmentService {
   constructor(
     private readonly appointments: AppointmentRepository,
+    private readonly bookings: PatientBookingRepository,
     private readonly conflicts: SlotConflictChecker,
     private readonly scope: PatientScopeService,
-    @Inject(CLINIC_TIMEZONE) private readonly timezone: ClinicTimezoneSource,
+    private readonly zones: HospitalTimezoneResolver,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
     @Inject(OUTBOX) private readonly outbox: OutboxPort,
@@ -105,10 +112,12 @@ export class AppointmentService {
   /** API §5.1 — the book, in list or calendar form. */
   async list(user: AuthenticatedUser, query: AppointmentListQuery): Promise<PaginatedAppointments> {
     const doctorId = await this.requireDoctor(user);
-    const [timeZone, window] = await Promise.all([
-      this.timezone.current(),
-      Promise.resolve(calendarWindow(query)),
-    ]);
+    // D8: day / week / month windows are civil days in the doctor's current
+    // hospital zone (the book being viewed), not UTC days.
+    const window =
+      query.view === 'list'
+        ? calendarWindow(query, 'UTC')
+        : calendarWindow(query, (await this.zones.forDoctor(doctorId)).timeZone);
 
     const { rows, totalItems } = await this.appointments.list(doctorId, {
       from: window.from,
@@ -126,8 +135,12 @@ export class AppointmentService {
 
     const now = new Date();
 
+    // D8: each row's day gates are read in its own hospital's zone, resolved
+    // once for the page.
+    const zones = await this.zones.forHospitals(rows.map((row) => row.hospitalId));
+
     return {
-      items: rows.map((row) => toView(row, timeZone, now)),
+      items: rows.map((row) => toView(row, zones.get(row.hospitalId) as ResolvedTimezone, now)),
       page: query.view === 'list' ? query.page : 1,
       pageSize: query.view === 'list' ? query.pageSize : rows.length,
       totalItems,
@@ -142,7 +155,25 @@ export class AppointmentService {
     const row = await this.appointments.findForDoctor(doctorId, publicId);
     if (row === null) throw notFound();
 
-    return toDetailView(row, await this.timezone.current(), new Date());
+    return toDetailView(
+      row,
+      await this.zones.forHospital(row.hospitalId),
+      new Date(),
+      await this.pendingRequest(row.id),
+    );
+  }
+
+  /**
+   * The open reschedule request on an appointment the caller has already
+   * been shown by `findForDoctor` — the doctor scope is that lookup's, so
+   * this adds no wider read. A read only: staleness is settled by the
+   * queue's `supersedeStale`, never from a detail GET.
+   */
+  private async pendingRequest(appointmentId: string): Promise<RescheduleRequestView | null> {
+    const request = await this.bookings.pendingRequestFor(appointmentId);
+    if (request === null) return null;
+
+    return toRequestView(request, await this.bookings.slotTimings([request.requestedSlotId]));
   }
 
   /**
@@ -184,13 +215,24 @@ export class AppointmentService {
         : await this.resolveDepartment(input.department);
 
     const durationMin = input.durationMin ?? scheduling.defaultDurationMin;
-    const timeZone = await this.timezone.current();
+    // D8: the booking is stamped with the doctor's current employment
+    // hospital, so that hospital's zone decides the grid and the midnight limit.
+    const zone = await this.zones.forDoctor(doctorId);
+    const timeZone = zone.timeZone;
     const actorName = await this.actorName(user);
 
     // BE-1: the check and the insert hold the doctor's schedule lock
     // together, so a concurrent booking for this doctor either committed
     // before the check (and is seen by it) or waits until this commits.
     const created = await this.conflicts.underScheduleLock([doctorId], async (tx) => {
+      // D1: the patient's own lock (doctor → patient) and the cap on open
+      // future appointments, across hospitals — before anything is written.
+      // Only a future appointment becomes an open one: a staff back-entry of a
+      // past appointment is not counted by the cap, so it is not refused by it
+      // (the same `dateTime > now` guard `reschedule` applies).
+      if (input.dateTime > new Date()) {
+        await this.appointments.assertUnderOpenCap(tx, patient.id);
+      }
       const current = (await this.appointments.schedulingFor(doctorId, tx)) ?? scheduling;
 
       await this.conflicts.assertBookable({
@@ -225,10 +267,11 @@ export class AppointmentService {
       // D-05 / D-06: the event and the Idempotency-Key result commit with
       // the booking, under the same lock.
       await this.publishWithin(tx, 'appointment.created', row);
-      await commitIdempotencyWithin(tx, toView(row, timeZone, new Date()));
+      await commitIdempotencyWithin(tx, toView(row, zone, new Date()));
 
       return row;
     }).catch((error: unknown) => {
+      if (error instanceof OpenAppointmentLimitReached) throw appointmentLimitReached();
       // L2: `reachAt` above proved the stamp existed; it is gone only if the
       // doctor's standing or the patient's record changed in between (an
       // employment ended, a second one began). A client error that says
@@ -240,8 +283,13 @@ export class AppointmentService {
           'conflict',
         );
       }
-      // WS4-L2: the exclusion backstop fired (a writer outside the lock).
-      if (isExclusionViolation(error, 'appointments_no_overlap')) throw slotConflict();
+      // The database's doctor-overlap exclusion (`appointments_no_overlap`,
+      // WS4-L2): the time clashes with one of the doctor's appointments this
+      // caller cannot see (another hospital's), or a writer outside the lock.
+      // A 409, never a 500.
+      if (isExclusionViolation(error, 'appointments_no_overlap') || isDoctorOverlapViolation(error)) {
+        throw AppException.conflict('The doctor is already booked at that time', 'slot_conflict');
+      }
       throw error;
     });
 
@@ -252,7 +300,7 @@ export class AppointmentService {
       summary: 'Booked an appointment',
     });
 
-    return toView(created, timeZone, new Date());
+    return toView(created, zone, new Date());
   }
 
   /** API §5.4 — approve a pending request. */
@@ -359,7 +407,9 @@ export class AppointmentService {
     const scheduling = await this.appointments.schedulingFor(doctorId);
     if (scheduling === null) throw notADoctor();
 
-    const timeZone = await this.timezone.current();
+    // D8: the appointment's own hospital.
+    const zone = await this.zones.forHospital(current.hospitalId);
+    const timeZone = zone.timeZone;
 
     appointmentStatusMachine.assert(current.status, 'RESCHEDULED');
 
@@ -392,6 +442,15 @@ export class AppointmentService {
       if (binding === null) throw notFound();
 
       const durationMin = input.durationMin ?? locked.durationMin;
+
+      // D1: moving a past, never-closed appointment into the future gives
+      // the patient a NEW open future appointment (a past one is not
+      // counted), so the cap applies exactly as in `create`. Under the
+      // doctor's lock already held (doctor → patient). A future appointment
+      // is already counted and stays one: no check.
+      if (locked.startsAt <= new Date() && input.dateTime > new Date()) {
+        await this.appointments.assertUnderOpenCap(tx, locked.patient.id);
+      }
 
       await this.conflicts.assertBookable({
         doctorId,
@@ -439,19 +498,21 @@ export class AppointmentService {
           startsAt: input.dateTime,
           durationMin,
           publishedSlotId,
+          // A slot that has moved invalidates any proposal the patient is
+          // still looking at, and any reschedule request they filed (#71):
+          // superseded inside this transaction, under the schedule lock.
+          supersedePending: true,
         },
         tx,
       );
 
-      if (moved !== null) {
-        // WS4-L3: a slot that has moved invalidates any proposal or
-        // patient request still pending — in the move's own commit.
-        await this.appointments.expireProposals(locked.id, tx);
-        await this.publishWithin(tx, 'appointment.rescheduled', moved.row);
-      }
+      // D-05: the event in the move's own commit (the proposals and
+      // requests it invalidates were superseded by `supersedePending`).
+      if (moved !== null) await this.publishWithin(tx, 'appointment.rescheduled', moved.row);
 
       return { result: moved, previous: locked };
     }).catch((error: unknown) => {
+      if (error instanceof OpenAppointmentLimitReached) throw appointmentLimitReached();
       // R-01: the database's own guards — the one-live-booking-per-slot
       // index (23505) and the phase-21 slot/employment trigger (23514) —
       // refused the move. Nothing was written (the transaction rolled
@@ -459,7 +520,8 @@ export class AppointmentService {
       if (
         isUniqueViolation(error) ||
         isSlotTriggerRefusal(error) ||
-        isExclusionViolation(error, 'appointments_no_overlap')
+        isExclusionViolation(error, 'appointments_no_overlap') ||
+        isDoctorOverlapViolation(error)
       ) {
         throw AppException.conflict(
           'The new time is no longer available for this doctor; choose another',
@@ -479,7 +541,7 @@ export class AppointmentService {
       metadata: { previousStartsAt: previous.startsAt.toISOString() },
     });
 
-    return toView(result.row, timeZone, new Date());
+    return toView(result.row, zone, new Date());
   }
 
   /**
@@ -506,7 +568,8 @@ export class AppointmentService {
     const scheduling = await this.appointments.schedulingFor(doctorId);
     if (scheduling === null) throw notADoctor();
 
-    const timeZone = await this.timezone.current();
+    const zone = await this.zones.forHospital(current.hospitalId);
+    const timeZone = zone.timeZone;
 
     // Every proposed slot is checked before any of them is offered. A
     // proposal the patient accepts and the server then refuses is the
@@ -567,14 +630,15 @@ export class AppointmentService {
     const refreshed = await this.appointments.findForDoctor(doctorId, publicId);
     if (refreshed === null) throw notFound();
 
-    return toDetailView(refreshed, timeZone, new Date());
+    return toDetailView(refreshed, zone, new Date(), await this.pendingRequest(refreshed.id));
   }
 
   /** API §5.11 — the cards above the book. */
   async summary(user: AuthenticatedUser): Promise<AppointmentSummaryView> {
     const doctorId = await this.requireDoctor(user);
     const now = new Date();
-    const bounds = clinicDayBounds(await this.timezone.current(), now);
+    // D8: "today" and "this week" are the doctor's current hospital's.
+    const bounds = clinicDayBounds((await this.zones.forDoctor(doctorId)).timeZone, now);
 
     return this.appointments.summaryFor(doctorId, bounds);
   }
@@ -605,17 +669,20 @@ export class AppointmentService {
     const current = await this.appointments.findForDoctor(doctorId, input.publicId);
     if (current === null) throw notFound();
 
-    const timeZone = await this.timezone.current();
+    const zone = await this.zones.forHospital(current.hospitalId);
     const now = new Date();
 
     appointmentStatusMachine.assert(current.status, input.to);
-    assertSlotDateArrived(input.to, current.startsAt, timeZone, now);
+    assertSlotDateArrived(input.to, current.startsAt, zone.timeZone, now);
 
     const actorName = await this.actorName(input.user);
+    const terminal = appointmentStatusMachine.isTerminal(input.to);
 
-    // D-05 / WS4-L3: the compare-and-set, the proposals a terminal state
-    // settles and the outbox event — one commit.
-    const result = await this.appointments.atomically(async (tx) => {
+    // D-05 / WS4-L3: the compare-and-set, the proposals and patient requests
+    // a terminal state supersedes (#71 / ADR-049) and the outbox event — one
+    // commit. A terminal move holds the appointment's doctor schedule lock
+    // first (M1), as `transition` does for a supersede on its own.
+    const work = async (tx: ScheduleTx): Promise<TransitionResult | null> => {
       const moved = await this.appointments.transition(
         {
           appointmentId: current.id,
@@ -629,18 +696,19 @@ export class AppointmentService {
           ...(input.cancelledReason === undefined
             ? {}
             : { cancelledReason: input.cancelledReason }),
+          supersedePending: terminal,
         },
         tx,
       );
       if (moved === null) return null;
 
-      if (appointmentStatusMachine.isTerminal(input.to)) {
-        await this.appointments.expireProposals(current.id, tx);
-      }
       await this.publishWithin(tx, input.topic, moved.row);
 
       return moved;
-    });
+    };
+    const result = terminal
+      ? await this.appointments.underAppointmentDoctorLock(current.id, work)
+      : await this.appointments.atomically(work);
 
     if (result === null) throw staleWrite();
 
@@ -652,7 +720,7 @@ export class AppointmentService {
       ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
     });
 
-    return toView(result.row, timeZone, now);
+    return toView(result.row, zone, now);
   }
 
   /**
@@ -702,6 +770,10 @@ export class AppointmentService {
         patientId: row.patient.publicId,
         doctorId: row.doctor.id,
         startsAt: row.startsAt.toISOString(),
+        // #77: the hospital's IANA zone, so the notice reads in local time.
+        // From the row itself, not re-read by id: inside the transaction a
+        // fresh read on another connection cannot see an uncommitted row.
+        timezone: await this.bookings.notificationTimezone(row.hospitalId),
         status: appointmentStatusToWire(row.status),
       },
       dedupeKey: `${topic}:${row.publicId}:${row.updatedAt.toISOString()}`,
@@ -762,104 +834,63 @@ function categoryLabel(category: string): string {
 }
 
 /**
- * The clinic's "today" and "this week", as instants.
- *
- * The civil date is resolved in the clinic's zone and then turned back
- * into an instant by asking what UTC offset that zone was at on that
- * date. Going through `civilDate` rather than truncating UTC is the
- * whole point: a doctor whose evening clinic falls after UTC midnight
- * must not be shown tomorrow's count on the "Today" card.
- *
- * The week is the trailing seven days ending at today's end, which is
- * what "completed this week" means on a card sitting beside "today" —
- * a Monday-anchored week would read as zero every Monday morning.
+ * The calendar date a `date` query anchors on. `z.coerce.date()` turns a
+ * date-only string (`2026-11-30`) into exactly UTC midnight: that is "the
+ * calendar date as sent", so its UTC date is kept. Any other instant (a full
+ * datetime such as `2026-11-30T01:00+03:00`) is read as a moment and anchors
+ * on its civil date in the hospital's zone, not on its UTC date.
  */
-function clinicDayBounds(
+function anchorDate(date: Date, timeZone: string): string {
+  return date.getTime() % 86_400_000 === 0 ? date.toISOString().slice(0, 10) : civilDate(date, timeZone);
+}
+
+/**
+ * The window a calendar view covers, as civil days in `timeZone` (D8).
+ *
+ * `day`, `week` and `month` are anchored on `date` (its calendar date as
+ * sent; defaulting to today in `timeZone`) and ignore `from`/`to`; `list`
+ * uses `from`/`to` as given. A week runs Monday to Monday, matching the
+ * `Weekday` enum's own ordering. Boundaries are civil-date starts, so a
+ * 23- or 25-hour DST day is covered exactly (never `+ 24h`).
+ */
+export function calendarWindow(
+  query: AppointmentListQuery,
   timeZone: string,
-  now: Date,
-): { todayStart: Date; todayEnd: Date; weekStart: Date; now: Date } {
-  const todayStart = startOfCivilDay(now, timeZone);
-  const todayEnd = new Date(todayStart.getTime() + DAY_MS);
-
-  return {
-    todayStart,
-    todayEnd,
-    weekStart: new Date(todayEnd.getTime() - 7 * DAY_MS),
-    now,
-  };
-}
-
-/**
- * Midnight of `instant`'s civil day in `timeZone`, as a UTC instant.
- *
- * There is no direct "build a Date from civil fields in a zone" in the
- * platform, so this inverts the formatter: take the civil date, read it
- * *as if* it were UTC, then subtract the zone's offset at that moment.
- * One refinement pass follows, because the offset at UTC-midnight can
- * differ from the offset at the clinic's own midnight across a DST
- * boundary — after the correction both agree, and a second pass would
- * change nothing.
- */
-function startOfCivilDay(instant: Date, timeZone: string): Date {
-  const [year, month, day] = civilDate(instant, timeZone).split('-').map(Number);
-  const asIfUtc = Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1);
-
-  const firstGuess = new Date(asIfUtc - offsetAt(new Date(asIfUtc), timeZone));
-
-  return new Date(asIfUtc - offsetAt(firstGuess, timeZone));
-}
-
-/**
- * `timeZone`'s offset from UTC at an instant, in milliseconds.
- *
- * Positive east of Greenwich, matching the sign convention
- * `startOfCivilDay` subtracts with. Rounded to the minute because the
- * civil reading carries no seconds, and the instant's own seconds would
- * otherwise leak into the offset.
- */
-function offsetAt(instant: Date, timeZone: string): number {
-  const moment = civilMoment(instant, timeZone);
-  const [hours, minutes] = moment.time.split(':').map(Number);
-  const [year, month, day] = moment.date.split('-').map(Number);
-  const asIfUtc = Date.UTC(year ?? 1970, (month ?? 1) - 1, day ?? 1, hours ?? 0, minutes ?? 0);
-
-  return Math.round((asIfUtc - instant.getTime()) / 60_000) * 60_000;
-}
-
-/**
- * The window a calendar view covers, in the server's own reckoning.
- *
- * `day`, `week` and `month` are anchored on `date` (defaulting to now)
- * and ignore `from`/`to`; `list` uses `from`/`to` as given. A week runs
- * Monday to Monday, matching the `Weekday` enum's own ordering.
- */
-function calendarWindow(query: AppointmentListQuery): {
+  now: Date = new Date(),
+): {
   from: Date | undefined;
   to: Date | undefined;
 } {
   if (query.view === 'list') return { from: query.from, to: query.to };
 
-  const anchor = query.date ?? new Date();
-  const startOfDay = new Date(
-    Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), anchor.getUTCDate()),
-  );
+  const anchor = query.date !== undefined ? anchorDate(query.date, timeZone) : civilDate(now, timeZone);
 
   if (query.view === 'day') {
-    return { from: startOfDay, to: new Date(startOfDay.getTime() + DAY_MS) };
+    return {
+      from: startOfCivilDate(anchor, timeZone),
+      to: startOfCivilDate(addCivilDays(anchor, 1), timeZone),
+    };
   }
 
   if (query.view === 'week') {
-    // `getUTCDay()` is Sunday-based; the clinic's week starts Monday.
-    const offset = (startOfDay.getUTCDay() + 6) % 7;
-    const from = new Date(startOfDay.getTime() - offset * DAY_MS);
+    // `getUTCDay()` of the civil date is Sunday-based; the clinic's week starts Monday.
+    const offset = (new Date(`${anchor}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const monday = addCivilDays(anchor, -offset);
 
-    return { from, to: new Date(from.getTime() + 7 * DAY_MS) };
+    return {
+      from: startOfCivilDate(monday, timeZone),
+      to: startOfCivilDate(addCivilDays(monday, 7), timeZone),
+    };
   }
 
-  const from = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth(), 1));
-  const to = new Date(Date.UTC(anchor.getUTCFullYear(), anchor.getUTCMonth() + 1, 1));
+  const firstOfMonth = `${anchor.slice(0, 7)}-01`;
+  const [year, month] = anchor.split('-').map(Number);
+  const nextMonth = new Date(Date.UTC(year ?? 1970, month ?? 1, 1)).toISOString().slice(0, 10);
 
-  return { from, to };
+  return {
+    from: startOfCivilDate(firstOfMonth, timeZone),
+    to: startOfCivilDate(nextMonth, timeZone),
+  };
 }
 
 /**
@@ -886,13 +917,6 @@ function notADoctor(): AppException {
  * is now wrong, and re-applying their intent to a state they never saw
  * is how an appointment gets cancelled twice for two different reasons.
  */
-function slotConflict(): AppException {
-  return AppException.conflict(
-    'The time overlaps another booking for this doctor; choose another',
-    'slot_conflict',
-  );
-}
-
 function staleWrite(): AppException {
   return AppException.conflict(
     'The appointment changed while this request was in flight; reload and try again',

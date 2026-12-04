@@ -28,6 +28,8 @@
 
 import type { AppointmentActionWire } from '../services/appointment-status.machine';
 
+import type { RescheduleRequestView } from './patient-appointment.dto';
+
 /** The six fields API §5.1 fixes for the embedded patient. */
 export interface AppointmentPatientSnapshot {
   /** `patients.public_id` — `PT-…`. */
@@ -57,6 +59,19 @@ export interface AppointmentView {
   readonly reason: string;
   readonly notes: string | null;
   readonly availableActions: readonly AppointmentActionWire[];
+  /**
+   * D8 — the zone this appointment's day gates (`availableActions`) were
+   * read in: its hospital's, or the platform's on a legacy row with no
+   * hospital (`timezoneSource: 'platform_fallback'`, `hospital: null`).
+   * A hospital whose stored zone is unusable keeps `hospital: {id, name}` with
+   * `hospital.timezone` equal to the fallback zone actually used (`timezone`),
+   * and `timezoneSource: 'platform_fallback'`; `hospital` is `null` only when
+   * the row has no hospital or the hospital cannot be read.
+   * Additive; clients that format in a zone should prefer it.
+   */
+  readonly timezone: string;
+  readonly timezoneSource: 'hospital' | 'platform_fallback';
+  readonly hospital: { readonly id: string; readonly name: string; readonly timezone: string } | null;
 }
 
 /** One row of `appointment_events` — API §5.2's history. */
@@ -95,6 +110,12 @@ export interface AppointmentDetailView extends AppointmentView {
   readonly createdAt: string;
   readonly events: readonly AppointmentEventView[];
   readonly proposals: readonly AppointmentProposalView[];
+  /**
+   * The patient's open reschedule request on this appointment, or `null`
+   * (issue #83). The patient-facing shape, unchanged; the patient, the
+   * appointment and the doctor are already on this view.
+   */
+  readonly pendingRescheduleRequest: RescheduleRequestView | null;
 }
 
 /** API §5.11 — the cards above the book. */

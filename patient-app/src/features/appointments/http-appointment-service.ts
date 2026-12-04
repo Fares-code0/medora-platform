@@ -63,6 +63,7 @@ function toEvent(wire: WireAppointmentEvent, index: number): AppointmentEvent {
     at: wire.occurredAt,
     fromStatus: wire.fromStatus,
     toStatus: wire.toStatus,
+    action: wire.action,
     actor: wire.actor,
     reason: wire.reason,
   };
@@ -146,6 +147,7 @@ export const httpAppointmentService: AppointmentService = {
     const { items, totalItems, totalPages, clinicTimezone } = response.data;
     return {
       items: items.map((item) => toAppointment(item, clinicTimezone)),
+      clinicTimezone,
       totalItems,
       // The server's own arithmetic, not the length of this page: a full
       // last page is not "has more", and asking for the page after it

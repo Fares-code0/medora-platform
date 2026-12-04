@@ -41,11 +41,21 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/patients/services/patient.service.ts': "the masked directory's reach, from the caller's tenant",
   'modules/patients/services/patient-account-link.service.ts':
     "account linking's reach (ADR-048): the caller's own hospital, from their staffing; the unlink transaction (R-04), keyed on the reached record and its account, deletes the account's personal AI threads",
+  'modules/patients/repositories/patient-account-link.repository.ts':
+    "D4: a yes/no on whether a patient ALREADY FOUND under the caller's own scope has a genuine clinical relationship at the caller's hospital (from their staffing); returns a boolean only",
   'modules/hospitals/repositories/patient-hospital.repository.ts':
     'the patient-facing hospital directory: active hospitals and their organisational names only (no PHI)',
   'modules/appointments/repositories/patient-booking.repository.ts':
-    "patient booking (ADR-049): published slots and their doctor's employment (organisational rows, filtered to the slot or doctor named), a yes/no on whether a slot is held, and the caller's own insurance against the hospital's coverage; the booking write itself runs in the slot's hospital scope",
+    "patient booking (ADR-049): published slots and their doctor's employment (organisational rows, filtered to the slot or doctor named), a yes/no on whether a slot is held, the booked doctor's live appointment times across hospitals for the buffer check (times only), and the caller's own insurance against the hospital's coverage; the booking write itself runs in the slot's hospital scope; and D7's reschedule-request sweep (a platform job: lapsed or stale pending requests, compare-and-set on status)",
   'modules/appointments/services/appointment-oversight.service.ts': "the overseer's own hospital, from their staffing",
+  'modules/appointments/repositories/appointment.repository.ts':
+    "the scheduling conflict check's occupancy of one doctor across their hospitals: time off and live appointments in a window, times only (no reference to a row the caller cannot see); and D1's open-future-appointment COUNT for one patient across hospitals (a number only), under the patient's advisory lock",
+  'modules/appointments/services/hospital-timezone.ts':
+    "D8: hospitals' IANA timezone and name (organisational, no PHI) for hospital ids taken from rows the caller already reaches, or for the authenticated doctor's own current employment",
+  'modules/appointments/services/reschedule-request.service.ts':
+    "D6: a reception caller's own hospital desk, resolved from their own staffing (TenantContextResolver)",
+  'modules/doctors/repositories/availability.repository.ts':
+    "D8: the authenticated doctor's own current employment's hospital timezone (no PHI)",
   'modules/medical-records/services/record-issue.service.ts': "the reviewer's own hospital, from their staffing",
   'modules/administration/services/operations.service.ts': "the operator's own hospital, from their staffing",
   'modules/pharmacy/repositories/safety.repository.ts':
@@ -55,6 +65,12 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/doctors/repositories/admin-doctor.repository.ts': 'per-doctor counts only (patients, appointments) for the doctor directory',
   'modules/controlled-access/services/controlled-access.service.ts':
     'whether the target hospital holds the record a grant or request names (ids only), and its admins to notify',
+  'modules/doctors/discovery/discovery.repository.ts':
+    "authenticated patient discovery across hospitals: public columns only, and a published slot's occupancy as existence only (DSC-01)",
+  'modules/messaging/repositories/conversation.repository.ts':
+    "the caller's own staff affiliation, deciding which hospital a new thread belongs to (MSG-01)",
+  'modules/hospitals/repositories/hospital-staffing.repository.ts':
+    "revoking a departing user's own grants and requests inside the authorized staffing transaction; narrows access only (XH-03)",
 };
 
 function sources(directory: string): string[] {
@@ -87,7 +103,7 @@ const DEFINITIONS = new Set([
  * (aliased or not), a re-export, a function value passed around — not only
  * the call syntax `runAsSystem(`.
  */
-const SCOPE_CHOOSERS = /\b(runAsSystem|runAsSystemUntil|runWithTenantContext|setTenantContext)\b/;
+const SCOPE_CHOOSERS = /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext)\b/;
 
 /**
  * F-12: a context setting named in code. Only the context module writes
@@ -111,6 +127,21 @@ const SETS_APP_SETTING_ALLOWED = [
 const SIGNING = /\b(createContextSigner|contextSignature|contextSettingsOf|TENANT_SETTINGS_SQL|tenantSettings|contextForStatement)\b/;
 
 describe('RLS scope selection (F-15, F-12)', () => {
+  it('recognises every way of selecting a scope, raw SQL included', () => {
+    for (const text of [
+      'runAsSystem(() => x)',
+      'runWithTenantContext(ctx, work)',
+      'setTenantContext(ctx)',
+      "SELECT set_config('app.scope', 'system', true)",
+      'SELECT set_config("app.scope", $1, true)',
+      "SET LOCAL app.scope = 'system'",
+      'set app.scope to system',
+    ]) {
+      expect(SCOPE_CHOOSERS.test(text) || SETS_APP_SETTING.test(text), text).toBe(true);
+    }
+    expect(SETS_APP_SETTING.test("SELECT current_setting('app.scope', true)")).toBe(false);
+  });
+
   it('chooses `system` or an explicit context only at reviewed call sites', () => {
     const found = sources(SRC)
       .filter((path) => !DEFINITIONS.has(rel(path)))

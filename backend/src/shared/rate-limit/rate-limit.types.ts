@@ -14,7 +14,29 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
  * credential routes so a chat cannot spend a login allowance. Same
  * max / window as `auth` (RATE_LIMIT_AUTH_*), off unless RATE_LIMIT_ENABLED.
  */
-export type RateLimitBucket = 'auth' | 'patient_ai';
+export type RateLimitBucket = 'auth' | 'patient_ai' | 'patient_booking' | 'account_link';
+
+/**
+ * Buckets counted per **authenticated user**, not per client address (#78).
+ * `patient_booking`: a patient's own book / cancel / reschedule / withdraw,
+ * so one account cannot flood the booking tables from many addresses and a
+ * shared NAT does not throttle unrelated patients. `account_link`: the desk's
+ * link route, per staff account (a hospital's desks share one egress
+ * address). Counted by `PrincipalRateLimitGuard`, which runs after the
+ * access-token guard; `RateLimitGuard` (before it) skips them.
+ */
+export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = ['patient_booking', 'account_link'];
+
+/**
+ * Buckets that are never allowed to run unlimited (owner decision D2). A
+ * protected bucket guards a per-user write path (booking tables, the desk's
+ * account-link route): when no counter at all can be consulted — Redis down
+ * *and* the in-memory fallback unable to enforce — the request is refused
+ * 503 `rate_limit_unavailable`, not let through. Every other bucket (the
+ * address-keyed `auth` routes, `patient_ai`) fails open on a *total* outage
+ * only, so sign-in stays available (see `rate-limit.guard.ts`).
+ */
+export const PROTECTED_BUCKETS: readonly RateLimitBucket[] = ['patient_booking', 'account_link'];
 
 export interface RateLimitHit {
   /** Requests counted in the current window, this one included. */
@@ -23,11 +45,26 @@ export interface RateLimitHit {
   readonly resetSeconds: number;
 }
 
-export interface RateLimiter {
-  /**
-   * Counts one request for `key` in a fixed window of `windowSeconds`.
-   * Resolves `null` when the counter is unavailable, so the caller can
-   * decide what an outage means rather than receiving an exception.
-   */
+/**
+ * A primary counter store (Redis). Resolves `null` when it is unavailable,
+ * so the caller decides what an outage means rather than receiving an
+ * exception. Not what the guards use — see {@link RateLimiter}.
+ */
+export interface CounterStore {
   hit(key: string, windowSeconds: number): Promise<RateLimitHit | null>;
+}
+
+/**
+ * What a count resolves to. `source` says which store answered: `redis`
+ * (shared by every instance) or `memory` (this instance only); `unavailable`
+ * means neither could count, and the guard applies the bucket's policy.
+ */
+export type RateLimitResult =
+  | { readonly source: 'redis' | 'memory'; readonly hit: RateLimitHit }
+  | { readonly source: 'unavailable' };
+
+/** The port the guards use: Redis first, per-instance memory behind it. */
+export interface RateLimiter {
+  /** Counts one request of `subject` against `bucket` in a fixed window. */
+  hit(bucket: RateLimitBucket, subject: string, windowSeconds: number): Promise<RateLimitResult>;
 }

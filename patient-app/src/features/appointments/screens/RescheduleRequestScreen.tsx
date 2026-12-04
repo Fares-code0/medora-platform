@@ -20,6 +20,7 @@ import { SkeletonCard } from '@/components/feedback/Skeleton';
 import { useDateFormat, useT } from '@/i18n';
 import type { AppointmentsStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
+import { useRetryWait } from '@/utils/useRetryWait';
 
 import { ActionFailureCard } from '../components/ActionFailureCard';
 import { classifyActionError, type ActionFailure } from '../errors';
@@ -106,6 +107,8 @@ function RescheduleForm({
   const [note, setNote] = useState('');
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const inFlight = useRef(false);
+  /** A 429's wait: Send stays disabled until it ends (issue #97). */
+  const waiting = useRetryWait(failure, failure?.retryAfterSeconds ?? null);
 
   // Fixed for the life of the mount: a window that moved on every render
   // would be a new query key on every render.
@@ -147,7 +150,7 @@ function RescheduleForm({
     } catch (error) {
       const classified = classifyActionError(error);
       setFailure(classified);
-      announce(t(classified.messageKey));
+      announce(t(classified.messageKey, classified.messageParams));
       if (classified.kind === 'slot_taken') {
         // Keep what the patient wrote; only the time is no longer theirs to pick.
         setSlotId(null);
@@ -257,7 +260,7 @@ function RescheduleForm({
         label={t('reschedule.submit')}
         size="lg"
         fullWidth
-        disabled={slotId === null}
+        disabled={slotId === null || waiting}
         loading={request.isPending}
         testID="reschedule-submit"
         onPress={() => void submit()}

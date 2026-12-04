@@ -1,7 +1,7 @@
 import { View } from 'react-native';
 
 import { Button, Card, Text } from '@/components';
-import { useT } from '@/i18n';
+import { useLocale, useT } from '@/i18n';
 import { useTheme } from '@/theme';
 
 import type { ActionFailure } from '../errors';
@@ -12,7 +12,10 @@ import type { ActionFailure } from '../errors';
  *
  * The region is assertive so a screen reader says it without the patient
  * having to find it, and the server's `detail`, where there is one, is
- * shown as sent beneath our own sentence.
+ * shown as sent beneath our own sentence — only while the app is in
+ * English. The backend writes that sentence in English only, so in Arabic
+ * it would put English under the translated message; the translated
+ * `messageKey` already says what happened.
  */
 export function ActionFailureCard({
   failure,
@@ -26,6 +29,8 @@ export function ActionFailureCard({
 }) {
   const theme = useTheme();
   const t = useT();
+  const { locale } = useLocale();
+  const detail = locale === 'en' ? failure.detail : null;
   return (
     <Card tone="error" testID={testID}>
       <View style={{ rowGap: theme.space[2] }}>
@@ -35,11 +40,11 @@ export function ActionFailureCard({
           accessibilityLiveRegion="assertive"
           accessibilityRole="alert"
         >
-          {t(failure.messageKey)}
+          {t(failure.messageKey, failure.messageParams)}
         </Text>
-        {failure.detail === null ? null : (
+        {detail === null ? null : (
           <Text variant="caption" color="textSecondary" testID={`${testID}-detail`}>
-            {failure.detail}
+            {detail}
           </Text>
         )}
         {failure.kind === 'not_linked' && onLinkAccount !== undefined ? (

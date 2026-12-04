@@ -4,9 +4,13 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppProviders } from '@/app/providers';
+import { wallClockIn } from '@/i18n';
 
+import { WEEKDAYS, type WeeklyAvailability } from '../model/availability';
+import { clinicToday, instantForWallClock } from '../model/booking';
+import { addDays } from '../model/calendar';
 import type { Appointment } from '../model/types';
-import { appointmentService } from '../service';
+import { appointmentService, availabilityService } from '../service';
 
 import { AppointmentsPage } from './AppointmentsPage';
 
@@ -18,8 +22,8 @@ import { AppointmentsPage } from './AppointmentsPage';
  * and what the page asked the service to do. The properties that matter:
  * an empty book reads as empty, a failed load reads as a failure (never as
  * empty), a transition reaches the service as a command, a refusal is
- * reported in the server's own words, and the row menu offers only what the
- * server allows.
+ * reported by its code in the catalogue's words, the row menu offers only what
+ * the server allows, and times are read and picked on the clinic's clock.
  */
 
 const LOAD = { timeout: 10_000 };
@@ -209,13 +213,49 @@ describe('AppointmentsPage — transitions', () => {
     expect(await screen.findByText('APT-3001 confirmed', undefined, LOAD)).toBeInTheDocument();
   });
 
-  it('reports a refused transition in the server’s own words, and claims no success', async () => {
+  it.each([
+    [
+      'invalid_transition',
+      'This request was already declined by another session',
+      'This appointment can no longer be changed that way. Refresh to see where it stands.',
+    ],
+    [
+      'slot_conflict',
+      'The slot falls outside the doctor’s working hours',
+      'That time is not free: it is outside your working hours, in your time off, or overlaps another appointment. Nothing was changed.',
+    ],
+    [
+      'stale_write',
+      'The appointment was modified concurrently',
+      'This appointment was changed in another session. Refresh to see it, then try again.',
+    ],
+  ])(
+    'reports a refused transition (%s) by its code, in the catalogue’s words, and claims no success',
+    async (code, detail, sentence) => {
+      vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
+      vi.spyOn(appointmentService, 'runAction').mockRejectedValue(
+        Object.assign(new Error('API error: conflict'), { kind: 'conflict', code, detail }),
+      );
+      renderBook();
+
+      const menu = await openRowMenu('APT-3001');
+      await userEvent.click(within(menu).getByRole('menuitem', { name: /Approve/ }));
+
+      expect(await screen.findByText(sentence, undefined, LOAD)).toBeInTheDocument();
+      expect(screen.getByText("Couldn't update the appointment")).toBeInTheDocument();
+      // The server's English prose never reaches the toast.
+      expect(screen.queryByText(detail)).not.toBeInTheDocument();
+      expect(screen.queryByText('APT-3001 confirmed')).not.toBeInTheDocument();
+    },
+  );
+
+  it('asks for a moment while the schedule is being changed (503 service_unavailable)', async () => {
     vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
     vi.spyOn(appointmentService, 'runAction').mockRejectedValue(
-      Object.assign(new Error('API error: conflict'), {
-        kind: 'conflict',
-        code: 'invalid_transition',
-        detail: 'This request was already declined by another session',
+      Object.assign(new Error('API error: server'), {
+        kind: 'server',
+        ref: 'HTTP-503',
+        code: 'service_unavailable',
       }),
     );
     renderBook();
@@ -225,12 +265,11 @@ describe('AppointmentsPage — transitions', () => {
 
     expect(
       await screen.findByText(
-        'This request was already declined by another session',
+        'Your schedule is being changed right now. Try again in a moment.',
         undefined,
         LOAD,
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByText('APT-3001 confirmed')).not.toBeInTheDocument();
   });
 
   it('marks a slot completed through the confirmation dialog', async () => {
@@ -251,6 +290,16 @@ describe('AppointmentsPage — transitions', () => {
     });
   });
 });
+
+async function reviewProposal(dialog: HTMLElement) {
+  // Enabled once the clinic's zone has loaded: a time is only sent as an
+  // instant read in that zone.
+  const review = within(dialog).getByRole('button', { name: 'Review proposal' });
+  await waitFor(() => {
+    expect(review).toBeEnabled();
+  }, LOAD);
+  await userEvent.click(review);
+}
 
 describe('AppointmentsPage — proposing other times', () => {
   const slotButtons = (dialog: HTMLElement) =>
@@ -280,7 +329,7 @@ describe('AppointmentsPage — proposing other times', () => {
     await userEvent.click(second);
     expect(within(dialog).getByText('Proposed times (2 of 3)')).toBeInTheDocument();
 
-    await userEvent.click(review);
+    await reviewProposal(dialog);
     await userEvent.click(await screen.findByRole('button', { name: 'Send proposal' }, LOAD));
 
     await waitFor(() => {
@@ -333,7 +382,7 @@ describe('AppointmentsPage — proposing other times', () => {
     const [slot] = slotButtons(first);
     if (slot === undefined) throw new Error('no free slot to pick');
     await userEvent.click(slot);
-    await userEvent.click(within(first).getByRole('button', { name: 'Review proposal' }));
+    await reviewProposal(first);
     await userEvent.click(await screen.findByRole('button', { name: 'Send proposal' }, LOAD));
     await screen.findByText('Proposed 1 time to Omar Farouk', undefined, LOAD);
 
@@ -402,5 +451,158 @@ describe('AppointmentsPage — a link to one appointment', () => {
       await screen.findByText("Couldn't load appointments", undefined, LOAD),
     ).toBeInTheDocument();
     expect(screen.queryByText(NOT_IN_BOOK)).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * The clinic's clock (`clinicTimezone`, BR-DEC-005). Kiritimati is UTC+14 with
+ * no daylight saving, so no CI machine's zone can make these pass by accident:
+ * a time picked or shown in the browser's zone would be off by at least a day
+ * of hours.
+ */
+describe('AppointmentsPage — the clinic’s time zone', () => {
+  const ZONE = 'Pacific/Kiritimati';
+  const CLINIC: WeeklyAvailability = {
+    week: WEEKDAYS.map((weekday) => ({ weekday, open: false, windows: [], breaks: [] })),
+    defaultDurationMin: 30,
+    bufferMin: 0,
+    clinicTimezone: ZONE,
+  };
+
+  it('shows an appointment at the clinic’s time', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
+    // 08:00 UTC is 22:00 the same day in Kiritimati.
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([appointment()]);
+    renderBook();
+
+    expect(await screen.findByText(/22:00/, undefined, LOAD)).toBeInTheDocument();
+  });
+
+  it('opens on tomorrow by the clinic’s clock and blocks the slot a booking holds on it', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
+    // Seeded busy slots off, so the only unavailable chip is the real booking.
+    const capabilities = appointmentService.capabilities;
+    Object.defineProperty(appointmentService, 'capabilities', {
+      value: { ...capabilities, simulatedBusySlots: false },
+      configurable: true,
+    });
+    try {
+      const tomorrow = addDays(clinicToday(new Date(), ZONE), 1);
+      const held = instantForWallClock(tomorrow, '10:00', ZONE);
+      if (held === null) throw new Error('no such wall time');
+      vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
+        appointment({ status: 'confirmed', allowedActions: ['reschedule'] }),
+        appointment({
+          id: 'APT-3002',
+          status: 'confirmed',
+          dateTime: held.toISOString(),
+          allowedActions: [],
+        }),
+      ]);
+      renderBook();
+
+      await userEvent.click(
+        within(await openRowMenu('APT-3001')).getByRole('menuitem', { name: /Reschedule/ }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: /Reschedule APT-3001/ }, LOAD);
+      await waitFor(() => {
+        expect(within(dialog).getByLabelText<HTMLInputElement>('New date').value).toBe(tomorrow);
+      }, LOAD);
+      await waitFor(() => {
+        const blocked = within(dialog)
+          .getAllByRole('button', { name: /^\d{2}:\d{2}$/ })
+          .filter((button) => (button as HTMLButtonElement).disabled)
+          .map((button) => button.textContent?.trim());
+        expect(blocked).toEqual(['10:00']);
+      }, LOAD);
+    } finally {
+      Object.defineProperty(appointmentService, 'capabilities', {
+        value: capabilities,
+        configurable: true,
+      });
+    }
+  });
+
+  it('reschedules to a picked slot as that time on the clinic’s clock', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
+      appointment({ status: 'confirmed', allowedActions: ['reschedule'] }),
+    ]);
+    const run = vi
+      .spyOn(appointmentService, 'runAction')
+      .mockResolvedValue(appointment({ status: 'rescheduled', allowedActions: [] }));
+    renderBook();
+
+    await userEvent.click(
+      within(await openRowMenu('APT-3001')).getByRole('menuitem', { name: /Reschedule/ }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: /Reschedule APT-3001/ }, LOAD);
+    const date = within(dialog).getByLabelText<HTMLInputElement>('New date').value;
+    const slot = within(dialog)
+      .getAllByRole('button', { name: /^\d{2}:\d{2}$/ })
+      .find((button) => !(button as HTMLButtonElement).disabled);
+    if (slot === undefined) throw new Error('no free slot to pick');
+    const time = (slot.textContent ?? '').trim();
+    await userEvent.click(slot);
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Reason/ }), 'Clinic closed');
+    const review = within(dialog).getByRole('button', { name: 'Review new time' });
+    await waitFor(() => {
+      expect(review).toBeEnabled();
+    }, LOAD);
+    await userEvent.click(review);
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Reschedule appointment' }, LOAD),
+    );
+
+    await waitFor(() => {
+      expect(run).toHaveBeenCalled();
+    });
+    const command = run.mock.calls[0]?.[1] as { kind: string; dateTime: string };
+    expect(command.kind).toBe('reschedule');
+    const read = wallClockIn(new Date(command.dateTime), ZONE);
+    expect(read.date).toBe(date);
+    const hh = String(Math.floor(read.minutes / 60)).padStart(2, '0');
+    const mm = String(read.minutes % 60).padStart(2, '0');
+    expect(`${hh}:${mm}`).toBe(time);
+    expect(await screen.findByText('APT-3001 rescheduled', undefined, LOAD)).toBeInTheDocument();
+  });
+
+  it('proposes a picked slot as that time on the clinic’s clock', async () => {
+    vi.spyOn(availabilityService, 'get').mockResolvedValue(CLINIC);
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
+      appointment({ allowedActions: ['propose-slots'] }),
+    ]);
+    const run = vi
+      .spyOn(appointmentService, 'runAction')
+      .mockResolvedValue(appointment({ status: 'awaiting-patient', allowedActions: [] }));
+    renderBook();
+
+    await userEvent.click(
+      within(await openRowMenu('APT-3001')).getByRole('menuitem', { name: /Propose other times/ }),
+    );
+    const dialog = await screen.findByRole('dialog', { name: /Propose other times/ }, LOAD);
+    const date = within(dialog).getByLabelText<HTMLInputElement>('Date').value;
+    const slot = within(dialog)
+      .getAllByRole('button', { name: /^\d{2}:\d{2}$/ })
+      .find((button) => !(button as HTMLButtonElement).disabled);
+    if (slot === undefined) throw new Error('no free slot to pick');
+    const time = slot.textContent ?? '';
+    await userEvent.click(slot);
+    await reviewProposal(dialog);
+    await userEvent.click(await screen.findByRole('button', { name: 'Send proposal' }, LOAD));
+
+    await waitFor(() => {
+      expect(run).toHaveBeenCalled();
+    });
+    const command = run.mock.calls[0]?.[1] as { slots: readonly string[] };
+    const [sent] = command.slots;
+    if (sent === undefined) throw new Error('no slot sent');
+    const read = wallClockIn(new Date(sent), ZONE);
+    expect(read.date).toBe(date);
+    expect(
+      String(Math.floor(read.minutes / 60)).padStart(2, '0') +
+        ':' +
+        String(read.minutes % 60).padStart(2, '0'),
+    ).toBe(time.trim());
   });
 });

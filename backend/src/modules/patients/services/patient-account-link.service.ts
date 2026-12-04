@@ -16,9 +16,12 @@
  *
  * ## Hospital reach
  *
- * Staff link only records their own hospital holds — the masked
- * directory's reach (F-08, OD-07): a Hospital Medical Record at the
- * caller's hospital. Anything else, including a record that does not
+ * Staff link or unlink only records their own hospital holds **and** has a
+ * genuine clinical relationship with (D4): a Hospital Medical Record at the
+ * caller's hospital plus a doctor assignment, a completed appointment, an
+ * encounter, a lab order or a prescription there
+ * (`clinicalRelationshipAt`). A booking alone creates a Hospital Medical
+ * Record and is not enough. Anything else, including a record that does not
  * exist, is the same 404. A Platform Admin holds no patient reach at all
  * (OD-07, §2.1) and gets the same 404.
  *
@@ -29,11 +32,12 @@
  * document number is accepted by the schema, so none can be stored.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, TransactionalAuditWriter, type AuditDispatcher } from '../../../shared/audit';
+import { ConfigService } from '../../../config';
 import { TenantContextResolver } from '../../../shared/authz';
 import { isUniqueViolation, runAsSystem } from '../../../shared/database';
 import type {
@@ -45,7 +49,13 @@ import type {
 } from '../dto/patient-account-link.dto';
 import type { AccountLinkInput } from '../dto/patient-account-link.schema';
 import { PatientAccountLinkRepository } from '../repositories/patient-account-link.repository';
-import { generateLinkCode, hashLinkCode, LINK_CODE_TTL_MS, normalizeLinkCode } from './link-code';
+import {
+  deriveLinkCodeKey,
+  generateLinkCode,
+  hashLinkCode,
+  LINK_CODE_TTL_MS,
+  normalizeLinkCode,
+} from './link-code';
 
 const PATIENT_ROLE = 'patient';
 /** A digest collision on issue is astronomically unlikely; three tries is plenty. */
@@ -58,8 +68,43 @@ export function assertPatientRole(user: AuthenticatedUser): void {
   }
 }
 
+/** What the contract's `policyNumberLast4` carries when the number is too short to show any of it. */
+const MASKED_POLICY_NUMBER = '****';
+/** Fewer characters than this and no part of the number is revealed. */
+const MIN_POLICY_LENGTH_TO_REVEAL = 8;
+
+/**
+ * The `policyNumberLast4` the patient sees (audit R-23).
+ *
+ * The last four characters are shown only when the number has at least
+ * eight, so what is hidden is never less than what is shown. A shorter
+ * number (`slice(-4)` of a four-character number is the whole number) is
+ * fully masked. Field name and type are unchanged: it stays a string, and
+ * the patient app renders whatever arrives.
+ */
+export function maskPolicyNumber(policyNumber: string): string {
+  const trimmed = policyNumber.trim();
+  return trimmed.length >= MIN_POLICY_LENGTH_TO_REVEAL ? trimmed.slice(-4) : MASKED_POLICY_NUMBER;
+}
+
 const notFound = (): AppException => AppException.notFound('Patient not found');
 
+/**
+ * 422 `link_code_invalid` — the one answer for every code that cannot link
+ * this record (D3): unknown, malformed, expired, used, held by a non-patient
+ * account, an account or record that is already linked (possibly at another
+ * hospital), or a record that vanished mid-request. Which of those it was is
+ * in the audit row (`patient.account.link_failed`, `outcome`), never in the
+ * response: a hospital's staff must not learn another hospital's linked
+ * state, or whether a guessed code belongs to a live account.
+ *
+ * Residual: an unknown code is answered after one read, a matched-then-
+ * refused code after the locking transaction, so a very precise timing
+ * measurement could in principle tell them apart. That is bounded by the
+ * 10 requests / minute / staff account `account_link` rate limit (D2) and
+ * by the code's 40-bit space and 15-minute life; equalising it was judged
+ * not worth a second locked read on every miss.
+ */
 const codeInvalid = (): AppException =>
   AppException.validation(
     { code: ['The code is unknown, expired or already used'] },
@@ -69,12 +114,19 @@ const codeInvalid = (): AppException =>
 
 @Injectable()
 export class PatientAccountLinkService {
+  private readonly logger = new Logger(PatientAccountLinkService.name);
+
+  private readonly codeKey: Buffer;
+
   constructor(
     private readonly links: PatientAccountLinkRepository,
     private readonly tenants: TenantContextResolver,
     private readonly ledger: TransactionalAuditWriter,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
-  ) {}
+    config: ConfigService,
+  ) {
+    this.codeKey = deriveLinkCodeKey(config.env.LINK_CODE_HMAC_SECRET, config.env.JWT_SECRET);
+  }
 
   /** `GET /me/patient-link`. */
   async status(user: AuthenticatedUser): Promise<PatientLinkStatusView> {
@@ -99,7 +151,7 @@ export class PatientAccountLinkService {
       const code = generateLinkCode();
       const expiresAt = new Date(Date.now() + LINK_CODE_TTL_MS);
       try {
-        await this.links.replaceCode(user.id, hashLinkCode(code), expiresAt);
+        await this.links.replaceCode(user.id, hashLinkCode(code, this.codeKey), expiresAt);
       } catch (error) {
         // Another account's live code shares this digest (or a concurrent
         // issue for this account won the one-live-code index). Draw again.
@@ -127,17 +179,28 @@ export class PatientAccountLinkService {
     publicId: string,
     input: AccountLinkInput,
   ): Promise<AccountLinkedView> {
-    const { hospitalId, patient } = await this.reachable(user, publicId);
+    let reach;
+    try {
+      reach = await this.reachable(user, publicId);
+    } catch (error) {
+      await this.auditRefusal(user, publicId, null, 'patient_not_reachable');
+      throw error;
+    }
+    const { hospitalId, patient } = reach;
 
     const code = normalizeLinkCode(input.code);
-    if (code === null) throw codeInvalid();
+    if (code === null) {
+      await this.auditRefusal(user, patient.publicId, hospitalId, 'code_invalid');
+      throw codeInvalid();
+    }
 
     const now = new Date();
     let outcome;
     try {
       outcome = await this.links.link({
-        codeHash: hashLinkCode(code),
+        codeHash: hashLinkCode(code, this.codeKey),
         patientId: patient.id,
+        hospitalId,
         actorId: user.id,
         now,
         audit: (tx) =>
@@ -157,34 +220,62 @@ export class PatientAccountLinkService {
     } catch (error) {
       // `patients.user_id` is UNIQUE: the account is linked to a record this
       // hospital cannot see (RLS hides the row, the constraint does not).
-      if (isUniqueViolation(error)) outcome = { kind: 'account_already_linked' as const };
-      else throw error;
+      // The aborted transaction rolled its own consume back; consume apart (R-17).
+      if (isUniqueViolation(error)) {
+        outcome = { kind: 'account_already_linked' as const };
+        // Best effort: a failed consume must not skip the refusal audit
+        // below or turn the refusal into a 500 (review L1). The code still
+        // expires with its TTL.
+        try {
+          await this.links.consumeCode(hashLinkCode(code, this.codeKey), now);
+        } catch (consumeError) {
+          // Only the error's class is logged: never the code, its digest or ids.
+          this.logger.warn(
+            { accountLink: 'refused-code-consume-failed' },
+            consumeError instanceof Error ? consumeError.name : 'unknown error',
+          );
+        }
+      } else throw error;
+    }
+
+    if (outcome.kind !== 'linked') {
+      await this.auditRefusal(user, patient.publicId, hospitalId, outcome.kind);
     }
 
     switch (outcome.kind) {
       case 'linked':
         return { patient: { id: patient.publicId }, linkedAt: outcome.linkedAt.toISOString() };
       case 'code_invalid':
-        throw codeInvalid();
       case 'account_not_patient':
-        throw AppException.validation(
-          { code: ['The code does not belong to a patient account'] },
-          'The account is not a patient account',
-          'account_not_patient',
-        );
       case 'account_already_linked':
-        throw AppException.conflict(
-          'The account presenting this code is already linked to a patient record',
-          'account_already_linked',
-        );
       case 'patient_already_linked':
-        throw AppException.conflict(
-          'This patient record is already linked to an account',
-          'patient_already_linked',
-        );
       case 'patient_gone':
-        throw notFound();
+      case 'no_clinical_relationship':
+        throw codeInvalid();
     }
+  }
+
+  /**
+   * A refused link attempt (audit R-23 / #80): who tried, against which
+   * record, and an outcome category. Never the code or its digest, never
+   * what the caller typed, no PHI. Best-effort like `link_code_issued`: the
+   * request is being refused anyway, and a ledger outage must not turn a
+   * refusal into a 500.
+   */
+  private async auditRefusal(
+    user: AuthenticatedUser,
+    patientPublicId: string,
+    hospitalId: string | null,
+    outcome: string,
+  ): Promise<void> {
+    await this.audit.record({
+      action: 'patient.account.link_failed',
+      actor: { userId: user.id, role: user.role, sessionId: user.sessionId },
+      entityType: 'patient',
+      entityId: patientPublicId,
+      hospitalId,
+      metadata: { outcome },
+    });
   }
 
   /** `DELETE /patients/:patientId/account-link` — unlink and end the account's sessions. */
@@ -255,7 +346,7 @@ export class PatientAccountLinkService {
           : {
               providerName: row.provider.name,
               plan: row.plan,
-              policyNumberLast4: row.policyNumber.slice(-4),
+              policyNumberLast4: maskPolicyNumber(row.policyNumber),
               validUntil: row.validUntil === null ? null : row.validUntil.toISOString().slice(0, 10),
               isActive: row.isActive,
             },

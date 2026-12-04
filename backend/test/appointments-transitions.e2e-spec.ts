@@ -657,11 +657,16 @@ describe('a reschedule or proposal that loses the race', () => {
   function loseTheNextTransition(): void {
     const appointments = harness.app.get(AppointmentRepository);
     const transition = appointments.transition.bind(appointments);
-    vi.spyOn(appointments, 'transition').mockImplementationOnce(async (input) => {
-      if ((await transition(input)) === null) {
+    vi.spyOn(appointments, 'transition').mockImplementationOnce(async (input, outer) => {
+      // The staged winner runs in a transaction of its own, as another
+      // request's would. It skips the supersede so that it does not wait
+      // on the doctor lock this very request is holding (a real competitor
+      // would simply queue behind it); the loser below is this request's
+      // own call, unchanged.
+      if ((await transition({ ...input, supersedePending: false })) === null) {
         throw new Error('fixture: the other request should win');
       }
-      return transition(input);
+      return transition(input, outer);
     });
   }
 

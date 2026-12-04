@@ -78,6 +78,45 @@ export function runAsSystemUntil<T>(signal: AbortSignal, work: () => T): T {
   return storage.run({ context: { scope: 'system' }, signal }, work);
 }
 
+/**
+ * The two statements `runAsSystemWithin` sends. The adapter recognises
+ * exactly these (and nothing else that writes a context setting) and
+ * replaces them with a signed context: `system`, then the context the
+ * transaction opened with. Without the adapter (tenant context off, an
+ * owner connection RLS does not bind) they are harmless `set_config` calls.
+ */
+export const SYSTEM_WITHIN_SQL = "SELECT set_config('app.scope', 'system', true) /* medora:system-within */";
+export const RESTORE_WITHIN_SQL = "SELECT set_config('app.scope', '', true) /* medora:restore-within */";
+
+/** The part of a Prisma transaction client `runAsSystemWithin` uses. */
+export interface RawExecutor {
+  $executeRawUnsafe(query: string): PromiseLike<number>;
+}
+
+/**
+ * Runs `work` on an open transaction `tx` under a signed `system` context,
+ * then restores the context the transaction opened with (re-signed) â€” for a
+ * reviewed write that must stay atomic with the caller's transaction yet
+ * reach rows outside the caller's scope (audit XH-03: revoking a departing
+ * user's cross-hospital grants inside the staffing transaction). A reviewed
+ * call site, like `runAsSystem` (tenant-scope-callsites.spec.ts).
+ *
+ * On a failure the context is restored before the error propagates; the
+ * caller's transaction normally rolls back with it.
+ */
+export async function runAsSystemWithin<T>(tx: RawExecutor, work: () => Promise<T>): Promise<T> {
+  await tx.$executeRawUnsafe(SYSTEM_WITHIN_SQL);
+  let result: T;
+  try {
+    result = await work();
+  } catch (error) {
+    await Promise.resolve(tx.$executeRawUnsafe(RESTORE_WITHIN_SQL)).catch(() => undefined);
+    throw error;
+  }
+  await tx.$executeRawUnsafe(RESTORE_WITHIN_SQL);
+  return result;
+}
+
 /** Sets the current request's context (no-op outside a request store). */
 export function setTenantContext(context: TenantContext | undefined): void {
   const store = storage.getStore();

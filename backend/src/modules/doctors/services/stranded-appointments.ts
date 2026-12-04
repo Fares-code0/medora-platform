@@ -10,7 +10,9 @@
  * the wrong zone, sees the wrong list; and a save made through the API
  * directly saw none at all. The grid is a clinic-local wall clock
  * (`09:00` means nine in the clinic), so the only exact answer is the one
- * computed in `platform_settings.localization.timezone`.
+ * computed in the timezone of the hospital the doctor is employed at (D8;
+ * `hospitals.timezone`), with the platform's `localization.timezone` only
+ * as the flagged fallback when the doctor has no active employment.
  *
  * ## The rule
  *

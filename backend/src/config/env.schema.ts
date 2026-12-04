@@ -107,6 +107,23 @@ export const envSchema = z.object({
   // ── Datastores (M4, M31) ─────────────────────────────────────────────
   DATABASE_URL: z.string().url(),
   REDIS_URL: z.string().url(),
+  /**
+   * OPS-03 — connection pool and session bounds for the `pg` pool behind
+   * Prisma. All optional with safe defaults (no new required variable).
+   * `DATABASE_POOL_MAX` stays above `HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT`'s cap
+   * of 8 so the shadow cannot hold the whole pool. The two server timeouts are
+   * pool-wide session defaults sent as startup parameters; `0` disables one.
+   * A transaction-local `set_config('statement_timeout', …, true)` (shadow
+   * queries) overrides the session value for that transaction only.
+   */
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(200).default(10),
+  DATABASE_CONNECTION_TIMEOUT_MS: z.coerce.number().int().min(100).max(120_000).default(5_000),
+  DATABASE_IDLE_TIMEOUT_MS: z.coerce.number().int().min(1_000).max(3_600_000).default(30_000),
+  // Opt-in (0 = off by default): a pool-wide ceiling would also cut long
+  // legitimate statements (exports, retention sweeps) that no test bounds
+  // yet. Set it per deployment once those are measured.
+  DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).max(3_600_000).default(0),
+  DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
 
   // ── Object storage (M25) ─────────────────────────────────────────────
   S3_ENDPOINT: z.string().url(),
@@ -125,6 +142,18 @@ export const envSchema = z.object({
   /** API §1.2 — a plain session is 12 hours. */
   REFRESH_TTL_DEFAULT: positiveInt.default(43_200),
   COOKIE_DOMAIN: z.string().min(1),
+
+  /**
+   * The HMAC key for the account-link code digest (R-18, #80). **Optional**:
+   * unset, the key is derived (HKDF, domain-separated) from `JWT_SECRET`, so
+   * no deployment breaks and none stores a bare hash. Set it to give the
+   * digest its own lifecycle. Rotating either invalidates live codes
+   * (15-minute TTL) and nothing else. 32+ characters; empty is unset.
+   */
+  LINK_CODE_HMAC_SECRET: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.string().min(MIN_SECRET_LENGTH).optional(),
+  ),
 
   /**
    * Where the **web application** is served (M6.1).
@@ -387,6 +416,23 @@ export const envSchema = z.object({
   RATE_LIMIT_AUTH_MAX: positiveInt.default(20),
   RATE_LIMIT_AUTH_WINDOW_SECONDS: positiveInt.default(60),
 
+  /**
+   * Per-**user** limits (#78), counted while `RATE_LIMIT_ENABLED` is on and,
+   * for these two buckets, **always in `APP_ENV=production`** (D2): the flag
+   * cannot leave booking and account-link unthrottled in production. Redis
+   * is the primary counter; if it is down a per-instance in-memory counter
+   * with the same max/window takes over, and when neither can count the
+   * route answers 503 `rate_limit_unavailable` (never unlimited):
+   * a patient's book / cancel / reschedule-request / withdraw actions
+   * (`patient_booking`), and the desk's account-link route per staff
+   * account (`account_link`). Guardrails like the numbers above; the
+   * open-booking cap is a separate product decision.
+   */
+  RATE_LIMIT_PATIENT_BOOKING_MAX: positiveInt.default(10),
+  RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: positiveInt.default(60),
+  RATE_LIMIT_ACCOUNT_LINK_MAX: positiveInt.default(10),
+  RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: positiveInt.default(60),
+
   // ── Phase 22 hospital scope, shadow mode ────────────────────────────
   /**
    * Whether `PatientScopeService` also computes the hospital-aware shadow
@@ -543,6 +589,14 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
     ctx.addIssue({
       code: 'custom',
       path: ['JWT_SECRET'],
+      message: 'is still the example placeholder — generate one with `openssl rand -base64 48`',
+    });
+  }
+
+  if (env.LINK_CODE_HMAC_SECRET !== undefined && isPlaceholder(env.LINK_CODE_HMAC_SECRET)) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['LINK_CODE_HMAC_SECRET'],
       message: 'is still the example placeholder — generate one with `openssl rand -base64 48`',
     });
   }

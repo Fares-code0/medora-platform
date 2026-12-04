@@ -8,7 +8,13 @@ import { AppException } from '../../common/errors/app.exception';
 import { ConfigService } from '../../config';
 import { JobMetricsService } from '../../shared/jobs';
 import { CacheService } from '../../shared/cache';
-import { MetricsRegistry, renderCacheMetrics, renderJobMetrics } from '../../shared/metrics';
+import {
+  MetricsRegistry,
+  RateLimitMetrics,
+  renderCacheMetrics,
+  renderJobMetrics,
+  renderRateLimitMetrics,
+} from '../../shared/metrics';
 
 /**
  * `GET /api/v1/metrics` — this instance's metrics in the Prometheus text
@@ -32,6 +38,7 @@ export class MetricsController {
     private readonly registry: MetricsRegistry,
     private readonly jobs: JobMetricsService,
     private readonly cache: CacheService,
+    private readonly rateLimit: RateLimitMetrics,
   ) {}
 
   @Get('metrics')
@@ -48,7 +55,8 @@ export class MetricsController {
       .send(
         this.registry.render() +
           renderJobMetrics(this.jobs.all()) +
-          renderCacheMetrics(this.cache.metrics()),
+          renderCacheMetrics(this.cache.metrics()) +
+          renderRateLimitMetrics(this.rateLimit.snapshot()),
       );
   }
 }

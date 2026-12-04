@@ -56,6 +56,32 @@ export function useSlots(doctorId: string, fromIso: string, toIso: string, enabl
   });
 }
 
+/**
+ * The clinic's IANA zone, for screens whose own payload carries none.
+ *
+ * Slot lists have no zone in their contract, but `GET /me/appointments`
+ * sends `clinicTimezone` on every page — an empty one too — and it is the
+ * zone the Detail, Card and Reschedule screens already format in. So the
+ * booking flow and the doctor's availability preview read it from page 1
+ * of the upcoming list, and build "which day" and every rendered time in
+ * it, instead of in the device's zone.
+ *
+ * `zone` is `null` when the server sent none or the read failed: the
+ * device's zone then applies, the same fallback `useDateFormat` has for a
+ * `null` `clinicTimezone`. `settled` is false only while the first read is
+ * in flight, so a caller can wait before building a day window that would
+ * otherwise move under it.
+ */
+export function useClinicTimezone(): { readonly zone: string | null; readonly settled: boolean } {
+  const query = useQuery({
+    queryKey: [...appointmentKeys.all, 'clinic-timezone'],
+    queryFn: async () => (await appointmentService.list('upcoming', 1)).clinicTimezone ?? null,
+    // The clinic does not move; a booking session need not re-ask.
+    staleTime: 10 * 60_000,
+  });
+  return { zone: query.data ?? null, settled: !query.isPending };
+}
+
 /** The optional visit-type select. Reference data, so it may sit for a while. */
 export function useVisitTypes() {
   return useQuery({
@@ -88,6 +114,12 @@ export function useRescheduleRequests(appointmentId: string) {
  * refusal (409, 422, 404…): the next press is then a new attempt and must
  * not replay a stored refusal. Editing what is asked for changes the
  * fingerprint and so also starts a new key.
+ *
+ * A `429` is the exception among refusals: it is held (issue #97). The
+ * rate limiter runs BEFORE the idempotent replay, so a retry of an attempt
+ * whose first response was lost can meet a 429 instead of its stored 201
+ * — and the retry after the wait must still carry the same key, or that
+ * lost booking becomes two.
  */
 function useAttemptKey() {
   const held = useRef<{ readonly fingerprint: string; readonly key: string } | null>(null);
@@ -98,12 +130,17 @@ function useAttemptKey() {
       }
       return held.current.key;
     },
-    /** Releases the key unless the outcome is one the patient could not see. */
+    /** Releases the key unless the outcome is one the patient could not see, or a 429. */
     settle(error: unknown): void {
-      if (error !== undefined && isOutcomeUnknown(error)) return;
+      if (error !== undefined && (isOutcomeUnknown(error) || isRateLimited(error))) return;
       held.current = null;
     },
   };
+}
+
+/** A 429: the attempt is not over, only paused until `Retry-After`. */
+function isRateLimited(error: unknown): boolean {
+  return isApiError(error) && error.kind === 'rate_limited';
 }
 
 /** True when the request may or may not have been applied. */
@@ -149,11 +186,19 @@ export function useBookAppointment() {
   });
 }
 
+/**
+ * Cancelling. The cache is refetched on EVERY outcome, not only success
+ * (audit R-22): a 409 means the appointment changed under the patient and
+ * a 404 that it is gone, and in both the cached `availableActions` are
+ * wrong — the failure copy says "It has been refreshed", so it must be.
+ * The same rule `useBookAppointment` and `useWithdrawRescheduleRequest`
+ * already keep.
+ */
 export function useCancelAppointment(id: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (request: CancelRequest) => appointmentService.cancel(id, request),
-    onSuccess: () => {
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: appointmentKeys.all });
     },
   });

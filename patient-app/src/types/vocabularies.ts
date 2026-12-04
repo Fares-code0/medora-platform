@@ -73,7 +73,8 @@ export type LabStatus = (typeof LAB_STATUSES)[number];
  * AD-5 gates: whether a patient may see one before a clinician has
  * reviewed it is a clinical policy decision, not a UI toggle. The union
  * is complete so the presentation map can be exhaustive; the *release*
- * decision is the server's (`lab_orders.reviewed_by`).
+ * decision is the server's, and what gates it is undecided — pending
+ * ADR-031 and #88, which reject `lab_orders.reviewed_by` as that gate.
  */
 export const LAB_RESULT_FLAGS = [
   'normal',
@@ -144,7 +145,7 @@ export type AnnouncementPriority = (typeof ANNOUNCEMENT_PRIORITIES)[number];
  * the states live here as a CLIENT vocabulary with no invented endpoint
  * behind them. When AD-5 lands, this union is replaced by whatever the
  * contract says — and the screens do not move, because they already
- * branch on these five.
+ * branch on these four.
  */
 export const RELEASE_STATES = [
   'released',

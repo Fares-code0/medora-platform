@@ -1,7 +1,7 @@
 import { Logger, type OnModuleDestroy } from '@nestjs/common';
 import { Redis } from 'ioredis';
 
-import type { RateLimitHit, RateLimiter } from './rate-limit.types';
+import type { CounterStore, RateLimitHit } from './rate-limit.types';
 
 export const RATE_LIMIT_KEY_PREFIX = 'medora:ratelimit:';
 
@@ -18,10 +18,10 @@ export const RATE_LIMIT_COMMAND_TIMEOUT_MS = 250;
  *
  * Configured like `RedisPermissionCache`, and for the same reason: no
  * offline queue and no retries, so an unreachable Redis answers at once
- * instead of holding the request. An outage resolves `null`; the guard
- * lets the request through (see `rate-limit.guard.ts`).
+ * instead of holding the request. An outage resolves `null`;
+ * `ResilientRateLimiter` then counts in memory (see `rate-limit.guard.ts`).
  */
-export class RedisRateLimiter implements RateLimiter, OnModuleDestroy {
+export class RedisRateLimiter implements CounterStore, OnModuleDestroy {
   private readonly logger = new Logger(RedisRateLimiter.name);
   private readonly client: Redis;
   private reportedOutage = false;
@@ -84,7 +84,7 @@ export class RedisRateLimiter implements RateLimiter, OnModuleDestroy {
     this.reportedOutage = true;
     this.logger.warn(
       { rateLimit: 'counter-unavailable' },
-      `Rate-limit counter unreachable; requests are not being limited until it returns (${error.message})`,
+      `Rate-limit counter unreachable; counting in memory per instance until it returns (${error.message})`,
     );
   }
 }

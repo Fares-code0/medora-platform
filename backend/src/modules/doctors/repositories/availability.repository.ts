@@ -20,9 +20,16 @@
 
 import { Injectable } from '@nestjs/common';
 
+import type { Prisma } from '../../../generated/prisma/client';
 import type { Weekday } from '../../../generated/prisma/enums';
 import { AppException } from '../../../common/errors/app.exception';
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, runAsSystem } from '../../../shared/database';
+
+/**
+ * How long creating time off waits for the doctor's schedule lock — the
+ * same bound appointments' `withDoctorScheduleLock` uses (5 s).
+ */
+const TIME_OFF_LOCK_TIMEOUT_MS = 5_000;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -175,8 +182,38 @@ export class AvailabilityRepository {
     readonly kind: string;
     readonly autoBehavior: string;
   }): Promise<TimeOffRow> {
-    const employment = await currentEmployment(this.prisma.db, input.doctorId);
-    return this.prisma.db.doctorTimeOff.create({
+    // The doctor's schedule lock (the `doctors` row, `FOR NO KEY UPDATE`),
+    // the same one patient booking and request approval take first (#76):
+    // a booking either commits before this block exists — an existing
+    // appointment, which the time-off resolution flow handles — or waits
+    // for it and then refuses the slot. Without it a booking racing a new
+    // block could land inside it.
+    // L1: bounded like the booking side — a lock wait gives up after
+    // `TIME_OFF_LOCK_TIMEOUT_MS` (lock_not_available) instead of hanging;
+    // the service answers it 503.
+    return this.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT set_config('lock_timeout', ${String(TIME_OFF_LOCK_TIMEOUT_MS)}, true)`;
+        await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${input.doctorId}::uuid FOR NO KEY UPDATE`;
+        return this.insertTimeOff(tx, input);
+      },
+      { maxWait: 5_000, timeout: 15_000 },
+    );
+  }
+
+  private async insertTimeOff(
+    db: Prisma.TransactionClient,
+    input: {
+      readonly doctorId: string;
+      readonly actorId: string;
+      readonly startsAt: Date;
+      readonly endsAt: Date;
+      readonly kind: string;
+      readonly autoBehavior: string;
+    },
+  ): Promise<TimeOffRow> {
+    const employment = await currentEmployment(db, input.doctorId);
+    return db.doctorTimeOff.create({
       data: {
         ...employment,
         doctorId: input.doctorId,
@@ -232,6 +269,26 @@ export class AvailabilityRepository {
       },
       orderBy: { startsAt: 'asc' },
     });
+  }
+
+  /**
+   * `hospitals.timezone` of the hospital the doctor is employed at now (D8:
+   * the grid is that hospital's wall clock). `null` when the doctor has no
+   * active employment or the hospital is unreadable; the service decides
+   * the fallback. Hospital timezones are not PHI: read under `system`.
+   */
+  async currentHospitalTimezone(doctorId: string): Promise<string | null> {
+    if (!UUID.test(doctorId)) return null;
+
+    const employment = await runAsSystem(
+      async () =>
+        await this.prisma.doctorEmployment.findFirst({
+          where: { doctorId, endedAt: null },
+          select: { hospital: { select: { timezone: true } } },
+        }),
+    );
+
+    return employment?.hospital.timezone ?? null;
   }
 
   /**

@@ -6,6 +6,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Authenticated, NotPhi, principalOf } from '../../../shared/authz';
 import { Idempotent } from '../../../shared/idempotency';
+import { RateLimited } from '../../../shared/rate-limit';
 import type {
   PatientAppointmentDetail,
   PatientSlotView,
@@ -54,6 +55,7 @@ export class PatientBookingController {
   constructor(private readonly bookings: PatientBookingService) {}
 
   @Post('appointments')
+  @RateLimited('patient_booking')
   @Idempotent()
   @HttpCode(HttpStatus.CREATED)
   book(
@@ -66,6 +68,7 @@ export class PatientBookingController {
   }
 
   @Post('appointments/:appointmentId/cancel')
+  @RateLimited('patient_booking')
   @HttpCode(HttpStatus.OK)
   cancel(
     @CurrentUser() user: AuthenticatedUser,
@@ -76,6 +79,7 @@ export class PatientBookingController {
   }
 
   @Post('appointments/:appointmentId/reschedule-requests')
+  @RateLimited('patient_booking')
   @Idempotent()
   @HttpCode(HttpStatus.CREATED)
   requestReschedule(
@@ -98,6 +102,7 @@ export class PatientBookingController {
   }
 
   @Post('reschedule-requests/:requestId/withdraw')
+  @RateLimited('patient_booking')
   @HttpCode(HttpStatus.OK)
   withdraw(
     @CurrentUser() user: AuthenticatedUser,

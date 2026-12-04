@@ -78,8 +78,16 @@ export interface AiService {
   listConversations(): Promise<readonly AiConversationSummary[]>;
   getConversation(id: string): Promise<AiConversation>;
   deleteConversation(id: string): Promise<void>;
-  /** Yields the reply as it arrives; rejects before the first yield on a refusal. */
-  sendMessage(conversationId: string, content: string, signal?: AbortSignal): AsyncIterable<AiTurnEvent>;
+  /**
+   * Yields the reply as it arrives; rejects before the first yield on a refusal.
+   * `locale` is the UI language: the server answers, and escalates, in it (R-12).
+   */
+  sendMessage(
+    conversationId: string,
+    content: string,
+    signal?: AbortSignal,
+    locale?: 'en' | 'ar',
+  ): AsyncIterable<AiTurnEvent>;
 }
 
 /**
@@ -91,5 +99,8 @@ export interface AiService {
  * - `failed` — the turn did not complete and can be retried.
  * - `unavailable` — the server answered 503: no assistant is configured.
  *   Not an error to retry past, and deliberately its own state.
+ * - `rate_limited` — the server answered 429. Retryable, but only once
+ *   its `Retry-After` has passed; the screen says how long.
  */
-export type AiTurnState = 'idle' | 'sending' | 'responding' | 'failed' | 'unavailable';
+export type AiTurnState =
+  'idle' | 'sending' | 'responding' | 'failed' | 'unavailable' | 'rate_limited';

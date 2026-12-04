@@ -24,17 +24,23 @@
  * guarding, whereas one that ignores an exception does not exist.
  */
 
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
-import { isLockNotGranted } from '../../../shared/database';
+import { isTransactionUnavailable, scheduleBusy } from './booking-errors';
 import {
   AppointmentRepository,
   type ScheduleTx,
   type SchedulingRow,
 } from '../repositories/appointment.repository';
 
-import { findSlotConflict, type SlotCandidate } from './slot-conflict';
+import {
+  findOccupancyConflict,
+  type AvailabilityWindow,
+  findSlotConflict,
+  type SlotCandidate,
+  type SlotConflict,
+} from './slot-conflict';
 
 /**
  * How far back the booking query reaches, in minutes.
@@ -87,7 +93,9 @@ export class SlotConflictChecker {
     try {
       return await this.appointments.withDoctorScheduleLock(doctorIds, work);
     } catch (error) {
-      if (isLockNotGranted(error)) throw scheduleBusy();
+      // Lock timeout or deadlock, Prisma's own transaction failure (P2028),
+      // or no pooled connection for an occupancy read: busy, never a 500.
+      if (isTransactionUnavailable(error)) throw scheduleBusy();
       throw error;
     }
   }
@@ -95,27 +103,7 @@ export class SlotConflictChecker {
   /** Throws 409 naming the rule that refused; returns on a bookable slot. */
   async assertBookable(request: BookabilityRequest): Promise<void> {
     const { candidate, scheduling } = request;
-    const bufferMs = Math.max(0, scheduling.bufferMin) * 60_000;
-    const start = candidate.startsAt.getTime();
-    const end = start + Math.max(0, candidate.durationMin) * 60_000;
-
-    const [timeOff, booked] = await Promise.all([
-      this.appointments.timeOffOverlapping(
-        request.doctorId,
-        new Date(start - bufferMs),
-        new Date(end + bufferMs),
-        request.tx,
-      ),
-      this.appointments.bookedBetween(
-        {
-          doctorId: request.doctorId,
-          from: new Date(start - bufferMs - LOOKBACK_MINUTES * 60_000),
-          to: new Date(end + bufferMs),
-          excludeId: request.excludeAppointmentId,
-        },
-        request.tx,
-      ),
-    ]);
+    const { timeOff, booked } = await this.occupancyAround(request, scheduling.bufferMin);
 
     const conflict = findSlotConflict({
       candidate,
@@ -141,12 +129,96 @@ export class SlotConflictChecker {
       'slot_conflict',
     );
   }
+
+  /**
+   * The published-slot variant (DR-10): ADR-005 §4 rules 3–5 — time off,
+   * other live appointments with the buffer, duration — without the
+   * weekly grid (see `findOccupancyConflict`). Returns the conflict rather
+   * than throwing, so the caller (slot publishing) chooses the answer:
+   * `409 slot_conflict`.
+   */
+  async findOccupancy(request: OccupancyRequest): Promise<SlotConflict | null> {
+    const { timeOff, booked } = await this.occupancyAround(request, request.bufferMin);
+
+    return findOccupancyConflict({
+      candidate: request.candidate,
+      timeZone: request.timeZone,
+      bufferMin: request.bufferMin,
+      timeOff,
+      booked,
+    });
+  }
+
+  /**
+   * The published-slot variant with the grid (D5): all five rules, as
+   * staff booking applies them, but returning the conflict rather than
+   * throwing so publishing can answer `409 slot_conflict` with its machine
+   * reason. `windows` is the grid to evaluate; an empty grid refuses
+   * everything (`outside-working-hours`), exactly as `assertBookable` does.
+   */
+  async findBookability(request: OccupancyRequest & {
+    readonly windows: readonly AvailabilityWindow[];
+  }): Promise<SlotConflict | null> {
+    const { timeOff, booked } = await this.occupancyAround(request, request.bufferMin);
+
+    return findSlotConflict({
+      candidate: request.candidate,
+      timeZone: request.timeZone,
+      bufferMin: request.bufferMin,
+      windows: request.windows,
+      timeOff,
+      booked,
+    });
+  }
+
+  /** Time off and live bookings in the window a candidate could touch. */
+  private async occupancyAround(
+    request: {
+      readonly doctorId: string;
+      readonly candidate: SlotCandidate;
+      readonly excludeAppointmentId?: string | undefined;
+      readonly tx?: ScheduleTx | undefined;
+    },
+    bufferMin: number,
+  ): Promise<{
+    timeOff: readonly { startsAt: Date; endsAt: Date }[];
+    booked: readonly { publicId: string; startsAt: Date; durationMin: number }[];
+  }> {
+    const bufferMs = Math.max(0, bufferMin) * 60_000;
+    const start = request.candidate.startsAt.getTime();
+    const end = start + Math.max(0, request.candidate.durationMin) * 60_000;
+
+    // One after the other: each reads on a pooled connection of its own
+    // while the caller's transaction holds the doctor lock, so at most one
+    // extra connection is in use at a time (pool starvation under a burst).
+    const timeOff = await this.appointments.timeOffOverlapping(
+      request.doctorId,
+      new Date(start - bufferMs),
+      new Date(end + bufferMs),
+      request.tx,
+    );
+    const booked = await this.appointments.bookedBetween(
+      {
+        doctorId: request.doctorId,
+        from: new Date(start - bufferMs - LOOKBACK_MINUTES * 60_000),
+        to: new Date(end + bufferMs),
+        excludeId: request.excludeAppointmentId,
+      },
+      request.tx,
+    );
+
+    return { timeOff, booked };
+  }
 }
 
-function scheduleBusy(): AppException {
-  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
-    message: 'Service unavailable',
-    code: 'service_unavailable',
-    detail: "The doctor's schedule is being changed by another request. Try again.",
-  });
+export interface OccupancyRequest {
+  readonly doctorId: string;
+  readonly bufferMin: number;
+  readonly timeZone: string;
+  readonly candidate: SlotCandidate;
+  /** The transaction holding the doctor's schedule lock (BE-1). */
+  readonly tx?: ScheduleTx | undefined;
 }
+
+/** Moved to `booking-errors.ts` (no import cycle with the repository); re-exported for existing callers. */
+export { scheduleBusy } from './booking-errors';

@@ -26,13 +26,35 @@
 
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 
-import { dailyAtUtc, JobRegistry } from '../../../shared/jobs';
+import { dailyAtUtc, everyMinutes, FREQUENT_RETRY, JobRegistry } from '../../../shared/jobs';
+import { PatientBookingRepository } from '../repositories/patient-booking.repository';
 
 @Injectable()
 export class AppointmentsJobs implements OnModuleInit {
-  constructor(private readonly registry: JobRegistry) {}
+  constructor(
+    private readonly registry: JobRegistry,
+    private readonly bookings: PatientBookingRepository,
+  ) {}
 
   onModuleInit(): void {
+    // D7. A pending reschedule request lapses 48 hours after it was filed,
+    // and one whose slot has died or whose appointment has started can no
+    // longer be answered. Both become `superseded` (the second kind with no
+    // reason, the first with `expired`) so no client has to wait for a GET
+    // to see it. Idempotent compare-and-set in bounded batches: a run that
+    // fails, or finds nothing, is simply followed by the next one.
+    this.registry.register({
+      name: 'appointments.reschedule-request-sweep',
+      summary: 'Expires reschedule requests unanswered after 48 hours and retires those that can no longer move.',
+      schedule: everyMinutes(5),
+      retry: FREQUENT_RETRY,
+      timeoutMs: 60_000,
+      handler: async () => {
+        const result = await this.bookings.sweepRequests();
+        return { expired: result.expired, superseded: result.superseded };
+      },
+    });
+
     this.registry.register({
       name: 'appointments.satisfaction-survey-dispatch',
       summary: 'Invites the patient of a completed visit to rate it (DB §S7).',

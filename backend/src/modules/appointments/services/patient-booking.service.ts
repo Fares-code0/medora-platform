@@ -15,7 +15,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PatientSelfScopeService, type Principal } from '../../../shared/authz';
-import { isExclusionViolation, isLockNotGranted, isUniqueViolation } from '../../../shared/database';
+import { isExclusionViolation, isUniqueViolation } from '../../../shared/database';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import { appointmentStatusToWire } from '../dto/appointment-enums';
@@ -39,9 +39,22 @@ import {
   type SlotRow,
 } from '../repositories/patient-booking.repository';
 
+import { civilDate } from './clinic-calendar';
+import { HospitalTimezoneResolver } from './hospital-timezone';
+import { OpenAppointmentLimitReached } from '../repositories/appointment.repository';
+
 import { PatientAppointmentService } from './patient-appointment.service';
-import { cancelRefusal, patientCancelledReason, rescheduleRefusal } from './patient-appointment.policy';
+import { isDoctorOverlapViolation, isSlotUniqueViolation, isTransactionUnavailable } from './booking-errors';
+import {
+  bookOpen,
+  cancelRefusal,
+  MAX_OPEN_FUTURE_APPOINTMENTS,
+  patientCancelledReason,
+  RESCHEDULE_REQUEST_EXPIRED_REASON,
+  rescheduleRefusal,
+} from './patient-appointment.policy';
 import { toRequestView } from './reschedule-request.projection';
+import { scheduleBusy } from './slot-conflict.checker';
 
 const PATIENT_ROLE = 'patient';
 const DAY_MS = 86_400_000;
@@ -58,23 +71,12 @@ function slotTaken(detail = 'The slot is no longer available; choose another'): 
   return AppException.conflict(detail, 'slot_taken');
 }
 
-/**
- * The booking could not get the doctor's schedule lock in time (lock
- * timeout / deadlock) or a database connection in time (Prisma P2028, a
- * saturated pool under a burst of bookings for one doctor). Nothing was
- * written, so the client may retry — the same 503 the doctor-side booking
- * returns (slot-conflict.checker.ts), instead of an unexplained 500.
- */
-function scheduleBusy(): AppException {
-  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
-    message: 'Service unavailable',
-    code: 'service_unavailable',
-    detail: "The doctor's schedule is being changed by another request. Try again.",
-  });
-}
-
-function isTransactionStartTimeout(error: unknown): boolean {
-  return typeof error === 'object' && error !== null && (error as { code?: unknown }).code === 'P2028';
+/** D1: 409 `appointment_limit_reached` — the patient already holds the cap of open future appointments. */
+export function appointmentLimitReached(): AppException {
+  return AppException.conflict(
+    `You already have ${String(MAX_OPEN_FUTURE_APPOINTMENTS)} upcoming appointments; cancel or complete one before booking another`,
+    'appointment_limit_reached',
+  );
 }
 
 function slotNotFound(): AppException {
@@ -105,6 +107,7 @@ export class PatientBookingService {
     private readonly bookings: PatientBookingRepository,
     private readonly scope: PatientSelfScopeService,
     private readonly reads: PatientAppointmentService,
+    private readonly zones: HospitalTimezoneResolver,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(OUTBOX) private readonly outbox: OutboxPort,
   ) {}
@@ -169,7 +172,13 @@ export class PatientBookingService {
 
     // OD-14: an insured patient books only where the hospital covers the
     // provider; an uninsured patient is not checked.
-    const covered = await this.bookings.insuranceCovered(patient.id, slot.hospitalId, startOfUtcDay(new Date()));
+    // D8: "valid today" is the booking hospital's civil day, not the UTC day.
+    const hospitalZone = await this.zones.forHospital(slot.hospitalId);
+    const covered = await this.bookings.insuranceCovered(
+      patient.id,
+      slot.hospitalId,
+      civilDateAsUtcMidnight(new Date(), hospitalZone.timeZone),
+    );
     if (covered === false) {
       throw new AppException(HttpStatus.UNPROCESSABLE_ENTITY, {
         message: 'Your insurance is not accepted at this hospital',
@@ -177,6 +186,10 @@ export class PatientBookingService {
         detail: 'The hospital has no active coverage agreement with your insurance provider',
       });
     }
+
+    // #77: the hospital's IANA zone, so the notice reads in local time —
+    // read before the transaction, for the event that commits with it.
+    const hospitalTimezone = await this.bookings.notificationTimezone(slot.hospitalId);
 
     let booked: Awaited<ReturnType<PatientBookingRepository['book']>>;
     try {
@@ -199,6 +212,7 @@ export class PatientBookingService {
               patientId: patientPublicId,
               doctorId: slot.doctorId,
               startsAt: slot.startsAt.toISOString(),
+              timezone: hospitalTimezone,
               status: 'pending',
             },
             dedupeKey: `appointment.created:${created.publicId}`,
@@ -228,19 +242,25 @@ export class PatientBookingService {
   }
 
   private bookingError(error: unknown): unknown {
+    if (error instanceof OpenAppointmentLimitReached) return appointmentLimitReached();
     if (error instanceof SlotUnavailable) {
       return error.reason === 'withdrawn' || error.reason === 'unbookable'
         ? slotNotFound()
         : slotTaken(error.reason === 'started' ? 'The slot has already started' : undefined);
     }
+    // #81: a lock wait or transaction that gave up is a retryable 503;
+    // only the slot indexes, the phase-21 trigger and the doctor-overlap
+    // exclusion (another hospital's booking this scope cannot see; WS4-L2)
+    // are the slot being taken. Any other unique violation is not, and surfaces.
+    if (isTransactionUnavailable(error)) return scheduleBusy();
     if (
-      isUniqueViolation(error) ||
+      isSlotUniqueViolation(error) ||
       isSlotTriggerRefusal(error) ||
-      isExclusionViolation(error, 'appointments_no_overlap')
+      isExclusionViolation(error, 'appointments_no_overlap') ||
+      isDoctorOverlapViolation(error)
     ) {
       return slotTaken();
     }
-    if (isLockNotGranted(error) || isTransactionStartTimeout(error)) return scheduleBusy();
     return error;
   }
 
@@ -261,30 +281,40 @@ export class PatientBookingService {
 
     const patient = await this.bookings.patient(patientPublicId, principal.userId);
     const cancelledReason = patientCancelledReason(input.reasonCode, input.note);
-    const done = await this.bookings.cancel(
-      {
+    // #77: the hospital's IANA zone, read before the transaction so the
+    // event that commits with the cancellation reads in local time.
+    const cancelledTimezone = await this.bookings.notificationTimezone(appointment.hospitalId);
+    const done = await this.bookings
+      .cancel(
+        {
         appointment,
         userId: principal.userId,
         actorName: patient?.actorName ?? 'Patient',
         cancelledReason,
         reasonCode: input.reasonCode,
-      },
-      // D-05: the doctor is told in the cancellation's own commit. The
-      // patient who cancelled is not notified of their own act
-      // (contract §5) — hence a topic of its own, not `appointment.cancelled`.
-      (tx) =>
-        this.outbox.publishWithin(tx, {
-          topic: 'appointment.cancelled_by_patient',
-          payload: {
-            appointmentId: appointment.publicId,
-            patientId: patientPublicId,
-            doctorId: appointment.doctorId,
-            startsAt: appointment.startsAt.toISOString(),
-            status: 'cancelled',
-          },
-          dedupeKey: `appointment.cancelled_by_patient:${appointment.publicId}`,
-        }),
-    );
+        },
+        // D-05: the doctor is told in the cancellation's own commit. The
+        // patient who cancelled is not notified of their own act
+        // (contract §5) — hence a topic of its own, not `appointment.cancelled`.
+        (tx) =>
+          this.outbox.publishWithin(tx, {
+            topic: 'appointment.cancelled_by_patient',
+            payload: {
+              appointmentId: appointment.publicId,
+              patientId: patientPublicId,
+              doctorId: appointment.doctorId,
+              startsAt: appointment.startsAt.toISOString(),
+              timezone: cancelledTimezone,
+              status: 'cancelled',
+            },
+            dedupeKey: `appointment.cancelled_by_patient:${appointment.publicId}`,
+          }),
+      )
+      .catch((error: unknown) => {
+        // H1: the doctor lock wait gave up (or the deadlock it prevents).
+        if (isTransactionUnavailable(error)) throw scheduleBusy();
+        throw error;
+      });
     if (!done) {
       throw AppException.conflict(
         'The appointment changed while this request was in flight; reload and try again',
@@ -324,7 +354,7 @@ export class PatientBookingService {
       {
         status: appointment.status,
         startsAt: appointment.startsAt,
-        hasHospital: appointment.hospitalId !== null && appointment.doctorEmploymentId !== null,
+        hasHospital: bookOpen(appointment, await this.bookings.currentEmployments([appointment.doctorEmploymentId])),
         hasPendingRequest: await this.bookings.hasPendingRequest(appointment.id),
       },
       new Date(),
@@ -417,6 +447,12 @@ export class PatientBookingService {
     await this.bookings.supersedeStale({ appointmentIds: [request.appointmentId] });
     const withdrawn = await this.bookings.withdraw(request.id);
     if (withdrawn === null) {
+      // D7: a request that lapsed (48 hours) is `superseded` / `expired` —
+      // the same `request_expired` the clinic's routes answer.
+      const current = await this.bookings.ownRequest(patientPublicId, request.id);
+      if (current?.status === 'superseded' && current.decisionReason === RESCHEDULE_REQUEST_EXPIRED_REASON) {
+        throw AppException.conflict('The reschedule request expired and can no longer be withdrawn', 'request_expired');
+      }
       throw AppException.conflict('Only a pending reschedule request can be withdrawn');
     }
 
@@ -463,6 +499,10 @@ function assertSameBook(slot: SlotRow, appointment: ActionAppointmentRow): void 
   }
 }
 
-function startOfUtcDay(instant: Date): Date {
-  return new Date(Date.UTC(instant.getUTCFullYear(), instant.getUTCMonth(), instant.getUTCDate()));
+/**
+ * The civil date of `instant` in `timeZone`, as the UTC-midnight `Date` that
+ * the `DATE` columns (`valid_until`, `starts_on`, `ends_on`) compare against.
+ */
+export function civilDateAsUtcMidnight(instant: Date, timeZone: string): Date {
+  return new Date(`${civilDate(instant, timeZone)}T00:00:00.000Z`);
 }

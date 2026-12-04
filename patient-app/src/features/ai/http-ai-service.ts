@@ -41,7 +41,7 @@ export const httpAiService: AiService = {
     await patientAiEndpoints.deleteConversation(id);
   },
 
-  sendMessage(conversationId, content, signal) {
-    return patientAiEndpoints.sendMessage(conversationId, content, signal);
+  sendMessage(conversationId, content, signal, locale) {
+    return patientAiEndpoints.sendMessage(conversationId, content, signal, locale);
   },
 };

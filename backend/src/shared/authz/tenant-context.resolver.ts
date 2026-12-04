@@ -55,9 +55,19 @@ export class TenantContextResolver {
     }
     if (user.role === 'doctor') {
       const context = await this.contexts.forRequest(user);
-      return context.kind === 'hospital'
-        ? { scope: 'hospital', hospitalId: context.hospitalId, userId: user.id }
-        : undefined;
+      if (context.kind !== 'hospital') return undefined;
+      // Owner decision #18: an unverified doctor keeps login but has no
+      // clinical access. The hospital context above is also the session's
+      // displayed hospital and does not filter on verification, so it is
+      // checked here: no hospital-wide RLS scope without VERIFIED — the same
+      // rule clinical reach (`clinicalEmployment`) applies.
+      const verified = await this.prisma.db.doctor.findFirst({
+        where: { userId: user.id, deletedAt: null, verificationStatus: 'VERIFIED' },
+        select: { id: true },
+      });
+      return verified === null
+        ? undefined
+        : { scope: 'hospital', hospitalId: context.hospitalId, userId: user.id };
     }
     if (STAFF_ROLES.has(user.role)) {
       const affiliation = await this.prisma.db.hospitalStaffAffiliation.findFirst({

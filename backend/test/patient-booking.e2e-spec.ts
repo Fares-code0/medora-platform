@@ -20,6 +20,7 @@ import {
   destroyPatientRecords,
   type PatientRecord,
 } from './support/patient-fixture';
+import { retireOpenAppointments } from './support/open-appointments';
 import { body as mailBody } from './support/smtp-sink';
 
 /**
@@ -71,6 +72,21 @@ interface Detail {
   events: { action: string; actor: string }[];
 }
 
+interface StaffRequestView extends RequestView {
+  patient: { id: string; name: string; mrn: string; phone: string; age: number; gender: string };
+  appointment: { startsAt: string; durationMin: number; status: string };
+  doctor: { id: string; name: string };
+  hospital: { id: string; name: string };
+}
+
+interface StaffQueue {
+  items: StaffRequestView[];
+  page: number;
+  pageSize: number;
+  totalItems: number;
+  totalPages: number;
+}
+
 interface RequestView {
   id: string;
   appointmentId: string;
@@ -104,6 +120,8 @@ afterAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
+  // D1: five open future appointments per patient — each case starts clear.
+  await retireOpenAppointments(harness.prisma, records.map((r) => r.id));
   // Unlink this file's patient records from the previous test's accounts
   // (the accounts are deleted by `reset()` below; `user_id` is SET NULL).
   await harness.prisma.patientInsurance.deleteMany({
@@ -465,7 +483,9 @@ describe('reschedule requests', () => {
       .get(`${STAFF}/reschedule-requests?status=pending`)
       .set('Authorization', `Bearer ${doctorA.token}`)
       .expect(200);
-    expect(dataOf<RequestView[]>(queue).map((r) => r.id)).toContain(view.id);
+    // No page params: the original bare-array contract the PR #92 web queue reads.
+    expect(Array.isArray(dataOf<unknown>(queue))).toBe(true);
+    expect(dataOf<StaffQueue['items']>(queue).map((r) => r.id)).toContain(view.id);
 
     const approved = await request(harness.server)
       .post(`${STAFF}/reschedule-requests/${view.id}/approve`)
@@ -596,6 +616,129 @@ describe('reschedule requests', () => {
 
     const stored = await harness.prisma.appointmentRescheduleRequest.findUniqueOrThrow({ where: { id: view.id } });
     expect(stored.status).toBe('superseded');
+  });
+
+  it('serves the staff queue as a page of StaffRescheduleRequestView, not the patient view (#83)', async () => {
+    const me = await patient(1);
+    const { detail } = await confirmedAppointment(me);
+    const created = dataOf<RequestView>(
+      await requestMove(me, detail.id, await publishSlot(doctorA)).expect(201),
+    );
+    // The patient's own view stays narrow: nothing of the staff shape leaks onto /me/*.
+    expect(Object.keys(created)).not.toContain('patient');
+    expect(Object.keys(created)).not.toContain('hospital');
+
+    const queue = dataOf<StaffQueue>(
+      await request(harness.server)
+        .get(`${STAFF}/reschedule-requests?status=pending&page=1`)
+        .set('Authorization', `Bearer ${doctorA.token}`)
+        .expect(200),
+    );
+    expect(queue).toMatchObject({ page: 1, pageSize: 20 });
+    expect(queue.totalItems).toBeGreaterThanOrEqual(1);
+    const item = queue.items.find((candidate) => candidate.id === created.id)!;
+    const hospital = await harness.prisma.hospital.findUniqueOrThrow({
+      where: { id: doctorA.hospitalId },
+    });
+    const patientRow = await harness.prisma.patient.findUniqueOrThrow({
+      where: { id: records[1]!.id },
+    });
+    expect(item).toMatchObject({
+      id: created.id,
+      appointmentId: detail.id,
+      status: 'pending',
+      requestedSlot: created.requestedSlot,
+      appointment: { startsAt: detail.startsAt, durationMin: detail.durationMin },
+      doctor: { id: doctorA.doctorId },
+      hospital: { id: doctorA.hospitalId, name: hospital.name },
+      patient: { id: patientRow.publicId, name: patientRow.fullName, mrn: patientRow.mrn },
+    });
+    expect(item.appointment.status).toBe('confirmed');
+    expect(typeof item.patient.age).toBe('number');
+    expect(typeof item.doctor.name).toBe('string');
+  });
+
+  it('paginates the staff queue (page, pageSize, totalItems, totalPages) and validates bounds', async () => {
+    const get = (query: string) =>
+      request(harness.server)
+        .get(`${STAFF}/reschedule-requests?${query}`)
+        .set('Authorization', `Bearer ${doctorA.token}`);
+    // Earlier cases leave their own pending requests; count from here.
+    const baseline = dataOf<StaffQueue>(await get('pageSize=1').expect(200)).totalItems;
+
+    const first = await confirmedAppointment(await patient(1));
+    const second = await confirmedAppointment(await patient(2));
+    const ids: string[] = [];
+    for (const [session, appt] of [
+      [await patient(1), first.detail],
+      [await patient(2), second.detail],
+    ] as const) {
+      ids.push(
+        dataOf<RequestView>(await requestMove(session, appt.id, await publishSlot(doctorA)).expect(201))
+          .id,
+      );
+    }
+
+    const total = baseline + 2;
+    // Newest first: the two requests just made lead the first two pages.
+    const one = dataOf<StaffQueue>(await get('pageSize=1&page=1').expect(200));
+    const two = dataOf<StaffQueue>(await get('pageSize=1&page=2').expect(200));
+    expect(one).toMatchObject({ page: 1, pageSize: 1, totalItems: total, totalPages: total });
+    expect(two).toMatchObject({ page: 2, pageSize: 1, totalItems: total, totalPages: total });
+    expect([one.items[0]!.id, two.items[0]!.id].sort()).toEqual([...ids].sort());
+    expect(
+      dataOf<StaffQueue>(await get(`pageSize=1&page=${String(total + 1)}`).expect(200)).items,
+    ).toEqual([]);
+    await get('pageSize=101').expect(422);
+    await get('page=0').expect(422);
+  });
+
+  it('shows pendingRescheduleRequest on the doctor’s appointment detail, and null without one (#83)', async () => {
+    const me = await patient(1);
+    const { detail } = await confirmedAppointment(me);
+    const read = async () =>
+      dataOf<{ pendingRescheduleRequest: RequestView | null }>(
+        await request(harness.server)
+          .get(`${STAFF}/${detail.id}`)
+          .set('Authorization', `Bearer ${doctorA.token}`)
+          .expect(200),
+      );
+    expect((await read()).pendingRescheduleRequest).toBeNull();
+
+    const created = dataOf<RequestView>(
+      await requestMove(me, detail.id, await publishSlot(doctorA)).expect(201),
+    );
+    const pending = (await read()).pendingRescheduleRequest;
+    expect(pending).toMatchObject({ id: created.id, status: 'pending', appointmentId: detail.id });
+    expect(pending?.requestedSlot).toEqual(created.requestedSlot);
+  });
+
+  it('keeps another doctor and another hospital out of the queue and the detail (#83)', async () => {
+    const me = await patient(1);
+    const { detail } = await confirmedAppointment(me);
+    const created = dataOf<RequestView>(
+      await requestMove(me, detail.id, await publishSlot(doctorA)).expect(201),
+    );
+
+    const asB = (path: string) =>
+      request(harness.server).get(`${STAFF}${path}`).set('Authorization', `Bearer ${doctorB.token}`);
+    const queue = dataOf<StaffQueue>(await asB('/reschedule-requests?status=pending&page=1').expect(200));
+    expect(queue.totalItems).toBe(0);
+    expect(queue.items).toEqual([]);
+    await asB(`/${detail.id}`).expect(404);
+    await request(harness.server)
+      .post(`${STAFF}/reschedule-requests/${created.id}/approve`)
+      .set('Authorization', `Bearer ${doctorB.token}`)
+      .expect(404);
+
+    // Still pending for its own doctor.
+    const own = dataOf<StaffQueue>(
+      await request(harness.server)
+        .get(`${STAFF}/reschedule-requests?page=1`)
+        .set('Authorization', `Bearer ${doctorA.token}`)
+        .expect(200),
+    );
+    expect(own.items.map((item) => item.id)).toContain(created.id);
   });
 
   it('keeps the staff queue behind the appointments capability', async () => {

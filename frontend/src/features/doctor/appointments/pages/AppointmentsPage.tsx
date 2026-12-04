@@ -30,7 +30,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
-import { formatDateTime, useT } from '@/i18n';
+import { formatDateTime, useT, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 import { runExport, type ExportDataset } from '@/utils/export';
@@ -54,6 +54,7 @@ import { ProposeSlotsDialog } from '../components/ProposeSlotsDialog';
 import { ReasonDialog } from '../components/ReasonDialog';
 import { RescheduleDialog } from '../components/RescheduleDialog';
 import { useAppointmentListState, type AppointmentsView } from '../hooks/useAppointmentListState';
+import { useClinicZone } from '../hooks/useClinicZone';
 import { REJECT_CATEGORY_LABELS, type RejectCategory } from '../model/appointment-service';
 import { toActiveFilterChips } from '../model/filters';
 import { filterAppointments, sortAppointments, summarizeAppointments } from '../model/selectors';
@@ -86,18 +87,25 @@ function withDetail(label: string, details: string): string {
 }
 
 /**
- * What to tell the doctor when a transition is refused. The API answers a
- * refusal with a 409 and says why (`slot_conflict`: "The slot falls outside
- * the doctor's working hours"); that sentence is the useful part, so it is
- * shown as given. Anything else gets the generic line.
+ * What to tell the doctor when a transition is refused, in their language.
+ * The server's `detail` is English prose, so it is never shown as given: the
+ * refusal is read by its stable `code` (`slot_conflict` — the new time is
+ * outside working hours, in time off or on another visit; `stale_write` —
+ * another session changed the appointment first; 503 `service_unavailable` —
+ * the schedule is locked mid-change) and any other 409 or 422 gets a sentence
+ * of its kind. Anything else gets the generic line.
  */
-function refusalOf(error: unknown): string {
-  if (isApiError(error) && error.kind === 'conflict') return error.detail;
-  if (isApiError(error) && error.kind === 'validation') {
-    const first = Object.values(error.fieldErrors)[0]?.[0];
-    if (first !== undefined) return first;
+function refusalOf(t: TranslateFn, error: unknown): string {
+  if (isApiError(error)) {
+    if (error.code === 'service_unavailable') return t('appointments.error.scheduleBusy');
+    if (error.kind === 'conflict') {
+      if (error.code === 'slot_conflict') return t('appointments.refusal.slotConflict');
+      if (error.code === 'stale_write') return t('appointments.refusal.stale');
+      return t('appointments.refusal.conflict');
+    }
+    if (error.kind === 'validation') return t('appointments.refusal.validation');
   }
-  return 'Nothing was changed — try again.';
+  return t('appointments.refusal.generic');
 }
 
 const CANCEL_REASONS: readonly string[] = [
@@ -165,6 +173,7 @@ export function AppointmentsPage() {
   const list = useAppointmentListState();
   const { data, isPending, isError, isFetching, refetch } = useAppointmentsQuery();
   const mutation = useAppointmentActionMutation();
+  const clinic = useClinicZone();
 
   const [searchInput, setSearchInput] = useState(list.q);
   useEffect(() => setSearchInput(list.q), [list.q]);
@@ -227,14 +236,14 @@ export function AppointmentsPage() {
           onError: (error) => {
             toast({
               variant: 'error',
-              title: "Couldn't update the appointment",
-              description: refusalOf(error),
+              title: t('appointments.toast.updateFailed'),
+              description: refusalOf(t, error),
             });
           },
         },
       );
     },
-    [mutation, toast],
+    [mutation, toast, t],
   );
 
   const onAction = useCallback(
@@ -249,8 +258,8 @@ export function AppointmentsPage() {
   );
 
   const columns = useMemo(
-    () => buildAppointmentColumns({ onOpenDetails: openDetails, onAction }),
-    [openDetails, onAction],
+    () => buildAppointmentColumns({ onOpenDetails: openDetails, onAction, timeZone: clinic.zone }),
+    [openDetails, onAction, clinic.zone],
   );
 
   const activeChips = toActiveFilterChips(list.filters);
@@ -500,6 +509,7 @@ export function AppointmentsPage() {
                   loading={isPending}
                   error={tableError}
                   emptyState={emptyState}
+                  timeZone={clinic.zone}
                 />
               )}
 
@@ -552,6 +562,7 @@ export function AppointmentsPage() {
         onClose={closeDetails}
         onAction={onAction}
         actionPending={mutation.isPending}
+        timeZone={clinic.zone}
       />
 
       {dialog !== null && (dialog.kind === 'reject' || dialog.kind === 'cancel') ? (
@@ -620,7 +631,7 @@ export function AppointmentsPage() {
           runTransition(
             appointment,
             { kind: 'reschedule', dateTime: newDateTimeIso, reason },
-            `${appointment.id} rescheduled`,
+            t('appointments.toast.rescheduled', { reference: appointment.id }),
           )
         }
         onClose={() => setDialog(null)}
@@ -639,7 +650,10 @@ export function AppointmentsPage() {
           runTransition(
             appointment,
             { kind: 'propose-slots', slots, reason },
-            `Proposed ${String(slots.length)} time${slots.length === 1 ? '' : 's'} to ${appointment.patient.name}`,
+            t('appointments.toast.proposed', {
+              count: slots.length,
+              patient: appointment.patient.name,
+            }),
           )
         }
         onClose={() => setDialog(null)}

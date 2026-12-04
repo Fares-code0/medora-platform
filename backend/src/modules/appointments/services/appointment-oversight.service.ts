@@ -35,7 +35,8 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { TenantContextResolver } from '../../../shared/authz';
-import { isExclusionViolation, runAsSystem } from '../../../shared/database';
+import { runAsSystem } from '../../../shared/database';
+import { isDoctorOverlapViolation } from './booking-errors';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { AppointmentStatus } from '../../../generated/prisma/enums';
 import { appointmentStatusToWire, STATUS_FROM_WIRE } from '../dto/appointment-enums';
@@ -57,7 +58,7 @@ import {
 } from '../repositories/appointment.repository';
 
 import { appointmentStatusMachine } from './appointment-status.machine';
-import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
+import { HospitalTimezoneResolver } from './hospital-timezone';
 import {
   REPEATED_RESCHEDULE_COUNT,
   STUCK_PENDING_HOURS,
@@ -89,7 +90,7 @@ export class AppointmentOversightService {
   constructor(
     private readonly appointments: AppointmentRepository,
     private readonly conflicts: SlotConflictChecker,
-    @Inject(CLINIC_TIMEZONE) private readonly timezone: ClinicTimezoneSource,
+    private readonly zones: HospitalTimezoneResolver,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     @Inject(OUTBOX) private readonly outbox: OutboxPort,
     private readonly tenants: TenantContextResolver,
@@ -348,7 +349,9 @@ export class AppointmentOversightService {
       );
     }
 
-    const timeZone = await this.timezone.current();
+    // D8: the receiving doctor's grid is read in the appointment's hospital's zone
+    // (reassignment never crosses hospitals, so that is the overseer's).
+    const timeZone = (await this.zones.forHospital(overseerHospital)).timeZone;
     const actorName = await this.actorName(user);
 
     // BE-1: the receiving doctor gains an occupied interval, so the check
@@ -407,18 +410,19 @@ export class AppointmentOversightService {
         // F-07: an appointment belongs to its hospital for good. A doctor
         // who does not practise there cannot receive it; the booking is
         // cancelled and the patient rebooked at the other hospital.
-        // WS4-L2: the overlap backstop refused the receiving doctor's slot.
-        if (isExclusionViolation(error, 'appointments_no_overlap')) {
-          throw AppException.conflict(
-            'The receiving doctor is already booked at this time',
-            'slot_conflict',
-          );
-        }
         if (error instanceof CrossHospitalReassignment) {
           throw AppException.validation(
             { doctorId: ['The receiving doctor does not practise at this appointment’s hospital'] },
             'Reassignment cannot cross hospitals; cancel and rebook instead',
             'cross_hospital_reassignment',
+          );
+        }
+        // The doctor-overlap exclusion: the receiving doctor is booked at
+        // that time somewhere this overseer cannot see. A 409, not a 500.
+        if (isDoctorOverlapViolation(error)) {
+          throw AppException.conflict(
+            'The receiving doctor is already booked at that time',
+            'slot_conflict',
           );
         }
         throw error;
@@ -465,9 +469,10 @@ export class AppointmentOversightService {
 
     const actorName = await this.actorName(user);
 
-    // D-05 / WS4-L3: the cancellation, the proposals it settles and both
-    // notifications — one commit.
-    const result = await this.appointments.atomically(async (tx) => {
+    // D-05 / WS4-L3: the cancellation, the proposals and pending requests
+    // it supersedes (#71 / ADR-049) and both notifications — one commit,
+    // under the appointment's doctor schedule lock (M1).
+    const result = await this.appointments.underAppointmentDoctorLock(row.id, async (tx) => {
       const moved = await this.appointments.transition(
         {
           appointmentId: row.id,
@@ -479,12 +484,12 @@ export class AppointmentOversightService {
           reason: input.reason,
           cancelledReason: input.reason,
           detail: { administrative: true, category: input.category },
+          // #71 / ADR-049: superseded in the cancellation's own transaction.
+          supersedePending: true,
         },
         tx,
       );
       if (moved === null) return null;
-
-      await this.appointments.expireProposals(row.id, tx);
 
       for (const recipient of ['patient', 'doctor'] as const) {
         await this.outbox.publishWithin(tx, {

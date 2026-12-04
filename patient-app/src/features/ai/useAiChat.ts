@@ -2,6 +2,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 
+import { useLocale } from '@/i18n';
+import { isApiError } from '@/types/api';
+
 import { isAssistantUnavailable, isCancelled } from './errors';
 import { aiKeys } from './hooks';
 import type { AiMessage, AiMode, AiTurnState } from './model/types';
@@ -53,6 +56,9 @@ const FAILED_STATUSES = new Set(['FAILED', 'ERROR', 'failed', 'error']);
 
 export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat {
   const queryClient = useQueryClient();
+  // Sent with every turn so the answer and the server's fixed escalation
+  // copy are in the language the patient is reading (R-12).
+  const { locale } = useLocale();
   const [messages, setMessages] = useState<readonly AiMessage[]>([]);
   const [turn, setTurn] = useState<AiTurnState>('idle');
   const [error, setError] = useState<unknown>(null);
@@ -139,7 +145,7 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
               : current.map((m, i) => (i === index ? reply : m));
           });
 
-        for await (const event of aiService.sendMessage(id, content, abort.signal)) {
+        for await (const event of aiService.sendMessage(id, content, abort.signal, locale)) {
           if (!alive()) return true;
           if (event.type === 'delta') {
             body += event.text;
@@ -183,6 +189,11 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         ) {
           dropUnsent();
           setTurn('idle');
+        } else if (isApiError(caught) && caught.kind === 'rate_limited') {
+          // Kept, like a failed turn, so Retry re-sends it — but only
+          // after the server's wait, which the screen reads off `error`.
+          failedPatientId.current = patientId;
+          setTurn('rate_limited');
         } else {
           failedPatientId.current = patientId;
           setTurn('failed');
@@ -192,7 +203,7 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         busy.current = false;
       }
     },
-    [mode, queryClient],
+    [locale, mode, queryClient],
   );
 
   const retry = useCallback(() => {

@@ -156,10 +156,28 @@ export interface AppointmentEvent {
    * from a clinical history to keep a type tidy.
    */
   readonly toStatus: AppointmentStatus | null;
-  /** "You", "Dr Haddad", "The clinic" — a display string, never an id. */
-  readonly actor: string;
+  /**
+   * The server's action word (`created`, `approve`, `cancel`, …), passed
+   * through. Read to tell who created the appointment
+   * (`isPatientAuthored`), never rendered.
+   */
+  readonly action: string;
+  /**
+   * The wire's coarse category — never a name or an id. Rendered through
+   * `appointment.event.actor.*` ("You", "The clinic", "Medora"), never as
+   * the raw token (audit R-22).
+   */
+  readonly actor: AppointmentEventActor;
+  /**
+   * Free text as stored. Only a patient's own coded cancellation reason is
+   * ever rendered; anything else may be staff-typed and is not shown
+   * (R-06, `cancel-reasons.ts`).
+   */
   readonly reason: string | null;
 }
+
+export const APPOINTMENT_EVENT_ACTORS = ['patient', 'clinic', 'system'] as const;
+export type AppointmentEventActor = (typeof APPOINTMENT_EVENT_ACTORS)[number];
 
 export interface AppointmentDetail extends Appointment {
   readonly events: readonly AppointmentEvent[];
@@ -225,7 +243,13 @@ export interface RescheduleSubmission {
  * with more than one page of history simply could not reach it, and
  * nothing on the screen said so.
  */
-export type AppointmentPage = PagedResult<Appointment>;
+export type AppointmentPage = PagedResult<Appointment> & {
+  /**
+   * The page's own `clinicTimezone`, sent on every page including an
+   * empty one. Absent where a source has none to give (the fixtures).
+   */
+  readonly clinicTimezone?: string | null;
+};
 
 export interface AppointmentService {
   /** `page` is 1-based, as the contract's `page` parameter is. */

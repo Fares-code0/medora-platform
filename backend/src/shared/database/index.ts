@@ -13,6 +13,7 @@ export {
   isExclusionViolation,
   isLastPlatformAdminViolation,
   isLockNotGranted,
+  isPoolExhausted,
   isUniqueViolation,
 } from './prisma-errors';
 export { PrismaService } from './prisma.service';
@@ -38,6 +39,7 @@ export {
   currentTenantContext,
   runAsSystem,
   runAsSystemUntil,
+  runAsSystemWithin,
   runInTenantScope,
   runWithTenantContext,
   setTenantContext,

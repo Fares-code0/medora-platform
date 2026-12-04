@@ -27,6 +27,8 @@ import {
   contextSignature,
   REGISTERING_PATIENT_SIGNED_SQL,
   REGISTERING_PATIENT_SQL,
+  RESTORE_WITHIN_SQL,
+  SYSTEM_WITHIN_SQL,
   TENANT_SETTINGS_SQL,
   tenantSettings,
   type TenantContext,
@@ -80,8 +82,27 @@ function vetted(query: Query, signer: ContextSigner | undefined): Query {
   return query;
 }
 
+/**
+ * `runAsSystemWithin`'s two statements, re-signed: a signed `system` context,
+ * or the context the transaction opened with (all settings cleared when it
+ * opened with none). `undefined` for any other statement.
+ */
+function switchedContext(query: Query, initial: TenantContext | undefined, signer: ContextSigner | undefined): Query | undefined {
+  if (query.sql !== SYSTEM_WITHIN_SQL && query.sql !== RESTORE_WITHIN_SQL) return undefined;
+  const target = query.sql === SYSTEM_WITHIN_SQL ? ({ scope: 'system' } as const) : initial;
+  return {
+    sql: TENANT_SETTINGS_SQL,
+    args: target === undefined ? ['', '', '', '', '', ''] : tenantSettings(target, signer),
+    argTypes: [STRING, STRING, STRING, STRING, STRING, STRING],
+  };
+}
+
 /** A transaction whose statements are vetted (and refused once its work is abandoned). */
-function guardedTransaction(tx: Transaction, signer: ContextSigner | undefined): Transaction {
+function guardedTransaction(
+  tx: Transaction,
+  signer: ContextSigner | undefined,
+  initial: TenantContext | undefined,
+): Transaction {
   return new Proxy(tx, {
     get(target, property, receiver) {
       if (property === 'queryRaw' || property === 'executeRaw') {
@@ -92,7 +113,7 @@ function guardedTransaction(tx: Transaction, signer: ContextSigner | undefined):
             return property === 'queryRaw' ? target.queryRaw(query) : target.executeRaw(query);
           }
           contextForStatement();
-          const next = vetted(query, signer);
+          const next = switchedContext(query, initial, signer) ?? vetted(query, signer);
           return property === 'queryRaw' ? target.queryRaw(next) : target.executeRaw(next);
         };
       }
@@ -152,7 +173,7 @@ export function withTenantContext(adapter: Adapter, signer?: ContextSigner): Ada
               throw error;
             }
           }
-          return guardedTransaction(tx, signer);
+          return guardedTransaction(tx, signer, context);
         };
       }
       const value: unknown = Reflect.get(target, property, receiver);

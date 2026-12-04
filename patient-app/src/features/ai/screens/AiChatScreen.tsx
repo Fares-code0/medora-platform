@@ -16,9 +16,12 @@ import { Button, EmptyState, ErrorState, Text } from '@/components';
 import { useKeyboardAvoidance } from '@/components/layout/screen-content';
 import { NotLinkedNotice } from '@/features/health/components/NotLinkedNotice';
 import { isPatientNotLinked } from '@/features/health/not-linked';
+import { useLinkedPatientId } from '@/features/patient-link/hooks';
 import { useT } from '@/i18n';
 import type { HomeStackParamList, RootStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
+import { isApiError } from '@/types/api';
+import { useRetryWait } from '@/utils/useRetryWait';
 
 import { AiComposer } from '../components/AiComposer';
 import { AiDisclaimer } from '../components/AiDisclaimer';
@@ -50,6 +53,8 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * - **a server escalation** → `AiEscalationCard`, prominently, with the
  *   Emergency screen one tap away. The text is the server's.
  * - **a failed or cut-off turn** → an inline notice with Retry.
+ * - **a 429** → the same notice saying how long to wait; Retry is
+ *   disabled until the server's `Retry-After` has passed.
  * - **a reply in progress** → the typing indicator; the composer is
  *   read-only until it ends (one turn at a time).
  *
@@ -64,9 +69,50 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * The draft is `useState`: never persisted, never restored. What a
  * patient types about their own care is PHI and this client writes none
  * to disk (T-03); the transcript lives on the server (K-07).
+ *
+ * ── A link change while the screen is open ───────────────────────────
+ *
+ * If the desk unlinks the account, or links it to a different record,
+ * while a conversation is on screen, the transcript in memory belongs to
+ * the previous record. The session below is then thrown away — its turn
+ * aborted, its messages and draft dropped — and a fresh, empty one is
+ * started that does not reopen the old thread. The cached copy is
+ * cleared by `useClearPhiOnLinkChange`; this is the in-memory half.
  */
 export function AiChatScreen({ route }: Props) {
   const { mode, conversationId: openedId } = route.params;
+  const linkedId = useLinkedPatientId();
+  const [session, setSession] = useState<{
+    readonly linkedId: string | null | undefined;
+    readonly generation: number;
+  }>({ linkedId, generation: 0 });
+
+  useEffect(() => {
+    if (linkedId === undefined) return;
+    setSession((current) => {
+      if (current.linkedId === linkedId) return current;
+      // The first answer of this screen's life is not a change.
+      if (current.linkedId === undefined) return { linkedId, generation: current.generation };
+      return { linkedId, generation: current.generation + 1 };
+    });
+  }, [linkedId]);
+
+  return (
+    <AiChatSession
+      key={session.generation}
+      mode={mode}
+      openedId={session.generation === 0 ? openedId : undefined}
+    />
+  );
+}
+
+function AiChatSession({
+  mode,
+  openedId,
+}: {
+  readonly mode: Props['route']['params']['mode'];
+  readonly openedId: string | undefined;
+}) {
   const theme = useTheme();
   const t = useT();
   const navigation = useNavigation<AiNavigation>();
@@ -91,6 +137,12 @@ export function AiChatScreen({ route }: Props) {
   const notLinked = isPatientNotLinked(chat.error) || isPatientNotLinked(history.error);
   const unavailable = chat.turn === 'unavailable';
   const busy = chat.turn === 'sending' || chat.turn === 'responding';
+  const rateLimited = chat.turn === 'rate_limited';
+  const waitSeconds =
+    rateLimited && isApiError(chat.error) && chat.error.kind === 'rate_limited'
+      ? chat.error.retryAfterSeconds
+      : null;
+  const waiting = useRetryWait(rateLimited ? chat.error : null, waitSeconds);
   const showReplyStatus = arrived > 0 && last?.author === 'assistant' && last.escalated !== true;
   const title = t(mode === 'personal' ? 'ai.chat.title.personal' : 'ai.chat.title.general');
 
@@ -157,7 +209,9 @@ export function AiChatScreen({ route }: Props) {
             <AiMessageBubble
               key={message.id}
               message={message}
-              failed={chat.turn === 'failed' && message === lastPatient(chat.messages)}
+              failed={
+                (chat.turn === 'failed' || rateLimited) && message === lastPatient(chat.messages)
+              }
             />
           ),
         )}
@@ -166,20 +220,25 @@ export function AiChatScreen({ route }: Props) {
           <AiTypingIndicator testID="ai-typing" />
         ) : null}
 
-        {chat.turn === 'failed' ? (
+        {chat.turn === 'failed' || rateLimited ? (
           <View
-            testID="ai-chat-failed"
+            testID={rateLimited ? 'ai-chat-rate-limited' : 'ai-chat-failed'}
             accessibilityLiveRegion="polite"
             style={{ rowGap: theme.space[2] }}
           >
             <Text variant="bodySm" color="error">
-              {t('ai.chat.failed')}
+              {!rateLimited
+                ? t('ai.chat.failed')
+                : waitSeconds !== null && waitSeconds > 0
+                  ? t('ai.chat.rateLimited', { seconds: Math.ceil(waitSeconds) })
+                  : t('ai.chat.rateLimitedNoWait')}
             </Text>
             <Button
               testID="ai-chat-retry"
               label={t('action.retry')}
               tone="secondary"
               icon="refresh"
+              disabled={waiting}
               onPress={chat.retry}
             />
           </View>
@@ -215,7 +274,19 @@ export function AiChatScreen({ route }: Props) {
         value={draft}
         onChangeText={setDraft}
         onSend={send}
-        state={unavailable ? 'unavailable' : busy ? chat.turn : notLinked ? 'unavailable' : 'idle'}
+        // During a 429 wait the composer is held like a running turn: a new
+        // message now would only meet the limiter again (issue #97).
+        state={
+          unavailable
+            ? 'unavailable'
+            : busy
+              ? chat.turn
+              : waiting
+                ? 'rate_limited'
+                : notLinked
+                  ? 'unavailable'
+                  : 'idle'
+        }
       />
     </KeyboardAvoidingView>
   );

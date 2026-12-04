@@ -40,12 +40,12 @@ import type {
  *
  * ── Fields the server does not project ───────────────────────────────
  *
- * `PatientSafeDoctor.hospital` has no counterpart in either the summary
- * or the detail projection. It is `null` here rather than derived from
- * `departmentName` or an office string, because a plausible value in a
- * field the server never sent is exactly the kind of invention §21 of
- * the working agreement forbids — and this one would print a hospital
- * name on a doctor's profile that no source states.
+ * `PatientSafeDoctor.hospital` is the server's `hospital` (the doctor's
+ * active employment, contract §2), on both the summary and the detail
+ * projection. Where the server sends none it is `null` — never derived
+ * from `departmentName` or an office string, because a plausible value in
+ * a field the server never sent is exactly the kind of invention §21 of
+ * the working agreement forbids.
  *
  * Detail-only fields (`biography`, `education`, `officeLocation`) are
  * likewise `null`/`[]` on a search result rather than fetched per row:

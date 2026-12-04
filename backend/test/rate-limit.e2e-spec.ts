@@ -4,7 +4,12 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { applyTrustProxy } from '../src/common/http/trust-proxy';
-import { RATE_LIMIT_KEY_PREFIX, RATE_LIMITER, RedisRateLimiter } from '../src/shared/rate-limit';
+import {
+  RATE_LIMIT_KEY_PREFIX,
+  RATE_LIMITER,
+  RedisRateLimiter,
+  ResilientRateLimiter,
+} from '../src/shared/rate-limit';
 import { type AuthHarness, createAuthHarness, errorBody } from './support/auth-app';
 
 /**
@@ -89,11 +94,11 @@ beforeAll(async () => {
   // disabled limiter would make every assertion below about `not 429`
   // pass vacuously.
   const limiter = harness.app.get<unknown>(RATE_LIMITER);
-  if (!(limiter instanceof RedisRateLimiter)) {
+  if (!(limiter instanceof ResilientRateLimiter) || !(limiter.redis instanceof RedisRateLimiter)) {
     throw new Error('fixture: RATE_LIMIT_ENABLED did not take effect for this application');
   }
   await Promise.race([
-    limiter.ready(),
+    limiter.redis.ready(),
     new Promise<never>((_, reject) =>
       setTimeout(() => {
         reject(

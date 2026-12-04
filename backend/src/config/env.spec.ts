@@ -433,6 +433,94 @@ describe('the hospital scope shadow bounds (C1, #26)', () => {
   });
 });
 
+describe('the link-code HMAC secret (R-18, #80)', () => {
+  it('is optional: unset and empty both read as unset', () => {
+    setEnv({});
+    expect(loadEnv().LINK_CODE_HMAC_SECRET).toBeUndefined();
+    setEnv({ LINK_CODE_HMAC_SECRET: '' });
+    expect(loadEnv().LINK_CODE_HMAC_SECRET).toBeUndefined();
+  });
+
+  it('refuses a secret shorter than 32 characters', () => {
+    setEnv({ LINK_CODE_HMAC_SECRET: 'too-short' });
+    expect(captureError().message).toContain('LINK_CODE_HMAC_SECRET');
+  });
+
+  it('refuses the example placeholder in production', () => {
+    setEnv({
+      APP_ENV: 'production',
+      COOKIE_DOMAIN: 'medora.health',
+      CORS_ORIGINS: 'https://app.medora.health',
+      SMTP_USER: 'mailer',
+      JWT_SECRET: 'a-signing-key-that-is-long-enough-000000',
+      APP_PUBLIC_URL: 'https://app.medora.health',
+      CLAMAV_HOST: 'clamav',
+      DATABASE_TENANT_CONTEXT: 'true',
+      LINK_CODE_HMAC_SECRET: 'replace-me-with-a-generated-secret-padded',
+    });
+    expect(captureError().message).toContain('LINK_CODE_HMAC_SECRET');
+  });
+});
+
+describe('the per-user rate limits (#78)', () => {
+  it('defaults to 10 per 60 s for both buckets', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_MAX).toBe(10);
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS).toBe(60);
+    expect(env.RATE_LIMIT_ACCOUNT_LINK_MAX).toBe(10);
+    expect(env.RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS).toBe(60);
+  });
+
+  it.each(['0', '-1', 'lots'])('refuses a booking max of %j', (value) => {
+    setEnv({ RATE_LIMIT_PATIENT_BOOKING_MAX: value });
+    expect(captureError().message).toContain('RATE_LIMIT_PATIENT_BOOKING_MAX');
+  });
+});
+
+describe('the database pool bounds (OPS-03)', () => {
+  const keys = [
+    'DATABASE_POOL_MAX',
+    'DATABASE_CONNECTION_TIMEOUT_MS',
+    'DATABASE_IDLE_TIMEOUT_MS',
+    'DATABASE_STATEMENT_TIMEOUT_MS',
+    'DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS',
+  ] as const;
+
+  it('defaults to a pool of 10, no statement ceiling, and is optional in production', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(keys.map((k) => env[k])).toEqual([10, 5_000, 30_000, 0, 60_000]);
+  });
+
+  it('reads explicit values and allows 0 to disable a server timeout', () => {
+    setEnv({
+      DATABASE_POOL_MAX: '20',
+      DATABASE_STATEMENT_TIMEOUT_MS: '0',
+      DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: '0',
+    });
+    const env = loadEnv();
+    expect(env.DATABASE_POOL_MAX).toBe(20);
+    expect(env.DATABASE_STATEMENT_TIMEOUT_MS).toBe(0);
+    expect(env.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS).toBe(0);
+  });
+
+  it.each([
+    ['DATABASE_POOL_MAX', '0'],
+    ['DATABASE_POOL_MAX', '201'],
+    ['DATABASE_POOL_MAX', '2.5'],
+    ['DATABASE_POOL_MAX', 'lots'],
+    ['DATABASE_CONNECTION_TIMEOUT_MS', '99'],
+    ['DATABASE_IDLE_TIMEOUT_MS', '10'],
+    ['DATABASE_STATEMENT_TIMEOUT_MS', '-1'],
+    ['DATABASE_STATEMENT_TIMEOUT_MS', 'soon'],
+    ['DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS', '3600001'],
+  ])('refuses %s=%j', (key, value) => {
+    setEnv({ [key]: value });
+    expect(captureError().message).toContain(key);
+  });
+});
+
 describe('.env.example (RM M3.2)', () => {
   it('is itself a valid environment', () => {
     // The classic rot: the schema gains a required variable and the
