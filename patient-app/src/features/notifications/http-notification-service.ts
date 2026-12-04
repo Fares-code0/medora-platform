@@ -4,6 +4,7 @@ import {
   type WireNotificationPreferences,
 } from '@/api/endpoints/notifications';
 
+import { isAppointmentPublicId } from './deep-link';
 import type {
   NotificationPage,
   NotificationPreferences,
@@ -56,7 +57,11 @@ import type {
 
 function deepLinkFor(related: WireNotification['related']): string | null {
   if (related.appointmentId !== null) {
-    return `medora://appointments/${related.appointmentId}`;
+    // Public ids only (`APT-…`): anything else — a uuid, a malformed
+    // value — yields no link rather than a link with an internal id.
+    return isAppointmentPublicId(related.appointmentId)
+      ? `medora://appointments/${related.appointmentId}`
+      : null;
   }
   // ADR-050: a test-status notification opens the Tests list — the
   // status-only layer this client can open. The order id is not put in
