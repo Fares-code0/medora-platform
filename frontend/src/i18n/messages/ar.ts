@@ -1500,7 +1500,7 @@ export const ar: Messages = {
   'notifications.detail.viewPatient': 'عرض المريض',
   'notifications.detail.labResults': 'نتائج التحاليل',
   'notifications.detail.prescriptions': 'الوصفات',
-  'notifications.detail.linksNote': 'تفتح الروابط الوحدة المعنية مصفّاةً على هذا المريض، وستصبح روابط مباشرة عندما توفّر الواجهة البرمجية معرّفات ثابتة.',
+  'notifications.detail.unavailable': 'غير متاح',
 
   // Notifications — messages tab (communication center)
   'notifications.chat.loadError': 'تعذّر تحميل المحادثات',

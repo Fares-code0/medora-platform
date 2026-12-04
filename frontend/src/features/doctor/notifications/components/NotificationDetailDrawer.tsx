@@ -12,18 +12,19 @@ import {
   Star,
   Trash2,
   UserRound,
+  type LucideIcon,
 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 import { Stack } from '@/components/layout';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Badge, Button, Drawer } from '@/components/ui';
-import { useT } from '@/i18n';
-import { routes } from '@/routes';
+import { useT, type MessageKey } from '@/i18n';
 import { formatDate, formatTime, localizedRelativeDayLabel } from '@/utils/dates';
 
 import { notificationCapabilities } from '../model/capabilities';
 import type { NotificationPatch } from '../model/notification-service';
+import { resolveRelatedLinks, type RelatedKind, type RelatedLink } from '../model/related-links';
 import {
   NOTIFICATION_CATEGORY_META,
   NOTIFICATION_KIND_META,
@@ -31,7 +32,53 @@ import {
   type DoctorNotification,
 } from '../model/types';
 
+
 import { CategoryIcon } from './NotificationCells';
+
+const FACT_ROWS: readonly { kind: RelatedKind; labelKey: MessageKey }[] = [
+  { kind: 'patient', labelKey: 'notifications.detail.patient' },
+  { kind: 'record', labelKey: 'notifications.detail.medicalRecord' },
+  { kind: 'labOrder', labelKey: 'notifications.detail.labOrder' },
+  { kind: 'prescription', labelKey: 'notifications.detail.prescription' },
+  { kind: 'appointment', labelKey: 'notifications.detail.appointment' },
+];
+
+const BUTTONS: readonly {
+  kind: RelatedKind;
+  labelKey: MessageKey;
+  icon: LucideIcon;
+  primary?: boolean;
+}[] = [
+  { kind: 'patient', labelKey: 'notifications.detail.viewPatient', icon: UserRound, primary: true },
+  { kind: 'record', labelKey: 'notifications.detail.medicalRecord', icon: FolderHeart },
+  { kind: 'labOrder', labelKey: 'notifications.detail.labResults', icon: FlaskConical },
+  { kind: 'prescription', labelKey: 'notifications.detail.prescriptions', icon: Pill },
+  { kind: 'appointment', labelKey: 'notifications.category.appointments', icon: Calendar },
+];
+
+/** A public id is Latin-only, so it is isolated left-to-right inside RTL copy. */
+function RelatedFact({
+  label,
+  link,
+  t,
+}: {
+  label: string;
+  link: RelatedLink;
+  t: ReturnType<typeof useT>;
+}) {
+  if (link.status === 'none') return null;
+  return (
+    <Fact label={label}>
+      {link.status === 'link' ? (
+        <span className="font-mono" dir="ltr">
+          {link.id}
+        </span>
+      ) : (
+        <span className="text-text-secondary">{t('notifications.detail.unavailable')}</span>
+      )}
+    </Fact>
+  );
+}
 
 /**
  * Notification detail — a Drawer (P3 pattern) with the full message,
@@ -72,6 +119,7 @@ export function NotificationDetailDrawer({
   const categoryMeta = NOTIFICATION_CATEGORY_META[notification.category];
   const priorityMeta = NOTIFICATION_PRIORITY_META[notification.priority];
   const { related } = notification;
+  const links = resolveRelatedLinks(related);
 
   const go = (href: string) => {
     onClose();
@@ -153,80 +201,28 @@ export function NotificationDetailDrawer({
           {related.patientName ? (
             <Fact label={t('notifications.detail.patient')}>{related.patientName}</Fact>
           ) : null}
-          {related.recordId ? (
-            <Fact label={t('notifications.detail.medicalRecord')}>
-              <span className="font-mono">{related.recordId}</span>
-            </Fact>
-          ) : null}
-          {related.labId ? (
-            <Fact label={t('notifications.detail.labOrder')}>
-              <span className="font-mono">{related.labId}</span>
-            </Fact>
-          ) : null}
-          {related.prescriptionId ? (
-            <Fact label={t('notifications.detail.prescription')}>
-              <span className="font-mono">{related.prescriptionId}</span>
-            </Fact>
-          ) : null}
-          {related.appointmentId ? (
-            <Fact label={t('notifications.detail.appointment')}>
-              <span className="font-mono">{related.appointmentId}</span>
-            </Fact>
-          ) : null}
+          {FACT_ROWS.map(({ kind, labelKey }) => (
+            <RelatedFact key={kind} label={t(labelKey)} link={links[kind]} t={t} />
+          ))}
         </FactGrid>
 
-        {/* Related-entity quick navigation */}
-        {related.patientId !== null ? (
+        {/* Related-entity quick navigation — only for ids with the public shape */}
+        {BUTTONS.some(({ kind }) => links[kind].status === 'link') ? (
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              size="sm"
-              leadingIcon={UserRound}
-              onClick={() => go(routes.doctor.patient(related.patientId ?? ''))}
-            >
-              {t('notifications.detail.viewPatient')}
-            </Button>
-            {related.recordId ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                leadingIcon={FolderHeart}
-                onClick={() =>
-                  go(`${routes.doctor.medicalRecords}?patient=${related.patientId ?? ''}`)
-                }
-              >
-                {t('notifications.detail.medicalRecord')}
-              </Button>
-            ) : null}
-            {related.labId ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                leadingIcon={FlaskConical}
-                onClick={() => go(`${routes.doctor.labs}?patient=${related.patientId ?? ''}`)}
-              >
-                {t('notifications.detail.labResults')}
-              </Button>
-            ) : null}
-            {related.prescriptionId ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                leadingIcon={Pill}
-                onClick={() => go(`${routes.doctor.pharmacy}?patient=${related.patientId ?? ''}`)}
-              >
-                {t('notifications.detail.prescriptions')}
-              </Button>
-            ) : null}
-            {related.appointmentId ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                leadingIcon={Calendar}
-                onClick={() => go(routes.doctor.appointments)}
-              >
-                {t('notifications.category.appointments')}
-              </Button>
-            ) : null}
+            {BUTTONS.map(({ kind, labelKey, icon, primary }) => {
+              const link = links[kind];
+              return link.status === 'link' ? (
+                <Button
+                  key={kind}
+                  size="sm"
+                  variant={primary ? 'primary' : 'secondary'}
+                  leadingIcon={icon}
+                  onClick={() => go(link.href)}
+                >
+                  {t(labelKey)}
+                </Button>
+              ) : null;
+            })}
           </div>
         ) : null}
 
@@ -251,12 +247,6 @@ export function NotificationDetailDrawer({
               {notification.pinned ? t('notifications.row.unpin') : t('notifications.row.pin')}
             </Button>
           </div>
-        ) : null}
-
-        {related.recordId || related.labId || related.prescriptionId ? (
-          <p className="text-caption text-text-secondary">
-            {t('notifications.detail.linksNote')}
-          </p>
         ) : null}
       </Stack>
     </Drawer>

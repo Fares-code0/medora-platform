@@ -1361,7 +1361,7 @@ export const en = {
   'notifications.detail.viewPatient': 'View patient',
   'notifications.detail.labResults': 'Lab results',
   'notifications.detail.prescriptions': 'Prescriptions',
-  'notifications.detail.linksNote': 'Entity links open the module filtered to this patient — direct deep links land here when the API provides canonical ids.',
+  'notifications.detail.unavailable': 'Not available',
 
   // Notifications — messages tab (communication center)
   'notifications.chat.loadError': 'Couldn\'t load conversations',
