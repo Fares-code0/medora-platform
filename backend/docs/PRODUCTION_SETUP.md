@@ -25,6 +25,35 @@ Steps 1 and 2 need `prisma/`, which the production image does not contain (`Dock
 copies `dist/`, `node_modules/` and `package.json` only). That is the existing arrangement
 for migrations, not something this file introduces.
 
+### Building the image (#135)
+
+From the repository root, on a clean checkout:
+
+```bash
+docker build -t medora-backend:<tag> backend
+```
+
+- The deps stage copies `package.json`, `package-lock.json`, `prisma.config.ts` and
+  `prisma/schema/` before `npm ci`, because `npm ci` runs `postinstall: prisma generate`.
+  Before #135 the schema was missing there and the build failed on every clean machine.
+- The build stage runs `npx prisma generate` again after copying the source: the client is
+  generated into `src/generated/prisma` (gitignored, and excluded by `.dockerignore`), not
+  into `node_modules`, so the deps stage's copy never reached `nest build`.
+- Node 20 (`node:20-alpine`), the lockfile (`npm ci`), and a non-root `node` user at
+  runtime. The runtime stage holds `dist/`, production `node_modules/` and `package.json`
+  only: no `prisma/`, no dev dependencies, and building or starting the image never runs a
+  migration.
+- CI builds and starts the image in the `backend-image` job of `.github/workflows/ci.yml`
+  against a disposable, separately migrated PostgreSQL 16 and checks liveness, the user and
+  the absence of `prisma/` and dev dependencies.
+- Verified 2026-12-04 from a clean `git archive` export: the build succeeds; started with
+  `APP_ENV=staging` against a disposable migrated PostgreSQL 16, Redis, MinIO and MailHog,
+  `GET /api/v1/ready` answered 200 (`db`, `redis`, `storage`, `mail` up) and the image's
+  `HEALTHCHECK` reported `healthy`.
+- Known, not changed here: `npm ci` warns `EBADENGINE` because `file-type@22` (an
+  `overrides` pin) and `@prisma/streams-local` declare `node >=22`. The build and the
+  boot succeed on Node 20; moving the image to Node 22 is a separate, stack-level decision.
+
 ### Step 2 — `db:seed:production`
 
 Creates the permissions, roles and role bundles, the departments and other vocabularies,

@@ -127,6 +127,8 @@ const RUNNABLE = [
   'idempotency.expiry-sweep',
   'notifications.delivery-run',
   'notifications.event-drain',
+  // #87 — retention of account-link codes.
+  'patients.link-code-purge',
   'pharmacy.prescription-expiry-sweep',
 ] as const;
 

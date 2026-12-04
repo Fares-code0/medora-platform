@@ -588,6 +588,29 @@ describe('the database pool bounds (OPS-03)', () => {
   });
 });
 
+describe('LINK_CODE_SPENT_RETENTION_DAYS (#87)', () => {
+  it('is unset by default and when empty: spent link codes are kept', () => {
+    setEnv({});
+    expect(loadEnv().LINK_CODE_SPENT_RETENTION_DAYS).toBeUndefined();
+    expect(new ConfigService(loadEnv()).linkCodeSpentRetentionDays).toBeNull();
+
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: '' });
+    expect(loadEnv().LINK_CODE_SPENT_RETENTION_DAYS).toBeUndefined();
+  });
+
+  it('reads a positive integer up to 3650', () => {
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: '30' });
+    expect(new ConfigService(loadEnv()).linkCodeSpentRetentionDays).toBe(30);
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: '3650' });
+    expect(loadEnv().LINK_CODE_SPENT_RETENTION_DAYS).toBe(3650);
+  });
+
+  it.each(['0', '-1', '1.5', 'abc', '3651'])('refuses %s at boot', (value) => {
+    setEnv({ LINK_CODE_SPENT_RETENTION_DAYS: value });
+    expect(captureError().message).toContain('LINK_CODE_SPENT_RETENTION_DAYS');
+  });
+});
+
 describe('.env.example (RM M3.2)', () => {
   it('is itself a valid environment', () => {
     // The classic rot: the schema gains a required variable and the

@@ -7,3 +7,5 @@ coverage
 *.log
 Dockerfile
 docker-compose.yml
+# Always generated inside the image from the schema being built (#135).
+src/generated
