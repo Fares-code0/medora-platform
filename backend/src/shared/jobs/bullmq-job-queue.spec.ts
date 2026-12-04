@@ -1,13 +1,18 @@
-import { Queue } from 'bullmq';
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { Queue, type Worker } from 'bullmq';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
-import { BullmqJobQueue, QUEUE_NAME } from './bullmq-job-queue';
+import { BullmqJobQueue, QUEUE_NAME, type BullmqTuning } from './bullmq-job-queue';
 import { InMemoryDeadLetterStore } from './dead-letter.store';
 import { JobMetricsService } from './job-metrics.service';
 import { JobRegistry } from './job-registry.service';
 import { JobRunner } from './job-runner.service';
 import { dailyAtUtc, everyMinutes } from './job-schedule';
-import type { RunnableJob } from './job.types';
+import type { JobContext, RunnableJob } from './job.types';
 
 /**
  * The BullMQ driver, against a real broker (RM M30.1).
@@ -64,6 +69,37 @@ async function until(
 
   throw new Error(`Timed out waiting for ${label}`);
 }
+
+/**
+ * The minimum of `JobRegistry` the driver reads. The real registry refuses
+ * an interval under a minute, which is right for production and too slow
+ * for a test that has to watch many intervals go by.
+ */
+function registryOf(definition: RunnableJob): JobRegistry {
+  return {
+    runnable: () => [definition],
+    findRunnable: (name: string) => (name === definition.name ? definition : null),
+  } as unknown as JobRegistry;
+}
+
+/** A replica: its own registry, runner and metrics, over `url`. */
+function replicaOf(
+  definition: RunnableJob,
+  url = REDIS_URL,
+  tuning: BullmqTuning = {},
+): BullmqJobQueue {
+  return new BullmqJobQueue(
+    registryOf(definition),
+    new JobRunner(new JobMetricsService(), new InMemoryDeadLetterStore()),
+    url,
+    tuning,
+  );
+}
+
+/** A scheduler occurrence's id is `repeat:<key>:<slot millis>`. */
+const slotOf = (correlationId: string): number => Number(correlationId.split(':').pop());
+
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 let inspector: Queue;
 
@@ -238,4 +274,286 @@ describe('BullmqJobQueue', () => {
 
     await queue.stop();
   });
+  it('two replicas over many short intervals execute each occurrence exactly once (#138)', async () => {
+    // 400 ms leaves the broker headroom on a loaded machine: an occurrence
+    // processed later than the next slot makes BullMQ skip that slot (see
+    // the outage case), which would read as a missed interval here.
+    const EVERY = 400;
+    const runs: { replica: string; slot: number }[] = [];
+    const definition = (replica: string): RunnableJob =>
+      job({
+        schedule: { kind: 'every', ms: EVERY },
+        handler: (context: JobContext) => {
+          runs.push({ replica, slot: slotOf(context.correlationId) });
+
+          return Promise.resolve({ ok: true });
+        },
+      });
+    const a = replicaOf(definition('A'));
+    const b = replicaOf(definition('B'));
+
+    await Promise.all([a.start(), b.start()]);
+
+    try {
+      await until(() => runs.length >= 15, '15 occurrences');
+    } finally {
+      await Promise.all([a.stop(), b.stop()]);
+    }
+
+    const slots = runs.map((run) => run.slot);
+    const sorted = [...new Set(slots)].sort((x, y) => x - y);
+    const duplicates = slots.filter((slot, index) => slots.indexOf(slot) !== index);
+    const missing: number[] = [];
+    for (let slot = sorted[0]!; slot <= sorted.at(-1)!; slot += EVERY)
+      if (!sorted.includes(slot)) missing.push(slot);
+    // No occurrence ran twice, on either replica; every one is on the grid;
+    // none between the first and the last was skipped.
+    expect({ duplicates, offGrid: sorted.filter((slot) => slot % EVERY !== 0), missing }).toEqual({
+      duplicates: [],
+      offGrid: [],
+      missing: [],
+    });
+    console.log(
+      `[lease138] bullmq: ${String(runs.length)} consecutive intervals, A ran ${String(runs.filter((r) => r.replica === 'A').length)}, B ran ${String(runs.filter((r) => r.replica === 'B').length)}`,
+    );
+  }, 30_000);
+
+  it('after every worker was down for several intervals, one overdue occurrence runs, the rest are skipped (#138)', async () => {
+    const EVERY = 200;
+    const runs: { slot: number; at: number }[] = [];
+    const definition = job({
+      schedule: { kind: 'every', ms: EVERY },
+      handler: (context: JobContext) => {
+        runs.push({ slot: slotOf(context.correlationId), at: Date.now() });
+
+        return Promise.resolve({ ok: true });
+      },
+    });
+
+    // The scheduler is registered, then every replica goes away. The first
+    // slot may fall due (and run) before the stop completes; what is measured
+    // is what happens to the slots after it.
+    const before = replicaOf(definition);
+    await before.start();
+    await before.stop();
+    const outageFrom = Date.now();
+    const ranBefore = runs.length;
+
+    // Five intervals with nobody running: this is the outage being measured.
+    await pause(5 * EVERY + 50);
+
+    const restartedAt = Date.now();
+    const after = replicaOf(definition);
+    await after.start();
+
+    try {
+      await until(() => runs.length >= ranBefore + 4, 'the occurrences after the restart');
+    } finally {
+      await after.stop();
+    }
+
+    const afterRestart = runs.slice(ranBefore);
+    const overdue = afterRestart.filter((run) => run.slot < restartedAt);
+    // Exactly one occurrence whose slot fell inside the outage ran, first.
+    expect(overdue).toHaveLength(1);
+    expect(afterRestart[0]).toBe(overdue[0]);
+    expect(overdue[0]!.slot).toBeGreaterThan(outageFrom - EVERY);
+    // Then the schedule resumes on the grid after the restart; the other
+    // missed slots never ran.
+    expect(
+      afterRestart.slice(1).every((run) => run.slot > restartedAt && run.slot % EVERY === 0),
+    ).toBe(true);
+    expect(new Set(runs.map((run) => run.slot)).size).toBe(runs.length);
+  }, 30_000);
+
+  it('re-delivers a job whose worker died mid-run once its lock expires, so it executes twice (#138)', async () => {
+    // A small lock and stall check, so the expiry takes half a second
+    // rather than BullMQ's default 30 s.
+    const tuning: BullmqTuning = { worker: { lockDuration: 500, stalledInterval: 250 } };
+    const runs: { replica: string; id: string; attempt: number }[] = [];
+    let releaseA = (): void => {};
+    const definition = (replica: string, hold: boolean): RunnableJob =>
+      job({
+        handler: async (context: JobContext) => {
+          runs.push({ replica, id: context.correlationId, attempt: context.attempt });
+          if (hold) {
+            await new Promise<void>((resolve) => {
+              releaseA = resolve;
+            });
+          }
+
+          return { ok: true };
+        },
+      });
+    const a = replicaOf(definition('A', true), REDIS_URL, tuning);
+
+    await a.start();
+    await a.enqueue('test.bullmq-sweep', 'manual');
+    await until(() => runs.length === 1, 'replica A to take the job');
+
+    // Replica A dies: its worker stops without finishing the job or
+    // renewing its lock.
+    const aWorker = (a as unknown as { worker: Worker }).worker;
+    const closing = aWorker.close(true);
+    const b = replicaOf(definition('B', false), REDIS_URL, tuning);
+    await b.start();
+
+    try {
+      await until(() => runs.length === 2, 'replica B to receive the stalled job');
+      await until(async () => (await inspector.getCompletedCount()) === 1, 'the job to complete');
+    } finally {
+      releaseA();
+      await closing;
+      await a.stop();
+      await b.stop();
+    }
+
+    expect(runs.map((run) => run.replica)).toEqual(['A', 'B']);
+    // The same job, not a new one: at-least-once, and the handler ran twice.
+    expect(runs[1]!.id).toBe(runs[0]!.id);
+    expect(await inspector.getFailedCount()).toBe(0);
+  }, 30_000);
+});
+
+/**
+ * The broker itself unreachable. These start a private `redis-server` on a
+ * free port, so the shared Redis is never stopped; skipped where the binary
+ * is not installed.
+ */
+const REDIS_SERVER = spawnSync('redis-server', ['--version']).status === 0;
+
+describe.runIf(REDIS_SERVER)('BullmqJobQueue when the broker is unreachable (#138)', () => {
+  const port = 21_000 + Math.floor(Math.random() * 20_000);
+  const url = `redis://127.0.0.1:${String(port)}/0`;
+  let server: ChildProcess | null = null;
+  let dir = '';
+
+  async function startServer(): Promise<void> {
+    server = spawn(
+      'redis-server',
+      [
+        '--port',
+        String(port),
+        '--bind',
+        '127.0.0.1',
+        '--save',
+        '',
+        '--appendonly',
+        'yes',
+        '--dir',
+        dir,
+      ],
+      { stdio: 'ignore' },
+    );
+    const probe = new Queue('probe', { connection: { url } });
+    try {
+      await until(async () => {
+        try {
+          await probe.getJobCounts();
+
+          return true;
+        } catch {
+          return false;
+        }
+      }, 'the private redis-server');
+    } finally {
+      await probe.close();
+    }
+  }
+
+  async function stopServer(): Promise<void> {
+    const running = server;
+    server = null;
+    if (running === null) return;
+    await new Promise<void>((resolve) => {
+      running.once('exit', () => {
+        resolve();
+      });
+      running.kill('SIGKILL');
+    });
+  }
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), 'lease138-redis-'));
+  });
+
+  afterAll(async () => {
+    await stopServer();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('does not hang boot when Redis is down at start, and registers the schedule once Redis comes up', async () => {
+    const queue = replicaOf(job({ schedule: everyMinutes(15) }), url, { startWaitMs: 300 });
+    const startedAt = Date.now();
+
+    // Before the bound, `start()` awaited `upsertJobScheduler`, which with no
+    // broker neither resolved nor rejected (measured: still pending after 20 s).
+    await queue.start();
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+
+    await startServer();
+    const check = new Queue(QUEUE_NAME, { connection: { url } });
+    try {
+      await until(
+        async () => (await check.getJobSchedulers()).length === 1,
+        'the late registration',
+        20_000,
+      );
+      expect((await check.getJobSchedulers()).map((entry) => entry.key)).toEqual([
+        'test.bullmq-sweep',
+      ]);
+    } finally {
+      await check.obliterate({ force: true });
+      await check.close();
+      await queue.stop();
+      await stopServer();
+    }
+  }, 40_000);
+
+  it('a broker outage mid-run: nothing runs during it, one overdue occurrence runs on reconnect, then the grid resumes', async () => {
+    const EVERY = 250;
+    const runs: number[] = [];
+    await startServer();
+    const queue = replicaOf(
+      job({
+        schedule: { kind: 'every', ms: EVERY },
+        handler: (context: JobContext) => {
+          runs.push(slotOf(context.correlationId));
+
+          return Promise.resolve({ ok: true });
+        },
+      }),
+      url,
+    );
+
+    try {
+      await queue.start();
+      await until(() => runs.length >= 2, 'two occurrences before the outage');
+
+      // The broker dies (SIGKILL; the append-only file keeps its state).
+      await stopServer();
+      const outageFrom = Date.now();
+      const ranBefore = runs.length;
+      await pause(4 * EVERY);
+      expect(runs.length).toBe(ranBefore);
+
+      const restoredAt = Date.now();
+      await startServer();
+      await until(() => runs.length >= ranBefore + 3, 'occurrences after the outage', 20_000);
+
+      const after = runs.slice(ranBefore);
+      // At most one occurrence whose slot fell inside the outage, then only new slots.
+      expect(
+        after.filter((slot) => slot > outageFrom && slot < restoredAt).length,
+      ).toBeLessThanOrEqual(1);
+      expect(new Set(runs).size).toBe(runs.length);
+      console.log(
+        `[lease138] bullmq broker outage: ${String(after.filter((slot) => slot < restoredAt).length)} overdue occurrence(s) ran on reconnect; ` +
+          `outage covered ${String(Math.floor((restoredAt - outageFrom) / EVERY))} intervals`,
+      );
+    } finally {
+      await queue.stop();
+      await stopServer();
+    }
+  }, 60_000);
 });
