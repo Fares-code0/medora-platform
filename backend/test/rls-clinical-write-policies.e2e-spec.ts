@@ -1104,6 +1104,136 @@ describe('patient scope (#69): the cancel transaction still works', () => {
     expect(result).toEqual({ first: 1, second: '42501', count: { n: 1 } });
   });
 
+  // #174: the policy's "no CANCEL event yet" probe reads the INSERT statement's snapshot, so neither a multi-row
+  // statement nor two concurrent transactions see each other's rows. The unique index
+  // `appointment_events_one_patient_cancel` (migration 20261204150000) is what refuses the second row.
+  it('refuses two patient CANCEL events inserted by one multi-row statement', async () => {
+    const outcome = await probe(patientCtx, async (query) => {
+      await query(cancelUpdate, [apt(), id.patientUser]);
+      try {
+        await query(
+          `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail)
+           SELECT $1, 'cancel', 'confirmed', 'cancelled', $2, 'Patient', 'Cancelled by the patient', '{"by":"patient"}'
+             FROM generate_series(1, 2)`,
+          [apt(), id.patientUser],
+        );
+        return 'ok';
+      } catch (error) {
+        return (error as { code?: string }).code ?? 'unknown';
+      }
+    });
+    expect(outcome).toBe('23505');
+  });
+
+  it('two concurrent patient-scope CANCEL event inserts commit exactly one row', async () => {
+    // Committed on purpose (a race needs two transactions to see each other's commit), so on an appointment of
+    // its own, already cancelled by the patient with no event yet, and deleted afterwards.
+    const racedApt = randomUUID();
+    await owner.query(
+      `INSERT INTO appointments (id, public_id, patient_id, doctor_id, visit_type_id, starts_at, reason, status,
+                                 cancelled_reason, updated_by, updated_at, hospital_id, hospital_medical_record_id,
+                                 doctor_employment_id)
+       VALUES ($1, $2, $3, $4, $5, $6, 'rls race probe', 'cancelled', 'Cancelled by the patient', $7, now(), $8, $9, $10)`,
+      [
+        racedApt,
+        `APT-R${TAG}`,
+        id.patientA,
+        id.doctor,
+        ref.visitType,
+        future(33),
+        id.patientUser,
+        id.hospitalA,
+        id.hmrA,
+        id.employment,
+      ],
+    );
+    const racers = new Pool({ connectionString: runtimeUrl(), max: 2 });
+    const [a, b] = [await racers.connect(), await racers.connect()];
+    try {
+      for (const client of [a, b]) {
+        await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
+        for (const [name, value] of [
+          ['app.scope', 'patient'],
+          ['app.user_id', id.patientUser],
+          ['app.patient_id', id.patientA],
+        ] as const) {
+          await client.query('SELECT set_config($1, $2, true)', [name, value]);
+        }
+      }
+      const event = cancelEvent(id.patientUser, 'cancel', 'cancelled', racedApt);
+      const settle = (work: Promise<unknown>): Promise<string> =>
+        work.then(
+          () => 'ok',
+          (error: unknown) => (error as { code?: string }).code ?? 'unknown',
+        );
+      // A inserts and holds its transaction open; B's insert has passed the policy's probe (A's row is not
+      // committed) and waits on A's index entry. A commits; B must then lose on the index, not commit a twin.
+      const bPid = (await b.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]?.pid;
+      const first = await settle(a.query(event.sql, event.params));
+      const second = settle(b.query(event.sql, event.params));
+      // Commit A only once B is provably blocked on A (a lock wait), so B's probe ran before A's commit.
+      let blocked = false;
+      for (let i = 0; i < 100 && !blocked; i += 1) {
+        // pg_locks, not pg_stat_activity: its rows are visible to a non-superuser owner as well.
+        const wait = await owner.query<{ w: boolean }>(
+          'SELECT EXISTS (SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted) AS w',
+          [bPid],
+        );
+        blocked = wait.rows[0]?.w === true;
+        if (!blocked) await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      expect(blocked).toBe(true);
+      await a.query('COMMIT');
+      const outcome = await second;
+      await b.query(outcome === 'ok' ? 'COMMIT' : 'ROLLBACK');
+      const count = await owner.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM appointment_events WHERE appointment_id = $1 AND action = 'cancel'`,
+        [racedApt],
+      );
+      expect({ first, second: outcome, rows: count.rows[0]?.n }).toEqual({
+        first: 'ok',
+        second: '23505',
+        rows: 1,
+      });
+    } finally {
+      for (const client of [a, b]) {
+        await client.query('ROLLBACK').catch(() => undefined);
+        client.release();
+      }
+      await racers.end();
+      await owner.query('DELETE FROM appointments WHERE id = $1', [racedApt]);
+    }
+  });
+
+  it('leaves staff CANCEL events outside the one-patient-cancel index', async () => {
+    const index = await owner.query<{ pred: string; unique: boolean; valid: boolean }>(
+      `SELECT pg_get_expr(i.indpred, i.indrelid) AS pred, i.indisunique AS unique, i.indisvalid AS valid
+         FROM pg_index i WHERE i.indexrelid = 'public.appointment_events_one_patient_cancel'::regclass`,
+    );
+    expect(index.rows[0]).toEqual({
+      pred: "((action = 'cancel'::appointment_action) AND ((detail ->> 'by'::text) = 'patient'::text))",
+      unique: true,
+      valid: true,
+    });
+    // Two staff CANCEL events on one appointment (no `by`, or `by` clinic) are not constrained by it.
+    const outcome = await probe(staffA, async (query) => {
+      for (const detail of [null, '{"by":"clinic"}']) {
+        await query(
+          `INSERT INTO appointment_events (appointment_id, action, from_status, to_status, actor_id, actor_name, reason, detail)
+           VALUES ($1, 'cancel', 'confirmed', 'cancelled', $2, 'Dr', 'Clinic cancelled', $3::jsonb)`,
+          [id.cancelledApt, id.docUser, detail],
+        );
+      }
+      return (
+        await query(
+          `SELECT count(*)::int AS n FROM appointment_events WHERE appointment_id = $1 AND action = 'cancel'`,
+          [id.cancelledApt],
+        )
+      ).rows[0];
+    });
+    expect(outcome).toEqual({ n: 2 });
+  });
+
   it('the no-second-event helper is not executable by PUBLIC and answers only for the caller’s own appointment', async () => {
     const acl = await owner.query<{ public_exec: boolean }>(
       `SELECT EXISTS (SELECT 1 FROM pg_proc p, LATERAL aclexplode(COALESCE(p.proacl, acldefault('f', p.proowner))) a

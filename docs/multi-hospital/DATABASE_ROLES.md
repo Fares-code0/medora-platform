@@ -163,6 +163,23 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
      ```
 
      The full table list is check 5 of `rls-clinical-write-preapply-check.sql`.
+11. **Migration `20261204150000_appointment_events_one_patient_cancel` (#174).** Applies after step 10.
+   Adds the partial unique index `appointment_events_one_patient_cancel` on `(appointment_id)` where
+   `action = 'cancel' AND detail ->> 'by' = 'patient'`: step 10's "one CANCEL event" probe is a read
+   before the insert, which two concurrent patient transactions, or one multi-row INSERT, both pass. Staff
+   and system CANCEL events are outside the predicate. Before deploying, as the owner, confirm this returns
+   no rows (the migration itself aborts, changing nothing, if it does):
+
+   ```sql
+   SELECT appointment_id, count(*) FROM public.appointment_events
+    WHERE action = 'cancel' AND detail ->> 'by' = 'patient'
+    GROUP BY appointment_id HAVING count(*) > 1;
+   ```
+
+   The build takes a SHARE lock on `appointment_events` (reads continue, event inserts wait) with a 10 s
+   `lock_timeout`; if the timeout expires the migration aborts cleanly and can be re-run. Rollback:
+   `backend/prisma/rollbacks/20261204150000_appointment_events_one_patient_cancel.down.sql`, shipped as a
+   **new** migration together with removing the `@@unique` from `07-scheduling.prisma`.
 
 ## Running the e2e suite as the runtime role (#136)
 
