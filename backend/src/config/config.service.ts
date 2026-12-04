@@ -122,6 +122,11 @@ export class ConfigService {
     return this.env.METRICS_TOKEN;
   }
 
+  /** Operator attestation: exactly one process fires inline schedules (#138). */
+  get jobsInlineSingleInstance(): boolean {
+    return this.env.JOBS_INLINE_SINGLE_INSTANCE;
+  }
+
   /** `inline` timers or the BullMQ broker (M30.1). */
   get jobsDriver(): Env['JOBS_DRIVER'] {
     return this.env.JOBS_DRIVER;

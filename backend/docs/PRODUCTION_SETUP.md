@@ -359,6 +359,96 @@ list does not cover. The regressions for the review's findings F1–F7 are in
 
 ---
 
+## 3. Background jobs topology (#138)
+
+Source: `src/shared/jobs/` (kernel), `src/config/env.schema.ts` (`productionRules`),
+ADR-041 in `PENDING_ADRS.md`. Everything below is read from the code unless it says
+**unverified**.
+
+### 3.1 The three supported topologies
+
+The `inline` driver runs schedules on process-local timers, so **every process with
+`JOBS_ENABLED=true` fires every schedule**. With `APP_ENV=production`, `JOBS_ENABLED=true` and
+`JOBS_DRIVER=inline`, the API refuses to boot unless `JOBS_INLINE_SINGLE_INSTANCE=true` is set.
+Supported configurations:
+
+| | Topology | Settings |
+|---|---|---|
+| (a) | Broker | `JOBS_DRIVER=bullmq` on **every** replica (needs `REDIS_URL`) |
+| (b) | One scheduler | The one scheduler instance: `JOBS_ENABLED=true`, `JOBS_DRIVER=inline`, `JOBS_INLINE_SINGLE_INSTANCE=true`. Every other instance: `JOBS_ENABLED=false` |
+| (c) | No scheduled jobs | `JOBS_ENABLED=false` everywhere |
+
+`JOBS_INLINE_SINGLE_INSTANCE` is an **attestation**. Nothing in the process can see its peers, so
+the platform cannot verify that exactly one instance sets it; a rolling deploy that briefly runs
+the old and new scheduler side by side, or a second instance that was never switched to
+`JOBS_ENABLED=false`, still double-fires. There is no lease or lock for inline mode. If you
+cannot guarantee a single scheduler, use (a). The flag has no effect under `bullmq` or with
+`JOBS_ENABLED=false`, and non-production environments are unchanged.
+
+`GET /administration/jobs` reports `scheduler: { driver, firingEnabled, topology }`, where
+`topology` is `broker`, `single-instance-declared`, `disabled` or `unsafe-unknown` (inline,
+firing, undeclared: only reachable outside production). The same object is logged once at boot
+by `JobsBootstrap` (a warning for `unsafe-unknown`). It is **this instance's** configuration,
+not a fleet-wide view.
+
+### 3.2 BullMQ behaviour (bullmq 6.3.8)
+
+- **One logical schedule.** `registerSchedulers` calls `upsertJobScheduler(job.name, …)`, keyed
+  by the job name, with `startDate = nextRunAfter(…)` for interval jobs. N replicas upserting
+  the same key update one scheduler, and BullMQ holds one pending occurrence per scheduler.
+  `bullmq-job-queue.spec.ts` ("two replicas started together…") shows this against a real
+  Redis: two queues, one scheduler key, one pending occurrence. It does not show behaviour over
+  many intervals or under a real rolling deploy.
+- **Retries.** Each job is added with `attempts = retry.attempts` and a custom backoff computed
+  by `backoffDelayMs`. The broker owns the retry loop; only the final failure writes the
+  kernel's (process-local) dead letter on the instance that observed it.
+- **Redis down mid-run.** The worker and queue use ioredis, which reconnects. The `error`
+  listener logs `The job broker reported an error` and the API keeps serving requests. Jobs
+  stop firing while Redis is away. What BullMQ does with an occurrence that fell due during the
+  outage on reconnect (catch-up versus skip) is **unverified**; no test stops Redis.
+- **Redis down at boot.** `JobsBootstrap.onApplicationBootstrap` awaits `queue.start()`, which
+  awaits `upsertJobScheduler` for each job. Whether that rejects (failing boot) or waits on
+  ioredis's offline queue until Redis returns (blocking boot) is **unverified**. Note that
+  Redis being unreachable is also visible on `/health`.
+- **Lock expiry and stalled jobs.** The worker uses BullMQ's defaults (`lockDuration` 30 s,
+  renewed at half that, `stalledInterval` 30 s, `maxStalledCount` 1). A worker that dies or
+  whose event loop stalls beyond the lock has its job treated as stalled and re-delivered to
+  another worker, so **a job can execute twice** (once partially). Handlers must therefore be
+  safe under duplicate execution; see 3.3. This was not tested by killing a worker.
+- **Per-attempt timeout.** `JobRunner.withTimeout` races the handler against `timeoutMs` but
+  does not cancel it. A timed-out handler can keep running while the retry starts, under either
+  driver, so overlap is possible even on a single instance for a slow handler.
+- **Overlap guard.** Inline has a per-job, per-process overlap guard (`InlineJobQueue.running`).
+  BullMQ runs one job at a time per worker (`concurrency` 1), but different replicas' workers
+  can run different occurrences of one job concurrently if a run outlasts its interval.
+- **Metrics and dead letters are process-local** under both drivers (`processLocal: true`).
+
+### 3.3 Idempotence under duplicate execution
+
+Nine schedules are runnable; four are registered but blocked and run nothing
+(`ai.usage-log-retention`, `appointments.satisfaction-survey-dispatch`,
+`platform-settings.backup-run`, `reports.scheduled-run`). "Safe" means a duplicate or concurrent
+second execution leaves the same end state, judged from the code; it is not a tested
+property, except where a spec is cited elsewhere in the repository.
+
+| Job | Duplicate / concurrent run | Why (code) |
+|---|---|---|
+| `appointments.reschedule-request-sweep` | Safe | `PatientBookingRepository.retire` flips `pending` to `superseded` with a compare-and-set on `status='pending'`; the repository documents it as idempotent. Bounded batch |
+| `audit.retention-sweep` | Safe, but a concurrent pair can fail one attempt | `create_audit_events_partition` checks `to_regclass` before creating. `drop_audit_events_partition` raises if the partition is already gone, so the loser's attempt throws and is retried; the retry sees no such partition and succeeds. Expect a spurious failed attempt, not data loss |
+| `auth.refresh-successor-sweep` | Safe | One `UPDATE … FOR UPDATE SKIP LOCKED` that re-checks the predicate; clearing an already-NULL column is a no-op (`SessionService.clearLapsedSuccessors`) |
+| `doctors.license-expiry-warning` | Safe | Publishes to the outbox with `dedupeKey = license-expiry:<doctor>:<band>:<expiresOn>` and `createMany … skipDuplicates` (`LicenseExpiryService`, `PrismaOutbox`). Result counts are reported per run, not per distinct warning |
+| `files.malware-scan` | Safe, with wasted work | `markScanned` is `updateMany … WHERE scanResult IS NULL`, so the first verdict wins and a concurrent scan of the same file is discarded. The batch cursor is in-process, so two processes can scan the same batch |
+| `files.orphan-sweep` | Safe | Object removal is idempotent on S3 (`DeleteObject` of an absent key succeeds, per `s3-file-storage.ts`); `markObjectRemoved` blanks `storageKey`, which drops the row from `sweepable` |
+| `notifications.event-drain` | Safe against concurrent runs; **not retry-safe on crash** | `claim` uses `FOR UPDATE SKIP LOCKED` and marks the event `delivered` in the claiming statement, so two drains never take the same event. The flip side: the claim commits before fan-out, so a process that dies mid fan-out leaves an event marked `delivered` with no notification (at-most-once), and `recordFailure` deliberately does not re-queue. This is existing behaviour, not made worse by duplicates, and is **reported, not changed** |
+| `notifications.delivery-run` | Safe against concurrent runs; at-least-once on crash | `claim` uses a `sending` lease (`DELIVERY_LEASE_SECONDS` = 600 s) with `SKIP LOCKED`. A worker that dies after the provider accepted a send but before recording it will have that row re-sent after the lease lapses, so a recipient can get the same email or push twice. Attempts are capped (`DELIVERY_MAX_ATTEMPTS` = 5). **Reported, not changed** |
+| `pharmacy.prescription-expiry-sweep` | Safe | `expirePast` updates with a compare-and-set on the status it read; `markRefillsDue` updates `WHERE refillStatus = 'AVAILABLE'`. A concurrent pair can report overlapping counts in their results; the state change happens once |
+
+No handler was found whose duplicate execution corrupts state. The two items flagged above
+(`notifications.event-drain` loss window, `notifications.delivery-run` double send after a crash)
+exist with a single instance too and are not caused by the topology.
+
+---
+
 ## Evidence
 
 - `test/admin-bootstrap.e2e-spec.ts` — 7 cases on a database created empty for the file:
