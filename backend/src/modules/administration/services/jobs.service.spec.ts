@@ -9,7 +9,9 @@ import {
   InMemoryDeadLetterStore,
   JobMetricsService,
   JobRegistry,
+  classifyQueueHealth,
   type JobQueuePort,
+  type QueueHealth,
 } from '../../../shared/jobs';
 
 import { JobsService } from './jobs.service';
@@ -17,7 +19,13 @@ import { JobsService } from './jobs.service';
 const user = { id: 'u-1', role: 'admin', sessionId: 's-1' } as AuthenticatedUser;
 
 async function build(
-  options: { auditFails?: boolean; enqueueFails?: boolean; releaseFails?: boolean } = {},
+  options: {
+    auditFails?: boolean;
+    enqueueFails?: boolean;
+    releaseFails?: boolean;
+    driver?: 'inline' | 'bullmq';
+    health?: () => Promise<QueueHealth>;
+  } = {},
 ) {
   const registry = new JobRegistry();
   registry.register({
@@ -34,7 +42,8 @@ async function build(
   const audits: unknown[] = [];
   const enqueued: string[] = [];
   const queue = {
-    driver: 'inline',
+    driver: options.driver ?? 'inline',
+    health: options.health,
     enqueue: (name: string) => {
       if (options.enqueueFails) return Promise.reject(new Error('broker down'));
       enqueued.push(name);
@@ -136,5 +145,80 @@ describe('JobsService.replay (ADR-051)', () => {
     const { service } = await build();
 
     await expect(service.replay(user, 'nope')).rejects.toMatchObject({ status: 404 });
+  });
+});
+
+describe('JobsService.overview queue health (#137)', () => {
+  const at = new Date('2026-12-04T12:00:00Z');
+
+  it('reports the port observation as the additive `queue` section', async () => {
+    const health = classifyQueueHealth(
+      {
+        driver: 'bullmq',
+        brokerReachable: true,
+        brokerLatencyMs: 3,
+        counts: { waiting: 1, active: 0, delayed: 4, failed: 2, completed: 9 },
+        workers: 1,
+        oldestWaitingAgeMs: 1_000,
+      },
+      at,
+    );
+    const { service } = await build({ driver: 'bullmq', health: () => Promise.resolve(health) });
+
+    const view = await service.overview(at);
+
+    expect(view.queue).toEqual({
+      driver: 'bullmq',
+      status: 'ok',
+      reasons: [],
+      broker: { reachable: true, latencyMs: 3 },
+      counts: { waiting: 1, active: 0, delayed: 4, failed: 2, completed: 9 },
+      workers: 1,
+      oldestWaitingAgeMs: 1_000,
+      checkedAt: at.toISOString(),
+    });
+    // The rest of the view is unchanged.
+    expect(view.processLocal).toBe(true);
+    expect(view.deadLettersDurable).toBe(true);
+    expect(view.jobs.map((job) => job.name)).toEqual(['test.sweep']);
+  });
+
+  it('reports the inline driver as not_applicable with no broker', async () => {
+    const health = classifyQueueHealth(
+      {
+        driver: 'inline',
+        brokerReachable: null,
+        brokerLatencyMs: null,
+        counts: null,
+        workers: null,
+        oldestWaitingAgeMs: null,
+      },
+      at,
+    );
+    const { service } = await build({ health: () => Promise.resolve(health) });
+
+    expect((await service.overview(at)).queue).toMatchObject({
+      status: 'not_applicable',
+      broker: null,
+      counts: null,
+    });
+  });
+
+  it('still builds the whole view, broker unavailable, if the probe itself throws', async () => {
+    const { service } = await build({
+      driver: 'bullmq',
+      health: () => Promise.reject(new Error('driver bug')),
+    });
+
+    const view = await service.overview(at);
+
+    expect(view.queue).toMatchObject({
+      driver: 'bullmq',
+      status: 'unavailable',
+      reasons: ['broker_unreachable'],
+      broker: { reachable: false, latencyMs: null },
+      counts: null,
+    });
+    expect(view.jobs).toHaveLength(1);
   });
 });

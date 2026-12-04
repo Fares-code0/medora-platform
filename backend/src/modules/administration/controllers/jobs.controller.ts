@@ -30,7 +30,7 @@ export class JobsController {
   @NotPhi('background job status')
 
   @Get()
-  overview(): JobsView {
+  overview(): Promise<JobsView> {
     return this.jobs.overview();
   }
 

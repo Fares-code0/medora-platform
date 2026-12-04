@@ -266,6 +266,7 @@ export type AdminSectionSlug =
   | 'templates'
   | 'communications'
   | 'logs'
+  | 'jobs'
   | 'reports'
   | 'settings'
   | 'preferences'

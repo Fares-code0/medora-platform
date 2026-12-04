@@ -23,6 +23,7 @@ import {
   MessagesSquare,
   Package,
   ScrollText,
+  ServerCog,
   Settings2,
   SlidersHorizontal,
   Stethoscope,
@@ -175,6 +176,11 @@ export const SECTION_META: Record<
     labelKey: 'admin.section.logs',
     descriptionKey: 'admin.section.logs.description',
     icon: FileSearch,
+  },
+  jobs: {
+    labelKey: 'admin.section.jobs',
+    descriptionKey: 'admin.section.jobs.description',
+    icon: ServerCog,
   },
   reports: {
     labelKey: 'admin.section.reports',

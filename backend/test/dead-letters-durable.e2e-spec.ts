@@ -169,6 +169,34 @@ describe('durability across API instances', () => {
     expect(view.processLocal).toBe(true);
   });
 
+  it('survives a restart: recorded by an instance that is then shut down, listed by one booted after', async () => {
+    const before = await createAuthHarness('dlq-137-restart-a');
+    const planted = await before.app.get(DeadLetterStore).record({
+      job: PLANTED,
+      failedAt: new Date(),
+      attempts: 3,
+      error: new Error('store refused'),
+      correlationId: 'c-e2e-restart',
+      trigger: 'schedule',
+    });
+    await before.close();
+
+    const after = await createAuthHarness('dlq-137-restart-b');
+    try {
+      const listed = dataOf<DeadLetterView[]>(
+        await request(after.server).get(`${JOBS}/dead-letters`).set(as(adminToken)),
+      );
+
+      expect(listed.find((entry) => entry.id === planted.id)).toMatchObject({
+        job: PLANTED,
+        correlationId: 'c-e2e-restart',
+        replayedAt: null,
+      });
+    } finally {
+      await after.close();
+    }
+  }, 60_000);
+
   it('is read from the table, not from memory: a fresh store instance sees the same row', async () => {
     const planted = await plant({ correlationId: 'c-e2e-fresh' });
     const other = replica.app.get(DeadLetterStore);

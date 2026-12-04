@@ -308,6 +308,7 @@ describe('Queue and Waiting Room ownership', () => {
       'resources',
       'communications',
       'logs',
+      'jobs',
       'announcements',
       'policies',
       'templates',

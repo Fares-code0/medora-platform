@@ -108,6 +108,7 @@ const ADMIN_SECTIONS: readonly { slug: string; label: string }[] = [
   { slug: 'templates', label: 'Templates' },
   { slug: 'communications', label: 'Communications' },
   { slug: 'logs', label: 'System Logs' },
+  { slug: 'jobs', label: 'Background Jobs' },
   { slug: 'reports', label: 'Reports' },
   { slug: 'settings', label: 'Settings' },
   { slug: 'preferences', label: 'My Settings' },

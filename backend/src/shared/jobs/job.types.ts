@@ -37,6 +37,8 @@
  * reason, and the type makes it impossible to run one that does not.
  */
 
+import type { QueueHealth } from './queue-health';
+
 /**
  * What one run produced. Scalars only — see the header.
  *
@@ -212,6 +214,15 @@ export interface JobQueuePort {
   enqueue(name: string, trigger: JobTrigger): Promise<void>;
   /** Begins consuming, and registers the repeatable schedules. */
   start(): Promise<void>;
+  /**
+   * The queue's own health, observed now (#137): broker reachability,
+   * job counts, workers and lag. **Never rejects** and is bounded by
+   * `QUEUE_PROBE_TIMEOUT_MS`: a broker that does not answer is a
+   * `unavailable` result, not an error. Works whether or not `start()` ran,
+   * so a request-serving replica with `JOBS_ENABLED=false` can still see
+   * the queue the worker replicas share.
+   */
+  health(): Promise<QueueHealth>;
   stop(): Promise<void>;
 }
 

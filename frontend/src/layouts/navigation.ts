@@ -23,6 +23,7 @@ import {
   Package,
   Pill,
   ScrollText,
+  ServerCog,
   Stethoscope,
   TrendingUp,
   Users,
@@ -436,6 +437,12 @@ export const adminNavigation: NavigationConfig = {
           labelKey: 'nav.logs',
           icon: FileSearch,
           path: routes.admin.logs,
+        },
+        {
+          id: 'jobs',
+          labelKey: 'nav.jobs',
+          icon: ServerCog,
+          path: routes.admin.section('jobs'),
         },
         {
           id: 'announcements',

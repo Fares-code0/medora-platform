@@ -75,6 +75,37 @@ export interface SchedulerView {
   readonly topology: 'broker' | 'single-instance-declared' | 'disabled' | 'unsafe-unknown';
 }
 
+/**
+ * The queue itself, observed when the view was built (#137, criterion 5).
+ * Distinct from the process counters (`jobs[].metrics`, this instance only)
+ * and from the durable dead letters (PostgreSQL). A broker outage is
+ * `status: 'unavailable'` inside a 200, never an error response.
+ */
+export interface QueueHealthView {
+  readonly driver: 'inline' | 'bullmq';
+  /** `not_applicable` for the inline driver, which has no broker. */
+  readonly status: 'ok' | 'degraded' | 'unavailable' | 'not_applicable';
+  /** Why the status is not `ok`: `broker_unreachable`, `counts_unavailable`, `no_workers`, `backlog`. */
+  readonly reasons: readonly (
+    'broker_unreachable' | 'counts_unavailable' | 'no_workers' | 'backlog'
+  )[];
+  /** `null` for the inline driver. */
+  readonly broker: { readonly reachable: boolean; readonly latencyMs: number | null } | null;
+  /** BullMQ job counts; `null` when not read (inline, or the broker is unreachable). */
+  readonly counts: {
+    readonly waiting: number;
+    readonly active: number;
+    readonly delayed: number;
+    readonly failed: number;
+    readonly completed: number;
+  } | null;
+  /** Workers connected to the queue; `null` when unknown. */
+  readonly workers: number | null;
+  /** Age of the oldest waiting job; `null` when none is waiting or unknown. */
+  readonly oldestWaitingAgeMs: number | null;
+  readonly checkedAt: string;
+}
+
 export interface JobsView {
   readonly driver: 'inline' | 'bullmq';
   /** False when this instance registers the schedules but never fires. */
@@ -92,6 +123,8 @@ export interface JobsView {
    */
   readonly deadLettersDurable: boolean;
   readonly scheduler: SchedulerView;
+  /** Queue and broker health (#137), additive. */
+  readonly queue: QueueHealthView;
   readonly jobs: readonly JobView[];
 }
 
