@@ -97,24 +97,42 @@ const phiReads = () =>
     orderBy: { occurredAt: 'asc' },
   });
 
+/*
+ * The trigger DDL below runs while other spec files read and write the
+ * ledger. `audit_events` is partitioned, and DROP TRIGGER on it removes each
+ * partition's cloned trigger first, locking the partitions before the
+ * parent. A concurrent ledger query takes the parent first, then the
+ * partitions. The two orders deadlocked (40P01) in CI, with either side
+ * chosen as the victim, so the failure surfaced in this file or in
+ * audit-ledger. `LOCK TABLE audit_events`, in the same transaction, takes
+ * the parent first and then every partition: the order every other session
+ * uses. The DDL now waits for in-flight queries instead of deadlocking.
+ */
+
 /** Makes the ledger refuse this doctor's `event_type` rows, as an outage would. */
 async function refuseLedger(eventType: string): Promise<void> {
-  await harness.prisma.$executeRawUnsafe(`
+  await harness.prisma.$transaction([
+    harness.prisma.$executeRawUnsafe(`
     CREATE OR REPLACE FUNCTION test_phr_refuse_ledger() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF NEW.actor_id = '${doctorUserId}'::uuid AND NEW.event_type = '${eventType}' THEN
         RAISE EXCEPTION 'ledger unavailable (test)';
       END IF;
       RETURN NEW;
-    END $$`);
-  await harness.prisma.$executeRawUnsafe(
-    'CREATE TRIGGER phr_refuse BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION test_phr_refuse_ledger()',
-  );
+    END $$`),
+    harness.prisma.$executeRawUnsafe('LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE'),
+    harness.prisma.$executeRawUnsafe(
+      'CREATE TRIGGER phr_refuse BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION test_phr_refuse_ledger()',
+    ),
+  ]);
 }
 
 async function restoreLedger(): Promise<void> {
-  await harness.prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS phr_refuse ON audit_events');
-  await harness.prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS test_phr_refuse_ledger()');
+  await harness.prisma.$transaction([
+    harness.prisma.$executeRawUnsafe('LOCK TABLE audit_events IN ACCESS EXCLUSIVE MODE'),
+    harness.prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS phr_refuse ON audit_events'),
+    harness.prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS test_phr_refuse_ledger()'),
+  ]);
 }
 
 beforeAll(async () => {
