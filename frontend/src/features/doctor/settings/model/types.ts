@@ -15,6 +15,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import type { MessageKey } from '@/i18n';
+
 /**
  * Settings domain model — feature-local types for the Doctor Settings &
  * Profile Center. Everything is frontend-only: one structured document per
@@ -42,8 +44,8 @@ export type SettingsSection =
 
 export interface SettingsSectionMeta {
   readonly id: SettingsSection;
-  readonly label: string;
-  readonly description: string;
+  readonly labelKey: MessageKey;
+  readonly descriptionKey: MessageKey;
   readonly icon: LucideIcon;
   /** Nav group header, Stripe/Linear style. */
   readonly group: 'Account' | 'Workspace' | 'System';
@@ -52,96 +54,103 @@ export interface SettingsSectionMeta {
 export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
   {
     id: 'profile',
-    label: 'Profile',
-    description: 'Your professional identity as colleagues and staff see it.',
+    labelKey: 'settings.section.profile',
+    descriptionKey: 'settings.section.profile.description',
     icon: UserRound,
     group: 'Account',
   },
   {
     id: 'verification',
-    label: 'Verification',
-    description: 'The credential documents an administrator reviews to verify you.',
+    labelKey: 'settings.section.verification',
+    descriptionKey: 'settings.section.verification.description',
     icon: BadgeCheck,
     group: 'Account',
   },
   {
     id: 'account',
-    label: 'Account',
-    description: 'Sign-in email, username, phone, and password.',
+    labelKey: 'settings.section.account',
+    descriptionKey: 'settings.section.account.description',
     icon: UserRoundCog,
     group: 'Account',
   },
   {
     id: 'security',
-    label: 'Security',
-    description: 'Two-factor authentication, devices, and active sessions.',
+    labelKey: 'settings.section.security',
+    descriptionKey: 'settings.section.security.description',
     icon: Lock,
     group: 'Account',
   },
   {
     id: 'privacy',
-    label: 'Privacy',
-    description: 'Data sharing, analytics, and your data rights.',
+    labelKey: 'settings.section.privacy',
+    descriptionKey: 'settings.section.privacy.description',
     icon: ShieldCheck,
     group: 'Account',
   },
   {
     id: 'notifications',
-    label: 'Notifications',
-    description: 'Delivery channels and per-category alert preferences.',
+    labelKey: 'settings.section.notifications',
+    descriptionKey: 'settings.section.notifications.description',
     icon: Bell,
     group: 'Workspace',
   },
   {
     id: 'availability',
-    label: 'Availability',
-    description: 'Weekly working hours, breaks, appointment length and buffer.',
+    labelKey: 'settings.section.availability',
+    descriptionKey: 'settings.section.availability.description',
     icon: CalendarClock,
     group: 'Workspace',
   },
   {
     id: 'appearance',
-    label: 'Appearance',
-    description: 'Theme, density, font size, and language.',
+    labelKey: 'settings.section.appearance',
+    descriptionKey: 'settings.section.appearance.description',
     icon: Palette,
     group: 'Workspace',
   },
   {
     id: 'preferences',
-    label: 'Preferences',
-    description: 'Default landing page, formats, timezone, and drafts.',
+    labelKey: 'settings.section.preferences',
+    descriptionKey: 'settings.section.preferences.description',
     icon: Settings2,
     group: 'Workspace',
   },
   {
     id: 'accessibility',
-    label: 'Accessibility',
-    description: 'Motion, contrast, focus indicators, and text scaling.',
+    labelKey: 'settings.section.accessibility',
+    descriptionKey: 'settings.section.accessibility.description',
     icon: Accessibility,
     group: 'Workspace',
   },
   {
     id: 'integrations',
-    label: 'Integrations',
-    description: 'Calendar and meeting tools connected to Medora.',
+    labelKey: 'settings.section.integrations',
+    descriptionKey: 'settings.section.integrations.description',
     icon: Plug,
     group: 'System',
   },
   {
     id: 'activity',
-    label: 'Activity log',
-    description: 'Recent account actions and login history.',
+    labelKey: 'settings.section.activity',
+    descriptionKey: 'settings.section.activity.description',
     icon: Activity,
     group: 'System',
   },
   {
     id: 'about',
-    label: 'About',
-    description: 'Version, help and support, and legal documents.',
+    labelKey: 'settings.section.about',
+    descriptionKey: 'settings.section.about.description',
     icon: Info,
     group: 'System',
   },
 ];
+
+/** The rail's group headings, by the group id each section carries. */
+export const SETTINGS_GROUP_LABELS: Record<SettingsSectionMeta['group'], MessageKey> = {
+  Account: 'settings.group.account',
+  Workspace: 'settings.group.workspace',
+  System: 'settings.group.system',
+};
 
 export function isSettingsSection(value: string): value is SettingsSection {
   return SETTINGS_SECTIONS.some((section) => section.id === value);

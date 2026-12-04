@@ -1,5 +1,5 @@
 /**
- * D-10 — the retention configuration (migration 20261128150000) is
+ * D-10 — the retention configuration (migration 20261205150000) is
  * non-destructive and cannot be turned into deletion without an approval:
  *  - every category is seeded undecided (no action, no period);
  *  - archive/anonymize/delete is refused without a period and a recorded

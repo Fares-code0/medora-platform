@@ -16,7 +16,7 @@
  * `app.ctx_sig = v1.<key id>.<expiry>.<HMAC-SHA256>` over every context
  * setting a policy reads — with `DATABASE_CONTEXT_KEY`, and a RESTRICTIVE
  * policy on every RLS table (`signed_tenant_context`, migration
- * 20261128190000) admits a statement only when `app_rls.context_ok()`
+ * 20261205190000) admits a statement only when `app_rls.context_ok()`
  * verifies that signature against the copy of the key in an owner-only
  * schema. A forged, tampered, expired or unsigned context sees and writes
  * nothing. See docs/multi-hospital/DATABASE_ROLES.md §6.

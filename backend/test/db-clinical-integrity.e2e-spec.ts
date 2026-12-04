@@ -1,11 +1,11 @@
 /**
  * Clinical integrity constraints (WS-D):
- *  - WS4-H1 (20261128141000): the follow-up and date-of-birth CHECKs give the
+ *  - WS4-H1 (20261205141000): the follow-up and date-of-birth CHECKs give the
  *    same answer under every session TimeZone (they are explicit UTC dates);
- *  - WS4-L1 (20261128142000): the exceptional-access approver CHECK is validated;
- *  - WS4-M4 (20261128143000): lab-order and medical-record status triggers
+ *  - WS4-L1 (20261205142000): the exceptional-access approver CHECK is validated;
+ *  - WS4-M4 (20261205143000): lab-order and medical-record status triggers
  *    accept exactly the transitions of the code machines;
- *  - WS4-M6 (20261128144000): a link between clinical rows must name the same
+ *  - WS4-M6 (20261205144000): a link between clinical rows must name the same
  *    patient, legacy (hospital-less) rows included — for new writes only.
  *
  * Negative control: on a database without these migrations the TimeZone,

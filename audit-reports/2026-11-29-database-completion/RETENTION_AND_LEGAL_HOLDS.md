@@ -8,7 +8,7 @@ Status: **deferred by the owner.**
 
 ## 1. Data categories covered and existing behaviour
 
-These are seeded into `public.retention_policies` (migration `20261128150000_retention_policy_config`), every row
+These are seeded into `public.retention_policies` (migration `20261205150000_retention_policy_config`), every row
 with `action = NULL` and `retention_days = NULL`.
 
 | Category | Tables | Today |
@@ -56,7 +56,7 @@ Enforced or prepared at the database level:
 - **The application cannot change a policy.** The runtime role can read `retention_policies` but has no write
   policy; changes go through a reviewed migration.
 - **The application cannot destroy clinical history.** Hard deletes of clinical root and history tables are
-  refused for every application scope (`20261128110100`); patient deactivation is a soft delete.
+  refused for every application scope (`20261205110100`); patient deactivation is a soft delete.
 
 Required of any future destructive job:
 - refuse when the category's period is NULL;

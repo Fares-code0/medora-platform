@@ -34,10 +34,10 @@ REVOKE TEMPORARY ON DATABASE __DATABASE__ FROM PUBLIC;
 -- lock_timeout / statement_timeout (appointment, booking, session, scope
 -- repositories), so it needs a SECURITY DEFINER setter in their place first.
 -- The hole itself is closed in the database by migration
--- 20261128192000_context_reads_statement_stable: every context read verifies
+-- 20261205192000_context_reads_statement_stable: every context read verifies
 -- the signature at the moment it is made.
 
--- Also enforced by migration 20261128110000 (repeated: a restored dump from
+-- Also enforced by migration 20261205110000 (repeated: a restored dump from
 -- PostgreSQL <= 14 brings PUBLIC=UC back).
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
 

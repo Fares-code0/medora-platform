@@ -37,6 +37,8 @@
  * reason, and the type makes it impossible to run one that does not.
  */
 
+import type { QueueHealth } from './queue-health';
+
 /**
  * What one run produced. Scalars only — see the header.
  *
@@ -171,6 +173,14 @@ export interface DeadLetter {
   readonly error: string;
   readonly correlationId: string;
   readonly trigger: JobTrigger;
+  /**
+   * Replay history (ADR-051). All three are `null` until the entry is
+   * replayed; `replayedBy` may become `null` again if that account is
+   * later deleted. A replayed entry is kept, not removed.
+   */
+  readonly replayedAt: Date | null;
+  readonly replayedBy: string | null;
+  readonly replayCorrelationId: string | null;
 }
 
 /** Per-job counters, since boot. */
@@ -181,6 +191,10 @@ export interface JobMetrics {
   /** Attempts that threw, including those a later attempt recovered. */
   readonly failedAttempts: number;
   readonly deadLettered: number;
+  /** Dead letters PostgreSQL refused to store (ADR-051). */
+  readonly deadLetterWriteFailures: number;
+  /** Replays whose claim could not be released after a failure (ADR-051). */
+  readonly replayReleaseFailures: number;
   readonly lastRunAt: Date | null;
   readonly lastDurationMs: number | null;
   readonly lastOutcome: JobOutcome | null;
@@ -207,6 +221,15 @@ export interface JobQueuePort {
   enqueue(name: string, trigger: JobTrigger): Promise<void>;
   /** Begins consuming, and registers the repeatable schedules. */
   start(): Promise<void>;
+  /**
+   * The queue's own health, observed now (#137): broker reachability,
+   * job counts, workers and lag. **Never rejects** and is bounded by
+   * `QUEUE_PROBE_TIMEOUT_MS`: a broker that does not answer is a
+   * `unavailable` result, not an error. Works whether or not `start()` ran,
+   * so a request-serving replica with `JOBS_ENABLED=false` can still see
+   * the queue the worker replicas share.
+   */
+  health(): Promise<QueueHealth>;
   stop(): Promise<void>;
 }
 

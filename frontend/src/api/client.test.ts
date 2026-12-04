@@ -203,6 +203,33 @@ describe('ApiClient', () => {
     });
   });
 
+  it('keeps the machine fieldErrors a 409 carries (#95 reason and slotIndex)', async () => {
+    fetchMock.mockResolvedValue(
+      jsonResponse(
+        {
+          code: 'slot_conflict',
+          detail: 'x',
+          fieldErrors: { reason: ['time_off'], slotIndex: ['1'] },
+        },
+        { status: 409 },
+      ),
+    );
+
+    await expect(new ApiClient(BASE).post('/me/published-slots', {})).rejects.toMatchObject({
+      kind: 'conflict',
+      code: 'slot_conflict',
+      fieldErrors: { reason: ['time_off'], slotIndex: ['1'] },
+    });
+  });
+
+  it('does not invent a wait for a 429 without a readable Retry-After', async () => {
+    fetchMock.mockResolvedValue(jsonResponse({ code: 'rate_limited' }, { status: 429 }));
+    await expect(new ApiClient(BASE).post('/x', {})).rejects.toMatchObject({
+      kind: 'rate_limited',
+      retryAfterSeconds: 0,
+    });
+  });
+
   it('throws an auth error on 401 when no refresh handler is registered', async () => {
     fetchMock.mockResolvedValue(jsonResponse({}, { status: 401 }));
 

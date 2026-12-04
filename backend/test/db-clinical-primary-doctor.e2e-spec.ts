@@ -1,6 +1,6 @@
 /**
  * D-11 — a patient's primary doctor is per hospital (migrations
- * 20261128140000 expand, 20261128140100 contract).
+ * 20261205140000 expand, 20261205140100 contract).
  *
  * Database level, as a real restricted runtime role with tenant context:
  *  - one live primary per (patient, hospital); another hospital's primary is

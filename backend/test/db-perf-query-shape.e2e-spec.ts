@@ -7,7 +7,7 @@
  * 1. `appointments_hospital_starts_idx (hospital_id, starts_at)` exists, is
  *    valid, and is the index the planner picks for the hospital-wide
  *    date-window counts (`AppointmentRepository.adminSummary` /
- *    `.platformCounts`). Migration 20261128160000.
+ *    `.platformCounts`). Migration 20261205160000.
  * 2. AI thread lists never aggregate the whole `ai_messages` table. Prisma's
  *    `_count: { messages }` compiles to `LEFT JOIN (SELECT conversation_id,
  *    COUNT(*) FROM ai_messages WHERE 1=1 GROUP BY …)`, whose cost grows with

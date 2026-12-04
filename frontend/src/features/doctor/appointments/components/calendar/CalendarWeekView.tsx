@@ -1,7 +1,8 @@
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
-import { parseDateKey, groupByDate, todayKey, weekDays, type DateKey } from '../../model/calendar';
+import { clinicToday } from '../../model/booking';
+import { parseDateKey, groupByDate, weekDays, type DateKey } from '../../model/calendar';
 import type { Appointment } from '../../model/types';
 
 import { CalendarAppointmentCard } from './CalendarAppointmentCard';
@@ -12,21 +13,31 @@ import { CalendarAppointmentCard } from './CalendarAppointmentCard';
  * lg so no day is lost on small screens (UX §5.2).
  */
 
+const DAY_LABEL: Intl.DateTimeFormatOptions = {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+};
 
 export function CalendarWeekView({
   date,
   appointments,
   onOpen,
   onOpenDay,
+  timeZone = null,
 }: {
   date: DateKey;
   appointments: readonly Appointment[];
   onOpen: (appointment: Appointment) => void;
   onOpenDay: (date: DateKey) => void;
+  /** The clinic's zone the days are read in (the zone the server windows by); `null` for the device's. */
+  timeZone?: string | null;
 }) {
-  const byDate = groupByDate(appointments);
+  const t = useT();
+  const byDate = groupByDate(appointments, timeZone);
   const days = weekDays(date);
-  const today = todayKey();
+  const today = clinicToday(new Date(), timeZone);
 
   return (
     <div className="overflow-x-auto">
@@ -37,7 +48,7 @@ export function CalendarWeekView({
           return (
             <section
               key={day}
-              aria-label={parseDateKey(day).toDateString()}
+              aria-label={formatDateWith(parseDateKey(day), DAY_LABEL)}
               className={cn(
                 'flex min-h-40 flex-col gap-1.5 rounded-surface border border-border bg-background p-1.5',
                 isToday && 'border-primary bg-primary-subtle',
@@ -46,7 +57,9 @@ export function CalendarWeekView({
               <button
                 type="button"
                 onClick={() => onOpenDay(day)}
-                aria-label={`Open day view for ${parseDateKey(day).toDateString()}`}
+                aria-label={t('appointments.calendar.openDay', {
+                  date: formatDateWith(parseDateKey(day), DAY_LABEL),
+                })}
                 className={cn(
                   'flex items-baseline justify-between rounded-control px-1 text-caption font-semibold',
                   'transition-colors duration-fast hover:text-primary',
@@ -54,7 +67,9 @@ export function CalendarWeekView({
                 )}
               >
                 <span>{formatDateWith(parseDateKey(day), { weekday: 'short' })}</span>
-                <span className="tabular-nums">{formatDateWith(parseDateKey(day), { day: 'numeric' })}</span>
+                <span className="tabular-nums">
+                  {formatDateWith(parseDateKey(day), { day: 'numeric' })}
+                </span>
               </button>
               {dayAppointments.map((appointment) => (
                 <CalendarAppointmentCard
@@ -62,6 +77,7 @@ export function CalendarWeekView({
                   appointment={appointment}
                   density="full"
                   onOpen={onOpen}
+                  timeZone={timeZone}
                 />
               ))}
             </section>

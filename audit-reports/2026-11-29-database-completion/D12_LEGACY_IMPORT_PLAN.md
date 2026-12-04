@@ -9,7 +9,7 @@ or connected to.
 Sources this plan is based on:
 
 - `docs/multi-hospital/LEGACY_ALLERGY_MEDICATION_MIGRATION.md` (design and procedure, WS-D)
-- `backend/prisma/migrations/20261128145000_legacy_clinical_provenance/migration.sql` (ledger and source function)
+- `backend/prisma/migrations/20261205145000_legacy_clinical_provenance/migration.sql` (ledger and source function)
 - `backend/prisma/backfill/legacy-clinical/{dry-run,import,verify}.sql` (operator scripts)
 - `backend/test/db-clinical-legacy-migration.e2e-spec.ts` (synthetic-data test, 5 cases)
 - WS-D implementation report (`impl-wsd.md`, D-12 section)
@@ -31,7 +31,7 @@ reconciliation feature could use.
 
 "Legacy" means a row written before multi-hospital attribution, so `hospital_id IS NULL`. There is one
 definition of it, the SQL function `public.legacy_clinical_source_rows(uuid[])`
-(migration `20261128145000`, lines 95–148). The dry run, the import and the verify script all call it, so
+(migration `20261205145000`, lines 95–148). The dry run, the import and the verify script all call it, so
 they cannot disagree about scope.
 
 | Category | Source table | Legacy predicate | Columns captured in `original` (jsonb) | Status recorded (`source_status`) |
@@ -57,7 +57,7 @@ These are counted by the dry run but **not imported**:
 
 ## 3. Destination: `public.legacy_clinical_entries`
 
-Created by migration `20261128145000` (lines 35–65). It is expand-only: the migration creates the table and
+Created by migration `20261205145000` (lines 35–65). It is expand-only: the migration creates the table and
 imports no rows.
 
 ### 3.1 Columns
@@ -156,7 +156,7 @@ in a conflict is an owner decision (§10).
 ### 6.1 Disposable seeded database: SEED/DEMO DATA, NOT REAL PATIENTS
 
 `medora_d12` was built with the repository's `build-db.sh`: the baseline migrations, plus every migration in
-`20261128110000 … 20261128194000` (26 dirs), plus `npm run db:seed` with `APP_ENV=test`. The dry run was then
+`20261205110000 … 20261205194000` (26 dirs), plus `npm run db:seed` with `APP_ENV=test`. The dry run was then
 run as the owner role with `PGTZ=UTC`. Output:
 
 | category | source_rows | current_per_source | not_current | soft_deleted | patients | already_imported | to_import |
@@ -195,7 +195,7 @@ its own two files.
 WS-D connected to any non-disposable database. The numbers must come from a **read-only dry run in
 production, run by or with the explicit approval of the owner**.
 
-Prerequisite: migration `20261128145000_legacy_clinical_provenance` must be deployed, because the dry run
+Prerequisite: migration `20261205145000_legacy_clinical_provenance` must be deployed, because the dry run
 calls the function it creates. If it is not deployed, run the dry run against a restored copy of a
 production backup that has the migration applied.
 

@@ -1,5 +1,5 @@
 /**
- * RLS write guards (migration 20261128100000_rls_write_guards; database
+ * RLS write guards (migration 20261205100000_rls_write_guards; database
  * security audit 2026-11-28 F-03, F-04, F-05, patient-app audit P-1).
  *
  * Every assertion runs as a real LOGIN role provisioned from
@@ -52,6 +52,7 @@ const ids = {
   hmrA: id(),
   doctorUserA: id(),
   doctorUserB: id(),
+  patientUserA: id(),
   adminX: id(),
   adminY: id(),
   doctorA: id(),
@@ -142,6 +143,7 @@ beforeAll(async () => {
   await seedUser(ids.doctorUserB, 'docb', 'doctor');
   await seedUser(ids.adminX, 'adminx', 'admin');
   await seedUser(ids.adminY, 'adminy', 'admin');
+  await seedUser(ids.patientUserA, 'pata', 'patient');
 
   await owner.query(
     `INSERT INTO patients (id, public_id, mrn, full_name, date_of_birth, gender, blood_type, phone, updated_at)
@@ -252,7 +254,7 @@ afterAll(async () => {
   await owner.query('DELETE FROM doctors WHERE id = $1', [ids.doctorA]);
   await owner.query('DELETE FROM hospital_medical_records WHERE id = $1', [ids.hmrA]);
   await owner.query('DELETE FROM patients WHERE id = $1', [ids.patientA]);
-  await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[ids.doctorUserA, ids.doctorUserB, ids.adminX, ids.adminY]]);
+  await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[ids.doctorUserA, ids.doctorUserB, ids.adminX, ids.adminY, ids.patientUserA]]);
   await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[ids.hospitalA, ids.hospitalB]]);
   await withRoleProvisioningLock(owner, async () => {
     await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
@@ -297,7 +299,7 @@ describe('read-only controlled access never writes a child clinical row (F-03)',
 });
 
 describe('patient scope never reaches the internal clinical record (P-1, F-05)', () => {
-  const patient = () => ({ scope: 'patient', patientId: ids.patientA });
+  const patient = () => ({ scope: 'patient', patientId: ids.patientA, userId: ids.patientUserA });
 
   it.each([
     ['medical_records', 'id', () => ids.recordA],
@@ -334,8 +336,10 @@ describe('patient scope never reaches the internal clinical record (P-1, F-05)',
     expect(
       await count(
         patient(),
-        `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'patient request' WHERE id = $1`,
-        [ids.appointmentA],
+        // As patient-booking cancel() writes it: the patient's own user as
+        // `updated_by` (20261204140000 refuses an unattributed cancel).
+        `UPDATE appointments SET status = 'cancelled', cancelled_reason = 'patient request', updated_by = $2 WHERE id = $1`,
+        [ids.appointmentA, ids.patientUserA],
       ),
     ).toBe(1);
   });
@@ -428,10 +432,12 @@ describe('coverage', () => {
         GROUP BY tablename`,
     );
     const guarded = new Map(rows.rows.map((r) => [r.tablename, r.cmds]));
+    // The children: since 20261204130000 (#69, #85) each has a `<child>_read`
+    // policy over its parent in place of the old `FOR ALL <child>_via_<parent>`.
     const children = await owner.query<{ tablename: string }>(
-      `SELECT DISTINCT tablename FROM pg_policies
-        WHERE schemaname = 'public' AND cmd = 'ALL'
-          AND (policyname ~ '_via_(medical_records|lab_orders|prescriptions|appointments)$' OR policyname ~ '_via_patient$')`,
+      `SELECT DISTINCT p.tablename FROM pg_policies p
+        WHERE p.schemaname = 'public' AND p.cmd = 'SELECT' AND p.policyname = p.tablename || '_read'
+          AND (p.qual ~ 'FROM (public\\.)?(medical_records|lab_orders|prescriptions|appointments|patients) p\\M')`,
     );
     expect(children.rows.length).toBeGreaterThanOrEqual(22);
     for (const { tablename } of children.rows) {

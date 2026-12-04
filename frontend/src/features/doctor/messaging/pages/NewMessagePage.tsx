@@ -10,7 +10,7 @@ import { ContentHeader, PageContainer } from '@/components/layout';
 import { SearchBar } from '@/components/patterns';
 import { Avatar, Breadcrumb, Button, Card, Tabs, Textarea } from '@/components/ui';
 import type { Contact, ContactRole, Presence } from '@/features/shared-domain/conversations';
-import { useT, type MessageKey, type TranslateFn } from '@/i18n';
+import { isolate, useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
@@ -222,11 +222,11 @@ function SelectStep({
               aria-label={
                 recipient.group === 'patients'
                   ? t('newMessage.selectPatient', {
-                      name: recipient.contact.name,
+                      name: isolate(recipient.contact.name),
                       id: recipient.contact.patientId,
                     })
                   : t('newMessage.selectColleague', {
-                      name: recipient.contact.name,
+                      name: isolate(recipient.contact.name),
                       role: roleLabel(recipient.contact),
                     })
               }

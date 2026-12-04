@@ -8,6 +8,8 @@
  * and unlink revoking the account's sessions.
  */
 
+import { randomBytes } from 'node:crypto';
+
 import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -33,9 +35,12 @@ import {
   type PatientRecord,
 } from './support/patient-fixture';
 import { body as mailBody } from './support/smtp-sink';
+import { ConfigService } from '../src/config';
 import { Prisma } from '../src/generated/prisma/client';
 import { PatientAccountLinkRepository } from '../src/modules/patients/repositories/patient-account-link.repository';
 import { deriveLinkCodeKey, hashLinkCode } from '../src/modules/patients/services/link-code';
+import { runAsSystem, runWithTenantContext } from '../src/shared/database';
+import { JobRegistry } from '../src/shared/jobs';
 
 const PREFIX = '/api/v1';
 const PASSWORD = 'Medora123!';
@@ -683,15 +688,23 @@ describe('a refused code is indistinguishable from an unknown one (D3)', () => {
     const pat = await patientAccount('d3-gone');
     const { code } = await issue(pat.token);
     const repository = harness.app.get(PatientAccountLinkRepository);
-
-    const outcome = await repository.link({
-      codeHash: sha256(code),
-      patientId: '00000000-0000-4000-8000-000000000000',
-      hospitalId: '00000000-0000-4000-8000-000000000000',
-      actorId: pat.userId,
-      now: new Date(),
-      audit: () => Promise.resolve(),
+    // As production calls it: reception's own hospital context (D-02: the
+    // link-code definer functions refuse anything but a hospital user).
+    const reception = await harness.prisma.user.findUniqueOrThrow({
+      where: { email: testEmail('admin-a') },
+      select: { id: true },
     });
+
+    const outcome = await runWithTenantContext({ scope: 'hospital', hospitalId: hospitalA, userId: reception.id }, () =>
+      repository.link({
+        codeHash: sha256(code),
+        patientId: '00000000-0000-4000-8000-000000000000',
+        hospitalId: '00000000-0000-4000-8000-000000000000',
+        actorId: reception.id,
+        now: new Date(),
+        audit: () => Promise.resolve(),
+      }),
+    );
 
     expect(outcome).toEqual({ kind: 'patient_gone' });
     await expectConsumed(code);
@@ -798,5 +811,99 @@ describe('genuine clinical relationship required to link and unlink (D4)', () =>
     // records[0] is related to hospital A only.
     expect((await link(adminB, records[0]!.publicId, code)).status).toBe(404);
     expect((await unlinkRequest(adminB, records[0]!.publicId)).status).toBe(404);
+  });
+});
+
+describe('link-code purge (#87, patients.link-code-purge)', () => {
+  const MIN = 60_000;
+  const DAY = 24 * 60 * MIN;
+
+  /** Plants a row with a self-consistent history (the table's CHECKs order the columns). */
+  async function plant(
+    userId: string,
+    createdAgoMs: number,
+    kind: 'unused' | 'spent',
+    codeHash: string = randomBytes(32).toString('hex'),
+  ): Promise<string> {
+    const createdAt = new Date(Date.now() - createdAgoMs);
+    const row = await harness.prisma.patientAccountLinkCode.create({
+      data: {
+        userId,
+        codeHash,
+        createdAt,
+        expiresAt: new Date(createdAt.getTime() + 15 * MIN),
+        usedAt: kind === 'spent' ? new Date(createdAt.getTime() + 5 * MIN) : null,
+      },
+      select: { id: true },
+    });
+    return row.id;
+  }
+
+  async function present(ids: Record<string, string>): Promise<string[]> {
+    const rows = await harness.prisma.patientAccountLinkCode.findMany({
+      where: { id: { in: Object.values(ids) } },
+      select: { id: true },
+    });
+    const found = new Set(rows.map((row) => row.id));
+    return Object.keys(ids)
+      .filter((name) => found.has(ids[name]!))
+      .sort();
+  }
+
+  /** Runs the registered job as the runner does (system scope), with the retention under test. */
+  async function runJob(retentionDays: number | null): Promise<unknown> {
+    const spy = vi
+      .spyOn(harness.app.get(ConfigService), 'linkCodeSpentRetentionDays', 'get')
+      .mockReturnValue(retentionDays);
+    try {
+      const job = harness.app.get(JobRegistry).findRunnable('patients.link-code-purge');
+      expect(job).not.toBeNull();
+      return await runAsSystem(
+        async () =>
+          await job!.handler({ now: new Date(), attempt: 1, trigger: 'schedule', correlationId: 'purge-test' }),
+      );
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('purges by rule, keeps what is live or inside its window, and leaves linking intact', async () => {
+    await unlinkAll();
+    const [a, b, c, d] = await Promise.all(['purge-a', 'purge-b', 'purge-c', 'purge-d'].map(patientAccount));
+    const liveCode = 'PURGEABC';
+    const ids = {
+      expiredOld: await plant(a!.userId, 3 * 60 * MIN, 'unused'), // expired 2h45m ago
+      live: await plant(b!.userId, 1 * MIN, 'unused', sha256(liveCode)), // valid 14 more minutes
+      justExpired: await plant(c!.userId, 45 * MIN, 'unused'), // expired 30 min ago, inside the grace
+      spentOld: await plant(d!.userId, 45 * DAY, 'spent'),
+      spentRecent: await plant(d!.userId, 5 * DAY, 'spent'),
+    };
+
+    // Retention unset: only the expired unused row goes; spent rows are kept.
+    expect(await runJob(null)).toMatchObject({ spent: 0 });
+    expect(await present(ids)).toEqual(['justExpired', 'live', 'spentOld', 'spentRecent']);
+
+    // Retention 30 days: the old spent row goes, the recent one stays.
+    expect(await runJob(30)).toEqual({ expired: 0, spent: 1 });
+    expect(await present(ids)).toEqual(['justExpired', 'live', 'spentRecent']);
+
+    // Idempotent: the second run finds nothing.
+    expect(await runJob(30)).toEqual({ expired: 0, spent: 0 });
+    expect(await present(ids)).toEqual(['justExpired', 'live', 'spentRecent']);
+
+    // The surviving live code still links; the purge never touched it.
+    await link(adminA, records[0]!.publicId, liveCode).expect(200);
+    expect((await harness.prisma.patientAccountLinkCode.findUniqueOrThrow({ where: { id: ids.live } })).usedAt).not.toBeNull();
+
+    // Unlinking, and issuing a fresh code, work after a purge.
+    await request(harness.server)
+      .delete(`${PREFIX}/patients/${records[0]!.publicId}/account-link`)
+      .set(as(adminA))
+      .expect(200);
+    const fresh = await patientAccount('purge-e');
+    const { code } = await issue(fresh.token);
+    await link(adminA, records[1]!.publicId, code).expect(200);
+    await runJob(30);
+    expect(await harness.prisma.patientAccountLinkCode.count({ where: { userId: fresh.userId } })).toBe(1);
   });
 });

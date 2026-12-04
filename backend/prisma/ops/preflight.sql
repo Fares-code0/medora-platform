@@ -302,7 +302,7 @@ BEGIN
   -- ── 8b. Invalid indexes ─────────────────────────────────────────────────
   -- A CREATE INDEX CONCURRENTLY that failed leaves an INVALID index behind,
   -- and a retried `… IF NOT EXISTS` migration then skips it silently
-  -- (e.g. 20261128160000). Drop and re-create it (CONCURRENTLY) by hand.
+  -- (e.g. 20261205160000). Drop and re-create it (CONCURRENTLY) by hand.
   SELECT string_agg(i.indexrelid::regclass::text, ', ' ORDER BY i.indexrelid::regclass::text) INTO v_list
     FROM pg_catalog.pg_index i
     JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid
@@ -312,7 +312,7 @@ BEGIN
     v_fail := v_fail || ('INVALID index(es) (failed concurrent build): ' || v_list);
   END IF;
 
-  -- ── 9. Signed tenant context key (WS-A, 2026112819xxxx) ─────────────────
+  -- ── 9. Signed tenant context key (WS-A, 2026120519xxxx) ─────────────────
   IF to_regclass('app_rls_private.context_key') IS NULL THEN
     RAISE NOTICE 'SKIP signed tenant context not installed (app_rls_private.context_key absent)';
   ELSE

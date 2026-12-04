@@ -1,6 +1,6 @@
 /**
  * Mid-statement context forgery (independent review 2026-11-29, CRITICAL-1 /
- * HIGH-1; migration 20261128192000_context_reads_statement_stable).
+ * HIGH-1; migration 20261205192000_context_reads_statement_stable).
  *
  * `set_config()` is an ordinary function, so one statement can change its own
  * `app.*` settings part-way through — on row 2 of a sub-select — after the
@@ -10,7 +10,7 @@
  * signed by the application's signer and signing ENFORCED. Every one must
  * fail closed: row 2 (after the flip) gains nothing that row 1 did not have.
  *
- * Negative control: run against a database without 20261128192000 and the
+ * Negative control: run against a database without 20261205192000 and the
  * forged rows come back (see the WS-A report).
  */
 
@@ -301,7 +301,7 @@ describe('a context changed mid-statement gains nothing (CRITICAL-1)', () => {
 
   it('a patient cannot write an anonymous audit event by flipping app.user_id mid-statement (re-review MEDIUM-R1)', async () => {
     // After the flip the acting user reads NULL, and a NULL actor used to pass
-    // "the actor is the acting user". The row guard (20261128194000) refuses
+    // "the actor is the acting user". The row guard (20261205194000) refuses
     // any row write whose context no longer verifies.
     const state = await sqlState(
       patientA,
@@ -369,7 +369,8 @@ describe('the catalog (CRITICAL-1)', () => {
                           AND (coalesce(qual, '') || ' ' || coalesce(with_check, '')) ~ ('app_rls\\.' || f.proname || '\\(')))`,
     );
     expect(bad.rows).toEqual([]);
-  });
+    // A correlated regex scan over every policy's text: ~5 s on a developer machine.
+  }, 30_000);
 
   it('reads the context settings only inside the verifying functions', async () => {
     const readers = await owner.query<{ f: string }>(

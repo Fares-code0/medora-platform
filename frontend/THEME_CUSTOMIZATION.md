@@ -258,4 +258,4 @@ export **both** CSS and TypeScript, and paste each into its token file.
 - [ ] Status colours still mean what they meant: confirmed is green, pending amber, error red.
 - [ ] The AI accent is still distinguishable from primary (Ask AI button, AI badge).
 - [ ] Charts: pale series 4 and 5 still have a visible edge.
-- [ ] Login brand panel (`frontend/src/features/auth/layout/BrandPanel.css`) is a fixed dark canvas by design; it doesn't follow tokens.
+- [ ] Sign-in screens (`AuthLayout`) sit on `bg-background` with the card on `bg-surface`; both follow the theme.

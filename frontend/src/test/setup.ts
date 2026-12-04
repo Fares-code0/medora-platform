@@ -21,6 +21,14 @@ import { ANNOUNCER_ATTRIBUTE } from '@/app/providers/toast-announcer';
 MotionGlobalConfig.skipAnimations = true;
 
 /*
+ * The suite runs with mocks on, and a mock build refuses every `ApiClient`
+ * request (owner decision M1). HTTP-adapter tests drive the real client against
+ * a stubbed `fetch`, so the guard is stepped aside here; the suites that prove
+ * the guard (`configs/demo-isolation.test.ts`) switch it back on.
+ */
+(globalThis as Record<symbol, unknown>)[Symbol.for('medora.mockTransportBypassForTests')] = true;
+
+/*
  * The toast announcer (F-18) repeats every toast's title and description in
  * a visually hidden live region, by design — that copy is what a screen
  * reader hears. Text queries aimed at the visible toast would otherwise find

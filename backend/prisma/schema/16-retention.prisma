@@ -1,5 +1,5 @@
 // Retention configuration (D-10, non-destructive) — migration
-// 20261128150000_retention_policy_config.
+// 20261205150000_retention_policy_config.
 //
 // One row per data category: where it lives, what happens to it today, and
 // the owner's decision once made. `action` and `retentionDays` are NULL until

@@ -2,6 +2,7 @@ import { ArrowRight, HardDrive } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
 import { Progress, Skeleton } from '@/components/feedback';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import { formatDate } from '../administration.meta';
@@ -48,15 +49,19 @@ export function StorageUsageCard({
   menu,
   className,
 }: StorageUsageCardProps) {
+  const t = useT();
   return (
     <Panel
-      title="Storage & usage"
+      title={t('adminOverview.widget.storage.title')}
       menu={menu}
       className={className}
       description={
         platform
-          ? `${platform.license.plan} plan · renews ${formatDate(platform.license.renewsOn)}`
-          : 'Storage and licence headroom.'
+          ? t('adminOverview.storage.plan', {
+              plan: platform.license.plan,
+              date: formatDate(platform.license.renewsOn),
+            })
+          : t('adminOverview.storage.fallback')
       }
       icon={HardDrive}
       tone="info"
@@ -65,7 +70,7 @@ export function StorageUsageCard({
           to={routes.admin.settings('integrations')}
           className="inline-flex shrink-0 items-center gap-1 rounded-control text-caption font-semibold text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
         >
-          Manage
+          {t('adminOverview.storage.manage')}
           <ArrowRight aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} />
         </Link>
       }
@@ -94,21 +99,28 @@ function Gauges({ platform }: { platform: PlatformStatus }) {
   const { system, license } = platform;
   const storagePercent = safePercent(system.storageUsedGb, system.storageTotalGb);
   const seatsPercent = safePercent(license.seatsUsed, license.seatsTotal);
+  const t = useT();
 
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <Progress value={storagePercent} label="Storage" showValue />
+        <Progress value={storagePercent} label={t('adminOverview.storage.storage')} showValue />
         {/* The percentage alone cannot be planned against: 60% of 1 TB and 60%
             of 10 GB are different problems. */}
         <p className="mt-1 text-caption text-text-tertiary tabular-nums">
-          {system.storageUsedGb} GB of {system.storageTotalGb} GB used
+          {t('adminOverview.storage.used', {
+            used: system.storageUsedGb,
+            total: system.storageTotalGb,
+          })}
         </p>
       </div>
       <div>
-        <Progress value={seatsPercent} label="Seats" showValue />
+        <Progress value={seatsPercent} label={t('adminOverview.storage.seats')} showValue />
         <p className="mt-1 text-caption text-text-tertiary tabular-nums">
-          {license.seatsUsed} of {license.seatsTotal} licensed seats
+          {t('adminOverview.storage.seatsUsed', {
+            used: license.seatsUsed,
+            total: license.seatsTotal,
+          })}
         </p>
       </div>
     </div>

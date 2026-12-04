@@ -24,6 +24,7 @@ import { SmtpMailer } from '../../src/shared/mail/smtp.mailer';
 import { Client } from 'pg';
 
 import { installContextKey } from './context-key';
+import { proveRuntimeRole, runtimeConfigService, runtimeUrlFor } from './runtime-role';
 import { SmtpSink } from './smtp-sink';
 
 /**
@@ -113,6 +114,13 @@ export interface HarnessOptions {
    * is *about* the layering turns this on.
    */
   readonly realPolicySource?: boolean;
+  /**
+   * Why this harness may keep the owner connection under
+   * `npm run test:e2e:runtime-role` (#136). Without it, that mode refuses to
+   * boot an application that is not the restricted role. Only for a suite
+   * that builds a database of its own, where the role does not exist.
+   */
+  readonly ownerConnectionReason?: string;
 }
 
 export async function createAuthHarness(
@@ -135,10 +143,9 @@ export async function createAuthHarness(
   const ownerEnv = loadEnv();
   // Only on the database the role was provisioned in: a suite that builds a
   // database of its own (a fresh deployment, an isolated copy) has no
-  // runtime role there and keeps the owner connection.
-  const runtimeUrl = sameDatabase(process.env['E2E_RUNTIME_DATABASE_URL'], ownerEnv.DATABASE_URL)
-    ? process.env['E2E_RUNTIME_DATABASE_URL']
-    : undefined;
+  // runtime role there. In the required mode (#136) that is no longer a silent
+  // fallback: it needs `ownerConnectionReason`, and is listed in the summary.
+  const runtimeUrl = runtimeUrlFor(ownerEnv.DATABASE_URL, `createAuthHarness(${suite})`, options.ownerConnectionReason);
   if (runtimeUrl !== undefined && runtimeUrl !== '') {
     // D-01: the database enforces signed context, as production does.
     const keyOwner = new Client({ connectionString: ownerEnv.DATABASE_URL.replace(/\?.*$/, '') });
@@ -148,9 +155,7 @@ export async function createAuthHarness(
     } finally {
       await keyOwner.end();
     }
-    builder = builder.overrideProvider(ConfigService).useValue(
-      new ConfigService({ ...ownerEnv, DATABASE_URL: runtimeUrl, DATABASE_TENANT_CONTEXT: true }),
-    );
+    builder = builder.overrideProvider(ConfigService).useValue(runtimeConfigService(runtimeUrl));
   }
 
   if (options.realPolicySource !== true) {
@@ -204,6 +209,18 @@ export async function createAuthHarness(
   // supertest never starts or stops anything and the two cannot race.
   // `app.close()` in `close()` below releases the port.
   await app.listen(0, '127.0.0.1');
+  // Fail-closed (#136): in the required mode this throws unless the booted
+  // application's own connection is the NOSUPERUSER, NOBYPASSRLS role. The
+  // exempt (owner-connection) harnesses are not asked.
+  if (runtimeUrl !== undefined) {
+    try {
+      await proveRuntimeRole(app, `createAuthHarness(${suite})`);
+    } catch (error) {
+      await app.close();
+      await sink.stop();
+      throw error;
+    }
+  }
 
   // Fixtures go through the owner (RLS does not bind it, by design); in the
   // default mode that is the application's own connection.
@@ -691,11 +708,4 @@ export function asJob<T extends object>(service: T): T {
         runAsSystem(async () => await (value as (...a: unknown[]) => unknown).apply(target, args));
     },
   });
-}
-
-function sameDatabase(runtimeUrl: string | undefined, ownerUrl: string): boolean {
-  if (runtimeUrl === undefined || runtimeUrl === '') return false;
-  const a = new URL(runtimeUrl);
-  const b = new URL(ownerUrl);
-  return a.host === b.host && a.pathname === b.pathname;
 }

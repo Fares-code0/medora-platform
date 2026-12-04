@@ -47,9 +47,43 @@ export {
 
 export { DEFAULT_RETRY, FREQUENT_RETRY, backoffDelayMs } from './retry-policy';
 
+export {
+  classifySchedulerOwnership,
+  type SchedulerOwnership,
+  type SchedulerTopology,
+} from './job-topology';
+
+export {
+  QUEUE_BACKLOG_DEGRADED_MS,
+  QUEUE_PROBE_TIMEOUT_MS,
+  classifyQueueHealth,
+  type QueueHealth,
+  type QueueHealthReason,
+  type QueueHealthStatus,
+  type QueueJobCounts,
+  type QueueObservation,
+} from './queue-health';
+
 export { JobRegistry } from './job-registry.service';
 export { JobMetricsService } from './job-metrics.service';
-export { DeadLetterStore, DEAD_LETTER_CAPACITY } from './dead-letter.store';
-export { JobRunner, messageOf, REAL_HOOKS, type RunHooks, type RunReport } from './job-runner.service';
+export {
+  DeadLetterStore,
+  DEAD_LETTER_CAPACITY,
+  InMemoryDeadLetterStore,
+  type DeadLetterInput,
+  type ReplayClaim,
+} from './dead-letter.store';
+export { PrismaDeadLetterStore } from './prisma-dead-letter.store';
+export { PrismaScheduleLeaseStore } from './prisma-schedule-lease.store';
+export {
+  SCHEDULE_LEASE_RENEW_MS,
+  SCHEDULE_LEASE_RETENTION_DAYS,
+  SCHEDULE_LEASE_TTL_MS,
+  ScheduleLeaseStore,
+  scheduleLeaseInstanceId,
+  type ScheduleLeaseOptions,
+} from './schedule-lease';
+export { DEAD_LETTER_ERROR_MAX_CHARS, classifyFailure, describeFailure, sanitizeDeadLetterError } from './dead-letter-redaction';
+export { JobRunner, JobTimeoutError, messageOf, REAL_HOOKS, type RunHooks, type RunReport } from './job-runner.service';
 export { InlineJobQueue } from './inline-job-queue';
 export { JobsKernelModule } from './jobs-kernel.module';

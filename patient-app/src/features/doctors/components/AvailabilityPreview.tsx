@@ -60,9 +60,9 @@ export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewPro
   const { formatDate, formatTime } = useDateFormat();
   const t = useT();
   /**
-   * The clinic's zone (the device's when the server names none): the week
-   * ends at the clinic's midnight and every time below reads in its zone,
-   * as the booking flow it opens does.
+   * The platform zone (the device's when the server names none) bounds the
+   * week — no hospital is known before the slots arrive. Every time below
+   * reads in its own slot's `hospital.timezone`, as the booking flow does.
    */
   const { zone, settled } = useClinicTimezone();
 
@@ -120,8 +120,9 @@ export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewPro
             key={slot.id}
             testID={`doctor-availability-${slot.id}`}
             label={t('doctor.availability.slot', {
-              date: formatDate(slot.startsAt, zone),
-              time: formatTime(slot.startsAt, zone),
+              // Each time in its own hospital's zone (issue #41).
+              date: formatDate(slot.startsAt, slot.hospital.timezone),
+              time: formatTime(slot.startsAt, slot.hospital.timezone),
             })}
             onPress={() => onPick(slot.startsAt)}
           />

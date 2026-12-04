@@ -47,7 +47,7 @@ model PatientDoctorAssignment {
   doctorEmployment DoctorEmployment? @relation(fields: [doctorEmploymentId, hospitalId, doctorId], references: [id, hospitalId, doctorId], onDelete: Restrict, map: "patient_doctor_assignments_doctor_employment_fkey")
 
   /// D-11: one live primary per patient **per hospital** (migration
-  /// 20261128140000); rows without a hospital (legacy, §2.12) keep at most
+  /// 20261205140000); rows without a hospital (legacy, §2.12) keep at most
   /// one live legacy primary among themselves. History is unconstrained.
   @@unique([patientId, hospitalId], where: raw("((role)::text = 'primary'::text) AND (revoked_at IS NULL) AND (hospital_id IS NOT NULL)"), map: "patient_doctor_assignments_one_live_primary_per_hospital")
   @@unique([patientId], where: raw("((role)::text = 'primary'::text) AND (revoked_at IS NULL) AND (hospital_id IS NULL)"), map: "patient_doctor_assignments_one_live_legacy_primary")
@@ -167,7 +167,7 @@ model Appointment {
   @@index([startsAt], where: raw("status = 'pending'"), map: "appointments_pending_idx")
   @@index([hospitalId, hospitalDepartmentId], map: "appointments_hospital_department_idx")
   /// Hospital-wide date-window aggregates (admin summary, platform counts);
-  /// migration 20261128160000 (built CONCURRENTLY, alone in its migration).
+  /// migration 20261205160000 (built CONCURRENTLY, alone in its migration).
   @@index([hospitalId, startsAt], map: "appointments_hospital_starts_idx")
   @@map("appointments")
 }
@@ -208,6 +208,10 @@ model AppointmentEvent {
   actor       User?       @relation("AppointmentEventActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([appointmentId, occurredAt(sort: Desc)])
+  /// #174: one patient-attributed CANCEL event per appointment (the RLS
+  /// policy's read-before-insert is not race-proof, nor multi-row-proof).
+  /// Staff and system CANCEL events are outside the predicate.
+  @@unique([appointmentId], where: raw("((action = 'cancel'::appointment_action) AND ((detail ->> 'by'::text) = 'patient'::text))"), map: "appointment_events_one_patient_cancel")
   @@map("appointment_events")
 }
 
@@ -302,7 +306,7 @@ model SatisfactionSurvey {
   comment     String?
   submittedAt DateTime @default(now()) @map("submitted_at") @db.Timestamptz(3)
 
-  /// D-07 (migration 20261128122000): the rated appointment's hospital,
+  /// D-07 (migration 20261205122000): the rated appointment's hospital,
   /// derived by trigger on every write — never set by a writer. RLS reads it.
   hospitalId String? @map("hospital_id") @db.Uuid
 

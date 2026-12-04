@@ -320,6 +320,23 @@ describe('bookingFailureFrom — what a refusal means for the form', () => {
     expect(failure.kind === 'slot' && failure.message).toMatch(expected);
   });
 
+  it('reads 409 appointment_limit_reached as the patient limit, not a slot problem (#101 D1)', () => {
+    const failure = bookingFailureFrom(
+      { kind: 'conflict', code: 'appointment_limit_reached', detail: 'limit' },
+      '10:00',
+    );
+    expect(failure.kind).toBe('general');
+    expect(failure).toMatchObject({ title: 'The appointment was not booked' });
+    expect(failure.kind === 'general' && failure.message).not.toMatch(/slot|working hours/i);
+  });
+
+  it('does not invent a wait for a 429 that named none', () => {
+    const failure = bookingFailureFrom({ kind: 'rate_limited', retryAfterSeconds: 0 }, '10:00');
+    expect(failure.kind === 'general' && failure.message).toBe(
+      'Wait a moment, then try again. Your entries are unchanged.',
+    );
+  });
+
   it('places 422 field errors on their fields', () => {
     const failure = bookingFailureFrom(
       {

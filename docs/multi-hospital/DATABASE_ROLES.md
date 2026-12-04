@@ -125,6 +125,118 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    patient read path, so it needs the same approval as the migration. Ship it as a **new** migration (a
    later timestamp, same SQL) so that `_prisma_migrations` stays truthful. Never edit or delete the
    applied R-02 migration.
+9. **Migration `20261204130000_rls_clinical_write_policies` (#69, #85): run the pre-apply check first.**
+   As the owner role, before `db:deploy` reaches it:
+
+   ```bash
+   psql "<owner connection>" -v ON_ERROR_STOP=1 -f backend/prisma/roles/rls-clinical-write-preapply-check.sql
+   ```
+
+   Read-only; prints `RLS clinical write pre-apply checks passed`. Any `RLS write check N failed` means
+   **stop**: the policies the migration drops are not the expected ones. Rollback:
+   `backend/prisma/rollbacks/20261204130000_rls_clinical_write_policies.down.sql` restores the previous
+   policies exactly (it reopens patient-scope and controlled-access writes); ship it as a **new** migration,
+   as in step 8. The check also refuses a table with row level security disabled, or a policy that does
+   not apply `TO PUBLIC` (check 5).
+10. **Migration `20261204140000_rls_patient_cancel_attribution` (#169 review L-a, L-b).** Applies after
+   step 9 and needs no pre-apply check: it replaces three policies that step 9's migration created
+   (`appointments_update`, `appointment_events_insert`, `appointment_reschedule_proposals_update`) inside
+   one transaction, and a `DROP POLICY` on a missing policy aborts it. A patient's cancel must name the
+   patient as `updated_by`, its CANCEL event must carry the patient as `actor_id` and `detail.by =
+   'patient'`, with one CANCEL event per appointment, and a pending proposal may be expired only on an
+   appointment the patient has cancelled. It adds `app_rls.own_appointment_has_cancel_event(uuid)`
+   (SECURITY DEFINER, no PUBLIC EXECUTE; granted to the roles that may insert `appointment_events`).
+   Rollback: `backend/prisma/rollbacks/20261204140000_rls_patient_cancel_attribution.down.sql` restores
+   step 9's three policies exactly and drops the helper; ship it as a **new** migration, as in step 8.
+   - **Any role later given INSERT on `appointment_events` also needs EXECUTE on the helper.** PostgreSQL
+     checks it whenever the policy is evaluated, staff inserts included, so without it every insert by
+     that role fails (closed, but an outage). `provision-runtime-role.sql` grants it to the runtime role.
+   - **An environment that applied step 9 before check 5 existed** has never run check 5. Once, as the
+     owner, after `db:deploy`, confirm that both queries return no rows:
+
+     ```sql
+     SELECT c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace
+        AND c.relname IN ('appointments','appointment_events','appointment_reschedule_proposals','patients')
+        AND NOT c.relrowsecurity;
+     SELECT c.relname, p.polname FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND p.polroles <> ARRAY[0]::oid[];
+     ```
+
+     The full table list is check 5 of `rls-clinical-write-preapply-check.sql`.
+11. **Migration `20261204150000_appointment_events_one_patient_cancel` (#174).** Applies after step 10.
+   Adds the partial unique index `appointment_events_one_patient_cancel` on `(appointment_id)` where
+   `action = 'cancel' AND detail ->> 'by' = 'patient'`: step 10's "one CANCEL event" probe is a read
+   before the insert, which two concurrent patient transactions, or one multi-row INSERT, both pass. Staff
+   and system CANCEL events are outside the predicate. Before deploying, as the owner, confirm this returns
+   no rows (the migration itself aborts, changing nothing, if it does):
+
+   ```sql
+   SELECT appointment_id, count(*) FROM public.appointment_events
+    WHERE action = 'cancel' AND detail ->> 'by' = 'patient'
+    GROUP BY appointment_id HAVING count(*) > 1;
+   ```
+
+   The build takes a SHARE lock on `appointment_events` (reads continue, event inserts wait) with a 10 s
+   `lock_timeout`; if the timeout expires the migration aborts cleanly and can be re-run. Rollback:
+   `backend/prisma/rollbacks/20261204150000_appointment_events_one_patient_cancel.down.sql`, shipped as a
+   **new** migration together with removing the `@@unique` from `07-scheduling.prisma`.
+
+## Running the e2e suite as the runtime role (#136)
+
+The `backend` CI job runs the e2e suite as the database **owner**, which RLS does not bind. The
+restricted role is therefore exercised by a separate required job, `backend-runtime-role`
+(`.github/workflows/ci.yml`), that the `ci` aggregate gate also waits for. It runs for the same
+changes as `backend` (`needs.changes.outputs.backend`); a skipped job is accepted, a failed one is not.
+
+What the job does, in order, against its **own** `postgres:16-alpine` and `redis:7-alpine` services (a
+database created empty for the job and discarded with the runner, never one that outlives it):
+
+1. `npm ci`, then the owner-only setup: `npm run db:deploy`, `npm run db:seed`.
+2. `npm run test:e2e:runtime-role` (`backend/test/support/run-e2e-as-runtime-role.ts`), which:
+   - provisions a LOGIN role from `prisma/roles/provision-runtime-role.sql` under a per-run name
+     (`medora_e2e_app_runtime_<suffix>`; roles are cluster-wide), logging the step that failed if
+     provisioning fails, and asserts `rolsuper` and `rolbypassrls` are both false;
+   - runs the whole `backend/test/` directory with `E2E_RUNTIME_DATABASE_URL` set, so every harness boots
+     the application as that role with `DATABASE_TENANT_CONTEXT=true`, while migrations, fixtures,
+     cleanup and assertions keep the owner connection;
+   - sets `E2E_REQUIRE_RUNTIME_ROLE=true`, then prints a summary (applications that proved the role,
+     exempt boots with their reasons, the owner-connection spec list) and drops the role in `finally`.
+
+**No silent fallback.** With `E2E_REQUIRE_RUNTIME_ROLE=true`, every application booted through
+`createAuthHarness` or `withRuntimeRole` (`backend/test/support/runtime-role.ts`) queries
+`current_user, rolsuper, rolbypassrls` through **its own** Prisma connection after boot and fails the
+suite unless it is the runtime role, NOSUPERUSER and NOBYPASSRLS. A harness that cannot use the role
+(it builds a database of its own) must pass `ownerConnectionReason`; a spec that boots Nest or Prisma by
+hand must wrap each boot in `withRuntimeRole(...)` followed by `proveRuntimeRole`, or its file must be listed
+in `OWNER_CONNECTION_SPECS` with a reason; a hand-built Prisma client must be listed in
+`DATABASE_CLIENT_FILES`. `runtime-role-coverage.e2e-spec.ts` checks this per boot over all of `test/`
+(support files and subdirectories included) and fails, in the ordinary suite too, otherwise.
+The authorization specs (`authz-matrix`, `authz-repositories`, `hospital-context`,
+`hospital-patient-scope`) run their code under test as the runtime role, with fixtures written through
+a separate owner client (`connectOwnerPrisma`) and internal service calls wrapped in `runAsSystem` where
+production does the same. No tracked follow-up exemptions remain; the listed ones are permanent (owner-side
+schema/constraint tests, owner operations on isolated databases, no-database specs).
+
+Known gaps, recorded rather than hidden (#136 review):
+
+- `hospital-patient-scope` calls the Phase 22 shadow (`compare`/`evaluate`) and its repository in
+  `system` scope. Production runs the shadow in the **request's** scope (`PatientScopeService` wraps only
+  `reachesPatient` in `runAsSystem`), so this spec does not prove the shadow under request-scope RLS. The
+  shadow is observation-only. Follow-up: run it under `runWithTenantContext({ scope: 'hospital', … })`
+  and reconcile any divergence it shows.
+- The coverage spec checks app boots and hand-built Prisma clients by source pattern. It does not see
+  production classes hand-wired onto the harness's owner client (for example
+  `new PrismaPlatformPolicySource(harness.prisma)` in `platform-settings.e2e-spec.ts`), nor aliased
+  `Test` imports. Those still run as the owner.
+The runner also sweeps stale `medora_e2e_app_runtime_<8 hex>` roles left by killed runs (never one with a
+live session) and logs, rather than swallows, a failed `DROP ROLE`.
+
+Two-hospital RLS-negative coverage (allowed and denied) is `rls-runtime-role.e2e-spec.ts` ("hospital
+scope (two hospitals)", "controlled cross-hospital access", the audit-ledger scoping) and, through HTTP,
+`rls-app-runtime.e2e-spec.ts` ("cannot reach another hospital's patient").
+
+Locally: `npm --prefix backend run test:e2e:runtime-role [-- <spec files>]` against a migrated and seeded
+database whose owner can create roles.
 
 ## 6. Signed tenant context (D-01)
 
@@ -140,9 +252,9 @@ query, a leaked runtime URL).
 |---|---|
 | The application signs every context it sets: `app.ctx_sig = v1.<key id>.<exp>.<HMAC-SHA256>` over `v1, key id, exp, scope, hospital_id, user_id, patient_id, registering_patient` (unit-separated). `exp` = now + 300 s. | `src/shared/database/tenant-context.ts`, `tenant-context.adapter.ts` |
 | The registration marker is re-signed by the adapter with the marker included (F-08); any other application statement that sets an `app.*` setting is refused before it reaches the database. | `tenant-context.adapter.ts` |
-| Key: `DATABASE_CONTEXT_KEY` (base64, ≥ 32 bytes) in the application; the same key in the owner-only `app_rls_private.context_key` (no USAGE for the runtime role). | `src/config/env.schema.ts`; migration `20261128190000_signed_tenant_context` |
-| `app_rls.context_ok()` — SECURITY DEFINER, `search_path = pg_catalog, pg_temp` — true when no context setting is present, or no key is installed (rollout), or the signature verifies with a non-retired key and `now ≤ exp ≤ now + 900 s`. | migration `20261128190000` |
-| One RESTRICTIVE policy `signed_tenant_context` on **every** RLS table: `USING ((SELECT NULLIF(app_rls.context_ok(), false)) IS NOT NULL)` and the same `WITH CHECK`. An InitPlan: verified once per statement. Written `IS NOT NULL` so the planner keeps its row estimates (a bare boolean security qual is estimated at 50%). | migration `20261128190000`; `app_rls_private.ensure_signed_context_policies()` for later tables |
+| Key: `DATABASE_CONTEXT_KEY` (base64, ≥ 32 bytes) in the application; the same key in the owner-only `app_rls_private.context_key` (no USAGE for the runtime role). | `src/config/env.schema.ts`; migration `20261205190000_signed_tenant_context` |
+| `app_rls.context_ok()` — SECURITY DEFINER, `search_path = pg_catalog, pg_temp` — true when no context setting is present, or no key is installed (rollout), or the signature verifies with a non-retired key and `now ≤ exp ≤ now + 900 s`. | migration `20261205190000` |
+| One RESTRICTIVE policy `signed_tenant_context` on **every** RLS table: `USING ((SELECT NULLIF(app_rls.context_ok(), false)) IS NOT NULL)` and the same `WITH CHECK`. An InitPlan: verified once per statement. Written `IS NOT NULL` so the planner keeps its row estimates (a bare boolean security qual is estimated at 50%). | migration `20261205190000`; `app_rls_private.ensure_signed_context_policies()` for later tables |
 
 **Rollout.** With no key installed the database does not enforce signing (behaviour as before). The
 application, with `DATABASE_TENANT_CONTEXT=true`, checks at boot (`prisma.service.ts`) that signing is
@@ -172,7 +284,7 @@ request-path lookups that decide who the caller is — 18 files). A second LOGIN
 DEFINER functions, so the API pool no longer needs `system`; until then both pools live in one process
 and an attacker with code execution holds both. Owner decision (see the WS-A report).
 
-**Every read is verified (migration `20261128192000`, review CRITICAL-1).** The statement-level policy alone
+**Every read is verified (migration `20261205192000`, review CRITICAL-1).** The statement-level policy alone
 was not enough: `set_config()` is an ordinary function, so a statement can rewrite its own `app.*` settings on
 row 2 of a sub-select, after the InitPlan check passed on row 1, and per-row helpers, triggers and the raw
 registration-marker read then trusted the forged values. Now the getters (`app_rls.scope()`,
@@ -193,11 +305,11 @@ inside a request reuses only that request's own signed context, for at most 300 
   `appointments`, `hospital_medical_records`, `patients`, `record_versions`, `appointment_events`,
   `lab_timeline_events`, `prescription_history_entries`, `prescription_timeline_events`,
   `record_timeline_events`) carry a RESTRICTIVE `FOR DELETE USING (false)` policy
-  (`<table>_no_hard_delete`, migration `20261128110100`, WS4-H2): no scope, `system` included, hard-deletes
+  (`<table>_no_hard_delete`, migration `20261205110100`, WS4-H2): no scope, `system` included, hard-deletes
   them as the runtime role; the owner (migrations, operator tooling) and FK referential actions are exempt;
   soft delete is unchanged.
 * `create_audit_events_partition` creates only last month … 24 months ahead unless the caller is the
-  ledger owner or the audit maintenance role (F-11, migration `20261128110000`). CREATE on `public` is
+  ledger owner or the audit maintenance role (F-11, migration `20261205110000`). CREATE on `public` is
   revoked from PUBLIC.
 * PUBLIC executes no `app_rls` function; the roles with USAGE on `app_rls` do.
 * Superuser-only hardening (large-object functions, TEMP): `backend/prisma/roles/harden-database.sql`,

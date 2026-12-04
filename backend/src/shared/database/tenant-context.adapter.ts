@@ -34,6 +34,7 @@ import {
   type TenantContext,
   WRITES_CONTEXT_SETTING,
 } from './tenant-context';
+import { RESTORE_SCOPE_SQL, SET_SYSTEM_SCOPE_SQL } from './system-scope-statement';
 
 type Adapter = Awaited<ReturnType<PrismaPg['connect']>>;
 type Transaction = Awaited<ReturnType<Adapter['startTransaction']>>;
@@ -82,14 +83,24 @@ function vetted(query: Query, signer: ContextSigner | undefined): Query {
   return query;
 }
 
+/** The literal `system` switches the adapter re-signs: `runAsSystemWithin`'s and `withSystemScopeStatement`'s. */
+const SWITCH_TO_SYSTEM: ReadonlySet<string> = new Set([SYSTEM_WITHIN_SQL, SET_SYSTEM_SCOPE_SQL]);
 /**
- * `runAsSystemWithin`'s two statements, re-signed: a signed `system` context,
- * or the context the transaction opened with (all settings cleared when it
- * opened with none). `undefined` for any other statement.
+ * Their restores. `withSystemScopeStatement` passes the values it read before
+ * the switch; they are ignored, and the context the transaction opened with
+ * is re-signed instead, so no statement argument ever chooses a context.
+ */
+const SWITCH_BACK: ReadonlySet<string> = new Set([RESTORE_WITHIN_SQL, RESTORE_SCOPE_SQL]);
+
+/**
+ * `runAsSystemWithin`'s (and `withSystemScopeStatement`'s) two statements,
+ * re-signed: a signed `system` context, or the context the transaction opened
+ * with (all settings cleared when it opened with none). `undefined` for any
+ * other statement.
  */
 function switchedContext(query: Query, initial: TenantContext | undefined, signer: ContextSigner | undefined): Query | undefined {
-  if (query.sql !== SYSTEM_WITHIN_SQL && query.sql !== RESTORE_WITHIN_SQL) return undefined;
-  const target = query.sql === SYSTEM_WITHIN_SQL ? ({ scope: 'system' } as const) : initial;
+  if (!SWITCH_TO_SYSTEM.has(query.sql) && !SWITCH_BACK.has(query.sql)) return undefined;
+  const target = SWITCH_TO_SYSTEM.has(query.sql) ? ({ scope: 'system' } as const) : initial;
   return {
     sql: TENANT_SETTINGS_SQL,
     args: target === undefined ? ['', '', '', '', '', ''] : tenantSettings(target, signer),
@@ -154,7 +165,10 @@ export function withTenantContext(adapter: Adapter, signer?: ContextSigner): Ada
       if (property === 'queryRaw' || property === 'executeRaw') {
         return async (query: Query): Promise<unknown> => {
           const context = contextForStatement();
-          const next = vetted(query, signer);
+          // A switch sent outside a transaction is re-signed too: it lasts
+          // only for its own short statement, so `withSystemScopeStatement`'s
+          // read-back sees the caller's context and refuses (fails closed).
+          const next = switchedContext(query, context, signer) ?? vetted(query, signer);
           const run = (runner: Adapter | Transaction): Promise<unknown> =>
             property === 'queryRaw' ? runner.queryRaw(next) : runner.executeRaw(next);
           return context === undefined ? run(target) : inContextTransaction(target, context, signer, run);

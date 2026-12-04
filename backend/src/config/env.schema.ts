@@ -372,6 +372,19 @@ export const envSchema = z.object({
    */
   JOBS_DRIVER: z.enum(['inline', 'bullmq']).default('inline'),
   /**
+   * The operator's attestation that **exactly one process** runs with
+   * `JOBS_ENABLED=true` while `JOBS_DRIVER=inline` (#138).
+   *
+   * Inline timers are process-local, so every replica with jobs enabled
+   * fires every schedule. In `APP_ENV=production` an inline, enabled
+   * configuration is refused at boot (`productionRules`) unless this is
+   * `true`. Setting it does not make anything safe by itself — it only
+   * records that a person decided the topology; nothing in the process can
+   * verify that no other replica is also firing. It has no effect under
+   * `bullmq` or with `JOBS_ENABLED=false`.
+   */
+  JOBS_INLINE_SINGLE_INSTANCE: booleanish.default(false),
+  /**
    * How often every API instance clears lapsed refresh successors
    * (ADR-045, RA-045.2), in seconds.
    *
@@ -432,6 +445,32 @@ export const envSchema = z.object({
   RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: positiveInt.default(60),
   RATE_LIMIT_ACCOUNT_LINK_MAX: positiveInt.default(10),
   RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: positiveInt.default(60),
+
+  /**
+   * Issue #100, option C: a per-instance budget partition for the protected
+   * buckets while Redis is down. With N here, each instance admits at most
+   * `floor(max / N)` per window from its in-memory fallback, so N instances
+   * together stay within `max`. Left unset it is 1 (budget = max, the
+   * behaviour before #100); it is optional in the schema, not defaulted, so
+   * the boot log can tell "explicitly 1" from "never set". Read it through
+   * `ConfigService.rateLimitFallback`. Must not exceed either protected max
+   * (`crossRules`), and is not required in production.
+   */
+  RATE_LIMIT_MAX_INSTANCES: z.preprocess(
+    // Empty means "not set" (the documented `.env.example` line), not 0.
+    (value) => (value === '' || value === undefined ? undefined : value),
+    positiveInt.max(64).optional(),
+  ),
+  /**
+   * What a protected bucket does when only the per-instance memory counter
+   * is available: `partition` enforces `floor(max / N)` (default); `refuse`
+   * answers 503 `rate_limit_unavailable` (fail closed).
+   */
+  RATE_LIMIT_PROTECTED_FALLBACK: z.preprocess(
+    // Empty means "not set", as for RATE_LIMIT_MAX_INSTANCES (review L6).
+    (value) => (value === '' ? undefined : value),
+    z.enum(['partition', 'refuse']).default('partition'),
+  ),
 
   // ── Phase 22 hospital scope, shadow mode ────────────────────────────
   /**
@@ -519,6 +558,26 @@ export const envSchema = z.object({
   // same relationship the five SECURITY_* defaults have to the security
   // panel.
   RETENTION_AUDIT_LOG_DAYS: positiveInt.default(365),
+
+  // ── Dead-letter retention (ADR-051, #137) ────────────────────────────
+  // How long a dead letter (and its replay history) is kept in
+  // `job_dead_letters` before `jobs.dead-letter-retention-sweep` deletes it.
+  // Counted from the failure, replayed or not. 30 days; at most 10 years.
+  DEAD_LETTER_RETENTION_DAYS: positiveInt.max(3650).default(30),
+
+  /**
+   * How long a **spent** account-link code (`patient_account_link_codes`,
+   * `used_at IS NOT NULL`) is kept before the hourly purge deletes it (#87).
+   *
+   * **DELIBERATELY UNSET — an owner/DPO decision.** Unset, spent rows are
+   * kept, which is the behaviour before #87. Expired *unused* codes need no
+   * decision: they are purged about an hour after expiry regardless. 1 to
+   * 3650 days; empty is unset.
+   */
+  LINK_CODE_SPENT_RETENTION_DAYS: z.preprocess(
+    (value) => (value === '' || value === undefined ? undefined : value),
+    positiveInt.max(3650).optional(),
+  ),
 });
 
 export type Env = z.infer<typeof envSchema>;
@@ -541,6 +600,21 @@ const DEVELOPMENT_PLACEHOLDERS = ['replace-me', 'medora-dev-secret', 'changeme']
  */
 export function productionRules(env: Env, ctx: z.RefinementCtx): void {
   if (env.APP_ENV !== 'production') return;
+
+  // #138: inline timers fire on every replica. Refuse the combination that
+  // silently multiplies every sweep unless the operator has declared it.
+  if (env.JOBS_ENABLED && env.JOBS_DRIVER === 'inline' && !env.JOBS_INLINE_SINGLE_INSTANCE) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['JOBS_DRIVER'],
+      message:
+        'is `inline` with JOBS_ENABLED=true in production, which fires every schedule on every replica. ' +
+        'Choose one supported topology: (a) JOBS_DRIVER=bullmq on every replica; ' +
+        '(b) exactly one scheduler instance with JOBS_ENABLED=true and every other instance JOBS_ENABLED=false, ' +
+        'declared with JOBS_INLINE_SINGLE_INSTANCE=true on that one instance; ' +
+        'or (c) JOBS_ENABLED=false everywhere (no scheduled jobs)',
+    });
+  }
 
   const isPlaceholder = (value: string): boolean =>
     DEVELOPMENT_PLACEHOLDERS.some((placeholder) => value.toLowerCase().includes(placeholder));
@@ -671,6 +745,17 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
  * report "nothing to re-seal" over ciphertext still under the old key.
  */
 export function crossRules(env: Env, ctx: z.RefinementCtx): void {
+  const instances = env.RATE_LIMIT_MAX_INSTANCES ?? 1;
+  for (const variable of ['RATE_LIMIT_PATIENT_BOOKING_MAX', 'RATE_LIMIT_ACCOUNT_LINK_MAX'] as const) {
+    if (instances > env[variable]) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['RATE_LIMIT_MAX_INSTANCES'],
+        message: `${String(instances)} exceeds ${variable} (${String(env[variable])}): the per-instance fallback budget floor(max / instances) would be 0 and the global bound would not hold — lower RATE_LIMIT_MAX_INSTANCES or raise ${variable}`,
+      });
+    }
+  }
+
   const current = Buffer.from(env.DATA_ENCRYPTION_KEY, 'base64');
   env.DATA_ENCRYPTION_KEY_PREVIOUS.forEach((key, index) => {
     if (Buffer.from(key, 'base64').equals(current)) {

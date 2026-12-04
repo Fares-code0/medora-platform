@@ -46,3 +46,4 @@ export {
   type TenantContext,
   type TenantScope,
 } from './tenant-context';
+export { type ScopeSwapClient, withSystemScopeStatement } from './system-scope-statement';

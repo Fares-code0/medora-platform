@@ -1,6 +1,7 @@
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Section, Stack } from '@/components/layout';
 import { Button, Drawer, Input, Switch } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { useNotificationPreferences } from '../hooks/useNotificationPreferences';
 import {
@@ -30,6 +31,7 @@ export function NotificationPreferencesDrawer({
   open,
   onClose,
 }: NotificationPreferencesDrawerProps) {
+  const t = useT();
   const {
     preferences,
     status,
@@ -43,14 +45,14 @@ export function NotificationPreferencesDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title="Notification preferences"
+      title={t('notifications.prefs.title')}
       size="sm"
       footer={
         <>
           <Button variant="secondary" onClick={onReset} disabled={preferences === undefined}>
-            Reset to defaults
+            {t('notifications.prefs.reset')}
           </Button>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t('ui.done')}</Button>
         </>
       }
     >
@@ -63,7 +65,7 @@ export function NotificationPreferencesDrawer({
         </Stack>
       ) : status === 'error' || preferences === undefined ? (
         <ErrorState
-          title="Couldn't load your notification preferences"
+          title={t('notifications.prefs.loadError')}
           error={error}
           onRetry={retry}
         />
@@ -83,6 +85,7 @@ function PreferencesForm({
   preferences: NotificationPreferences;
   onUpdate: PreferencesApi['update'];
 }) {
+  const t = useT();
   const bindQuietTime = (key: 'from' | 'to') => ({
     value: preferences.quietHours[key],
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => {
@@ -97,13 +100,13 @@ function PreferencesForm({
 
   return (
     <Stack gap={8}>
-      <Section title="Delivery channels" headingAs="h3">
+      <Section title={t('notifications.prefs.channels')} headingAs="h3">
         <Stack gap={4}>
           {NOTIFICATION_CHANNELS.map((channel) => (
             <Switch
               key={channel}
-              label={NOTIFICATION_CHANNEL_META[channel].label}
-              description={NOTIFICATION_CHANNEL_META[channel].description}
+              label={t(NOTIFICATION_CHANNEL_META[channel].labelKey)}
+              description={t(NOTIFICATION_CHANNEL_META[channel].descriptionKey)}
               checked={preferences.channels[channel]}
               onCheckedChange={(checked) =>
                 onUpdate((previous) => ({
@@ -117,13 +120,13 @@ function PreferencesForm({
       </Section>
 
       <Section
-        title="Quiet hours"
-        caption="Non-critical notifications are held during this window."
+        title={t('notifications.prefs.quietHours')}
+        caption={t('notifications.prefs.quietHoursCaption')}
         headingAs="h3"
       >
         <Stack gap={4}>
           <Switch
-            label="Enable quiet hours"
+            label={t('notifications.prefs.quietHoursEnable')}
             checked={preferences.quietHours.enabled}
             onCheckedChange={(checked) =>
               onUpdate((previous) => ({
@@ -135,13 +138,13 @@ function PreferencesForm({
           <div className="grid grid-cols-2 gap-3">
             <Input
               type="time"
-              label="From"
+              label={t('notifications.prefs.quietFrom')}
               disabled={!preferences.quietHours.enabled}
               {...bindQuietTime('from')}
             />
             <Input
               type="time"
-              label="To"
+              label={t('notifications.prefs.quietTo')}
               disabled={!preferences.quietHours.enabled}
               {...bindQuietTime('to')}
             />
@@ -149,12 +152,16 @@ function PreferencesForm({
         </Stack>
       </Section>
 
-      <Section title="Categories" caption="Security alerts are always delivered." headingAs="h3">
+      <Section
+        title={t('notifications.prefs.categories')}
+        caption={t('notifications.prefs.categoriesCaption')}
+        headingAs="h3"
+      >
         <Stack gap={4}>
           {NOTIFICATION_CATEGORIES.map((category) => (
             <Switch
               key={category}
-              label={NOTIFICATION_CATEGORY_META[category].label}
+              label={t(NOTIFICATION_CATEGORY_META[category].labelKey)}
               checked={preferences.categories[category]}
               disabled={category === 'security'}
               onCheckedChange={(checked) =>

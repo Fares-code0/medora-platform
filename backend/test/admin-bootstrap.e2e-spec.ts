@@ -114,7 +114,10 @@ beforeAll(async () => {
   const shared = process.env['DATABASE_URL'];
   process.env['DATABASE_URL'] = FRESH_URL;
   try {
-    harness = await createAuthHarness('bootstrap-m384');
+    harness = await createAuthHarness('bootstrap-m384', {
+      ownerConnectionReason:
+        'bootstraps the first administrator on a freshly migrated database of its own, where no runtime role is provisioned',
+    });
   } finally {
     process.env['DATABASE_URL'] = shared;
   }

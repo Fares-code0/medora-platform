@@ -115,7 +115,7 @@ model AuditEvent {
   /// D-03: filled by the database (`CURRENT_TIMESTAMP`), not by the client:
   /// Prisma omits a `dbgenerated` column it is not given, so the ledger's
   /// clock is the server's. Outside `system` scope a stated time more than two
-  /// minutes off is refused (migration 20261128121000).
+  /// minutes off is refused (migration 20261205121000).
   occurredAt DateTime @default(dbgenerated("statement_timestamp()")) @map("occurred_at") @db.Timestamptz(3)
 
   actorId   String? @map("actor_id") @db.Uuid
@@ -261,4 +261,69 @@ model IdempotencyRecord {
   /// The sweep's access pattern: everything past its window.
   @@index([expiresAt])
   @@map("idempotency_records")
+}
+
+/// A background job that exhausted its retry policy (RM M30.1, ADR-051,
+/// #137). Durable and shared by every API instance.
+///
+/// A platform operations table, not clinical data: no `hospital_id` and no
+/// RLS policy — classified like `platform_settings` (RLS_DESIGN.md,
+/// Appendix A); a defence-in-depth platform-scope policy is an open
+/// follow-up (ADR-051). It holds a job name, a
+/// correlation id, counters and an error *classification*
+/// (`classifyFailure`); never a payload, a stack, a message or a credential.
+///
+/// A replay is an atomic claim: `UPDATE … SET replayed_at = now() WHERE id =
+/// $1 AND replayed_at IS NULL`, so exactly one of N concurrent replays wins.
+/// A replayed row stays (history) until the retention sweep removes it.
+model JobDeadLetter {
+  id            String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  job           String   @db.VarChar(100)
+  /// schedule | manual | replay — closed by CHECK.
+  trigger       String   @db.VarChar(16)
+  attempts      Int
+  /// A classification (class, code, constraint names), never message text
+  /// (`classifyFailure`, ADR-051).
+  error         String   @db.VarChar(1000)
+  correlationId String   @map("correlation_id") @db.VarChar(128)
+  failedAt      DateTime @map("failed_at") @db.Timestamptz(3)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  replayedAt          DateTime? @map("replayed_at") @db.Timestamptz(3)
+  replayedBy          String?   @map("replayed_by") @db.Uuid
+  replayCorrelationId String?   @map("replay_correlation_id") @db.VarChar(128)
+
+  replayer User? @relation("DeadLetterReplayedBy", fields: [replayedBy], references: [id], onDelete: SetNull)
+
+  /// The listing and the retention sweep both read by age.
+  @@index([failedAt], map: "job_dead_letters_failed_at_idx")
+  @@index([job, failedAt], map: "job_dead_letters_job_failed_at_idx")
+  @@map("job_dead_letters")
+}
+
+/// One inline scheduler's claim on one occurrence of a scheduled job
+/// (#138, ADR-052). The primary key `(job_name, slot_start)` is the
+/// mechanism: every replica's timer computes the same slot on the epoch grid
+/// (`nextRunAfter`), inserts with `ON CONFLICT DO NOTHING`, and only the one
+/// insert that returns a row runs the job. The owner renews `expires_at`
+/// while the run lasts and sets `finished_at` when it ends; a claim is
+/// refused while another unfinished, unexpired lease of the same job exists
+/// (no overlap) and for a slot older than one already claimed (no late
+/// catch-up).
+///
+/// Platform operations data, not clinical data: a job name, a time, an
+/// instance label. No `hospital_id`, no RLS policy — classified like
+/// `job_dead_letters` (RLS_DESIGN.md, Appendix A).
+model JobScheduleLease {
+  jobName       String    @map("job_name") @db.VarChar(100)
+  slotStart     DateTime  @map("slot_start") @db.Timestamptz(3)
+  ownerInstance String    @map("owner_instance") @db.VarChar(128)
+  acquiredAt    DateTime  @default(now()) @map("acquired_at") @db.Timestamptz(3)
+  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(3)
+  finishedAt    DateTime? @map("finished_at") @db.Timestamptz(3)
+
+  @@id([jobName, slotStart], map: "job_schedule_leases_pkey")
+  /// The retention sweep reads by slot age.
+  @@index([slotStart], map: "job_schedule_leases_slot_start_idx")
+  @@map("job_schedule_leases")
 }

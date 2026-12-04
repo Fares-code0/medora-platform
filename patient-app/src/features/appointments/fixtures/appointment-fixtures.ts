@@ -54,6 +54,19 @@ const [layla, samir, hana] = FIXTURE_DOCTORS;
  */
 export const FIXTURE_CLINIC_TIMEZONE = 'Asia/Amman';
 
+/** The doctors' hospital, as an appointment or slot carries it: with its zone (issue #41). */
+const FIXTURE_HOSPITAL = { ...MEDORA_HOSPITAL, timezone: FIXTURE_CLINIC_TIMEZONE } as const;
+
+/**
+ * The same hospital as the canned slots carry it. Those are built at
+ * device-local hours (`listSlots` below), so their zone is the device's —
+ * naming another zone would make the fixture contradict itself.
+ */
+const FIXTURE_SLOT_HOSPITAL = {
+  ...MEDORA_HOSPITAL,
+  timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+} as const;
+
 function summaryOf(doctor: (typeof FIXTURE_DOCTORS)[number]) {
   return {
     id: doctor.id,
@@ -78,7 +91,7 @@ const UPCOMING: readonly Appointment[] = [
     notes: null,
     cancelledReason: null,
     clinicTimezone: FIXTURE_CLINIC_TIMEZONE,
-    hospital: MEDORA_HOSPITAL,
+    hospital: FIXTURE_HOSPITAL,
     availableActions: ['cancel', 'reschedule'],
   },
   {
@@ -94,7 +107,7 @@ const UPCOMING: readonly Appointment[] = [
     notes: null,
     cancelledReason: null,
     clinicTimezone: FIXTURE_CLINIC_TIMEZONE,
-    hospital: MEDORA_HOSPITAL,
+    hospital: FIXTURE_HOSPITAL,
     availableActions: ['cancel'],
   },
   {
@@ -110,7 +123,7 @@ const UPCOMING: readonly Appointment[] = [
     notes: null,
     cancelledReason: null,
     clinicTimezone: FIXTURE_CLINIC_TIMEZONE,
-    hospital: MEDORA_HOSPITAL,
+    hospital: FIXTURE_HOSPITAL,
     availableActions: ['cancel'],
   },
 ];
@@ -129,7 +142,7 @@ const PAST: readonly Appointment[] = [
     notes: null,
     cancelledReason: null,
     clinicTimezone: FIXTURE_CLINIC_TIMEZONE,
-    hospital: MEDORA_HOSPITAL,
+    hospital: FIXTURE_HOSPITAL,
     availableActions: [],
   },
   {
@@ -145,7 +158,7 @@ const PAST: readonly Appointment[] = [
     notes: null,
     cancelledReason: null,
     clinicTimezone: FIXTURE_CLINIC_TIMEZONE,
-    hospital: MEDORA_HOSPITAL,
+    hospital: FIXTURE_HOSPITAL,
     availableActions: [],
   },
   {
@@ -161,7 +174,7 @@ const PAST: readonly Appointment[] = [
     notes: null,
     cancelledReason: 'patient:schedule_conflict',
     clinicTimezone: FIXTURE_CLINIC_TIMEZONE,
-    hospital: MEDORA_HOSPITAL,
+    hospital: FIXTURE_HOSPITAL,
     availableActions: [],
   },
 ];
@@ -277,7 +290,7 @@ export const fixtureAppointmentService: AppointmentService = {
         id: `SL-${day.toDateString()}-${index}`,
         startsAt: slot.toISOString(),
         durationMin: 30,
-        hospital: MEDORA_HOSPITAL,
+        hospital: FIXTURE_SLOT_HOSPITAL,
       };
     });
   },
@@ -305,7 +318,7 @@ export const fixtureAppointmentService: AppointmentService = {
       notes: request.notes ?? null,
       cancelledReason: null,
       clinicTimezone: FIXTURE_CLINIC_TIMEZONE,
-      hospital: MEDORA_HOSPITAL,
+      hospital: FIXTURE_HOSPITAL,
       availableActions: ['cancel'],
     };
     const detail = detailOf(appointment);

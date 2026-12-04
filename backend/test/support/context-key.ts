@@ -30,7 +30,7 @@ interface Queryable {
 
 /**
  * Installs the test key (idempotent). Owner connection only. A database
- * built before migration 20261128190000 has nowhere to put it and is left
+ * built before migration 20261205190000 has nowhere to put it and is left
  * alone.
  */
 export async function installContextKey(owner: Queryable): Promise<void> {

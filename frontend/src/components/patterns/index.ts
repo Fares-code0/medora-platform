@@ -10,6 +10,8 @@ export {
   DashboardGreeting,
   DashboardWidgetGrid,
   WidgetMenu,
+  withLocalizedCopy,
+  withLocalizedLabel,
   type CustomizeDashboardDrawerProps,
   type DashboardEmptyStateProps,
   type DashboardGreetingProps,

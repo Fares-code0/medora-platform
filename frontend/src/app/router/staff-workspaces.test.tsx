@@ -319,6 +319,67 @@ describe('Reception appointment oversight', () => {
 });
 
 /**
+ * #94: the desk's reschedule-request queue, through the real route tree and
+ * the demo auth service. Reception reaches it by URL and from its sidebar;
+ * every other role is refused it by the reception workspace's role guard.
+ */
+describe('Reception reschedule requests', () => {
+  async function drawerNav() {
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Navigation' });
+    return within(within(dialog).getByRole('navigation', { name: 'Main' }));
+  }
+
+  it('opens by direct URL at its own reception path, lit in the sidebar', async () => {
+    const router = await signInAs('reception@medora.health');
+    await screen.findByRole('heading', { level: 1, name: 'Reception' }, { timeout: LAZY_ROUTE_MS });
+
+    await router.navigate(routes.reception.rescheduleRequests);
+
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Reschedule requests' },
+        { timeout: LAZY_ROUTE_MS },
+      ),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/reception/reschedule-requests');
+    expect(screen.queryByText("You don't have access to this page")).not.toBeInTheDocument();
+    // Nothing on the desk's page leads into the doctor area.
+    for (const link of screen.getAllByRole('link')) {
+      expect(link.getAttribute('href') ?? '').not.toMatch(/^\/doctor/);
+    }
+    const nav = await drawerNav();
+    const entry = nav.getByRole('link', { name: 'Reschedule Requests' });
+    expect(entry).toHaveAttribute('href', routes.reception.rescheduleRequests);
+    expect(entry).toHaveAttribute('aria-current', 'page');
+  });
+
+  it.each([
+    'lab@medora.health',
+    'pharmacy@medora.health',
+    'doctor@medora.health',
+    'admin@medora.health',
+  ])('refuses %s the reception path with the existing 403', async (email) => {
+    const router = await signInAs(email);
+    await waitFor(
+      () => {
+        expect(router.state.location.pathname).not.toBe(routes.login);
+      },
+      { timeout: LAZY_ROUTE_MS },
+    );
+
+    await router.navigate(routes.reception.rescheduleRequests);
+    expect(
+      await screen.findByText("You don't have access to this page", undefined, {
+        timeout: LAZY_ROUTE_MS,
+      }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'Reschedule requests' })).toBeNull();
+  });
+});
+
+/**
  * Queue and Waiting Room belong to the reception sidebar (they left the admin
  * one). Reception opens them at its own paths, rendered by the admin area's
  * existing screens through the same demo/live loader — the seeded demo here,
@@ -364,6 +425,8 @@ describe('Reception Queue and Waiting Room', () => {
     expect(nav.getAllByRole('link').map((link) => link.textContent?.trim())).toEqual([
       'Overview',
       'Appointments',
+      // The desk's reschedule-request queue (#94) — its own entry, after Appointments.
+      'Reschedule Requests',
       'Queue',
       'Waiting Room',
       'Patients',
@@ -448,7 +511,7 @@ describe('Reception Queue and Waiting Room', () => {
     expect(nav.queryByRole('link', { name: 'Waiting Room' })).not.toBeInTheDocument();
     for (const kept of [
       'Overview',
-      'Clinic Overview',
+      'Hospital Overview',
       'Doctors',
       'Appointments',
       'Staff',
@@ -573,6 +636,26 @@ describe('Capability-gated staff routes', () => {
       ).toBeInTheDocument();
       expect(screen.queryByRole('heading', { name: heading })).not.toBeInTheDocument();
     });
+  });
+
+  it('drops the reschedule-request nav entry and closes the route once appointments.manageOwn is revoked', async () => {
+    const router = await signInWithout('reception@medora.health', 'appointments.manageOwn');
+    await screen.findByRole('heading', { level: 1, name: 'Reception' }, { timeout: LAZY_ROUTE_MS });
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'More' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Navigation' });
+    expect(
+      within(within(dialog).getByRole('navigation', { name: 'Main' })).queryByRole('link', {
+        name: 'Reschedule Requests',
+      }),
+    ).toBeNull();
+    await userEvent.setup().keyboard('{Escape}');
+
+    await router.navigate(routes.reception.rescheduleRequests);
+
+    expect(
+      await screen.findByText(DENIED, undefined, { timeout: LAZY_ROUTE_MS }),
+    ).toBeInTheDocument();
   });
 
   it('flips an open gated page to the 403 when a session refresh returns fewer permissions', async () => {

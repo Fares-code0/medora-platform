@@ -28,6 +28,7 @@ import type { NotificationQuery } from '../dto/notification.schema';
 import {
   NotificationRepository,
   type FeedRow,
+  type RelatedRef,
   type NotificationFlag,
 } from '../repositories/notification.repository';
 
@@ -174,15 +175,21 @@ function toView(row: FeedRow): NotificationView {
     favorite: row.favorite,
     pinned: row.pinned,
     createdAt: row.createdAt.toISOString(),
-    // Ids only. A notification announcing a lab result must not become a
-    // way to read one — the client follows the id to a route that
-    // enforces its own authorization.
+    // Public ids only (PT-…, APT-…, LAB-…), never row UUIDs — and never
+    // content. A notification announcing a lab result must not become a way
+    // to read one; the client follows the id to a route that enforces its
+    // own authorization. A related row hidden from the recipient is `null`.
     related: {
-      patientId: row.patientId,
-      recordId: row.recordId,
-      labOrderId: row.labOrderId,
-      prescriptionId: row.prescriptionId,
-      appointmentId: row.appointmentId,
+      patientId: publicIdOf(row.patient),
+      recordId: publicIdOf(row.record),
+      labOrderId: publicIdOf(row.labOrder),
+      prescriptionId: publicIdOf(row.prescription),
+      appointmentId: publicIdOf(row.appointment),
     },
   };
+}
+
+/** A related row's public id, or `null` when it is hidden, gone or soft-deleted. */
+function publicIdOf(ref: RelatedRef | null): string | null {
+  return ref === null || ref.deletedAt !== null ? null : ref.publicId;
 }

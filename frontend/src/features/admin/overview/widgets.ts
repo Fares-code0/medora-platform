@@ -13,10 +13,12 @@ import {
 } from 'lucide-react';
 
 import type { NamedSeries } from '@/components/charts';
-import type {
-  DashboardWidgetChrome,
-  DashboardWidgetDefinition,
-  DashboardWidgetGroupDefinition,
+import {
+  withLocalizedCopy,
+  withLocalizedLabel,
+  type DashboardWidgetChrome,
+  type DashboardWidgetDefinition,
+  type DashboardWidgetGroupDefinition,
 } from '@/components/patterns';
 
 import type { AuditEvent, PlatformStatus } from '../administration.types';
@@ -94,10 +96,26 @@ export type AdminWidgetId = (typeof ADMIN_WIDGET_IDS)[number];
 
 /** Drawer grouping, in the order the drawer shows the groups. */
 export const ADMIN_WIDGET_GROUPS = [
-  { id: 'metrics', label: 'Key metrics', tone: 'bg-info-subtle text-info' },
-  { id: 'operations', label: 'Operations', tone: 'bg-warning-subtle text-warning' },
-  { id: 'platform', label: 'Platform', tone: 'bg-primary-subtle text-primary' },
-  { id: 'activity', label: 'Activity', tone: 'bg-surface-sunken text-text-secondary' },
+  withLocalizedLabel({
+    id: 'metrics',
+    labelKey: 'adminOverview.group.metrics',
+    tone: 'bg-info-subtle text-info',
+  } as const),
+  withLocalizedLabel({
+    id: 'operations',
+    labelKey: 'adminOverview.group.operations',
+    tone: 'bg-warning-subtle text-warning',
+  } as const),
+  withLocalizedLabel({
+    id: 'platform',
+    labelKey: 'adminOverview.group.platform',
+    tone: 'bg-primary-subtle text-primary',
+  } as const),
+  withLocalizedLabel({
+    id: 'activity',
+    labelKey: 'adminOverview.group.activity',
+    tone: 'bg-surface-sunken text-text-secondary',
+  } as const),
 ] as const satisfies readonly DashboardWidgetGroupDefinition[];
 
 export type AdminWidgetGroup = (typeof ADMIN_WIDGET_GROUPS)[number]['id'];
@@ -156,106 +174,105 @@ export type AdminWidgetDefinition = DashboardWidgetDefinition<
 >;
 
 export const ADMIN_WIDGETS: readonly AdminWidgetDefinition[] = [
-  {
+  withLocalizedCopy({
     id: 'metric-total-doctors',
-    title: 'Total doctors',
-    description: 'Verified doctors, and how many are waiting on verification.',
+    titleKey: 'adminOverview.widget.totalDoctors.title',
+    descriptionKey: 'adminOverview.widget.totalDoctors.description',
     icon: Stethoscope,
     size: 'compact',
     group: 'metrics',
     component: TotalDoctorsSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'metric-total-patients',
-    title: 'Total patients',
-    description: 'Registered patients, and how many are active.',
+    titleKey: 'adminOverview.widget.totalPatients.title',
+    descriptionKey: 'adminOverview.widget.totalPatients.description',
     icon: UsersRound,
     size: 'compact',
     group: 'metrics',
     component: TotalPatientsSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'metric-appointments-today',
-    title: 'Appointments today',
-    description: "Today's appointments, and how much of today's capacity they use.",
+    titleKey: 'adminOverview.widget.appointmentsToday.title',
+    descriptionKey: 'adminOverview.widget.appointmentsToday.description',
     icon: CalendarClock,
     size: 'compact',
     group: 'metrics',
     component: AppointmentsTodaySlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'metric-active-users',
-    title: 'Active users now',
-    description: 'Who is on the platform right now, updated every 15 seconds.',
+    titleKey: 'adminOverview.widget.activeUsers.title',
+    descriptionKey: 'adminOverview.widget.activeUsers.description',
     icon: Radio,
     size: 'compact',
     group: 'metrics',
     component: ActiveUsersSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'action-queue',
-    title: 'Admin action queue',
-    description:
-      'Verifications, expiring licences, open issues, stuck appointments and safety flags waiting on you.',
+    titleKey: 'adminOverview.widget.actionQueue.title',
+    descriptionKey: 'adminOverview.widget.actionQueue.description',
     icon: ClipboardList,
     size: 'standard',
     group: 'operations',
     component: ActionQueueSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'appointment-funnel',
-    title: 'Appointment funnel',
-    description: 'Requested, confirmed and completed appointments over the last 7 days.',
+    titleKey: 'adminOverview.widget.funnel.title',
+    descriptionKey: 'adminOverview.widget.funnel.description',
     icon: Filter,
     size: 'standard',
     group: 'operations',
     component: AppointmentFunnelSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'platform-activity',
-    title: 'Platform activity',
-    description: 'Daily active users, appointments booked and messages sent.',
+    titleKey: 'adminOverview.widget.platformActivity.title',
+    descriptionKey: 'adminOverview.widget.platformActivity.description',
     icon: Activity,
     size: 'wide',
     group: 'platform',
     component: PlatformActivitySlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'system-health',
-    title: 'System health',
-    description: 'The status of each platform service, with its incident note.',
+    titleKey: 'adminOverview.widget.systemHealth.title',
+    descriptionKey: 'adminOverview.widget.systemHealth.description',
     icon: HeartPulse,
     size: 'standard',
     group: 'platform',
     component: SystemHealthSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'storage-usage',
-    title: 'Storage & usage',
-    description: 'Storage used and licence seats taken, against what the plan allows.',
+    titleKey: 'adminOverview.widget.storage.title',
+    descriptionKey: 'adminOverview.widget.storage.description',
     icon: HardDrive,
     size: 'standard',
     group: 'platform',
     component: StorageUsageSlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'admin-activity',
-    title: 'Recent admin activity',
-    description: 'The latest administrator actions from the audit log.',
+    titleKey: 'adminOverview.widget.adminActivity.title',
+    descriptionKey: 'adminOverview.widget.adminActivity.description',
     icon: FileClock,
     size: 'standard',
     group: 'activity',
     component: AdminActivitySlot,
-  },
-  {
+  }),
+  withLocalizedCopy({
     id: 'recent-signups',
-    title: 'Recent signups',
-    description: 'The newest doctor and patient accounts.',
+    titleKey: 'adminOverview.widget.recentSignups.title',
+    descriptionKey: 'adminOverview.widget.recentSignups.description',
     icon: UserRoundPlus,
     size: 'standard',
     group: 'activity',
     component: RecentSignupsSlot,
-  },
+  }),
 ];
 
 const BY_ID = new Map<string, AdminWidgetDefinition>(

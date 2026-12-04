@@ -96,8 +96,10 @@ notifications are read, and 30% of those are archived. Prescriptions are drafts 
 unsigned. Audit events cover the last 60 days, so they land in both the current month's partition
 and `audit_events_default`.
 
-Every doctor shares `PERF_PASSWORD`, hashed once. `perf-doctor-001` also holds a `logs.view`
-override, so the suite can page the audit log without enrolling a second factor.
+Every doctor shares `PERF_PASSWORD`, hashed once. The audit log is read as `perf-admin@perf.medora.test`,
+a Platform Admin: the ledger is administrator-only, and an administrator signs in only with a second
+factor (ADR-035 §7). Its TOTP key is derived from `PERF_PASSWORD` by both the generator and the k6
+script, so no credential is a constant in the repository.
 
 ## The k6 suite
 

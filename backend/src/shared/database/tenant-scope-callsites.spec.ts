@@ -18,6 +18,8 @@ import { describe, expect, it } from 'vitest';
 const SRC = resolve(__dirname, '../..');
 
 const REVIEWED: Readonly<Record<string, string>> = {
+  'shared/database/system-scope-statement.ts':
+    "D1's open-future-appointment COUNT only (issue #100 item 3): swaps the CALLER'S transaction to a literal `system` scope for the one callback and restores the four previous settings straight after (finally); no argument chooses the scope",
   'shared/authz/hospital-context.service.ts': "the caller's own employment / admin assignment",
   'shared/authz/patient-scope.service.ts': "DR-05: the doctor's own employment and the patient's records",
   'shared/authz/permission-resolver.service.ts': "the caller's own standing",
@@ -49,7 +51,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
     "patient booking (ADR-049): published slots and their doctor's employment (organisational rows, filtered to the slot or doctor named), a yes/no on whether a slot is held, the booked doctor's live appointment times across hospitals for the buffer check (times only), and the caller's own insurance against the hospital's coverage; the booking write itself runs in the slot's hospital scope; and D7's reschedule-request sweep (a platform job: lapsed or stale pending requests, compare-and-set on status)",
   'modules/appointments/services/appointment-oversight.service.ts': "the overseer's own hospital, from their staffing",
   'modules/appointments/repositories/appointment.repository.ts':
-    "the scheduling conflict check's occupancy of one doctor across their hospitals: time off and live appointments in a window, times only (no reference to a row the caller cannot see); and D1's open-future-appointment COUNT for one patient across hospitals (a number only), under the patient's advisory lock",
+    "the scheduling conflict check's occupancy of one doctor across their hospitals: time off and live appointments in a window, times only (no reference to a row the caller cannot see); and (via `withSystemScopeStatement`, on the caller's own transaction) D1's open-future-appointment COUNT for one patient across hospitals (a number only), under the patient's advisory lock",
   'modules/appointments/services/hospital-timezone.ts':
     "D8: hospitals' IANA timezone and name (organisational, no PHI) for hospital ids taken from rows the caller already reaches, or for the authenticated doctor's own current employment",
   'modules/appointments/services/reschedule-request.service.ts':
@@ -103,7 +105,8 @@ const DEFINITIONS = new Set([
  * (aliased or not), a re-export, a function value passed around — not only
  * the call syntax `runAsSystem(`.
  */
-const SCOPE_CHOOSERS = /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext)\b/;
+const SCOPE_CHOOSERS =
+  /\b(runAsSystem|runAsSystemUntil|runAsSystemWithin|runWithTenantContext|setTenantContext|withSystemScopeStatement)\b/;
 
 /**
  * F-12: a context setting named in code. Only the context module writes
@@ -115,11 +118,14 @@ const CONTEXT_SETTING_ALLOWED: Readonly<Record<string, string>> = {
   'shared/database/tenant-context.ts': 'defines and signs the context settings',
   'modules/patients/repositories/patient.repository.ts':
     'the registration marker (migration 20261124141000), re-signed by the adapter (F-08)',
+  'shared/database/system-scope-statement.ts':
+    "withSystemScopeStatement's literal `system` switch and its restore (issue #100 item 3); the adapter recognises exactly these two statements and replaces them with a signed context (system, then the transaction's opening context), D-01",
 };
 /** Setting any `app.*` setting by SQL, however it is quoted or built. */
 const SETS_APP_SETTING = /set_config\s*\(\s*['"`]\s*app\.|\bSET\s+(LOCAL\s+|SESSION\s+)?"?app\./i;
 const SETS_APP_SETTING_ALLOWED = [
   'modules/patients/repositories/patient.repository.ts',
+  'shared/database/system-scope-statement.ts',
   'shared/database/tenant-context.ts',
 ];
 
@@ -132,6 +138,7 @@ describe('RLS scope selection (F-15, F-12)', () => {
       'runAsSystem(() => x)',
       'runWithTenantContext(ctx, work)',
       'setTenantContext(ctx)',
+      'withSystemScopeStatement(tx, () => x)',
       "SELECT set_config('app.scope', 'system', true)",
       'SELECT set_config("app.scope", $1, true)',
       "SET LOCAL app.scope = 'system'",

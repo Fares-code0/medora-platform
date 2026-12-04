@@ -12,9 +12,10 @@ import {
   useRecentNotificationsQuery,
   useUpdateNotificationsMutation,
 } from '@/features/doctor/notifications';
+import { useLocale } from '@/i18n';
 import { ShellBadgesContext, type ShellBadgesValue, type ShellFeedItem } from '@/layouts';
 import { workspaceFor } from '@/routes/workspaces';
-import { relativeDayLabel } from '@/utils/dates';
+import { localizedRelativeDayLabel } from '@/utils/dates';
 
 /**
  * App-layer bridge for the shell badge seam (§4): composes the
@@ -36,6 +37,7 @@ const FEED_SIZE = 6;
 export function ShellBadgesProvider({ children }: { children: ReactNode }) {
   const { user } = useAuth();
   const { toast } = useToast();
+  const { locale } = useLocale();
   const badges = useNotificationBadgesQuery();
   const messaging = useMessagingBadgeQuery();
   // Doctor verifications waiting on an administrator (FE-10.10). Asked for
@@ -66,7 +68,9 @@ export function ShellBadgesProvider({ children }: { children: ReactNode }) {
             id: notification.id,
             title: notification.title,
             detail: notification.body,
-            timeLabel: relativeDayLabel(notification.createdAt),
+            // In the app's language («أمس», «قبل 3 أيام»); the same day
+            // buckets the English label always used.
+            timeLabel: localizedRelativeDayLabel(notification.createdAt, locale),
             unread: !notification.read,
             icon: meta.icon,
             iconClass: meta.iconClass,
@@ -120,6 +124,8 @@ export function ShellBadgesProvider({ children }: { children: ReactNode }) {
     archiveMutate,
     toast,
     viewAllHref,
+    // The feed's time labels are formatted in the active language.
+    locale,
   ]);
 
   return <ShellBadgesContext.Provider value={value}>{children}</ShellBadgesContext.Provider>;

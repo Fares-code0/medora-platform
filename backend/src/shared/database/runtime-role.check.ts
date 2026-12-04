@@ -56,7 +56,7 @@ export const ROLE_FACTS_SQL = `
  * (signing off), or every request sees nothing (wrong key, clock skew).
  */
 export interface SigningFacts {
-  /** Migration 20261128190000 is applied (`app_rls.context_ok()` exists). */
+  /** Migration 20261205190000 is applied (`app_rls.context_ok()` exists). */
   readonly installed: boolean;
   /** A key is installed: unsigned or forged context is refused. */
   readonly enforced: boolean;
@@ -67,7 +67,7 @@ export interface SigningFacts {
 }
 
 export function signingReasons(facts: SigningFacts): string[] {
-  if (!facts.installed) return ['the signed tenant context is not installed (migration 20261128190000_signed_tenant_context)'];
+  if (!facts.installed) return ['the signed tenant context is not installed (migration 20261205190000_signed_tenant_context)'];
   const reasons: string[] = [];
   if (!facts.enforced) {
     reasons.push('does not enforce signed tenant context: no key in app_rls_private.context_key (prisma/roles/provision-context-key.sql)');

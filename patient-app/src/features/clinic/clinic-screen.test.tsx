@@ -233,7 +233,7 @@ describe('opening hours (H-04)', () => {
     const view = await renderClinic({ hours: [] });
 
     expect(await view.findByText('Opening hours are not published')).toBeTruthy();
-    expect(view.getByText(/Call the clinic to check/i)).toBeTruthy();
+    expect(view.getByText(/Call the hospital to check/i)).toBeTruthy();
   });
 });
 

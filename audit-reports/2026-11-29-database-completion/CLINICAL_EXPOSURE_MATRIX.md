@@ -110,7 +110,7 @@ Policies in force on the clinical tables (after every later migration):
    (`rls_enforcement:184-208`).
 3. **RESTRICTIVE child write guards** — a child write also requires the parent to be *writable*, so
    controlled (cross-hospital) access is read-only on children too
-   (`20261128100000_rls_write_guards/migration.sql:25-52`).
+   (`20261205100000_rls_write_guards/migration.sql:25-52`).
 4. **RESTRICTIVE patient deny** — `scope <> 'patient'` for ALL commands on `medical_records`, every `record_*`
    child, `lab_results`, `lab_specimens`, `lab_attachments`, `lab_timeline_events`, `prescriptions` and every
    `prescription_*` child, `patient_notes`, `patient_allergies`, `patient_medications`,
@@ -124,14 +124,14 @@ Policies in force on the clinical tables (after every later migration):
 6. **RESTRICTIVE no hard delete** — `DELETE USING (false)` for every non-owner scope on `medical_records,
    lab_orders, lab_results, prescriptions, appointments, hospital_medical_records, patients, record_versions,
    appointment_events, lab_timeline_events, prescription_history_entries, prescription_timeline_events,
-   record_timeline_events` (`20261128110100_clinical_hard_delete_guard/migration.sql:37-51`).
+   record_timeline_events` (`20261205110100_clinical_hard_delete_guard/migration.sql:37-51`).
    **Not** covered: `patient_notes, patient_allergies, patient_medications, record_notes, record_allergies,
    record_medications, prescription_notes` — those remain hard-deletable at the DB by the own-hospital scope
    (DB-ONLY; the API never hard-deletes them — allergies are soft-removed, `patient.controller.ts:225-226`).
 7. **RESTRICTIVE signed context** — every RLS table additionally requires a verified HMAC-signed context
-   (`20261128190000_signed_tenant_context/migration.sql:185-187`); `20261128191000` and `20261128192000`
+   (`20261205190000_signed_tenant_context/migration.sql:185-187`); `20261205191000` and `20261205192000`
    rewrote the policies for per-statement evaluation and per-read verification **without changing their
-   branches** (`20261128191000_rls_policies_initplan/migration.sql:13-30` states and hash-guards this).
+   branches** (`20261205191000_rls_policies_initplan/migration.sql:13-30` states and hash-guards this).
 8. **Files** — a patient never reads a clinical file (`patient_document`, `record_attachment`,
    `lab_attachment`, or any file linked from those tables) whatever other term would admit it
    (`20261127120000_r02_patient_clinical_files_deny/migration.sql:36-49,83-94`).
@@ -172,7 +172,7 @@ Abbreviations: **HA** = hospital admin, **PA** = platform admin, **own hosp.** =
 | Allergies — `patient_allergies` | **ALLOW (own hosp. rows only).** `GET /patients/:id/allergies` (`patient.controller.ts:196-203`) → `requireReachable` → `atHospital()` filters allergies to the doctor's hospital (`patient.service.ts:511-517,717-734,991-997`). An allergy recorded at another hospital is **not** shown on the chart. DB ALLOW own hosp. | ALLOW: add/update/soft-remove (`patient.controller.ts:205-230`), stamped with the doctor's hospital. | Normal routes DENY. Under an EXCEPTIONAL/EMERGENCY grant or approved information request with category `allergies`: ALLOW read via `GET /exceptional-access/:id/data` / `/information-requests/:id/shared` (`controlled-access.repository.ts:290-294`: allergen, reaction, recordedAt — no severity). See Q3. |
 | Medications — `patient_medications` | **ALLOW (own hosp.).** `GET /patients/:id/medications` (`patient-tabs.controller.ts:228-229`; `patient-tabs.service.ts:386-394`) | Indirect only — created by prescribing (`prescription.repository.ts:321`); no direct write route | Normal DENY. **No `medications` category exists** in controlled access (`dto/controlled-access.schema.ts:4`); the `prescriptions` category is the nearest. DB would allow under a grant (**API≠DB**). |
 | `record_allergies`, `record_medications` | ALLOW inside record detail (`record.repository.ts:109-127`) | ALLOW via record edit (`record.repository.ts:1118-1147`) and prescribing (`prescription.repository.ts:350`) | as records |
-| Laboratory — `lab_orders`, `lab_results` | **ALLOW.** `@Can('labs.review')` (`lab-order.controller.ts:86`). List = the ordering doctor's own worklist (`lab-order.service.ts:139-147,166`); detail = any order at own hospital (`lab-order.service.ts:424`, `lab-order.repository.ts:211-215`). Patient lab tab and trends via reach (`patient-lab.service.ts:72`, `lab-trend.service.ts:60`). Client: `features/doctor/labs/http/http-lab-service.ts:353-437`. | ALLOW: order, transition, enter results, review, attach (`lab-order.controller.ts:130-204`); DB status-machine triggers (`20261128143000_lab_record_transition_triggers`). No hard delete. | Normal DENY. Category `labs` under a grant returns order status/dates/`hasCriticalResult` only — **no result values** (`controlled-access.repository.ts:276-282`). DB under a grant would allow `lab_results` (**API≠DB**). |
+| Laboratory — `lab_orders`, `lab_results` | **ALLOW.** `@Can('labs.review')` (`lab-order.controller.ts:86`). List = the ordering doctor's own worklist (`lab-order.service.ts:139-147,166`); detail = any order at own hospital (`lab-order.service.ts:424`, `lab-order.repository.ts:211-215`). Patient lab tab and trends via reach (`patient-lab.service.ts:72`, `lab-trend.service.ts:60`). Client: `features/doctor/labs/http/http-lab-service.ts:353-437`. | ALLOW: order, transition, enter results, review, attach (`lab-order.controller.ts:130-204`); DB status-machine triggers (`20261205143000_lab_record_transition_triggers`). No hard delete. | Normal DENY. Category `labs` under a grant returns order status/dates/`hasCriticalResult` only — **no result values** (`controlled-access.repository.ts:276-282`). DB under a grant would allow `lab_results` (**API≠DB**). |
 | Prescriptions | **ALLOW, own prescriptions** (as above) | ALLOW: create/sign/renew/discontinue/cancel/delete(soft) (`prescription.controller.ts:82-212`); idempotent (D-06) | Normal DENY. Category `prescriptions` under a grant: status, strength, dosage, frequency, dates (`controlled-access.repository.ts:283-289`). |
 
 ### 3.3 Reception (`reception`, hospital scope via active staff affiliation)
@@ -212,7 +212,7 @@ Abbreviations: **HA** = hospital admin, **PA** = platform admin, **own hosp.** =
 | Path | Who may request | Approver | Active | What is readable (API) | What the DB would allow | Write |
 |---|---|---|---|---|---|---|
 | **EMERGENCY** (break-glass) | Doctor in clinical standing only (`controlled-access.service.ts:140-142,433-437`); re-auth with password; ≤24 h | none up front; HA of target hospital notified and reviews afterwards (`:188-197,228-246`) | immediately | Requested categories only, from `identity, records, labs, prescriptions, allergies`, rows stamped with that hospital, ≤100 rows, fixed projections (`controlled-access.repository.ts:261-296`). **No notes, no medications, no lab values, no record body.** Audited per read (`:268-275`). | Every clinical table and child of that patient **at that hospital** (`has_controlled_access`, not category-limited, not role-limited) | **DENY** at API (no write path) and DB (`clinical_writable` + child guards, `rls_write_guards:25-52`) |
-| **EXCEPTIONAL** | Doctor in standing; HA (own hospital only); PA (any hospital) (`:433-445`) | target hospital's HA, never the requester, never a PA (`:408-426,452-456`); DB check (`20261128142000_validate_exceptional_access_approver`) | after approval | as above; reader must be the requester (`:251`) | as above, **only if the reader is in `hospital` scope** (a PA reads nothing) | DENY |
+| **EXCEPTIONAL** | Doctor in standing; HA (own hospital only); PA (any hospital) (`:433-445`) | target hospital's HA, never the requester, never a PA (`:408-426,452-456`); DB check (`20261205142000_validate_exceptional_access_approver`) | after approval | as above; reader must be the requester (`:251`) | as above, **only if the reader is in `hospital` scope** (a PA reads nothing) | DENY |
 | **Information request** | Doctor in standing; HA; PA (`:470-487`) | owning hospital's HA (`:458-468`) | until `share_expires_at` (≤30 days) | approved items only; **reader must be a doctor in standing** (`:390-392`) | requester in `hospital` scope, all clinical rows of the patient at that hospital | DENY |
 | Normal chart routes | — | — | — | **Own hospital only** (`reachAt`) | own hospital | own hospital |
 

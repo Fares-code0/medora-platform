@@ -1,6 +1,6 @@
 /**
- * Outbox isolation and table ownership (WS-B migrations 20261128122000–
- * 20261128125000): D-09 domain_events, D-07 satisfaction_surveys, D-08
+ * Outbox isolation and table ownership (WS-B migrations 20261205122000–
+ * 20261205125000): D-09 domain_events, D-07 satisfaction_surveys, D-08
  * patient_access_grants, audit findings F-09 (notification_deliveries) and
  * F-10 (first conversation participant).
  *

@@ -7,9 +7,11 @@ import {
   type CreateConversationInput,
   type GenerateReplyInput,
 } from '../model/ai-service';
-import { buildAssistantResponse, buildContextGreeting } from '../model/responses';
-import { localId, readConversations, writeConversations } from '../model/store';
+import { localId } from '../model/store';
 import { type AiConversation, type ChatMessage } from '../model/types';
+
+import { readConversations, writeConversations } from './conversation-store';
+import { buildAssistantResponse, buildContextGreeting } from './responses';
 
 /**
  * Mock AI service — the one adapter behind `model/ai-service.ts`, and the
@@ -25,7 +27,7 @@ import { type AiConversation, type ChatMessage } from '../model/types';
  * `docs/handoff/auth-seam.md` was written about.
  *
  * The canned prose is realistic clinical Markdown, which is only safe
- * because every reply carries the disclaimer `model/responses.ts` appends —
+ * because every reply carries the disclaimer `mock/responses.ts` appends —
  * naming itself as mock output from seeded demo data — and `ChatPanel`
  * repeats it under the composer. Keep both when editing this file.
  */

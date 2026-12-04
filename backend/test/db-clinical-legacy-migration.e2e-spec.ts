@@ -1,6 +1,6 @@
 /**
  * D-12 — legacy allergies and medications are preserved with provenance
- * (migration 20261128145000; operator scripts prisma/backfill/legacy-clinical/).
+ * (migration 20261205145000; operator scripts prisma/backfill/legacy-clinical/).
  *
  * On synthetic legacy data (hospital-less rows, written by the owner):
  *  - the dry run counts what would be imported, per category, and the

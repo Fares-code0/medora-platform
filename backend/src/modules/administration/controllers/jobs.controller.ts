@@ -12,10 +12,12 @@
  * `jobs.dto.ts` records why this exists instead of a mounted Bull Board.
  */
 
-import { Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
+import { Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req } from '@nestjs/common';
+import type { Request } from 'express';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
+import { getCorrelationId } from '../../../common/logging/correlation';
 import { NotPhi, Roles } from '../../../shared/authz';
 import type { DeadLetterView, JobTriggerView, JobsView } from '../dto/jobs.dto';
 import { JobsService } from '../services/jobs.service';
@@ -28,7 +30,7 @@ export class JobsController {
   @NotPhi('background job status')
 
   @Get()
-  overview(): JobsView {
+  overview(): Promise<JobsView> {
     return this.jobs.overview();
   }
 
@@ -39,8 +41,11 @@ export class JobsController {
    */
   @NotPhi('job failure metadata; no patient data')
   @Get('dead-letters')
-  deadLetters(@Query('job') job?: string): readonly DeadLetterView[] {
-    return this.jobs.deadLetterList(job);
+  deadLetters(
+    @Query('job') job?: string,
+    @Query('includeReplayed') includeReplayed?: string,
+  ): Promise<readonly DeadLetterView[]> {
+    return this.jobs.deadLetterList(job, includeReplayed === 'true');
   }
 
   @Post('dead-letters/:id/replay')
@@ -48,8 +53,9 @@ export class JobsController {
   replay(
     @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
+    @Req() request: Request,
   ): Promise<JobTriggerView> {
-    return this.jobs.replay(user, id);
+    return this.jobs.replay(user, id, getCorrelationId(request));
   }
 
   /**

@@ -1,17 +1,20 @@
 import { apiClient } from '@/api/client';
 import {
   asRecord,
-  malformedResponse,
   readData,
   readEnum,
   readNumber,
   readOptionalString,
+  readPage,
   readString,
 } from '@/api/http';
+import { isUsableTimeZone } from '@/i18n';
 
 import {
+  RESCHEDULE_QUEUE_PAGE_SIZE,
   RESCHEDULE_REQUEST_STATUSES,
   type RescheduleRequest,
+  type RescheduleRequestContext,
   type RescheduleRequestService,
 } from '../model/reschedule-request-service';
 
@@ -44,11 +47,51 @@ export function toRescheduleRequest(value: unknown): RescheduleRequest {
   };
 }
 
+/**
+ * A queue row's embeds (#94). A row that carries none (an older server)
+ * keeps the narrow view; one that carries them malformed is a malformed
+ * response, never a half-read patient.
+ */
+function contextOf(dto: Record<string, unknown>, what: string): RescheduleRequestContext | null {
+  if (dto.patient === undefined && dto.appointment === undefined && dto.hospital === undefined) {
+    return null;
+  }
+  const patient = asRecord(dto.patient, `${what}.patient`);
+  const appointment = asRecord(dto.appointment, `${what}.appointment`);
+  const hospital = asRecord(dto.hospital, `${what}.hospital`);
+  const zone = readString(hospital, 'timezone', `${what}.hospital`);
+  // An unusable zone degrades this row to the clinic's clock (as
+  // `http-appointment-service` does) instead of refusing the whole page.
+  const timezone = isUsableTimeZone(zone) ? zone : null;
+  // The doctor is optional: a row without one simply does not name them.
+  const doctor =
+    dto.doctor === undefined || dto.doctor === null
+      ? undefined
+      : { name: readString(asRecord(dto.doctor, `${what}.doctor`), 'name', `${what}.doctor`) };
+  return {
+    patientName: readString(patient, 'name', `${what}.patient`),
+    appointment: {
+      startsAt: readString(appointment, 'startsAt', `${what}.appointment`),
+      durationMin: readNumber(appointment, 'durationMin', `${what}.appointment`),
+    },
+    hospital: { name: readString(hospital, 'name', `${what}.hospital`), timezone },
+    ...(doctor === undefined ? {} : { doctor }),
+  };
+}
+
+function toQueueItem(value: unknown): RescheduleRequest {
+  const request = toRescheduleRequest(value);
+  const context = contextOf(asRecord(value, 'rescheduleRequest'), 'rescheduleRequest');
+  return context === null ? request : { ...request, context };
+}
+
 export const httpRescheduleRequestService: RescheduleRequestService = {
-  async list(status) {
-    const items = readData(await apiClient.get(BASE, { status }), 'reschedule requests');
-    if (!Array.isArray(items)) throw malformedResponse('reschedule requests');
-    return items.map(toRescheduleRequest);
+  async list(status, page) {
+    const data = readPage(
+      await apiClient.get(BASE, { status, page, pageSize: RESCHEDULE_QUEUE_PAGE_SIZE }),
+      'reschedule requests',
+    );
+    return { ...data, items: data.items.map(toQueueItem) };
   },
 
   async approve(requestId) {

@@ -128,7 +128,7 @@ existing database unless `DROP_DST=1`), or by hand:
    Why both: WS4-H1 — a CHECK using `timestamptz::date` evaluated under a non-UTC server zone
    rejected one row, COPY of the whole `medical_records` table failed, and without
    `--exit-on-error` pg_restore printed only a warning: the restored database silently had **no
-   medical records**. WS-D's `20261128141000_utc_date_checks` makes those CHECKs zone-independent;
+   medical records**. WS-D's `20261205141000_utc_date_checks` makes those CHECKs zone-independent;
    the two flags stay mandatory (other expressions may still depend on the zone, see §8).
 6. `vacuumdb --analyze-only -d medora_restored` (a restore leaves no statistics; the planner is
    blind until ANALYZE).

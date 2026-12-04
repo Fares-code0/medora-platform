@@ -36,9 +36,9 @@ export function DoctorCard({
 
   const summary =
     doctor.ratingAvg === null
-      ? t('doctor.card.a11y', { name: displayName, specialty: doctor.specialty })
+      ? t('doctor.card.a11y', { name: isolate(displayName), specialty: doctor.specialty })
       : t('doctor.card.a11yRated', {
-          name: displayName,
+          name: isolate(displayName),
           specialty: doctor.specialty,
           rating: doctor.ratingAvg,
         });

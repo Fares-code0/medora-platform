@@ -95,7 +95,7 @@ function renderAt(element: React.ReactNode, path = '/') {
 describe('sections the API does not serve', () => {
   it.each([
     ['index', 'Overview'],
-    ['clinic', 'Clinic Overview'],
+    ['clinic', 'Hospital Overview'],
     ['queue', 'Queue Management'],
     ['staff', 'Staff Management'],
     ['logs', 'System Logs'],

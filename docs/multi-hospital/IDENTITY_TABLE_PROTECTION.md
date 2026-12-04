@@ -1,6 +1,6 @@
 # Identity table protection (D-02)
 
-Migration: `backend/prisma/migrations/20261128120000_identity_table_protection`.
+Migration: `backend/prisma/migrations/20261205120000_identity_table_protection`.
 Tests: `backend/test/db-identity-protection.e2e-spec.ts` (restricted runtime role).
 
 Before this migration none of the identity, login or account tables had Row-Level

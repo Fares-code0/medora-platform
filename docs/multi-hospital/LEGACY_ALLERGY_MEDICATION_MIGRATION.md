@@ -32,7 +32,7 @@ There is no text/array allergy column on `patients` in this schema.
 
 ## 3. Design
 
-Migration `20261128145000_legacy_clinical_provenance` (expand-only: creates,
+Migration `20261205145000_legacy_clinical_provenance` (expand-only: creates,
 never alters or drops a source):
 
 - `legacy_clinical_entries` — append-only provenance ledger (UPDATE, DELETE

@@ -6,7 +6,7 @@
 -- The application signs its Row-Level Security context with
 -- DATABASE_CONTEXT_KEY; the database verifies with the copy installed here,
 -- in the owner-only app_rls_private.context_key (migration
--- 20261128190000_signed_tenant_context). Until a key is installed the
+-- 20261205190000_signed_tenant_context). Until a key is installed the
 -- database does NOT enforce signing, and a production application refuses
 -- to boot (src/shared/database/prisma.service.ts). Once one is installed,
 -- every unsigned or forged context sees and writes nothing.

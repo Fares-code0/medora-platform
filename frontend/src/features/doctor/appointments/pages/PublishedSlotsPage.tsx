@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 
 import { ArrowLeft, CalendarPlus, X } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 
 import { useToast } from '@/app/providers';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
@@ -18,8 +18,16 @@ import {
   RadioGroup,
   type BadgeVariant,
 } from '@/components/ui';
-import { formatDateWith, isolateLtr, useT, type MessageKey, type TranslateFn } from '@/i18n';
+import {
+  formatDateWith,
+  isolate,
+  isolateLtr,
+  useT,
+  type MessageKey,
+  type TranslateFn,
+} from '@/i18n';
 import { routes } from '@/routes';
+import { cn } from '@/utils/cn';
 
 import {
   useAvailabilityQuery,
@@ -28,7 +36,7 @@ import {
   useWithdrawSlotMutation,
 } from '../api/useAppointmentsQuery';
 import { zoneOrDevice, type WeeklyAvailability } from '../model/availability';
-import { clinicToday, instantForWallClock } from '../model/booking';
+import { clinicToday, hasWorkingHours, instantForWallClock } from '../model/booking';
 import { addDays, type DateKey } from '../model/calendar';
 import {
   MAX_SLOTS_PER_REQUEST,
@@ -89,7 +97,11 @@ const slotTime = (iso: string, zone: string | null) =>
   isolateLtr(formatIn(iso, zone, { hour: '2-digit', minute: '2-digit', hour12: false }));
 
 function refusalText(t: TranslateFn, refusal: Refusal, times: readonly string[]): string {
-  const sentence = t(refusal.key, refusal.params);
+  const base = t(refusal.key, refusal.params);
+  // A reason this client has no copy for keeps the server's own sentence (#95).
+  // Isolated: the server's sentence is English, and in an RTL locale its
+  // punctuation would otherwise reorder against the surrounding text.
+  const sentence = refusal.detail === undefined ? base : `${base} (${isolate(refusal.detail)})`;
   if (refusal.slotNumber === undefined) return sentence;
   const time = times[refusal.slotNumber - 1];
   return time === undefined
@@ -194,6 +206,11 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
   });
   const [touched, setTouched] = useState(false);
   const [refusal, setRefusal] = useState<Refusal | null>(null);
+  /*
+   * `409 employment_ended` outlives an edit: no slot can be published until
+   * the session is reloaded and the server says where the doctor works now.
+   */
+  const [employmentEnded, setEmploymentEnded] = useState(false);
   const publish = usePublishSlotsMutation();
   const plan = planSlots(draft, {
     timeZone: zone,
@@ -226,7 +243,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
 
   const submit = () => {
     setTouched(true);
-    if (plan.slots.length === 0 || publish.isPending) return;
+    if (employmentEnded || plan.slots.length === 0 || publish.isPending) return;
     const slots = toPublishInput(plan.slots);
     const times = plan.slots.map((slot) => slot.time);
     publish.mutate(
@@ -243,7 +260,9 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
         },
         onError: (error) => {
           refusalTimes.current = times;
-          setRefusal(publishRefusal(error));
+          const next = publishRefusal(error);
+          if (next.employmentEnded === true) setEmploymentEnded(true);
+          setRefusal(next);
         },
       },
     );
@@ -280,6 +299,18 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
     <>
       <Card>
         <Stack gap={4}>
+          {hasWorkingHours(availability) ? null : (
+            // An empty weekly grid: every slot would be refused as outside working hours.
+            <Alert variant="info" title={t('publishedSlots.emptyGrid.title')}>
+              {t('publishedSlots.emptyGrid.body')}{' '}
+              <Link
+                className="font-medium text-primary underline"
+                to={routes.doctor.settings('availability')}
+              >
+                {t('publishedSlots.conflict.availabilityLink')}
+              </Link>
+            </Alert>
+          )}
           <div>
             <h2 className="text-h5 font-semibold text-text-primary">
               {t('publishedSlots.form.title')}
@@ -393,10 +424,17 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
                     {t('publishedSlots.preview.count', { count: plan.slots.length })}
                   </p>
                   <ul className="mt-2 flex flex-wrap gap-2">
-                    {plan.slots.map((slot) => (
+                    {plan.slots.map((slot, index) => (
                       <li
                         key={slot.startsAt}
-                        className="rounded-control border border-border px-2 py-1 text-caption tabular-nums text-text-primary"
+                        // The slot the server refused (`slotIndex`, #95).
+                        data-refused={refusal?.slotNumber === index + 1 ? '' : undefined}
+                        className={cn(
+                          'rounded-control border px-2 py-1 text-caption tabular-nums',
+                          refusal?.slotNumber === index + 1
+                            ? 'border-error bg-error-subtle text-error'
+                            : 'border-border text-text-primary',
+                        )}
                       >
                         {isolateLtr(`${slot.time}–${slot.endTime}`)}
                       </li>
@@ -408,6 +446,19 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
               {refusal === null ? null : (
                 <Alert variant="error" title={t('publishedSlots.error.publishTitle')}>
                   {refusalText(t, refusal, refusalTimes.current)}
+                  {refusal.hint === undefined ? null : ` ${t(refusal.hint)}`}
+                  {refusal.employmentEnded === true ? (
+                    <span className="mt-2 block">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => window.location.reload()}
+                      >
+                        {t('publishedSlots.error.reload')}
+                      </Button>
+                    </span>
+                  ) : null}
                 </Alert>
               )}
 
@@ -416,7 +467,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
                   type="submit"
                   leadingIcon={CalendarPlus}
                   loading={publish.isPending}
-                  disabled={plan.slots.length === 0 && touched}
+                  disabled={employmentEnded || (plan.slots.length === 0 && touched)}
                 >
                   {plan.slots.length > 1
                     ? t('publishedSlots.form.submitMany', { count: plan.slots.length })

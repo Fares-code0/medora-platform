@@ -5,6 +5,7 @@ import { apiClient } from '@/api/client';
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
 import { SessionProvider } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
+import { patientLinkService } from '@/features/patient-link/service';
 import type { ProfileStackParamList } from '@/navigation/routes';
 import { createInMemorySecureStore } from '@/storage/secure-store';
 import { renderWithProviders } from '@/test/render';
@@ -283,5 +284,36 @@ describe('the sign-out confirmation in Arabic (W-10 translation approval, 2026-1
 
     expect(getByText(/وتبقى «مساعدة طارئة» متاحة أثناء تسجيل خروجك/)).toBeTruthy();
     expect(queryByText(/Emergency help stays available/i)).toBeNull();
+  });
+});
+
+/**
+ * The linked record's name under the header is bidi-isolated (issue #47):
+ * "Hospital record: {name}" in either language keeps the colon on its own
+ * side of a name written in the other script.
+ */
+describe("the linked record's name is isolated (#47)", () => {
+  const FSI = '⁨';
+  const PDI = '⁩';
+
+  function linkedTo(fullName: string) {
+    const spy = jest
+      .spyOn(patientLinkService, 'getState')
+      .mockResolvedValue({ linked: true, patient: { id: 'PT-1', fullName } });
+    installed.push(spy);
+  }
+
+  it('isolates a Latin name in Arabic', async () => {
+    linkedTo('Sara Ahmed');
+    const { findByTestId } = await renderProfile({ locale: 'ar' });
+    const line = await findByTestId('profile-linked-record');
+    expect(line.props.children).toBe(`سجلّ المستشفى: ${FSI}Sara Ahmed${PDI}`);
+  });
+
+  it('isolates an Arabic name in English', async () => {
+    linkedTo('سارة أحمد');
+    const { findByTestId } = await renderProfile();
+    const line = await findByTestId('profile-linked-record');
+    expect(line.props.children).toBe(`Hospital record: ${FSI}سارة أحمد${PDI}`);
   });
 });

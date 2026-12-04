@@ -52,6 +52,17 @@ export type UnlinkOutcome =
 
 const PATIENT_ROLE = 'patient';
 
+/** Rows deleted per statement by the link-code purge (#87). */
+export const LINK_CODE_PURGE_BATCH = 500;
+/** Statements per kind per run; a backlog beyond batch × this waits for the next run. */
+export const LINK_CODE_PURGE_MAX_BATCHES = 20;
+/**
+ * Grace after `expires_at` before an unused code is purged. A code is dead
+ * the moment it expires; the grace only keeps the purge well clear of a
+ * consumption that is still reading the row `FOR UPDATE`.
+ */
+export const LINK_CODE_EXPIRED_GRACE_HOURS = 1;
+
 /**
  * A genuine clinical relationship between a patient and a hospital (D4),
  * as a SQL predicate over `patientColumn` and the hospital id.
@@ -119,6 +130,56 @@ export class PatientAccountLinkRepository {
       await tx.patientAccountLinkCode.deleteMany({ where: { userId, usedAt: null } });
       await tx.patientAccountLinkCode.create({ data: { userId, codeHash, expiresAt } });
     });
+  }
+
+  /**
+   * Retention purge (#87): deletes unused codes more than
+   * `LINK_CODE_EXPIRED_GRACE_HOURS` past expiry and, only when
+   * `spentRetentionDays` is not `null`, spent codes (`used_at` set) older
+   * than that many days. Never touches a row inside its validity window.
+   *
+   * Bounded: batches of `LINK_CODE_PURGE_BATCH` ids chosen
+   * `FOR UPDATE SKIP LOCKED` (a row a consumption holds is left for the next
+   * run), at most `LINK_CODE_PURGE_MAX_BATCHES` per kind. Idempotent. The
+   * table has no RLS and the runtime role holds DELETE; the job runner
+   * already runs the handler under `system` scope, so no scope is chosen here.
+   * Times are the database's own `now()`.
+   */
+  async purgeLinkCodes(
+    spentRetentionDays: number | null,
+  ): Promise<{ readonly expired: number; readonly spent: number }> {
+    const expired = await this.purgeInBatches(
+      (limit) => this.prisma.$executeRaw`
+        DELETE FROM public.patient_account_link_codes
+         WHERE id IN (SELECT id FROM public.patient_account_link_codes
+                       WHERE used_at IS NULL
+                         AND expires_at < now() - make_interval(hours => ${LINK_CODE_EXPIRED_GRACE_HOURS}::int)
+                       LIMIT ${limit}::int
+                         FOR UPDATE SKIP LOCKED)`,
+    );
+    const spent =
+      spentRetentionDays === null
+        ? 0
+        : await this.purgeInBatches(
+            (limit) => this.prisma.$executeRaw`
+              DELETE FROM public.patient_account_link_codes
+               WHERE id IN (SELECT id FROM public.patient_account_link_codes
+                             WHERE used_at IS NOT NULL
+                               AND used_at < now() - make_interval(days => ${spentRetentionDays}::int)
+                             LIMIT ${limit}::int
+                               FOR UPDATE SKIP LOCKED)`,
+          );
+    return { expired, spent };
+  }
+
+  private async purgeInBatches(deleteBatch: (limit: number) => Promise<number>): Promise<number> {
+    let total = 0;
+    for (let batch = 0; batch < LINK_CODE_PURGE_MAX_BATCHES; batch += 1) {
+      const deleted = await deleteBatch(LINK_CODE_PURGE_BATCH);
+      total += deleted;
+      if (deleted < LINK_CODE_PURGE_BATCH) break;
+    }
+    return total;
   }
 
   /**
@@ -190,7 +251,7 @@ export class PatientAccountLinkRepository {
       // D-02: the code is looked up (and locked for this transaction) by a
       // narrow SECURITY DEFINER function — a hospital scope cannot read the
       // link-code table or the account behind a code itself
-      // (migration 20261128126000_patient_link_code_claim).
+      // (migration 20261205126000_patient_link_code_claim).
       const codes = await tx.$queryRaw<
         { code_id: string; user_id: string; role_code: string | null; expires_at: Date; used_at: Date | null }[]
       >`SELECT code_id, user_id, role_code, expires_at, used_at FROM app_rls.lock_patient_link_code(${input.codeHash})`;

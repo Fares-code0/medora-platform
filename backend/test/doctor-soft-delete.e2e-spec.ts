@@ -140,9 +140,27 @@ async function snapshot(doctorId: string) {
   });
 }
 
-/** Doctor decisions in the ledger — a 404 must not have recorded one. */
-async function doctorAuditCount(): Promise<number> {
-  return harness.prisma.auditEvent.count({ where: { eventType: { startsWith: 'doctor.' } } });
+/**
+ * Doctor decisions in the ledger that this test's administrator recorded or
+ * that name this doctor — a 404 must not have recorded one.
+ *
+ * Scoped rather than table-wide: Vitest runs the e2e files in parallel, and
+ * another suite's own `doctor.*` event landing between the two reads made a
+ * table-wide count flaky (seen as 203 vs 202 in the restricted-role CI job,
+ * #136). Every event the requests below could record is either acted by the
+ * administrator or targets the doctor, so the assertion is unchanged.
+ */
+async function doctorAuditCount(actorEmail: string, doctorId: string): Promise<number> {
+  const actor = await harness.prisma.user.findUniqueOrThrow({
+    where: { email: actorEmail },
+    select: { id: true },
+  });
+  return harness.prisma.auditEvent.count({
+    where: {
+      eventType: { startsWith: 'doctor.' },
+      OR: [{ actorId: actor.id }, { target: { contains: doctorId } }],
+    },
+  });
 }
 
 const APPROVAL = { authentic: true, current: true, identityMatch: true };
@@ -172,7 +190,7 @@ describe('a soft-deleted doctor on the administrator routes', () => {
     });
 
     const before = await snapshot(doctorId);
-    const auditBefore = await doctorAuditCount();
+    const auditBefore = await doctorAuditCount(testEmail('sd-admin'), doctorId);
 
     const detail = await request(harness.server)
       .get(`${DOCTORS}/${doctorId}`)
@@ -199,7 +217,7 @@ describe('a soft-deleted doctor on the administrator routes', () => {
     }
 
     expect(await snapshot(doctorId)).toEqual(before);
-    expect(await doctorAuditCount()).toBe(auditBefore);
+    expect(await doctorAuditCount(testEmail('sd-admin'), doctorId)).toBe(auditBefore);
   });
 
   it('disappears from the roster', async () => {

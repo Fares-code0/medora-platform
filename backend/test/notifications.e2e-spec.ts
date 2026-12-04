@@ -259,7 +259,7 @@ describe('GET /notifications', () => {
     expect(ids).toEqual([pinned, recent, old]);
   });
 
-  it('projects related ids but no linked content', async () => {
+  it('projects related public ids but no linked content', async () => {
     // A notification announcing a result must not become a way to read
     // one — that is ADR-031's decision, not a notification body's.
     const session = await signUp('sara');
@@ -276,7 +276,14 @@ describe('GET /notifications', () => {
     const page = dataOf<{ items: { related: Record<string, string | null> }[] }>(response);
     const raw = JSON.stringify(response.body);
 
-    expect(page.items[0]!.related.patientId).toBe(patient.id);
+    // Public id, never the row UUID.
+    // This recipient is not linked to the chart, so under the restricted
+    // runtime role (RLS binds) the row is hidden and the id is null — never
+    // the UUID; the owner connection bypasses RLS and resolves it.
+    expect(page.items[0]!.related.patientId).toBe(
+      process.env['E2E_RUNTIME_DATABASE_URL'] === undefined ? patient.publicId : null,
+    );
+    expect(raw).not.toContain(patient.id);
     expect(page.items[0]!.related.recordId).toBeNull();
     // The linked patient's own PHI must not ride along.
     expect(raw).not.toContain(patient.mrn);

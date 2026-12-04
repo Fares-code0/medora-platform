@@ -55,7 +55,9 @@ export function adminRefusal(error: unknown): string {
     case 'auth':
       return say('admin.refusal.sessionEnded');
     case 'rate_limited':
-      return say('admin.refusal.rateLimited', { seconds: error.retryAfterSeconds });
+      return error.retryAfterSeconds > 0
+        ? say('admin.refusal.rateLimited', { seconds: error.retryAfterSeconds })
+        : say('admin.refusal.rateLimitedShortly');
     case 'network':
       return NETWORK_WRITE_OUTCOME_UNKNOWN;
     case 'server':

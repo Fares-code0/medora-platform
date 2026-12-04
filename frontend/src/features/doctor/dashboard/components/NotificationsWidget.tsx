@@ -1,5 +1,6 @@
 import { DashboardWidget, StatusBadge } from '@/components/patterns';
 import { LinkButton, type MenuEntry } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import type { OverviewNotification } from '../model/mock-data';
@@ -23,21 +24,24 @@ export function NotificationsWidget({
   menu?: readonly MenuEntry[] | undefined;
   className?: string | undefined;
 }) {
+  const t = useT();
   return (
     <DashboardWidget
-      title="Notifications"
+      title={t('doctorDashboard.widget.notifications.title')}
       menu={menu}
       className={className}
       loading={loading}
       error={error}
       empty={
         items.length === 0 ? (
-          <p className="text-body-sm text-text-secondary">Nothing needs your attention.</p>
+          <p className="text-body-sm text-text-secondary">
+            {t('doctorDashboard.notifications.empty')}
+          </p>
         ) : undefined
       }
       actions={
         <LinkButton href={routes.doctor.notifications} variant="ghost" size="sm">
-          View all
+          {t('doctorDashboard.viewAll')}
         </LinkButton>
       }
     >

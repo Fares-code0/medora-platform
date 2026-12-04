@@ -1,6 +1,7 @@
 import { DatabaseZap } from 'lucide-react';
 
 import { EmptyState } from '@/components/feedback';
+import { useT, type MessageKey } from '@/i18n';
 
 /**
  * What a widget shows when the server has no source for it yet (FE-10.4).
@@ -10,12 +11,15 @@ import { EmptyState } from '@/components/feedback';
  * real to show — rather than disappearing (which reads as a bug) or
  * showing a seeded number (which reads as a measurement).
  */
-export function NoSourceYet({ what }: { what: string }) {
+export function NoSourceYet({ bodyKey }: { bodyKey: MessageKey }) {
+  const t = useT();
+  /* One whole sentence per widget (`doctorDashboard.noSource.*`), never a
+     noun phrase spliced into an English frame. */
   return (
     <EmptyState
       icon={DatabaseZap}
-      title="Not available yet"
-      description={`The Medora server does not provide ${what} yet.`}
+      title={t('dashboard.notAvailableYet')}
+      description={t(bodyKey)}
     />
   );
 }

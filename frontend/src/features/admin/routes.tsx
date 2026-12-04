@@ -181,6 +181,15 @@ export const adminRoutes: readonly RouteObject[] = [
       await import('./appointments/AppointmentOversightSection');
     return { Component: AppointmentOversightSection };
   }),
+  /*
+   * Background jobs (#137): process, queue and durable failed-job health.
+   * Served by the API (`GET /administration/jobs`), so live; the demo build's
+   * service says "Not connected yet" rather than inventing a registry.
+   */
+  liveSection('jobs', 'admin.section.jobs', async () => {
+    const { JobsSection } = await import('./jobs/JobsSection');
+    return { Component: JobsSection };
+  }),
   section('queue', 'admin.section.queue', loadQueue),
   section('waiting-room', 'admin.section.waitingRoom', loadWaitingRoom),
   section('staff', 'admin.section.staff', async () => {

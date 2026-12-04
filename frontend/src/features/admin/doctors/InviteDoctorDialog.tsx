@@ -4,8 +4,9 @@ import { Send } from 'lucide-react';
 
 import { Alert } from '@/components/feedback';
 import { Button, Input, Modal, Select } from '@/components/ui';
+import { useT, useTx } from '@/i18n';
 
-import { CLINICS, ROLE_TEMPLATES } from './doctors';
+import { ROLE_TEMPLATES } from './doctors';
 
 /**
  * Invite a doctor (ADM-02 · UX §3.2).
@@ -30,6 +31,8 @@ export function InviteDoctorDialog({
   onClose: () => void;
   onConfirm: (email: string, specialty: string, roleTemplate: string) => void;
 }) {
+  const t = useT();
+  const tx = useTx();
   const firstSpecialty = specialties[0] ?? 'General Medicine';
   const [email, setEmail] = useState('');
   const [specialty, setSpecialty] = useState(firstSpecialty);
@@ -47,7 +50,7 @@ export function InviteDoctorDialog({
 
   const submit = () => {
     if (email.trim().length === 0) {
-      setEmailError('An email address is required.');
+      setEmailError(t('adminDoctors.invite.emailRequired'));
       return;
     }
     setEmailError(undefined);
@@ -58,15 +61,15 @@ export function InviteDoctorDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Invite a doctor"
-      description="They receive an onboarding link and upload their credentials before they can see a patient."
+      title={t('adminDoctors.invite.title')}
+      description={t('adminDoctors.invite.description')}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button leadingIcon={Send} loading={submitting} onClick={submit}>
-            Send invitation
+            {t('adminDoctors.invite.send')}
           </Button>
         </>
       }
@@ -80,14 +83,14 @@ export function InviteDoctorDialog({
         }}
       >
         {error ? (
-          <Alert variant="error" title="Nothing was sent">
+          <Alert variant="error" title={t('adminDoctors.invite.nothingSent')}>
             {error}
           </Alert>
         ) : null}
 
         <Input
           type="email"
-          label="Work email"
+          label={t('adminDoctors.invite.email')}
           placeholder="name@medora.health"
           value={email}
           onChange={(event) => setEmail(event.target.value)}
@@ -95,24 +98,28 @@ export function InviteDoctorDialog({
         />
 
         <Select
-          label="Specialty"
+          label={t('adminDoctors.invite.specialty')}
           options={specialties.map((name) => ({ value: name, label: name }))}
           value={specialty}
           onChange={setSpecialty}
         />
 
         <Select
-          label="Role template"
-          helperText="Sets the capabilities their account starts with; changeable later."
+          label={t('adminDoctors.invite.roleTemplate')}
+          helperText={t('adminDoctors.invite.roleTemplateHint')}
           options={ROLE_TEMPLATES.map((name) => ({ value: name, label: name }))}
           value={roleTemplate}
           onChange={setRoleTemplate}
         />
 
         <p className="text-caption text-text-secondary">
-          They join as <strong className="font-semibold">Pending verification</strong> and appear in
-          the queue once their documents arrive. Clinic assignment ({CLINICS[0] ?? 'Medora Central'}{' '}
-          by default) can be set on their profile.
+          {/* No default clinic is named: under Multi-Hospital there is no
+              platform-wide first clinic to assume, and the invite sets none (#49). */}
+          {tx('adminDoctors.invite.note', {
+            status: (
+              <strong className="font-semibold">{t('adminDoctors.invite.pendingStatus')}</strong>
+            ),
+          })}
         </p>
       </form>
     </Modal>

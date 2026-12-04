@@ -648,22 +648,24 @@ export class SessionService {
 
     // D-02: runs before the request's tenant context exists, as the token's
     // verified subject — the session and account rows are its own.
-    const session = await asTokenSubject(userId, () => this.prisma.db.session.findFirst({
+    // Read from the user's side, with the session as an `EXISTS` filter
+    // (#175): the same conditions as reading the session and selecting its
+    // user, but one statement instead of two — Prisma loads a selected
+    // relation with a second query, and this runs on every request.
+    const user = await asTokenSubject(userId, () => this.prisma.db.user.findFirst({
       where: {
-        id: sessionId,
-        userId,
-        revokedAt: null,
-        expiresAt: { gt: new Date() },
-        user: {
-          status: UserStatus.ACTIVE,
-          deletedAt: null,
-          ...(roleCode === undefined ? {} : { role: { is: { code: roleCode } } }),
+        id: userId,
+        status: UserStatus.ACTIVE,
+        deletedAt: null,
+        ...(roleCode === undefined ? {} : { role: { is: { code: roleCode } } }),
+        sessions: {
+          some: { id: sessionId, revokedAt: null, expiresAt: { gt: new Date() } },
         },
       },
-      select: { user: { select: { authzVersion: true } } },
+      select: { authzVersion: true },
     }));
 
-    return session === null ? null : session.user.authzVersion;
+    return user === null ? null : user.authzVersion;
   }
 
   /**

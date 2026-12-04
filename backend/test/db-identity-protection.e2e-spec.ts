@@ -1,6 +1,6 @@
 /**
  * Identity, login and account tables under Row-Level Security (D-02,
- * migration 20261128120000_identity_table_protection; audit F-02).
+ * migration 20261205120000_identity_table_protection; audit F-02).
  *
  * Every assertion runs as a real LOGIN role provisioned from
  * `prisma/roles/provision-runtime-role.sql` (NOSUPERUSER, NOBYPASSRLS) with
@@ -439,7 +439,7 @@ describe('the authorization model', () => {
 });
 
 describe('patient account link codes (redeemed through definer functions, ADR-048)', () => {
-  // Migration 20261128126000_patient_link_code_claim removed the interim
+  // Migration 20261205126000_patient_link_code_claim removed the interim
   // allowance: a hospital scope can no longer read link codes, nor see the
   // account behind a live one — reception redeems only through
   // app_rls.lock_patient_link_code / consume_patient_link_code.

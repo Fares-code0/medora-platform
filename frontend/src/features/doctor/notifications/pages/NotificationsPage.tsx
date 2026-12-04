@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from 'react';
 
 import {
   Archive,
@@ -7,10 +7,11 @@ import {
   CheckCheck,
   Inbox,
   MailCheck,
+  MailX,
   MailOpen,
   RefreshCw,
   SearchX,
-  Settings2,
+  Settings,
   SlidersHorizontal,
   Star,
   Trash2,
@@ -34,7 +35,8 @@ import {
   type TabItem,
 } from '@/components/ui';
 import { useDisclosure } from '@/hooks/useDisclosure';
-import { useT, type MessageKey } from '@/i18n';
+import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useT, type MessageKey, type PluralMessageKey } from '@/i18n';
 import { routes } from '@/routes';
 import { pageSlice } from '@/utils/pagination';
 
@@ -98,19 +100,20 @@ const VIEWS: readonly NotificationStatusFilter[] = notificationCapabilities.orga
   ? NOTIFICATION_STATUS_FILTERS
   : NOTIFICATION_STATUS_FILTERS.filter((view) => view !== 'starred' && view !== 'archived');
 
-const plural = (count: number, one: string, many = `${one}s`) =>
-  `${String(count)} ${count === 1 ? one : many}`;
-
-/** What a bulk patch did, for its toast: "3 notifications marked as read". */
-function bulkVerb(patch: NotificationPatch): string {
-  if (patch.read === true) return 'marked as read';
-  if (patch.read === false) return 'marked as unread';
-  if (patch.archived === true) return 'archived';
-  if (patch.archived === false) return 'moved to the inbox';
-  if (patch.favorite === true) return 'starred';
-  if (patch.favorite === false) return 'unstarred';
-  if (patch.pinned === true) return 'pinned';
-  return 'unpinned';
+/**
+ * What a bulk patch did, for its toast: "3 notifications marked as read". A
+ * whole plural message per outcome rather than a count glued to an English
+ * verb, so each language words the sentence (and agrees the noun) itself.
+ */
+function bulkDoneKey(patch: NotificationPatch): PluralMessageKey {
+  if (patch.read === true) return 'notifications.done.markedRead';
+  if (patch.read === false) return 'notifications.done.markedUnread';
+  if (patch.archived === true) return 'notifications.done.archived';
+  if (patch.archived === false) return 'notifications.done.movedToInbox';
+  if (patch.favorite === true) return 'notifications.done.starred';
+  if (patch.favorite === false) return 'notifications.done.unstarred';
+  if (patch.pinned === true) return 'notifications.done.pinned';
+  return 'notifications.done.unpinned';
 }
 
 const VIEW_EMPTY: Record<
@@ -207,7 +210,7 @@ export function NotificationsPage() {
           if (options?.bulk) {
             toast({
               variant: 'success',
-              title: `${plural(ids.length, 'notification')} ${bulkVerb(value)}`,
+              title: t(bulkDoneKey(value), { count: ids.length }),
             });
           }
         },
@@ -245,7 +248,7 @@ export function NotificationsPage() {
     [],
   );
 
-  const activeChips = toActiveFilterChips(list.filters);
+  const activeChips = toActiveFilterChips(list.filters, t);
   const view = list.filters.status;
   const isNarrowed = list.q !== '' || list.facetCount > 0;
   const drawerFacetCount = activeChips.filter((chip) => chip.id !== 'category').length;
@@ -290,13 +293,47 @@ export function NotificationsPage() {
   const visibleIds = pageRows.map((notification) => notification.id);
   const selectedVisible = visibleIds.filter((id) => selectedIds.includes(id)).length;
   const allVisibleSelected = showRows && selectedVisible === visibleIds.length;
-  const firstRow = (list.page - 1) * list.pageSize + 1;
-  const lastRow = firstRow + pageRows.length - 1;
+
+  // The toolbar's action buttons show their label only where the whole
+  // toolbar fits one row with it (2xl). Below that each is its icon, with the
+  // label kept as the accessible name and shown as a tooltip — on a phone
+  // they share the search row instead of stacking a third row, and on a
+  // laptop they stop wrapping onto a second.
+  const labelledActions = useMediaQuery('(min-width: 1536px)');
+  const actionLabel = (text: string) => <span className="sr-only 2xl:not-sr-only">{text}</span>;
+  const withTip = (label: string, control: ReactElement) => (
+    <Tooltip content={label} disabled={labelledActions}>
+      {control}
+    </Tooltip>
+  );
+
+  const filtersLabel =
+    drawerFacetCount > 0
+      ? t('notifications.filtersCount', { count: drawerFacetCount })
+      : t('notifications.filters');
 
   const toolbar = (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="w-full min-w-0 sm:w-auto sm:min-w-[14rem] sm:flex-1">
+        {/* Select-all lives at the head of the toolbar, where the idle
+            selection bar used to repeat the pagination's count in a card of
+            its own. Bulk actions appear only once something is selected. */}
+        {listQuery.isPending ? (
+          // Its slot, held while the list loads, so the search does not jump
+          // sideways when the rows (and the checkbox) arrive.
+          <span aria-hidden="true" className="h-8 w-7 shrink-0" />
+        ) : null}
+        {showRows ? (
+          <span className="flex h-8 shrink-0 items-center ps-1">
+            <Checkbox
+              aria-label={t('notifications.selectAll')}
+              checked={allVisibleSelected}
+              indeterminate={selectedVisible > 0 && !allVisibleSelected}
+              onChange={(event) => setSelectedIds(event.target.checked ? visibleIds : [])}
+            />
+          </span>
+        ) : null}
+        <div className="min-w-[8rem] flex-1 sm:min-w-[14rem]">
           <SearchBar
             label={t('notifications.search.label')}
             placeholder={t('notifications.search.placeholder')}
@@ -306,50 +343,66 @@ export function NotificationsPage() {
             resultCount={listQuery.isPending ? null : filtered.length}
           />
         </div>
-        {/* On phones the two selects share a row at no less than 8.5rem each
-            and the actions wrap below them: with `min-w-0` alone, a 320px
-            screen squeezed them to "A…" and "N…" (seen in a real browser). */}
-        <Select
-          aria-label={t('notifications.filter.category')}
-          containerClassName="min-w-[8.5rem] flex-1 basis-[8.5rem] sm:w-44 sm:flex-none sm:basis-auto"
-          options={[
-            { value: ALL_CATEGORIES, label: 'All categories' },
-            ...NOTIFICATION_CATEGORIES.map((category) => ({
-              value: category,
-              label: NOTIFICATION_CATEGORY_META[category].label,
-            })),
-          ]}
-          value={list.filters.category ?? ALL_CATEGORIES}
-          onChange={(value) =>
-            list.setFilter('category', isNotificationCategory(value) ? value : null)
-          }
-        />
-        <Select
-          aria-label={t('notifications.sort.label')}
-          containerClassName="min-w-[8.5rem] flex-1 basis-[8.5rem] sm:w-40 sm:flex-none sm:basis-auto"
-          options={NOTIFICATION_SORTS.map((sort) => ({
-            value: sort,
-            label: NOTIFICATION_SORT_LABELS[sort],
-          }))}
-          value={list.sort}
-          onChange={(value) => {
-            if (isNotificationSort(value)) list.setSort(value);
-          }}
-        />
-        {/* Wraps on a phone: with Clear read and Preferences in this group it
-            can outgrow a 320px row. */}
-        <div className="flex flex-wrap items-center gap-1">
-          <Button
-            variant="secondary"
-            size="sm"
-            leadingIcon={SlidersHorizontal}
-            onClick={filtersDrawer.open}
-            aria-expanded={filtersDrawer.isOpen}
-          >
-            {drawerFacetCount > 0
-              ? t('notifications.filtersCount', { count: drawerFacetCount })
-              : t('notifications.filters')}
-          </Button>
+        {/* Phones: the selects share the second row (`order-last`); sm+:
+            DOM order is the visual order, so Tab runs left to right. (Not
+            `max-sm:`, which this config's extended screens switch off.) */}
+        <div className="order-last flex w-full gap-2 sm:order-none sm:w-auto">
+          <Select
+            aria-label={t('notifications.filter.category')}
+            containerClassName="min-w-[8.5rem] flex-1 basis-[8.5rem] sm:w-44 sm:flex-none sm:basis-auto"
+            options={[
+              { value: ALL_CATEGORIES, label: t('notifications.allCategories') },
+              ...NOTIFICATION_CATEGORIES.map((category) => ({
+                value: category,
+                label: t(NOTIFICATION_CATEGORY_META[category].labelKey),
+              })),
+            ]}
+            value={list.filters.category ?? ALL_CATEGORIES}
+            onChange={(value) =>
+              list.setFilter('category', isNotificationCategory(value) ? value : null)
+            }
+          />
+          <Select
+            aria-label={t('notifications.sort.label')}
+            containerClassName="min-w-[8.5rem] flex-1 basis-[8.5rem] sm:w-40 sm:flex-none sm:basis-auto"
+            options={NOTIFICATION_SORTS.map((sort) => ({
+              value: sort,
+              label: t(NOTIFICATION_SORT_LABELS[sort]),
+            }))}
+            value={list.sort}
+            onChange={(value) => {
+              if (isNotificationSort(value)) list.setSort(value);
+            }}
+          />
+        </div>
+        {/* Phones: the actions follow the search on its row and the selects
+            share the row below — two rows where there were three. sm+: one
+            row that wraps only when the width runs out. The selects keep an
+            8.5rem floor so a 320px screen never squeezes them to "A…" and
+            "N…" (seen in a real browser). */}
+        <div data-toolbar-actions className="flex flex-wrap items-center gap-1">
+          {withTip(
+            filtersLabel,
+            <Button
+              variant="secondary"
+              size="sm"
+              leadingIcon={SlidersHorizontal}
+              onClick={filtersDrawer.open}
+              aria-expanded={filtersDrawer.isOpen}
+            >
+              {actionLabel(filtersLabel)}
+              {/* The count the label carries, kept visible while the label is
+                  icon-only: the active facets still show as chips below. */}
+              {drawerFacetCount > 0 ? (
+                <span
+                  aria-hidden="true"
+                  className="rounded-pill bg-primary-fill px-1.5 text-caption font-semibold tabular-nums text-primary-fill-text 2xl:hidden"
+                >
+                  {drawerFacetCount}
+                </span>
+              ) : null}
+            </Button>,
+          )}
           <Tooltip content={t('notifications.refresh')}>
             <IconButton
               icon={RefreshCw}
@@ -359,33 +412,42 @@ export function NotificationsPage() {
               onClick={() => void listQuery.refetch()}
             />
           </Tooltip>
-          {isNarrowed ? (
-            <Button variant="ghost" size="sm" leadingIcon={X} onClick={clearSearchAndFilters}>
-              {t('notifications.clearFilters')}
-            </Button>
-          ) : null}
+          {isNarrowed
+            ? withTip(
+                t('notifications.clearFilters'),
+                <Button variant="ghost" size="sm" leadingIcon={X} onClick={clearSearchAndFilters}>
+                  {actionLabel(t('notifications.clearFilters'))}
+                </Button>,
+              )
+            : null}
           {/* Inbox-level actions: they act on the inbox, so they sit with the
               inbox's own controls (and only on the Notifications tab). */}
-          {notificationCapabilities.clearRead ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={MailCheck}
-              onClick={() => setConfirmClearRead(true)}
-            >
-              {t('notifications.clearRead')}
-            </Button>
-          ) : null}
-          {notificationCapabilities.preferences ? (
-            <Button
-              variant="secondary"
-              size="sm"
-              leadingIcon={Settings2}
-              onClick={preferencesDrawer.open}
-            >
-              {t('notifications.preferences')}
-            </Button>
-          ) : null}
+          {notificationCapabilities.clearRead
+            ? withTip(
+                t('notifications.clearRead'),
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leadingIcon={MailX}
+                  onClick={() => setConfirmClearRead(true)}
+                >
+                  {actionLabel(t('notifications.clearRead'))}
+                </Button>,
+              )
+            : null}
+          {notificationCapabilities.preferences
+            ? withTip(
+                t('notifications.preferences'),
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leadingIcon={Settings}
+                  onClick={preferencesDrawer.open}
+                >
+                  {actionLabel(t('notifications.preferences'))}
+                </Button>,
+              )
+            : null}
         </div>
       </div>
       {activeChips.length > 0 ? (
@@ -398,74 +460,63 @@ export function NotificationsPage() {
     </div>
   );
 
-  const selectionBar = showRows ? (
-    <div className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-surface border border-border bg-surface px-3 py-1.5">
-      <Checkbox
-        aria-label={t('notifications.selectAll')}
-        checked={allVisibleSelected}
-        indeterminate={selectedVisible > 0 && !allVisibleSelected}
-        onChange={(event) => setSelectedIds(event.target.checked ? visibleIds : [])}
-      />
-      {selectedIds.length > 0 ? (
-        <>
-          <p role="status" className="text-body-sm font-medium text-primary">
-            {selectedIds.length} selected
-          </p>
-          <div className="flex flex-wrap items-center gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              leadingIcon={MailOpen}
-              onClick={() => bulkPatch({ read: true })}
-            >
-              {t('notifications.bulk.markRead')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              leadingIcon={MailCheck}
-              onClick={() => bulkPatch({ read: false })}
-            >
-              {t('notifications.bulk.markUnread')}
-            </Button>
-            {notificationCapabilities.organize ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                leadingIcon={Archive}
-                onClick={() => bulkPatch({ archived: true })}
-              >
-                {t('notifications.bulk.archive')}
-              </Button>
-            ) : null}
-            {notificationCapabilities.remove ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                leadingIcon={Trash2}
-                onClick={() => setConfirmDelete(selectedIds)}
-              >
-                {t('notifications.bulk.delete')}
-              </Button>
-            ) : null}
-            <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
-              {t('notifications.bulk.clearSelection')}
-            </Button>
-          </div>
-        </>
-      ) : (
-        <p className="text-caption tabular-nums text-text-secondary">
-          {firstRow === lastRow
-            ? t('notifications.range.one', { first: firstRow, total: sorted.length })
-            : t('notifications.range.many', {
-                first: firstRow,
-                last: lastRow,
-                total: sorted.length,
-              })}
+  // Selection mode: shown only while something is selected. The range it
+  // used to print when idle ("1–4 of 4") is the pagination's own count, which
+  // stays in the footer as the one place a count is shown. It sits after the
+  // list, sticky to the bottom of the scroll area, so ticking a row never
+  // moves the rows under the pointer (inserted above, it pushed them ~56px).
+  const selectionBar =
+    showRows && selectedIds.length > 0 ? (
+      <div
+        data-selection-bar
+        className="sticky bottom-3 z-10 flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 rounded-surface border border-primary bg-primary-subtle px-3 py-1.5 shadow-popover"
+      >
+        <p role="status" className="text-body-sm font-medium text-primary">
+          {t('notifications.selectedCount', { count: selectedIds.length })}
         </p>
-      )}
-    </div>
-  ) : null;
+        <div className="flex flex-wrap items-center gap-1">
+          <Button
+            variant="ghost"
+            size="sm"
+            leadingIcon={MailOpen}
+            onClick={() => bulkPatch({ read: true })}
+          >
+            {t('notifications.bulk.markRead')}
+          </Button>
+          <Button
+            variant="ghost"
+            size="sm"
+            leadingIcon={MailCheck}
+            onClick={() => bulkPatch({ read: false })}
+          >
+            {t('notifications.bulk.markUnread')}
+          </Button>
+          {notificationCapabilities.organize ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              leadingIcon={Archive}
+              onClick={() => bulkPatch({ archived: true })}
+            >
+              {t('notifications.bulk.archive')}
+            </Button>
+          ) : null}
+          {notificationCapabilities.remove ? (
+            <Button
+              variant="ghost"
+              size="sm"
+              leadingIcon={Trash2}
+              onClick={() => setConfirmDelete(selectedIds)}
+            >
+              {t('notifications.bulk.delete')}
+            </Button>
+          ) : null}
+          <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
+            {t('notifications.bulk.clearSelection')}
+          </Button>
+        </div>
+      </div>
+    ) : null;
 
   const inboxTab = (
     <div className="grid gap-3 lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:gap-5">
@@ -480,7 +531,6 @@ export function NotificationsPage() {
 
       <div className="flex min-w-0 flex-col gap-3">
         {toolbar}
-        {selectionBar}
 
         <NotificationList
           notifications={pageRows}
@@ -494,6 +544,8 @@ export function NotificationsPage() {
           error={listError}
           emptyState={emptyState}
         />
+
+        {selectionBar}
 
         {!listQuery.isPending && !listQuery.isError && sorted.length > 0 ? (
           <Pagination
@@ -538,9 +590,11 @@ export function NotificationsPage() {
               ]}
             />
           }
+          // The unread / today / this-week line rides the title row rather
+          // than taking a row of its own above the tabs, so the inbox starts
+          // one line higher; it wraps under the title on a narrow screen.
+          actions={<NotificationSummaryLine summary={summary} loading={listQuery.isPending} />}
         />
-
-        <NotificationSummaryLine summary={summary} loading={listQuery.isPending} />
 
         <Tabs
           aria-label={t('notifications.tabsLabel')}
@@ -578,12 +632,12 @@ export function NotificationsPage() {
             const count = confirmDelete.length;
             deleteMutation.mutate(confirmDelete, {
               onSuccess: () =>
-                toast({ variant: 'success', title: `${plural(count, 'notification')} deleted` }),
+                toast({ variant: 'success', title: t('notifications.done.deleted', { count }) }),
               onError: () =>
                 toast({
                   variant: 'error',
-                  title: `Could not delete ${count === 1 ? 'the notification' : plural(count, 'notification')}`,
-                  description: 'The list shows what was kept.',
+                  title: t('notifications.deleteFailed', { count }),
+                  description: t('notifications.deleteFailed.body'),
                 }),
             });
             setSelectedIds([]);
@@ -605,13 +659,13 @@ export function NotificationsPage() {
             onSuccess: (count) =>
               toast({
                 variant: 'success',
-                title: `${String(count)} read notification${count === 1 ? '' : 's'} archived`,
+                title: t('notifications.done.archivedRead', { count }),
               }),
             onError: () =>
               toast({
                 variant: 'error',
-                title: 'Could not archive read notifications',
-                description: 'Nothing was moved.',
+                title: t('notifications.archiveReadFailed'),
+                description: t('notifications.archiveReadFailed.body'),
               }),
           });
           setConfirmClearRead(false);

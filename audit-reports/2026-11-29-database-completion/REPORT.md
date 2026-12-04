@@ -218,12 +218,16 @@ Remaining:
 
 ## 13. Change inventory
 
-27 new migrations (`backend/prisma/migrations/20261128*`, additive; one drops only the superseded global
+27 new migrations (`backend/prisma/migrations/20261205*`, additive; one drops only the superseded global
 primary-doctor index after its replacement exists). One migration on this branch was edited and none on `main`:
-`20261128141000` (uncommitted, only ever run on disposable databases) had its `VALIDATE` step moved into the new
-`20261128141100`. 141 changed or added paths in total (`git status`):
-- **Migrations:** `20261128100000_rls_write_guards` … `20261128194000_context_verified_trigger_guard` (list:
-  `ls backend/prisma/migrations | grep 20261128`).
+`20261205141000` (uncommitted, only ever run on disposable databases) had its `VALIDATE` step moved into the new
+`20261205141100`. 141 changed or added paths in total (`git status`):
+- **Renumbered (2026-12-04, integration of `main` @ `c43de464`):** these 27 migrations were created as
+  `20261128XXXXXX_<name>` and renamed to `20261205XXXXXX_<name>` (same suffix digits and names; every
+  reference in code, SQL, specs and docs updated) so they sort after `main`'s `20261204*` migrations. They had
+  only ever been applied to disposable databases; a database that applied the old names must be rebuilt.
+- **Migrations:** `20261205100000_rls_write_guards` … `20261205194000_context_verified_trigger_guard` (list:
+  `ls backend/prisma/migrations | grep 20261205`).
 - **Schema:**
   - `07-scheduling.prisma`: primary-doctor uniques and the appointments index;
   - `11-platform.prisma`: audit `occurredAt` database default;

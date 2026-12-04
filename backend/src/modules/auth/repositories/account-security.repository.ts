@@ -180,7 +180,7 @@ export class AccountSecurityRepository {
         // D-02: under the runtime role the update above reaches only this
         // account's rows; the previous holder's are cleared by a narrow
         // SECURITY DEFINER function that returns nothing (migration
-        // 20261128193000_push_token_release; a no-op without a verified user).
+        // 20261205193000_push_token_release; a no-op without a verified user).
         await tx.$executeRaw`SELECT app_rls.release_push_token(${input.pushToken})`;
       }
 

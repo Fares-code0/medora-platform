@@ -2,6 +2,7 @@ import { Minus, TrendingDown, TrendingUp } from 'lucide-react';
 
 import { DashboardWidget, type StatisticDelta } from '@/components/patterns';
 import { Badge, type BadgeVariant, type MenuEntry } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import type { OverviewStatistic } from '../model/mock-data';
 
@@ -39,15 +40,18 @@ export function PracticePulseWidget({
   menu?: readonly MenuEntry[] | undefined;
   className?: string | undefined;
 }) {
+  const t = useT();
   return (
     <DashboardWidget
-      title="Practice pulse"
-      subtitle="Operational metrics · last 30 days"
+      title={t('doctorDashboard.widget.pulse.title')}
+      subtitle={t('doctorDashboard.pulse.subtitle')}
       menu={menu}
       className={className}
       loading={loading}
       error={error}
-      empty={statistics === null ? <NoSourceYet what="operational metrics" /> : undefined}
+      empty={
+        statistics === null ? <NoSourceYet bodyKey="doctorDashboard.noSource.pulse" /> : undefined
+      }
     >
       <div className="flex flex-col divide-y divide-border">
         {(statistics ?? []).map((stat) => {

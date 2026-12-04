@@ -1,6 +1,6 @@
 /**
  * Audit ledger forgery resistance (D-03, migration
- * 20261128121000_audit_ledger_trusted_attribution; audit F-06).
+ * 20261205121000_audit_ledger_trusted_attribution; audit F-06).
  *
  * As the real restricted runtime role, with transaction-local context:
  *  - the actor must be the context user (NULL only with no user in context);
@@ -262,7 +262,7 @@ describe('the timestamp is the server’s', () => {
 
 describe('an unsigned (forged) context is no context (D-01)', () => {
   it('a raw set_config claiming system can neither back-date nor name an actor', async (test) => {
-    // Meaningful once the signed context (WS-A, 20261128190000) is installed.
+    // Meaningful once the signed context (WS-A, 20261205190000) is installed.
     const signing = await owner.query<{ on: boolean }>(
       `SELECT to_regnamespace('app_rls_private') IS NOT NULL AS on`,
     );

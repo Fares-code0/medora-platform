@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, ConfirmationDialog, Modal, Textarea } from '@/components/ui';
-import { useT } from '@/i18n';
+import { isolate, useT } from '@/i18n';
 
 import { useClinicZone } from '../hooks/useClinicZone';
 import { clinicToday, instantForWallClock } from '../model/booking';
@@ -95,7 +95,7 @@ export function RescheduleDialog({
         description={t('appointments.reschedule.current', {
           date: dateOf(appointment.dateTime),
           time: timeOf(appointment.dateTime),
-          patient: appointment.patient.name,
+          patient: isolate(appointment.patient.name),
         })}
         dismissible={!loading}
         footer={
@@ -116,6 +116,7 @@ export function RescheduleDialog({
           <SlotPicker
             dateLabel={t('appointments.reschedule.newDate')}
             date={date}
+            minDate={clinicToday(new Date(), clinic.zone)}
             onDateChange={(next) => {
               setDate(next);
               setSlot(null);
@@ -154,7 +155,7 @@ export function RescheduleDialog({
         description={
           selectedIso !== null
             ? t('appointments.reschedule.confirmBody', {
-                patient: appointment.patient.name,
+                patient: isolate(appointment.patient.name),
                 date: dateOf(selectedIso),
                 time: timeOf(selectedIso),
               })

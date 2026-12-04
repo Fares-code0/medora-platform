@@ -9,7 +9,12 @@ export interface RateLimitSnapshot {
   readonly fallback: ReadonlyMap<string, number>;
   readonly unavailable: ReadonlyMap<string, number>;
   readonly backend: RateLimitBackendState;
+  readonly refused: ReadonlyMap<string, number>;
+  readonly maxInstances: number;
 }
+
+/** Which store's count produced a 429. */
+export type RateLimitRefusalSource = 'redis' | 'memory';
 
 /**
  * The rate limiter's counters (owner decision D2), per instance like every
@@ -20,7 +25,9 @@ export interface RateLimitSnapshot {
 export class RateLimitMetrics {
   private readonly fallback = new Map<string, number>();
   private readonly unavailable = new Map<string, number>();
+  private readonly refused = new Map<string, number>();
   private backend: RateLimitBackendState = 'redis';
+  private maxInstances = 1;
 
   /** A request counted by the in-memory fallback because Redis could not. */
   observeFallback(bucket: string): void {
@@ -32,12 +39,29 @@ export class RateLimitMetrics {
     this.unavailable.set(bucket, (this.unavailable.get(bucket) ?? 0) + 1);
   }
 
+  /** A request refused 429, by bucket and the store that counted it. Never a user or address. */
+  observeRefused(bucket: string, source: RateLimitRefusalSource): void {
+    const key = `${bucket}|${source}`;
+    this.refused.set(key, (this.refused.get(key) ?? 0) + 1);
+  }
+
+  /** `RATE_LIMIT_MAX_INSTANCES` (#100), set once at boot. */
+  setMaxInstances(value: number): void {
+    this.maxInstances = value;
+  }
+
   setBackend(state: RateLimitBackendState): void {
     this.backend = state;
   }
 
   snapshot(): RateLimitSnapshot {
-    return { fallback: this.fallback, unavailable: this.unavailable, backend: this.backend };
+    return {
+      fallback: this.fallback,
+      unavailable: this.unavailable,
+      backend: this.backend,
+      refused: this.refused,
+      maxInstances: this.maxInstances,
+    };
   }
 }
 
@@ -57,6 +81,15 @@ export function renderRateLimitMetrics(snapshot: RateLimitSnapshot): string {
     ...BACKEND_STATES.map(
       (state) => `medora_rate_limit_backend{state="${state}"} ${snapshot.backend === state ? '1' : '0'}`,
     ),
+    '# HELP medora_rate_limit_refused_total Requests refused 429 over the limit, by bucket and the store (redis or memory) that counted them. Refuse-mode 503s are not included (see medora_rate_limit_fallback_total).',
+    '# TYPE medora_rate_limit_refused_total counter',
+    ...[...snapshot.refused].map(([key, n]) => {
+      const [bucket = '', source = ''] = key.split('|');
+      return `medora_rate_limit_refused_total{bucket="${bucket}",source="${source}"} ${String(n)}`;
+    }),
+    '# HELP medora_rate_limit_max_instances RATE_LIMIT_MAX_INSTANCES: instances the protected fallback budget is split across.',
+    '# TYPE medora_rate_limit_max_instances gauge',
+    `medora_rate_limit_max_instances ${String(snapshot.maxInstances)}`,
   ];
   return `${lines.join('\n')}\n`;
 }

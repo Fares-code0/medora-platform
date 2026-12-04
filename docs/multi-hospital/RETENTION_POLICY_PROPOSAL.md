@@ -9,7 +9,7 @@ here and nothing is deleted, anonymised or archived.**
 ## 1. Inventory and current behaviour (verified in code, 2026-11-28)
 
 Also seeded into `public.retention_policies` (migration
-`20261128150000_retention_policy_config`), every row `action = NULL`,
+`20261205150000_retention_policy_config`), every row `action = NULL`,
 `retention_days = NULL` (= requires owner approval).
 
 | Category | Where | Today |

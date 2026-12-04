@@ -118,13 +118,12 @@ describe('linking', () => {
       { kind: 'validation', code: 'link_code_invalid', fieldErrors: {} },
       /unknown, expired or already used/,
     ],
-    [{ kind: 'conflict', code: 'patient_already_linked', detail: 'x' }, /already linked to an app/],
-    [{ kind: 'conflict', code: 'account_already_linked', detail: 'x' }, /another patient record/],
+    [{ kind: 'not_found' }, /does not hold this patient record, has no clinical relationship/],
+    [{ kind: 'server', code: 'rate_limit_unavailable', ref: 'HTTP-503' }, /briefly unavailable/],
     [
-      { kind: 'validation', code: 'account_not_patient', fieldErrors: {} },
-      /not belong to a patient/,
+      { kind: 'server', code: 'rate_limit_unavailable', ref: 'HTTP-503', retryAfterSeconds: 5 },
+      /briefly unavailable. Try again in 5 seconds/,
     ],
-    [{ kind: 'not_found' }, /does not hold this patient record/],
     [{ kind: 'rate_limited', retryAfterSeconds: 30 }, /Too many attempts. Try again in 30 seconds/],
     [{ kind: 'rate_limited', retryAfterSeconds: 0 }, /Too many attempts. Wait a moment/],
   ])('keeps a refusal in the dialog, worded for the desk (%o)', async (error, message) => {
@@ -138,6 +137,71 @@ describe('linking', () => {
 
     expect(await within(dialog).findByText(message)).toBeInTheDocument();
     expect(within(dialog).getByText('Nothing was linked')).toBeInTheDocument();
+  });
+
+  it('clears a refused code so the desk asks for a new one (link_code_invalid)', async () => {
+    vi.spyOn(accountLinkService, 'link').mockRejectedValue(
+      Object.assign(new Error('refused'), {
+        kind: 'validation',
+        code: 'link_code_invalid',
+        fieldErrors: {},
+      }),
+    );
+    renderPanel();
+    const dialog = await openLinkDialog();
+    await fillLink(dialog, 'ABCDEFGH');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Link account' }));
+
+    expect(await within(dialog).findByText(/unknown, expired or already used/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: /Linking code/ })).toHaveValue('');
+    expect(within(dialog).getByRole('button', { name: 'Link account' })).toBeDisabled();
+  });
+
+  it.each([
+    ['429 rate_limited', { kind: 'rate_limited', retryAfterSeconds: 1 }],
+    [
+      '503 rate_limit_unavailable',
+      { kind: 'server', code: 'rate_limit_unavailable', ref: 'HTTP-503', retryAfterSeconds: 1 },
+    ],
+  ])('waits out Retry-After before allowing another link (%s)', async (_label, error) => {
+    const link = vi
+      .spyOn(accountLinkService, 'link')
+      .mockRejectedValue(Object.assign(new Error('refused'), error));
+    renderPanel();
+    const dialog = await openLinkDialog();
+    await fillLink(dialog, 'ABCDEFGH');
+    const confirm = within(dialog).getByRole('button', { name: 'Link account' });
+    await userEvent.click(confirm);
+
+    await waitFor(() => expect(link).toHaveBeenCalledTimes(1));
+    // The code is kept (it was never checked), but Link waits for the server's window.
+    expect(within(dialog).getByRole('textbox', { name: /Linking code/ })).toHaveValue('ABCD-EFGH');
+    await waitFor(() => expect(confirm).toBeDisabled());
+    await waitFor(() => expect(confirm).toBeEnabled(), { timeout: 3000 });
+  });
+
+  /*
+   * #96 (D3): the server retired these codes so the desk cannot learn another
+   * hospital's link state. Should one still arrive, it must not be worded as
+   * the specific reason it names: it reads as the generic refusal.
+   */
+  it.each([
+    { kind: 'conflict', code: 'patient_already_linked', detail: 'x' },
+    { kind: 'conflict', code: 'account_already_linked', detail: 'x' },
+    { kind: 'validation', code: 'account_not_patient', fieldErrors: {} },
+  ])('does not word a retired code as its reason (%o)', async (error) => {
+    vi.spyOn(accountLinkService, 'link').mockRejectedValue(
+      Object.assign(new Error('refused'), error),
+    );
+    renderPanel();
+    const dialog = await openLinkDialog();
+    await fillLink(dialog, 'ABCDEFGH');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Link account' }));
+
+    expect(
+      await within(dialog).findByText('The server did not link the account. Try again.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/already linked|another patient|patient account/)).toBeNull();
   });
 });
 

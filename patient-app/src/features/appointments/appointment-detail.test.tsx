@@ -118,7 +118,7 @@ describe('the appointment itself (I-06)', () => {
 
   it('shows the hospital when there is one, and nothing when there is none (#41)', async () => {
     const withHospital = await renderDetail(
-      DETAIL({ hospital: { id: 'HOS-1', name: 'North Hospital' } }),
+      DETAIL({ hospital: { id: 'HOS-1', name: 'North Hospital', timezone: 'Asia/Amman' } }),
     );
     expect(withHospital.getByTestId('appointment-hospital').props.children).toBe('North Hospital');
     withHospital.unmount();
@@ -205,7 +205,7 @@ describe('the history timeline (I-06)', () => {
     // "Confirmed" is the patient-facing label from `statusPresentation`,
     // not the `confirmed` literal — the two coincide for this status,
     // which is why the test below uses one where they do not.
-    expect(await view.findByLabelText(/The clinic set this to Confirmed on .+/)).toBeTruthy();
+    expect(await view.findByLabelText(/The hospital set this to Confirmed on .+/)).toBeTruthy();
   });
 
   it('keeps an event that changed no status rather than tidying it away', async () => {
@@ -216,7 +216,7 @@ describe('the history timeline (I-06)', () => {
       }),
     );
 
-    expect(await view.findByLabelText(/The clinic updated this on .+/)).toBeTruthy();
+    expect(await view.findByLabelText(/The hospital updated this on .+/)).toBeTruthy();
   });
 
   it('names the actor in words, never the wire token (R-22)', async () => {
@@ -231,7 +231,7 @@ describe('the history timeline (I-06)', () => {
     );
 
     expect(view.getByText('You')).toBeTruthy();
-    expect(view.getByText('The clinic')).toBeTruthy();
+    expect(view.getByText('The hospital')).toBeTruthy();
     expect(view.getByText('Medora')).toBeTruthy();
     for (const token of ['patient', 'clinic', 'system']) {
       expect(view.queryByText(token)).toBeNull();
@@ -282,13 +282,13 @@ describe('the history timeline (I-06)', () => {
     /*
       The screen-reader label carries the patient-facing word, not the
       database literal. This used to assert `pending` and passed, which is
-      how the defect survived: a sighted user read "Awaiting clinic" off the
+      how the defect survived: a sighted user read "Awaiting hospital" off the
       badge while VoiceOver said "pending", and on this row the badge is the
       only other carrier. `pending` is the status chosen here precisely
       because its label differs from its literal — `confirmed` would have
       passed either way.
     */
-    expect(labels[0]).toMatch(/^You set this to Awaiting clinic/);
+    expect(labels[0]).toMatch(/^You set this to Awaiting hospital/);
     expect(labels[0]).not.toMatch(/\bpending\b/);
     expect(labels[2]).toMatch(/Cancelled/);
   });

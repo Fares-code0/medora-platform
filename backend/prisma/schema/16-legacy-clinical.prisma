@@ -1,5 +1,5 @@
 // Legacy clinical provenance (D-12) — migration
-// 20261128145000_legacy_clinical_provenance.
+// 20261205145000_legacy_clinical_provenance.
 //
 // An append-only ledger (trigger-enforced) with one row per legacy allergy /
 // medication source row (`hospital_id IS NULL`), keeping the original values,

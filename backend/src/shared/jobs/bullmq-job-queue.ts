@@ -39,19 +39,47 @@
  */
 
 import { Injectable, Logger } from '@nestjs/common';
-import { Queue, Worker, type Job, type MinimalJob } from 'bullmq';
+import { Queue, Worker, type Job, type MinimalJob, type WorkerOptions } from 'bullmq';
+import { Redis } from 'ioredis';
 
 import { JobRegistry } from './job-registry.service';
 import { JobRunner, messageOf } from './job-runner.service';
 import { backoffDelayMs } from './retry-policy';
 import { cronPatternFor, describeSchedule, nextRunAfter } from './job-schedule';
 import type { JobQueuePort, JobTrigger, RunnableJob } from './job.types';
+import {
+  classifyQueueHealth,
+  QUEUE_PROBE_TIMEOUT_MS,
+  unreachableObservation,
+  type QueueHealth,
+  type QueueJobCounts,
+  type QueueObservation,
+} from './queue-health';
 
 /** One queue for every job; the job's name routes it. */
 export const QUEUE_NAME = 'medora-jobs';
 
 interface JobData {
   readonly trigger: JobTrigger;
+}
+
+/**
+ * How long `start()` waits for the broker to accept the schedulers before
+ * letting the application finish booting (#138).
+ *
+ * Measured on bullmq 6.3.8: with Redis unreachable, `upsertJobScheduler`
+ * neither resolves nor rejects; ioredis keeps the command in its offline
+ * queue and reconnects for ever. Awaited without a bound, that held
+ * `onApplicationBootstrap`, so the API never started listening. The
+ * registration is not abandoned after the wait: it completes when Redis
+ * comes back (`bullmq-job-queue.spec.ts`).
+ */
+export const BROKER_START_WAIT_MS = 10_000;
+
+/** Test seams only; production uses BullMQ's defaults and `BROKER_START_WAIT_MS`. */
+export interface BullmqTuning {
+  readonly worker?: Pick<WorkerOptions, 'lockDuration' | 'stalledInterval' | 'maxStalledCount'>;
+  readonly startWaitMs?: number;
 }
 
 @Injectable()
@@ -66,6 +94,9 @@ export class BullmqJobQueue implements JobQueuePort {
     private readonly registry: JobRegistry,
     private readonly runner: JobRunner,
     private readonly redisUrl: string,
+    private readonly tuning: BullmqTuning = {},
+    /** Overridable only so a spec can use a queue no other spec touches. */
+    private readonly queueName: string = QUEUE_NAME,
   ) {}
 
   async start(): Promise<void> {
@@ -73,9 +104,10 @@ export class BullmqJobQueue implements JobQueuePort {
 
     const connection = { url: this.redisUrl };
 
-    this.queue = new Queue<JobData>(QUEUE_NAME, { connection });
-    this.worker = new Worker<JobData>(QUEUE_NAME, (job) => this.process(job), {
+    this.queue = new Queue<JobData>(this.queueName, { connection });
+    this.worker = new Worker<JobData>(this.queueName, (job) => this.process(job), {
       connection,
+      ...this.tuning.worker,
       settings: {
         // The ceiling `RetryPolicy` declares and BullMQ's own
         // `exponential` does not have — see the header.
@@ -100,7 +132,7 @@ export class BullmqJobQueue implements JobQueuePort {
       // are retries the broker is about to make.
       if (definition === null || job.attemptsMade < definition.retry.attempts) return;
 
-      this.runner.deadLetter({
+      void this.runner.deadLetter({
         job: job.name,
         attempts: job.attemptsMade,
         error,
@@ -117,7 +149,49 @@ export class BullmqJobQueue implements JobQueuePort {
       this.logger.error({ err: messageOf(error) }, 'The job broker reported an error');
     });
 
-    await this.registerSchedulers();
+    await this.registerWithinBound();
+  }
+
+  /**
+   * Registers the schedulers, but waits at most `BROKER_START_WAIT_MS` for
+   * it. Past that the API keeps booting with jobs not yet scheduled, logs an
+   * error, and the pending registration finishes when the broker returns.
+   */
+  private async registerWithinBound(): Promise<void> {
+    const waitMs = this.tuning.startWaitMs ?? BROKER_START_WAIT_MS;
+    let timer: NodeJS.Timeout | undefined;
+    const registration = this.registerSchedulers().then(
+      () => 'registered' as const,
+      (error: unknown) => {
+        this.logger.error(
+          { err: messageOf(error) },
+          'Could not register the repeatable jobs with the broker',
+        );
+
+        return 'failed' as const;
+      },
+    );
+    const waited = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => {
+        resolve('timeout');
+      }, waitMs);
+      timer.unref();
+    });
+
+    const result = await Promise.race([registration, waited]);
+
+    if (timer !== undefined) clearTimeout(timer);
+
+    if (result === 'timeout') {
+      this.logger.error(
+        { waitMs },
+        'The job broker did not answer at boot; the API continues without schedules until it does',
+      );
+      void registration.then((late) => {
+        if (late === 'registered')
+          this.logger.log('Registered the repeatable jobs once the broker answered');
+      });
+    }
   }
 
   async stop(): Promise<void> {
@@ -125,6 +199,20 @@ export class BullmqJobQueue implements JobQueuePort {
     await this.queue?.close();
     this.worker = null;
     this.queue = null;
+  }
+
+  /**
+   * Observes the broker (#137). Bounded by `QUEUE_PROBE_TIMEOUT_MS` and
+   * never rejects: a broker that does not answer in time is `unavailable`.
+   */
+  async health(): Promise<QueueHealth> {
+    const observation = await withDeadline(
+      this.observe().catch(() => unreachableObservation('bullmq')),
+      QUEUE_PROBE_TIMEOUT_MS,
+      unreachableObservation('bullmq'),
+    );
+
+    return classifyQueueHealth(observation);
   }
 
   async enqueue(name: string, trigger: JobTrigger): Promise<void> {
@@ -182,6 +270,73 @@ export class BullmqJobQueue implements JobQueuePort {
   }
 
   /**
+   * One probe, on a connection of its own.
+   *
+   * Not the driver's queue connection: that one exists only after
+   * `start()`, which a replica with `JOBS_ENABLED=false` never calls, and
+   * it queues commands while Redis is down rather than failing them. This
+   * one has no offline queue, no retries and no reconnect, so an outage
+   * fails at once instead of hanging the request, and it is opened and
+   * closed per probe, so the answer recovers the moment the broker does.
+   */
+  private async observe(): Promise<QueueObservation> {
+    const client = new Redis(this.redisUrl, {
+      lazyConnect: true,
+      enableOfflineQueue: false,
+      maxRetriesPerRequest: 0,
+      connectTimeout: QUEUE_PROBE_TIMEOUT_MS,
+      commandTimeout: QUEUE_PROBE_TIMEOUT_MS,
+      retryStrategy: () => null,
+      connectionName: 'medora-queue-health',
+    });
+    // An unreachable broker is the answer, not something to log per probe.
+    client.on('error', () => undefined);
+
+    let inspector: Queue | null = null;
+
+    try {
+      const started = Date.now();
+
+      try {
+        await client.connect();
+        if ((await client.ping()) !== 'PONG') return unreachableObservation('bullmq');
+      } catch {
+        return unreachableObservation('bullmq');
+      }
+
+      const brokerLatencyMs = Date.now() - started;
+
+      inspector = new Queue(this.queueName, { connection: client });
+      inspector.on('error', () => undefined);
+
+      const [counts, workers, oldest] = await Promise.allSettled([
+        inspector.getJobCounts('waiting', 'active', 'delayed', 'failed', 'completed'),
+        // `CLIENT LIST` underneath; a managed Redis may refuse it, and then
+        // the worker count is unknown rather than zero.
+        inspector.getWorkersCount(),
+        // Ascending: the oldest waiting job first.
+        inspector.getJobs(['wait'], 0, 0, true),
+      ]);
+      const now = Date.now();
+
+      return {
+        driver: 'bullmq',
+        brokerReachable: true,
+        brokerLatencyMs,
+        counts: counts.status === 'fulfilled' ? toCounts(counts.value) : null,
+        workers: workers.status === 'fulfilled' ? workers.value : null,
+        oldestWaitingAgeMs:
+          oldest.status === 'fulfilled' && oldest.value[0] !== undefined
+            ? Math.max(0, now - oldest.value[0].timestamp)
+            : null,
+      };
+    } finally {
+      await inspector?.close().catch(() => undefined);
+      client.disconnect();
+    }
+  }
+
+  /**
    * One delivery. The broker owns the retry loop, so this runs a single
    * attempt and lets a throw become BullMQ's retry.
    */
@@ -204,6 +359,27 @@ export class BullmqJobQueue implements JobQueuePort {
       now: new Date(),
     });
   }
+}
+
+function toCounts(raw: Readonly<Record<string, number>>): QueueJobCounts {
+  return {
+    waiting: raw['waiting'] ?? 0,
+    active: raw['active'] ?? 0,
+    delayed: raw['delayed'] ?? 0,
+    failed: raw['failed'] ?? 0,
+    completed: raw['completed'] ?? 0,
+  };
+}
+
+/** Resolves with `fallback` if `work` has not settled within `ms`. */
+function withDeadline<T>(work: Promise<T>, ms: number, fallback: T): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const deadline = new Promise<T>((resolve) => {
+    timer = setTimeout(() => resolve(fallback), ms);
+    timer.unref();
+  });
+
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
 }
 
 /**

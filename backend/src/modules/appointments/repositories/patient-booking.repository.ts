@@ -544,7 +544,7 @@ export class PatientBookingRepository {
             // and this one serialise on the same row.
             await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${slot.doctorId}::uuid FOR NO KEY UPDATE`;
             // D1: then the patient's lock (doctor → patient), and the cap.
-            await assertUnderOpenAppointmentCap(this.prisma, tx, input.patientId, MAX_OPEN_FUTURE_APPOINTMENTS);
+            await assertUnderOpenAppointmentCap(tx, input.patientId, MAX_OPEN_FUTURE_APPOINTMENTS);
             await this.lockSlot(tx, slot.id, slot.doctorEmploymentId);
             await this.assertSlotFree(tx, slot);
             await this.assertNoTimeOff(slot);

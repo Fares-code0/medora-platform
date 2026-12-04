@@ -1,6 +1,7 @@
 import { CalendarPlus } from 'lucide-react';
 
 import { EmptyState } from '@/components/feedback';
+import { useT, wallClockIn } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { groupByDate, type DateKey } from '../../model/calendar';
@@ -19,35 +20,39 @@ const DAY_GRID_SLOTS: readonly string[] = Array.from({ length: 20 }, (_, index) 
   return `${String(hour).padStart(2, '0')}:${index % 2 === 0 ? '00' : '30'}`;
 });
 
-function slotOf(appointment: Appointment): string {
-  const date = new Date(appointment.dateTime);
-  return `${String(date.getHours()).padStart(2, '0')}:${date.getMinutes() < 30 ? '00' : '30'}`;
+function slotOf(appointment: Appointment, timeZone: string | null): string {
+  const { minutes } = wallClockIn(appointment.dateTime, timeZone);
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${minutes % 60 < 30 ? '00' : '30'}`;
 }
 
 export function CalendarDayView({
   date,
   appointments,
   onOpen,
+  timeZone = null,
 }: {
   date: DateKey;
   appointments: readonly Appointment[];
   onOpen: (appointment: Appointment) => void;
+  /** The clinic's zone the days are read in (the zone the server windows by); `null` for the device's. */
+  timeZone?: string | null;
 }) {
-  const dayAppointments = groupByDate(appointments).get(date) ?? [];
+  const t = useT();
+  const dayAppointments = groupByDate(appointments, timeZone).get(date) ?? [];
 
   if (dayAppointments.length === 0) {
     return (
       <EmptyState
         icon={CalendarPlus}
-        title="No appointments this day"
-        description="Appointments scheduled for this date will appear on the timeline."
+        title={t('appointments.calendar.dayEmptyTitle')}
+        description={t('appointments.calendar.dayEmptyBody')}
       />
     );
   }
 
   const bySlot = new Map<string, Appointment[]>();
   for (const appointment of dayAppointments) {
-    const slot = slotOf(appointment);
+    const slot = slotOf(appointment, timeZone);
     const bucket = bySlot.get(slot);
     if (bucket) bucket.push(appointment);
     else bySlot.set(slot, [appointment]);
@@ -75,6 +80,7 @@ export function CalendarDayView({
                   appointment={appointment}
                   density="full"
                   onOpen={onOpen}
+                  timeZone={timeZone}
                 />
               ))}
             </div>

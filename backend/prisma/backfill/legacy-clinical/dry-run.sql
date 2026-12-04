@@ -5,7 +5,7 @@
 -- Optional: limit to some patients with
 --   SET medora.legacy_patient_ids = '{uuid,uuid}';   (unset / '' = every patient)
 -- "Legacy" is defined once, by public.legacy_clinical_source_rows()
--- (migration 20261128145000). See docs/multi-hospital/LEGACY_ALLERGY_MEDICATION_MIGRATION.md.
+-- (migration 20261205145000). See docs/multi-hospital/LEGACY_ALLERGY_MEDICATION_MIGRATION.md.
 BEGIN READ ONLY;
 
 -- 1. What would be imported, per category.

@@ -199,6 +199,12 @@ export const routes = {
      */
     queue: '/reception/queue',
     waitingRoom: '/reception/waiting-room',
+    /**
+     * Patients' reschedule requests at the front desk (ADR-049, #94). The
+     * doctor's queue screen, served from the reception area: the server
+     * scopes it to the desk's hospital, so the client sends no hospital.
+     */
+    rescheduleRequests: '/reception/reschedule-requests',
     patients: '/reception/patients',
     settings: (section: DoctorSettingsSection = 'account') => `/reception/settings/${section}`,
   },
@@ -260,6 +266,7 @@ export type AdminSectionSlug =
   | 'templates'
   | 'communications'
   | 'logs'
+  | 'jobs'
   | 'reports'
   | 'settings'
   | 'preferences'

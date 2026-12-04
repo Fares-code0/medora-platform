@@ -3,6 +3,7 @@ import { Global, Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '../../config';
 
 import { BullmqJobQueue } from './bullmq-job-queue';
+import { DeadLetterJobs } from './dead-letter.jobs';
 import { DeadLetterStore } from './dead-letter.store';
 import { InlineJobQueue } from './inline-job-queue';
 import { JobMetricsService } from './job-metrics.service';
@@ -10,6 +11,10 @@ import { JobRegistry } from './job-registry.service';
 import { JobRunner, REAL_HOOKS } from './job-runner.service';
 import { JOB_QUEUE, type JobQueuePort } from './job.types';
 import { JobsBootstrap } from './jobs-bootstrap.service';
+import { PrismaDeadLetterStore } from './prisma-dead-letter.store';
+import { PrismaScheduleLeaseStore } from './prisma-schedule-lease.store';
+import { ScheduleLeaseStore } from './schedule-lease';
+import { ScheduleLeaseJobs } from './schedule-lease.jobs';
 
 /**
  * The job kernel (RM M30.1).
@@ -41,19 +46,25 @@ import { JobsBootstrap } from './jobs-bootstrap.service';
   providers: [
     JobRegistry,
     JobMetricsService,
-    DeadLetterStore,
+    // Durable and shared by every replica (ADR-051): PostgreSQL, not memory.
+    { provide: DeadLetterStore, useClass: PrismaDeadLetterStore },
+    DeadLetterJobs,
+    // Inline schedules claim each slot in PostgreSQL before running (#138, ADR-052).
+    { provide: ScheduleLeaseStore, useClass: PrismaScheduleLeaseStore },
+    ScheduleLeaseJobs,
     JobRunner,
     {
       provide: JOB_QUEUE,
-      inject: [ConfigService, JobRegistry, JobRunner],
+      inject: [ConfigService, JobRegistry, JobRunner, ScheduleLeaseStore],
       useFactory: (
         config: ConfigService,
         registry: JobRegistry,
         runner: JobRunner,
+        leases: ScheduleLeaseStore,
       ): JobQueuePort =>
         config.jobsDriver === 'bullmq'
           ? new BullmqJobQueue(registry, runner, config.redisUrl)
-          : new InlineJobQueue(registry, runner, REAL_HOOKS),
+          : new InlineJobQueue(registry, runner, REAL_HOOKS, { store: leases }),
     },
     JobsBootstrap,
   ],
