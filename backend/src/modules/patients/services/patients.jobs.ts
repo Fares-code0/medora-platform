@@ -4,8 +4,10 @@
  * `patients.link-code-purge` (#87, ADR-048) deletes account-link codes that
  * are no longer worth keeping, hourly:
  *
- *  - **unused codes** an hour past `expires_at` — no decision needed, a
- *    code lives at most an hour, so none outlasts about two hours;
+ *  - **unused codes** more than an hour past `expires_at` — no decision
+ *    needed. With the hourly schedule an unused code is deleted 1–2 h after
+ *    it expires (later only if a backlog exceeds one run's batch cap),
+ *    well inside the 24 h the issue allows;
  *  - **spent codes** (`used_at` set) older than
  *    `LINK_CODE_SPENT_RETENTION_DAYS` — only when that variable is set. The
  *    period is an owner/DPO decision; unset, spent rows are kept.
