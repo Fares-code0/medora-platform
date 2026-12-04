@@ -55,7 +55,7 @@ import type {
   Gender,
   Weekday,
 } from '../../../generated/prisma/enums';
-import { hospitalStampFor, PrismaService, runAsSystem } from '../../../shared/database';
+import { hospitalStampFor, PrismaService, runAsSystem, withSystemScopeStatement } from '../../../shared/database';
 import { isTransactionUnavailable, scheduleBusy } from '../services/booking-errors';
 import { MAX_OPEN_FUTURE_APPOINTMENTS } from '../services/patient-appointment.policy';
 
@@ -260,7 +260,7 @@ export class AppointmentRepository {
    * open-appointment lock and refuses at the cap (`OpenAppointmentLimitReached`).
    */
   assertUnderOpenCap(tx: ScheduleTx, patientId: string): Promise<void> {
-    return assertUnderOpenAppointmentCap(this.prisma, tx, patientId, MAX_OPEN_FUTURE_APPOINTMENTS);
+    return assertUnderOpenAppointmentCap(tx, patientId, MAX_OPEN_FUTURE_APPOINTMENTS);
   }
 
   /** The caller's `doctors` row id, or null when they are not a doctor. */
@@ -1422,18 +1422,22 @@ export async function lockPatientAppointments(tx: ScheduleTx, patientId: string)
 /**
  * D1: the patient's open future appointments across every hospital —
  * not soft-deleted, live status, starting after `now`. Read under `system`
- * on its own connection, keyed to the patient, a number only: every writer
- * holds `lockPatientAppointments`, so with that lock held the committed
- * rows are the whole picture.
+ * ON THE CALLER'S TRANSACTION (one connection, issue #100 item 3): the
+ * transaction's own scope sees one hospital, so the scope is swapped to
+ * `system` for this one statement only and restored straight after
+ * (`withSystemScopeStatement`). Keyed to the patient, a number only: every
+ * writer holds `lockPatientAppointments`, so with that lock held the
+ * committed rows are the whole picture.
  */
 export function countOpenFutureAppointments(
-  prisma: PrismaService,
+  tx: ScheduleTx,
   patientId: string,
   now: Date = new Date(),
 ): Promise<number> {
-  return runAsSystem(
+  return withSystemScopeStatement(
+    tx,
     async () =>
-      await prisma.appointment.count({
+      await tx.appointment.count({
         where: { patientId, deletedAt: null, status: { in: [...LIVE_STATUSES] }, startsAt: { gt: now } },
       }),
   );
@@ -1441,11 +1445,10 @@ export function countOpenFutureAppointments(
 
 /** Takes the patient lock, then refuses the booking at the cap (D1). */
 export async function assertUnderOpenAppointmentCap(
-  prisma: PrismaService,
   tx: ScheduleTx,
   patientId: string,
   max: number,
 ): Promise<void> {
   await lockPatientAppointments(tx, patientId);
-  if ((await countOpenFutureAppointments(prisma, patientId)) >= max) throw new OpenAppointmentLimitReached();
+  if ((await countOpenFutureAppointments(tx, patientId)) >= max) throw new OpenAppointmentLimitReached();
 }
