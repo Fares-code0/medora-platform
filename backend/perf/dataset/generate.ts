@@ -29,17 +29,25 @@
  * clinic's are rather than uniform (see `perf/README.md`).
  *
  * Accounts: `perf-doctor-NNN@perf.medora.test`, all with `PERF_PASSWORD`
- * (required; never defaulted, never logged). `perf-doctor-001` also holds
- * a `logs.view` override, so the load suite can page the audit log
- * without enrolling a second factor.
+ * (required; never defaulted, never logged), and one Platform Admin,
+ * `perf-admin@perf.medora.test`, that the load suite pages the audit log
+ * as. The ledger is administrator-only (the hospital-scoped ledger, T6),
+ * and an administrator signs in only with a second factor (ADR-035 §7),
+ * so the admin is enrolled in TOTP. Its key is derived from
+ * `PERF_PASSWORD` (`perfTotpKey`), which k6 derives the same way: no
+ * credential becomes a constant in the repository.
  */
 
 import 'dotenv/config';
 
+import { createHash } from 'node:crypto';
+
 import { hash } from '@node-rs/argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
 
+import type { ConfigService } from '../../src/config';
 import { PrismaClient, type Prisma } from '../../src/generated/prisma/client';
+import { EnvelopeService } from '../../src/shared/crypto/envelope.service';
 
 type Scale = 'small' | 'medium' | 'large';
 
@@ -100,6 +108,39 @@ export const SCALES: Readonly<Record<Scale, Volumes>> = {
 const BATCH = 5_000;
 const DAY = 24 * 60 * 60 * 1_000;
 const EMAIL_DOMAIN = 'perf.medora.test';
+
+/**
+ * The perf admin's TOTP key: the first 20 bytes of
+ * SHA-256(`medora-perf-totp:` + PERF_PASSWORD). `perf/k6/medora.js`
+ * derives the same bytes to answer the sign-in challenge.
+ */
+function perfTotpKey(password: string): Buffer {
+  return createHash('sha256').update(`medora-perf-totp:${password}`).digest().subarray(0, 20);
+}
+
+/** RFC 4648 base32, unpadded — the form the TOTP service stores. */
+function base32(bytes: Buffer): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
+  let bits = 0;
+  let value = 0;
+  let out = '';
+  for (const byte of bytes) {
+    value = (value << 8) | byte;
+    bits += 8;
+    while (bits >= 5) {
+      out += alphabet[(value >>> (bits - 5)) & 31];
+      bits -= 5;
+    }
+  }
+  if (bits > 0) out += alphabet[(value << (5 - bits)) & 31];
+  return out;
+}
+
+function requiredEnv(name: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === '') throw new Error(`${name} is required`);
+  return value;
+}
 
 const FIRST = [
   'Amira',
@@ -212,20 +253,22 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
       `${what.padEnd(22)} ${String(count).padStart(9)}  (${String(Math.round((Date.now() - started) / 1000))} s)`,
     );
 
-  const [doctorRole, visitTypes, medications, labTests, departments, logsView] = await Promise.all([
-    prisma.role.findUniqueOrThrow({ where: { code: 'doctor' } }),
-    prisma.visitType.findMany({ select: { id: true, name: true } }),
-    prisma.medication.findMany({
-      select: {
-        id: true,
-        route: true,
-        strengths: { select: { strength: true }, orderBy: { position: 'asc' } },
-      },
-    }),
-    prisma.labTestCatalogue.findMany({ select: { id: true } }),
-    prisma.department.findMany({ select: { id: true, name: true } }),
-    prisma.permission.findUniqueOrThrow({ where: { code: 'logs.view' } }),
-  ]);
+  const [doctorRole, adminRole, visitTypes, medications, labTests, departments] = await Promise.all(
+    [
+      prisma.role.findUniqueOrThrow({ where: { code: 'doctor' } }),
+      prisma.role.findUniqueOrThrow({ where: { code: 'admin' } }),
+      prisma.visitType.findMany({ select: { id: true, name: true } }),
+      prisma.medication.findMany({
+        select: {
+          id: true,
+          route: true,
+          strengths: { select: { strength: true }, orderBy: { position: 'asc' } },
+        },
+      }),
+      prisma.labTestCatalogue.findMany({ select: { id: true } }),
+      prisma.department.findMany({ select: { id: true, name: true } }),
+    ],
+  );
   if (visitTypes.length === 0 || medications.length === 0 || labTests.length === 0) {
     throw new Error('Reference data missing — run `npm run db:seed:production` first');
   }
@@ -274,10 +317,40 @@ async function generate(prisma: PrismaClient, scale: Scale, password: string): P
     select: { id: true, userId: true },
     orderBy: { licenseNumber: 'asc' },
   });
-  await prisma.userPermission.create({
-    data: { userId: (users[0] as { id: string }).id, permissionId: logsView.id, allowed: true },
-  });
   log('doctors', doctors.length);
+
+  // ── The auditor: a Platform Admin with a TOTP factor ───────────────
+  // Created after the doctors, so the doctor queries above never see it.
+  const admin = await prisma.user.create({
+    data: {
+      publicId: 'usr_perf_admin',
+      firstName: 'Perf',
+      lastName: 'Auditor',
+      displayName: 'Perf Auditor',
+      email: `perf-admin@${EMAIL_DOMAIN}`,
+      phone: '+20 100 000 9999',
+      roleId: adminRole.id,
+      twoFactorEnabled: true,
+      termsAcceptedAt: new Date(now - 400 * DAY),
+      privacyAcceptedAt: new Date(now - 400 * DAY),
+      emailVerifiedAt: new Date(now - 400 * DAY),
+    },
+    select: { id: true },
+  });
+  const envelope = new EnvelopeService({
+    env: { DATA_ENCRYPTION_KEY: requiredEnv('DATA_ENCRYPTION_KEY') },
+  } as unknown as ConfigService);
+  await prisma.userCredential.create({
+    data: {
+      userId: admin.id,
+      passwordHash,
+      totpSecretEnc: envelope.encrypt(base32(perfTotpKey(password))),
+    },
+  });
+  await prisma.platformAdminGrant.create({
+    data: { userId: admin.id, reason: 'Synthetic performance dataset: the audit-log reader' },
+  });
+  log('platform admin', 1);
 
   // ── Hospital and employments (multi-hospital model) ────────────────
   // A doctor reaches clinical routes only with clinical standing: verified,
