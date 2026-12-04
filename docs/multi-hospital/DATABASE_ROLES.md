@@ -125,3 +125,15 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    patient read path, so it needs the same approval as the migration. Ship it as a **new** migration (a
    later timestamp, same SQL) so that `_prisma_migrations` stays truthful. Never edit or delete the
    applied R-02 migration.
+9. **Migration `20261204130000_rls_clinical_write_policies` (#69, #85): run the pre-apply check first.**
+   As the owner role, before `db:deploy` reaches it:
+
+   ```bash
+   psql "<owner connection>" -v ON_ERROR_STOP=1 -f backend/prisma/roles/rls-clinical-write-preapply-check.sql
+   ```
+
+   Read-only; prints `RLS clinical write pre-apply checks passed`. Any `RLS write check N failed` means
+   **stop**: the policies the migration drops are not the expected ones. Rollback:
+   `backend/prisma/rollbacks/20261204130000_rls_clinical_write_policies.down.sql` restores the previous
+   policies exactly (it reopens patient-scope and controlled-access writes); ship it as a **new** migration,
+   as in step 8.
