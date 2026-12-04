@@ -66,7 +66,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
  * helper-name pattern below would not see — so it is matched as well.
  */
 const SELECTS_SCOPE =
-  /\b(runAsSystem|runWithTenantContext|setTenantContext)\(|set_config\(\s*['"]app\.scope['"]|\bSET\s+(LOCAL\s+)?app\.scope\b/i;
+  /\b(runAsSystem|runWithTenantContext|setTenantContext|withSystemScopeStatement)\(|set_config\(\s*['"]app\.scope['"]|\bSET\s+(LOCAL\s+)?app\.scope\b/i;
 
 function sources(directory: string): string[] {
   return readdirSync(directory).flatMap((entry) => {
@@ -82,6 +82,7 @@ describe('RLS scope selection (F-15)', () => {
       'runAsSystem(() => x)',
       'runWithTenantContext(ctx, work)',
       'setTenantContext(ctx)',
+      'withSystemScopeStatement(tx, () => x)',
       "SELECT set_config('app.scope', 'system', true)",
       'SELECT set_config("app.scope", $1, true)',
       "SET LOCAL app.scope = 'system'",

@@ -16,7 +16,8 @@
  *   3. run `work` (one statement: nothing else may run under it);
  *   4. in a `finally`, `set_config(…, true)` the values read in step 1.
  *
- * The scope is the literal `'system'` in this file: no argument, request
+ * It must be given a transaction client: a read-back after the set throws when
+ * the scope did not hold (a non-transactional client). The scope is the literal `'system'` in this file: no argument, request
  * field or setting chooses it, so untrusted input cannot select it. A setting
  * that was never set (`NULL`) is restored as `''`, which the policies read the
  * same way (`app_rls.scope()` is `NULL` for anything but the four names).
@@ -52,6 +53,9 @@ export const SET_SYSTEM_SCOPE_SQL =
   "SELECT set_config('app.scope', 'system', true), set_config('app.hospital_id', '', true), " +
   "set_config('app.user_id', '', true), set_config('app.patient_id', '', true)";
 
+/** Reads the scope the SAME transaction now carries: proof that the swap took effect. */
+export const CHECK_SCOPE_SQL = "SELECT current_setting('app.scope', true) AS scope";
+
 /** Puts back the four values read before the swap. */
 export const RESTORE_SCOPE_SQL =
   "SELECT set_config('app.scope', $1, true), set_config('app.hospital_id', $2, true), " +
@@ -69,6 +73,15 @@ export async function withSystemScopeStatement<T>(tx: ScopeSwapClient, work: () 
     );
 
   await tx.$queryRawUnsafe(SET_SYSTEM_SCOPE_SQL);
+  // `set_config(…, true)` lasts to the end of the transaction. On a client that
+  // is not in one (the base PrismaService), each statement autocommits and the
+  // setting is gone before `work`, which would then silently see the caller's
+  // own scope. The read-back fails closed instead of undercounting.
+  const effective = (await tx.$queryRawUnsafe<{ scope: string | null }[]>(CHECK_SCOPE_SQL))[0]?.scope;
+  if (effective !== 'system') {
+    await restore().catch(() => undefined);
+    throw new Error('withSystemScopeStatement needs an open transaction: the system scope did not hold');
+  }
   let result: T;
   try {
     result = await work();

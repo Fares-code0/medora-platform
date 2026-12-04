@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  CHECK_SCOPE_SQL,
   READ_SCOPE_SQL,
   RESTORE_SCOPE_SQL,
   SET_SYSTEM_SCOPE_SQL,
@@ -13,12 +14,17 @@ interface Call {
   readonly values: unknown[];
 }
 
-function fakeTx(previous: Record<string, string | null>, failOn?: string): { tx: ScopeSwapClient; calls: Call[] } {
+function fakeTx(
+  previous: Record<string, string | null>,
+  failOn?: string,
+  effectiveScope: string | null = 'system',
+): { tx: ScopeSwapClient; calls: Call[] } {
   const calls: Call[] = [];
   const tx: ScopeSwapClient = {
     $queryRawUnsafe<T>(sql: string, ...values: unknown[]): Promise<T> {
       calls.push({ sql, values });
       if (sql === failOn) return Promise.reject(new Error('restore failed'));
+      if (sql === CHECK_SCOPE_SQL) return Promise.resolve([{ scope: effectiveScope }] as T);
       return Promise.resolve((sql === READ_SCOPE_SQL ? [previous] : [{}]) as T);
     },
   };
@@ -38,17 +44,17 @@ describe('withSystemScopeStatement', () => {
     });
 
     expect(result).toBe(7);
-    expect(order).toEqual(['work after 2 statements']);
-    expect(calls.map((c) => c.sql)).toEqual([READ_SCOPE_SQL, SET_SYSTEM_SCOPE_SQL, RESTORE_SCOPE_SQL]);
+    expect(order).toEqual(['work after 3 statements']);
+    expect(calls.map((c) => c.sql)).toEqual([READ_SCOPE_SQL, SET_SYSTEM_SCOPE_SQL, CHECK_SCOPE_SQL, RESTORE_SCOPE_SQL]);
     expect(calls[1]!.values).toEqual([]); // nothing is parameterised: no caller value reaches the scope
-    expect(calls[2]!.values).toEqual(['hospital', 'h-1', 'u-1', 'p-1']);
+    expect(calls[3]!.values).toEqual(['hospital', 'h-1', 'u-1', 'p-1']);
     expect(SET_SYSTEM_SCOPE_SQL).toContain("set_config('app.scope', 'system', true)");
   });
 
   it('restores unset settings as empty strings', async () => {
     const { tx, calls } = fakeTx({ scope: null, hospital_id: null, user_id: null, patient_id: null });
     await withSystemScopeStatement(tx, () => Promise.resolve(undefined));
-    expect(calls[2]!.values).toEqual(['', '', '', '']);
+    expect(calls[3]!.values).toEqual(['', '', '', '']);
   });
 
   it('restores the previous scope when the work throws, and rethrows the work error', async () => {
@@ -81,5 +87,19 @@ describe('withSystemScopeStatement', () => {
       }),
     ).rejects.toThrow();
     expect(ran).toBe(false);
+  });
+
+  it('refuses to run the work when the system scope did not hold (a non-transactional client)', async () => {
+    for (const effective of [null, '', 'hospital']) {
+      const { tx } = fakeTx(HOSPITAL, undefined, effective);
+      let ran = false;
+      await expect(
+        withSystemScopeStatement(tx, () => {
+          ran = true;
+          return Promise.resolve(1);
+        }),
+      ).rejects.toThrow('needs an open transaction');
+      expect(ran).toBe(false);
+    }
   });
 });

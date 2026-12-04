@@ -5,7 +5,7 @@ import { ConfigService } from '../src/config';
 import { loadEnv } from '../src/config/env';
 import { countOpenFutureAppointments } from '../src/modules/appointments/repositories/appointment.repository';
 import { MAX_OPEN_FUTURE_APPOINTMENTS } from '../src/modules/appointments/services/patient-appointment.policy';
-import { PrismaService, runAsSystem, runWithTenantContext } from '../src/shared/database';
+import { isPoolExhausted, PrismaService, runAsSystem, runWithTenantContext } from '../src/shared/database';
 
 import { type AuthHarness, createAuthHarness, dataOf, errorBody } from './support/auth-app';
 import {
@@ -149,13 +149,15 @@ describe('the count inside a transaction', () => {
     }
   });
 
-  it('restores the scope when the count fails', async () => {
+  it('a failed count leaves the transaction usable on the request scope after a rollback to a savepoint', async () => {
     const prisma = harness.app.get(PrismaService);
     const result = await runWithTenantContext(hospitalScope(), () =>
       prisma.$transaction(async (tx) => {
         const before = (await tx.$queryRawUnsafe<Settings[]>(SETTINGS_SQL))[0]!;
         await tx.$executeRawUnsafe('SAVEPOINT s');
-        // A failing statement inside the swap: the whole transaction state is rolled back to the savepoint.
+        // The failure aborts the transaction; the savepoint rollback (not the helper's restore, which
+        // cannot run on an aborted transaction) is what puts the settings back. The helper's own
+        // restore-on-error is covered by its unit tests.
         await expect(countOpenFutureAppointments(tx, 'not-a-uuid')).rejects.toThrow();
         await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT s');
         const after = (await tx.$queryRawUnsafe<Settings[]>(SETTINGS_SQL))[0]!;
@@ -163,6 +165,13 @@ describe('the count inside a transaction', () => {
       }),
     );
     expect(result.after).toEqual(result.before);
+  });
+});
+
+describe('a client that is not in a transaction', () => {
+  it('is refused instead of silently undercounting', async () => {
+    const prisma = harness.app.get(PrismaService);
+    await expect(countOpenFutureAppointments(prisma, records[0]!.id)).rejects.toThrow('needs an open transaction');
   });
 });
 
@@ -199,12 +208,16 @@ describe('no second connection', () => {
   it('control: a count on a second connection (the old shape) cannot be served by a pool of one', async () => {
     const prisma = await poolOfOne();
     try {
-      await expect(
-        prisma.$transaction(async (tx) => {
+      const failure = await prisma
+        .$transaction(async (tx) => {
           await tx.$queryRaw`SELECT 1`;
           return await runAsSystem(async () => await prisma.appointment.count({ where: { patientId: records[0]!.id } }));
-        }),
-      ).rejects.toThrow();
+        })
+        .then(
+          () => undefined,
+          (error: unknown) => error,
+        );
+      expect(isPoolExhausted(failure), String(failure)).toBe(true);
     } finally {
       await prisma.$disconnect();
     }
