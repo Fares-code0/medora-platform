@@ -151,6 +151,38 @@ describe('BullmqJobQueue', () => {
     expect(daily?.tz).toBe('UTC');
   });
 
+  it('two replicas started together share one repeatable schedule and one pending occurrence (#138)', async () => {
+    // Two independent processes' worth of kernel (separate registry, runner
+    // and metrics) over the same Redis, started concurrently — a rolling
+    // deploy's overlap. The broker keys the scheduler by job name, so the
+    // second `upsertJobScheduler` updates the first rather than adding to it,
+    // and the single next occurrence is one delayed job, not two.
+    const replica = () => {
+      const registry = new JobRegistry();
+      registry.register(job({ schedule: everyMinutes(15) }));
+
+      return new BullmqJobQueue(
+        registry,
+        new JobRunner(new JobMetricsService(), new DeadLetterStore()),
+        REDIS_URL,
+      );
+    };
+    const a = replica();
+    const b = replica();
+
+    await Promise.all([a.start(), b.start()]);
+
+    try {
+      const schedulers = await inspector.getJobSchedulers();
+      expect(schedulers.map((entry) => entry.key)).toEqual(['test.bullmq-sweep']);
+
+      const pending = await inspector.getJobs(['delayed', 'waiting', 'active']);
+      expect(pending.filter((entry) => entry.name === 'test.bullmq-sweep')).toHaveLength(1);
+    } finally {
+      await Promise.all([a.stop(), b.stop()]);
+    }
+  });
+
   it('applies the registry’s retry policy and dead-letters the final failure once', async () => {
     // Both halves matter. The broker owns the retry loop here, so the
     // count proves the policy crossed the boundary; and only the *last*

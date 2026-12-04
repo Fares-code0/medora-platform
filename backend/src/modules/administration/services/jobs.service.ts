@@ -14,6 +14,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import { ConfigService } from '../../../config';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import {
+  classifySchedulerOwnership,
   DeadLetterStore,
   describeSchedule,
   isRunnable,
@@ -54,6 +55,11 @@ export class JobsService {
       // one of them moves to Redis or a table, the screen stops
       // disclaiming — and nothing else has to change.
       processLocal: true,
+      scheduler: classifySchedulerOwnership({
+        driver: this.queue.driver,
+        enabled: this.config.jobsEnabled,
+        inlineSingleInstance: this.config.jobsInlineSingleInstance,
+      }),
       jobs: this.registry.all().map((job) => this.toView(job, now)),
     };
   }
