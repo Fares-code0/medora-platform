@@ -201,6 +201,10 @@ model AppointmentEvent {
   actor       User?       @relation("AppointmentEventActor", fields: [actorId], references: [id], onDelete: SetNull)
 
   @@index([appointmentId, occurredAt(sort: Desc)])
+  /// #174: one patient-attributed CANCEL event per appointment (the RLS
+  /// policy's read-before-insert is not race-proof, nor multi-row-proof).
+  /// Staff and system CANCEL events are outside the predicate.
+  @@unique([appointmentId], where: raw("((action = 'cancel'::appointment_action) AND ((detail ->> 'by'::text) = 'patient'::text))"), map: "appointment_events_one_patient_cancel")
   @@map("appointment_events")
 }
 
