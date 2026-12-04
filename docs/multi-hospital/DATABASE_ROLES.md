@@ -152,8 +152,17 @@ database created empty for the job and discarded with the runner, never one that
 `current_user, rolsuper, rolbypassrls` through **its own** Prisma connection after boot and fails the
 suite unless it is the runtime role, NOSUPERUSER and NOBYPASSRLS. A harness that cannot use the role
 (it builds a database of its own) must pass `ownerConnectionReason`; a spec that boots Nest or Prisma by
-hand and is not routed through `withRuntimeRole` must be listed in `OWNER_CONNECTION_SPECS` with a reason.
-`runtime-role-coverage.e2e-spec.ts` fails, in the ordinary suite too, when a spec is neither.
+hand must wrap each boot in `withRuntimeRole(...)` followed by `proveRuntimeRole`, or its file must be listed
+in `OWNER_CONNECTION_SPECS` with a reason; a hand-built Prisma client must be listed in
+`DATABASE_CLIENT_FILES`. `runtime-role-coverage.e2e-spec.ts` checks this per boot over all of `test/`
+(support files and subdirectories included) and fails, in the ordinary suite too, otherwise.
+The authorization specs (`authz-matrix`, `authz-repositories`, `hospital-context`,
+`hospital-patient-scope`) run their code under test as the runtime role, with fixtures written through
+a separate owner client (`connectOwnerPrisma`) and internal service calls wrapped in `runAsSystem` as
+production does. No tracked follow-up exemptions remain; the listed ones are permanent (owner-side
+schema/constraint tests, owner operations on isolated databases, no-database specs).
+The runner also sweeps stale `medora_e2e_app_runtime_<8 hex>` roles left by killed runs (never one with a
+live session) and logs, rather than swallows, a failed `DROP ROLE`.
 
 Two-hospital RLS-negative coverage (allowed and denied) is `rls-runtime-role.e2e-spec.ts` ("hospital
 scope (two hospitals)", "controlled cross-hospital access", the audit-ledger scoping) and, through HTTP,

@@ -289,13 +289,17 @@ describe('authorization matrix — route × role (RM M7 exit gate)', () => {
   let server: Server;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [FixtureModule] }).compile();
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({ imports: [FixtureModule] }),
+      'authz-matrix fixture app',
+    ).compile();
 
     app = moduleRef.createNestApplication();
     app.use((req: Request, res: Response, next: NextFunction) => {
       new TestPrincipalMiddleware().use(req, res, next);
     });
     await app.init();
+    await proveRuntimeRole(app, 'authz-matrix fixture app');
     server = app.getHttpServer() as Server;
   });
 
@@ -331,7 +335,10 @@ describe('every route in the application carries an authorization rule', () => {
 
   beforeAll(async () => {
     const { AppModule } = await import('../src/app.module');
-    const moduleRef = await withRuntimeRole(Test.createTestingModule({ imports: [AppModule] }), 'authz-matrix annotations app').compile();
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({ imports: [AppModule] }),
+      'authz-matrix annotations app',
+    ).compile();
 
     app = moduleRef.createNestApplication();
     await app.init();
@@ -375,7 +382,10 @@ describe('the gate holds on the routes that actually exist', () => {
 
   beforeAll(async () => {
     const { AppModule } = await import('../src/app.module');
-    const moduleRef = await withRuntimeRole(Test.createTestingModule({ imports: [AppModule] }), 'authz-matrix route-table app').compile();
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({ imports: [AppModule] }),
+      'authz-matrix route-table app',
+    ).compile();
 
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('api/v1');
@@ -408,12 +418,14 @@ describe('authorization matrix — role × permission (RM M7.1)', () => {
   let app: INestApplication;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule, AuthzKernelModule],
-    }).compile();
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({ imports: [ConfigModule, AuthzKernelModule] }),
+      'authz-matrix role x permission app',
+    ).compile();
 
     app = moduleRef.createNestApplication();
     await app.init();
+    await proveRuntimeRole(app, 'authz-matrix role x permission app');
     resolver = app.get(PermissionResolver);
   });
 
@@ -457,13 +469,17 @@ describe('the resolver and the guard agree', () => {
   let resolver: PermissionResolver;
 
   beforeAll(async () => {
-    const moduleRef = await Test.createTestingModule({ imports: [FixtureModule] }).compile();
+    const moduleRef = await withRuntimeRole(
+      Test.createTestingModule({ imports: [FixtureModule] }),
+      'authz-matrix resolver-and-guard app',
+    ).compile();
 
     app = moduleRef.createNestApplication();
     app.use((req: Request, res: Response, next: NextFunction) => {
       new TestPrincipalMiddleware().use(req, res, next);
     });
     await app.init();
+    await proveRuntimeRole(app, 'authz-matrix resolver-and-guard app');
     server = app.getHttpServer() as Server;
     resolver = app.get(PermissionResolver);
   });

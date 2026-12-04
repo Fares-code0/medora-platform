@@ -44,17 +44,18 @@ export const REPORT_FILE_ENV = 'E2E_RUNTIME_ROLE_REPORT';
  */
 export const OWNER_CONNECTION_SPECS: Readonly<Record<string, string>> = {
   'transport.e2e-spec.ts': 'boots DemoModule only; no database connection at all',
-  'database-pool.e2e-spec.ts': 'measures the pool bounds of the owner connection string it builds itself',
-  'database.e2e-spec.ts': 'proves the owner-side DatabaseModule/Prisma wiring and migrations are applied',
+  'database-pool.e2e-spec.ts':
+    'measures the pool bounds of the owner connection string it builds itself',
+  'database.e2e-spec.ts':
+    'proves the owner-side DatabaseModule/Prisma wiring and migrations are applied',
   'envelope-key-rotation.e2e-spec.ts':
     'rotates keys in a fresh isolated database where the runtime role is not provisioned; rotation is an owner operation',
-  'seed-reference-data.e2e-spec.ts': 'runs the owner-only seed against the database and asserts its rows',
-  'permission-version.e2e-spec.ts': 'asserts owner-side trigger behaviour (authz_version) with owner fixtures',
-  'authz-repositories.e2e-spec.ts': 'queries the authorization repositories with owner-created fixtures',
-  'hospital-context.e2e-spec.ts': 'resolver decisions over owner-created staffing rows (shadow-only service)',
-  'hospital-patient-scope.e2e-spec.ts':
-    'shadow-mode comparison over fixtures written through the app connection; the enforced RLS path is covered by rls-*.e2e-spec.ts',
-  'schema-adr010.e2e-spec.ts': 'schema/constraint test; needs the owner to insert rows that policies would refuse',
+  'seed-reference-data.e2e-spec.ts':
+    'runs the owner-only seed against the database and asserts its rows',
+  'permission-version.e2e-spec.ts':
+    'asserts owner-side trigger behaviour (authz_version) with owner fixtures',
+  'schema-adr010.e2e-spec.ts':
+    'schema/constraint test; needs the owner to insert rows that policies would refuse',
   'schema-catalogues.e2e-spec.ts': 'schema/constraint test run as the owner',
   'schema-communication.e2e-spec.ts': 'schema/constraint test run as the owner',
   'schema-db-branch.e2e-spec.ts': 'schema/constraint test run as the owner',
@@ -67,6 +68,24 @@ export const OWNER_CONNECTION_SPECS: Readonly<Record<string, string>> = {
   'schema-reference.e2e-spec.ts': 'schema/constraint test run as the owner',
   'schema-scalar-lists.e2e-spec.ts': 'schema/constraint test run as the owner',
   'schema-scheduling.e2e-spec.ts': 'schema/constraint test run as the owner',
+};
+
+/**
+ * Files that build a `new PrismaClient(` / `new PrismaService(` of their own,
+ * keyed by path under `test/`. Each is either not an owner connection or an
+ * owner client on purpose; the coverage spec fails on any other file.
+ */
+export const DATABASE_CLIENT_FILES: Readonly<Record<string, string>> = {
+  'support/auth-app.ts':
+    'the harness: its owner fixture client is deliberate, and the app it boots is proven',
+  'support/runtime-role.ts':
+    'connectOwnerPrisma(): the owner fixture/assertion client, separate from the app under test',
+  'auth-refresh.e2e-spec.ts':
+    "a second pool built from the harness app's own ConfigService, so it is the runtime role when the mode is on",
+  'envelope-key-rotation-hardening.e2e-spec.ts':
+    'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
+  'envelope-key-rotation-safety.e2e-spec.ts':
+    'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
 };
 
 export function runtimeRoleRequired(): boolean {
@@ -111,12 +130,16 @@ export function runtimeUrlFor(
 
 /** The ConfigService an app uses to connect as the runtime role. */
 export function runtimeConfigService(runtimeUrl: string): ConfigService {
-  return new ConfigService({ ...loadEnv(), DATABASE_URL: runtimeUrl, DATABASE_TENANT_CONTEXT: true });
+  return new ConfigService({
+    ...loadEnv(),
+    DATABASE_URL: runtimeUrl,
+    DATABASE_TENANT_CONTEXT: true,
+  });
 }
 
 /**
  * Routes a testing module builder through the runtime role when the mode is
- * on. Call it on any `Test.createTestingModule(...)` that boots the real
+ * on. Call it on any testing-module builder that boots the real
  * database; follow `app.init()` with `proveRuntimeRole(app, label)`.
  */
 export function withRuntimeRole(
@@ -125,7 +148,9 @@ export function withRuntimeRole(
   ownerConnectionReason?: string,
 ): TestingModuleBuilder {
   const url = runtimeUrlFor(loadEnv().DATABASE_URL, label, ownerConnectionReason);
-  return url === undefined ? builder : builder.overrideProvider(ConfigService).useValue(runtimeConfigService(url));
+  return url === undefined
+    ? builder
+    : builder.overrideProvider(ConfigService).useValue(runtimeConfigService(url));
 }
 
 /**
@@ -136,15 +161,50 @@ export function withRuntimeRole(
 export async function proveRuntimeRole(app: INestApplication, label: string): Promise<void> {
   if (!runtimeRoleRequired()) return;
   const prisma = app.get(PrismaService);
-  const rows = await prisma.$queryRaw<{ current_user: string; rolsuper: boolean; rolbypassrls: boolean }[]>`
+  const rows = await prisma.$queryRaw<
+    { current_user: string; rolsuper: boolean; rolbypassrls: boolean }[]
+  >`
     SELECT current_user, rolsuper, rolbypassrls FROM pg_roles WHERE rolname = current_user`;
   const row = rows[0];
   const expected = new URL(process.env[RUNTIME_URL_ENV] ?? 'postgresql://unset').username;
-  if (row === undefined || row.current_user !== decodeURIComponent(expected) || row.rolsuper || row.rolbypassrls) {
+  if (
+    row === undefined ||
+    row.current_user !== decodeURIComponent(expected) ||
+    row.rolsuper ||
+    row.rolbypassrls
+  ) {
     throw new Error(
       `${label}: the application is NOT connected as the restricted runtime role ` +
         `(expected ${expected}, got ${JSON.stringify(row)}).`,
     );
   }
   report(`PROVEN\t${label}\t${row.current_user}`);
+}
+
+/**
+ * The owner-side Prisma client for fixtures and assertions, kept apart from
+ * the application's own connection (the split `createAuthHarness` makes).
+ * Always the owner, tenant context off. The caller disconnects it.
+ */
+export async function connectOwnerPrisma(): Promise<PrismaService> {
+  const owner = new PrismaService(
+    new ConfigService({ ...loadEnv(), DATABASE_TENANT_CONTEXT: false }),
+  );
+  await owner.$connect();
+  return owner;
+}
+
+/**
+ * `env` with the runtime-role connection applied, for a spec that builds its
+ * own `ConfigService` override (a feature switch on top of the real
+ * environment). Same rules as `withRuntimeRole`: in the required mode the
+ * owner connection is refused without a reason.
+ */
+export function runtimeRoleEnv(
+  env: ReturnType<typeof loadEnv>,
+  label: string,
+  ownerConnectionReason?: string,
+): ReturnType<typeof loadEnv> {
+  const url = runtimeUrlFor(env.DATABASE_URL, label, ownerConnectionReason);
+  return url === undefined ? env : { ...env, DATABASE_URL: url, DATABASE_TENANT_CONTEXT: true };
 }

@@ -191,3 +191,5 @@ discovery next slot has no 31-day window while main's listing defaults to one (U
 mode): 4567 passed, 1 failed — `doctor-soft-delete.e2e-spec.ts`, identical to main's file, a global row
 count shifted by concurrent suites (passes alone, twice); the whole e2e suite under the restricted runtime
 role: 171 files, 3016 tests, 0 failures.
+
+**Open product/ADR question (found by #136, no code change):** under RLS, once a doctor's reach moves away from a patient, `GET /ai/conversations` and `/ai/conversations/:id` (`ai-conversation.repository.ts` `list`/`detail`) still return the owning doctor's thread title and earlier AI answers with `patient: null`. Sending is refused with the uniform 404; whether the history itself should stay readable is undecided.
