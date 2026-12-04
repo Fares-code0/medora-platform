@@ -18,6 +18,8 @@ import { describe, expect, it } from 'vitest';
 const SRC = resolve(__dirname, '../..');
 
 const REVIEWED: Readonly<Record<string, string>> = {
+  'shared/database/system-scope-statement.ts':
+    "D1's open-future-appointment COUNT only (issue #100 item 3): swaps the CALLER'S transaction to a literal `system` scope for the one callback and restores the four previous settings straight after (finally); no argument chooses the scope",
   'shared/authz/hospital-context.service.ts': "the caller's own employment / admin assignment",
   'shared/authz/patient-scope.service.ts': "DR-05: the doctor's own employment and the patient's records",
   'shared/authz/permission-resolver.service.ts': "the caller's own standing",
@@ -35,7 +37,7 @@ const REVIEWED: Readonly<Record<string, string>> = {
     "patient booking (ADR-049): published slots and their doctor's employment (organisational rows, filtered to the slot or doctor named), a yes/no on whether a slot is held, the booked doctor's live appointment times across hospitals for the buffer check (times only), and the caller's own insurance against the hospital's coverage; the booking write itself runs in the slot's hospital scope; and D7's reschedule-request sweep (a platform job: lapsed or stale pending requests, compare-and-set on status)",
   'modules/appointments/services/appointment-oversight.service.ts': "the overseer's own hospital, from their staffing",
   'modules/appointments/repositories/appointment.repository.ts':
-    "the scheduling conflict check's occupancy of one doctor across their hospitals: time off and live appointments in a window, times only (no reference to a row the caller cannot see); and D1's open-future-appointment COUNT for one patient across hospitals (a number only), under the patient's advisory lock",
+    "the scheduling conflict check's occupancy of one doctor across their hospitals: time off and live appointments in a window, times only (no reference to a row the caller cannot see); and (via `withSystemScopeStatement`, on the caller's own transaction) D1's open-future-appointment COUNT for one patient across hospitals (a number only), under the patient's advisory lock",
   'modules/appointments/services/hospital-timezone.ts':
     "D8: hospitals' IANA timezone and name (organisational, no PHI) for hospital ids taken from rows the caller already reaches, or for the authenticated doctor's own current employment",
   'modules/appointments/services/reschedule-request.service.ts':
