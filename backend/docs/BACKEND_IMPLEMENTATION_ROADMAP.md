@@ -1892,6 +1892,8 @@ observability work.
 
 #### RA-M30.1 — the metrics and the dead-letter list are process-local
 
+> **Update 2026-12-04 (ADR-051, #137): the dead-letter half is closed.** Dead letters are rows in `job_dead_letters` (migration `20261204100000_job_dead_letters`), read identically by every replica and surviving restarts; replay is an atomic claim that keeps its history; a `jobs.dead-letter-retention-sweep` bounds the table (`DEAD_LETTER_RETENTION_DAYS`, 30). **The metrics half stays open and process-local** — `JobsView.processLocal` still says so, and `deadLettersDurable: true` now says the list is not. The text below describes the state before that change.
+
 `JobMetricsService` and `DeadLetterStore` are in-memory. They answer the question
 an operator actually has — *is this job running, and did the last run work* — and
 they reset on restart, so they are the wrong storage for a trend.

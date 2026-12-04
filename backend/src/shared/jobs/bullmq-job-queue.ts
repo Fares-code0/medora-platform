@@ -100,7 +100,7 @@ export class BullmqJobQueue implements JobQueuePort {
       // are retries the broker is about to make.
       if (definition === null || job.attemptsMade < definition.retry.attempts) return;
 
-      this.runner.deadLetter({
+      void this.runner.deadLetter({
         job: job.name,
         attempts: job.attemptsMade,
         error,

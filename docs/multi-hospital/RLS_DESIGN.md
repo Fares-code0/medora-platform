@@ -300,6 +300,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `ownership_assignments` | Internal/system | id | hospital_id (evidence of an assignment, append-only) | hospitals, users | Operational | ALL: system scope only (backfill evidence); one row per assigned row; filling a legacy NULL `hospital_id` anywhere (except `files` adoption) requires a matching row (20261125102000, M2) | Yes |
 | `platform_admin_grants` | Internal/system | id | — (platform scope, OD-07) | users | Operational | ALL: platform or system scope only | No |
 | `platform_settings` | Internal/system | key | — | users | Operational | No hospital policy; per-user or system access | No |
+| `job_dead_letters` | Internal/system | id | — | users (`replayed_by`, SET NULL) | Operational (sanitized, no PHI) | No hospital policy; platform operations data like `platform_settings`, no RLS, runtime role via default privileges; platform/system-scope policy is an open follow-up (ADR-051, #137) | No |
 | `policies` | Global/reference | id | — | users | Reference | No policy; read-only reference for the runtime role | No |
 | `prescription_history_entries` | Indirect | id | prescriptions | prescriptions | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `prescription_notes` | Indirect | id | prescriptions | prescriptions, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |

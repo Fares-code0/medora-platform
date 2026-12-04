@@ -321,8 +321,9 @@ thing `NOTIFICATION_RULES` refuses. Recorded as RA-M30.3; it is one word in
   get right are all BullMQ's semantics, and a mocked `Queue` would assert this
   repository's spelling instead. `REDIS_URL` was already required and
   `docker-compose.yml` already ran one.
-- **RA-M30.1** — the metrics and the dead-letter list are process-local, and
-  `JobsView.processLocal` says so on the wire. Moving both behind a shared store
+- **RA-M30.1** — the metrics are process-local, and
+  `JobsView.processLocal` says so on the wire. (The dead-letter list was too until
+  ADR-051, #137, moved it to PostgreSQL; `JobsView.deadLettersDurable` says so.) Moving both behind a shared store
   is M31.1's, which already owns the Redis layer.
 - **RA-M30.2** — no scan engine is reachable from this environment (the same
   egress policy RA-M25.1 records), so the gate stays shut. Everything either side

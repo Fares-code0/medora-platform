@@ -122,6 +122,11 @@ export class ConfigService {
     return this.env.METRICS_TOKEN;
   }
 
+  /** Days a dead letter is kept before the retention sweep deletes it (ADR-051). */
+  get deadLetterRetentionDays(): number {
+    return this.env.DEAD_LETTER_RETENTION_DAYS;
+  }
+
   /** Operator attestation: exactly one process fires inline schedules (#138). */
   get jobsInlineSingleInstance(): boolean {
     return this.env.JOBS_INLINE_SINGLE_INSTANCE;

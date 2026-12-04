@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { inRequestScope, runInRequestScope } from '../authz/request-scope';
 
-import { DeadLetterStore, DEAD_LETTER_CAPACITY } from './dead-letter.store';
+import { DEAD_LETTER_CAPACITY, InMemoryDeadLetterStore } from './dead-letter.store';
 import { JobMetricsService } from './job-metrics.service';
 import { JobRunner, messageOf, type RunHooks } from './job-runner.service';
 import { everyMinutes } from './job-schedule';
@@ -21,7 +21,7 @@ import type { JobOutcome, RunnableJob } from './job.types';
  */
 function harness() {
   const metrics = new JobMetricsService();
-  const deadLetters = new DeadLetterStore();
+  const deadLetters = new InMemoryDeadLetterStore();
   const slept: number[] = [];
   const hooks: RunHooks = {
     sleep: (ms) => {
@@ -111,10 +111,11 @@ describe('JobRunner', () => {
     expect(report.outcome).toBeNull();
     expect(slept).toEqual([30_000, 60_000]);
 
-    const [entry] = deadLetters.list();
+    const [entry] = await deadLetters.list();
     expect(entry?.job).toBe('test.sweep');
     expect(entry?.attempts).toBe(DEFAULT_RETRY.attempts);
-    expect(entry?.error).toBe('still broken');
+    // Classification only, never the message (ADR-051).
+    expect(entry?.error).toBe('Error');
     expect(entry?.trigger).toBe('schedule');
     expect(metrics.snapshot('test.sweep').deadLettered).toBe(1);
   });
@@ -149,7 +150,7 @@ describe('JobRunner', () => {
       hooks,
     );
 
-    expect(report.deadLetter?.error).toMatch(/exceeded its 1000 ms timeout/);
+    expect(report.deadLetter?.error).toBe('JobTimeoutError job_timeout');
     expect(deadLetters.size).toBe(1);
   });
 
@@ -170,17 +171,56 @@ describe('JobRunner', () => {
       hooks,
     );
 
-    expect(deadLetters.list()[0]?.error).toBe('a bare string');
+    expect((await deadLetters.list())[0]?.error).toBe('Error');
+  });
+});
+
+describe('a dead letter that cannot be stored (ADR-051)', () => {
+  it('does not crash the run, counts the failure and logs no message', async () => {
+    const metrics = new JobMetricsService();
+    const failing = new InMemoryDeadLetterStore();
+    failing.record = () => Promise.reject(new Error('connection to postgresql://u:pw@db refused'));
+    const runner = new JobRunner(metrics, failing);
+    const hooks: RunHooks = { sleep: () => Promise.resolve(), clock: () => new Date() };
+
+    const report = await runner.runToCompletion(
+      job(() => Promise.reject(new Error('still broken')), { retry: { ...DEFAULT_RETRY, attempts: 1 } }),
+      'schedule',
+      hooks,
+    );
+
+    expect(report.outcome).toBeNull();
+    expect(report.deadLetter).toBeNull();
+    expect(metrics.snapshot('test.sweep').deadLettered).toBe(1);
+    expect(metrics.snapshot('test.sweep').deadLetterWriteFailures).toBe(1);
   });
 });
 
 describe('messageOf', () => {
+  it('redacts before it caps, so a cut cannot leave the head of a secret', () => {
+    const raw = `${'x '.repeat(147)}password=${'S'.repeat(40)}`;
+
+    expect(messageOf(new Error(raw))).not.toContain('SSSS');
+  });
+
+  it('never reads a database error\'s message', () => {
+    const error = Object.assign(new Error('Invalid `prisma.patient.create()` invocation: firstName: "Maria"'), {
+      code: 'P2002',
+      meta: { target: ['national_id'] },
+    });
+
+    expect(messageOf(error)).not.toContain('Maria');
+    expect(messageOf(error)).toContain('P2002');
+  });
+
   it('caps a long provider message', () => {
     // A Prisma error's message can run to hundreds of characters of
     // query text — unreadable on an operations screen, and the one place
     // a column value could reach a log line.
-    expect(messageOf(new Error('x'.repeat(500)))).toHaveLength(301);
-    expect(messageOf(new Error('x'.repeat(500)))).toMatch(/…$/);
+    // Words, not one unbroken run: a 32+ character run is now redacted as a
+    // probable key before it is capped (ADR-051).
+    expect(messageOf(new Error('word '.repeat(100)))).toHaveLength(301);
+    expect(messageOf(new Error('word '.repeat(100)))).toMatch(/…$/);
   });
 
   it('collapses whitespace so a stacked message stays one line', () => {
@@ -192,50 +232,61 @@ describe('messageOf', () => {
   });
 });
 
-describe('DeadLetterStore', () => {
-  it('keeps the newest and drops the oldest at capacity', () => {
-    const store = new DeadLetterStore();
+describe('InMemoryDeadLetterStore', () => {
+  const base = {
+    failedAt: new Date(),
+    attempts: 1,
+    error: 'e',
+    correlationId: 'c',
+    trigger: 'schedule',
+  } as const;
+
+  it('keeps the newest and drops the oldest at capacity', async () => {
+    const store = new InMemoryDeadLetterStore();
 
     for (let index = 0; index < DEAD_LETTER_CAPACITY + 5; index += 1) {
-      store.record({
-        job: 'test.sweep',
-        failedAt: new Date(),
-        attempts: 3,
-        error: `failure ${String(index)}`,
-        correlationId: 'c',
-        trigger: 'schedule',
-      });
+      await store.record({ ...base, job: 'test.sweep', attempts: 3, correlationId: `failure ${String(index)}` });
     }
 
     expect(store.size).toBe(DEAD_LETTER_CAPACITY);
     // Newest first, and the newest is the one being diagnosed.
-    expect(store.list()[0]?.error).toBe(`failure ${String(DEAD_LETTER_CAPACITY + 4)}`);
+    expect((await store.list())[0]?.correlationId).toBe(`failure ${String(DEAD_LETTER_CAPACITY + 4)}`);
   });
 
-  it('takes an entry out, so a replay cannot happen twice', () => {
-    const store = new DeadLetterStore();
-    const entry = store.record({
-      job: 'test.sweep',
-      failedAt: new Date(),
-      attempts: 3,
-      error: 'boom',
-      correlationId: 'c',
-      trigger: 'schedule',
-    });
+  it('claims an entry once, so a replay cannot happen twice, and keeps the history', async () => {
+    const store = new InMemoryDeadLetterStore();
+    const entry = await store.record({ ...base, job: 'test.sweep', error: 'boom' });
+    const claim = { userId: 'u-1', correlationId: 'r-1' };
 
-    expect(store.take(entry.id)?.id).toBe(entry.id);
-    expect(store.take(entry.id)).toBeNull();
+    expect((await store.claimReplay(entry.id, claim))?.id).toBe(entry.id);
+    expect(await store.claimReplay(entry.id, { userId: 'u-2', correlationId: 'r-2' })).toBeNull();
     expect(store.size).toBe(0);
+    expect(await store.list()).toHaveLength(0);
+
+    const [kept] = await store.list(undefined, true);
+    expect(kept?.replayedBy).toBe('u-1');
+    expect(kept?.replayCorrelationId).toBe('r-1');
   });
 
-  it('filters by job', () => {
-    const store = new DeadLetterStore();
-    const base = { failedAt: new Date(), attempts: 1, error: 'e', correlationId: 'c', trigger: 'schedule' } as const;
-    store.record({ ...base, job: 'a.one' });
-    store.record({ ...base, job: 'b.two' });
+  it('releases only the claim it is asked to', async () => {
+    const store = new InMemoryDeadLetterStore();
+    const entry = await store.record({ ...base, job: 'test.sweep' });
 
-    expect(store.list('a.one')).toHaveLength(1);
-    expect(store.list()).toHaveLength(2);
+    await store.claimReplay(entry.id, { userId: 'u-1', correlationId: 'r-1' });
+    await store.releaseReplay(entry.id, { userId: 'u-2', correlationId: 'other' });
+    expect(store.size).toBe(0);
+
+    await store.releaseReplay(entry.id, { userId: 'u-1', correlationId: 'r-1' });
+    expect(store.size).toBe(1);
+  });
+
+  it('filters by job', async () => {
+    const store = new InMemoryDeadLetterStore();
+    await store.record({ ...base, job: 'a.one' });
+    await store.record({ ...base, job: 'b.two' });
+
+    expect(await store.list('a.one')).toHaveLength(1);
+    expect(await store.list()).toHaveLength(2);
   });
 });
 

@@ -540,6 +540,12 @@ export const envSchema = z.object({
   // panel.
   RETENTION_AUDIT_LOG_DAYS: positiveInt.default(365),
 
+  // ── Dead-letter retention (ADR-051, #137) ────────────────────────────
+  // How long a dead letter (and its replay history) is kept in
+  // `job_dead_letters` before `jobs.dead-letter-retention-sweep` deletes it.
+  // Counted from the failure, replayed or not. 30 days; at most 10 years.
+  DEAD_LETTER_RETENTION_DAYS: positiveInt.max(3650).default(30),
+
   /**
    * How long a **spent** account-link code (`patient_account_link_codes`,
    * `used_at IS NOT NULL`) is kept before the hourly purge deletes it (#87).
