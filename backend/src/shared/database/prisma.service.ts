@@ -6,8 +6,21 @@ import { PrismaClient } from '../../generated/prisma/client';
 import { ConfigService } from '../../config';
 
 import { tenantAwareFactory } from './tenant-context.adapter';
-import { bypassReasons, ROLE_FACTS_SQL, type RoleFacts } from './runtime-role.check';
+import { type ContextSigner, createContextSigner, runWithTenantContext } from './tenant-context';
+import {
+  bypassReasons,
+  ROLE_FACTS_SQL,
+  type RoleFacts,
+  SIGNING_ENFORCED_SQL,
+  SIGNING_INSTALLED_SQL,
+  SIGNING_PROBE_SQL,
+  SIGNING_PROBE_USER,
+  signingReasons,
+} from './runtime-role.check';
 import { type SoftDeletedClient, withSoftDelete } from './soft-delete';
+
+/** Startup options of every application database session (see the constructor). */
+export const SESSION_OPTIONS = '-c TimeZone=UTC';
 
 /**
  * OPS-03 — the `pg` pool configuration. `statement_timeout` and
@@ -65,11 +78,24 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
    */
   readonly db: SoftDeletedClient;
 
+  /** Signs the tenant context (D-01); undefined without DATABASE_CONTEXT_KEY. */
+  private readonly signer: ContextSigner | undefined;
+
   constructor(private readonly config: ConfigService) {
-    const adapter = new PrismaPg(pgPoolConfig(config.env));
+    // Every session in UTC: adapter-pg sends a timestamptz as an offset-less
+    // UTC wall-clock string, which PostgreSQL reads in the session TimeZone.
+    // On a non-UTC server every stored instant would be shifted, and every
+    // in-database comparison with now() (grant expiry, content grants,
+    // triggers, partition routing) would be wrong by the offset. The OPS-03
+    // pool bounds come from pgPoolConfig; the startup options add TimeZone.
+    const adapter = new PrismaPg({ ...pgPoolConfig(config.env), options: SESSION_OPTIONS });
+    const key = config.env.DATABASE_CONTEXT_KEY;
+    const signer = key === undefined ? undefined : createContextSigner(Buffer.from(key, 'base64'));
     // §2.15: with tenant context on, every transaction opens with the
-    // request's transaction-local RLS settings (tenant-context.adapter.ts).
-    super({ adapter: config.env.DATABASE_TENANT_CONTEXT ? tenantAwareFactory(adapter) : adapter });
+    // request's transaction-local RLS settings (tenant-context.adapter.ts),
+    // signed with DATABASE_CONTEXT_KEY (D-01).
+    super({ adapter: config.env.DATABASE_TENANT_CONTEXT ? tenantAwareFactory(adapter, signer) : adapter });
+    this.signer = signer;
     this.db = withSoftDelete(this);
   }
 
@@ -82,6 +108,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     await this.$connect();
     this.logger.log('Database connected');
     await this.checkRuntimeRole();
+    await this.checkContextSigning();
   }
 
   /**
@@ -102,6 +129,41 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     if (this.config.isProduction) {
       throw new Error(`${message}. Connect as the provisioned runtime role (prisma/roles/provision-runtime-role.sql).`);
     }
+    this.logger.warn(`${message} (allowed outside production)`);
+  }
+
+  /**
+   * D-01: with tenant context on, production refuses to start unless the
+   * database enforces signed context and accepts this application's
+   * signature (see `signingReasons`). Elsewhere it warns.
+   */
+  private async checkContextSigning(): Promise<void> {
+    if (!this.config.env.DATABASE_TENANT_CONTEXT) return;
+    const [installed] = await this.$queryRawUnsafe<{ installed: boolean }[]>(SIGNING_INSTALLED_SQL);
+    let enforced = false;
+    let verified: boolean | null = null;
+    if (installed?.installed === true) {
+      const [row] = await this.$queryRawUnsafe<{ enforced: boolean }[]>(SIGNING_ENFORCED_SQL);
+      enforced = row?.enforced === true;
+      if (enforced && this.signer !== undefined) {
+        const [probe] = await runWithTenantContext({ scope: 'self', userId: SIGNING_PROBE_USER }, () =>
+          this.$queryRawUnsafe<{ ok: boolean }[]>(SIGNING_PROBE_SQL),
+        );
+        verified = probe?.ok === true;
+      }
+    }
+    const reasons = signingReasons({
+      installed: installed?.installed === true,
+      enforced,
+      appSigns: this.signer !== undefined,
+      verified,
+    });
+    if (reasons.length === 0) {
+      this.logger.log(`Signed tenant context enforced (key ${this.signer?.keyId ?? '?'})`);
+      return;
+    }
+    const message = `Tenant context signing: the database ${reasons.join('; ')}`;
+    if (this.config.isProduction) throw new Error(`${message}. See docs/multi-hospital/DATABASE_ROLES.md §6.`);
     this.logger.warn(`${message} (allowed outside production)`);
   }
 

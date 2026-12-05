@@ -18,6 +18,7 @@ import { OtpChallengeService } from './otp-challenge.service';
 import { PasswordService } from './password.service';
 import { PermissionService } from './permission.service';
 import { SessionService } from './session.service';
+import { runAsSystem } from '../../../shared/database';
 
 /**
  * `POST /auth/login` (RM M6.2, API §1.2).
@@ -135,7 +136,13 @@ export class LoginService {
     return this.absentAccountHash;
   }
 
-  async login(input: LoginInput, context: RequestContext = {}): Promise<LoginOutcome> {
+  login(input: LoginInput, context: RequestContext = {}): Promise<LoginOutcome> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.loginAsSystem(input, context));
+  }
+
+  private async loginAsSystem(input: LoginInput, context: RequestContext = {}): Promise<LoginOutcome> {
     const email = input.email.trim();
     const user = await this.identity.findByEmail(email);
 

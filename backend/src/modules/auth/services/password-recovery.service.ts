@@ -4,7 +4,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, runAsSystem } from '../../../shared/database';
 import type { Prisma } from '../../../generated/prisma/client';
 import { TokenKind } from '../../../generated/prisma/enums';
 import { IdentityRepository } from '../repositories/identity.repository';
@@ -57,7 +57,13 @@ export class PasswordRecoveryService {
   ) {}
 
   /** Always resolves. See the anti-enumeration note above. */
-  async forgot(email: string): Promise<void> {
+  forgot(email: string): Promise<void> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.forgotAsSystem(email));
+  }
+
+  private async forgotAsSystem(email: string): Promise<void> {
     const user = await this.identity.findByEmail(email.trim());
     if (user === null) return;
 
@@ -101,7 +107,13 @@ export class PasswordRecoveryService {
    * about the account changes: `users.status`, email verification and the
    * administrator second-factor rule are all still enforced at sign-in.
    */
-  async reset(rawToken: string, newPassword: string, ipAddress?: string): Promise<void> {
+  reset(rawToken: string, newPassword: string, ipAddress?: string): Promise<void> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.resetAsSystem(rawToken, newPassword, ipAddress));
+  }
+
+  private async resetAsSystem(rawToken: string, newPassword: string, ipAddress?: string): Promise<void> {
     const pending = await this.tokens.inspect(rawToken, TokenKind.PASSWORD_RESET);
     if (pending === null) throw tokenInvalid();
 

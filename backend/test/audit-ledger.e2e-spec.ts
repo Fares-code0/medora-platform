@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AuditRetentionService, partitionNameFor } from '../src/modules/audit/services/audit-retention.service';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../src/shared/audit';
+import { runAsSystem } from '../src/shared/database';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -271,14 +272,18 @@ describe('M28.1 — the dispatcher writes rows, classified', () => {
     // where an investigator can search for it. See RA-M28.3.
     const dispatcher = harness.app.get<AuditDispatcher>(AUDIT_DISPATCHER);
 
-    await dispatcher.record({
-      action: 'patient.view',
-      actor: { userId: adminUserId, role: 'admin', sessionId: '22222222-2222-4222-8222-222222222222' },
-      entityType: 'patient',
-      entityId: 'PT-M28',
-      correlationId: 'corr-m28-ledger',
-      metadata: { fields: 'mrn' },
-    });
+    // Outside a request, as a job would (D-03: a request-scope write must be
+    // attributed to its own context user and a session of theirs).
+    await runAsSystem(() =>
+      dispatcher.record({
+        action: 'patient.view',
+        actor: { userId: adminUserId, role: 'admin', sessionId: '22222222-2222-4222-8222-222222222222' },
+        entityType: 'patient',
+        entityId: 'PT-M28',
+        correlationId: 'corr-m28-ledger',
+        metadata: { fields: 'mrn' },
+      }),
+    );
 
     const row = await harness.prisma.auditEvent.findFirstOrThrow({
       where: { eventType: 'patient.view', actorId: adminUserId },
@@ -615,10 +620,13 @@ describe('M28.5 — retention drops partitions, never rows', () => {
     const retention = harness.app.get(AuditRetentionService);
     const days = await retention.retentionDays();
 
-    // A clock far enough in the future that the month holding `oldMonth`
-    // is entirely outside the window, and a second month that is not.
-    const now = new Date('2027-06-15T00:00:00Z');
-    const oldMonth = new Date(Date.UTC(2026, 0, 1));
+    // The real clock, and an `oldMonth` far behind any retention window.
+    // A fixed future clock (it was 2027-06-15) puts the cutoff AFTER today
+    // once the calendar catches up, and the sweep then drops the shared test
+    // database's real current month — every later spec's audit rows fall into
+    // DEFAULT and creating that month fails (seen 2026-11-30).
+    const now = new Date();
+    const oldMonth = new Date(Date.UTC(1985, 0, 1));
     const recentMonth = new Date(
       Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1),
     );
@@ -637,7 +645,7 @@ describe('M28.5 — retention drops partitions, never rows', () => {
 
     expect(result.retentionDays).toBe(days);
     if (entitled) {
-      // January 2026 is more than `auditLogDays` behind June 2027.
+      // January 1985 is more than `auditLogDays` behind today.
       expect(result.dropped).toContain(partitionNameFor(oldMonth));
       expect(result.deferred).toEqual([]);
     } else {
@@ -658,7 +666,10 @@ describe('M28.5 — retention drops partitions, never rows', () => {
     expect(result.dropped).not.toContain(partitionNameFor(recentMonth));
     expect(result.deferred).not.toContain(partitionNameFor(recentMonth));
     // And the twelve months from `now` exist.
-    expect(result.created).toContain(partitionNameFor(new Date(Date.UTC(2027, 5, 1))));
+    const ahead = await harness.prisma.$queryRawUnsafe<{ rel: string | null }[]>(
+      `SELECT to_regclass('public.${partitionNameFor(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 11, 1)))}')::text AS rel`,
+    );
+    expect(ahead[0]?.rel).not.toBeNull();
   });
 
   it('never offers the DEFAULT partition for dropping, whatever the clock says', async () => {

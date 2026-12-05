@@ -50,6 +50,7 @@ import {
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type {
   LabPriority,
@@ -250,18 +251,24 @@ export class LabOrderService {
 
     const departmentId = await this.departmentFor(input.department, doctorId);
 
-    const row = await this.orders.create({
-      publicId: await this.orders.nextReference(),
-      patientId: patient.id,
-      testId: test.id,
-      departmentId,
-      orderedBy: doctorId,
-      clinicalIndication: input.clinicalIndication,
-      priority: LAB_PRIORITY_FROM_WIRE[input.priority] as LabPriority,
-      actorId: user.id,
-      actorName: await this.actorName(user),
-      testName: test.name,
-    });
+    const row = await this.orders.create(
+      {
+        publicId: await this.orders.nextReference(),
+        patientId: patient.id,
+        testId: test.id,
+        departmentId,
+        orderedBy: doctorId,
+        clinicalIndication: input.clinicalIndication,
+        priority: LAB_PRIORITY_FROM_WIRE[input.priority] as LabPriority,
+        actorId: user.id,
+        actorName: await this.actorName(user),
+        testName: test.name,
+      },
+      // D-06: the Idempotency-Key result commits with the order, so a
+      // retry after any later failure replays it instead of ordering the
+      // test a second time.
+      (tx, created) => commitIdempotencyWithin(tx, toLabOrderDetailView(created, new Date())),
+    );
 
     await this.audit.record({
       action: 'lab_order.create',
@@ -349,6 +356,22 @@ export class LabOrderService {
       receivedAt,
       verifiedBy: to === 'COMPLETED' ? user.id : undefined,
       interpretation: input.interpretation,
+      // D-05: the release event commits with the release. The relay
+      // delivers it only after that commit (API §0.5).
+      within:
+        to === 'COMPLETED'
+          ? (tx, moved) =>
+              this.outbox.publishWithin(tx, {
+                topic: moved.hasCriticalResult ? 'lab_order.critical_released' : 'lab_order.completed',
+                payload: {
+                  labOrderId: moved.publicId,
+                  patientId: current.patient.publicId,
+                  test: current.test.code,
+                  hasCriticalResult: moved.hasCriticalResult,
+                },
+                dedupeKey: `lab_order.completed:${moved.publicId}:${at.toISOString()}`,
+              })
+          : undefined,
     });
 
     if (row === null) {
@@ -381,22 +404,6 @@ export class LabOrderService {
         kind: 'profile',
         summary: 'Released a lab result',
         detail: row.publicId,
-      });
-
-      // After commit, never before (API §0.5). The critical-value alert
-      // path this module owns: M19's channels and M30's workers are the
-      // consumers, and neither exists yet, so the message is logged and
-      // discarded — which is the outbox's documented behaviour, not a
-      // silent drop.
-      await this.outbox.publish({
-        topic: row.hasCriticalResult ? 'lab_order.critical_released' : 'lab_order.completed',
-        payload: {
-          labOrderId: row.publicId,
-          patientId: current.patient.publicId,
-          test: current.test.code,
-          hasCriticalResult: row.hasCriticalResult,
-        },
-        dedupeKey: `lab_order.completed:${row.publicId}:${at.toISOString()}`,
       });
     }
 

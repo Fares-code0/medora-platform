@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
+import { runAsSystem } from '../src/shared/database';
 
 import { type AuthHarness, createAuthHarness } from './support/auth-app';
 
@@ -193,7 +194,8 @@ describe('dedupeKey — at-least-once delivery means retries must collapse', () 
 
 describe('publish — the non-transactional form', () => {
   it('records the event', async () => {
-    await outbox.publish({ topic: TOPIC, payload: { n: 1 }, dedupeKey: 'plain-1' });
+    // D-09: a publish with no tenant context is refused; outside a request it runs as a job does.
+    await runAsSystem(() => outbox.publish({ topic: TOPIC, payload: { n: 1 }, dedupeKey: 'plain-1' }));
 
     expect(await rows(TOPIC)).toHaveLength(1);
   });

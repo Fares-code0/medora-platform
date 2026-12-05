@@ -33,7 +33,7 @@ The MinIO console is at <http://localhost:9001> (`medora` / `medora-dev-secret`)
 
 Mail lands in mailhog at <http://localhost:8025>. `SMTP_HOST` is `localhost` while the API runs on the host and `mailhog` if it runs inside the compose network — see `.env.example`. A delivery failure never fails the request, so an empty inbox after a `201` from `/auth/register` means checking the API log for `Mail delivery failed`.
 
-Any Postgres 16 will do — the compose file is a convenience, not a requirement. Point `DATABASE_URL` at a local cluster and `db:deploy` works the same.
+Any PostgreSQL 19 will do (16 and later work; 19 is the target) — the compose file is a convenience, not a requirement. Point `DATABASE_URL` at a local cluster and `db:deploy` works the same.
 
 Since M3 the application **refuses to start** on an incomplete environment. A missing variable produces this, and exit code 1:
 

@@ -48,13 +48,21 @@ if (
   );
 }
 
-// Tables created after this proposal, by later migrations that carry their own
-// enforced policies. `appointment_reschedule_requests`: migration
-// 20261126100000_patient_appointment_actions (ADR-049).
+// Tables whose policies come from migrations later than this proposal, not
+// from the proposal: either created afterwards, or classified afterwards.
+// `appointment_reschedule_requests`: migration
+// 20261126100000_patient_appointment_actions (ADR-049). `satisfaction_surveys`
+// and `patient_access_grants` existed but were "Unresolved" (no policy, owner
+// decision first) when the proposal was written; the owner decided them
+// (D-07, D-08) and migrations 20261205122000 / 20261205123000 carry their
+// enforced policies — Appendix A now lists them Direct / Indirect. The test
+// after the coverage test proves each one has RLS and a policy as migrated.
 const POST_PROPOSAL_TABLES = new Set([
   'exceptional_access_grants',
   'information_requests',
   'appointment_reschedule_requests',
+  'satisfaction_surveys',
+  'patient_access_grants',
 ]);
 
 const PROPOSAL = readFileSync(
@@ -78,7 +86,7 @@ beforeAll(async () => {
   const identity = await client.query<{ db: string; version: string }>(
     "SELECT current_database() AS db, current_setting('server_version_num') AS version",
   );
-  if (identity.rows[0]?.db !== isolated.name || !identity.rows[0]?.version.startsWith('16')) {
+  if (identity.rows[0]?.db !== isolated.name || Number(identity.rows[0]?.version ?? 0) < 160000) {
     throw new Error('Refusing RLS proposal tests: expected the isolated PostgreSQL 16 database.');
   }
 }, 120_000);

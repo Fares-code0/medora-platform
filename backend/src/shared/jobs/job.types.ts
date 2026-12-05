@@ -67,6 +67,13 @@ export interface JobContext {
   readonly trigger: JobTrigger;
   /** Ties the run's log lines and audit rows together (API §0.1). */
   readonly correlationId: string;
+  /**
+   * Aborted when the run exceeds its timeout (F-14). The runner has already
+   * recorded the attempt as failed; from then on every database statement
+   * the handler issues is refused. Optional so hand-built contexts in tests
+   * and replays need not supply one.
+   */
+  readonly signal?: AbortSignal;
 }
 
 export type JobHandler = (context: JobContext) => Promise<JobOutcome>;

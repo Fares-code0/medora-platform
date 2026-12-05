@@ -2,7 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { PrismaService } from '../database';
 
-import type { OutboxMessage, OutboxPort, OutboxTransaction } from './outbox.types';
+import type { OutboxMessage, OutboxPayload, OutboxPort, OutboxTransaction } from './outbox.types';
 
 /**
  * The durable writer behind `OUTBOX` (RM M19.1).
@@ -81,9 +81,28 @@ export class PrismaOutbox implements OutboxPort {
   private static row(message: OutboxMessage) {
     return {
       topic: message.topic,
-      payload: message.payload,
+      payload: withoutClinicalContent(message.payload),
       ...(message.dedupeKey === undefined ? {} : { dedupeKey: message.dedupeKey }),
       ...(message.correlationId === undefined ? {} : { correlationId: message.correlationId }),
     };
   }
+}
+
+/**
+ * Payload keys that carry clinical content no consumer reads (D-09).
+ *
+ * `NotificationDispatchService` — the only consumer — resolves recipients
+ * from `labOrderId` / `appointmentId` / `patientId` / `doctorId` and builds
+ * bodies from identifiers, `analytes`, `startsAt`, `expiresOn` and
+ * `recordId`. A drug name (`prescription.prescribed`), a lab test code
+ * (`lab_order.*`, `lab_result.critical`) and the critical-result flag
+ * (already in the topic) were stored in every outbox row for nobody, so
+ * they are dropped at the one writer every publisher goes through.
+ */
+export const OUTBOX_DROPPED_KEYS: readonly string[] = ['medication', 'test', 'hasCriticalResult'];
+
+export function withoutClinicalContent(payload: OutboxPayload): OutboxPayload {
+  return Object.fromEntries(
+    Object.entries(payload).filter(([key]) => !OUTBOX_DROPPED_KEYS.includes(key)),
+  );
 }

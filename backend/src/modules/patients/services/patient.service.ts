@@ -925,14 +925,7 @@ function toView(row: PatientRow, nextAppointment: Date | null, now: Date): Patie
     registeredAt: row.registeredAt.toISOString(),
     lastVisit: row.lastVisitAt?.toISOString() ?? null,
     nextAppointment: nextAppointment?.toISOString() ?? null,
-    assignedDoctor:
-      row.assignedDoctor === null
-        ? null
-        : {
-            id: row.assignedDoctor.id,
-            fullName: row.assignedDoctor.fullName,
-            specialty: row.assignedDoctor.specialty,
-          },
+    assignedDoctor: primaryDoctorOf(row),
     allergies,
     // Derived, never stored: a cached flag that disagreed with the
     // allergy list is a patient-safety failure rather than a stale cache.
@@ -996,7 +989,27 @@ const BLOOD_TYPE_FROM_WIRE: Readonly<Record<string, PatientRow['bloodType']>> = 
   'O-': 'O_NEGATIVE',
 };
 
-/** The chart as one hospital sees it: its own allergy rows only (F-01). */
+/**
+ * The chart as one hospital sees it: its own allergy rows only (F-01), and
+ * its own primary doctor only (D-11).
+ */
 function atHospital<T extends PatientRow>(row: T, hospitalId: string): T {
-  return { ...row, allergies: row.allergies.filter((allergy) => allergy.hospitalId === hospitalId) };
+  return {
+    ...row,
+    allergies: row.allergies.filter((allergy) => allergy.hospitalId === hospitalId),
+    careAssignments: row.careAssignments.filter((assignment) => assignment.hospitalId === hospitalId),
+  };
+}
+
+/**
+ * The primary doctor shown on the chart (D-11): the one live primary
+ * assignment left after hospital narrowing. More than one means the row was
+ * not narrowed to a hospital, and naming another hospital's doctor would be
+ * a cross-tenant disclosure, so none is shown rather than a guess.
+ */
+function primaryDoctorOf(row: PatientRow): PatientView['assignedDoctor'] {
+  const [only, ...rest] = row.careAssignments;
+  if (only === undefined || rest.length > 0) return null;
+
+  return { id: only.doctor.id, fullName: only.doctor.fullName, specialty: only.doctor.specialty };
 }

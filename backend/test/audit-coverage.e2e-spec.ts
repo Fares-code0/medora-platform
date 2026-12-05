@@ -6,6 +6,7 @@ import { Secret, TOTP } from 'otpauth';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { AUDIT_DISPATCHER, classify, type AuditDispatcher } from '../src/shared/audit';
+import { runAsSystem } from '../src/shared/database';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -467,12 +468,15 @@ describe('the flagged flows write their row, in the right category', () => {
     // what can be proven here.
     const dispatcher = harness.app.get<AuditDispatcher>(AUDIT_DISPATCHER);
 
-    await dispatcher.record({
-      action: 'communication_access.view',
-      actor: { userId: adminUserId, role: 'admin' },
-      entityType: 'conversation',
-      entityId: 'CONV-M28',
-    });
+    // Outside a request, as a job would (D-03 attribution applies to request scopes).
+    await runAsSystem(() =>
+      dispatcher.record({
+        action: 'communication_access.view',
+        actor: { userId: adminUserId, role: 'admin' },
+        entityType: 'conversation',
+        entityId: 'CONV-M28',
+      }),
+    );
 
     const row = await rowFor('communication_access.view', adminUserId);
 

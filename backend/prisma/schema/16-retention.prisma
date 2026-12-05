@@ -1,0 +1,29 @@
+// Retention configuration (D-10, non-destructive) — migration
+// 20261205150000_retention_policy_config.
+//
+// One row per data category: where it lives, what happens to it today, and
+// the owner's decision once made. `action` and `retentionDays` are NULL until
+// the owner decides (docs/multi-hospital/RETENTION_POLICY_PROPOSAL.md). The
+// database refuses archive/anonymize/delete without a period and a recorded
+// approval, and refuses delete/anonymize on a category under legal hold.
+// RLS: readable by everyone, writable by the owner/migrations only.
+
+/// A data category's retention policy (D-10). Nothing reads it yet.
+model RetentionPolicy {
+  category         String    @id @db.VarChar(60)
+  dataLocation     String    @map("data_location")
+  currentBehaviour String    @map("current_behaviour")
+  /// retain | archive | anonymize | delete — closed by CHECK; NULL = undecided.
+  action           String?   @db.VarChar(20)
+  /// NULL = requires owner approval. No period is chosen by the platform.
+  retentionDays    Int?      @map("retention_days")
+  legalHold        Boolean   @default(false) @map("legal_hold")
+  approvedBy       String?   @map("approved_by") @db.Uuid
+  approvedAt       DateTime? @map("approved_at") @db.Timestamptz(3)
+  notes            String?
+
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
+
+  @@map("retention_policies")
+}

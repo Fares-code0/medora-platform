@@ -44,6 +44,8 @@ function prismaStub(updateCount = 1) {
     },
     doctorEmployment: { findFirst: vi.fn().mockResolvedValue({ id: 'emp-1', hospitalId: 'hsp-1' }) },
     doctor,
+    // D-05: document decisions run in a transaction (the outbox event commits with them).
+    doctorVerificationDocument,
     user,
   };
   const prisma = {

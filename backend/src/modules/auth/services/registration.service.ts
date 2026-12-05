@@ -2,7 +2,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
-import { isUniqueViolation } from '../../../shared/database';
+import { isUniqueViolation, runAsSystem } from '../../../shared/database';
 import { TokenKind } from '../../../generated/prisma/enums';
 import type { RegisterInput } from '../dto';
 import { IdentityRepository } from '../repositories/identity.repository';
@@ -76,7 +76,13 @@ export class RegistrationService {
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
-  async register(input: RegisterInput, ipAddress?: string): Promise<RegisterResult> {
+  register(input: RegisterInput, ipAddress?: string): Promise<RegisterResult> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.registerAsSystem(input, ipAddress));
+  }
+
+  private async registerAsSystem(input: RegisterInput, ipAddress?: string): Promise<RegisterResult> {
     const email = normalizeEmail(input.email);
 
     // A pre-check as well as the constraint below. Both are needed: this

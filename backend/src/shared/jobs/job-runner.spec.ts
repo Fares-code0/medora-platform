@@ -154,6 +154,37 @@ describe('JobRunner', () => {
     expect(deadLetters.size).toBe(1);
   });
 
+  it('revokes the database access of a handler it abandoned (F-14)', async () => {
+    const { runner, hooks } = harness();
+    let signal: AbortSignal | undefined;
+    let later: () => void = () => undefined;
+    const resumed = new Promise<void>((resolve) => {
+      later = resolve;
+    });
+
+    const report = await runner.runToCompletion(
+      job(
+        (context) => {
+          signal = context.signal;
+          return new Promise<JobOutcome>(() => {
+            // Still "running" after the timeout: what it would do next.
+            setTimeout(() => {
+              later();
+            }, 50).unref();
+          });
+        },
+        { timeoutMs: 20, retry: { ...DEFAULT_RETRY, attempts: 1 } },
+      ),
+      'schedule',
+      hooks,
+    );
+
+    expect(report.deadLetter?.error).toBe('JobTimeoutError job_timeout');
+    await resumed;
+    expect(signal?.aborted).toBe(true);
+    // The adapter checks this store before every statement (tenant-context.spec.ts).
+  });
+
   it('normalises a non-Error throw into a bounded message', async () => {
     // A handler that rejects with something other than an `Error` is
     // exactly what the normalisation exists for, so the rule against

@@ -30,6 +30,12 @@
  * catch the error and carry on using the transaction.
  *
  * No SECURITY DEFINER function and no migration: the policies are untouched.
+ *
+ * Signed context (D-01): the tenant-context adapter recognises
+ * `SET_SYSTEM_SCOPE_SQL` and `RESTORE_SCOPE_SQL` exactly (like
+ * `runAsSystemWithin`'s statements) and sends a signed `system` context, then
+ * the transaction's opening context re-signed, in their place; the restore's
+ * arguments are ignored. Any other `app.*` write is refused by the adapter.
  */
 
 /** The transaction client surface the helper needs (a Prisma transaction client satisfies it). */

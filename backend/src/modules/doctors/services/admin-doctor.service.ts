@@ -75,6 +75,7 @@ import {
   AdminDoctorRepository,
   type AdminDoctorDetailRow,
   type AdminDoctorSummaryRow,
+  type DoctorWriteHook,
 } from '../repositories/admin-doctor.repository';
 
 export interface PaginatedAdminDoctors {
@@ -101,9 +102,7 @@ export class AdminDoctorService {
       specialtyId: query.specialtyId,
       departmentId: query.departmentId,
       verification:
-        query.verification === undefined
-          ? undefined
-          : VERIFICATION_FROM_WIRE[query.verification],
+        query.verification === undefined ? undefined : VERIFICATION_FROM_WIRE[query.verification],
       status: query.status === undefined ? undefined : PRACTICE_FROM_WIRE[query.status],
       joinedFrom: query.joinedFrom === undefined ? undefined : new Date(query.joinedFrom),
       joinedTo: query.joinedTo === undefined ? undefined : new Date(query.joinedTo),
@@ -179,12 +178,12 @@ export class AdminDoctorService {
       status: 'VERIFIED',
       actorId: actor.id,
       verifiedAt,
+      within: this.notifyWithin(row.id, 'doctor.verified', {}),
     });
     // Soft-deleted between the lookup and the write (ported from #63).
     if (updated === null) throw AppException.notFound('Doctor not found');
 
     await this.recordDecision(actor, row.id, 'doctor.verify', { status: 'verified' });
-    await this.notifyDoctor(row.id, 'doctor.verified', {});
     await this.recordForDoctor(row.id, 'Your professional verification was approved');
 
     return toVerificationResult(row.id, updated);
@@ -207,6 +206,7 @@ export class AdminDoctorService {
       // stale `verified_at` beside `rejected` is a contradiction that
       // outlives whoever could explain it.
       verifiedAt: null,
+      within: this.notifyWithin(row.id, 'doctor.verification_rejected', {}),
     });
     // Soft-deleted between the lookup and the write (ported from #63).
     if (updated === null) throw AppException.notFound('Doctor not found');
@@ -215,12 +215,7 @@ export class AdminDoctorService {
       status: 'rejected',
       reason: input.reason,
     });
-    await this.notifyDoctor(row.id, 'doctor.verification_rejected', {});
-    await this.recordForDoctor(
-      row.id,
-      'Your professional verification was rejected',
-      input.reason,
-    );
+    await this.recordForDoctor(row.id, 'Your professional verification was rejected', input.reason);
 
     return toVerificationResult(row.id, updated);
   }
@@ -239,6 +234,9 @@ export class AdminDoctorService {
       status: 'DOCS_REQUESTED',
       actorId: actor.id,
       verifiedAt: null,
+      within: this.notifyWithin(row.id, 'doctor.documents_requested', {
+        kinds: input.kinds.join(' '),
+      }),
     });
     // Soft-deleted between the lookup and the write (ported from #63).
     if (updated === null) throw AppException.notFound('Doctor not found');
@@ -248,14 +246,7 @@ export class AdminDoctorService {
       kinds: input.kinds.join(' '),
       reason: input.reason,
     });
-    await this.notifyDoctor(row.id, 'doctor.documents_requested', {
-      kinds: input.kinds.join(' '),
-    });
-    await this.recordForDoctor(
-      row.id,
-      'More verification documents were requested',
-      input.reason,
-    );
+    await this.recordForDoctor(row.id, 'More verification documents were requested', input.reason);
 
     return toVerificationResult(row.id, updated);
   }
@@ -306,6 +297,7 @@ export class AdminDoctorService {
       decision: 'rejected',
       actorId: actor.id,
       rejectReason: input.reason,
+      within: this.notifyWithin(doctorId, 'doctor.document_rejected', { kind: document.kind }),
     });
     if (!decided) throw AppException.notFound('Document not found');
 
@@ -314,7 +306,6 @@ export class AdminDoctorService {
       kind: document.kind,
       reason: input.reason,
     });
-    await this.notifyDoctor(doctorId, 'doctor.document_rejected', { kind: document.kind });
     await this.recordForDoctor(doctorId, 'A verification document was rejected', input.reason);
 
     return this.detail(doctorId);
@@ -353,21 +344,28 @@ export class AdminDoctorService {
       doctorId: row.id,
       status,
       actorId: actor.id,
+      within: this.notifyWithin(
+        row.id,
+        status === 'ACTIVE' ? 'doctor.reactivated' : 'doctor.suspended',
+        {
+          affectedAppointments,
+        },
+      ),
     });
     // Soft-deleted between the lookup and the write (ported from #63).
     if (updated === null) throw AppException.notFound('Doctor not found');
 
-    await this.recordDecision(actor, row.id, `doctor.${status === 'ACTIVE' ? 'reactivate' : 'suspend'}`, {
-      practiceStatus: PRACTICE_TO_WIRE[updated.practiceStatus],
-      affectedAppointments,
-      ...(reason === undefined ? {} : { reason }),
-    });
-
-    await this.notifyDoctor(
+    await this.recordDecision(
+      actor,
       row.id,
-      status === 'ACTIVE' ? 'doctor.reactivated' : 'doctor.suspended',
-      { affectedAppointments },
+      `doctor.${status === 'ACTIVE' ? 'reactivate' : 'suspend'}`,
+      {
+        practiceStatus: PRACTICE_TO_WIRE[updated.practiceStatus],
+        affectedAppointments,
+        ...(reason === undefined ? {} : { reason }),
+      },
     );
+
     await this.recordForDoctor(
       row.id,
       status === 'ACTIVE'
@@ -408,31 +406,27 @@ export class AdminDoctorService {
    * feed and in the audit ledger, both of which are access-controlled;
    * an outbox payload is not the place for it.
    */
-  private async notifyDoctor(
+  private notifyWithin(
     doctorId: string,
     topic: string,
     payload: Readonly<Record<string, string | number | boolean | null>>,
-  ): Promise<void> {
-    const userId = await this.doctors.userIdFor(doctorId);
-    if (userId === null) return;
-
-    await this.outbox.publish({
-      topic,
-      payload: { doctorId, userId, ...payload },
-      // At-least-once delivery: a consumer must be able to recognise a
-      // message it already handled. Doctor plus topic plus the minute is
-      // enough — two identical decisions inside one minute are the same
-      // decision pressed twice.
-      dedupeKey: `${topic}:${doctorId}:${String(Math.floor(Date.now() / 60_000))}`,
-    });
+  ): DoctorWriteHook {
+    // D-05: published through the decision's own transaction, so the
+    // event commits with the decision or not at all.
+    return (tx, userId) =>
+      this.outbox.publishWithin(tx, {
+        topic,
+        payload: { doctorId, userId, ...payload },
+        // At-least-once delivery: a consumer must be able to recognise a
+        // message it already handled. Doctor plus topic plus the minute is
+        // enough — two identical decisions inside one minute are the same
+        // decision pressed twice.
+        dedupeKey: `${topic}:${doctorId}:${String(Math.floor(Date.now() / 60_000))}`,
+      });
   }
 
   /** The doctor's own feed. `security` — it is a change to their standing. */
-  private async recordForDoctor(
-    doctorId: string,
-    summary: string,
-    detail?: string,
-  ): Promise<void> {
+  private async recordForDoctor(doctorId: string, summary: string, detail?: string): Promise<void> {
     const userId = await this.doctors.userIdFor(doctorId);
     if (userId === null) return;
 

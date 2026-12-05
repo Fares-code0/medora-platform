@@ -41,6 +41,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
+import { runAsSystem } from '../../../shared/database';
 import type { ApiKeyBody } from '../dto/platform-settings.schema';
 import { PlatformSettingsRepository } from '../repositories/platform-settings.repository';
 
@@ -170,7 +171,12 @@ export class ApiKeyService {
     const secret = presented.slice(separator + 1);
     if (secret.length === 0) return null;
 
-    const credential = await this.settings.credentialFor(prefix);
+    // Pre-authentication (D-02): no caller is known yet, and `api_keys` is
+    // platform/system only, so the lookup that decides whether the key is a
+    // credential runs under `system`, as login's identity lookup does.
+    // `await` inside: a Prisma query runs when it is awaited, and it must be
+    // awaited inside the `system` scope for that scope to reach it.
+    const credential = await runAsSystem(async () => await this.settings.credentialFor(prefix));
     if (credential === null) return null;
     // Revocation is checked before the hash rather than after, and the
     // answer is identical either way — the check exists so a revoked

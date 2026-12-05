@@ -92,7 +92,19 @@ const PATIENT_SELECT = {
   registeredAt: true,
   lastVisitAt: true,
   userId: true,
-  assignedDoctor: { select: { id: true, fullName: true, specialty: true } },
+  // D-11: the primary doctor is per hospital. The live primary assignments
+  // (attributed ones only — a legacy, hospital-less row belongs to no chart)
+  // replace the global `patients.assigned_doctor_id` shortcut, which named
+  // the registering hospital's doctor at every hospital. Row-Level Security
+  // already narrows these to the caller's hospital; the service narrows
+  // again (`atHospital`) and shows one only when exactly one is left.
+  careAssignments: {
+    where: { role: 'primary', revokedAt: null, hospitalId: { not: null } },
+    select: {
+      hospitalId: true,
+      doctor: { select: { id: true, fullName: true, specialty: true } },
+    },
+  },
   // `deletedAt: null` is stated explicitly, and it is not redundant. The
   // soft-delete extension rewrites the **top-level** `where` of an
   // operation and nothing else, so a relation pulled through a `select`

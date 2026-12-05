@@ -4,7 +4,7 @@ import { Injectable } from '@nestjs/common';
 
 import { PolicyService } from '../../../config';
 import { EnvelopeService, sessionRefreshSuccessorAad } from '../../../shared/crypto';
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, runAsSystem, runWithTenantContext } from '../../../shared/database';
 import type { Prisma, Session } from '../../../generated/prisma/client';
 import { UserStatus } from '../../../generated/prisma/enums';
 
@@ -202,7 +202,13 @@ export class SessionService {
    * itself a candidate, which a `revoke where id != new.id` would have
    * to special-case.
    */
-  async start(
+  start(userId: string, rememberMe: boolean, context: SessionContext = {}): Promise<IssuedSession> {
+    // D-02: a session is created for one account, as that account (`self`):
+    // the revocation and the insert touch only its own session rows.
+    return asTokenSubject(userId, () => this.startAsSubject(userId, rememberMe, context));
+  }
+
+  private async startAsSubject(
     userId: string,
     rememberMe: boolean,
     context: SessionContext = {},
@@ -234,13 +240,14 @@ export class SessionService {
 
   /** The live session a refresh token names, or `null`. */
   findLive(refreshToken: string): Promise<Session | null> {
-    return this.prisma.db.session.findFirst({
+    // D-02: keyed by a refresh token, before any caller is known (`system`).
+    return runAsSystem(async () => await this.prisma.db.session.findFirst({
       where: {
         refreshTokenHash: this.secrets.hash(refreshToken),
         revokedAt: null,
         expiresAt: { gt: new Date() },
       },
-    });
+    }));
   }
 
   /**
@@ -313,7 +320,13 @@ export class SessionService {
    * could stamp up to half a millisecond in the future and widen the
    * window by that much). No application timestamp enters the decision.
    */
-  async refresh(presentedToken: string): Promise<RefreshOutcome> {
+  refresh(presentedToken: string): Promise<RefreshOutcome> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.refreshAsSystem(presentedToken));
+  }
+
+  private async refreshAsSystem(presentedToken: string): Promise<RefreshOutcome> {
     const presentedHash = this.secrets.hash(presentedToken);
     // Read before the transaction: the lock is held for as little as
     // possible, and the policy cache may go to the database.
@@ -470,9 +483,9 @@ export class SessionService {
    * generation a token belongs to). Not filtered on `revoked_at`.
    */
   findByPreviousToken(refreshToken: string): Promise<Session | null> {
-    return this.prisma.db.session.findUnique({
+    return runAsSystem(async () => await this.prisma.db.session.findUnique({
       where: { previousTokenHash: this.secrets.hash(refreshToken) },
-    });
+    }));
   }
 
   /**
@@ -484,10 +497,13 @@ export class SessionService {
    * every other writer; clearing here keeps the intent visible.
    */
   async revoke(sessionId: string): Promise<void> {
-    await this.prisma.db.session.updateMany({
+    // D-02: ending a session only ever removes access, and callers name it
+    // from a verified token or a locked row, so it runs under `system`
+    // whatever context the caller is in (a sign-in flow has none yet).
+    await runAsSystem(async () => await this.prisma.db.session.updateMany({
       where: { id: sessionId, revokedAt: null },
       data: { revokedAt: new Date(), rotatedAt: null, successorTokenCt: null },
-    });
+    }));
   }
 
   /**
@@ -515,7 +531,12 @@ export class SessionService {
    * `rotated_at` is kept: it is not a secret, and without the ciphertext it
    * cannot answer a grace check. Returns the rows cleared.
    */
-  async clearLapsedSuccessors(): Promise<number> {
+  clearLapsedSuccessors(): Promise<number> {
+    // D-02: a retention sweep over every account (job or timer), `system`.
+    return runAsSystem(() => this.clearLapsedSuccessorsAsSystem());
+  }
+
+  private async clearLapsedSuccessorsAsSystem(): Promise<number> {
     return this.prisma.$executeRaw`
       WITH lapsed AS (
         SELECT id
@@ -544,13 +565,20 @@ export class SessionService {
    */
   async revokeAllFor(
     userId: string,
-    client: Prisma.TransactionClient = this.prisma,
+    client?: Prisma.TransactionClient,
   ): Promise<number> {
-    const result = await client.session.updateMany({
-      where: { userId, revokedAt: null },
-      data: { revokedAt: new Date(), rotatedAt: null, successorTokenCt: null },
-    });
-    return result.count;
+    const revokeAll = async (db: Prisma.TransactionClient) =>
+      (
+        await db.session.updateMany({
+          where: { userId, revokedAt: null },
+          data: { revokedAt: new Date(), rotatedAt: null, successorTokenCt: null },
+        })
+      ).count;
+    // Inside a caller's transaction its context applies; on its own, as the
+    // account whose sessions these are (D-02).
+    return client === undefined
+      ? asTokenSubject(userId, () => revokeAll(this.prisma))
+      : revokeAll(client);
   }
 
   /**
@@ -618,11 +646,13 @@ export class SessionService {
   ): Promise<number | null> {
     if (!UUID.test(sessionId) || !UUID.test(userId)) return null;
 
+    // D-02: runs before the request's tenant context exists, as the token's
+    // verified subject — the session and account rows are its own.
     // Read from the user's side, with the session as an `EXISTS` filter
     // (#175): the same conditions as reading the session and selecting its
     // user, but one statement instead of two — Prisma loads a selected
     // relation with a second query, and this runs on every request.
-    const user = await this.prisma.db.user.findFirst({
+    const user = await asTokenSubject(userId, () => this.prisma.db.user.findFirst({
       where: {
         id: userId,
         status: UserStatus.ACTIVE,
@@ -633,7 +663,7 @@ export class SessionService {
         },
       },
       select: { authzVersion: true },
-    });
+    }));
 
     return user === null ? null : user.authzVersion;
   }
@@ -652,10 +682,10 @@ export class SessionService {
   async belongsTo(sessionId: string, userId: string): Promise<boolean> {
     if (!UUID.test(sessionId) || !UUID.test(userId)) return false;
 
-    const session = await this.prisma.db.session.findFirst({
+    const session = await asTokenSubject(userId, () => this.prisma.db.session.findFirst({
       where: { id: sessionId, userId },
       select: { id: true },
-    });
+    }));
 
     return session !== null;
   }
@@ -666,6 +696,13 @@ export class SessionService {
       data: { lastActiveAt: new Date() },
     });
   }
+}
+
+/** Runs `work` as the access token's verified subject (`self` scope, D-02). */
+function asTokenSubject<T>(userId: string, work: () => PromiseLike<T>): Promise<T> {
+  // Awaited inside the callback: a Prisma query is lazy and runs on `then`,
+  // which must happen while the context is current.
+  return runWithTenantContext({ scope: 'self', userId }, async () => await work());
 }
 
 /**

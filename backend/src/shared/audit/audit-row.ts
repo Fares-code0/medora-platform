@@ -43,7 +43,10 @@ export function auditRowOf(event: AuditEvent): Prisma.AuditEventCreateInput {
   const ipAddress = addressOf(event.actor.ipAddress);
 
   return {
-    occurredAt: event.occurredAt ?? new Date(),
+    // D-03: the ledger's clock is the database's. Left to the column default
+    // unless a caller states the moment; the database refuses a stated time
+    // more than two minutes off its own outside `system` scope.
+    ...(event.occurredAt === undefined ? {} : { occurredAt: event.occurredAt }),
     ...(event.actor.userId === null ? {} : { actorId: event.actor.userId }),
     ...(event.actor.role === null ? {} : { actorRole: event.actor.role }),
     category: CATEGORY_TO_PRISMA[category],

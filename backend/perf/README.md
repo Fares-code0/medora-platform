@@ -31,7 +31,7 @@ developer's `docker compose` stack.
 
 ```bash
 docker run -d --name medora-perf-db -p 55432:5432 -e POSTGRES_USER=perf -e POSTGRES_PASSWORD=perf \
-  -e POSTGRES_DB=medora_perf_medium --shm-size=1g postgres:16-alpine \
+  -e POSTGRES_DB=medora_perf_medium --shm-size=1g postgres:19-alpine \
   -c shared_buffers=1GB -c work_mem=16MB -c max_connections=200
 ```
 

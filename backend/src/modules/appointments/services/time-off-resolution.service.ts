@@ -61,7 +61,11 @@ import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { AppointmentStatus } from '../../../generated/prisma/enums';
 import { appointmentStatusToWire } from '../dto/appointment-enums';
 import type { ResolveTimeOffInput } from '../dto/appointment.schema';
-import { AppointmentRepository, type BookRow } from '../repositories/appointment.repository';
+import {
+  AppointmentRepository,
+  type BookRow,
+  type ScheduleTx,
+} from '../repositories/appointment.repository';
 
 import { appointmentStatusMachine } from './appointment-status.machine';
 
@@ -178,16 +182,22 @@ export class TimeOffResolutionService {
     // slot needs another doctor. The event is still written, so the
     // history says the doctor acted rather than leaving a silent gap.
     if (input.action === 'handover') {
-      await this.appointments.recordEvent({
-        appointmentId: row.id,
-        action: 'NUDGED',
-        actorId: input.actorId,
-        actorName: input.actorName,
-        reason: input.reason,
-        detail: { resolution: 'handover' },
-      });
+      // D-05: the event and its announcement, one commit.
+      await this.appointments.atomically(async (tx) => {
+        await this.appointments.recordEvent(
+          {
+            appointmentId: row.id,
+            action: 'NUDGED',
+            actorId: input.actorId,
+            actorName: input.actorName,
+            reason: input.reason,
+            detail: { resolution: 'handover' },
+          },
+          tx,
+        );
 
-      await this.publish('appointment.handover_requested', row, input.action);
+        await this.publishWithin(tx, 'appointment.handover_requested', row, input.action);
+      });
 
       return null;
     }
@@ -206,20 +216,38 @@ export class TimeOffResolutionService {
       );
     }
 
-    const result = await this.appointments.transition({
-      appointmentId: row.id,
-      from: row.status,
-      to: target,
-      action: target === 'CANCELLED' ? 'CANCEL' : 'RESCHEDULE',
-      actorId: input.actorId,
-      actorName: input.actorName,
-      reason: input.reason,
-      detail: { resolution: input.action },
-      ...(target === 'CANCELLED' ? { cancelledReason: input.reason } : {}),
-      // #71 / ADR-049: either target takes the appointment out of the
-      // patient-reschedulable statuses, so a pending patient request (and
-      // any clinic proposal) is superseded in this same transaction.
-      supersedePending: true,
+    // D-05: the compare-and-set and its event, one commit. The
+    // transaction holds the appointment's doctor schedule lock first (M1),
+    // as a supersedePending transition without an outer transaction would.
+    const result = await this.appointments.underAppointmentDoctorLock(row.id, async (tx) => {
+      const moved = await this.appointments.transition(
+        {
+          appointmentId: row.id,
+          from: row.status,
+          to: target,
+          action: target === 'CANCELLED' ? 'CANCEL' : 'RESCHEDULE',
+          actorId: input.actorId,
+          actorName: input.actorName,
+          reason: input.reason,
+          detail: { resolution: input.action },
+          ...(target === 'CANCELLED' ? { cancelledReason: input.reason } : {}),
+          // #71 / ADR-049: either target takes the appointment out of the
+          // patient-reschedulable statuses, so a pending patient request (and
+          // any clinic proposal) is superseded in this same transaction.
+          supersedePending: true,
+        },
+        tx,
+      );
+      if (moved === null) return null;
+
+      await this.publishWithin(
+        tx,
+        target === 'CANCELLED' ? 'appointment.cancelled' : 'appointment.slots_requested',
+        moved.row,
+        input.action,
+      );
+
+      return moved;
     });
 
     // Lost the compare-and-set: someone moved this row between the
@@ -227,17 +255,16 @@ export class TimeOffResolutionService {
     // confirmed a list that no longer describes this appointment.
     if (result === null) return 'changed while the resolution was in flight';
 
-    await this.publish(
-      target === 'CANCELLED' ? 'appointment.cancelled' : 'appointment.slots_requested',
-      result.row,
-      input.action,
-    );
-
     return null;
   }
 
-  private async publish(topic: string, row: BookRow, resolution: string): Promise<void> {
-    await this.outbox.publish({
+  private async publishWithin(
+    tx: ScheduleTx,
+    topic: string,
+    row: BookRow,
+    resolution: string,
+  ): Promise<void> {
+    await this.outbox.publishWithin(tx, {
       topic,
       payload: {
         appointmentId: row.publicId,

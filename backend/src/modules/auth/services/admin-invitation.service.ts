@@ -3,7 +3,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
-import { PrismaService, isUniqueViolation } from '../../../shared/database';
+import { PrismaService, isUniqueViolation, runAsSystem } from '../../../shared/database';
 import { UserStatus } from '../../../generated/prisma/enums';
 import type {
   AcceptAdminInvitationInput,
@@ -179,7 +179,13 @@ export class AdminInvitationService {
    * account with no second factor is not one anybody should be signed in
    * to, which is the whole reason there is a phase 2.
    */
-  async accept(input: AcceptAdminInvitationInput): Promise<AcceptedInvitation> {
+  accept(input: AcceptAdminInvitationInput): Promise<AcceptedInvitation> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.acceptAsSystem(input));
+  }
+
+  private async acceptAsSystem(input: AcceptAdminInvitationInput): Promise<AcceptedInvitation> {
     const invitation = await this.pendingInvitation(input.token);
     if (invitation === null || invitation.acceptedAt !== null) throw tokenInvalid();
 
@@ -290,7 +296,13 @@ export class AdminInvitationService {
    * invitee signs in through `POST /auth/login` like everyone else, which
    * keeps one code path minting sessions rather than two.
    */
-  async activate(input: ActivateAdminInvitationInput): Promise<ActivatedInvitation> {
+  activate(input: ActivateAdminInvitationInput): Promise<ActivatedInvitation> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.activateAsSystem(input));
+  }
+
+  private async activateAsSystem(input: ActivateAdminInvitationInput): Promise<ActivatedInvitation> {
     const invitation = await this.pendingInvitation(input.token);
     // Phase 2 requires exactly the state phase 1 leaves behind.
     if (invitation === null || invitation.acceptedAt === null || invitation.userId === null) {

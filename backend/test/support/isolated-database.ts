@@ -182,9 +182,9 @@ export async function createIsolatedDatabase(
       env['REDIS_URL'] = redis.toString();
     }
     // `migrate deploy`, as CI and production run it: committed migrations only.
-    await execFileAsync('npx', ['prisma', 'migrate', 'deploy'], { cwd: BACKEND, env });
+    await execFileAsync('npx', ['prisma', 'migrate', 'deploy'], { cwd: BACKEND, env, shell: process.platform === 'win32' });
     // The same seed CI runs on medora_test (reference rows the specs read).
-    await execFileAsync('npx', ['tsx', 'prisma/seed.ts'], { cwd: BACKEND, env });
+    await execFileAsync('npx', ['tsx', 'prisma/seed.ts'], { cwd: BACKEND, env, shell: process.platform === 'win32' });
   } catch (error) {
     await drop();
     throw error;

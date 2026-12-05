@@ -179,26 +179,32 @@ export class AdminDoctorRepository {
     // Counts about a doctor, not rows about a patient: read under `system`
     // scope (a reviewed call site, F-15), because Row-Level Security gives a
     // Platform Admin no clinical row to count — only the numbers leave here.
-    const [patients, appointments] = await runAsSystem(async () => await Promise.all([
-      this.prisma.db.patient.groupBy({
-        by: ['assignedDoctorId'],
-        where: { assignedDoctorId: { in: [...doctorIds] } },
-        _count: { _all: true },
-      }),
-      this.prisma.db.appointment.groupBy({
-        by: ['doctorId'],
-        where: { doctorId: { in: [...doctorIds] }, startsAt: { gte: since } },
-        _count: { _all: true },
-      }),
-    ]));
+    const [patients, appointments] = await runAsSystem(
+      async () =>
+        await Promise.all([
+          // D-11: live primary care relationships, at every hospital the doctor
+          // holds one — not the global `patients.assigned_doctor_id` shortcut,
+          // which is set once at registration and never follows a revocation.
+          // One live assignment per (patient, doctor) is a unique index, so this
+          // counts patients, not rows.
+          this.prisma.db.patientDoctorAssignment.groupBy({
+            by: ['doctorId'],
+            where: { doctorId: { in: [...doctorIds] }, role: 'primary', revokedAt: null },
+            _count: { _all: true },
+          }),
+          this.prisma.db.appointment.groupBy({
+            by: ['doctorId'],
+            where: { doctorId: { in: [...doctorIds] }, startsAt: { gte: since } },
+            _count: { _all: true },
+          }),
+        ]),
+    );
 
     const stats: Record<string, { patientsCount: number; appointments30d: number }> = {};
     for (const id of doctorIds) stats[id] = { patientsCount: 0, appointments30d: 0 };
 
     for (const row of patients) {
-      const id = row.assignedDoctorId;
-      if (id === null) continue;
-      const entry = stats[id];
+      const entry = stats[row.doctorId];
       if (entry !== undefined) entry.patientsCount = row._count._all;
     }
     for (const row of appointments) {
@@ -221,14 +227,15 @@ export class AdminDoctorRepository {
     // A count, under `system` scope for the same reason as `statsFor`.
     // Awaited inside the scope: a Prisma query is lazy and runs when awaited,
     // so returning it unawaited would run it under the caller's context.
-    return runAsSystem(async () =>
-      await this.prisma.db.appointment.count({
-        where: {
-          doctorId,
-          startsAt: { gte: new Date() },
-          status: { in: [...LIVE_APPOINTMENT_STATUSES] },
-        },
-      }),
+    return runAsSystem(
+      async () =>
+        await this.prisma.db.appointment.count({
+          where: {
+            doctorId,
+            startsAt: { gte: new Date() },
+            status: { in: [...LIVE_APPOINTMENT_STATUSES] },
+          },
+        }),
     );
   }
 
@@ -237,6 +244,8 @@ export class AdminDoctorRepository {
     readonly status: DoctorVerificationStatus;
     readonly actorId: string;
     readonly verifiedAt: Date | null;
+    /** D-05: runs inside the write's transaction (the outbox event commits with it). */
+    readonly within?: DoctorWriteHook | undefined;
   }): Promise<{ verificationStatus: DoctorVerificationStatus; verifiedAt: Date | null } | null> {
     // One transaction with the `authz_version` bump: a doctor's lifecycle
     // state decides clinical context (§2.7), so the account's cached
@@ -265,6 +274,7 @@ export class AdminDoctorRepository {
         where: { id: row.userId },
         data: { authzVersion: { increment: 1 } },
       });
+      await input.within?.(tx, row.userId);
       return { verificationStatus: row.verificationStatus, verifiedAt: row.verifiedAt };
     });
   }
@@ -273,6 +283,8 @@ export class AdminDoctorRepository {
     readonly doctorId: string;
     readonly status: DoctorPracticeStatus;
     readonly actorId: string;
+    /** D-05: runs inside the write's transaction (the outbox event commits with it). */
+    readonly within?: DoctorWriteHook | undefined;
   }): Promise<{ practiceStatus: DoctorPracticeStatus } | null> {
     return this.prisma.$transaction(async (tx) => {
       // A soft-deleted doctor is not changed: `null`, answered as 404.
@@ -294,6 +306,7 @@ export class AdminDoctorRepository {
         where: { id: row.userId },
         data: { authzVersion: { increment: 1 } },
       });
+      await input.within?.(tx, row.userId);
       return { practiceStatus: row.practiceStatus };
     });
   }
@@ -319,27 +332,41 @@ export class AdminDoctorRepository {
     readonly checks?:
       | { readonly authentic: boolean; readonly current: boolean; readonly identityMatch: boolean }
       | undefined;
+    /** D-05: runs inside the decision's transaction (the outbox event commits with it). */
+    readonly within?: DoctorWriteHook | undefined;
   }): Promise<boolean> {
     // Only a live document of a live doctor: `false` is answered as 404.
-    const { count } = await this.prisma.db.doctorVerificationDocument.updateMany({
-      where: { id: input.documentId, deletedAt: null, doctor: { deletedAt: null } },
-      data: {
-        decision: input.decision,
-        decidedAt: new Date(),
-        ...(UUID.test(input.actorId) ? { decidedBy: input.actorId, updatedBy: input.actorId } : {}),
-        // Cleared on approval so a document re-approved after a
-        // rejection does not keep the old reason beside a green tick.
-        rejectReason: input.rejectReason ?? null,
-        ...(input.checks === undefined
-          ? {}
-          : {
-              checkAuthentic: input.checks.authentic,
-              checkCurrent: input.checks.current,
-              checkIdentityMatch: input.checks.identityMatch,
-            }),
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.doctorVerificationDocument.updateMany({
+        where: { id: input.documentId, deletedAt: null, doctor: { deletedAt: null } },
+        data: {
+          decision: input.decision,
+          decidedAt: new Date(),
+          ...(UUID.test(input.actorId)
+            ? { decidedBy: input.actorId, updatedBy: input.actorId }
+            : {}),
+          // Cleared on approval so a document re-approved after a
+          // rejection does not keep the old reason beside a green tick.
+          rejectReason: input.rejectReason ?? null,
+          ...(input.checks === undefined
+            ? {}
+            : {
+                checkAuthentic: input.checks.authentic,
+                checkCurrent: input.checks.current,
+                checkIdentityMatch: input.checks.identityMatch,
+              }),
+        },
+      });
+      if (count === 0) return false;
+      if (input.within !== undefined) {
+        const owner = await tx.doctorVerificationDocument.findFirst({
+          where: { id: input.documentId },
+          select: { doctor: { select: { userId: true } } },
+        });
+        if (owner !== null) await input.within(tx, owner.doctor.userId);
+      }
+      return true;
     });
-    return count > 0;
   }
 
   /** The `users.id` behind a live doctor — the notification recipient. */
@@ -354,6 +381,9 @@ export class AdminDoctorRepository {
     return doctor?.userId ?? null;
   }
 }
+
+/** A step run inside a doctor write's transaction, given the doctor's account id. */
+export type DoctorWriteHook = (tx: Prisma.TransactionClient, userId: string) => Promise<void>;
 
 function orderFor(sort: AdminDoctorCriteria['sort']): Prisma.DoctorOrderByWithRelationInput {
   switch (sort) {
