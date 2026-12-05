@@ -1,8 +1,10 @@
 /**
  * `ScheduleLeaseStore` over `job_schedule_leases` (#138, ADR-052).
  *
- * Platform operations data with no RLS policy (like `job_dead_letters`), so
- * these statements behave the same under any tenant scope or none. Every
+ * Platform operations data (like `job_dead_letters`), readable and writable
+ * only in an explicit, signed `system` scope (Row-Level Security, migration
+ * 20261206101000, ADR-053), so every statement runs under `runAsSystem`
+ * whatever scope the scheduler's caller holds. Every
  * time comparison uses the database's `now()`, never a replica's clock, so
  * clock skew between replicas cannot make a lease look expired early.
  *
@@ -24,7 +26,7 @@
 
 import { Injectable } from '@nestjs/common';
 
-import { PrismaService } from '../database';
+import { PrismaService, runAsSystem } from '../database';
 
 import { ScheduleLeaseStore } from './schedule-lease';
 
@@ -37,7 +39,7 @@ export class PrismaScheduleLeaseStore extends ScheduleLeaseStore {
   async claim(job: string, slot: Date, owner: string, ttlMs: number): Promise<boolean> {
     const ttl = Math.max(1, Math.floor(ttlMs));
 
-    return this.prisma.$transaction(async (tx) => {
+    return runAsSystem(async () => await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`
         SELECT pg_advisory_xact_lock(hashtextextended('medora:job-schedule-lease:' || ${job}::text, 0))::text AS locked`;
 
@@ -57,26 +59,26 @@ export class PrismaScheduleLeaseStore extends ScheduleLeaseStore {
         RETURNING owner_instance`;
 
       return rows.length === 1;
-    });
+    }));
   }
 
   async renew(job: string, slot: Date, owner: string, ttlMs: number): Promise<boolean> {
     const ttl = Math.max(1, Math.floor(ttlMs));
-    const count = await this.prisma.$executeRaw`
+    const count = await runAsSystem(async () => await this.prisma.$executeRaw`
       UPDATE job_schedule_leases
       SET expires_at = now() + make_interval(secs => ${ttl}::double precision / 1000)
       WHERE job_name = ${job} AND slot_start = ${slot} AND owner_instance = ${owner}
-        AND finished_at IS NULL`;
+        AND finished_at IS NULL`);
 
     return count === 1;
   }
 
   async finish(job: string, slot: Date, owner: string): Promise<void> {
-    await this.prisma.$executeRaw`
+    await runAsSystem(async () => await this.prisma.$executeRaw`
       UPDATE job_schedule_leases
       SET finished_at = now()
       WHERE job_name = ${job} AND slot_start = ${slot} AND owner_instance = ${owner}
-        AND finished_at IS NULL`;
+        AND finished_at IS NULL`);
   }
 
   async purgeOlderThan(cutoff: Date, batchSize: number): Promise<number> {
@@ -84,7 +86,7 @@ export class PrismaScheduleLeaseStore extends ScheduleLeaseStore {
 
     // Oldest first and bounded, like the dead-letter sweep; a live lease
     // (unfinished, unexpired) is never deleted, whatever its age.
-    return this.prisma.$executeRaw`
+    return runAsSystem(async () => await this.prisma.$executeRaw`
       DELETE FROM job_schedule_leases
       WHERE (job_name, slot_start) IN (
         SELECT job_name, slot_start FROM job_schedule_leases
@@ -92,6 +94,6 @@ export class PrismaScheduleLeaseStore extends ScheduleLeaseStore {
           AND (finished_at IS NOT NULL OR expires_at <= now())
         ORDER BY slot_start
         LIMIT ${limit}
-      )`;
+      )`);
   }
 }

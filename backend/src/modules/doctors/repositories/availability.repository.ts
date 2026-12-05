@@ -297,10 +297,14 @@ export class AvailabilityRepository {
    * not a string; the service decides the fallback.
    */
   async clinicTimezone(): Promise<string | null> {
-    const row = await this.prisma.db.platformSetting.findUnique({
-      where: { key: 'localization' },
-      select: { value: true },
-    });
+    // Platform configuration: an explicit `system` read (RLS, ADR-053).
+    const row = await runAsSystem(
+      async () =>
+        await this.prisma.db.platformSetting.findUnique({
+          where: { key: 'localization' },
+          select: { value: true },
+        }),
+    );
 
     const value: unknown = row?.value;
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return null;
