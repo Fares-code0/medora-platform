@@ -10,15 +10,17 @@ BEGIN READ ONLY;
 
 -- 1. What would be imported, per category.
 WITH params AS (SELECT NULLIF(current_setting('medora.legacy_patient_ids', true), '')::uuid[] AS ids),
-src AS (SELECT s.* FROM params, public.legacy_clinical_source_rows(params.ids) AS s)
+src AS (SELECT s.* FROM params, public.legacy_clinical_validated_rows(params.ids) AS s)
 SELECT s.category,
        count(*)                                                  AS source_rows,
        count(*) FILTER (WHERE s.current_per_source)              AS current_per_source,
        count(*) FILTER (WHERE NOT s.current_per_source)          AS not_current,
        count(*) FILTER (WHERE s.source_deleted_at IS NOT NULL)   AS soft_deleted,
        count(DISTINCT s.patient_id)                              AS patients,
+       count(*) FILTER (WHERE s.disposition = 'held')            AS held,
+       count(*) FILTER (WHERE s.disposition = 'rejected')        AS rejected,
        count(e.id)                                               AS already_imported,
-       count(*) - count(e.id)                                    AS to_import
+       count(*) FILTER (WHERE s.disposition = 'eligible' AND e.id IS NULL) AS to_import
   FROM src AS s
   LEFT JOIN public.legacy_clinical_entries AS e
     ON e.source_table = s.source_table AND e.source_column = s.source_column AND e.source_id = s.source_id
