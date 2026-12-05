@@ -215,9 +215,16 @@ export class PatientAccountLinkRepository {
    * in-transaction consume was rolled back with it. Idempotent.
    */
   async consumeCode(codeHash: string, now: Date): Promise<void> {
-    await this.prisma.patientAccountLinkCode.updateMany({
-      where: { codeHash, usedAt: null },
-      data: { usedAt: now },
+    // D-02: a hospital scope can neither read nor update the link-code table;
+    // the two SECURITY DEFINER functions find (and lock) a live code by its
+    // digest and mark it used. An unknown, used or expired code is a no-op.
+    await this.prisma.$transaction(async (tx) => {
+      const codes = await tx.$queryRaw<{ code_id: string }[]>`
+        SELECT code_id FROM app_rls.lock_patient_link_code(${codeHash})`;
+      const code = codes[0];
+      if (code === undefined) return;
+      await tx.$queryRaw`
+        SELECT app_rls.consume_patient_link_code(${code.code_id}::uuid, ${now}::timestamptz) AS ok`;
     });
   }
 
@@ -241,27 +248,29 @@ export class PatientAccountLinkRepository {
     readonly audit: (tx: Prisma.TransactionClient) => Promise<void>;
   }): Promise<LinkOutcome> {
     return this.prisma.$transaction(async (tx) => {
-      const codes = await tx.$queryRaw<{ id: string; user_id: string; expires_at: Date; used_at: Date | null }[]>`
-        SELECT id, user_id, expires_at, used_at
-          FROM public.patient_account_link_codes
-         WHERE code_hash = ${input.codeHash}
-         FOR UPDATE`;
+      // D-02: the code is looked up (and locked for this transaction) by a
+      // narrow SECURITY DEFINER function — a hospital scope cannot read the
+      // link-code table or the account behind a code itself
+      // (migration 20261205126000_patient_link_code_claim).
+      const codes = await tx.$queryRaw<
+        { code_id: string; user_id: string; role_code: string | null; expires_at: Date; used_at: Date | null }[]
+      >`SELECT code_id, user_id, role_code, expires_at, used_at FROM app_rls.lock_patient_link_code(${input.codeHash})`;
       const code = codes[0];
       if (code === undefined || code.used_at !== null || code.expires_at.getTime() <= input.now.getTime()) {
         return { kind: 'code_invalid' };
       }
 
-      const account = await tx.user.findFirst({
-        where: { id: code.user_id, deletedAt: null },
-        select: { role: { select: { code: true } } },
-      });
-      if (account === null) return { kind: 'code_invalid' };
+      // A deleted account has no role (the function joins live users only).
+      if (code.role_code === null) return { kind: 'code_invalid' };
       // R-17: every refusal after a code matched consumes it, so the matched
       // code cannot be replayed against other records to probe their state.
+      // D-02: through the SECURITY DEFINER function — a hospital scope has no
+      // UPDATE on the link-code table itself.
       const consume = async (): Promise<void> => {
-        await tx.patientAccountLinkCode.update({ where: { id: code.id }, data: { usedAt: input.now } });
+        await tx.$queryRaw`
+          SELECT app_rls.consume_patient_link_code(${code.code_id}::uuid, ${input.now}::timestamptz) AS ok`;
       };
-      if (account.role.code !== PATIENT_ROLE) {
+      if (code.role_code !== PATIENT_ROLE) {
         await consume();
         return { kind: 'account_not_patient' };
       }
@@ -317,7 +326,11 @@ export class PatientAccountLinkRepository {
         where: { id: input.patientId },
         data: { userId: code.user_id, updatedBy: input.actorId },
       });
-      await tx.patientAccountLinkCode.update({ where: { id: code.id }, data: { usedAt: input.now } });
+      const consumed = await tx.$queryRaw<{ ok: boolean }[]>`
+        SELECT app_rls.consume_patient_link_code(${code.code_id}::uuid, ${input.now}::timestamptz) AS ok`;
+      // Locked above, so it cannot have been used or expired in between; a
+      // false here is a bug, and rolling the link back is the safe answer.
+      if (consumed[0]?.ok !== true) throw new Error('link code could not be consumed');
       await input.audit(tx);
 
       return { kind: 'linked', linkedAt: input.now };

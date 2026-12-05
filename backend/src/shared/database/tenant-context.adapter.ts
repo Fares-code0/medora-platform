@@ -9,31 +9,135 @@
  *   context, so `SET LOCAL` semantics hold and nothing outlives it.
  *
  * Without a context the adapter is a pass-through.
+ *
+ * With a `ContextSigner` (D-01) the context is signed (`app.ctx_sig`). The
+ * registration marker statement of the patient repository is re-signed with
+ * the marker included; any other statement that writes a context setting is
+ * refused before it reaches the database — application code never chooses
+ * its own scope in SQL. A statement of abandoned work (a timed-out job,
+ * F-14) is refused as well.
  */
 
 import type { PrismaPg } from '@prisma/adapter-pg';
 
-import { currentTenantContext, TENANT_SETTINGS_SQL, tenantSettings, type TenantContext } from './tenant-context';
+import {
+  type ContextSigner,
+  contextForStatement,
+  contextSettingsOf,
+  contextSignature,
+  REGISTERING_PATIENT_SIGNED_SQL,
+  REGISTERING_PATIENT_SQL,
+  RESTORE_WITHIN_SQL,
+  SYSTEM_WITHIN_SQL,
+  TENANT_SETTINGS_SQL,
+  tenantSettings,
+  type TenantContext,
+  WRITES_CONTEXT_SETTING,
+} from './tenant-context';
+import { RESTORE_SCOPE_SQL, SET_SYSTEM_SCOPE_SQL } from './system-scope-statement';
 
 type Adapter = Awaited<ReturnType<PrismaPg['connect']>>;
 type Transaction = Awaited<ReturnType<Adapter['startTransaction']>>;
 type Query = Parameters<Adapter['queryRaw']>[0];
 
 const STRING = { scalarType: 'string', arity: 'scalar' } as const;
+const SET_CONTEXT_SETTING = /\bSET\s+(LOCAL\s+|SESSION\s+)?"?app\./i;
 
 const statement = (sql: 'COMMIT' | 'ROLLBACK'): Query => ({ sql, args: [], argTypes: [] });
 
-async function applyContext(tx: Transaction, context: TenantContext): Promise<void> {
+/** Thrown for application SQL that tries to set a tenant context setting itself. */
+export class ContextSettingWriteError extends Error {
+  constructor() {
+    super('Application SQL may not set a tenant context setting (app.*); use runWithTenantContext.');
+    this.name = 'ContextSettingWriteError';
+  }
+}
+
+async function applyContext(tx: Transaction, context: TenantContext, signer: ContextSigner | undefined): Promise<void> {
   await tx.queryRaw({
     sql: TENANT_SETTINGS_SQL,
-    args: tenantSettings(context),
-    argTypes: [STRING, STRING, STRING, STRING],
+    args: tenantSettings(context, signer),
+    argTypes: [STRING, STRING, STRING, STRING, STRING, STRING],
+  });
+}
+
+/**
+ * The statement to send for `query`: unchanged, the re-signed registration
+ * marker, or a refusal.
+ */
+function vetted(query: Query, signer: ContextSigner | undefined): Query {
+  if (REGISTERING_PATIENT_SQL.test(query.sql)) {
+    const context = contextForStatement();
+    const marker = query.args[0];
+    if (context === undefined) return query;
+    if (typeof marker !== 'string') throw new ContextSettingWriteError();
+    return {
+      sql: REGISTERING_PATIENT_SIGNED_SQL,
+      args: [marker, contextSignature(contextSettingsOf(context, marker), signer)],
+      argTypes: [STRING, STRING],
+    };
+  }
+  if (WRITES_CONTEXT_SETTING.test(query.sql) || SET_CONTEXT_SETTING.test(query.sql)) {
+    throw new ContextSettingWriteError();
+  }
+  return query;
+}
+
+/** The literal `system` switches the adapter re-signs: `runAsSystemWithin`'s and `withSystemScopeStatement`'s. */
+const SWITCH_TO_SYSTEM: ReadonlySet<string> = new Set([SYSTEM_WITHIN_SQL, SET_SYSTEM_SCOPE_SQL]);
+/**
+ * Their restores. `withSystemScopeStatement` passes the values it read before
+ * the switch; they are ignored, and the context the transaction opened with
+ * is re-signed instead, so no statement argument ever chooses a context.
+ */
+const SWITCH_BACK: ReadonlySet<string> = new Set([RESTORE_WITHIN_SQL, RESTORE_SCOPE_SQL]);
+
+/**
+ * `runAsSystemWithin`'s (and `withSystemScopeStatement`'s) two statements,
+ * re-signed: a signed `system` context, or the context the transaction opened
+ * with (all settings cleared when it opened with none). `undefined` for any
+ * other statement.
+ */
+function switchedContext(query: Query, initial: TenantContext | undefined, signer: ContextSigner | undefined): Query | undefined {
+  if (!SWITCH_TO_SYSTEM.has(query.sql) && !SWITCH_BACK.has(query.sql)) return undefined;
+  const target = SWITCH_TO_SYSTEM.has(query.sql) ? ({ scope: 'system' } as const) : initial;
+  return {
+    sql: TENANT_SETTINGS_SQL,
+    args: target === undefined ? ['', '', '', '', '', ''] : tenantSettings(target, signer),
+    argTypes: [STRING, STRING, STRING, STRING, STRING, STRING],
+  };
+}
+
+/** A transaction whose statements are vetted (and refused once its work is abandoned). */
+function guardedTransaction(
+  tx: Transaction,
+  signer: ContextSigner | undefined,
+  initial: TenantContext | undefined,
+): Transaction {
+  return new Proxy(tx, {
+    get(target, property, receiver) {
+      if (property === 'queryRaw' || property === 'executeRaw') {
+        return async (query: Query): Promise<unknown> => {
+          // Ending the transaction is always allowed to roll back; anything
+          // else (COMMIT included) is refused once the work was abandoned.
+          if (/^\s*ROLLBACK\b/i.test(query.sql)) {
+            return property === 'queryRaw' ? target.queryRaw(query) : target.executeRaw(query);
+          }
+          contextForStatement();
+          const next = switchedContext(query, initial, signer) ?? vetted(query, signer);
+          return property === 'queryRaw' ? target.queryRaw(next) : target.executeRaw(next);
+        };
+      }
+      const value: unknown = Reflect.get(target, property, receiver);
+      return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;
+    },
   });
 }
 
 async function inContextTransaction<T>(
   adapter: Adapter,
   context: TenantContext,
+  signer: ContextSigner | undefined,
   work: (tx: Transaction) => Promise<T>,
 ): Promise<T> {
   const tx = await adapter.startTransaction();
@@ -43,7 +147,7 @@ async function inContextTransaction<T>(
   // so it sends COMMIT / ROLLBACK itself — otherwise the connection would
   // return to the pool mid-transaction, still carrying the context.
   try {
-    await applyContext(tx, context);
+    await applyContext(tx, context, signer);
     const result = await work(tx);
     await tx.executeRaw(statement('COMMIT'));
     await tx.commit();
@@ -55,31 +159,35 @@ async function inContextTransaction<T>(
   }
 }
 
-export function withTenantContext(adapter: Adapter): Adapter {
+export function withTenantContext(adapter: Adapter, signer?: ContextSigner): Adapter {
   return new Proxy(adapter, {
     get(target, property, receiver) {
-      if (property === 'queryRaw') {
-        return (query: Query) => {
-          const context = currentTenantContext();
-          return context === undefined
-            ? target.queryRaw(query)
-            : inContextTransaction(target, context, (tx) => tx.queryRaw(query));
-        };
-      }
-      if (property === 'executeRaw') {
-        return (query: Query) => {
-          const context = currentTenantContext();
-          return context === undefined
-            ? target.executeRaw(query)
-            : inContextTransaction(target, context, (tx) => tx.executeRaw(query));
+      if (property === 'queryRaw' || property === 'executeRaw') {
+        return async (query: Query): Promise<unknown> => {
+          const context = contextForStatement();
+          // A switch sent outside a transaction is re-signed too: it lasts
+          // only for its own short statement, so `withSystemScopeStatement`'s
+          // read-back sees the caller's context and refuses (fails closed).
+          const next = switchedContext(query, context, signer) ?? vetted(query, signer);
+          const run = (runner: Adapter | Transaction): Promise<unknown> =>
+            property === 'queryRaw' ? runner.queryRaw(next) : runner.executeRaw(next);
+          return context === undefined ? run(target) : inContextTransaction(target, context, signer, run);
         };
       }
       if (property === 'startTransaction') {
         return async (...args: Parameters<Adapter['startTransaction']>) => {
+          const context = contextForStatement();
           const tx = await target.startTransaction(...args);
-          const context = currentTenantContext();
-          if (context !== undefined) await applyContext(tx, context);
-          return tx;
+          if (context !== undefined) {
+            try {
+              await applyContext(tx, context, signer);
+            } catch (error) {
+              await tx.executeRaw(statement('ROLLBACK')).catch(() => undefined);
+              await tx.rollback().catch(() => undefined);
+              throw error;
+            }
+          }
+          return guardedTransaction(tx, signer, context);
         };
       }
       const value: unknown = Reflect.get(target, property, receiver);
@@ -88,12 +196,12 @@ export function withTenantContext(adapter: Adapter): Adapter {
   });
 }
 
-/** A `PrismaPg` factory whose adapters carry the tenant context. */
-export function tenantAwareFactory(factory: PrismaPg): PrismaPg {
+/** A `PrismaPg` factory whose adapters carry the (signed) tenant context. */
+export function tenantAwareFactory(factory: PrismaPg, signer?: ContextSigner): PrismaPg {
   return new Proxy(factory, {
     get(target, property, receiver) {
       if (property === 'connect') {
-        return async () => withTenantContext(await target.connect());
+        return async () => withTenantContext(await target.connect(), signer);
       }
       const value: unknown = Reflect.get(target, property, receiver);
       return typeof value === 'function' ? (value as (...a: unknown[]) => unknown).bind(target) : value;

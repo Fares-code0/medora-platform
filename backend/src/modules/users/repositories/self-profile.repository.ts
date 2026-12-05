@@ -142,6 +142,8 @@ export class SelfProfileRepository {
     readonly actorId: string;
     readonly patch: DoctorProfilePatch;
     readonly reopenVerification: boolean;
+    /** D-05: runs inside the update's transaction (the outbox events commit with it). */
+    readonly within?: ((tx: Prisma.TransactionClient) => Promise<void>) | undefined;
   }): Promise<void> {
     const data: Prisma.DoctorUpdateInput = {
       ...(input.patch.fullName === undefined ? {} : { fullName: input.patch.fullName }),
@@ -184,7 +186,15 @@ export class SelfProfileRepository {
         : {}),
     };
 
-    await this.prisma.db.doctor.update({ where: { id: input.doctorId }, data });
+    if (input.within === undefined) {
+      await this.prisma.db.doctor.update({ where: { id: input.doctorId }, data });
+      return;
+    }
+    const within = input.within;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.doctor.update({ where: { id: input.doctorId }, data });
+      await within(tx);
+    });
   }
 
   /**

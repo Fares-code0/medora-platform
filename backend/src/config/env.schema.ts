@@ -547,6 +547,25 @@ export const envSchema = z.object({
    */
   DATABASE_TENANT_CONTEXT: booleanish.default(false),
   /**
+   * D-01 — the key the application signs its tenant context with
+   * (`app.ctx_sig`, HMAC-SHA256; `shared/database/tenant-context.ts`). Base64
+   * for at least 32 bytes — `openssl rand -base64 32`. The database holds the
+   * same key in the owner-only `app_rls_private.context_key`, installed by
+   * the operator (`prisma/roles/provision-context-key.sql`), and once a key
+   * is installed refuses every context that does not verify. Required in
+   * production (with `DATABASE_TENANT_CONTEXT`); unset elsewhere means the
+   * context is sent unsigned, which only a database with no key accepts.
+   */
+  DATABASE_CONTEXT_KEY: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z
+      .string()
+      .refine((value) => decodedByteLength(value) >= MIN_SECRET_LENGTH, {
+        message: `must be base64 for at least ${String(MIN_SECRET_LENGTH)} bytes — generate one with \`openssl rand -base64 32\``,
+      })
+      .optional(),
+  ),
+  /**
    * C1 — at most this many shadow comparisons in flight per process. At the
    * cap a comparison is **skipped** (never queued): the authorization
    * decision is already made and never waits for the shadow. Capped below
@@ -663,6 +682,23 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       path: ['DATABASE_TENANT_CONTEXT'],
       message:
         'must be on in production — the runtime role is bound by Row-Level Security, which reads the tenant context',
+    });
+  }
+
+  // D-01: without the key the context is unsigned, and a database with a
+  // signing key installed (the production state) refuses all of it.
+  if (env.DATABASE_CONTEXT_KEY === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATABASE_CONTEXT_KEY'],
+      message:
+        'is required in production — the database verifies the signed tenant context with it (generate one with `openssl rand -base64 32`)',
+    });
+  } else if (isPlaceholder(Buffer.from(env.DATABASE_CONTEXT_KEY, 'base64').toString('utf8'))) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATABASE_CONTEXT_KEY'],
+      message: 'is still the example placeholder — generate one with `openssl rand -base64 32`',
     });
   }
 

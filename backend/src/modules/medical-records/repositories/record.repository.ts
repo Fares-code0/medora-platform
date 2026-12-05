@@ -452,7 +452,10 @@ export class RecordRepository {
     readonly children: RecordChildren;
     readonly actorId: string;
     readonly actorName: string;
-  }): Promise<string> {
+  },
+  /** D-05: the outbox event, run last inside the write's transaction. */
+  within?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<string> {
     return this.prisma.$transaction(async (tx) => {
       // §2.7: stamped with hospital, record and employment. DR-05 makes the
       // stamp exist whenever the doctor reaches the patient; without one the
@@ -504,6 +507,8 @@ export class RecordRepository {
         });
       }
 
+      if (within !== undefined) await within(tx);
+
       return created.id;
     });
   }
@@ -516,21 +521,47 @@ export class RecordRepository {
    * writes it. Computing the diff here would mean reading the row twice
    * — once by the service to decide the write, once here — and the two
    * reads could straddle another update.
+   *
+   * ## Optimistic concurrency (D-04, WS4-M5)
+   *
+   * Because the diff comes from a read taken *before* the lock, the lock
+   * alone did not stop a lost update: a second clinician's edit committed
+   * in between was silently overwritten, and this update's version row
+   * recorded "before" values that were already gone. So the caller also
+   * passes the `updated_at` of the row its diff was computed from, and
+   * the row is compared under the lock: any write since — every document
+   * write here and every status change stamps `updated_at` — is a
+   * `VersionConflict` (409), and nothing is written. The API carries no
+   * client version yet, so the window guarded is the request's own
+   * read-to-write interval; a client-supplied `If-Match` would widen it to
+   * the editor's screen (owner decision).
    */
-  async update(input: {
-    readonly recordId: string;
-    readonly scalars: Prisma.MedicalRecordUpdateInput;
-    readonly children: RecordChildren;
-    readonly changes: Readonly<Record<string, unknown>>;
-    readonly summary: string;
-    /** BR-DEC-004 — absent when the editor gave none. */
-    readonly reason?: string | undefined;
-    readonly actorId: string;
-    readonly actorName: string;
-    readonly guard: StatusGuard;
-  }): Promise<void> {
+  async update(
+    input: {
+      readonly recordId: string;
+      readonly scalars: Prisma.MedicalRecordUpdateInput;
+      readonly children: RecordChildren;
+      readonly changes: Readonly<Record<string, unknown>>;
+      readonly summary: string;
+      /** BR-DEC-004 — absent when the editor gave none. */
+      readonly reason?: string | undefined;
+      readonly actorId: string;
+      readonly actorName: string;
+      readonly guard: StatusGuard;
+      /** `updated_at` of the row the diff was computed from (D-04). */
+      readonly expectedUpdatedAt: Date;
+    },
+    /** D-05: the outbox event, run last inside the write's transaction. */
+    within?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       input.guard(await lockForWrite(tx, input.recordId));
+
+      const { updatedAt } = await tx.medicalRecord.findUniqueOrThrow({
+        where: { id: input.recordId },
+        select: { updatedAt: true },
+      });
+      if (updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) throw new VersionConflict();
 
       await tx.medicalRecord.update({
         where: { id: input.recordId },
@@ -569,17 +600,23 @@ export class RecordRepository {
         if (isUniqueViolation(error)) throw new VersionConflict();
         throw error;
       }
+
+      if (within !== undefined) await within(tx);
     });
   }
 
   /** API §6.5 — compare-and-set the status, with its timeline event. */
-  async transitionStatus(input: {
-    readonly recordId: string;
-    readonly from: RecordStatus;
-    readonly to: RecordStatus;
-    readonly actorId: string;
-    readonly actorName: string;
-  }): Promise<boolean> {
+  async transitionStatus(
+    input: {
+      readonly recordId: string;
+      readonly from: RecordStatus;
+      readonly to: RecordStatus;
+      readonly actorId: string;
+      readonly actorName: string;
+    },
+    /** D-05: the outbox event, run last inside the write's transaction. */
+    within?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.medicalRecord.updateMany({
         where: { id: input.recordId, status: input.from },
@@ -601,20 +638,26 @@ export class RecordRepository {
         },
       });
 
+      if (within !== undefined) await within(tx);
+
       return true;
     });
   }
 
   /** API §6.6 — a note plus its timeline event. */
-  async addNote(input: {
-    readonly recordId: string;
-    readonly authorId: string;
-    readonly actorName: string;
-    readonly title: string;
-    readonly body: string;
-    readonly aiAssisted: boolean;
-    readonly guard: StatusGuard;
-  }): Promise<string> {
+  async addNote(
+    input: {
+      readonly recordId: string;
+      readonly authorId: string;
+      readonly actorName: string;
+      readonly title: string;
+      readonly body: string;
+      readonly aiAssisted: boolean;
+      readonly guard: StatusGuard;
+    },
+    /** D-05: the outbox event, run last inside the write's transaction. */
+    within?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<string> {
     return this.prisma.$transaction(async (tx) => {
       // A note insert takes only a key-share lock on the parent through
       // its foreign key, which a status change does not wait for — the
@@ -643,6 +686,8 @@ export class RecordRepository {
         },
       });
 
+      if (within !== undefined) await within(tx);
+
       return note.id;
     });
   }
@@ -667,15 +712,19 @@ export class RecordRepository {
    * see it unlinked. The `FOR UPDATE` on `files` serializes them, and the
    * second sees the first's row.
    */
-  attachUpload(input: {
-    readonly recordId: string;
-    readonly fileId: string;
-    readonly uploaderId: string;
-    readonly kind: RecordAttachmentKind;
-    readonly name: string | undefined;
-    readonly actorName: string;
-    readonly guard: StatusGuard;
-  }): Promise<string> {
+  attachUpload(
+    input: {
+      readonly recordId: string;
+      readonly fileId: string;
+      readonly uploaderId: string;
+      readonly kind: RecordAttachmentKind;
+      readonly name: string | undefined;
+      readonly actorName: string;
+      readonly guard: StatusGuard;
+    },
+    /** D-05: the outbox event, run last inside the write's transaction. */
+    within?: (tx: Prisma.TransactionClient, attachmentId: string) => Promise<void>,
+  ): Promise<string> {
     return this.prisma.$transaction(async (tx) => {
       input.guard(await lockForWrite(tx, input.recordId));
 
@@ -740,6 +789,8 @@ export class RecordRepository {
         },
       });
 
+      if (within !== undefined) await within(tx, attachment.id);
+
       return attachment.id;
     });
   }
@@ -781,13 +832,23 @@ export class RecordRepository {
    * forward and making the freeze look like it happened later than it
    * did.
    */
-  async signNote(recordId: string, noteId: string): Promise<boolean> {
-    const updated = await this.prisma.db.recordNote.updateMany({
-      where: { id: noteId, recordId, signed: false },
-      data: { signed: true, signedAt: new Date() },
-    });
+  async signNote(
+    recordId: string,
+    noteId: string,
+    /** D-05: the outbox event, in the signature's commit. */
+    within?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): Promise<boolean> {
+    return this.prisma.$transaction(async (tx) => {
+      const updated = await tx.recordNote.updateMany({
+        where: { id: noteId, recordId, signed: false },
+        data: { signed: true, signedAt: new Date() },
+      });
+      if (updated.count === 0) return false;
 
-    return updated.count > 0;
+      if (within !== undefined) await within(tx);
+
+      return true;
+    });
   }
 
   /** API §6.8 — the version history, newest first. */
@@ -816,21 +877,29 @@ export class RecordRepository {
   }
 
   /** API §6.9 — flag a data error into the admin queue. */
-  async reportIssue(input: {
-    readonly recordId: string;
-    readonly reportedBy: string;
-    readonly description: string;
-  }): Promise<string> {
-    const created = await this.prisma.db.recordIssueReport.create({
-      data: {
-        recordId: input.recordId,
-        ...(UUID.test(input.reportedBy) ? { reportedBy: input.reportedBy } : {}),
-        description: input.description,
-      },
-      select: { id: true },
-    });
+  async reportIssue(
+    input: {
+      readonly recordId: string;
+      readonly reportedBy: string;
+      readonly description: string;
+    },
+    /** D-05: the outbox event, in the report's commit. */
+    within?: (tx: Prisma.TransactionClient, issueId: string) => Promise<void>,
+  ): Promise<string> {
+    return this.prisma.$transaction(async (tx) => {
+      const created = await tx.recordIssueReport.create({
+        data: {
+          recordId: input.recordId,
+          ...(UUID.test(input.reportedBy) ? { reportedBy: input.reportedBy } : {}),
+          description: input.description,
+        },
+        select: { id: true },
+      });
 
-    return created.id;
+      if (within !== undefined) await within(tx, created.id);
+
+      return created.id;
+    });
   }
 
   /** API §6.10 — the cards. */

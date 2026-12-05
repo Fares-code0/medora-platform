@@ -15,6 +15,7 @@ import { catchError, concatMap, from, type Observable, of, throwError } from 'rx
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../common/auth/authenticated-user';
 import { AppException } from '../../common/errors/app.exception';
 
+import { runWithIdempotencyClaim } from './idempotency.context';
 import { IDEMPOTENT, type IdempotentMetadata } from './idempotent.decorator';
 import { IdempotencyStore } from './idempotency.store';
 
@@ -54,6 +55,23 @@ const KEY_SHAPE = /^[\x21-\x7E]{1,128}$/;
  * "Same request" means the same `METHOD /path` — ids included, so a key
  * reused on another prescription's `/sign` is a different request — and
  * the same body, compared by SHA-256 of its canonical JSON.
+ *
+ * ## The stored result commits with the operation (D-06)
+ *
+ * The handler runs with its claim in `idempotency.context`, and a service
+ * whose write is transactional calls `IdempotencyStore.commitWithin(tx)`
+ * inside that transaction. So:
+ *
+ * - a **rolled-back** operation leaves the row `in_progress` with no
+ *   marker, and the failure releases it — the retry executes;
+ * - a **committed** operation has already marked (usually completed) the
+ *   row in the same commit, so an error *after* the commit — an audit
+ *   write, the read that builds the response, `complete()` itself —
+ *   cannot release it, and a retry replays (or, when no body could be
+ *   stored in the transaction, answers 409 `idempotency_request_committed`)
+ *   rather than executing the operation a second time;
+ * - a failure of `complete()` after a successful handler is logged and
+ *   never releases the key: the work is done.
  *
  * ## Scoped per user, and only after authentication
  *
@@ -144,17 +162,36 @@ export class IdempotencyInterceptor implements NestInterceptor {
               ),
             );
 
+          case 'committed':
+            return throwError(() =>
+              AppException.conflict(
+                'The request with this Idempotency-Key was already applied; reload to see its result',
+                'idempotency_request_committed',
+              ),
+            );
+
           case 'claimed':
-            // APT-02: only a failure of the *handler* releases the key. The
-            // completion write runs after the handler's business commit, so
-            // a failure there must not release the key — the retry would
-            // execute the write a second time. It is retried once; if it
-            // still fails the key stays `in_progress` (a retry is told 409
-            // `idempotency_request_in_progress`, never re-executed) and the
-            // committed result is returned.
-            return next.handle().pipe(
+            // `handle()` is called inside the claim's store: Nest binds the
+            // deferred handler to the async context current at this call,
+            // so every await the handler makes sees the claim.
+            //
+            // APT-02: only a failure of the *handler* releases the key, and
+            // `release` removes only a row whose operation did not commit
+            // (D-06, see the header). The completion write runs after the
+            // handler's business commit, so a failure there must not release
+            // the key — the retry would execute the write a second time. It
+            // is retried once; if it still fails the key stays as the
+            // transaction left it (a retry is told 409, never re-executed)
+            // and the committed result is returned.
+            return runWithIdempotencyClaim(claim.id, () => next.handle()).pipe(
               catchError((error: unknown) =>
-                from(this.store.release(claim.id)).pipe(concatMap(() => throwError(() => error))),
+                from(this.store.release(claim.id)).pipe(
+                  catchError((releaseError: unknown) => {
+                    this.logger.error({ err: releaseError }, 'Could not release an Idempotency-Key');
+                    return of(undefined);
+                  }),
+                  concatMap(() => throwError(() => error)),
+                ),
               ),
               concatMap((body: unknown) =>
                 from(this.completeAfterCommit(claim.id, body)).pipe(concatMap(() => of(body))),

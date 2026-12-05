@@ -23,6 +23,7 @@ import {
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type {
   PrescriptionStatus,
@@ -229,7 +230,10 @@ export class PrescriptionService {
       startDate,
       endDate,
       actorId: user.id,
-    });
+    },
+    // D-06: the Idempotency-Key result commits with the draft.
+    (tx, created) => commitIdempotencyWithin(tx, toPrescriptionDetailView(created, new Date())),
+    );
 
     await this.audit.record({
       action: 'prescription.create_draft',
@@ -339,8 +343,7 @@ export class PrescriptionService {
         );
       }
 
-      return {
-        row: await this.prescriptions.signWithin(tx, {
+      const row = await this.prescriptions.signWithin(tx, {
           prescriptionId: current.id,
           to: signedStatusFor(current.medication.isControlled),
           actorId: user.id,
@@ -362,9 +365,26 @@ export class PrescriptionService {
           // rather than from inside an encounter belongs to no record.
           recordId: current.recordId,
           instructions: current.instructions,
-        }),
-        warnings: outcome.warnings,
-      };
+        });
+
+      if (row !== null) {
+        // D-05: the `prescribed` event commits with the signature — the
+        // relay delivers it only after that commit (ADR-002, API §0.5).
+        await this.outbox.publishWithin(tx, {
+          topic: 'prescription.prescribed',
+          payload: {
+            prescriptionId: row.publicId,
+            patientId: current.patient.publicId,
+            medication: current.medication.name,
+            status: prescriptionStatusToWire(row.status),
+          },
+          dedupeKey: `prescription.prescribed:${row.publicId}:${signedAt.toISOString()}`,
+        });
+        // D-06: and so does the Idempotency-Key result.
+        await commitIdempotencyWithin(tx, toPrescriptionDetailView(row, new Date()));
+      }
+
+      return { row, warnings: outcome.warnings };
     });
 
     const row = signed.row;
@@ -405,18 +425,6 @@ export class PrescriptionService {
       kind: 'profile',
       summary: 'Signed a prescription',
       detail: row.publicId,
-    });
-
-    // After commit, never before (ADR-002 consequences, API §0.5).
-    await this.outbox.publish({
-      topic: 'prescription.prescribed',
-      payload: {
-        prescriptionId: row.publicId,
-        patientId: current.patient.publicId,
-        medication: current.medication.name,
-        status: prescriptionStatusToWire(row.status),
-      },
-      dedupeKey: `prescription.prescribed:${row.publicId}:${signedAt.toISOString()}`,
     });
 
     return toPrescriptionDetailView(row, new Date());
@@ -515,6 +523,13 @@ export class PrescriptionService {
       actorId: user.id,
       actorName: await this.actorName(user),
       act,
+      // D-05: the event commits with the discontinuation.
+      within: (tx, moved) =>
+        this.outbox.publishWithin(tx, {
+          topic: 'prescription.discontinued',
+          payload: { prescriptionId: moved.publicId, patientId: current.patient.publicId, act },
+          dedupeKey: `prescription.discontinued:${moved.publicId}:${moved.updatedAt.toISOString()}`,
+        }),
     });
 
     if (row === null) {
@@ -532,12 +547,6 @@ export class PrescriptionService {
       // The act and the reason, because the status column cannot hold
       // either: both routes write `discontinued`.
       metadata: { act, reason: input.reason, previousStatus: prescriptionStatusToWire(current.status) },
-    });
-
-    await this.outbox.publish({
-      topic: 'prescription.discontinued',
-      payload: { prescriptionId: row.publicId, patientId: current.patient.publicId, act },
-      dedupeKey: `prescription.discontinued:${row.publicId}:${row.updatedAt.toISOString()}`,
     });
 
     return toPrescriptionDetailView(row, new Date());
@@ -655,6 +664,8 @@ export class PrescriptionService {
       endDate,
       actorId: user.id,
       actorName: await this.actorName(user),
+      // D-06: the Idempotency-Key result commits with the renewal.
+      within: (tx, created) => commitIdempotencyWithin(tx, toPrescriptionDetailView(created, new Date())),
     }).catch((error: unknown) => {
       // F-06: a renewal is never unattributed (see the repository).
       if (error instanceof RenewalUnattributable) {

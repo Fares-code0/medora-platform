@@ -39,6 +39,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import type {
   PublishedSlotListQuery,
   PublishSlotsInput,
@@ -184,7 +185,7 @@ export class PublishedSlotService {
           }
         }
 
-        return this.slots.insertSlots(
+        const inserted = await this.slots.insertSlots(
           {
             hospitalId: employment.hospitalId,
             doctorEmploymentId: employment.doctorEmploymentId,
@@ -192,6 +193,15 @@ export class PublishedSlotService {
           },
           tx,
         );
+
+        // D-06: the Idempotency-Key result commits with the slots, so a
+        // retry after the commit replays rather than publishing twice.
+        await commitIdempotencyWithin(
+          tx,
+          inserted.map((row) => toView(row, now)),
+        );
+
+        return inserted;
       })
       .catch((error: unknown) => {
         // `published_slots_active_employment_trg`: the employment ended

@@ -34,7 +34,12 @@ export class PrismaActivityRecorder implements ActivityRecorder {
 
   async record(entry: ActivityEntryInput): Promise<void> {
     try {
-      await this.prisma.db.userActivityLog.create({
+      // `createMany`, not `create`: `create` reads the row back
+      // (INSERT … RETURNING), and RETURNING is checked against the SELECT
+      // policy — an entry written for ANOTHER account (e.g. the other
+      // hospital's admins told of an emergency override) is not readable by
+      // the writer under RLS (D-02), so `create` failed and dropped it.
+      await this.prisma.db.userActivityLog.createMany({
         data: {
           userId: entry.userId,
           kind: KIND_FROM_WIRE[entry.kind],

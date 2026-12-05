@@ -29,7 +29,7 @@ import { randomUUID } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 
 import { runOutsideRequestScope } from '../authz/request-scope';
-import { runAsSystem } from '../database';
+import { runAsSystemUntil } from '../database';
 
 import { describeFailure } from './dead-letter-redaction';
 import { DeadLetterStore } from './dead-letter.store';
@@ -290,9 +290,15 @@ export class JobRunner {
     context: { now: Date; attempt: number; trigger: JobTrigger; correlationId: string },
   ): Promise<JobOutcome> {
     let timer: NodeJS.Timeout | undefined;
+    // F-14: the race below abandons a handler at its timeout but cannot stop
+    // it. Aborting ends its database access as well: every further statement
+    // under its `system` context is refused before it reaches the database
+    // (an open transaction rolls back), and the handler may watch `signal`.
+    const abort = new AbortController();
 
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => {
+        abort.abort();
         reject(new JobTimeoutError(job.name, job.timeoutMs));
       }, job.timeoutMs);
     });
@@ -303,7 +309,10 @@ export class JobRunner {
       // maintenance: retention, sweeps, reminders across hospitals). A job
       // that acts for one hospital should run its units under that
       // hospital's scope with `runWithTenantContext`.
-      return await Promise.race([runAsSystem(() => job.handler(context)), timeout]);
+      return await Promise.race([
+        runAsSystemUntil(abort.signal, () => job.handler({ ...context, signal: abort.signal })),
+        timeout,
+      ]);
     } finally {
       if (timer !== undefined) clearTimeout(timer);
     }

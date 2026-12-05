@@ -52,3 +52,19 @@ GRANT EXECUTE ON FUNCTION public.drop_audit_events_partition(text) TO medora_aud
 -- Not granted, on purpose: any table other than platform_settings (the
 -- maintenance role reads no audit event, patient or clinical row), INSERT /
 -- UPDATE / DELETE anywhere, CREATE, TRUNCATE, ownership, role management.
+
+-- Every session of this role in UTC (defence in depth; the application also
+-- sets TimeZone=UTC per connection). A timestamptz sent without an offset is
+-- read in the session TimeZone, so a non-UTC server would shift every
+-- stored instant and every comparison with now().
+ALTER ROLE __MAINTENANCE_LOGIN__ SET timezone TO 'UTC';
+
+-- D-01: provisioning is a privileged operation and leaves a trail.
+DO $trail$
+BEGIN
+  IF to_regprocedure('app_rls_private.record_privileged_operation(text, jsonb)') IS NOT NULL THEN
+    PERFORM app_rls_private.record_privileged_operation(
+      'role.provision.audit_maintenance', jsonb_build_object('login', '__MAINTENANCE_LOGIN__'));
+  END IF;
+END
+$trail$;

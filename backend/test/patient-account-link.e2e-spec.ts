@@ -39,7 +39,7 @@ import { ConfigService } from '../src/config';
 import { Prisma } from '../src/generated/prisma/client';
 import { PatientAccountLinkRepository } from '../src/modules/patients/repositories/patient-account-link.repository';
 import { deriveLinkCodeKey, hashLinkCode } from '../src/modules/patients/services/link-code';
-import { runAsSystem } from '../src/shared/database';
+import { runAsSystem, runWithTenantContext } from '../src/shared/database';
 import { JobRegistry } from '../src/shared/jobs';
 
 const PREFIX = '/api/v1';
@@ -688,15 +688,23 @@ describe('a refused code is indistinguishable from an unknown one (D3)', () => {
     const pat = await patientAccount('d3-gone');
     const { code } = await issue(pat.token);
     const repository = harness.app.get(PatientAccountLinkRepository);
-
-    const outcome = await repository.link({
-      codeHash: sha256(code),
-      patientId: '00000000-0000-4000-8000-000000000000',
-      hospitalId: '00000000-0000-4000-8000-000000000000',
-      actorId: pat.userId,
-      now: new Date(),
-      audit: () => Promise.resolve(),
+    // As production calls it: reception's own hospital context (D-02: the
+    // link-code definer functions refuse anything but a hospital user).
+    const reception = await harness.prisma.user.findUniqueOrThrow({
+      where: { email: testEmail('admin-a') },
+      select: { id: true },
     });
+
+    const outcome = await runWithTenantContext({ scope: 'hospital', hospitalId: hospitalA, userId: reception.id }, () =>
+      repository.link({
+        codeHash: sha256(code),
+        patientId: '00000000-0000-4000-8000-000000000000',
+        hospitalId: '00000000-0000-4000-8000-000000000000',
+        actorId: reception.id,
+        now: new Date(),
+        audit: () => Promise.resolve(),
+      }),
+    );
 
     expect(outcome).toEqual({ kind: 'patient_gone' });
     await expectConsumed(code);

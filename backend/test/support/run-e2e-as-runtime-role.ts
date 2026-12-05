@@ -28,6 +28,7 @@ import { join } from 'node:path';
 
 import { Client } from 'pg';
 
+import { installContextKey } from './context-key';
 import {
   OWNER_CONNECTION_SPECS,
   REPORT_FILE_ENV,
@@ -139,6 +140,9 @@ async function main(): Promise<number> {
     await step('ALTER ROLE ... LOGIN PASSWORD', () =>
       owner.query(`ALTER ROLE ${ROLE} LOGIN PASSWORD '${PASSWORD}'`),
     );
+    // D-01: signing enforced, as in production (the key from test/setup-env.ts).
+    process.env['DATABASE_CONTEXT_KEY'] ??= 'dGVzdC1vbmx5LWNvbnRleHQtc2lnbmluZy1rZXktMzItYnl0ZXMh';
+    await step('install the context signing key', () => installContextKey(owner));
     const facts = await step(
       'verify NOSUPERUSER / NOBYPASSRLS',
       async () =>
@@ -167,6 +171,8 @@ async function main(): Promise<number> {
       {
         cwd: join(__dirname, '../..'),
         stdio: 'inherit',
+        // npx is npx.cmd on Windows, which Node 24 refuses to spawn without a shell (EINVAL).
+        shell: process.platform === 'win32',
         env: {
           ...process.env,
           CI: 'true',

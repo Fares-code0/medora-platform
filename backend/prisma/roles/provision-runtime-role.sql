@@ -82,3 +82,40 @@ ALTER DEFAULT PRIVILEGES FOR ROLE __OWNER_ROLE__ IN SCHEMA public
 -- DEFINER create_audit_events_partition (migration 20261125090000, F-05);
 -- dropping a month is the audit maintenance role's alone (migration
 -- 20261125100000, H1).
+
+-- D-01: the private schema (signing key, privileged-operation trail) is the
+-- owner's alone. Nothing there is granted; this makes a stray grant visible
+-- as a diff and undoes it on re-provisioning.
+DO $private$
+BEGIN
+  IF to_regnamespace('app_rls_private') IS NOT NULL THEN
+    REVOKE ALL ON SCHEMA app_rls_private FROM __RUNTIME_ROLE__;
+    REVOKE ALL ON ALL TABLES IN SCHEMA app_rls_private FROM __RUNTIME_ROLE__;
+    REVOKE ALL ON ALL FUNCTIONS IN SCHEMA app_rls_private FROM __RUNTIME_ROLE__;
+  END IF;
+END
+$private$;
+
+-- Not granted, on purpose, either: membership of any role (the runtime role
+-- is NOINHERIT and is never granted the owner, the audit maintenance group
+-- or any other role — SET ROLE has nowhere to go), and anything in
+-- app_rls_private. Maintenance — audit retention, partitions beyond the
+-- application's window, re-encryption, backfills, key installation — runs
+-- under the owner or the audit maintenance role (provision-audit-
+-- maintenance-role.sql), never under this one (DATABASE_ROLES.md §4, §6).
+
+-- Every session of this role in UTC (defence in depth; the application also
+-- sets TimeZone=UTC per connection). A timestamptz sent without an offset is
+-- read in the session TimeZone, so a non-UTC server would shift every
+-- stored instant and every comparison with now().
+ALTER ROLE __RUNTIME_ROLE__ SET timezone TO 'UTC';
+
+-- D-01: provisioning is a privileged operation and leaves a trail.
+DO $trail$
+BEGIN
+  IF to_regprocedure('app_rls_private.record_privileged_operation(text, jsonb)') IS NOT NULL THEN
+    PERFORM app_rls_private.record_privileged_operation(
+      'role.provision.runtime', jsonb_build_object('role', '__RUNTIME_ROLE__', 'owner', '__OWNER_ROLE__'));
+  END IF;
+END
+$trail$;

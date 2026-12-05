@@ -14,7 +14,7 @@ so. None of the integrations below has been exercised against a production provi
 | AI assistant | `AI_GATEWAY` | `UnconfiguredAiGateway` until `AI_PROVIDER` and `AI_API_KEY` are set | Fakes in the AI suites | A model provider |
 | Integration probe (`test-connection`) | `INTEGRATION_PROBE` | `HttpIntegrationProbe` | A local HTTP server with a substituted resolver (`integration-probe.spec.ts`) | A real provider endpoint over the deployment's egress |
 | Redis (permission cache, cache kernel, job queue, rate limit) | — | ioredis 6 | **Real Redis** in CI (`redis:7-alpine`) and locally; `redis-cache.backend.spec.ts` asserts the cache kernel's commands against it | — |
-| PostgreSQL | — | Prisma 7 + `pg` | **Real PostgreSQL 16** in CI and locally | — |
+| PostgreSQL | — | Prisma 7 + `pg` | **Real PostgreSQL 19** in CI and locally (16+ compatible) | — |
 | Monitoring | — | **None.** Logs only (pino); no metrics, no alerting (M38.1) | — | A metrics backend and dashboards |
 
 ---

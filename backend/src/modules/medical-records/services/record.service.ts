@@ -29,6 +29,8 @@
 
 import { Inject, Injectable } from '@nestjs/common';
 
+import type { Prisma } from '../../../generated/prisma/client';
+
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import {
@@ -274,7 +276,7 @@ export class RecordService {
       children,
       actorId: user.id,
       actorName,
-    });
+    }, this.eventWithin(reference, 'medical_record.created'));
 
     // Read back by the reference this request allocated, through the
     // same care-scoped path every other read uses. Asking for "the
@@ -282,9 +284,8 @@ export class RecordService {
     // concurrency, which is a disclosure rather than an off-by-one.
     const created = await this.require(user, reference);
 
-    await this.afterWrite(user, created.publicId, {
+    await this.afterCommit(user, created.publicId, {
       action: 'medical_record.create',
-      topic: 'medical_record.created',
       summary: 'Created a medical record',
       metadata: { status: 'draft' },
     });
@@ -350,7 +351,9 @@ export class RecordService {
         actorId: user.id,
         actorName: await this.actorName(user),
         guard: assertEditable,
-      });
+        // D-04: the diff above was computed from this version of the row.
+        expectedUpdatedAt: current.updatedAt,
+      }, this.eventWithin(current.publicId, 'medical_record.updated'));
     } catch (error) {
       if (error instanceof VersionConflict) {
         throw AppException.conflict(
@@ -364,9 +367,8 @@ export class RecordService {
       throw error;
     }
 
-    await this.afterWrite(user, current.publicId, {
+    await this.afterCommit(user, current.publicId, {
       action: 'medical_record.update',
-      topic: 'medical_record.updated',
       summary: 'Updated a medical record',
       // Whether a reason was given, not the reason: it is free text typed
       // about a patient's chart and belongs in the chart's history, which
@@ -398,13 +400,12 @@ export class RecordService {
       to: target,
       actorId: user.id,
       actorName: await this.actorName(user),
-    });
+    }, this.eventWithin(current.publicId, 'medical_record.status_changed'));
 
     if (!moved) throw staleWrite();
 
-    await this.afterWrite(user, current.publicId, {
+    await this.afterCommit(user, current.publicId, {
       action: 'medical_record.status_change',
-      topic: 'medical_record.status_changed',
       summary: `Moved a record to ${recordStatusToWire(target)}`,
       metadata: { from: recordStatusToWire(current.status), to: recordStatusToWire(target) },
     });
@@ -436,16 +437,15 @@ export class RecordService {
         body: input.body,
         aiAssisted: input.aiAssisted,
         guard: assertEditable,
-      });
+      }, this.eventWithin(current.publicId, 'medical_record.note_added'));
     } catch (error) {
       if (error instanceof RecordGone) throw recordNotFound();
 
       throw error;
     }
 
-    await this.afterWrite(user, current.publicId, {
+    await this.afterCommit(user, current.publicId, {
       action: 'medical_record.note_add',
-      topic: 'medical_record.note_added',
       summary: 'Added a clinical note',
       metadata: { aiAssisted: input.aiAssisted },
     });
@@ -482,12 +482,15 @@ export class RecordService {
       throw AppException.conflict('The note is already signed', 'note_already_signed');
     }
 
-    const signed = await this.records.signNote(current.id, noteId);
+    const signed = await this.records.signNote(
+      current.id,
+      noteId,
+      this.eventWithin(current.publicId, 'medical_record.note_signed'),
+    );
     if (!signed) throw AppException.conflict('The note is already signed', 'note_already_signed');
 
-    await this.afterWrite(user, current.publicId, {
+    await this.afterCommit(user, current.publicId, {
       action: 'medical_record.note_sign',
-      topic: 'medical_record.note_signed',
       summary: 'Signed a clinical note',
     });
 
@@ -527,7 +530,7 @@ export class RecordService {
         name: input.name,
         actorName: await this.actorName(user),
         guard: assertEditable,
-      });
+      }, this.eventWithin(current.publicId, 'medical_record.attachment_added'));
     } catch (error) {
       if (error instanceof RecordGone) throw recordNotFound();
       if (error instanceof UploadUnavailable) {
@@ -553,9 +556,8 @@ export class RecordService {
 
     // The attachment id and kind, never the name: a filename is the field
     // most likely to carry a patient's name ("saleh-biopsy.pdf").
-    await this.afterWrite(user, current.publicId, {
+    await this.afterCommit(user, current.publicId, {
       action: 'medical_record.attachment_add',
-      topic: 'medical_record.attachment_added',
       summary: 'Attached a file to a record',
       metadata: { attachmentId, kind: input.kind },
     });
@@ -619,21 +621,23 @@ export class RecordService {
   ): Promise<{ id: string; status: string }> {
     const current = await this.require(user, publicId);
 
-    const id = await this.records.reportIssue({
-      recordId: current.id,
-      reportedBy: user.id,
-      description: input.description,
-    });
-
-    await this.afterWrite(user, current.publicId, {
-      action: 'medical_record.report_issue',
-      topic: 'medical_record.issue_reported',
-      summary: 'Reported a data issue on a record',
+    const id = await this.records.reportIssue(
+      {
+        recordId: current.id,
+        reportedBy: user.id,
+        description: input.description,
+      },
       // The queue item's id, so the administrators' notification (M12.7)
       // and the queue it points at (`GET /admin/record-issues`) name the
       // same row. Never the description: outbox payloads are scalar
       // identifiers, not clinical content.
-      payload: { issueId: id },
+      (tx, issueId) =>
+        this.eventWithin(current.publicId, 'medical_record.issue_reported', { issueId })(tx),
+    );
+
+    await this.afterCommit(user, current.publicId, {
+      action: 'medical_record.report_issue',
+      summary: 'Reported a data issue on a record',
     });
 
     return { id, status: 'open' };
@@ -742,15 +746,32 @@ export class RecordService {
     });
   }
 
-  private async afterWrite(
+  /**
+   * D-05 — the outbox event for a record write, as work the repository
+   * runs last inside that write's transaction: the event commits with the
+   * write or not at all.
+   */
+  private eventWithin(
+    reference: string,
+    topic: string,
+    payload?: Readonly<Record<string, string>>,
+  ): (tx: Prisma.TransactionClient) => Promise<void> {
+    return (tx) =>
+      this.outbox.publishWithin(tx, {
+        topic,
+        payload: { ...payload, recordId: reference },
+        dedupeKey: `${topic}:${reference}:${new Date().toISOString()}`,
+      });
+  }
+
+  /** Audit and activity, after the commit (RA-M28.2). */
+  private async afterCommit(
     user: AuthenticatedUser,
     reference: string,
     input: {
       readonly action: string;
-      readonly topic: string;
       readonly summary: string;
       readonly metadata?: Readonly<Record<string, string | number | boolean | null>>;
-      readonly payload?: Readonly<Record<string, string>>;
     },
   ): Promise<void> {
     await this.audit.record({
@@ -766,12 +787,6 @@ export class RecordService {
       kind: 'profile',
       summary: input.summary,
       detail: reference,
-    });
-
-    await this.outbox.publish({
-      topic: input.topic,
-      payload: { ...input.payload, recordId: reference },
-      dedupeKey: `${input.topic}:${reference}:${new Date().toISOString()}`,
     });
   }
 }

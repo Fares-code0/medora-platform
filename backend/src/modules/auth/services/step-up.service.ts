@@ -3,7 +3,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { AppException } from '../../../common/errors/app.exception';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { TransactionalAuditWriter } from '../../../shared/audit';
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, runAsSystem } from '../../../shared/database';
 import { IdentityRepository } from '../repositories/identity.repository';
 
 import { AuthMailService } from './auth-mail.service';
@@ -60,7 +60,17 @@ export class StepUpService {
     @Inject(ACTIVITY_RECORDER) private readonly activity: ActivityRecorder,
   ) {}
 
-  async verify(
+  verify(
+    otpToken: string,
+    code: string,
+    context: RequestContext = {},
+  ): Promise<LoginSuccess> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.verifyAsSystem(otpToken, code, context));
+  }
+
+  private async verifyAsSystem(
     otpToken: string,
     code: string,
     context: RequestContext = {},
@@ -133,7 +143,17 @@ export class StepUpService {
    * The audit row was committed with the redemption, so the event is
    * recorded whether or not the mail arrives.
    */
-  async redeemRecoveryCode(
+  redeemRecoveryCode(
+    otpToken: string,
+    recoveryCode: string,
+    context: RequestContext = {},
+  ): Promise<LoginSuccess> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.redeemRecoveryCodeAsSystem(otpToken, recoveryCode, context));
+  }
+
+  private async redeemRecoveryCodeAsSystem(
     otpToken: string,
     recoveryCode: string,
     context: RequestContext = {},
@@ -249,7 +269,13 @@ export class StepUpService {
    * An expired challenge resolves to `null` here and answers 401, so the
    * caller has to sign in again for a new challenge.
    */
-  async resend(otpToken: string): Promise<number> {
+  resend(otpToken: string): Promise<number> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.resendAsSystem(otpToken));
+  }
+
+  private async resendAsSystem(otpToken: string): Promise<number> {
     const challenge = await this.challenges.resolve(otpToken);
     if (challenge === null) throw otpInvalid();
 

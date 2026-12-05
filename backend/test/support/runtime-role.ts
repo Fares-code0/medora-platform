@@ -88,6 +88,10 @@ export const DATABASE_CLIENT_FILES: Readonly<Record<string, string>> = {
     'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
   'envelope-key-rotation-safety.e2e-spec.ts':
     'owner client on a fresh isolated database where the runtime role is not provisioned (key rotation is an owner operation)',
+  'db-perf-query-shape.e2e-spec.ts':
+    'owner client that only records the SQL Prisma generates (query shape, EXPLAIN); asserts no RLS behaviour',
+  'db-privilege-session-timezone.e2e-spec.ts':
+    "the application's own PrismaService (its session TimeZone=UTC pin) against a bare owner client as the negative control; asserts timestamp storage, not RLS",
   'appointment-open-cap-connection.e2e-spec.ts':
     'a one-connection pool built from E2E_RUNTIME_DATABASE_URL (the runtime role, tenant context on) when the mode is on, the owner URL otherwise: it proves the cap count needs no second connection',
 };

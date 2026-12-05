@@ -18,7 +18,7 @@
 import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../generated/prisma/client';
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, runAsSystemWithin } from '../../../shared/database';
 
 type Tx = Prisma.TransactionClient;
 
@@ -469,11 +469,12 @@ async function endCareAt(
  * the UPDATE would silently match nothing and the access would survive.
  * The revocation is a trusted consequence of a staffing change the service
  * has already authorized, keyed only on the departing user's id, and it
- * only *narrows* access; so `app.scope` is switched to `system`
- * transaction-locally for these statements alone (the same elevation
- * `runAsSystem` gives a reviewed lookup) and restored before the
- * transaction continues. On an error the transaction rolls back, and the
- * transaction-local setting with it.
+ * only *narrows* access; so the transaction's context is switched to a
+ * signed `system` context for these statements alone (`runAsSystemWithin`,
+ * the same elevation `runAsSystem` gives a reviewed lookup; D-01: the
+ * adapter re-signs it, raw `set_config` of a context setting is refused)
+ * and restored before the transaction continues. On an error the
+ * transaction rolls back, and the transaction-local setting with it.
  */
 async function revokeControlledAccess(
   tx: Tx,
@@ -482,30 +483,27 @@ async function revokeControlledAccess(
   now: Date,
   audit: RevocationAudit,
 ): Promise<RevokedControlledAccess> {
-  const [previous] = await tx.$queryRaw<{ scope: string | null }[]>`
-    SELECT current_setting('app.scope', true) AS scope`;
-  await tx.$executeRaw`SELECT set_config('app.scope', 'system', true)`;
+  return runAsSystemWithin(tx, async () => {
+    const grants = await tx.exceptionalAccessGrant.updateManyAndReturn({
+      where: { requesterUserId: userId, status: { in: ['PENDING', 'ACTIVE'] }, revokedAt: null },
+      data: { status: 'REVOKED', revokedAt: now, revokedBy: actorId },
+      select: { id: true, hospitalId: true },
+    });
+    const requests = await tx.informationRequest.updateManyAndReturn({
+      where: { requesterUserId: userId, status: { in: ['PENDING', 'APPROVED'] }, revokedAt: null },
+      data: { status: 'REVOKED', revokedAt: now },
+      select: { id: true, targetHospitalId: true },
+    });
+    const revoked: RevokedControlledAccess = {
+      grants,
+      requests: requests.map((row) => ({ id: row.id, hospitalId: row.targetHospitalId })),
+    };
+    // Each row is attributed to the hospital it targeted, which the caller's
+    // own scope could not append either (`audit_attribution_allowed`).
+    await audit(tx, revoked);
 
-  const grants = await tx.exceptionalAccessGrant.updateManyAndReturn({
-    where: { requesterUserId: userId, status: { in: ['PENDING', 'ACTIVE'] }, revokedAt: null },
-    data: { status: 'REVOKED', revokedAt: now, revokedBy: actorId },
-    select: { id: true, hospitalId: true },
+    return revoked;
   });
-  const requests = await tx.informationRequest.updateManyAndReturn({
-    where: { requesterUserId: userId, status: { in: ['PENDING', 'APPROVED'] }, revokedAt: null },
-    data: { status: 'REVOKED', revokedAt: now },
-    select: { id: true, targetHospitalId: true },
-  });
-  const revoked: RevokedControlledAccess = {
-    grants,
-    requests: requests.map((row) => ({ id: row.id, hospitalId: row.targetHospitalId })),
-  };
-  // Each row is attributed to the hospital it targeted, which the caller's
-  // own scope could not append either (`audit_attribution_allowed`).
-  await audit(tx, revoked);
-
-  await tx.$executeRaw`SELECT set_config('app.scope', ${previous?.scope ?? ''}, true)`;
-  return revoked;
 }
 
 async function bump(tx: Tx, userId: string): Promise<void> {

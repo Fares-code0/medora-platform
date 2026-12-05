@@ -1,0 +1,35 @@
+-- Database performance review 2026-11-28 (WS-E): appointments (hospital_id, starts_at).
+--
+-- Serves the hospital-wide appointment aggregates and lists — the admin
+-- summary cards and platform counts (`AppointmentRepository.adminSummary`,
+-- `.platformCounts`): `WHERE hospital_id = $1 AND starts_at >= $2 [AND
+-- starts_at < $3] AND status …`. Until now the only index with a
+-- `hospital_id` prefix was `(hospital_id, hospital_department_id)`, so each
+-- of those counts read the hospital's whole book (108k rows on the
+-- review dataset) and filtered the date range afterwards. Under Row-Level
+-- Security that filter runs after the policy, so every one of those rows
+-- paid the per-row policy evaluation.
+--
+-- Measured on the review dataset (4 hospitals, 425k appointments), as the
+-- restricted runtime role with a hospital context, EXPLAIN (ANALYZE, BUFFERS):
+--   week window count ("no-show", "cancelled", total):   45 ms / 955 buffers  →  see report
+--   today's live-status count:                           46 ms                 →  see report
+--   upcoming live-status count (starts_at >= now):      401 ms / 3,166 buffers →  see report
+-- (full before/after table: WS-E report impl-wse.md).
+--
+-- `status` is deliberately not a key column: Prisma sends an enum filter as
+-- `CAST($n::text AS appointment_status)`, which goes through `enum_in`
+-- (STABLE, not leakproof); under RLS PostgreSQL will not use it as an index
+-- condition, so a `(hospital_id, status, …)` index measured no better than
+-- this one and costs more to maintain.
+--
+-- Write cost: one more btree on appointments (uuid + timestamptz, ~4.4 MB per
+-- 425k rows) updated on insert and on reschedule (starts_at change).
+--
+-- Built CONCURRENTLY so it does not block bookings on a large table. It must
+-- therefore stay ALONE in this migration and run outside a transaction (no
+-- BEGIN/COMMIT here; `prisma migrate deploy` and psql -f both run it as a
+-- single autocommit statement). If the build is interrupted it leaves an
+-- INVALID index: `DROP INDEX CONCURRENTLY appointments_hospital_starts_idx;`
+-- and re-run (IF NOT EXISTS would otherwise skip the invalid one).
+CREATE INDEX CONCURRENTLY IF NOT EXISTS "appointments_hospital_starts_idx" ON "appointments" ("hospital_id", "starts_at");

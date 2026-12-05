@@ -10,6 +10,7 @@ import { AccessTokenService } from './access-token.service';
 import type { AuthenticatedPayload, RequestContext } from './login.service';
 import { PermissionService } from './permission.service';
 import { type RefreshOutcome, SessionService } from './session.service';
+import { runAsSystem, runWithTenantContext } from '../../../shared/database';
 
 /**
  * `POST /auth/refresh` and `POST /auth/logout` (RM M6.3, API §1.5–1.6).
@@ -64,7 +65,16 @@ export class RefreshService {
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
-  async refresh(
+  refresh(
+    presentedToken: string,
+    context: RequestContext = {},
+  ): Promise<{ payload: AuthenticatedPayload; refreshToken: string; ttlSeconds: number }> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.refreshAsSystem(presentedToken, context));
+  }
+
+  private async refreshAsSystem(
     presentedToken: string,
     context: RequestContext = {},
   ): Promise<{ payload: AuthenticatedPayload; refreshToken: string; ttlSeconds: number }> {
@@ -180,7 +190,16 @@ export class RefreshService {
   }
 
   /** Revokes the session behind an access token (API §1.6). */
-  async logout(user: AuthenticatedUser, context: RequestContext = {}): Promise<void> {
+  logout(user: AuthenticatedUser, context: RequestContext = {}): Promise<void> {
+    // D-02: the token's subject ends its own session, possibly one already
+    // ended, so this runs as that account (`self`) rather than under the
+    // request's tenant context: the session row is theirs by identity.
+    return runWithTenantContext({ scope: 'self', userId: user.id }, () =>
+      this.logoutAsSelf(user, context),
+    );
+  }
+
+  private async logoutAsSelf(user: AuthenticatedUser, context: RequestContext = {}): Promise<void> {
     await this.sessions.revoke(user.sessionId);
 
     await this.audit.record({

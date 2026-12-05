@@ -11,6 +11,7 @@ import {
   EMAIL_VERIFICATION_TTL_SECONDS,
   VerificationTokenService,
 } from './verification-token.service';
+import { runAsSystem } from '../../../shared/database';
 
 /**
  * `POST /auth/verify-email` and `/auth/verification/resend`
@@ -49,7 +50,13 @@ export class EmailVerificationService {
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
-  async verify(rawToken: string, ipAddress?: string): Promise<void> {
+  verify(rawToken: string, ipAddress?: string): Promise<void> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.verifyAsSystem(rawToken, ipAddress));
+  }
+
+  private async verifyAsSystem(rawToken: string, ipAddress?: string): Promise<void> {
     const claim = await this.tokens.consume(rawToken, TokenKind.EMAIL_VERIFICATION);
     if (claim === null) throw tokenInvalid();
 
@@ -76,7 +83,13 @@ export class EmailVerificationService {
   }
 
   /** Always resolves — see the note above. */
-  async resend(email: string): Promise<void> {
+  resend(email: string): Promise<void> {
+    // Pre-authentication (D-02): no caller is known yet, so this runs under
+    // `system`, as every lookup that decides who the caller is does.
+    return runAsSystem(() => this.resendAsSystem(email));
+  }
+
+  private async resendAsSystem(email: string): Promise<void> {
     const user = await this.identity.findByEmail(email.trim());
     if (user === null) return;
     if (user.emailVerifiedAt !== null) return;

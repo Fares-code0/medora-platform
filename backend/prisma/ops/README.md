@@ -1,0 +1,95 @@
+# `prisma/ops/` — operational database scripts
+
+Read-only checks and the restore drill for the Medora database. None of these
+files is a migration and none changes a schema. The procedures they belong to
+are in [`docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md`](../../../docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md).
+
+| File | What it does | Writes? |
+|---|---|---|
+| `preflight.sql` | Go/no-go gate before the application starts on a database: migrations, extensions, time zone, runtime-role safety, RLS, constraints, timeouts, schema privileges, signing key, audit partitions, server version | No (READ ONLY transaction, rolled back) |
+| `catalog-fingerprint.sql` | One line per object class (count + md5) or, with `-v detail=1`, one line per object; comparable across PostgreSQL 16 → 19 | No |
+| `row-fingerprint.sql` | Per table / leaf partition: row count and content md5 (UTC rendering) | No |
+| `restore-drill.sh` | `pg_dump -Fc` → new database → `pg_restore --exit-on-error` under `PGTZ=UTC` → fingerprints compared → preflight | Creates the destination database only |
+
+## preflight.sql
+
+Run as the schema owner (the role that runs `prisma migrate deploy`):
+
+```bash
+psql "$OWNER_DATABASE_URL" -X -v ON_ERROR_STOP=1 \
+  -v runtime_role=medora_app \
+  -v expected_latest="$(ls backend/prisma/migrations | grep -E '^[0-9]{14}_' | sort | tail -1)" \
+  -v expected_count="$(ls backend/prisma/migrations | grep -cE '^[0-9]{14}_')" \
+  -v target_major=16 \
+  -f backend/prisma/ops/preflight.sql
+```
+
+Exit status `0` = passed (WARN lines may be printed), `3` = at least one FAIL
+(the final `ERROR: preflight FAILED: N check(s)` and its DETAIL list them).
+Each check prints `OK`, `INFO`, `WARN`, `SKIP` or `FAIL` as a NOTICE.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `runtime_role` | required | Role the application logs in as |
+| `expected_latest` | empty | Newest migration directory of the release; FAIL unless applied. Without it (and without `expected_count`) only failed/rolled-back rows are detected — a WARN says so |
+| `expected_count` | empty | Number of migration directories in the release |
+| `target_major` | `16` | Minimum PostgreSQL major version (set to the agreed target) |
+| `allow_no_statement_timeout` | `0` | `1` downgrades "no role-level `statement_timeout` on the runtime role" to WARN (owner decision, see the runbook §9) |
+
+FAIL conditions: server major < target; `fsync` or `full_page_writes` off; `_prisma_migrations` missing, a failed /
+unfinished / rolled-back-and-not-reapplied migration, `expected_latest` not
+applied, count mismatch; `pgcrypto`, `citext`, `pg_trgm` or `btree_gist` missing;
+time zone not UTC (database-level `ALTER DATABASE … SET timezone='UTC'` is the
+accepted fix; a non-UTC role-level override also fails); runtime role missing,
+SUPERUSER, BYPASSRLS, CREATEROLE/CREATEDB/REPLICATION, owns tables, member of any
+role that owns tables or is SUPERUSER/BYPASSRLS, may CREATE in `public`, has no
+`idle_in_transaction_session_timeout` or no `statement_timeout`; PUBLIC holds
+CREATE on schema `public`; a table has policies but RLS disabled; a NOT VALID
+constraint never validated; signed tenant context installed
+(`app_rls_private.context_key`) but no active key; audit partition for the
+current or next UTC month missing; audit partitions not contiguous (bounds are
+computed in the session time zone, so partitions made under different zones
+leave gaps).
+
+Time zone is a hard gate because `@prisma/adapter-pg` sends offset-less
+timestamp literals: on a non-UTC session every timestamptz the application
+writes is stored shifted. The application and seeds pin `TimeZone=UTC` on their
+connections; preflight requires the database pin too, and warns when its own
+session is not UTC or when audit partitions were bounded at non-UTC midnights.
+
+WARN only: `pg_stat_statements` not preloaded / not created; connected as a
+superuser; runtime-readable tables with `hospital_id`/`patient_id` and no RLS
+(heuristic, review list); database time zone UTC only through the server
+default; runtime role NOLOGIN. SKIP: signed tenant context not installed yet.
+
+## Fingerprints
+
+```bash
+psql "$URL" -X -qAt -f backend/prisma/ops/catalog-fingerprint.sql > catalog.txt
+psql "$URL" -X -qAt -v detail=1 -f backend/prisma/ops/catalog-fingerprint.sql > catalog-detail.txt
+psql "$URL" -X -qAt -f backend/prisma/ops/row-fingerprint.sql > rows.txt          # -v counts_only=1 on big DBs
+```
+
+`extension_versions` differs between server major versions until
+`ALTER EXTENSION … UPDATE`; every other line must be identical between a source
+and its restore or upgrade. The catalog fingerprint excludes PostgreSQL 18+'s
+catalogued NOT NULL constraints (fingerprinted from `attnotnull` instead) and
+PostgreSQL 17+'s `MAINTAIN` privilege (separate class), and renders in UTC.
+
+## restore-drill.sh
+
+```bash
+PGBIN=/path/to/newest/bin SRC_HOST=… SRC_PORT=… SRC_DB=medora \
+DST_HOST=… DST_PORT=… DST_DB=medora_drill_$(date +%Y%m%d) \
+OWNER=medora SUPERUSER=postgres RUNTIME_ROLE=medora_app \
+PREFLIGHT_ARGS="-v target_major=16" OUT=/var/tmp/drill \
+bash backend/prisma/ops/restore-drill.sh
+```
+
+Never point `DST_*` at a database anyone uses: it creates (with `DROP_DST=1`,
+drops and recreates) `DST_DB`. Use client binaries of the newest server
+involved (dumping 16 for a restore into 19: use 19's `pg_dump`). Everything it
+produced (dump, TOC, fingerprints, diffs, preflight output, `drill.log`) is in
+`OUT`. Exit 0 only if restore, both fingerprints and preflight passed.
+The dump contains every row, including `app_rls_private.context_key` (the
+tenant-context signing key) once installed: store and transfer it encrypted.

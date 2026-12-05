@@ -196,6 +196,60 @@ export function isLastPlatformAdminViolation(error: unknown): boolean {
 }
 
 /**
+ * Whether `error` is an exclusion-constraint violation — SQLSTATE `23P01`
+ * — optionally of the named constraint (WS4-L2).
+ *
+ * The one exclusion constraint today is `appointments_no_overlap`, the
+ * database's backstop against two live bookings of one doctor
+ * overlapping. Every application writer checks under the doctor's
+ * schedule lock first, so it fires only for a writer that did not; when
+ * it does, the answer is the slot conflict the check would have given —
+ * a 409, never a 500.
+ *
+ * Prisma has no error code of its own for `23P01`, so the driver
+ * adapter's error arrives as a known request error carrying the SQLSTATE
+ * in `meta.driverAdapterError.cause` (`code` / `originalCode`), or — when
+ * raised at COMMIT or through a raw statement — as an error whose message
+ * or cause names it. The whole cause chain is searched, as
+ * `isLastPlatformAdminViolation` does, because matching one shape only is
+ * a `catch` that silently never fires.
+ */
+export function isExclusionViolation(error: unknown, constraint?: string): boolean {
+  let sqlstate = false;
+  let named = constraint === undefined;
+  const seen = new Set<unknown>();
+
+  const visit = (value: unknown, depth: number): void => {
+    if (depth > 6 || value === null || value === undefined || seen.has(value)) return;
+    if (typeof value === 'string') {
+      if (value === '23P01' || value.includes('23P01') || value.includes('exclusion constraint')) {
+        sqlstate = true;
+      }
+      if (constraint !== undefined && value.includes(constraint)) named = true;
+      return;
+    }
+    if (typeof value !== 'object') return;
+    seen.add(value);
+    const record = value as Record<string, unknown>;
+    for (const key of [
+      'code',
+      'originalCode',
+      'message',
+      'originalMessage',
+      'constraint',
+      'cause',
+      'meta',
+      'driverAdapterError',
+    ]) {
+      visit(record[key], depth + 1);
+    }
+  };
+
+  visit(error, 0);
+  return sqlstate && named;
+}
+
+/**
  * The `pg` pool could not hand out a connection in time
  * (`DATABASE_CONNECTION_TIMEOUT_MS`): node-postgres rejects with a plain
  * `Error`, which Prisma passes through unwrapped. Nothing was written by the

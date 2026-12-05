@@ -21,7 +21,9 @@ import { join } from 'node:path';
 import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { contextStatement, installContextKey } from './support/context-key';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import type { TenantScope } from '../src/shared/database';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
 const ROLE = 'medora_rls_cw_e2e';
@@ -99,20 +101,30 @@ type Query = (
   params?: unknown[],
 ) => Promise<{ rowCount: number | null; rows: Record<string, unknown>[] }>;
 
+/**
+ * D-01: the application's signed context statement (test/support/context-key.ts),
+ * as the adapter sends it. An empty context sends nothing (no context at all).
+ */
+async function setContext(
+  run: (sql: string, params?: unknown[]) => Promise<unknown>,
+  context: Context,
+): Promise<void> {
+  if (context.scope === undefined) return;
+  const signed = contextStatement({
+    scope: context.scope as TenantScope,
+    hospitalId: context.hospitalId,
+    userId: context.userId,
+    patientId: context.patientId,
+  });
+  await run(signed.text, signed.values);
+}
+
 /** Runs `work` on the runtime role under `context`, always rolled back. */
 async function probe<T>(context: Context, work: (query: Query) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const settings: [string, string | undefined][] = [
-      ['app.scope', context.scope],
-      ['app.hospital_id', context.hospitalId],
-      ['app.user_id', context.userId],
-      ['app.patient_id', context.patientId],
-    ];
-    for (const [name, value] of settings) {
-      if (value !== undefined) await client.query('SELECT set_config($1, $2, true)', [name, value]);
-    }
+    await setContext((sql, params) => client.query(sql, params), context);
     return await work((sql, params) => client.query(sql, params));
   } finally {
     await client.query('ROLLBACK').catch(() => undefined);
@@ -661,6 +673,8 @@ beforeAll(async () => {
     await applyRoleStatement(owner, template);
     await owner.query(`ALTER ROLE ${ROLE} LOGIN PASSWORD '${PASSWORD}'`);
   });
+  // D-01: the database enforces signed context, as production does.
+  await installContextKey(owner);
 
   ref.visitType = await firstId('visit_types');
   ref.medication = await firstId('medications');
@@ -842,8 +856,11 @@ describe('policy catalogue after the migration', () => {
       async (query) =>
         (
           await query(
+            // The PERMISSIVE policies: the RESTRICTIVE ones layered on top (write
+            // guards, no hard delete, signed_tenant_context — D-01, WS4-H2) only take
+            // access away and are asserted by their own specs.
             `SELECT tablename, string_agg(policyname || ':' || cmd, ',' ORDER BY policyname) AS policies
-             FROM pg_policies WHERE tablename = ANY($1::text[]) GROUP BY tablename`,
+             FROM pg_policies WHERE tablename = ANY($1::text[]) AND permissive = 'PERMISSIVE' GROUP BY tablename`,
             [TABLES.filter((t) => t.kind !== 'parent').map((t) => t.name)],
           )
         ).rows,
@@ -1011,14 +1028,7 @@ describe('patient scope (#69): the cancel transaction still works', () => {
     return probe(patientCtx, async (query) => {
       const first = await query(cancelUpdate, [apt(), id.patientUser]);
       expect(first.rowCount).toBe(1);
-      for (const [name, value] of [
-        ['app.scope', as.scope],
-        ['app.hospital_id', as.hospitalId],
-        ['app.user_id', as.userId],
-        ['app.patient_id', as.patientId],
-      ] as const) {
-        await query('SELECT set_config($1, $2, true)', [name, value ?? '']);
-      }
+      await setContext(query, as);
       try {
         const result = await query(sql, params);
         return { code: 'ok', rows: result.rowCount ?? 0 };
@@ -1152,13 +1162,11 @@ describe('patient scope (#69): the cancel transaction still works', () => {
     try {
       for (const client of [a, b]) {
         await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
-        for (const [name, value] of [
-          ['app.scope', 'patient'],
-          ['app.user_id', id.patientUser],
-          ['app.patient_id', id.patientA],
-        ] as const) {
-          await client.query('SELECT set_config($1, $2, true)', [name, value]);
-        }
+        await setContext((sql, params) => client.query(sql, params), {
+          scope: 'patient',
+          userId: id.patientUser,
+          patientId: id.patientA,
+        });
       }
       const event = cancelEvent(id.patientUser, 'cancel', 'cancelled', racedApt);
       const settle = (work: Promise<unknown>): Promise<string> =>
@@ -1446,7 +1454,14 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
       const statements = [
         touch(table, staffKey(table)),
         remove(table, staffKey(table)),
-        probeInsert(table, staffPatient(table)),
+        // The fixture survives the refused hard delete, so the new row must not
+        // collide with it: the appointment a day later (overlap guard), the
+        // record for a patient with none at hospital A yet (one per patient and hospital).
+        table.name === 'appointments'
+          ? insertSql(table.name, { ...table.row('probe', staffPatient(table)), starts_at: future(31) })
+          : table.name === 'hospital_medical_records'
+            ? probeInsert(table, id.patientB)
+            : probeInsert(table, staffPatient(table)),
       ];
       for (const statement of statements) {
         try {
@@ -1461,17 +1476,33 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
     });
   }
 
+  /**
+   * Clinical roots and their history carry a RESTRICTIVE `<table>_no_hard_delete`
+   * policy (migration 20261205110100, WS4-H2): no scope, system included,
+   * hard-deletes them as the runtime role, so the DELETE matches no row there.
+   */
+  const NO_HARD_DELETE = new Set([
+    'medical_records', 'lab_orders', 'lab_results', 'prescriptions', 'appointments', 'hospital_medical_records',
+    'patients', 'record_versions', 'appointment_events', 'lab_timeline_events', 'prescription_history_entries',
+    'prescription_timeline_events', 'record_timeline_events',
+  ]);
+  const expectedWrites = (table: Table): Outcome[] => [
+    ONE_ROW,
+    NO_HARD_DELETE.has(table.name) ? NO_ROWS : ONE_ROW,
+    ONE_ROW,
+  ];
+
   it.each(TABLES.map((t) => [t.name, t] as const))(
     '%s: hospital A staff can UPDATE, DELETE and INSERT',
     async (_name, table) => {
-      expect(await writes(staffA, table)).toEqual([ONE_ROW, ONE_ROW, ONE_ROW]);
+      expect(await writes(staffA, table)).toEqual(expectedWrites(table));
     },
   );
 
   it.each(TABLES.map((t) => [t.name, t] as const))(
     '%s: system can UPDATE, DELETE and INSERT',
     async (_name, table) => {
-      expect(await writes(system, table)).toEqual([ONE_ROW, ONE_ROW, ONE_ROW]);
+      expect(await writes(system, table)).toEqual(expectedWrites(table));
     },
   );
 

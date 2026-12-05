@@ -15,7 +15,8 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PatientSelfScopeService, type Principal } from '../../../shared/authz';
-import { isUniqueViolation } from '../../../shared/database';
+import { isExclusionViolation, isUniqueViolation } from '../../../shared/database';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import { appointmentStatusToWire } from '../dto/appointment-enums';
 import type {
@@ -186,17 +187,44 @@ export class PatientBookingService {
       });
     }
 
+    // #77: the hospital's IANA zone, so the notice reads in local time —
+    // read before the transaction, for the event that commits with it.
+    const hospitalTimezone = await this.bookings.notificationTimezone(slot.hospitalId);
+
     let booked: Awaited<ReturnType<PatientBookingRepository['book']>>;
     try {
-      booked = await this.bookings.book({
-        slot,
-        patientId: patient.id,
-        userId: principal.userId,
-        actorName: patient.actorName,
-        visitTypeId,
-        reason: input.reason,
-        notes: input.notes === undefined || input.notes === '' ? null : input.notes,
-      });
+      booked = await this.bookings.book(
+        {
+          slot,
+          patientId: patient.id,
+          userId: principal.userId,
+          actorName: patient.actorName,
+          visitTypeId,
+          reason: input.reason,
+          notes: input.notes === undefined || input.notes === '' ? null : input.notes,
+        },
+        async (tx, created) => {
+          // D-05: the event commits with the booking.
+          await this.outbox.publishWithin(tx, {
+            topic: 'appointment.created',
+            payload: {
+              appointmentId: created.publicId,
+              patientId: patientPublicId,
+              doctorId: slot.doctorId,
+              startsAt: slot.startsAt.toISOString(),
+              timezone: hospitalTimezone,
+              status: 'pending',
+            },
+            dedupeKey: `appointment.created:${created.publicId}`,
+          });
+          // D-06: the Idempotency-Key is marked as applied in the same
+          // commit. The response is assembled after the commit (it reads
+          // through the patient's own scope), so only the marker is stored
+          // here and the interceptor stores the body once it exists; a
+          // retry can then never book a second time.
+          await commitIdempotencyWithin(tx);
+        },
+      );
     } catch (error: unknown) {
       throw this.bookingError(error);
     }
@@ -208,19 +236,6 @@ export class PatientBookingService {
       entityId: booked.publicId,
       hospitalId: slot.hospitalId,
       metadata: { status: 'pending', by: 'patient', hospitalRecordOpened: booked.hospitalCreated },
-    });
-    const hospitalTimezone = await this.bookings.notificationTimezone(slot.hospitalId);
-    await this.outbox.publish({
-      topic: 'appointment.created',
-      payload: {
-        appointmentId: booked.publicId,
-        patientId: patientPublicId,
-        doctorId: slot.doctorId,
-        startsAt: slot.startsAt.toISOString(),
-        timezone: hospitalTimezone,
-        status: 'pending',
-      },
-      dedupeKey: `appointment.created:${booked.publicId}`,
     });
 
     return this.reads.ownById(principal, booked.publicId);
@@ -235,10 +250,15 @@ export class PatientBookingService {
     }
     // #81: a lock wait or transaction that gave up is a retryable 503;
     // only the slot indexes, the phase-21 trigger and the doctor-overlap
-    // exclusion (another hospital's booking this scope cannot see) are the
-    // slot being taken. Any other unique violation is not, and surfaces.
+    // exclusion (another hospital's booking this scope cannot see; WS4-L2)
+    // are the slot being taken. Any other unique violation is not, and surfaces.
     if (isTransactionUnavailable(error)) return scheduleBusy();
-    if (isSlotUniqueViolation(error) || isSlotTriggerRefusal(error) || isDoctorOverlapViolation(error)) {
+    if (
+      isSlotUniqueViolation(error) ||
+      isSlotTriggerRefusal(error) ||
+      isExclusionViolation(error, 'appointments_no_overlap') ||
+      isDoctorOverlapViolation(error)
+    ) {
       return slotTaken();
     }
     return error;
@@ -261,14 +281,35 @@ export class PatientBookingService {
 
     const patient = await this.bookings.patient(patientPublicId, principal.userId);
     const cancelledReason = patientCancelledReason(input.reasonCode, input.note);
+    // #77: the hospital's IANA zone, read before the transaction so the
+    // event that commits with the cancellation reads in local time.
+    const cancelledTimezone = await this.bookings.notificationTimezone(appointment.hospitalId);
     const done = await this.bookings
-      .cancel({
+      .cancel(
+        {
         appointment,
         userId: principal.userId,
         actorName: patient?.actorName ?? 'Patient',
         cancelledReason,
         reasonCode: input.reasonCode,
-      })
+        },
+        // D-05: the doctor is told in the cancellation's own commit. The
+        // patient who cancelled is not notified of their own act
+        // (contract §5) — hence a topic of its own, not `appointment.cancelled`.
+        (tx) =>
+          this.outbox.publishWithin(tx, {
+            topic: 'appointment.cancelled_by_patient',
+            payload: {
+              appointmentId: appointment.publicId,
+              patientId: patientPublicId,
+              doctorId: appointment.doctorId,
+              startsAt: appointment.startsAt.toISOString(),
+              timezone: cancelledTimezone,
+              status: 'cancelled',
+            },
+            dedupeKey: `appointment.cancelled_by_patient:${appointment.publicId}`,
+          }),
+      )
       .catch((error: unknown) => {
         // H1: the doctor lock wait gave up (or the deadlock it prevents).
         if (isTransactionUnavailable(error)) throw scheduleBusy();
@@ -291,21 +332,6 @@ export class PatientBookingService {
         status: 'cancelled',
         reasonCode: input.reasonCode,
       },
-    });
-    // The doctor is told; the patient who cancelled is not notified of their
-    // own act (contract §5) — hence a topic of its own, not `appointment.cancelled`.
-    const cancelledTimezone = await this.bookings.notificationTimezone(appointment.hospitalId);
-    await this.outbox.publish({
-      topic: 'appointment.cancelled_by_patient',
-      payload: {
-        appointmentId: appointment.publicId,
-        patientId: patientPublicId,
-        doctorId: appointment.doctorId,
-        startsAt: appointment.startsAt.toISOString(),
-        timezone: cancelledTimezone,
-        status: 'cancelled',
-      },
-      dedupeKey: `appointment.cancelled_by_patient:${appointment.publicId}`,
     });
 
     return this.reads.ownById(principal, appointment.publicId);
@@ -349,16 +375,35 @@ export class PatientBookingService {
     if (slot.startsAt.getTime() <= Date.now()) throw slotTaken('The slot has already started');
     if (await this.bookings.slotHeld(slot.id, appointment.id)) throw slotTaken();
 
+    // The response's slot timing is the slot just read; computing it here
+    // lets the Idempotency-Key result commit with the request (D-06).
+    const slotTiming = new Map([[slot.id, { id: slot.id, startsAt: slot.startsAt, durationMin: slot.durationMin }]]);
+
     let created: RequestRow;
     try {
-      created = await this.bookings.createRequest({
-        appointmentId: appointment.id,
-        hospitalId: slot.hospitalId,
-        doctorEmploymentId: slot.doctorEmploymentId,
-        slotId: slot.id,
-        userId: principal.userId,
-        note: input.note === undefined || input.note === '' ? null : input.note,
-      });
+      created = await this.bookings.createRequest(
+        {
+          appointmentId: appointment.id,
+          hospitalId: slot.hospitalId,
+          doctorEmploymentId: slot.doctorEmploymentId,
+          slotId: slot.id,
+          userId: principal.userId,
+          note: input.note === undefined || input.note === '' ? null : input.note,
+        },
+        async (tx, row) => {
+          await this.outbox.publishWithin(tx, {
+            topic: 'appointment.reschedule_request.created',
+            payload: {
+              appointmentId: appointment.publicId,
+              patientId: patientPublicId,
+              doctorId: appointment.doctorId,
+              requestId: row.id,
+            },
+            dedupeKey: `appointment.reschedule_request.created:${row.id}`,
+          });
+          await commitIdempotencyWithin(tx, toRequestView(row, slotTiming));
+        },
+      );
     } catch (error: unknown) {
       if (isUniqueViolation(error)) {
         throw AppException.conflict(
@@ -376,16 +421,6 @@ export class PatientBookingService {
       entityId: appointment.publicId,
       hospitalId: appointment.hospitalId,
       metadata: { requestId: created.id, status: 'pending' },
-    });
-    await this.outbox.publish({
-      topic: 'appointment.reschedule_request.created',
-      payload: {
-        appointmentId: appointment.publicId,
-        patientId: patientPublicId,
-        doctorId: appointment.doctorId,
-        requestId: created.id,
-      },
-      dedupeKey: `appointment.reschedule_request.created:${created.id}`,
     });
 
     return toRequestView(created, await this.bookings.slotTimings([created.requestedSlotId]));

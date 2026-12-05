@@ -33,7 +33,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { TenantContextResolver } from '../../../shared/authz';
-import { runAsSystem } from '../../../shared/database';
+import { isExclusionViolation, runAsSystem } from '../../../shared/database';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type { RejectRescheduleRequestInput } from '../dto/patient-appointment.schema';
@@ -156,6 +156,9 @@ export class RescheduleRequestService {
     if (slot === null || !slot.bookable || slot.withdrawn) throw slotTaken();
 
     const actorName = (await this.requests.displayName(user.id)) ?? user.publicId;
+    // #77: the hospital's IANA zone for the notice, read before the
+    // transaction (the slot's hospital is the appointment's: assertMovable).
+    const approvedTimezone = await this.requests.notificationTimezone(slot.hospitalId);
     let result: Awaited<ReturnType<PatientBookingRepository['approve']>>;
     try {
       result = await this.requests.approve({
@@ -178,6 +181,20 @@ export class RescheduleRequestService {
           }
           appointmentStatusMachine.assert(appointment.status, 'RESCHEDULED');
         },
+        // D-05: the patient is told in the move's own commit.
+        within: (tx, moved) =>
+          this.outbox.publishWithin(tx, {
+            topic: 'appointment.reschedule_request.approved',
+            payload: {
+              appointmentId: moved.publicId,
+              patientId: moved.patient.publicId,
+              doctorId: moved.doctorId,
+              startsAt: moved.startsAt.toISOString(),
+              timezone: approvedTimezone,
+              status: 'rescheduled',
+            },
+            dedupeKey: `appointment.reschedule_request.approved:${request.id}`,
+          }),
       });
     } catch (error: unknown) {
       if (error instanceof AppointmentNotMovable) {
@@ -192,6 +209,7 @@ export class RescheduleRequestService {
         error instanceof SlotUnavailable ||
         isSlotUniqueViolation(error) ||
         isSlotTriggerRefusal(error) ||
+        isExclusionViolation(error, 'appointments_no_overlap') ||
         isDoctorOverlapViolation(error)
       ) {
         throw slotTaken();
@@ -222,19 +240,6 @@ export class RescheduleRequestService {
         actorKind: scope.kind,
       },
     });
-    const approvedTimezone = await this.requests.notificationTimezone(appointment.hospitalId);
-    await this.outbox.publish({
-      topic: 'appointment.reschedule_request.approved',
-      payload: {
-        appointmentId: appointment.publicId,
-        patientId: appointment.patient.publicId,
-        doctorId: appointment.doctorId,
-        startsAt: appointment.startsAt.toISOString(),
-        timezone: approvedTimezone,
-        status: 'rescheduled',
-      },
-      dedupeKey: `appointment.reschedule_request.approved:${request.id}`,
-    });
 
     return this.view(request.id, scope);
   }
@@ -254,7 +259,25 @@ export class RescheduleRequestService {
       throw requestExpired();
     }
 
-    const rejected = await this.requests.reject(scope, request.id, user.id, input.reason);
+    // #77: the hospital's IANA zone for the notice, read before the
+    // transaction. The request's hospital is the appointment's (a request
+    // never crosses hospitals, and an appointment never changes hospital).
+    const rejectedTimezone = await this.requests.notificationTimezone(request.hospitalId);
+    const rejected = await this.requests.reject(scope, request.id, user.id, input.reason, async (tx, row) => {
+      // D-05: the patient is told in the rejection's own commit.
+      const appointment = await this.requests.requestAppointmentWithin(tx, row.appointmentId);
+      await this.outbox.publishWithin(tx, {
+        topic: 'appointment.reschedule_request.rejected',
+        payload: {
+          appointmentId: row.appointmentPublicId,
+          patientId: appointment?.patient.publicId ?? null,
+          doctorId: appointment?.doctorId ?? row.appointmentDoctorId,
+          startsAt: appointment?.startsAt.toISOString() ?? null,
+          timezone: rejectedTimezone,
+        },
+        dedupeKey: `appointment.reschedule_request.rejected:${row.id}`,
+      });
+    });
     if (rejected === null) {
       // D7: it lapsed between the read and the write.
       if (await this.requests.expireIfLapsed(request.id)) throw requestExpired();
@@ -268,7 +291,6 @@ export class RescheduleRequestService {
       throw notPending(request);
     }
 
-    const appointment = await this.requests.requestAppointment(rejected.appointmentId);
     await this.audit.record({
       action: 'appointment.reschedule_request_reject',
       actor: { userId: user.id, role: user.role },
@@ -276,18 +298,6 @@ export class RescheduleRequestService {
       entityId: rejected.appointmentPublicId,
       hospitalId: rejected.hospitalId,
       metadata: { requestId: rejected.id, status: 'rejected', actorKind: scope.kind },
-    });
-    const rejectedTimezone = await this.requests.notificationTimezone(appointment?.hospitalId ?? rejected.hospitalId);
-    await this.outbox.publish({
-      topic: 'appointment.reschedule_request.rejected',
-      payload: {
-        appointmentId: rejected.appointmentPublicId,
-        patientId: appointment?.patient.publicId ?? null,
-        doctorId: appointment?.doctorId ?? rejected.appointmentDoctorId,
-        startsAt: appointment?.startsAt.toISOString() ?? null,
-        timezone: rejectedTimezone,
-      },
-      dedupeKey: `appointment.reschedule_request.rejected:${rejected.id}`,
     });
 
     return toRequestView(rejected, await this.requests.slotTimings([rejected.requestedSlotId]));
