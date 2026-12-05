@@ -229,10 +229,17 @@ export class ControlledAccessRepository {
     return result.count === 1;
   }
 
-  async reviewGrant(tx: Tx, id: string, reviewerId: string, outcome: string): Promise<boolean> {
+  async reviewGrant(
+    tx: Tx,
+    id: string,
+    reviewerId: string,
+    outcome: string,
+    note: string | undefined,
+  ): Promise<boolean> {
     const result = await tx.exceptionalAccessGrant.updateMany({
       where: { id, kind: 'EMERGENCY', reviewedAt: null },
-      data: { reviewedBy: reviewerId, reviewedAt: new Date(), reviewOutcome: outcome },
+      // The note is stored with the review (ADR-059); before, it was discarded.
+      data: { reviewedBy: reviewerId, reviewedAt: new Date(), reviewOutcome: outcome, reviewNote: note ?? null },
     });
     return result.count === 1;
   }

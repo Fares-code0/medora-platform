@@ -349,7 +349,7 @@ export class ControlledAccessService {
     if (grant.requesterUserId === user.id) throw AppException.forbidden('You cannot review your own override');
     if (grant.kind !== 'EMERGENCY') throw AppException.conflict('Only an Emergency Override is reviewed');
     await this.access.transaction(async (tx) => {
-      if (!(await this.access.reviewGrant(tx, grant.id, user.id, input.outcome))) {
+      if (!(await this.access.reviewGrant(tx, grant.id, user.id, input.outcome, input.note))) {
         throw AppException.conflict('The override has already been reviewed');
       }
       await this.disclosures.recordIn(tx, {
