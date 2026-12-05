@@ -1,131 +1,177 @@
 # JRN-107: Nurse Role — No Dedicated User Workflow
 
-## A. Role overview
+## 1. Purpose and scope
 
-- **Authentication role:** `nurse`, a seeded backend role.
-- **Job position:** `StaffRole.NURSE` is also available for staff-roster records. This is separate from the user's authentication role.
-- **Status:** **BACKEND_ONLY / no nurse-specific end-user workflow**.
-- **Purpose and clinical responsibilities:** Not defined by a nurse-specific application workflow in the repository. Do not infer clinical duties from the role label or from mock roster entries.
-- **Applications:** No nurse web workspace; patient mobile app is patient-only and rejects nurse identities.
+This document records the current behavior of the seeded `nurse` authentication role without inventing nurse responsibilities or a workspace that is absent from the repository. It is intentionally a **no dedicated end-user workflow** journey.
 
-The nurse authentication role does not have a dedicated journey to share with Doctor, Reception or Laboratory: each has a different default grant set and role-specific screens that Nurse does not have. Nurse can share only generic backend staff authorization mechanics when an eligible per-user capability is explicitly granted. The repository does not establish a nurse-specific screen, dashboard, appointment, charting, prescribing, lab or messaging workflow.
+**Status:** `nurse` exists in the backend role table and as a staff-position value. It has no default permission grants, no public registration or invitation path, no web workspace, and is ineligible for the Patient app. Generic backend APIs could be reachable only through explicitly granted eligible capabilities and existing standing/resource checks; that does not constitute a Nurse product workflow.
 
-Evidence: `backend/prisma/seed/permissions.ts:130-158,217`; `backend/src/shared/authz/authz-policy.ts:62-71,105-143,174-182`; `frontend/src/types/auth/index.ts:15-18`; `frontend/src/app/router/index.tsx:215-355,408-464`; `patient-app/src/features/auth/eligibility.ts:61-67`.
+## 2. Role identity and access boundaries
 
-## B. Account lifecycle
+- **Authentication role:** `nurse` is a seeded role code.
+- **Job position:** `StaffRole.NURSE` is a roster/position value. It is distinct from authentication role and does not create login authority.
+- **Hospital affiliation:** Nurse is included in staff tenant-context handling; active affiliation may establish hospital standing. Department association is not a general authorization boundary.
+- **Default grants:** empty.
+- **Possible per-user grants:** a Platform Admin can grant/revoke eligible capabilities per individual; server-side nurse ceiling limits them. No role-wide nurse matrix editor exists.
+- **Clients:** web auth role union/route tree omits Nurse; patient app accepts only Patient.
 
-- **Public registration:** Not available for the `nurse` authentication role. Backend registration is a discriminated union of only `patient` and `doctor` (`backend/src/modules/auth/dto/register.schema.ts:127-179`); `RegistrationService` creates a doctor profile only for `doctor` and otherwise follows the patient-account path (`backend/src/modules/auth/services/registration.service.ts:124-151`).
-- **Professional category is not the auth role:** The doctor registration form's `professionalCategory` vocabulary includes `nurse`, but it still registers `role: 'doctor'`. It does not create a `nurse` authentication identity. Evidence: `backend/src/modules/auth/dto/register.schema.ts:108-115,150-179`; `frontend/src/features/auth/schemas/signup.ts:43-60,107-120`.
-- **Invitation:** The admin-invitation role enum excludes `nurse`; it accepts `admin`, `reception`, `laboratory`, `pharmacy` (`backend/src/modules/auth/dto/admin-invitation.schema.ts:29-53`).
-- **Existing-account assignment:** A platform administrator can change an existing user's role through the platform user service, which resolves a known stored role code. A unit test confirms assignment to `nurse` (`backend/src/modules/users/services/platform-user.service.ts:166-221`; `backend/src/modules/users/services/platform-user.service.spec.ts:180-198`).
-- **Hospital affiliation:** Nurse is included in the backend's staff-role set for tenant context. The API resolves an active `HospitalStaffAffiliation` at an active hospital; without it the context is `self` rather than hospital scope (`backend/src/shared/authz/tenant-context.resolver.ts:18-25,67-81`; `backend/src/shared/authz/permission-resolver.service.ts:76-88`).
-- **Seed fixture:** A demo nurse account and hospital staff affiliation exist; they are fixtures, not a public onboarding workflow (`backend/prisma/seed/demo-accounts.ts:202-208`; `backend/prisma/seed/multihospital.ts:307`).
-- **Email verification, password recovery, MFA, suspension and logout:** Shared identity/auth capabilities may apply, but no nurse-specific lifecycle or onboarding path is defined. The repository's supported login/session behavior is further limited by both clients' unsupported-role handling.
+Evidence: `backend/prisma/seed/permissions.ts:130-158,217`; `backend/prisma/schema/01-enums.prisma:665-673`; `backend/src/shared/authz/authz-policy.ts:105-143,174-182`; `frontend/src/types/auth/index.ts:15-18`; `patient-app/src/features/auth/eligibility.ts:61-67`.
 
-## C. Initial application entry
+## 3. Preconditions and actual account-entry paths
 
-1. If an account with role code `nurse` exists, the backend permission resolver treats it as an authentication principal; tests explicitly cover this role without a matrix column.
-2. The seed contains no nurse grants. The resolver returns an empty permission list by default; `@Can(...)` routes are consequently denied.
-3. If an authorized platform administrator sets a per-user override, the nurse category ceiling still limits effective permissions. Eligible capabilities are `patients.view`, `records.view`, `appointments.manageOwn`, `messages.send`, and `communications.viewMetadata`; none are granted by default.
-4. Staff standing is separately required for capabilities. Tenant context is derived from the nurse's active hospital affiliation and is limited to that hospital. A missing/ended affiliation means no hospital tenant.
-5. Backend login/session resolution can issue a token for the stored role, but the web client rejects `nurse` as unsupported and has no route tree. Patient mobile eligibility accepts only role `patient`; it does not provide a nurse screen.
+There are no supported public Nurse registration or Nurse invitation paths:
 
-Evidence: `backend/src/shared/authz/permission-resolver.service.spec.ts:373-405`; `backend/src/shared/authz/authz-policy.ts:105-143,174-182`; `backend/src/shared/authz/tenant-context.resolver.ts:18-25,67-81`; `backend/src/modules/auth/services/login.service.ts:289-313`; `frontend/src/api/endpoints/auth.ts:132-145`; `frontend/src/features/auth/pages/LoginPage.test.tsx:100-116`; `patient-app/src/features/auth/eligibility.ts:61-67`.
+1. Registration accepts only `patient` or `doctor`; choosing “nurse” as a Doctor professional category still creates a Doctor authentication role.
+2. The admin invitation allowlist includes `admin`, `reception`, `laboratory`, and `pharmacy`, not `nurse`.
+3. A Platform Admin can change an existing user's authentication role to `nurse`; a demo seed also has a Nurse account. Neither is a public Nurse onboarding journey.
+4. An Admin can separately establish a hospital staff affiliation. Account role and affiliation are different records and authority.
 
-## D. Dashboard and screens
-
-**No nurse dashboard or nurse screens are implemented.** The web SPA's authenticated role union and route workspaces include only Doctor, Administrator, Reception, Laboratory and Pharmacy. The patient app is not a fallback nurse workspace. A staff roster row, a nurse label in recipient search, mock clinical records naming a nurse, or a demo account is not a nurse workflow.
-
-The frontend does include `nurse` in staff-roster data types, mock clinic operations and colleague labels. Those are staff data/recipient representations, not an authenticated nurse route or permission grant. Evidence: `frontend/src/features/shared-domain/clinic-operations/types.ts:1-20`; `frontend/src/features/doctor/messaging/model/recipients.ts:14-18,55-64`; absence of `nurse` from `frontend/src/types/auth/index.ts:15-18` and `frontend/src/app/router/index.tsx:408-464`.
-
-## E. Backend capabilities and scope
-
-| Capability | Default nurse grant | May be granted per user? | Preconditions / limits |
-|---|---:|---|---|
-| Patient directory (`patients.view`) | No | Yes, within nurse ceiling | Staff standing and hospital tenant; non-doctor directory is masked and hospital-scoped by patient service. |
-| View records (`records.view`) | No | Yes, within nurse ceiling | Endpoint still applies its own resource/tenant checks; no nurse-specific record workflow or screen. |
-| Own appointments (`appointments.manageOwn`) | No | Yes, within nurse ceiling | Generic appointment route and service checks remain applicable; no nurse-specific appointment workflow is defined. |
-| Send messages (`messages.send`) | No | Yes, within nurse ceiling | Generic messaging membership/recipient checks remain applicable; there is no nurse-specific messaging workspace. |
-| View communication metadata | No | Yes, within nurse ceiling | Generic route checks still apply; message content is not included in the nurse ceiling. |
-| Reveal identity, edit records, prescribe, review labs, use AI, administer platform | No | **No** | These capabilities are outside the nurse ceiling; overrides do not bypass the server policy. |
-
-Evidence: empty seed bundle (`backend/prisma/seed/permissions.ts:217`); nurse ceiling (`backend/src/shared/authz/authz-policy.ts:105-143`); resolver grant and ceiling tests (`backend/src/shared/authz/permission-resolver.service.spec.ts:373-405`, `backend/src/modules/auth/services/permission.service.spec.ts:103-115`); staff-standing tests include nurse (`backend/src/shared/authz/permission-resolver.service.spec.ts:437-445`).
-
-This table lists possible API capabilities, not a working nurse application. A capability override alone does not create a dashboard, make an unsupported client accept the role, bypass route-specific authorization, or broaden patient/resource scope.
-
-## F. Decision points
-
-- Existing nurse account and active affiliation vs no/ended affiliation.
-- No effective grant (the default) vs an explicit per-user grant within the nurse ceiling.
-- Supported generic API route and matching hospital/resource scope vs 403 or scope denial.
-- Backend token issued vs web app refuses the role as unsupported; mobile rejects the non-patient role.
-- Account may be provisioned by an administrator vs public registration/invitation, neither of which supports nurse authentication role today.
-
-## G. Error handling and recovery
-
-- A nurse without an active affiliation has no hospital tenant and fails staff-standing checks for protected routes.
-- A nurse with no permission grants resolves to `[]`; capability-protected API operations are forbidden.
-- Attempts to use an unsupported role in the web client raise `UnsupportedRoleError`; login UI uses a generic no-workspace message. The patient app rejects nurse during eligibility.
-- No nurse-specific fallback route, dashboard, or recovery flow is implemented. An admin changing grants or role requires the existing shared auth/session lifecycle; it does not add a nurse UI.
-
-Evidence: `backend/src/shared/authz/permission-resolver.service.spec.ts:373-405`; `backend/src/shared/authz/tenant-context.resolver.ts:67-81`; `frontend/src/api/endpoints/auth.ts:132-145`; `frontend/src/features/auth/pages/LoginPage.test.tsx:100-116`; `patient-app/src/features/auth/eligibility.ts:61-67`.
-
-## H. End-to-end flowchart
+## 4. Stage 1 — Account provisioning boundary
 
 ```mermaid
 flowchart TD
-  Start[Existing nurse account] --> Provision{How is account created?}
-  Provision -->|Public registration| NoRegistration[Rejected: role is not in registration union]
-  Provision -->|Admin invitation| NoInvitation[Unavailable: nurse is not an invitation role]
-  Provision -->|Existing account role assignment or seed fixture| Login[Backend login]
-  Login --> Affiliation{Active hospital staff affiliation?}
-  Affiliation -->|No| NoStanding[No hospital tenant or staff standing]
-  Affiliation -->|Yes| Resolve[Resolve nurse permissions]
-  Resolve --> Grant{Effective permission granted?}
-  Grant -->|No: default| Denied[Capability route returns forbidden]
-  Grant -->|Yes, within nurse ceiling| API[Call generic API with resource checks]
-  API --> Scope{Hospital and resource scope pass?}
-  Scope -->|No| Denied
-  Scope -->|Yes| Result[Generic API operation succeeds]
-  Login --> Client{Client supports nurse workspace?}
-  Client -->|Web: no| WebDenied[Unsupported role; no nurse workspace]
-  Client -->|Patient app: no| MobileDenied[Patient-only eligibility rejects role]
-  Result --> NoScreen[No nurse-specific screen or journey]
-  NoRegistration --> End[No nurse end-user workflow]
-  NoInvitation --> End
+  Start[User needs Nurse identity] --> Path{Provisioning path}
+  Path -->|Public registration| Register[Registration permits Patient or Doctor only]
+  Path -->|Admin invitation| Invite[Invitation enum excludes Nurse]
+  Path -->|Existing account role change| Admin[Platform Admin assigns nurse role]
+  Path -->|Demo fixture| Seed[Seeded demo Nurse account]
+  Register --> NoAuth[No Nurse auth account created]
+  Invite --> NoAuth
+  Admin --> Affiliation{Active hospital affiliation?}
+  Seed --> Affiliation
+  Affiliation -->|No| NoStanding[No hospital staff standing]
+  Affiliation -->|Yes| Principal[Backend Nurse principal can be resolved]
+  NoAuth --> End[No supported Nurse onboarding]
   NoStanding --> End
-  Denied --> End
-  WebDenied --> End
-  MobileDenied --> End
-  NoScreen --> End
+  Principal --> End
 ```
 
-## I. Workflow table
+| Step | Actor | Preconditions | User Action | System Response | State Before | State After | Permission | UI Screen | API/Backend | Failure Case | Implementation Status |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Nurse applicant | None | Attempt public registration as Nurse | Registration schema rejects unsupported auth role; Doctor professional category does not create Nurse identity | Guest | No Nurse auth account | Public registration role union is `patient`/`doctor` | Signup | `POST /auth/register`; `register.schema.ts:127-179` | Validation rejection; Doctor category creates Doctor role instead | NOT_IMPLEMENTED |
+| 2 | Admin invitee / Platform Admin | Admin invitation flow | Invite a Nurse | Invitation role schema rejects/omits Nurse | No invitation | No Nurse invitation | Supported invite role allowlist | Accept invitation is not reached | `admin-invitation.schema.ts:29-53` | Unsupported role | NOT_IMPLEMENTED |
+| 3 | Platform Admin | Existing user; platform scope and user-role authority | Assign existing account role `nurse` | Updates existing account role and resolves role code | Existing account | Backend Nurse identity | `roles.manage`; platform-tier user update | Admin user page | `PATCH /admin/users/:userId`; `PlatformUserService` | Invalid target/role, wrong scope, existing-account requirement | BACKEND_ONLY |
+| 4 | Hospital Admin or Platform Admin | Nurse identity and target hospital in own scope | Start/end local staff affiliation | Establishes/ends staff standing independently of role assignment | No/current affiliation | Active/ended affiliation | `roles.manage`, hospital route and service scope | Admin staffing screen | `/hospitals/:hospitalId/staff-affiliations` | Wrong hospital, duplicate/invalid standing | BACKEND_ONLY |
 
-| Step | Actor | Preconditions | Action | Screen | Backend authorization / scope | Success state | Failure state | Status | Evidence |
-|---|---|---|---|---|---|---|---|---|---|
-| 1 | Nurse applicant | None | Attempt public registration as nurse | Signup | Registration schema accepts only patient/doctor | No nurse-auth account created | Validation rejection; nurse as doctor professional category would create a doctor role, not nurse | NOT_IMPLEMENTED | `backend/src/modules/auth/dto/register.schema.ts:127-179` |
-| 2 | Administrator | Existing user/account to assign; platform scope | Assign existing user role `nurse` | Platform user administration | Platform-tier user update; target role must exist | User role updated | Unauthorized scope, unknown role, or invalid target | BACKEND_ONLY | `backend/src/modules/users/services/platform-user.service.ts:166-221`; test `platform-user.service.spec.ts:180-198` |
-| 3 | Hospital Admin or Platform Admin | Nurse identity and target hospital; local hospital scope | Start staff affiliation | Hospital staffing | `@HospitalScope()` and same-hospital service checks | Active staff affiliation and hospital standing | Wrong hospital, inactive hospital, duplicate/invalid standing | BACKEND_ONLY | `backend/src/modules/hospitals/controllers/hospital-staffing.controller.ts:84-101`; `backend/src/shared/authz/tenant-context.resolver.ts:67-81` |
-| 4 | Nurse | Account can authenticate | Log in to backend | Login | Shared authentication; nurse role resolves with empty permissions by default | Backend session/token can be issued | Invalid credentials/account state; downstream clients may reject role | BACKEND_ONLY | `backend/src/shared/authz/permission-resolver.service.spec.ts:373-405`; `backend/src/modules/auth/services/login.service.ts:289-313` |
-| 5 | Nurse / Platform Admin | Active staff affiliation; a capability is deliberately granted | Call a supported generic staff API | No nurse UI | `@Can` capability, nurse ceiling, active standing, hospital/resource checks | Only the permitted generic operation is available | 403, missing standing, cross-hospital/resource denial; no role-specific UI | PARTIALLY_IMPLEMENTED | `backend/src/shared/authz/authz-policy.ts:105-143,174-182`; `backend/src/shared/authz/tenant-context.resolver.ts:67-81` |
-| 6 | Nurse | Backend login succeeds | Open web or patient app | Login / app bootstrap | Web role union is five staff roles; mobile admits patient only | No nurse application state | Web displays unsupported-role message; mobile eligibility refuses role | NOT_IMPLEMENTED | `frontend/src/api/endpoints/auth.ts:132-145`; `frontend/src/features/auth/pages/LoginPage.test.tsx:100-116`; `patient-app/src/features/auth/eligibility.ts:61-67` |
+Evidence: `backend/src/modules/auth/dto/register.schema.ts:127-179`; `admin-invitation.schema.ts:29-53`; `backend/src/modules/users/services/platform-user.service.ts:166-221`; `platform-user.service.spec.ts:180-198`; `backend/src/modules/hospitals/controllers/hospital-staffing.controller.ts:84-109`; demo data `backend/prisma/seed/demo-accounts.ts:202-208`.
 
-## J. Screen inventory
+## 5. Stage 2 — Backend authentication, permissions, and standing
 
-| Screen | Path |
-|---|---|
-| Nurse signup | None |
-| Nurse invitation / acceptance | None |
-| Nurse dashboard or web route tree | None |
-| Nurse mobile navigation | None |
-| Existing shared login / unsupported-role response | `frontend/src/features/auth/pages/LoginPage.tsx`; behavior test at `frontend/src/features/auth/pages/LoginPage.test.tsx:100-116` |
+```mermaid
+flowchart TD
+  Start[Existing Nurse account signs in] --> Auth{Credentials and account status valid?}
+  Auth -->|No| Refuse[Authentication refused]
+  Auth -->|Yes| Token[Backend can issue session/token]
+  Token --> Resolve[Resolve nurse permission grants]
+  Resolve --> Grant{Effective permission?}
+  Grant -->|No: default empty| Denied[Capability route denied]
+  Grant -->|Yes| Standing{Active hospital staff standing?}
+  Standing -->|No| Denied
+  Standing -->|Yes| Scope{Resource and hospital scope pass?}
+  Scope -->|No| Denied
+  Scope -->|Yes| Generic[Only eligible generic API action]
+  Refuse --> End[No Nurse workflow]
+  Denied --> End
+  Generic --> End[No Nurse-specific UI]
+```
 
-## K. Unimplemented functionality
+| Step | Actor | Preconditions | User Action | System Response | State Before | State After | Permission | UI Screen | API/Backend | Failure Case | Implementation Status |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | Nurse | Existing Nurse identity | Sign in | Backend validates account and can issue a token for the stored role | Unauthenticated | Backend session | Shared auth | Login | `/auth/login`, `/auth/session`; `LoginService` | Invalid password, inactive/locked/suspended account | BACKEND_ONLY for Nurse client usability |
+| 2 | Nurse | Authenticated principal | Call a capability-protected API | Resolver returns empty grants by default; route requiring a capability denies | No effective capabilities | 403/denied API operation | No default capability | No Nurse workspace | `PermissionResolverService`; `AuthorizationGuard` | Missing grant => 403; missing scope may fail closed | IMPLEMENTED authorization |
+| 3 | Platform Admin / Nurse | Existing account; role ceiling and hospital-standing rules | Admin grants eligible capability; Nurse calls matching generic API | Resolver combines grants with nurse ceiling, active standing, then service/resource checks | No grant or existing grant | Narrow per-user capability or denied operation | Platform-scope override endpoint; Nurse ceiling still applies | Admin per-user permissions; no Nurse UI | `/users/:userId/permissions`; `PermissionResolverService` | Out-of-ceiling capability, no affiliation, resource/hospital mismatch | BACKEND_ONLY; no role-specific workflow |
 
-- No dedicated nurse user journey after account provisioning.
-- No nurse public-registration or invitation path.
-- No nurse web workspace, mobile workspace, dashboard, navigation or role-specific screens.
-- No default nurse permissions and no nurse role-wide matrix editor; per-user grants are limited to the nurse ceiling.
-- Generic API capabilities must not be interpreted as a complete nurse workflow. Product decisions are needed before describing nurse responsibilities or enabling a nurse-facing app.
+Nurse ceiling currently permits, if explicitly granted, `patients.view`, `records.view`, `appointments.manageOwn`, `messages.send`, and `communications.viewMetadata`. These are **not defaults** and do not bypass endpoint-specific scope/relationship checks. It excludes patient identity reveal, record editing, prescriptions, lab review, AI, and administration. Evidence: `backend/src/shared/authz/authz-policy.ts:105-143`; resolver tests `permission-resolver.service.spec.ts:373-405,437-445`.
 
+## 6. Stage 3 — Supported-client checks
+
+```mermaid
+flowchart TD
+  Start[Backend login/session succeeds] --> Client{Choose standard client}
+  Client -->|Staff web SPA| WebRole{Role in supported union?}
+  Client -->|Patient app| PatientRole{Role is patient?}
+  WebRole -->|No: nurse omitted| WebDenied[Show unsupported role/no workspace]
+  WebRole -->|Yes| StaffShell[Open supported staff shell]
+  PatientRole -->|No| MobileDenied[End session and show AccessDenied]
+  PatientRole -->|Yes| PatientTabs[Open patient tabs]
+  WebDenied --> End[No Nurse workspace]
+  MobileDenied --> End
+  StaffShell --> End
+  PatientTabs --> End
+```
+
+**Current outcome:** The backend may authenticate the identity, but the web SPA rejects the role as unsupported and has no Nurse dashboard or route tree. Patient mobile explicitly rejects non-Patient accounts. No fallback Doctor, Reception, or Laboratory journey is appropriate because their grants and screens differ.
+
+Evidence: `frontend/src/api/endpoints/auth.ts:132-145`; `frontend/src/features/auth/pages/LoginPage.test.tsx:100-116`; `frontend/src/types/auth/index.ts:15-18`; `frontend/src/app/router/index.tsx:215-355,408-464`; `patient-app/src/features/auth/eligibility.ts:61-67`.
+
+## 7. Stage 4 — What a Nurse account can and cannot do
+
+| Capability | Default Nurse access | Possible per-user grant? | Boundary / actual workflow |
+|---|---|---|---|
+| Patient directory (`patients.view`) | No | Yes, within ceiling | Hospital standing and patient-service masking/scope apply; no Nurse UI. |
+| Read records (`records.view`) | No | Yes, within ceiling | Endpoint-specific resource checks remain; no Nurse record screen. |
+| Own appointments (`appointments.manageOwn`) | No | Yes, within ceiling | Generic appointment authorization applies; no Nurse-specific appointment workflow. |
+| Send messages (`messages.send`) | No | Yes, within ceiling | Conversation membership/recipient checks remain; no Nurse workspace. |
+| Communication metadata | No | Yes, within ceiling | Metadata only; does not grant message-content oversight. |
+| Reveal patient identity, edit records, prescribe, review labs, use AI, administer platform | No | No | Outside Nurse ceiling; overrides do not bypass server policy. |
+| Create accounts/invitations | No | No | No Nurse registration/invitation flow. |
+| Use staff web or mobile workspace | No | No | Unsupported role/client. |
+
+## 8. Stage 5 — Session lifecycle and failure handling
+
+```mermaid
+flowchart TD
+  Start[Existing Nurse session] --> Request[Call generic protected endpoint]
+  Request --> Check{Token/account/grant/standing current?}
+  Check -->|No| AuthError[401, 403, or scope denial]
+  Check -->|Yes| Client{Supported client workspace?}
+  Client -->|No| NoUI[No screen to continue task]
+  Client -->|Yes| Scope{Resource checks pass?}
+  Scope -->|No| Denied[403 or concealed 404]
+  Scope -->|Yes| Result[Return only permitted API result]
+  AuthError --> End[Shared recovery or re-login]
+  NoUI --> End
+  Denied --> End
+  Result --> End
+```
+
+- Missing/ended hospital affiliation removes staff standing; protected APIs deny the operation.
+- Empty default grant list means capability routes are denied. A per-user grant still cannot exceed the Nurse ceiling.
+- Web login can report an unsupported role/workspace; mobile's ineligible state terminates the non-Patient session.
+- Changing grants or role uses shared session invalidation/resolution; it does not create a Nurse UI.
+
+## 9. Database entities and lifecycle
+
+- Authentication identity is a `User` referencing the role lookup; the role code is `nurse`.
+- Staff position is a separate `StaffRole.NURSE` enum value.
+- Hospital standing is a separate `HospitalStaffAffiliation` association; it can be active/ended independently of role.
+- User-specific grants are separate permission rows; a grant remains capped by the category ceiling at runtime.
+- Seeded demo account/affiliation is fixture data, not evidence of supported onboarding.
+
+Evidence: `backend/prisma/schema/03-identity.prisma:43-85,218-`; `01-enums.prisma:665-673`; `14-multihospital.prisma:62-86`; `backend/prisma/seed/permissions.ts:217`; `backend/prisma/seed/demo-accounts.ts:202-208`.
+
+## 10. End state, implementation classification, and product limitation
+
+| Journey stage | Status | Verified outcome |
+|---|---|---|
+| Public Nurse registration | NOT_IMPLEMENTED | Registration union only accepts Patient/Doctor. |
+| Nurse invitation | NOT_IMPLEMENTED | Invitation allowlist omits Nurse. |
+| Existing account role assignment | BACKEND_ONLY | Platform Admin can assign Nurse role to an existing account. |
+| Hospital affiliation | BACKEND_ONLY | Admin can establish local staff standing. |
+| Backend authentication | BACKEND_ONLY | Backend can resolve a Nurse principal/session. |
+| Default permission grants | IMPLEMENTED as empty | Protected capability routes deny by default. |
+| Per-user eligible permission overrides | PARTIALLY_IMPLEMENTED | Platform-admin grant/revoke is possible within Nurse ceiling; no role matrix column. |
+| Web workspace | NOT_FOUND | No Nurse route tree/dashboard; client rejects role. |
+| Patient mobile workspace | NOT_FOUND | Patient-only eligibility refuses Nurse. |
+| Nurse clinical/operational duties | NEEDS_VERIFICATION / NOT_FOUND | No Nurse-specific workflow defines responsibilities; do not infer them from title, fixtures, or generic APIs. |
+
+Product decisions are needed before describing Nurse responsibilities, role-wide permission behavior, or a Nurse client workspace. See [roles and permissions](../01-roles-and-permissions.md#nurse) and [product-owner decisions](../09-product-owner-decisions.md).
+
+## 11. Source evidence and related documentation
+
+- Role and grants: `backend/prisma/seed/permissions.ts:130-158,217`; `backend/src/shared/authz/authz-policy.ts:105-143`
+- Provisioning: `backend/src/modules/auth/dto/register.schema.ts:127-179`; `admin-invitation.schema.ts:29-53`; `backend/src/modules/users/services/platform-user.service.ts:166-221`
+- Scope: `backend/src/shared/authz/tenant-context.resolver.ts:18-25,67-81`; `backend/prisma/schema/14-multihospital.prisma:62-86`
+- Client denial: `frontend/src/types/auth/index.ts:15-18`; `frontend/src/api/endpoints/auth.ts:132-145`; `frontend/src/features/auth/pages/LoginPage.test.tsx:100-116`; `patient-app/src/features/auth/eligibility.ts:61-67`
+- Authorization tests: `backend/src/shared/authz/permission-resolver.service.spec.ts:373-405,437-445`
+- See [README role index](../README.md#user-journey-index-and-authentication-roles), [screen inventory](../05-screen-inventory.md), [administrative hierarchy](../01-administrative-hierarchy.md), and [implementation gaps](../08-implementation-gaps.md)
