@@ -4,8 +4,10 @@ import { DatabaseModule } from '../../shared/database';
 
 import { AdministrationController } from './controllers/administration.controller';
 import { JobsController } from './controllers/jobs.controller';
+import { PatientDepartmentController } from './controllers/patient-department.controller';
 import { DirectoryRepository } from './repositories/directory.repository';
 import { OperationsRepository } from './repositories/operations.repository';
+import { PatientDepartmentRepository } from './repositories/patient-department.repository';
 import { DirectoryService } from './services/directory.service';
 import { JobsService } from './services/jobs.service';
 import { OperationsService } from './services/operations.service';
@@ -44,12 +46,13 @@ import { OverviewService } from './services/overview.service';
  */
 @Module({
   imports: [DatabaseModule],
-  controllers: [AdministrationController, JobsController],
+  controllers: [AdministrationController, JobsController, PatientDepartmentController],
   providers: [
     DirectoryService,
     DirectoryRepository,
     OperationsService,
     OperationsRepository,
+    PatientDepartmentRepository,
     OverviewService,
     JobsService,
   ],

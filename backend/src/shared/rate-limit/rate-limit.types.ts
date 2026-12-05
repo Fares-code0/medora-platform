@@ -13,8 +13,12 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
  * `patient_ai` (ADR-050): patient assistant sends, counted apart from the
  * credential routes so a chat cannot spend a login allowance. Same
  * max / window as `auth` (RATE_LIMIT_AUTH_*), off unless RATE_LIMIT_ENABLED.
+ *
+ * `ai_doctor` (M-8): the clinician assistant's send route, per account
+ * (RATE_LIMIT_AI_DOCTOR_*), off unless RATE_LIMIT_ENABLED. Every send can
+ * reach a paid provider; see `PRINCIPAL_KEYED_BUCKETS`.
  */
-export type RateLimitBucket = 'auth' | 'patient_ai' | 'patient_booking' | 'account_link';
+export type RateLimitBucket = 'auth' | 'patient_ai' | 'patient_booking' | 'account_link' | 'ai_doctor';
 
 /**
  * Buckets counted per **authenticated user**, not per client address (#78).
@@ -24,8 +28,15 @@ export type RateLimitBucket = 'auth' | 'patient_ai' | 'patient_booking' | 'accou
  * link route, per staff account (a hospital's desks share one egress
  * address). Counted by `PrincipalRateLimitGuard`, which runs after the
  * access-token guard; `RateLimitGuard` (before it) skips them.
+ *
+ * `ai_doctor` (M-8): per clinician account, because a hospital's doctors
+ * share one egress address and a per-address count would throttle a whole
+ * ward together. Principal-keyed but **not** protected: when no counter at
+ * all can answer it fails open like `patient_ai`, so a Redis outage does not
+ * also take the assistant down (the concurrency guard and the gateway's
+ * circuit breaker still bound it).
  */
-export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = ['patient_booking', 'account_link'];
+export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = ['patient_booking', 'account_link', 'ai_doctor'];
 
 /**
  * Buckets that are never allowed to run unlimited (owner decision D2). A

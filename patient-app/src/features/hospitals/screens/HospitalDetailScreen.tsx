@@ -2,7 +2,18 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
-import { AsyncBoundary, Badge, Button, Card, Divider, Screen, Section, Text } from '@/components';
+import { isolate } from '@/accessibility/bidi';
+import {
+  AsyncBoundary,
+  Badge,
+  Button,
+  Card,
+  Divider,
+  ListItem,
+  Screen,
+  Section,
+  Text,
+} from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
 import { dial, isDialable, openMap } from '@/features/emergency/dial';
 import { useT } from '@/i18n';
@@ -122,11 +133,36 @@ export function HospitalDetailScreen({ navigation, route }: Props) {
 
             {data.departments.length === 0 ? null : (
               <Section title={t('hospital.departments')}>
-                <View style={[styles.wrap, { columnGap: theme.space[2], rowGap: theme.space[2] }]}>
-                  {data.departments.map((department) => (
-                    <Badge key={department.id} label={department.name} tone="primary" />
+                {/*
+                  Each department opens that department's doctors AT THIS
+                  hospital. `data.id` is the id the server sent, the same
+                  value "Find doctors here" filters by; it is a discovery
+                  filter, never a booking selector.
+                */}
+                <Card padded={false} testID="hospital-departments">
+                  {data.departments.map((department, index) => (
+                    <View key={department.id}>
+                      {index === 0 ? null : <Divider />}
+                      <View style={{ paddingHorizontal: theme.space[4] }}>
+                        <ListItem
+                          title={isolate(department.name)}
+                          testID={`hospital-department-${department.id}`}
+                          accessibilityHint={t('hospital.department.hint', {
+                            hospital: isolate(data.name),
+                          })}
+                          onPress={() =>
+                            navigation.navigate('Department', {
+                              departmentId: department.id,
+                              departmentName: department.name,
+                              hospitalId: data.id,
+                              hospitalName: data.name,
+                            })
+                          }
+                        />
+                      </View>
+                    </View>
                   ))}
-                </View>
+                </Card>
               </Section>
             )}
 
