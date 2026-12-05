@@ -16,7 +16,7 @@ import {
 } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
-import { Skeleton } from '@/components/feedback';
+import { ErrorState, Skeleton } from '@/components/feedback';
 import {
   Avatar,
   Button,
@@ -26,7 +26,8 @@ import {
   Tooltip,
   type MenuEntry,
 } from '@/components/ui';
-import type { ChatMessage, Conversation } from '@/features/shared-domain/conversations';
+import { ME_ID, type ChatMessage, type Conversation } from '@/features/shared-domain/conversations';
+import { useT } from '@/i18n';
 import { copyText } from '@/utils/clipboard';
 import { cn } from '@/utils/cn';
 import { dayDiffFromToday, formatDate } from '@/utils/dates';
@@ -36,7 +37,9 @@ import {
   useDeliverReplyMutation,
   useMarkConversationReadMutation,
   useSendMessageMutation,
+  useThreadQuery,
   useUpdateConversationMutation,
+  threadMessages,
 } from '../api/useMessagingQueries';
 import {
   PRESENCE_META,
@@ -67,6 +70,17 @@ function dayLabel(iso: string): string {
   if (diff === 0) return 'Today';
   if (diff === -1) return 'Yesterday';
   return formatDate(iso);
+}
+
+/**
+ * A send the server refused, held by the screen (live: the server keeps
+ * nothing it refused). Its key is the intent's `Idempotency-Key`, reused by
+ * Retry, so a send the network lost after the server took it is not posted
+ * twice.
+ */
+interface FailedSend {
+  readonly message: ChatMessage;
+  readonly key: string;
 }
 
 interface TimelineEntry {
@@ -113,6 +127,9 @@ export function ChatWorkspace({
   onDeleted,
 }: ChatWorkspaceProps) {
   const { toast } = useToast();
+  const t = useT();
+  const { capabilities } = messagingService;
+  const thread = useThreadQuery(conversation.id);
   const send = useSendMessageMutation();
   const reply = useDeliverReplyMutation();
   const update = useUpdateConversationMutation();
@@ -123,6 +140,7 @@ export function ChatWorkspace({
   const [earlierRevealed, setEarlierRevealed] = useState(false);
   const [earlierLoading, setEarlierLoading] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [failedSends, setFailedSends] = useState<readonly FailedSend[]>([]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const typingTimer = useRef<number | null>(null);
@@ -139,6 +157,7 @@ export function ChatWorkspace({
     markedReadFor.current = conversation.id;
     setEarlierRevealed(false);
     setTyping(false);
+    setFailedSends([]);
     if (conversation.unreadCount > 0) markRead.mutate(conversation.id);
   }, [conversation.id, conversation.unreadCount, markRead]);
 
@@ -149,18 +168,27 @@ export function ChatWorkspace({
     [],
   );
 
-  const timeline = useMemo(() => buildTimeline(conversation.messages), [conversation.messages]);
+  const messages = useMemo(() => {
+    const loaded = threadMessages(thread.data?.pages);
+    return failedSends.length === 0
+      ? loaded
+      : [...loaded, ...failedSends.map((entry) => entry.message)];
+  }, [thread.data?.pages, failedSends]);
+  const timeline = useMemo(() => buildTimeline(messages), [messages]);
   const hiddenCount = earlierRevealed ? 0 : Math.max(timeline.length - VISIBLE_TAIL, 0);
   const visible = hiddenCount > 0 ? timeline.slice(hiddenCount) : timeline;
 
   // Keep the newest message in view when the thread grows or typing shows.
-  const messageCount = conversation.messages.length;
+  const messageCount = messages.length;
   useEffect(() => {
     const node = scrollRef.current;
     if (node !== null) node.scrollTop = node.scrollHeight;
   }, [messageCount, typing, conversation.id, earlierRevealed]);
 
   const scheduleReply = useCallback(() => {
+    // The demo's canned counterpart. A live reply is a real message that
+    // arrives on the next poll — never a typing indicator nobody is behind.
+    if (!capabilities.simulatedReplies) return;
     setTyping(true);
     if (typingTimer.current !== null) window.clearTimeout(typingTimer.current);
     typingTimer.current = window.setTimeout(() => {
@@ -168,15 +196,46 @@ export function ChatWorkspace({
       setTyping(false);
       reply.mutate(conversation.id);
     }, TYPING_MS);
-  }, [conversation.id, reply]);
+  }, [capabilities.simulatedReplies, conversation.id, reply]);
 
   const handleSend = useCallback(
-    (body: string, attempt: number) => {
+    (body: string, attempt: number, key: string = crypto.randomUUID()) => {
       send.mutate(
-        { conversationId: conversation.id, body, attempt },
         {
-          onSuccess: scheduleReply,
+          conversationId: conversation.id,
+          body,
+          attempt,
+          idempotencyKey: key,
+          clearDraft: conversation.draft !== '',
+        },
+        {
+          onSuccess: () => {
+            setFailedSends((current) => current.filter((entry) => entry.key !== key));
+            scheduleReply();
+          },
           onError: () => {
+            if (!capabilities.keepsFailedSends) {
+              setFailedSends((current) =>
+                current.some((entry) => entry.key === key)
+                  ? current
+                  : [
+                      ...current,
+                      {
+                        key,
+                        message: {
+                          // Not `localId`: that lives in the demo store, which a production
+                          // bundle must not carry (scripts/mock-boundary.ts).
+                          id: `failed-${key}`,
+                          authorId: ME_ID,
+                          kind: 'text',
+                          body,
+                          sentAt: new Date().toISOString(),
+                          status: 'failed',
+                        },
+                      },
+                    ],
+              );
+            }
             toast({
               variant: 'error',
               title: 'Message not delivered',
@@ -186,7 +245,14 @@ export function ChatWorkspace({
         },
       );
     },
-    [conversation.id, scheduleReply, send, toast],
+    [
+      capabilities.keepsFailedSends,
+      conversation.draft,
+      conversation.id,
+      scheduleReply,
+      send,
+      toast,
+    ],
   );
 
   const copyMessage = useCallback(
@@ -198,13 +264,22 @@ export function ChatWorkspace({
     [toast],
   );
 
-  const retryMessage = useCallback((body: string) => handleSend(body, 1), [handleSend]);
+  // A held failed copy retries under its own intent's key; the demo store
+  // flips its own failed copy by body.
+  const retryMessage = useCallback(
+    (body: string) => {
+      const held = failedSends.find((entry) => entry.message.body === body);
+      handleSend(body, 1, held?.key);
+    },
+    [failedSends, handleSend],
+  );
 
   const menuEntries: readonly MenuEntry[] = [
     {
       id: 'mark-unread',
-      label: 'Mark as unread',
+      label: capabilities.markUnread ? 'Mark as unread' : t('messaging.unavailable.markUnread'),
       icon: MailOpen,
+      disabled: !capabilities.markUnread,
       onSelect: () => update.mutate({ id: conversation.id, patch: { unreadCount: 1 } }),
     },
     {
@@ -230,16 +305,19 @@ export function ChatWorkspace({
     { type: 'separator', id: 'sep' },
     {
       id: 'delete',
-      label: 'Delete conversation',
+      label: capabilities.deleteConversation
+        ? 'Delete conversation'
+        : t('messaging.unavailable.deleteMenu'),
       icon: Trash2,
       destructive: true,
+      disabled: !capabilities.deleteConversation,
       onSelect: () => setConfirmDelete(true),
     },
   ];
 
   const presenceLine = direct
     ? `${PRESENCE_META[direct.presence].label} · ${direct.department}`
-    : `${String(contacts.length + 1)} participants`;
+    : `${String(conversation.participantIds.length + 1)} participants`;
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -306,7 +384,21 @@ export function ChatWorkspace({
         aria-label={`Messages with ${title}`}
         className="min-h-0 flex-1 overflow-y-auto scroll-smooth bg-background pb-4 [scrollbar-width:thin]"
       >
-        {hiddenCount > 0 ? (
+        {thread.isPending ? (
+          <div className="flex flex-col gap-2 px-4 pt-3" aria-hidden="true">
+            <Skeleton className="h-10 w-3/5 rounded-surface" />
+            <Skeleton className="ms-auto h-10 w-2/5 rounded-surface" />
+            <Skeleton className="h-10 w-1/2 rounded-surface" />
+          </div>
+        ) : thread.isError ? (
+          <div className="p-4">
+            <ErrorState
+              title={t('messaging.thread.loadError')}
+              error={thread.error}
+              onRetry={() => void thread.refetch()}
+            />
+          </div>
+        ) : hiddenCount > 0 ? (
           <div className="flex justify-center pt-3">
             <Button
               variant="ghost"
@@ -322,6 +414,18 @@ export function ChatWorkspace({
               }}
             >
               Show {hiddenCount} earlier message{hiddenCount === 1 ? '' : 's'}
+            </Button>
+          </div>
+        ) : thread.hasNextPage ? (
+          <div className="flex justify-center pt-3">
+            <Button
+              variant="ghost"
+              size="sm"
+              leadingIcon={ChevronUp}
+              loading={thread.isFetchingNextPage}
+              onClick={() => void thread.fetchNextPage()}
+            >
+              {t('messaging.thread.loadEarlier')}
             </Button>
           </div>
         ) : (
@@ -380,10 +484,17 @@ export function ChatWorkspace({
       </div>
 
       {/* ── Composer ───────────────────────────────────────────── */}
+      {conversation.readOnly === true ? (
+        <p className="border-t border-border bg-surface-sunken px-4 py-2 text-caption text-text-secondary">
+          {t('messaging.thread.readOnly')}
+        </p>
+      ) : null}
       <MessageComposer
         key={conversation.id}
         draft={conversation.draft}
         sending={send.isPending}
+        disabled={conversation.readOnly === true}
+        demoHint={capabilities.demoHints}
         onSend={(body) => handleSend(body, 0)}
         onDraftChange={(draft) => messagingService.saveDraft(conversation.id, draft)}
       />

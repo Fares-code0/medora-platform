@@ -10,9 +10,11 @@ import {
 
 import { Avatar, Badge, Button, Divider, Drawer, Switch } from '@/components/ui';
 import type { Conversation } from '@/features/shared-domain/conversations';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 import { relativeDayLabel } from '@/utils/dates';
 
+import { threadMessages, useThreadQuery } from '../api/useMessagingQueries';
 import {
   PRESENCE_META,
   ROLE_LABELS,
@@ -38,6 +40,11 @@ export interface ConversationDetailsDrawerProps {
   onToggleMute: () => void;
   onToggleArchive: () => void;
   onDelete: () => void;
+  /**
+   * False where the transport cannot delete a conversation (live: no route,
+   * patient threads keep their history) — the button is disabled and says why.
+   */
+  canDelete?: boolean;
 }
 
 function SectionLabel({ children }: { children: string }) {
@@ -56,11 +63,18 @@ export function ConversationDetailsDrawer({
   onToggleMute,
   onToggleArchive,
   onDelete,
+  canDelete = true,
 }: ConversationDetailsDrawerProps) {
+  const t = useT();
   const contacts = conversationContacts(conversation, contactIndex);
-  const files = sharedAttachments(conversation, 'file');
-  const media = sharedAttachments(conversation, 'image');
-  const links = sharedLinks(conversation);
+  // Shared assets come from the thread as loaded, not the list row — a live
+  // row carries only its latest message. Same cache entry as the open thread.
+  const thread = useThreadQuery(conversation.id);
+  const loaded = threadMessages(thread.data?.pages);
+  const withThread = loaded.length > 0 ? { ...conversation, messages: loaded } : conversation;
+  const files = sharedAttachments(withThread, 'file');
+  const media = sharedAttachments(withThread, 'image');
+  const links = sharedLinks(withThread);
 
   return (
     <Drawer
@@ -188,9 +202,21 @@ export function ConversationDetailsDrawer({
           >
             {conversation.archived ? 'Restore from archive' : 'Archive conversation'}
           </Button>
-          <Button variant="destructive-secondary" size="sm" leadingIcon={Trash2} onClick={onDelete}>
+          <Button
+            variant="destructive-secondary"
+            size="sm"
+            leadingIcon={Trash2}
+            onClick={onDelete}
+            disabled={!canDelete}
+            aria-describedby={canDelete ? undefined : 'conversation-delete-unavailable'}
+          >
             Delete conversation
           </Button>
+          {canDelete ? null : (
+            <p id="conversation-delete-unavailable" className="text-caption text-text-secondary">
+              {t('messaging.unavailable.delete')}
+            </p>
+          )}
         </div>
       </div>
     </Drawer>
