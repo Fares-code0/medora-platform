@@ -307,9 +307,16 @@ describe('Exceptional Access (Break-Glass)', () => {
     const review = await request(harness.server)
       .post(`/api/v1/exceptional-access/${grant.id}/review`)
       .set(as(hospitalAdminA))
-      .send({ outcome: 'JUSTIFIED' });
+      .send({ outcome: 'JUSTIFIED', note: 'Unconscious on arrival; override justified' });
     expect(review.status, JSON.stringify(review.body)).toBe(200);
     expect(dataOf<{ reviewOutcome: string }>(review).reviewOutcome).toBe('JUSTIFIED');
+    // ADR-059: the reviewer's note is kept with the review (it used to be discarded).
+    const reviewed = await harness.prisma.exceptionalAccessGrant.findUniqueOrThrow({
+      where: { id: grant.id },
+      select: { reviewNote: true, reviewedAt: true },
+    });
+    expect(reviewed.reviewNote).toBe('Unconscious on arrival; override justified');
+    expect(reviewed.reviewedAt).not.toBeNull();
   });
 
   it('refuses a doctor without clinical standing', async () => {

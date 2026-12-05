@@ -1549,6 +1549,30 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
   });
 });
 
+/**
+ * ADR-059 (20261206161000): controlled access reaches only the approved data
+ * categories. The fixtures below grant every category; a table reads under
+ * the grant only if a category names it (children follow their parent, and
+ * the patient-identity tables follow `patients`, i.e. `identity`). Every other
+ * clinical table is deny-by-default.
+ */
+const ALL_CATEGORIES = "ARRAY['identity','records','labs','prescriptions','allergies']";
+const CATEGORY_OF: Readonly<Record<string, string>> = {
+  hospital_medical_records: 'identity',
+  medical_records: 'records',
+  lab_orders: 'labs',
+  prescriptions: 'prescriptions',
+  patient_allergies: 'allergies',
+};
+function controlledCategory(table: Table): string | null {
+  if (table.kind === 'identity') return 'identity';
+  const root = table.kind === 'child' ? table.name.replace(/_.*$/, '') : table.name;
+  if (table.kind === 'child') {
+    return { record: 'records', lab: 'labs', prescription: 'prescriptions' }[root] ?? null;
+  }
+  return CATEGORY_OF[root] ?? null;
+}
+
 describe.each([
   [
     'an ACTIVE exceptional-access grant',
@@ -1559,7 +1583,7 @@ describe.each([
            (id, kind, requester_user_id, hospital_id, patient_id, hospital_medical_record_id, categories,
             reason, status, requires_approval, approver_user_id, reauthenticated_at, duration_minutes,
             starts_at, expires_at, updated_at)
-         VALUES ($1, 'EXCEPTIONAL', $2, $3, $4, $5, ARRAY['records'], 'Emergency transfer of care',
+         VALUES ($1, 'EXCEPTIONAL', $2, $3, $4, $5, ${ALL_CATEGORIES}, 'Emergency transfer of care',
                  'ACTIVE', true, $6, now(), 30, now() - interval '1 minute', now() + interval '29 minutes', now())`,
         [grant, id.requesterB, id.hospitalA, id.patientA, id.hmrA, id.approverA],
       );
@@ -1576,7 +1600,7 @@ describe.each([
            (id, requester_user_id, requester_hospital_id, target_hospital_id, patient_id,
             hospital_medical_record_id, requested_items, reason, status, approved_items, decided_by, decided_at,
             share_expires_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, ARRAY['labs'], 'Continuity of care request', 'APPROVED', ARRAY['labs'],
+         VALUES ($1, $2, $3, $4, $5, $6, ${ALL_CATEGORIES}, 'Continuity of care request', 'APPROVED', ${ALL_CATEGORIES},
                  $7, now(), now() + interval '1 day', now())`,
         [request, id.requesterB, id.hospitalB, id.hospitalA, id.patientA, id.hmrA, id.approverA],
       );
@@ -1605,9 +1629,11 @@ describe.each([
     });
 
     it.each(TABLES.map((t) => [t.name, t] as const))(
-      '%s: B reads A’s row; INSERT, UPDATE and DELETE are refused',
+      '%s: B reads A’s row only if a granted category names it; INSERT, UPDATE and DELETE are refused',
       async (_name, table) => {
-        expect(await attempt(staffB, select(table).sql, select(table).params)).toEqual(ONE_ROW);
+        expect(await attempt(staffB, select(table).sql, select(table).params)).toEqual(
+          controlledCategory(table) === null ? NO_ROWS : ONE_ROW,
+        );
         const insert = probeInsert(table);
         const inserted = await attempt(staffB, insert.sql, insert.params);
         expect(refusedInsert(table.name), table.name).toContain(inserted.code);

@@ -225,7 +225,7 @@ beforeAll(async () => {
        (id, kind, requester_user_id, hospital_id, patient_id, hospital_medical_record_id, categories,
         reason, status, requires_approval, approver_user_id, reauthenticated_at, duration_minutes,
         starts_at, expires_at, updated_at)
-     VALUES ($1, 'EXCEPTIONAL', $2, $3, $4, $5, ARRAY['records'], 'Emergency transfer of care',
+     VALUES ($1, 'EXCEPTIONAL', $2, $3, $4, $5, ARRAY['identity','records','labs'], 'Emergency transfer of care',
              'ACTIVE', true, $6, now(), 30, now() - interval '1 minute', now() + interval '29 minutes', now())`,
     [ids.grant, ids.doctorUserB, ids.hospitalA, ids.patientA, ids.hmrA, ids.doctorUserA],
   );
