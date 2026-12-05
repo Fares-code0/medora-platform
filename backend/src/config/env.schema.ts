@@ -274,6 +274,40 @@ export const envSchema = z.object({
   // not exist until M16. `/health` reports `ai: unconfigured` until then.
   AI_PROVIDER: z.string().optional(),
   AI_API_KEY: z.string().optional(),
+  /**
+   * Resilience around whatever adapter is bound behind `AI_GATEWAY`
+   * (traceability M-8, `shared/ai/resilient-ai-gateway.ts`). Provider-
+   * independent guardrails, not product rules: no source states them, and
+   * none has been measured against a real provider (none is approved).
+   *
+   * - `AI_GATEWAY_DEADLINE_MS` — one generation, first byte to last token,
+   *   retries and backoff included. Past it the stream ends `error`
+   *   (`timeout`), keeping any partial answer.
+   * - `AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS` — per attempt, request to first
+   *   delta. Must not exceed the deadline.
+   * - `AI_GATEWAY_MAX_RETRIES` — extra attempts for a *retryable* failure,
+   *   and only before the first delta was emitted (0 disables retries).
+   * - `AI_GATEWAY_RETRY_BASE_DELAY_MS` / `AI_GATEWAY_RETRY_MAX_DELAY_MS` —
+   *   exponential backoff with full jitter between those attempts.
+   * - `AI_GATEWAY_BREAKER_FAILURE_THRESHOLD` — consecutive failed
+   *   generations that open the circuit (fail fast, `circuit_open`).
+   * - `AI_GATEWAY_BREAKER_COOLDOWN_MS` — how long it stays open before one
+   *   half-open probe is let through.
+   */
+  AI_GATEWAY_DEADLINE_MS: positiveInt.max(600_000).default(120_000),
+  AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS: positiveInt.max(600_000).default(20_000),
+  AI_GATEWAY_MAX_RETRIES: z.coerce.number().int().min(0).max(5).default(2),
+  AI_GATEWAY_RETRY_BASE_DELAY_MS: positiveInt.max(60_000).default(250),
+  AI_GATEWAY_RETRY_MAX_DELAY_MS: positiveInt.max(60_000).default(4_000),
+  AI_GATEWAY_BREAKER_FAILURE_THRESHOLD: positiveInt.max(100).default(5),
+  AI_GATEWAY_BREAKER_COOLDOWN_MS: positiveInt.max(3_600_000).default(30_000),
+  /**
+   * Doctor assistant sends one account may have streaming at once on this
+   * instance (M-8). A further send answers 429 `rate_limited` before
+   * anything is written. Per instance, like the in-memory rate-limit
+   * fallback: it bounds one process's provider fan-out, not a global count.
+   */
+  AI_DOCTOR_MAX_CONCURRENT_GENERATIONS: positiveInt.max(20).default(2),
 
   // ── Communication content-access policy (ADR-006, M20.7) ─────────────
   // Second-admin approval: the project owner decided **self-serve plus a
@@ -445,6 +479,15 @@ export const envSchema = z.object({
   RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: positiveInt.default(60),
   RATE_LIMIT_ACCOUNT_LINK_MAX: positiveInt.default(10),
   RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: positiveInt.default(60),
+  /**
+   * Per-**user** limit on the doctor assistant's send route (`ai_doctor`,
+   * M-8): every send can reach a paid provider, so one clinician account
+   * cannot fan out unbounded generations. Counted while `RATE_LIMIT_ENABLED`
+   * is on (not forced in production — it is not a protected bucket: when no
+   * counter can answer it fails open, like `patient_ai`).
+   */
+  RATE_LIMIT_AI_DOCTOR_MAX: positiveInt.default(20),
+  RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS: positiveInt.default(60),
 
   /**
    * Issue #100, option C: a per-instance budget partition for the protected
@@ -754,6 +797,21 @@ export function crossRules(env: Env, ctx: z.RefinementCtx): void {
         message: `${String(instances)} exceeds ${variable} (${String(env[variable])}): the per-instance fallback budget floor(max / instances) would be 0 and the global bound would not hold — lower RATE_LIMIT_MAX_INSTANCES or raise ${variable}`,
       });
     }
+  }
+
+  if (env.AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS > env.AI_GATEWAY_DEADLINE_MS) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS'],
+      message: `${String(env.AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS)} exceeds AI_GATEWAY_DEADLINE_MS (${String(env.AI_GATEWAY_DEADLINE_MS)}): the first token can never wait longer than the whole generation`,
+    });
+  }
+  if (env.AI_GATEWAY_RETRY_BASE_DELAY_MS > env.AI_GATEWAY_RETRY_MAX_DELAY_MS) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['AI_GATEWAY_RETRY_BASE_DELAY_MS'],
+      message: `${String(env.AI_GATEWAY_RETRY_BASE_DELAY_MS)} exceeds AI_GATEWAY_RETRY_MAX_DELAY_MS (${String(env.AI_GATEWAY_RETRY_MAX_DELAY_MS)})`,
+    });
   }
 
   const current = Buffer.from(env.DATA_ENCRYPTION_KEY, 'base64');

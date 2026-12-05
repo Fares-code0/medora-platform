@@ -22,15 +22,21 @@ describe('the messaging seam', () => {
   });
 
   it('exposes the whole port, so a real adapter has a complete contract to meet', () => {
+    // `capabilities`, `fetchThread` and `searchMessages` joined the port when
+    // the HTTP adapter connected API §9: a thread is read page by page and
+    // searched on the server, and the screen asks which controls exist.
     expect(Object.keys(messagingService).sort()).toStrictEqual([
+      'capabilities',
       'deleteConversation',
       'deliverReply',
       'fetchContacts',
       'fetchConversations',
       'fetchMessagingBadge',
+      'fetchThread',
       'markConversationRead',
       'openDirectConversation',
       'saveDraft',
+      'searchMessages',
       'sendMessage',
       'updateConversation',
     ]);

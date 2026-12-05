@@ -90,4 +90,9 @@ export interface Conversation {
   readonly muted: boolean;
   readonly draft: string;
   readonly lastActivityAt: string;
+  /**
+   * The server will not accept new messages here (API §9.1 `readOnly`; a
+   * send answers 409). Absent in the demo store, whose threads are all open.
+   */
+  readonly readOnly?: boolean;
 }
