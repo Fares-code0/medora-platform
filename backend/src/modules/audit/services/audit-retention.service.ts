@@ -96,6 +96,9 @@ export class AuditRetentionService {
     // Asked once, of the database itself: the same predicate the drop
     // function enforces, so the sweep never attempts what it would be refused.
     const entitled = await this.audit.retentionEntitled();
+    // D-07: a legal hold on the audit ledger defers every drop (a partition
+    // cannot be dropped around held rows). No hold exists today.
+    const held = await this.audit.retentionHeld();
 
     for (const partition of partitions) {
       // The month's **end**, not its start. A partition still holding
@@ -106,7 +109,7 @@ export class AuditRetentionService {
 
       if (monthEnd.getTime() > cutoff.getTime()) continue;
 
-      if (!entitled) {
+      if (!entitled || held) {
         deferred.push(partition.name);
         continue;
       }
@@ -119,7 +122,9 @@ export class AuditRetentionService {
       );
     }
 
-    if (deferred.length > 0) {
+    if (held && deferred.length > 0) {
+      this.logger.warn({ partitions: deferred }, 'Expired audit partitions kept: a legal hold is active on audit_logs');
+    } else if (deferred.length > 0) {
       this.logger.warn(
         { partitions: deferred, retentionDays },
         'Expired audit partitions left for the audit maintenance role (npm run audit:retention)',

@@ -48,6 +48,8 @@ GRANT SELECT ON public.platform_settings TO medora_audit_maintenance;
 -- The two partition operations: keep future months ready, drop expired ones.
 GRANT EXECUTE ON FUNCTION public.create_audit_events_partition(date) TO medora_audit_maintenance;
 GRANT EXECUTE ON FUNCTION public.drop_audit_events_partition(text) TO medora_audit_maintenance;
+-- D-07: the legal-hold probe (a boolean); the drop function refuses while a hold is active.
+GRANT EXECUTE ON FUNCTION public.audit_retention_hold_active() TO medora_audit_maintenance;
 
 -- Not granted, on purpose: any table other than platform_settings (the
 -- maintenance role reads no audit event, patient or clinical row), INSERT /

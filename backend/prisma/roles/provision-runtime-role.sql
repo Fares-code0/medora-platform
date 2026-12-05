@@ -50,6 +50,15 @@ GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO __RUNTIME_ROLE__;
 -- retention drop. The runtime role gets exactly one of them: keeping future
 -- audit months ready (it creates an empty, secured partition).
 GRANT EXECUTE ON FUNCTION public.create_audit_events_partition(date) TO __RUNTIME_ROLE__;
+-- D-07 (ADR-058): the non-destructive retention framework. The evaluator only
+-- counts and records; the hold functions refuse everyone but a signed system
+-- scope acting as an active platform administrator; the probe returns a boolean.
+GRANT EXECUTE ON FUNCTION public.retention_dry_run(text, text, timestamptz) TO __RUNTIME_ROLE__;
+GRANT EXECUTE ON FUNCTION public.retention_policy_state(text, integer, uuid, timestamptz, boolean) TO __RUNTIME_ROLE__;
+GRANT EXECUTE ON FUNCTION public.retention_assert_action_permitted(text, text, uuid, uuid) TO __RUNTIME_ROLE__;
+GRANT EXECUTE ON FUNCTION public.place_legal_hold(text, text, uuid, uuid, text) TO __RUNTIME_ROLE__;
+GRANT EXECUTE ON FUNCTION public.release_legal_hold(uuid, text) TO __RUNTIME_ROLE__;
+GRANT EXECUTE ON FUNCTION public.audit_retention_hold_active() TO __RUNTIME_ROLE__;
 -- Idempotent correction of a role provisioned with the old blanket grant.
 -- Audit retention is the maintenance role's (provision-audit-maintenance-
 -- role.sql); the drop function also refuses this role by itself.
