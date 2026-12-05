@@ -10,8 +10,10 @@ import { PrismaService } from '../../shared/database';
 import { JobMetricsService } from '../../shared/jobs';
 import { CacheService } from '../../shared/cache';
 import {
+  AiGatewayMetrics,
   MetricsRegistry,
   RateLimitMetrics,
+  renderAiGatewayMetrics,
   renderCacheMetrics,
   renderJobMetrics,
   renderPoolMetrics,
@@ -42,6 +44,7 @@ export class MetricsController {
     private readonly cache: CacheService,
     private readonly rateLimit: RateLimitMetrics,
     private readonly prisma: PrismaService,
+    private readonly ai: AiGatewayMetrics,
   ) {}
 
   @Get('metrics')
@@ -60,7 +63,8 @@ export class MetricsController {
           renderJobMetrics(this.jobs.all()) +
           renderCacheMetrics(this.cache.metrics()) +
           renderRateLimitMetrics(this.rateLimit.snapshot()) +
-          renderPoolMetrics(this.prisma.poolStats()),
+          renderPoolMetrics(this.prisma.poolStats()) +
+          renderAiGatewayMetrics(this.ai.snapshot()),
       );
   }
 }
