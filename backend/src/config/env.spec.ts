@@ -688,6 +688,9 @@ describe('background-job topology guard (#138)', () => {
     S3_SECRET_ACCESS_KEY: 'a-real-production-key',
   } as const;
 
+  // Staging also refuses development services (ADR-056); production does not.
+  const STAGING_SERVICES = { SMTP_HOST: 'smtp.staging.example', S3_ENDPOINT: 'https://s3.staging.example' };
+
   // [APP_ENV, JOBS_ENABLED, JOBS_DRIVER, JOBS_INLINE_SINGLE_INSTANCE, refused]
   const matrix: readonly (readonly [string, string, string, string | undefined, boolean])[] = [
     ['production', 'true', 'inline', undefined, true],
@@ -697,7 +700,11 @@ describe('background-job topology guard (#138)', () => {
     ['production', 'true', 'bullmq', 'true', false],
     ['production', 'false', 'inline', undefined, false],
     ['production', 'false', 'bullmq', undefined, false],
-    ['staging', 'true', 'inline', undefined, false],
+    // ADR-056: staging runs the production topology rule.
+    ['staging', 'true', 'inline', undefined, true],
+    ['staging', 'true', 'inline', 'true', false],
+    ['staging', 'true', 'bullmq', undefined, false],
+    ['staging', 'false', 'inline', undefined, false],
     ['development', 'true', 'inline', undefined, false],
     ['test', 'false', 'inline', undefined, false],
   ];
@@ -706,7 +713,7 @@ describe('background-job topology guard (#138)', () => {
     '%s JOBS_ENABLED=%s JOBS_DRIVER=%s declared=%s -> refused=%s',
     (appEnv, enabled, driver, declared, refused) => {
       setEnv({
-        ...(appEnv === 'production' ? PRODUCTION : { APP_ENV: appEnv }),
+        ...(appEnv === 'production' || appEnv === 'staging' ? { ...PRODUCTION, APP_ENV: appEnv, ...(appEnv === 'staging' ? STAGING_SERVICES : {}) } : { APP_ENV: appEnv }),
         JOBS_ENABLED: enabled,
         JOBS_DRIVER: driver,
         JOBS_INLINE_SINGLE_INSTANCE: declared,

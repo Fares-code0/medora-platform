@@ -29,6 +29,18 @@ export class ConfigService {
     return this.env.APP_ENV === 'production';
   }
 
+  get isStaging(): boolean {
+    return this.env.APP_ENV === 'staging';
+  }
+
+  /**
+   * Production and staging refuse to boot on an unsafe database role or
+   * tenant-context setup; elsewhere those only warn (ADR-056).
+   */
+  get enforcesBootSafety(): boolean {
+    return this.env.APP_ENV === 'production' || this.env.APP_ENV === 'staging';
+  }
+
   get port(): number {
     return this.env.PORT;
   }

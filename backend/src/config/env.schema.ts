@@ -599,7 +599,11 @@ const DEVELOPMENT_PLACEHOLDERS = ['replace-me', 'medora-dev-secret', 'changeme']
  * becoming an incident later.
  */
 export function productionRules(env: Env, ctx: z.RefinementCtx): void {
-  if (env.APP_ENV !== 'production') return;
+  if (env.APP_ENV !== 'production' && env.APP_ENV !== 'staging') return;
+  // ADR-056: staging runs the production rules too, so a configuration production
+  // would refuse cannot be rehearsed in staging. Only the environment name in the
+  // messages differs; production's text is unchanged.
+  const where: string = env.APP_ENV;
 
   // #138: inline timers fire on every replica. Refuse the combination that
   // silently multiplies every sweep unless the operator has declared it.
@@ -608,7 +612,7 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       code: 'custom',
       path: ['JOBS_DRIVER'],
       message:
-        'is `inline` with JOBS_ENABLED=true in production, which fires every schedule on every replica. ' +
+        'is `inline` with JOBS_ENABLED=true in ' + where + ', which fires every schedule on every replica. ' +
         'Choose one supported topology: (a) JOBS_DRIVER=bullmq on every replica; ' +
         '(b) exactly one scheduler instance with JOBS_ENABLED=true and every other instance JOBS_ENABLED=false, ' +
         'declared with JOBS_INLINE_SINGLE_INSTANCE=true on that one instance; ' +
@@ -627,7 +631,7 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       code: 'custom',
       path: ['CLAMAV_HOST'],
       message:
-        'is required in production — without a scan engine no upload can ever be downloaded (M25.3)',
+        'is required in ' + where + ' — without a scan engine no upload can ever be downloaded (M25.3)',
     });
   }
 
@@ -638,7 +642,7 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       code: 'custom',
       path: ['DATABASE_TENANT_CONTEXT'],
       message:
-        'must be on in production — the runtime role is bound by Row-Level Security, which reads the tenant context',
+        'must be on in ' + where + ' — the runtime role is bound by Row-Level Security, which reads the tenant context',
     });
   }
 
@@ -649,7 +653,7 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       code: 'custom',
       path: ['DATABASE_CONTEXT_KEY'],
       message:
-        'is required in production — the database verifies the signed tenant context with it (generate one with `openssl rand -base64 32`)',
+        'is required in ' + where + ' — the database verifies the signed tenant context with it (generate one with `openssl rand -base64 32`)',
     });
   } else if (isPlaceholder(Buffer.from(env.DATABASE_CONTEXT_KEY, 'base64').toString('utf8'))) {
     ctx.addIssue({
@@ -693,7 +697,7 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
     ctx.addIssue({
       code: 'custom',
       path: ['APP_PUBLIC_URL'],
-      message: 'cannot point at localhost in production — auth emails link to it',
+      message: 'cannot point at localhost in ' + where + ' — auth emails link to it',
     });
   }
 
@@ -711,7 +715,7 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
     ctx.addIssue({
       code: 'custom',
       path: ['COOKIE_DOMAIN'],
-      message: 'cannot be `localhost` in production',
+      message: 'cannot be `localhost` in ' + where + '',
     });
   }
 
@@ -719,7 +723,7 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
     ctx.addIssue({
       code: 'custom',
       path: ['CORS_ORIGINS'],
-      message: 'contains a localhost origin, which must not be allowed in production',
+      message: 'contains a localhost origin, which must not be allowed in ' + where + '',
     });
   }
 
@@ -731,8 +735,136 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       code: 'custom',
       path: ['SMTP_USER'],
       message:
-        'is required in production — an unauthenticated SMTP relay is a development-only setup',
+        'is required in ' + where + ' — an unauthenticated SMTP relay is a development-only setup',
     });
+  }
+}
+
+/**
+ * Hosts that are this machine, not a deployment: loopback names and
+ * addresses, and the unspecified address.
+ */
+export function isLoopbackHost(host: string): boolean {
+  const h = host.trim().toLowerCase().replace(/^\[|\]$/g, '');
+  return (
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h === '::1' ||
+    h === '0.0.0.0' ||
+    h === '::' ||
+    /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(h)
+  );
+}
+
+/** Development mail sinks: they accept mail and deliver nothing. */
+const MAIL_SINK_HOSTS = ['mailhog', 'mailpit', 'mailcatcher', 'maildev', 'mailslurper'];
+
+/** Provider names that stand for a fake, never a real service. */
+const MOCK_PROVIDERS = ['mock', 'fake', 'demo', 'dummy', 'test'];
+
+function hostOf(url: string): string | undefined {
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Checks that apply only when `APP_ENV=staging`, on top of `productionRules`
+ * (ADR-056). Staging is where the production configuration is rehearsed, so
+ * it must not be satisfiable by development settings. Production is **not**
+ * subject to these: its behaviour is unchanged by ADR-056 (a follow-up may
+ * propose mirroring the ones that make sense there).
+ *
+ * Messages name the variable and the rule, never the value: a refused
+ * secret must not be echoed into a log.
+ */
+export function stagingRules(env: Env, ctx: z.RefinementCtx): void {
+  if (env.APP_ENV !== 'staging') return;
+  const issue = (path: string, message: string): void => {
+    ctx.addIssue({ code: 'custom', path: [path], message });
+  };
+
+  // The refresh cookie is `Secure` (ADR-011): a browser never sends it over
+  // plain http, so an http public URL or origin cannot sign anyone in.
+  const publicUrl = (() => {
+    try {
+      return new URL(env.APP_PUBLIC_URL);
+    } catch {
+      return undefined;
+    }
+  })();
+  if (publicUrl !== undefined) {
+    if (publicUrl.protocol !== 'https:') {
+      issue('APP_PUBLIC_URL', 'must be https in staging — the refresh cookie is Secure and is never sent over http');
+    }
+    if (isLoopbackHost(publicUrl.hostname)) {
+      issue('APP_PUBLIC_URL', 'cannot point at this machine (loopback or unspecified address) in staging — auth emails link to it');
+    }
+  }
+
+  const origins = env.CORS_ORIGINS.split(',')
+    .map((origin) => origin.trim())
+    .filter((origin) => origin.length > 0);
+  if (origins.length === 0) issue('CORS_ORIGINS', 'must list at least one origin in staging');
+  origins.forEach((origin, index) => {
+    const position = `entry ${String(index + 1)}`;
+    if (origin.includes('*')) {
+      issue('CORS_ORIGINS', `${position} is a wildcard, which credentialed CORS does not allow (ADR-011)`);
+      return;
+    }
+    let parsed: URL;
+    try {
+      parsed = new URL(origin);
+    } catch {
+      issue('CORS_ORIGINS', `${position} is not an origin URL (expected https://host)`);
+      return;
+    }
+    if (parsed.protocol !== 'https:') issue('CORS_ORIGINS', `${position} must be https in staging`);
+    if (isLoopbackHost(parsed.hostname)) issue('CORS_ORIGINS', `${position} is a loopback origin, which must not be allowed in staging`);
+    if (parsed.origin !== origin.replace(/\/$/, '')) {
+      issue('CORS_ORIGINS', `${position} must be a bare origin (scheme, host, optional port — no path)`);
+    }
+  });
+
+  if (isLoopbackHost(env.COOKIE_DOMAIN)) {
+    issue('COOKIE_DOMAIN', 'cannot be a loopback or unspecified address in staging');
+  }
+
+  // Development services standing in for real ones.
+  const smtpHost = env.SMTP_HOST.toLowerCase();
+  if (isLoopbackHost(smtpHost) || MAIL_SINK_HOSTS.some((sink) => smtpHost.includes(sink))) {
+    issue('SMTP_HOST', 'is a loopback address or a development mail sink — staging must use a real relay');
+  }
+  const s3Host = hostOf(env.S3_ENDPOINT);
+  if (s3Host !== undefined && isLoopbackHost(s3Host)) {
+    issue('S3_ENDPOINT', 'cannot be a loopback address in staging');
+  }
+  const aiProvider = (env.AI_PROVIDER ?? '').trim().toLowerCase();
+  if (aiProvider.length > 0 && MOCK_PROVIDERS.includes(aiProvider)) {
+    issue('AI_PROVIDER', 'names a mock provider, which is not allowed in staging');
+  }
+  if (aiProvider.length > 0 && (env.AI_API_KEY ?? '').length === 0) {
+    issue('AI_API_KEY', 'is required when AI_PROVIDER is set in staging');
+  }
+  if (MOCK_PROVIDERS.includes(env.SMS_PROVIDER.trim().toLowerCase())) {
+    issue('SMS_PROVIDER', 'names a mock provider, which is not allowed in staging');
+  }
+
+  // The example database password is the development database.
+  const dbPassword = (() => {
+    try {
+      return decodeURIComponent(new URL(env.DATABASE_URL).password);
+    } catch {
+      return '';
+    }
+  })();
+  if (
+    dbPassword.length > 0 &&
+    DEVELOPMENT_PLACEHOLDERS.some((placeholder) => dbPassword.toLowerCase().includes(placeholder))
+  ) {
+    issue('DATABASE_URL', 'carries a development placeholder password');
   }
 }
 
@@ -771,4 +903,5 @@ export function crossRules(env: Env, ctx: z.RefinementCtx): void {
 export const productionEnvSchema = envSchema.superRefine((env, ctx) => {
   crossRules(env, ctx);
   productionRules(env, ctx);
+  stagingRules(env, ctx);
 });
