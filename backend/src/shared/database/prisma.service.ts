@@ -5,6 +5,7 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@ne
 import { PrismaClient } from '../../generated/prisma/client';
 import { ConfigService } from '../../config';
 
+import { commitTrackingFactory } from './commit-tracking';
 import { tenantAwareFactory } from './tenant-context.adapter';
 import { type ContextSigner, createContextSigner, runWithTenantContext } from './tenant-context';
 import {
@@ -117,7 +118,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // §2.15: with tenant context on, every transaction opens with the
     // request's transaction-local RLS settings (tenant-context.adapter.ts),
     // signed with DATABASE_CONTEXT_KEY (D-01).
-    super({ adapter: config.env.DATABASE_TENANT_CONTEXT ? tenantAwareFactory(adapter, signer) : adapter });
+    super({
+      adapter: commitTrackingFactory(config.env.DATABASE_TENANT_CONTEXT ? tenantAwareFactory(adapter, signer) : adapter),
+    });
     this.signer = signer;
     this.pool = pool;
     this.db = withSoftDelete(this);

@@ -36,10 +36,13 @@ booking/availability (`isTransactionUnavailable`, `isPoolExhausted`); elsewhere 
 
 * The interceptor lives in `shared/database` because `common/` may not import the shared kernel (lint boundary).
   It maps `isDatabaseBusy(e)` = pool acquire timeout, `isLockNotGranted` (55P03/40P01/P2034) or P2028, only when
-  no handler already threw an `HttpException`. All three mean the work was rolled back or never started, so a retry is
-  safe. Any other database error stays a 500. Caveat: P2028 can also mean a transaction exceeded its Prisma `timeout`
-  after doing work; it is rolled back, but a client that retries a non-idempotent POST should use an idempotency key
-  (the existing `Idempotency-Key` support).
+  no handler already threw an `HttpException` **and only while this request has committed no write**.
+  Commit tracking (`commit-tracking.ts`, an outermost adapter proxy + per-request `AsyncLocalStorage` started by the
+  interceptor) records a write that succeeded outside a transaction or committed inside one. After a committed write
+  (e.g. a password reset that commits, then an audit write starved of a connection) the error is left unchanged (500),
+  so a client is never told to retry something that already happened. Limits: a `SELECT` that calls a writing function
+  is not detected (none exists; a new one must call `noteCommittedWrite()`); writes by an interceptor outside this one
+  are not seen. Before any commit all three conditions mean the work was rolled back or never started, so a retry is safe. Any other database error stays a 500. 
 * `PrismaService` now builds the `pg.Pool` itself (passed to the adapter with `disposeExternalPool`) so
   `totalCount/idleCount/waitingCount` can be read (`poolStats()`).
 * `application_name` per process kind: API `medora-api`; CLIs `medora-audit-retention`, `medora-bootstrap-admin`,

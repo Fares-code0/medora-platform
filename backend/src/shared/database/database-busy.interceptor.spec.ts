@@ -1,15 +1,17 @@
+/* eslint-disable @typescript-eslint/no-explicit-any, @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return */
 import { HttpException, HttpStatus } from '@nestjs/common';
-import { lastValueFrom, throwError } from 'rxjs';
+import { defer, lastValueFrom } from 'rxjs';
 import { describe, expect, it } from 'vitest';
 
 import { Prisma } from '../../generated/prisma/client';
 
+import { commitTrackingFactory, hasCommittedWrite, isWriteSql, trackCommittedWrites } from './commit-tracking';
 import { DatabaseBusyInterceptor } from './database-busy.interceptor';
 
-async function run(error: unknown): Promise<unknown> {
+async function run(error: unknown, before?: () => Promise<void> | void): Promise<unknown> {
   const interceptor = new DatabaseBusyInterceptor();
   try {
-    await lastValueFrom(interceptor.intercept({} as never, { handle: () => throwError(() => error) }));
+    await lastValueFrom(interceptor.intercept({} as never, { handle: () => defer(async () => { await before?.(); throw error; }) }));
   } catch (e) {
     return e;
   }
@@ -42,4 +44,66 @@ describe('DatabaseBusyInterceptor (ADR-057)', () => {
     const e = new HttpException('x', 409);
     expect(await run(e)).toBe(e);
   });
+
+  it('busy AFTER a committed write is NOT turned into a retryable 503', async () => {
+    const e = new Error('timeout exceeded when trying to connect');
+    // The request commits a write through the (tracked) adapter, then the next statement is starved.
+    const out = await run(e, async () => {
+      const tracked = trackedAdapter();
+      await tracked.run('UPDATE users SET password_hash = $1');
+    });
+    expect(out).toBe(e);
+  });
+
+  it('busy after only reads (and row locks) is still a 503', async () => {
+    const e = new Error('timeout exceeded when trying to connect');
+    const out = (await run(e, () => trackedAdapter().run('SELECT * FROM users FOR UPDATE'))) as HttpException;
+    expect(out.getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+  });
 });
+
+describe('commit tracking (ADR-057)', () => {
+  it('classifies write statements, not row locks or column names', () => {
+    expect(isWriteSql('INSERT INTO t VALUES (1)')).toBe(true);
+    expect(isWriteSql('WITH x AS (UPDATE t SET a = 1 RETURNING *) SELECT * FROM x')).toBe(true);
+    expect(isWriteSql('SELECT * FROM t WHERE id = 1 FOR NO KEY UPDATE')).toBe(false);
+    expect(isWriteSql('SELECT updated_at, "deletedAt" FROM t')).toBe(false);
+  });
+
+  it('counts a transactional write only once it COMMITs', async () => {
+    const t = trackedAdapter();
+    await trackCommittedWrites(async () => {
+      const tx = await t.adapter.startTransaction();
+      await tx.executeRaw({ sql: 'INSERT INTO t VALUES (1)', args: [], argTypes: [] });
+      expect(hasCommittedWrite()).toBe(false);
+      await tx.executeRaw({ sql: 'COMMIT', args: [], argTypes: [] });
+      expect(hasCommittedWrite()).toBe(true);
+    });
+  });
+
+  it('does not count a rolled-back transaction or a read-only commit', async () => {
+    const t = trackedAdapter();
+    await trackCommittedWrites(async () => {
+      const a = await t.adapter.startTransaction();
+      await a.executeRaw({ sql: 'INSERT INTO t VALUES (1)', args: [], argTypes: [] });
+      await a.executeRaw({ sql: 'ROLLBACK', args: [], argTypes: [] });
+      const b = await t.adapter.startTransaction();
+      await b.queryRaw({ sql: 'SELECT 1', args: [], argTypes: [] });
+      await b.executeRaw({ sql: 'COMMIT', args: [], argTypes: [] });
+      expect(hasCommittedWrite()).toBe(false);
+    });
+  });
+});
+
+/** A fake driver adapter wrapped by the real tracking proxy. */
+function trackedAdapter(): { adapter: any; run: (sql: string) => Promise<void> } {
+  const ok = () => Promise.resolve({});
+  const fakeTx = { queryRaw: ok, executeRaw: ok, commit: ok, rollback: ok };
+  const fake = { queryRaw: ok, executeRaw: ok, startTransaction: () => Promise.resolve(fakeTx) };
+  const factory = commitTrackingFactory({ connect: () => Promise.resolve(fake) } as never);
+  const adapterPromise = (factory as any).connect();
+  const adapter = new Proxy({} as any, {
+    get: (_t, prop) => async (...args: unknown[]) => (await adapterPromise)[prop](...args),
+  });
+  return { adapter, run: (sql) => adapter.executeRaw({ sql, args: [], argTypes: [] }).then(() => undefined) };
+}
