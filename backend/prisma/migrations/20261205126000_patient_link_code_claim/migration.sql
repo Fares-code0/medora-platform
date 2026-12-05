@@ -22,11 +22,28 @@
 -- restricts any non-owner UPDATE to `used_at`).
 BEGIN;
 
+-- The one exemption: a session whose login role is (a member of) the owner
+-- of the link-code table. That connection is RLS-exempt and can already
+-- read and update the table directly, so the functions give it nothing new;
+-- it is how the application runs when DATABASE_TENANT_CONTEXT is off (the
+-- owner connection, no context set). `session_user`, not `current_user`:
+-- inside SECURITY DEFINER current_user is always the owner. The runtime role
+-- is never a member of the owner (src/shared/database/runtime-role.check.ts
+-- refuses to boot otherwise), so it is still refused outside a hospital scope.
+CREATE OR REPLACE FUNCTION app_rls_private.link_code_session_is_owner() RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+  SELECT pg_has_role(session_user,
+                     (SELECT c.relowner FROM pg_class c WHERE c.oid = 'public.patient_account_link_codes'::regclass),
+                     'MEMBER')
+$fn$;
+REVOKE ALL ON FUNCTION app_rls_private.link_code_session_is_owner() FROM PUBLIC;
+
 CREATE OR REPLACE FUNCTION app_rls.lock_patient_link_code(p_code_hash text)
 RETURNS TABLE (code_id uuid, user_id uuid, role_code text, expires_at timestamptz, used_at timestamptz)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 BEGIN
-  IF app_rls.scope() IS DISTINCT FROM 'hospital' OR app_rls.current_user_id() IS NULL THEN
+  IF (app_rls.scope() IS DISTINCT FROM 'hospital' OR app_rls.current_user_id() IS NULL)
+     AND NOT app_rls_private.link_code_session_is_owner() THEN
     RAISE EXCEPTION 'a link code is redeemed only by a hospital user' USING ERRCODE = '42501';
   END IF;
   RETURN QUERY
@@ -48,7 +65,8 @@ RETURNS boolean
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE n integer;
 BEGIN
-  IF app_rls.scope() IS DISTINCT FROM 'hospital' OR app_rls.current_user_id() IS NULL THEN
+  IF (app_rls.scope() IS DISTINCT FROM 'hospital' OR app_rls.current_user_id() IS NULL)
+     AND NOT app_rls_private.link_code_session_is_owner() THEN
     RAISE EXCEPTION 'a link code is redeemed only by a hospital user' USING ERRCODE = '42501';
   END IF;
   UPDATE public.patient_account_link_codes

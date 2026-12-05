@@ -44,7 +44,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
-import { isExclusionViolation, isUniqueViolation } from '../../../shared/database';
+import { isExclusionViolation, isPoolExhausted, isUniqueViolation } from '../../../shared/database';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { AppointmentPriority, AppointmentStatus } from '../../../generated/prisma/enums';
@@ -84,7 +84,7 @@ import { civilDate } from './clinic-calendar';
 import { HospitalTimezoneResolver, type ResolvedTimezone } from './hospital-timezone';
 import { toDetailView, toView } from './appointment-projection';
 import { toRequestView } from './reschedule-request.projection';
-import { isDoctorOverlapViolation } from './booking-errors';
+import { isDoctorOverlapViolation, scheduleBusy } from './booking-errors';
 import { appointmentLimitReached, isSlotTriggerRefusal } from './patient-booking.service';
 import { SlotConflictChecker } from './slot-conflict.checker';
 
@@ -186,6 +186,27 @@ export class AppointmentService {
    * person who just created it.
    */
   async create(user: AuthenticatedUser, input: CreateAppointmentInput): Promise<AppointmentView> {
+    const phase = { locked: false };
+    try {
+      return await this.book(user, input, phase);
+    } catch (error) {
+      // The reads before the schedule lock run on pooled connections that
+      // the bookings already waiting on the lock hold. One that cannot get a
+      // connection in DATABASE_CONNECTION_TIMEOUT_MS has written nothing, so
+      // it is the same retryable 503 as a lock wait that gave up, never a
+      // 500. Only before the lock: under it `underScheduleLock` maps it
+      // already, and after the commit the booking exists, so a failure there
+      // must not be answered as "nothing was written".
+      if (!phase.locked && isPoolExhausted(error)) throw scheduleBusy();
+      throw error;
+    }
+  }
+
+  private async book(
+    user: AuthenticatedUser,
+    input: CreateAppointmentInput,
+    phase: { locked: boolean },
+  ): Promise<AppointmentView> {
     const doctorId = await this.requireDoctor(user);
 
     // DR-05, before anything is resolved or written: the patient holds a
@@ -224,6 +245,7 @@ export class AppointmentService {
     // BE-1: the check and the insert hold the doctor's schedule lock
     // together, so a concurrent booking for this doctor either committed
     // before the check (and is seen by it) or waits until this commits.
+    phase.locked = true;
     const created = await this.conflicts.underScheduleLock([doctorId], async (tx) => {
       // D1: the patient's own lock (doctor → patient) and the cap on open
       // future appointments, across hospitals — before anything is written.
