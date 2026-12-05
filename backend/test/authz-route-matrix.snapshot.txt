@@ -145,6 +145,7 @@ GET /api/v1/metrics                                                       ADRLPT
 GET /api/v1/notifications                                                 ADRLPTN  authenticated
 GET /api/v1/notifications/badge-counts                                    ADRLPTN  authenticated
 GET /api/v1/notifications/summary                                         ADRLPTN  authenticated
+GET /api/v1/patient/departments                                           ADRLPTN  authenticated
 GET /api/v1/patient/discovery/search                                      ADRLPTN  authenticated
 GET /api/v1/patient/doctors                                               ADRLPTN  authenticated
 GET /api/v1/patient/doctors/:doctorId                                     ADRLPTN  authenticated
