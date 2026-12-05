@@ -57,6 +57,13 @@ export const COMMON_ERROR_CODES = [
   // or content encoding it cannot decode.
   'payload_too_large',
   'unsupported_media_type',
+  // ADR-055: an `If-Match` that does not hold (412), one the route requires
+  // and the request lacks (428), and one that is not a list of entity tags
+  // (400). `stale_write` (409) stays the server's own interleaving detection
+  // for a request that carried no `If-Match`.
+  'precondition_failed',
+  'precondition_required',
+  'invalid_if_match',
 ] as const;
 
 export type CommonErrorCode = (typeof COMMON_ERROR_CODES)[number];
@@ -81,12 +88,16 @@ export function defaultCodeForStatus(status: number): ErrorCode {
       return 'not_found';
     case 409:
       return 'conflict';
+    case 412:
+      return 'precondition_failed';
     case 413:
       return 'payload_too_large';
     case 415:
       return 'unsupported_media_type';
     // `rate_limited` is shared: the auth module raises it on lockout
     // (API §1.2) and the global limiter raises it on any endpoint.
+    case 428:
+      return 'precondition_required';
     case 429:
       return 'rate_limited';
     case 503:

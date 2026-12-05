@@ -32,6 +32,7 @@ import { loggableUrl } from '../logging/redaction';
  * | 403     | forbidden      | —                             |
  * | 404     | not_found      | —                             |
  * | 409     | conflict       | `detail` present              |
+ * | 412/428 | (unmapped)     | `code`; 412 carries `ETag`    |
  * | 429     | rate_limited   | `Retry-After` header          |
  * | 5xx     | server         | `ref` present, no leakage     |
  *
@@ -65,6 +66,10 @@ export class AllExceptionsFilter implements ExceptionFilter {
       // The contract requires the header on every 429 (API §0.3); a
       // rate limiter that omits it leaves the client guessing.
       response.setHeader('Retry-After', '60');
+    }
+
+    if (exception instanceof AppException && exception.currentEtag !== undefined) {
+      response.setHeader('ETag', exception.currentEtag);
     }
 
     response.setHeader(CORRELATION_ID_HEADER, correlationId);

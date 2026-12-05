@@ -15,6 +15,11 @@ import type { Response } from 'express';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { sendCsv } from '../../../common/http/csv-export';
+import {
+  EmitsEntityTag,
+  type IfMatch,
+  IfMatchHeader,
+} from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, NotPhi, PhiRead } from '../../../shared/authz';
 import { Idempotent } from '../../../shared/idempotency';
@@ -127,6 +132,7 @@ export class PrescriptionController {
 
   /** API §7.4 — the full document. */
   @PhiRead('prescription')
+  @EmitsEntityTag()
   @Get(':prescriptionId')
   detail(
     @CurrentUser() user: AuthenticatedUser,
@@ -143,6 +149,7 @@ export class PrescriptionController {
    * an acknowledgment nor a reason, and demanding them would refuse the
    * common case.
    */
+  @EmitsEntityTag()
   @Post(':prescriptionId/sign')
   @Idempotent()
   @HttpCode(HttpStatus.OK)
@@ -150,8 +157,9 @@ export class PrescriptionController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('prescriptionId') prescriptionId: string,
     @Body(zodBody(signPrescriptionSchema)) body: SignPrescriptionInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<PrescriptionDetailView> {
-    return this.prescriptions.sign(user, prescriptionId, body);
+    return this.prescriptions.sign(user, prescriptionId, body, precondition);
   }
 
   /** API §7.8 — a pre-filled draft from a prior prescription. 201: new row. */
@@ -172,25 +180,29 @@ export class PrescriptionController {
    * they carry different audit semantics, and the act is recorded in the
    * audit event and the timeline detail rather than in the status column.
    */
+  @EmitsEntityTag()
   @Post(':prescriptionId/discontinue')
   @HttpCode(HttpStatus.OK)
   discontinue(
     @CurrentUser() user: AuthenticatedUser,
     @Param('prescriptionId') prescriptionId: string,
     @Body(zodBody(discontinuePrescriptionSchema)) body: DiscontinuePrescriptionInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<PrescriptionDetailView> {
-    return this.prescriptions.discontinue(user, prescriptionId, body, 'discontinue');
+    return this.prescriptions.discontinue(user, prescriptionId, body, 'discontinue', precondition);
   }
 
   /** API §7.9 — withdraw a prescription. Same status, different act. */
+  @EmitsEntityTag()
   @Post(':prescriptionId/cancel')
   @HttpCode(HttpStatus.OK)
   cancel(
     @CurrentUser() user: AuthenticatedUser,
     @Param('prescriptionId') prescriptionId: string,
     @Body(zodBody(discontinuePrescriptionSchema)) body: DiscontinuePrescriptionInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<PrescriptionDetailView> {
-    return this.prescriptions.discontinue(user, prescriptionId, body, 'cancel');
+    return this.prescriptions.discontinue(user, prescriptionId, body, 'cancel', precondition);
   }
 
   /**

@@ -15,6 +15,11 @@ import type { Response } from 'express';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { sendCsv } from '../../../common/http/csv-export';
+import {
+  EmitsEntityTag,
+  type IfMatch,
+  IfMatchHeader,
+} from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, NotPhi, PhiRead } from '../../../shared/authz';
 import type {
@@ -112,6 +117,7 @@ export class RecordController {
 
   /** API §6.2 — the full clinical document. */
   @PhiRead('medical_record', { auditedByHandler: true })
+  @EmitsEntityTag()
   @Get(':recordId')
   detail(
     @CurrentUser() user: AuthenticatedUser,
@@ -154,25 +160,29 @@ export class RecordController {
 
   /** API §6.4 — update fields and children; writes a version row. */
   @Can('records.edit')
+  @EmitsEntityTag()
   @Patch(':recordId')
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('recordId') recordId: string,
     @Body(zodBody(updateRecordSchema)) body: UpdateRecordInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<MedicalRecordDetailView> {
-    return this.records.update(user, recordId, body);
+    return this.records.update(user, recordId, body, precondition);
   }
 
   /** API §6.5 — `draft → active → completed → archived`, guarded. */
   @Can('records.edit')
+  @EmitsEntityTag()
   @Post(':recordId/status')
   @HttpCode(HttpStatus.OK)
   changeStatus(
     @CurrentUser() user: AuthenticatedUser,
     @Param('recordId') recordId: string,
     @Body(zodBody(recordStatusSchema)) body: RecordStatusInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<MedicalRecordDetailView> {
-    return this.records.changeStatus(user, recordId, body);
+    return this.records.changeStatus(user, recordId, body, precondition);
   }
 
   /** API §6.6 — a clinical note, with its `aiAssisted` provenance. */

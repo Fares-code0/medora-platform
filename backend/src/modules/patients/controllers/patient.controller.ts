@@ -16,6 +16,11 @@ import type { Response } from 'express';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { sendCsv } from '../../../common/http/csv-export';
+import {
+  EmitsEntityTag,
+  type IfMatch,
+  IfMatchHeader,
+} from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, HospitalScope, PhiRead } from '../../../shared/authz';
 import type { MaskedIdentity } from '../../../shared/phi';
@@ -126,6 +131,7 @@ export class PatientController {
   /** API §4.3 — one patient, with the derived fields. */
   @HospitalScope()
   @PhiRead('patient', { auditedByHandler: true })
+  @EmitsEntityTag()
   @Get(':patientId')
   detail(
     @CurrentUser() user: AuthenticatedUser,
@@ -165,13 +171,15 @@ export class PatientController {
   }
 
   /** API §4.8 — status, risk level and contact details. */
+  @EmitsEntityTag()
   @Patch(':patientId')
   update(
     @CurrentUser() user: AuthenticatedUser,
     @Param('patientId') patientId: string,
     @Body(zodBody(updatePatientSchema)) body: UpdatePatientInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<PatientView> {
-    return this.patients.update(user, patientId, body);
+    return this.patients.update(user, patientId, body, precondition);
   }
 
   /**

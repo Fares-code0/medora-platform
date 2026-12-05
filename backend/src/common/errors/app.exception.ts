@@ -24,6 +24,11 @@ export interface AppExceptionOptions {
   readonly fieldErrors?: Readonly<Record<string, readonly string[]>>;
   /** Seconds, emitted as the `Retry-After` header on 429. */
   readonly retryAfterSeconds?: number;
+  /**
+   * The resource's current entity tag, emitted as the `ETag` header — set on
+   * a 412 so the client learns the version it lost to (ADR-055).
+   */
+  readonly currentEtag?: string;
 }
 
 export class AppException extends HttpException {
@@ -31,6 +36,7 @@ export class AppException extends HttpException {
   readonly detail: string | undefined;
   readonly fieldErrors: Readonly<Record<string, readonly string[]>> | undefined;
   readonly retryAfterSeconds: number | undefined;
+  readonly currentEtag: string | undefined;
 
   constructor(status: HttpStatus, options: AppExceptionOptions) {
     super(options.message, status);
@@ -38,6 +44,7 @@ export class AppException extends HttpException {
     this.detail = options.detail;
     this.fieldErrors = options.fieldErrors;
     this.retryAfterSeconds = options.retryAfterSeconds;
+    this.currentEtag = options.currentEtag;
   }
 
   /** 422 — the client maps this to `kind: 'validation'` and sets field errors. */
@@ -74,6 +81,32 @@ export class AppException extends HttpException {
     message = 'Conflict',
   ): AppException {
     return new AppException(HttpStatus.CONFLICT, { message, code, detail });
+  }
+
+  /**
+   * 412 — an `If-Match` precondition failed: the resource is not at the
+   * version the client last saw (ADR-055). `currentEtag` is the version it
+   * is at now, when the caller knows it.
+   */
+  static preconditionFailed(
+    currentEtag?: string,
+    message = 'The resource has changed since you last read it; reload and try again',
+  ): AppException {
+    return new AppException(HttpStatus.PRECONDITION_FAILED, {
+      message,
+      code: 'precondition_failed',
+      ...(currentEtag === undefined ? {} : { currentEtag }),
+    });
+  }
+
+  /** 428 — the route requires `If-Match` and the request carried none. */
+  static preconditionRequired(
+    message = 'This request must carry an If-Match header holding the ETag you last read',
+  ): AppException {
+    return new AppException(HttpStatus.PRECONDITION_REQUIRED, {
+      message,
+      code: 'precondition_required',
+    });
   }
 
   /** 429 — always paired with `Retry-After` (API §0.3). */

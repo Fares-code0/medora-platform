@@ -2,6 +2,11 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from 
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
+import {
+  EmitsEntityTag,
+  type IfMatch,
+  IfMatchHeader,
+} from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, PhiRead } from '../../../shared/authz';
 import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
@@ -53,21 +58,25 @@ export class RescheduleRequestController {
   }
 
   @HttpCode(HttpStatus.OK)
+  @EmitsEntityTag()
   @Post(':requestId/approve')
   approve(
     @CurrentUser() user: AuthenticatedUser,
     @Param('requestId') requestId: string,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<RescheduleRequestView> {
-    return this.requests.approve(user, requestId);
+    return this.requests.approve(user, requestId, precondition);
   }
 
   @HttpCode(HttpStatus.OK)
+  @EmitsEntityTag()
   @Post(':requestId/reject')
   reject(
     @CurrentUser() user: AuthenticatedUser,
     @Param('requestId') requestId: string,
     @Body(zodBody(rejectRescheduleRequestSchema)) body: RejectRescheduleRequestInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<RescheduleRequestView> {
-    return this.requests.reject(user, requestId, body);
+    return this.requests.reject(user, requestId, body, precondition);
   }
 }

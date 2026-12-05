@@ -2,6 +2,11 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from 
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
+import {
+  EmitsEntityTag,
+  type IfMatch,
+  IfMatchHeader,
+} from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, NotPhi, PhiRead } from '../../../shared/authz';
 import { Idempotent } from '../../../shared/idempotency';
@@ -87,6 +92,7 @@ export class AppointmentController {
 
   /** API §5.2 — one appointment with its transition history. */
   @PhiRead('appointment')
+  @EmitsEntityTag()
   @Get(':appointmentId')
   detail(
     @CurrentUser() user: AuthenticatedUser,
@@ -108,75 +114,89 @@ export class AppointmentController {
 
   /** API §5.4 — `pending → confirmed`. */
   @HttpCode(HttpStatus.OK)
+  @EmitsEntityTag()
   @Post(':appointmentId/approve')
   approve(
     @CurrentUser() user: AuthenticatedUser,
     @Param('appointmentId') appointmentId: string,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<AppointmentView> {
-    return this.appointments.approve(user, appointmentId);
+    return this.appointments.approve(user, appointmentId, precondition);
   }
 
   /** API §5.5 — `pending → cancelled`, P4 with a category. */
   @HttpCode(HttpStatus.OK)
+  @EmitsEntityTag()
   @Post(':appointmentId/reject')
   reject(
     @CurrentUser() user: AuthenticatedUser,
     @Param('appointmentId') appointmentId: string,
     @Body(zodBody(rejectAppointmentSchema)) body: RejectAppointmentInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<AppointmentView> {
-    return this.appointments.reject(user, appointmentId, body);
+    return this.appointments.reject(user, appointmentId, body, precondition);
   }
 
   /** API §5.7 — cancel, P4 with a mandatory reason. */
   @HttpCode(HttpStatus.OK)
+  @EmitsEntityTag()
   @Post(':appointmentId/cancel')
   cancel(
     @CurrentUser() user: AuthenticatedUser,
     @Param('appointmentId') appointmentId: string,
     @Body(zodBody(cancelAppointmentSchema)) body: CancelAppointmentInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<AppointmentView> {
-    return this.appointments.cancel(user, appointmentId, body);
+    return this.appointments.cancel(user, appointmentId, body, precondition);
   }
 
   /** API §5.6 — move to a new slot; the slot is conflict-checked. */
   @HttpCode(HttpStatus.OK)
+  @EmitsEntityTag()
   @Post(':appointmentId/reschedule')
   reschedule(
     @CurrentUser() user: AuthenticatedUser,
     @Param('appointmentId') appointmentId: string,
     @Body(zodBody(rescheduleAppointmentSchema)) body: RescheduleAppointmentInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<AppointmentView> {
-    return this.appointments.reschedule(user, appointmentId, body);
+    return this.appointments.reschedule(user, appointmentId, body, precondition);
   }
 
   /** API §5.7 — completed. 409 before the slot date (ADR-001). */
   @HttpCode(HttpStatus.OK)
+  @EmitsEntityTag()
   @Post(':appointmentId/complete')
   complete(
     @CurrentUser() user: AuthenticatedUser,
     @Param('appointmentId') appointmentId: string,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<AppointmentView> {
-    return this.appointments.complete(user, appointmentId);
+    return this.appointments.complete(user, appointmentId, precondition);
   }
 
   /** API §5.7 — no-show. Same clock gate as completion. */
   @HttpCode(HttpStatus.OK)
+  @EmitsEntityTag()
   @Post(':appointmentId/no-show')
   noShow(
     @CurrentUser() user: AuthenticatedUser,
     @Param('appointmentId') appointmentId: string,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<AppointmentView> {
-    return this.appointments.noShow(user, appointmentId);
+    return this.appointments.noShow(user, appointmentId, precondition);
   }
 
   /** API §5.8 — up to three alternatives → `awaiting-patient`. */
   @HttpCode(HttpStatus.OK)
+  @EmitsEntityTag()
   @Post(':appointmentId/propose-slots')
   proposeSlots(
     @CurrentUser() user: AuthenticatedUser,
     @Param('appointmentId') appointmentId: string,
     @Body(zodBody(proposeSlotsSchema)) body: ProposeSlotsInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<AppointmentDetailView> {
-    return this.appointments.proposeSlots(user, appointmentId, body);
+    return this.appointments.proposeSlots(user, appointmentId, body, precondition);
   }
 }

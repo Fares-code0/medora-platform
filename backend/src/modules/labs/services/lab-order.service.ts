@@ -39,6 +39,11 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import {
+  type IfMatch,
+  resolveIfMatch,
+  staleOrPrecondition,
+} from '../../../common/http/optimistic-concurrency';
+import {
   appliedFilterNames,
   csvFileName,
   EXPORT_ROW_LIMIT,
@@ -311,8 +316,10 @@ export class LabOrderService {
     user: AuthenticatedUser,
     publicId: string,
     input: TransitionLabOrderInput,
+    precondition?: IfMatch,
   ): Promise<LabOrderDetailView> {
     const current = await this.require(user, publicId);
+    const expected = resolveIfMatch(precondition, current.updatedAt, 'lab_order.transition');
     const to = TRANSITION_TARGET[input.to];
 
     labStatusMachine.assert(current.status, to);
@@ -356,6 +363,7 @@ export class LabOrderService {
       receivedAt,
       verifiedBy: to === 'COMPLETED' ? user.id : undefined,
       interpretation: input.interpretation,
+      expectedUpdatedAt: expected,
       // D-05: the release event commits with the release. The relay
       // delivers it only after that commit (API §0.5).
       within:
@@ -375,9 +383,11 @@ export class LabOrderService {
     });
 
     if (row === null) {
-      throw AppException.conflict(
-        'This order was moved by someone else while this request was in flight',
-        'conflict',
+      throw staleOrPrecondition(precondition, () =>
+        AppException.conflict(
+          'This order was moved by someone else while this request was in flight',
+          'conflict',
+        ),
       );
     }
 

@@ -12,6 +12,11 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import {
+  type IfMatch,
+  resolveIfMatch,
+  staleOrPrecondition,
+} from '../../../common/http/optimistic-concurrency';
+import {
   appliedFilterNames,
   csvFileName,
   EXPORT_ROW_LIMIT,
@@ -282,10 +287,12 @@ export class PrescriptionService {
     user: AuthenticatedUser,
     publicId: string,
     input: SignPrescriptionInput,
+    precondition?: IfMatch,
   ): Promise<PrescriptionDetailView> {
     const doctorId = await this.requireDoctor(user);
     const current = await this.prescriptions.findForDoctor(doctorId, publicId);
     if (current === null) throw AppException.notFound('Prescription not found');
+    const expected = resolveIfMatch(precondition, current.updatedAt, 'prescription.sign');
 
     // The machine first: "this is already signed" is a different failure
     // from "this is unsafe", and a client must be able to tell them
@@ -365,6 +372,7 @@ export class PrescriptionService {
           // rather than from inside an encounter belongs to no record.
           recordId: current.recordId,
           instructions: current.instructions,
+          ...(expected === undefined ? {} : { expectedUpdatedAt: expected }),
         });
 
       if (row !== null) {
@@ -392,9 +400,11 @@ export class PrescriptionService {
     // Lost the compare-and-set: a colleague signed this draft between
     // the read and the write.
     if (row === null) {
-      throw AppException.conflict(
-        'This prescription was signed by someone else while this request was in flight',
-        'conflict',
+      throw staleOrPrecondition(precondition, () =>
+        AppException.conflict(
+          'This prescription was signed by someone else while this request was in flight',
+          'conflict',
+        ),
       );
     }
 
@@ -505,10 +515,12 @@ export class PrescriptionService {
     publicId: string,
     input: DiscontinuePrescriptionInput,
     act: 'cancel' | 'discontinue',
+    precondition?: IfMatch,
   ): Promise<PrescriptionDetailView> {
     const doctorId = await this.requireDoctor(user);
     const current = await this.prescriptions.findForDoctor(doctorId, publicId);
     if (current === null) throw AppException.notFound('Prescription not found');
+    const expected = resolveIfMatch(precondition, current.updatedAt, `prescription.${act}`);
 
     await this.scope.assertCanReach(principalOf(user), current.patient.publicId);
 
@@ -523,6 +535,7 @@ export class PrescriptionService {
       actorId: user.id,
       actorName: await this.actorName(user),
       act,
+      expectedUpdatedAt: expected,
       // D-05: the event commits with the discontinuation.
       within: (tx, moved) =>
         this.outbox.publishWithin(tx, {
@@ -533,9 +546,8 @@ export class PrescriptionService {
     });
 
     if (row === null) {
-      throw AppException.conflict(
-        'This prescription changed while the request was in flight',
-        'conflict',
+      throw staleOrPrecondition(precondition, () =>
+        AppException.conflict('This prescription changed while the request was in flight', 'conflict'),
       );
     }
 

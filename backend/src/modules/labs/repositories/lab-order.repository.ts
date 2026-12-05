@@ -324,10 +324,17 @@ export class LabOrderRepository {
     readonly interpretation?: string | undefined;
     /** D-05: the outbox event, in the move's own commit. */
     readonly within?: ((tx: Db, row: DetailRow) => Promise<void>) | undefined;
+    /** ADR-055: the `updated_at` the client's `If-Match` named; part of the `WHERE`. */
+    readonly expectedUpdatedAt?: Date | undefined;
   }): Promise<DetailRow | null> {
     return this.prisma.$transaction(async (tx) => {
       const moved = await tx.labOrder.updateMany({
-        where: { id: input.orderId, status: input.from, deletedAt: null },
+        where: {
+          id: input.orderId,
+          status: input.from,
+          deletedAt: null,
+          ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
+        },
         data: {
           status: input.to,
           ...(input.to === 'COLLECTED' ? { collectedAt: input.at } : {}),

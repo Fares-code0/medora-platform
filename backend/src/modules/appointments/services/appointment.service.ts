@@ -41,6 +41,12 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
+import {
+  type IfMatch,
+  resolveIfMatch,
+  staleOrPrecondition,
+  withVersion,
+} from '../../../common/http/optimistic-concurrency';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
@@ -155,11 +161,14 @@ export class AppointmentService {
     const row = await this.appointments.findForDoctor(doctorId, publicId);
     if (row === null) throw notFound();
 
-    return toDetailView(
-      row,
-      await this.zones.forHospital(row.hospitalId),
-      new Date(),
-      await this.pendingRequest(row.id),
+    return withVersion(
+      toDetailView(
+        row,
+        await this.zones.forHospital(row.hospitalId),
+        new Date(),
+        await this.pendingRequest(row.id),
+      ),
+      row.updatedAt,
     );
   }
 
@@ -304,8 +313,13 @@ export class AppointmentService {
   }
 
   /** API §5.4 — approve a pending request. */
-  approve(user: AuthenticatedUser, publicId: string): Promise<AppointmentView> {
+  approve(
+    user: AuthenticatedUser,
+    publicId: string,
+    precondition?: IfMatch,
+  ): Promise<AppointmentView> {
     return this.move({
+      precondition,
       user,
       publicId,
       to: 'CONFIRMED',
@@ -322,10 +336,12 @@ export class AppointmentService {
     user: AuthenticatedUser,
     publicId: string,
     input: RejectAppointmentInput,
+    precondition?: IfMatch,
   ): Promise<AppointmentView> {
     const reason = input.reason ?? categoryLabel(input.reasonCategory);
 
     return this.move({
+      precondition,
       user,
       publicId,
       to: 'CANCELLED',
@@ -345,8 +361,10 @@ export class AppointmentService {
     user: AuthenticatedUser,
     publicId: string,
     input: CancelAppointmentInput,
+    precondition?: IfMatch,
   ): Promise<AppointmentView> {
     return this.move({
+      precondition,
       user,
       publicId,
       to: 'CANCELLED',
@@ -360,8 +378,13 @@ export class AppointmentService {
   }
 
   /** API §5.7 — mark completed. Only once the slot date has arrived. */
-  complete(user: AuthenticatedUser, publicId: string): Promise<AppointmentView> {
+  complete(
+    user: AuthenticatedUser,
+    publicId: string,
+    precondition?: IfMatch,
+  ): Promise<AppointmentView> {
     return this.move({
+      precondition,
       user,
       publicId,
       to: 'COMPLETED',
@@ -374,8 +397,13 @@ export class AppointmentService {
   }
 
   /** API §5.7 — mark no-show. Same clock gate as completion. */
-  noShow(user: AuthenticatedUser, publicId: string): Promise<AppointmentView> {
+  noShow(
+    user: AuthenticatedUser,
+    publicId: string,
+    precondition?: IfMatch,
+  ): Promise<AppointmentView> {
     return this.move({
+      precondition,
       user,
       publicId,
       to: 'NO_SHOW',
@@ -399,10 +427,15 @@ export class AppointmentService {
     user: AuthenticatedUser,
     publicId: string,
     input: RescheduleAppointmentInput,
+    precondition?: IfMatch,
   ): Promise<AppointmentView> {
     const doctorId = await this.requireDoctor(user);
     const current = await this.appointments.findForDoctor(doctorId, publicId);
     if (current === null) throw notFound();
+
+    // ADR-055: the version the client edited from, checked here early and
+    // again under the doctor's lock and in the move's own UPDATE.
+    const expected = resolveIfMatch(precondition, current.updatedAt, 'appointment.reschedule');
 
     const scheduling = await this.appointments.schedulingFor(doctorId);
     if (scheduling === null) throw notADoctor();
@@ -434,7 +467,7 @@ export class AppointmentService {
         locked.updatedAt.getTime() !== current.updatedAt.getTime() ||
         locked.startsAt.getTime() !== current.startsAt.getTime()
       ) {
-        throw staleWrite();
+        throw staleOrPrecondition(precondition, staleWrite);
       }
 
       // R-01: the hospital and employment the move's slot must belong to.
@@ -502,6 +535,7 @@ export class AppointmentService {
           // still looking at, and any reschedule request they filed (#71):
           // superseded inside this transaction, under the schedule lock.
           supersedePending: true,
+          ...(expected === undefined ? {} : { expectedUpdatedAt: expected }),
         },
         tx,
       );
@@ -531,7 +565,7 @@ export class AppointmentService {
       throw error;
     });
 
-    if (result === null) throw staleWrite();
+    if (result === null) throw staleOrPrecondition(precondition, staleWrite);
 
     await this.afterCommit({
       user,
@@ -541,7 +575,7 @@ export class AppointmentService {
       metadata: { previousStartsAt: previous.startsAt.toISOString() },
     });
 
-    return toView(result.row, zone, new Date());
+    return withVersion(toView(result.row, zone, new Date()), result.row.updatedAt);
   }
 
   /**
@@ -558,10 +592,12 @@ export class AppointmentService {
     user: AuthenticatedUser,
     publicId: string,
     input: ProposeSlotsInput,
+    precondition?: IfMatch,
   ): Promise<AppointmentDetailView> {
     const doctorId = await this.requireDoctor(user);
     const current = await this.appointments.findForDoctor(doctorId, publicId);
     if (current === null) throw notFound();
+    const expected = resolveIfMatch(precondition, current.updatedAt, 'appointment.propose_slots');
 
     appointmentStatusMachine.assert(current.status, 'AWAITING_PATIENT');
 
@@ -603,6 +639,7 @@ export class AppointmentService {
           actorName,
           reason: input.reason ?? null,
           detail: { slots: input.slots.map((slot) => slot.toISOString()) },
+          ...(expected === undefined ? {} : { expectedUpdatedAt: expected }),
         },
         tx,
       );
@@ -617,7 +654,7 @@ export class AppointmentService {
       return moved;
     });
 
-    if (result === null) throw staleWrite();
+    if (result === null) throw staleOrPrecondition(precondition, staleWrite);
 
     await this.afterCommit({
       user,
@@ -630,7 +667,10 @@ export class AppointmentService {
     const refreshed = await this.appointments.findForDoctor(doctorId, publicId);
     if (refreshed === null) throw notFound();
 
-    return toDetailView(refreshed, zone, new Date(), await this.pendingRequest(refreshed.id));
+    return withVersion(
+      toDetailView(refreshed, zone, new Date(), await this.pendingRequest(refreshed.id)),
+      refreshed.updatedAt,
+    );
   }
 
   /** API §5.11 — the cards above the book. */
@@ -653,6 +693,8 @@ export class AppointmentService {
    * the commit.
    */
   private async move(input: {
+    /** ADR-055: the request's `If-Match`, if it carried one. */
+    readonly precondition: IfMatch | undefined;
     readonly user: AuthenticatedUser;
     readonly publicId: string;
     readonly to: AppointmentStatus;
@@ -668,6 +710,11 @@ export class AppointmentService {
     const doctorId = await this.requireDoctor(input.user);
     const current = await this.appointments.findForDoctor(doctorId, input.publicId);
     if (current === null) throw notFound();
+    const expected = resolveIfMatch(
+      input.precondition,
+      current.updatedAt,
+      `appointment.${input.action.toLowerCase()}`,
+    );
 
     const zone = await this.zones.forHospital(current.hospitalId);
     const now = new Date();
@@ -697,6 +744,7 @@ export class AppointmentService {
             ? {}
             : { cancelledReason: input.cancelledReason }),
           supersedePending: terminal,
+          ...(expected === undefined ? {} : { expectedUpdatedAt: expected }),
         },
         tx,
       );
@@ -710,7 +758,7 @@ export class AppointmentService {
       ? await this.appointments.underAppointmentDoctorLock(current.id, work)
       : await this.appointments.atomically(work);
 
-    if (result === null) throw staleWrite();
+    if (result === null) throw staleOrPrecondition(input.precondition, staleWrite);
 
     await this.afterCommit({
       user: input.user,
@@ -720,7 +768,7 @@ export class AppointmentService {
       ...(input.metadata === undefined ? {} : { metadata: input.metadata }),
     });
 
-    return toView(result.row, zone, now);
+    return withVersion(toView(result.row, zone, now), result.row.updatedAt);
   }
 
   /**

@@ -41,6 +41,11 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import {
+  type IfMatch,
+  resolveIfMatch,
+  withVersion,
+} from '../../../common/http/optimistic-concurrency';
+import {
   appliedFilterNames,
   csvFileName,
   EXPORT_ROW_LIMIT,
@@ -251,7 +256,10 @@ export class PatientService {
 
     const next = await this.patients.nextAppointments([row.id]);
 
-    return toView(atHospital(row, reach.hospitalId), next[row.id] ?? null, new Date());
+    return withVersion(
+      toView(atHospital(row, reach.hospitalId), next[row.id] ?? null, new Date()),
+      row.updatedAt,
+    );
   }
 
   /**
@@ -460,8 +468,10 @@ export class PatientService {
     user: AuthenticatedUser,
     publicId: string,
     input: UpdatePatientInput,
+    precondition?: IfMatch,
   ): Promise<PatientView> {
     const row = await this.requireReachable(user, publicId);
+    const expected = resolveIfMatch(precondition, row.updatedAt, 'patient.update');
 
     const updated = await this.patients.update(row.id, user.id, {
       status: input.status === undefined ? undefined : PATIENT_STATUS_FROM_WIRE[input.status],
@@ -471,7 +481,9 @@ export class PatientService {
       email: input.email,
       address: input.address,
       medicalNotes: input.medicalNotes,
-    });
+    }, expected);
+    // ADR-055: the client's version is no longer the row's — nothing written.
+    if (updated === null) throw AppException.preconditionFailed();
 
     await this.audit.record({
       action: 'patient.update',
@@ -494,7 +506,7 @@ export class PatientService {
 
     const next = await this.patients.nextAppointments([row.id]);
 
-    return toView(updated, next[row.id] ?? null, new Date());
+    return withVersion(toView(updated, next[row.id] ?? null, new Date()), updated.updatedAt);
   }
 
   /** API §4: "patient deletion does not exist" — deactivate only. */
