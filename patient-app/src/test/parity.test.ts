@@ -435,11 +435,10 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     expect(controller).toContain("@Delete('sessions/:sessionId')");
   });
 
-  it('the doctor adapter calls only the three routes the projection serves', () => {
+  it('the doctor adapter calls only the four routes the projection serves', () => {
     // Comments are stripped first, as in the invented-route test below: a
-    // docblock that explains why `/patient/departments` is NOT called is
-    // documentation, and mistaking it for a call would punish the file for
-    // being explicit about what it refuses to do.
+    // docblock that names a route is documentation, and mistaking it for a
+    // call would punish the file for being explicit.
     const source = fs
       .readFileSync(path.resolve(__dirname, '..', 'api', 'endpoints', 'doctors.ts'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -449,11 +448,13 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     );
 
     expect(new Set(called)).toEqual(
-      new Set(['patient/doctors', 'patient/doctors/', 'patient/specialties']),
+      new Set([
+        'patient/doctors',
+        'patient/doctors/',
+        'patient/specialties',
+        'patient/departments',
+      ]),
     );
-    // `GET /patient/departments` is contract §3.4 P3.4 and is NOT BUILT.
-    // A path string for it here would be an invented route.
-    expect(source).not.toContain('patient/departments');
     // `GET /doctors` is the ADMINISTRATOR roster (API §3.4), gated on
     // `can:doctors.manage` and carrying the licence number. This client
     // must never name it.

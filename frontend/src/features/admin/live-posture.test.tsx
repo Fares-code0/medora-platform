@@ -98,7 +98,8 @@ describe('sections the API does not serve', () => {
     ['clinic', 'Hospital Overview'],
     ['queue', 'Queue Management'],
     ['staff', 'Staff Management'],
-    ['logs', 'System Logs'],
+    // System Logs left this list when it connected to `GET /audit-events`
+    // (see "sections connected to the API" below).
     ['reports', 'Reports'],
     ['profile', 'My Profile'],
   ])('%s renders its header over "Not connected yet"', async (path, label) => {
@@ -109,8 +110,10 @@ describe('sections the API does not serve', () => {
     expect(screen.getByRole('heading', { name: 'Not connected yet' })).toBeInTheDocument();
   });
 
-  it('gates the patient roster and conversation viewer, child routes included', async () => {
-    for (const parent of ['patients', 'communications']) {
+  // Communication Monitoring left this test when it connected to API §9.11;
+  // its children are asserted live below. The patient roster stays gated.
+  it('gates the patient roster, child routes included', async () => {
+    for (const parent of ['patients']) {
       const children = findRoute(parent).children ?? [];
       expect(children).toHaveLength(2);
       for (const child of children) {
@@ -123,12 +126,58 @@ describe('sections the API does not serve', () => {
   });
 });
 
-describe('sections FE-10.10 connected', () => {
+describe('sections connected to the API', () => {
   it('loads the real appointment oversight and doctor screens', async () => {
     expect((await componentOf(findRoute('appointments'))).name).toBe('AppointmentOversightSection');
     const doctors = findRoute('doctors').children ?? [];
     const names = await Promise.all(doctors.map(async (child) => (await componentOf(child)).name));
     expect(names).toEqual(['DoctorsSection', 'DoctorProfilePage']);
+  });
+
+  it('loads the live audit-ledger screen for System Logs', async () => {
+    expect((await componentOf(findRoute('logs'))).name).toBe('LiveSystemLogsSection');
+  });
+
+  it('loads the live oversight screens for Communication Monitoring, viewer included', async () => {
+    const children = findRoute('communications').children ?? [];
+    const names = await Promise.all(children.map(async (child) => (await componentOf(child)).name));
+    expect(names).toEqual(['LiveCommunicationsSection', 'LiveConversationViewerPage']);
+  });
+
+  it('renders the audit ledger from the API, never the seeded log', async () => {
+    stubApi({
+      'GET /audit-events': () => ({
+        data: {
+          items: [
+            {
+              id: 'ev-1',
+              occurredAt: '2026-12-01T10:00:00.000Z',
+              actorId: null,
+              actorRole: 'system',
+              category: 'system',
+              eventType: 'job.completed',
+              severity: 'info',
+              summary: 'Nightly retention sweep finished',
+              target: null,
+              hospitalId: null,
+              ipAddress: null,
+              device: null,
+              sessionId: null,
+              incidentRef: null,
+            },
+          ],
+          hasMore: false,
+          pivot: { byCategory: { system: 1 }, bySeverity: { info: 1 } },
+          meta: { retentionDays: 365 },
+        },
+      }),
+    });
+    const Component = await componentOf(findRoute('logs'));
+    renderAt(<Component />);
+    expect(
+      await screen.findByText('Nightly retention sweep finished', undefined, { timeout: 5_000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Platform monitor')).not.toBeInTheDocument();
   });
 
   it('badges the Doctors item with the pending verification count', () => {

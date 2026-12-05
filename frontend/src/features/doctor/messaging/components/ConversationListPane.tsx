@@ -13,6 +13,7 @@ import { relativeDayLabel } from '@/utils/dates';
 import {
   FOLDER_LABELS,
   conversationContacts,
+  type BodyMatches,
   type ContactIndex,
   conversationPreview,
   conversationTitle,
@@ -36,6 +37,8 @@ export interface ConversationListPaneProps {
   query: string;
   onQueryChange: (query: string) => void;
   loading: boolean;
+  /** Server-side body matches per conversation (API §9.8), when searched. */
+  bodyMatches?: BodyMatches | undefined;
 }
 
 function ListSkeleton() {
@@ -62,6 +65,7 @@ export function ConversationListPane({
   query,
   onQueryChange,
   loading,
+  bodyMatches,
 }: ConversationListPaneProps) {
   const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -115,7 +119,8 @@ export function ConversationListPane({
           {conversations.map((conversation) => {
             const contact = conversationContacts(conversation, contacts)[0];
             const active = conversation.id === activeId;
-            const matches = messageMatchCount(conversation, query.trim());
+            const matches =
+              bodyMatches?.get(conversation.id) ?? messageMatchCount(conversation, query.trim());
             return (
               <a
                 key={conversation.id}
