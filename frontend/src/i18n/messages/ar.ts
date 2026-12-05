@@ -1249,6 +1249,15 @@ export const ar: Messages = {
   'timeOff.outcome.view': 'عرض الإجازات القادمة',
   /* ── رسالة جديدة (المراسلة: اختيار مريض أو زميل) ───────── */
   'newMessage.back': 'العودة إلى الرسائل',
+  'messaging.unavailable.markUnread': 'التعليم كغير مقروءة — غير مدعوم بعد',
+  'messaging.unavailable.deleteMenu': 'حذف المحادثة — غير مدعوم',
+  'messaging.unavailable.delete':
+    'لا يمكن حذف المحادثات: يحتفظ الخادم بسجل كل محادثة. أرشِفها بدلًا من ذلك.',
+  'messaging.thread.loadEarlier': 'تحميل الرسائل الأقدم',
+  'messaging.thread.loadError': 'تعذّر تحميل هذه المحادثة',
+  'messaging.thread.readOnly': 'هذه المحادثة للقراءة فقط. لا يمكن إرسال رسائل جديدة هنا.',
+  'messaging.composer.liveHint':
+    'تُحفظ المسودات تلقائيًا · تظهر الردود الجديدة خلال 15 ثانية تقريبًا',
   'newMessage.chooseTitle': 'لمن تريد أن تكتب؟',
   'newMessage.tabsLabel': 'نوع المستلم',
   'newMessage.tab.patients': 'المرضى',

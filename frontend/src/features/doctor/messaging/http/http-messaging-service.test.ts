@@ -1,31 +1,162 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { envelope, stubApi } from '@/test/api-stub';
+import { envelope, json, stubApi } from '@/test/api-stub';
 
 import { httpMessagingService } from './http-messaging-service';
 
 /**
- * Messaging in live mode (FE-10.8): not connected, except the unread count
- * the notifications API already serves.
+ * Messaging over HTTP — the adapter's contract with API §9
+ * (`backend/src/modules/messaging/controllers/conversation.controller.ts`,
+ * `message-search.controller.ts`): method, path, body and headers out;
+ * mapping and refusals in. Routes the server does not serve stay
+ * `not_connected` and send nothing.
  */
 
+const ME = '11111111-1111-4111-8111-111111111111';
+const DOC = '22222222-2222-4222-8222-222222222222';
+const CV = '33333333-3333-4333-8333-333333333333';
+const MSG_NEW = '44444444-4444-4444-8444-444444444444';
+const MSG_OLD = '55555555-5555-4555-8555-555555555555';
+
+function conversationView(overrides: Record<string, unknown> = {}) {
+  return {
+    id: CV,
+    kind: 'direct',
+    topic: null,
+    participantIds: [ME, DOC],
+    patientId: null,
+    readOnly: false,
+    lastActivityAt: '2026-12-01T10:00:00.000Z',
+    unreadCount: 2,
+    pinned: true,
+    starred: false,
+    archived: false,
+    muted: false,
+    draft: '',
+    lastMessage: { id: MSG_NEW, authorId: ME, body: 'See you at 3', sentAt: '2026-12-01T10:00:00.000Z' },
+    ...overrides,
+  };
+}
+
+function messageView(id: string, authorId: string | null, body: string, sentAt: string) {
+  return {
+    id,
+    conversationId: CV,
+    authorId,
+    kind: authorId === null ? 'system' : 'text',
+    body,
+    sentAt,
+    status: 'delivered',
+    editedAt: null,
+    attachments: [],
+  };
+}
+
+function paged(items: readonly unknown[], page = 1, totalPages = items.length === 0 ? 0 : 1) {
+  return envelope({ items, page, pageSize: 100, totalItems: items.length, totalPages });
+}
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
-describe('httpMessagingService', () => {
-  it('answers every thread read as not connected — never the demo corpus', async () => {
-    const { requests } = stubApi({});
-    await expect(httpMessagingService.fetchConversations()).rejects.toMatchObject({
-      code: 'not_connected',
+describe('httpMessagingService — reads', () => {
+  it('lists both halves of the inbox page by page and maps each row', async () => {
+    const { requests } = stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived'
+          ? paged([conversationView({ id: 'cv-archived', archived: true, lastMessage: null })])
+          : request.query.get('page') === '1'
+            ? paged([conversationView()], 1, 2)
+            : paged([conversationView({ id: 'cv-page-2', topic: 'Ward round' })], 2, 2),
     });
-    await expect(httpMessagingService.fetchContacts()).rejects.toMatchObject({
-      code: 'not_connected',
+
+    const conversations = await httpMessagingService.fetchConversations(ME);
+
+    expect(conversations.map((entry) => entry.id)).toEqual([CV, 'cv-page-2', 'cv-archived']);
+    const first = conversations[0];
+    // The viewer is not listed among the *other* participants.
+    expect(first?.participantIds).toEqual([DOC]);
+    expect(first).toMatchObject({ unreadCount: 2, pinned: true, readOnly: false, draft: '' });
+    // `lastMessage` becomes the row's preview, with the viewer spelled `me`.
+    expect(first?.messages).toEqual([
+      expect.objectContaining({ id: MSG_NEW, authorId: 'me', body: 'See you at 3' }),
+    ]);
+    expect(conversations[2]?.messages).toEqual([]);
+
+    const listed = requests.filter((request) => request.path === '/conversations');
+    expect(listed.map((request) => request.query.get('folder')).sort()).toEqual([
+      'archived',
+      'inbox',
+      'inbox',
+    ]);
+    expect(listed.every((request) => request.query.get('pageSize') === '100')).toBe(true);
+  });
+
+  it('refuses a malformed row rather than rendering a partial inbox', async () => {
+    stubApi({
+      'GET /conversations': () => paged([conversationView({ unreadCount: 'two' })]),
     });
-    await expect(
-      httpMessagingService.sendMessage({ conversationId: 'c-1', body: 'Hello', attempt: 1 }),
-    ).rejects.toMatchObject({ code: 'not_connected' });
-    expect(requests).toHaveLength(0);
+    await expect(httpMessagingService.fetchConversations(ME)).rejects.toMatchObject({
+      code: 'malformed_response',
+    });
+  });
+
+  it('reads a thread newest-first from the server and returns it oldest first, with its cursor', async () => {
+    const { requests } = stubApi({
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({
+          items: [
+            messageView(MSG_NEW, DOC, 'Thanks', '2026-12-01T10:05:00.000Z'),
+            {
+              ...messageView(MSG_OLD, ME, 'Report attached', '2026-12-01T10:00:00.000Z'),
+              attachments: [
+                { id: 'att-1', name: 'ecg.pdf', kind: 'file', sizeBytes: 2048, scannedAt: null },
+              ],
+            },
+          ],
+          nextCursor: MSG_OLD,
+        }),
+    });
+
+    const page = await httpMessagingService.fetchThread(CV, ME, 'cursor-1');
+
+    expect(page.nextCursor).toBe(MSG_OLD);
+    expect(page.messages.map((message) => message.id)).toEqual([MSG_OLD, MSG_NEW]);
+    expect(page.messages[0]).toMatchObject({
+      authorId: 'me',
+      attachments: [{ id: 'att-1', kind: 'file', name: 'ecg.pdf', sizeLabel: '2.0 KB' }],
+    });
+    expect(page.messages[1]).toMatchObject({ authorId: DOC, status: 'delivered' });
+    expect(requests[0]?.query.get('before')).toBe('cursor-1');
+    expect(requests[0]?.query.get('pageSize')).toBe('50');
+  });
+
+  it('passes a 404 on a thread the caller is not in through as not_found', async () => {
+    stubApi({
+      [`GET /conversations/${CV}/messages`]: () =>
+        json({ message: 'Conversation not found', code: 'not_found' }, 404),
+    });
+    await expect(httpMessagingService.fetchThread(CV, ME)).rejects.toMatchObject({
+      kind: 'not_found',
+    });
+  });
+
+  it('groups search hits by conversation', async () => {
+    const { requests } = stubApi({
+      'GET /messages/search': () =>
+        paged([
+          { messageId: 'm1', conversationId: CV, topic: null, authorId: DOC, body: 'x', sentAt: '' },
+          { messageId: 'm2', conversationId: CV, topic: null, authorId: ME, body: 'x', sentAt: '' },
+          { messageId: 'm3', conversationId: 'cv-2', topic: null, authorId: ME, body: 'x', sentAt: '' },
+        ]),
+    });
+    await expect(httpMessagingService.searchMessages('potassium')).resolves.toEqual([
+      { conversationId: CV, matches: 2 },
+      { conversationId: 'cv-2', matches: 1 },
+    ]);
+    expect(requests[0]?.query.get('q')).toBe('potassium');
   });
 
   it('serves the server’s unread count for the shell badge', async () => {
@@ -33,5 +164,117 @@ describe('httpMessagingService', () => {
       'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 5 }),
     });
     await expect(httpMessagingService.fetchMessagingBadge()).resolves.toEqual({ unread: 5 });
+  });
+});
+
+describe('httpMessagingService — writes', () => {
+  it('sends a message with the intent’s Idempotency-Key', async () => {
+    const { requests } = stubApi({
+      [`POST /conversations/${CV}/messages`]: () =>
+        json(envelope(messageView(MSG_NEW, ME, 'Hello', '2026-12-01T10:00:00.000Z')), 201),
+    });
+    await httpMessagingService.sendMessage({
+      conversationId: CV,
+      body: 'Hello',
+      attempt: 0,
+      idempotencyKey: 'intent-1',
+    });
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ method: 'POST', body: { body: 'Hello' } });
+    expect(requests[0]?.headers['Idempotency-Key']).toBe('intent-1');
+  });
+
+  it('clears a stored draft once the message it was for has gone', async () => {
+    const { requests } = stubApi({
+      [`POST /conversations/${CV}/messages`]: () =>
+        json(envelope(messageView(MSG_NEW, ME, 'Hello', '2026-12-01T10:00:00.000Z')), 201),
+      [`PATCH /conversations/${CV}`]: () => new Response(null, { status: 204 }),
+    });
+    await httpMessagingService.sendMessage({
+      conversationId: CV,
+      body: 'Hello',
+      attempt: 0,
+      clearDraft: true,
+    });
+    expect(requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+      `POST /conversations/${CV}/messages`,
+      `PATCH /conversations/${CV}`,
+    ]);
+    expect(requests[1]?.body).toEqual({ draft: '' });
+  });
+
+  it('surfaces a read-only thread’s 409 to the screen', async () => {
+    stubApi({
+      [`POST /conversations/${CV}/messages`]: () =>
+        json({ message: 'This conversation is read-only', code: 'conflict' }, 409),
+    });
+    await expect(
+      httpMessagingService.sendMessage({ conversationId: CV, body: 'Hi', attempt: 0 }),
+    ).rejects.toMatchObject({ kind: 'conflict' });
+  });
+
+  it('marks a thread read up to its newest message', async () => {
+    const { requests } = stubApi({
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({
+          items: [messageView(MSG_NEW, DOC, 'Latest', '2026-12-01T10:05:00.000Z')],
+          nextCursor: null,
+        }),
+      [`POST /conversations/${CV}/read`]: () => envelope({ receipted: 1 }),
+    });
+    await httpMessagingService.markConversationRead(CV);
+    expect(requests[1]).toMatchObject({ method: 'POST', body: { messageId: MSG_NEW } });
+  });
+
+  it('patches per-viewer state, and refuses the unread count the API has no field for', async () => {
+    const { requests } = stubApi({
+      [`PATCH /conversations/${CV}`]: () => new Response(null, { status: 204 }),
+    });
+    await httpMessagingService.updateConversation(CV, { starred: true, archived: false });
+    expect(requests[0]?.body).toEqual({ starred: true, archived: false });
+
+    await expect(
+      httpMessagingService.updateConversation(CV, { unreadCount: 1 }),
+    ).rejects.toMatchObject({ code: 'not_connected' });
+    expect(requests).toHaveLength(1);
+  });
+
+  it('coalesces draft autosaves into one PATCH per pause', async () => {
+    vi.useFakeTimers();
+    const { requests } = stubApi({
+      [`PATCH /conversations/${CV}`]: () => new Response(null, { status: 204 }),
+    });
+    expect(httpMessagingService.saveDraft(CV, 'Hel')).toBeUndefined();
+    httpMessagingService.saveDraft(CV, 'Hello');
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.body).toEqual({ draft: 'Hello' });
+  });
+});
+
+describe('httpMessagingService — what the API does not serve', () => {
+  it('answers not connected, sending nothing, for the directory and deletion', async () => {
+    const { requests } = stubApi({});
+    await expect(httpMessagingService.fetchContacts()).rejects.toMatchObject({
+      code: 'not_connected',
+    });
+    await expect(httpMessagingService.openDirectConversation('ct-1')).rejects.toMatchObject({
+      code: 'not_connected',
+    });
+    await expect(httpMessagingService.deleteConversation(CV)).rejects.toMatchObject({
+      code: 'not_connected',
+    });
+    await expect(httpMessagingService.deliverReply(CV)).resolves.toBeUndefined();
+    expect(requests).toHaveLength(0);
+  });
+
+  it('declares the controls a live screen must disable', () => {
+    expect(httpMessagingService.capabilities).toEqual({
+      simulatedReplies: false,
+      markUnread: false,
+      deleteConversation: false,
+      keepsFailedSends: false,
+      demoHints: false,
+    });
   });
 });

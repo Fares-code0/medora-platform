@@ -1162,6 +1162,15 @@ export const en = {
   'timeOff.outcome.view': 'View upcoming time off',
   /* ── New message (messaging: choose a patient or a colleague) ───────── */
   'newMessage.back': 'Back to Messages',
+  'messaging.unavailable.markUnread': 'Mark as unread — not supported yet',
+  'messaging.unavailable.deleteMenu': 'Delete conversation — not supported',
+  'messaging.unavailable.delete':
+    'Conversations can’t be deleted: the server keeps every thread’s history. Archive it instead.',
+  'messaging.thread.loadEarlier': 'Load earlier messages',
+  'messaging.thread.loadError': 'Couldn’t load this conversation',
+  'messaging.thread.readOnly': 'This conversation is read-only. New messages can’t be sent here.',
+  'messaging.composer.liveHint':
+    'Drafts save automatically · new replies appear within about 15 seconds',
   'newMessage.chooseTitle': 'Who do you want to write to?',
   'newMessage.tabsLabel': 'Recipient type',
   'newMessage.tab.patients': 'Patients',

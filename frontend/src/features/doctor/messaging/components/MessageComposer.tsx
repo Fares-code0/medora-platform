@@ -5,6 +5,7 @@ import { SendHorizontal, Smile } from 'lucide-react';
 
 import { Button, IconButton, Tooltip } from '@/components/ui';
 import { useOutsideClick } from '@/hooks/useOutsideClick';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 /**
@@ -26,6 +27,11 @@ export interface MessageComposerProps {
   onSend: (body: string) => void;
   onDraftChange: (draft: string) => void;
   disabled?: boolean;
+  /**
+   * The demo's "type [fail]" hint. Live there is no such device — and no
+   * realtime channel (#133) — so the hint says when replies appear instead.
+   */
+  demoHint?: boolean;
 }
 
 export function MessageComposer({
@@ -34,7 +40,9 @@ export function MessageComposer({
   onSend,
   onDraftChange,
   disabled = false,
+  demoHint = true,
 }: MessageComposerProps) {
+  const t = useT();
   const [value, setValue] = useState(draft);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -178,10 +186,14 @@ export function MessageComposer({
         </Button>
       </div>
       <div className="mt-1 flex items-center justify-between px-1">
-        <p className="text-caption text-text-secondary">
-          Drafts save automatically · type <code className="font-mono">[fail]</code> to preview the
-          retry flow
-        </p>
+        {demoHint ? (
+          <p className="text-caption text-text-secondary">
+            Drafts save automatically · type <code className="font-mono">[fail]</code> to preview the
+            retry flow
+          </p>
+        ) : (
+          <p className="text-caption text-text-secondary">{t('messaging.composer.liveHint')}</p>
+        )}
         <p
           className={cn(
             'text-caption tabular-nums',
