@@ -17612,6 +17612,33 @@
         }
       }
     },
+    "/api/v1/patient/departments": {
+      "get": {
+        "operationId": "PatientDepartment_list",
+        "responses": {
+          "200": {
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+          },
+          "default": {
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "PatientDepartment"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
     "/api/v1/patient/discovery/search": {
       "get": {
         "operationId": "Discovery_search",
@@ -23783,9 +23810,9 @@
     }
   ],
   "x-medora-coverage": {
-    "operations": 382,
+    "operations": 383,
     "withAnyRequestSchema": 221,
-    "withoutRequestSchema": 161,
+    "withoutRequestSchema": 162,
     "withQuery": 62,
     "withQuerySchema": 58,
     "withQueryWithoutSchema": 4,

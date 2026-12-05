@@ -233,7 +233,7 @@ Writing this endpoint means choosing a data-ownership policy, which is ADR-030 *
 | P3.1 | `GET /patient/doctors` | ✓ | ✅ **LIVE** |
 | P3.2 | `GET /patient/doctors/{doctorId}` | ✓ | ✅ **LIVE** |
 | P3.3 | `GET /patient/specialties` | ✓ | ✅ **LIVE** |
-| P3.4 | `GET /patient/departments` | ✓ | 🟠 **NOT BUILT** — `departments` is the administration module's table (ADR-004, M23), and putting its read in the doctors module would misplace ownership. Filter by `departmentId` works today; build the chip list from `departmentName` on the results until M23 lands |
+| P3.4 | `GET /patient/departments` | ✓ | ✅ **LIVE** — served by the administration module, which owns `departments` (ADR-004, M23): `PatientDepartmentController` |
 
 **These are NOT `GET /doctors`.** API §3.4's `GET /doctors` is an **administrator roster** gated on `can:doctors.manage` and returns the internal Doctor entity. It must never be reused for a patient client. These are a separate server-side projection (ADR-030 §10).
 
@@ -270,6 +270,8 @@ Writing this endpoint means choosing a data-ownership policy, which is ADR-030 *
 ### P3.3 / P3.4 — Specialties and departments
 
 **200** — flat arrays for filter chips: `{ "data": [ { "id": "…", "name": "Cardiology", "parentId": null } ] }` and `{ "data": [ { "id": "…", "name": "Cardiology" } ] }`.
+
+`GET /patient/departments` takes no query parameters and returns the active catalogue departments (not inactive, not soft-deleted), ordered by name, projected to exactly `id` and `name`. Each `id` is the catalogue department id that `GET /patient/doctors?departmentId=` filters on — not a per-hospital department id from `GET /patient/hospitals/{id}`.
 
 ### 🔒 The forbidden-field list — binding, and covered by a contract test
 

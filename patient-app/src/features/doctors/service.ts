@@ -22,11 +22,8 @@ import type { DoctorService } from './model/types';
  * a contract test asserting the forbidden fields are absent from the
  * response body.
  *
- * So the swap is the one line the seam was built for. What does NOT swap
- * is `listDepartments` — `GET /patient/departments` is still unbuilt
- * (M23), and `http-doctor-service.ts` refuses that one method by name
- * rather than pretending. A production build still fails loudly there,
- * and now succeeds everywhere else.
+ * So the swap is the one line the seam was built for. `listDepartments`
+ * calls `GET /patient/departments` (backend PR #183).
  */
 export const doctorService: DoctorService = selectService({
   fixture: fixtureDoctorService,

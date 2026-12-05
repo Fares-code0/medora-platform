@@ -5,7 +5,13 @@ import { AppException } from '../../common/errors/app.exception';
 import type { ConfigService } from '../../config';
 import type { CacheService } from '../../shared/cache';
 import type { JobMetricsService } from '../../shared/jobs';
-import { MetricsRegistry, RateLimitMetrics, renderRateLimitMetrics } from '../../shared/metrics';
+import {
+  AiGatewayMetrics,
+  MetricsRegistry,
+  RateLimitMetrics,
+  renderAiGatewayMetrics,
+  renderRateLimitMetrics,
+} from '../../shared/metrics';
 
 import { MetricsController } from './metrics.controller';
 
@@ -22,6 +28,7 @@ describe('MetricsController', () => {
       { all: () => [] } as unknown as JobMetricsService,
       { metrics: () => [] } as unknown as CacheService,
       new RateLimitMetrics(),
+      new AiGatewayMetrics(),
     );
 
     let thrown: unknown;
@@ -71,5 +78,33 @@ describe('MetricsController', () => {
     expect(text).toContain('medora_rate_limit_refused_total{bucket="patient_booking",source="redis"} 1');
     expect(text).toContain('medora_rate_limit_refused_total{bucket="account_link",source="redis"} 1');
     expect(text).toContain('medora_rate_limit_max_instances 4\n');
+  });
+
+  it('renders the AI gateway outcome, retry and circuit metrics (M-8) with fixed-vocabulary labels only', () => {
+    const metrics = new AiGatewayMetrics();
+
+    const initial = renderAiGatewayMetrics(metrics.snapshot());
+    expect(initial).toContain('# TYPE medora_ai_gateway_requests_total counter');
+    expect(initial).toContain('medora_ai_gateway_circuit_state{state="closed"} 1');
+    expect(initial).toContain('medora_ai_gateway_circuit_opened_total 0\n');
+
+    metrics.observeOutcome('success');
+    metrics.observeOutcome('timeout');
+    metrics.observeOutcome('timeout');
+    metrics.observeRetry('unavailable');
+    metrics.setCircuit('open');
+    metrics.setCircuit('open');
+
+    const text = renderAiGatewayMetrics(metrics.snapshot());
+    expect(text).toContain('medora_ai_gateway_requests_total{outcome="success"} 1');
+    expect(text).toContain('medora_ai_gateway_requests_total{outcome="timeout"} 2');
+    expect(text).toContain('medora_ai_gateway_retries_total{kind="unavailable"} 1');
+    expect(text).toContain('medora_ai_gateway_circuit_state{state="open"} 1');
+    expect(text).toContain('medora_ai_gateway_circuit_state{state="closed"} 0');
+    // Opened once, not once per call while already open.
+    expect(text).toContain('medora_ai_gateway_circuit_opened_total 1\n');
+    // Only the three label names, never a user, conversation or model.
+    const labelNames = [...text.matchAll(/\{(\w+)=/g)].map((match) => match[1]);
+    expect(new Set(labelNames)).toEqual(new Set(['outcome', 'kind', 'state']));
   });
 });

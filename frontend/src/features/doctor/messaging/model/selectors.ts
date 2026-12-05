@@ -113,7 +113,20 @@ export function inFolder(conversation: Conversation, folder: MessagingFolder): b
   }
 }
 
-function matchesQuery(conversation: Conversation, query: string, contacts: ContactIndex): boolean {
+/**
+ * Conversations whose message bodies matched a server-side search (API §9.8),
+ * with how many did. A live list row carries only its latest message, so a
+ * body match further back is known from the search, not from the row.
+ */
+export type BodyMatches = ReadonlyMap<string, number>;
+
+function matchesQuery(
+  conversation: Conversation,
+  query: string,
+  contacts: ContactIndex,
+  bodyMatches: BodyMatches | undefined,
+): boolean {
+  if (bodyMatches?.has(conversation.id) === true) return true;
   const q = query.toLowerCase();
   if (conversationTitle(conversation, contacts).toLowerCase().includes(q)) return true;
   if (conversationContacts(conversation, contacts).some((c) => c.name.toLowerCase().includes(q))) {
@@ -134,11 +147,15 @@ export function filterConversations(
   folder: MessagingFolder,
   query: string,
   contacts: ContactIndex,
+  bodyMatches?: BodyMatches,
 ): readonly Conversation[] {
   const trimmed = query.trim();
   return conversations
     .filter((conversation) => inFolder(conversation, folder))
-    .filter((conversation) => trimmed === '' || matchesQuery(conversation, trimmed, contacts))
+    .filter(
+      (conversation) =>
+        trimmed === '' || matchesQuery(conversation, trimmed, contacts, bodyMatches),
+    )
     .sort((a, b) => {
       if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
       return b.lastActivityAt.localeCompare(a.lastActivityAt);
