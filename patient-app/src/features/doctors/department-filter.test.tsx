@@ -3,7 +3,6 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { Text as RNText } from 'react-native';
 
-import { EndpointNotImplementedError } from '@/api/seam';
 import type { DiscoverStackParamList } from '@/navigation/routes';
 import { renderWithProviders } from '@/test/render';
 
@@ -20,11 +19,10 @@ import { doctorService } from './service';
  * **The filter reaches the server.** `departmentId` goes on the request
  * beside `q` and `specialtyId`; nothing is narrowed on the phone (G-05).
  *
- * **Its absence breaks nothing.** `GET /patient/departments` is not
- * built (M23), so the list refuses in every production build today. The
- * screen it sits on is a working search, and a filter that cannot load
- * must not take that down with it — no error card, no empty row, and
- * `search` still called.
+ * **Its states break nothing.** The list is live
+ * (`GET /patient/departments`, backend PR #183). Loading, empty and
+ * failed each render a small local state, and the search the patient
+ * came for keeps running, unfiltered.
  */
 
 function doctor(id: string, name: string): PatientSafeDoctor {
@@ -116,7 +114,8 @@ describe('the department chips come from the server (G-07)', () => {
 
     // `Cardiology` is a specialty AND a department in this fixture,
     // which is the ordinary case rather than a contrived one.
-    await waitFor(() => expect(view.getByText('Department')).toBeTruthy());
+    await waitFor(() => expect(view.getByTestId('discover-department-DP-1')).toBeTruthy());
+    expect(view.getByText('Department')).toBeTruthy();
     expect(view.getByText('Specialty')).toBeTruthy();
   });
 
@@ -186,31 +185,65 @@ describe('the department chips come from the server (G-07)', () => {
   });
 });
 
-describe('when the list cannot be read (M23, today)', () => {
-  it('renders nothing at all, rather than an error on a working search', async () => {
-    const { search } = stubService(
-      new EndpointNotImplementedError('BE-11 / M23', 'capability.departments'),
-    );
+describe('the filter states', () => {
+  it('shows a loading placeholder while the list is on its way, and the search still runs', async () => {
+    const { search } = stubService();
+    jest.spyOn(doctorService, 'listDepartments').mockReturnValue(new Promise(() => undefined));
     const view = renderDiscover();
 
+    expect(view.getByTestId('discover-department-filter-loading')).toBeTruthy();
     await waitFor(() => expect(view.getByTestId('doctor-card-DR-1')).toBeTruthy());
-
-    expect(view.queryByTestId('discover-department-filter')).toBeNull();
-    expect(view.queryByText('Department')).toBeNull();
-    // The claim that matters: the search the patient came for still ran,
-    // and ran unfiltered.
     expect(search).toHaveBeenCalled();
-    expect(lastParams(search)).not.toHaveProperty('departmentId');
   });
 
-  it('renders nothing for an empty list either', async () => {
+  it('says so when there are no departments, without a dead chip row', async () => {
     stubService([]);
     const view = renderDiscover();
 
-    await waitFor(() => expect(view.getByTestId('doctor-card-DR-1')).toBeTruthy());
+    expect(await view.findByTestId('discover-department-filter-empty')).toBeTruthy();
+    expect(view.getByText('No departments to filter by yet.')).toBeTruthy();
+    expect(view.queryByTestId('discover-department-all')).toBeNull();
+  });
 
-    // A clinic with no departments has nothing to filter by, and a row
-    // holding only "Any department" is a control that does nothing.
-    expect(view.queryByTestId('discover-department-filter')).toBeNull();
+  it('shows an error with Try again, keeps the search working, and recovers on retry', async () => {
+    const { search, list } = stubService(new Error('boom'));
+    const view = renderDiscover();
+
+    expect(await view.findByTestId('discover-department-filter-error')).toBeTruthy();
+    expect(view.getByText('Could not load departments.')).toBeTruthy();
+    await waitFor(() => expect(view.getByTestId('doctor-card-DR-1')).toBeTruthy());
+    expect(search).toHaveBeenCalled();
+    expect(lastParams(search)).not.toHaveProperty('departmentId');
+
+    list.mockResolvedValue(DEPARTMENTS);
+    await act(async () => {
+      fireEvent.press(view.getByTestId('discover-department-filter-retry'));
+    });
+
+    expect(await view.findByTestId('discover-department-DP-1')).toBeTruthy();
+    expect(view.queryByTestId('discover-department-filter-error')).toBeNull();
+  });
+
+  it('has an accessible retry button', async () => {
+    stubService(new Error('boom'));
+    const view = renderDiscover();
+
+    const retry = await view.findByTestId('discover-department-filter-retry');
+    expect(retry.props.accessibilityRole).toBe('button');
+    expect(retry.props.accessibilityLabel).toBe('Try again');
+  });
+
+  it('renders the Arabic copy', async () => {
+    stubService([]);
+    const view = renderWithProviders(
+      <NavigationContainer>
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="DiscoverRoot" component={DiscoverScreen} />
+        </Stack.Navigator>
+      </NavigationContainer>,
+      { locale: 'ar' },
+    );
+
+    expect(await view.findByText('لا توجد أقسام للتصفية بها حتى الآن.')).toBeTruthy();
   });
 });
