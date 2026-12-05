@@ -1,10 +1,12 @@
 import {
+  applyDecorators,
   type CallHandler,
   createParamDecorator,
   type ExecutionContext,
   HttpStatus,
   Injectable,
   type NestInterceptor,
+  SetMetadata,
   UseInterceptors,
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
@@ -174,6 +176,19 @@ export class EntityTagInterceptor implements NestInterceptor {
   }
 }
 
-/** Marks a route whose single-resource response carries the row's `ETag`. */
-export const EmitsEntityTag = (): MethodDecorator & ClassDecorator =>
-  UseInterceptors(EntityTagInterceptor);
+/** Metadata the OpenAPI generator reads (`openapi.generator.ts`). */
+export const ENTITY_TAG_METADATA = 'medora:entity-tag';
+export interface EntityTagMetadata {
+  /** The route honours `If-Match` (a write). */
+  readonly ifMatch: boolean;
+}
+
+/**
+ * Marks a route whose single-resource response carries the row's `ETag`;
+ * `{ ifMatch: true }` on a write also documents that it honours `If-Match`
+ * (the handler takes `@IfMatchHeader()`).
+ */
+export const EmitsEntityTag = (
+  options: EntityTagMetadata = { ifMatch: false },
+): MethodDecorator & ClassDecorator =>
+  applyDecorators(SetMetadata(ENTITY_TAG_METADATA, options), UseInterceptors(EntityTagInterceptor));

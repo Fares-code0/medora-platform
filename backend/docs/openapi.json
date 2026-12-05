@@ -4413,7 +4413,15 @@
         ],
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -4448,11 +4456,31 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -4487,6 +4515,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -4511,7 +4548,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -4546,11 +4594,31 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -4585,11 +4653,31 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -4624,6 +4712,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -4654,7 +4751,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -4686,6 +4794,15 @@
             "in": "path",
             "name": "appointmentId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -4723,7 +4840,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -4758,6 +4886,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -4789,7 +4926,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -4891,11 +5039,31 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -4930,6 +5098,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -4954,7 +5131,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -11456,7 +11644,15 @@
         ],
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -11792,6 +11988,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -11887,7 +12092,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -15733,7 +15949,15 @@
         ],
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -15763,6 +15987,15 @@
             "in": "path",
             "name": "recordId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -15934,7 +16167,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -16305,6 +16549,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -16333,7 +16586,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -18220,7 +18484,15 @@
         ],
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -18250,6 +18522,15 @@
             "in": "path",
             "name": "patientId",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -18328,7 +18609,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -21460,7 +21752,15 @@
         ],
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -21495,6 +21795,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -21519,7 +21828,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -21554,6 +21874,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -21578,7 +21907,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
@@ -21744,6 +22084,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "description": "ADR-055. The ETag last read for this resource (`W/\"<epoch ms of updated_at>\"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.",
+            "in": "header",
+            "name": "If-Match",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -21774,7 +22123,18 @@
         },
         "responses": {
           "200": {
-            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.",
+            "headers": {
+              "ETag": {
+                "description": "ADR-055. Weak entity tag of the resource version: `W/\"<epoch ms of updated_at>\"`.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version."
           },
           "default": {
             "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."

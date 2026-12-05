@@ -58,7 +58,7 @@ export class RescheduleRequestController {
   }
 
   @HttpCode(HttpStatus.OK)
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':requestId/approve')
   approve(
     @CurrentUser() user: AuthenticatedUser,
@@ -69,7 +69,7 @@ export class RescheduleRequestController {
   }
 
   @HttpCode(HttpStatus.OK)
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':requestId/reject')
   reject(
     @CurrentUser() user: AuthenticatedUser,

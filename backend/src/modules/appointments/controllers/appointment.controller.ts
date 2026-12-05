@@ -114,7 +114,7 @@ export class AppointmentController {
 
   /** API §5.4 — `pending → confirmed`. */
   @HttpCode(HttpStatus.OK)
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':appointmentId/approve')
   approve(
     @CurrentUser() user: AuthenticatedUser,
@@ -126,7 +126,7 @@ export class AppointmentController {
 
   /** API §5.5 — `pending → cancelled`, P4 with a category. */
   @HttpCode(HttpStatus.OK)
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':appointmentId/reject')
   reject(
     @CurrentUser() user: AuthenticatedUser,
@@ -139,7 +139,7 @@ export class AppointmentController {
 
   /** API §5.7 — cancel, P4 with a mandatory reason. */
   @HttpCode(HttpStatus.OK)
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':appointmentId/cancel')
   cancel(
     @CurrentUser() user: AuthenticatedUser,
@@ -152,7 +152,7 @@ export class AppointmentController {
 
   /** API §5.6 — move to a new slot; the slot is conflict-checked. */
   @HttpCode(HttpStatus.OK)
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':appointmentId/reschedule')
   reschedule(
     @CurrentUser() user: AuthenticatedUser,
@@ -165,7 +165,7 @@ export class AppointmentController {
 
   /** API §5.7 — completed. 409 before the slot date (ADR-001). */
   @HttpCode(HttpStatus.OK)
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':appointmentId/complete')
   complete(
     @CurrentUser() user: AuthenticatedUser,
@@ -177,7 +177,7 @@ export class AppointmentController {
 
   /** API §5.7 — no-show. Same clock gate as completion. */
   @HttpCode(HttpStatus.OK)
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':appointmentId/no-show')
   noShow(
     @CurrentUser() user: AuthenticatedUser,
@@ -189,7 +189,7 @@ export class AppointmentController {
 
   /** API §5.8 — up to three alternatives → `awaiting-patient`. */
   @HttpCode(HttpStatus.OK)
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':appointmentId/propose-slots')
   proposeSlots(
     @CurrentUser() user: AuthenticatedUser,

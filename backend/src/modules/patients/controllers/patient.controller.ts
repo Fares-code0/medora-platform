@@ -171,7 +171,7 @@ export class PatientController {
   }
 
   /** API §4.8 — status, risk level and contact details. */
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Patch(':patientId')
   update(
     @CurrentUser() user: AuthenticatedUser,

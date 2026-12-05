@@ -149,7 +149,7 @@ export class PrescriptionController {
    * an acknowledgment nor a reason, and demanding them would refuse the
    * common case.
    */
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':prescriptionId/sign')
   @Idempotent()
   @HttpCode(HttpStatus.OK)
@@ -180,7 +180,7 @@ export class PrescriptionController {
    * they carry different audit semantics, and the act is recorded in the
    * audit event and the timeline detail rather than in the status column.
    */
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':prescriptionId/discontinue')
   @HttpCode(HttpStatus.OK)
   discontinue(
@@ -193,7 +193,7 @@ export class PrescriptionController {
   }
 
   /** API §7.9 — withdraw a prescription. Same status, different act. */
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':prescriptionId/cancel')
   @HttpCode(HttpStatus.OK)
   cancel(

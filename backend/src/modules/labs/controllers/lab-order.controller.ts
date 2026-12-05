@@ -163,7 +163,7 @@ export class LabOrderController {
   }
 
   /** API §8.5 — move along the pipeline. 200: the order already exists. */
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':labOrderId/transition')
   @HttpCode(HttpStatus.OK)
   transition(

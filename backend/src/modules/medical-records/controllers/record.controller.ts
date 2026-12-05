@@ -160,7 +160,7 @@ export class RecordController {
 
   /** API §6.4 — update fields and children; writes a version row. */
   @Can('records.edit')
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Patch(':recordId')
   update(
     @CurrentUser() user: AuthenticatedUser,
@@ -173,7 +173,7 @@ export class RecordController {
 
   /** API §6.5 — `draft → active → completed → archived`, guarded. */
   @Can('records.edit')
-  @EmitsEntityTag()
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':recordId/status')
   @HttpCode(HttpStatus.OK)
   changeStatus(
