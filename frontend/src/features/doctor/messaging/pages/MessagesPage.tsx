@@ -17,6 +17,7 @@ import {
   useContactsQuery,
   useConversationsQuery,
   useDeleteConversationMutation,
+  useMessageSearchQuery,
   useUpdateConversationMutation,
 } from '../api/useMessagingQueries';
 import { ChatWorkspace } from '../components/ChatWorkspace';
@@ -59,6 +60,7 @@ export function MessagesPage() {
   const queryClient = useQueryClient();
   const conversationsQuery = useConversationsQuery();
   const contactsQuery = useContactsQuery();
+  const searchQuery = useMessageSearchQuery(query);
   const update = useUpdateConversationMutation();
   const remove = useDeleteConversationMutation();
 
@@ -69,9 +71,16 @@ export function MessagesPage() {
   const contacts = useMemo(() => contactsQuery.data ?? [], [contactsQuery.data]);
   const contactIndex = useMemo(() => indexContacts(contacts), [contacts]);
   const counts = useMemo(() => folderCounts(conversations), [conversations]);
+  const bodyMatches = useMemo(
+    () =>
+      searchQuery.data === undefined
+        ? undefined
+        : new Map(searchQuery.data.map((hit) => [hit.conversationId, hit.matches])),
+    [searchQuery.data],
+  );
   const filtered = useMemo(
-    () => filterConversations(conversations, folder, query, contactIndex),
-    [conversations, folder, query, contactIndex],
+    () => filterConversations(conversations, folder, query, contactIndex, bodyMatches),
+    [conversations, folder, query, contactIndex, bodyMatches],
   );
 
   const active = conversations.find((conversation) => conversation.id === conversationId) ?? null;
@@ -126,8 +135,12 @@ export function MessagesPage() {
   useEffect(() => {
     if (entryHandled.current) return;
     if (composeParam === null && patientParam === null) return;
-    // Contacts must be loaded before a patient can be resolved to a thread.
-    if (patientParam !== null && contactsQuery.data === undefined) return;
+    // Contacts must be loaded before a patient can be resolved to a thread —
+    // or have failed to load (live, no directory is served), which resolves
+    // nobody and falls through to the New Message page.
+    if (patientParam !== null && contactsQuery.data === undefined && !contactsQuery.isError) {
+      return;
+    }
 
     entryHandled.current = true;
     const clearEntryParams = () => {
@@ -156,7 +169,15 @@ export function MessagesPage() {
     }
 
     navigate(routes.doctor.newMessage, { replace: true });
-  }, [composeParam, patientParam, contactsQuery.data, navigate, openContact, setSearchParams]);
+  }, [
+    composeParam,
+    patientParam,
+    contactsQuery.data,
+    contactsQuery.isError,
+    navigate,
+    openContact,
+    setSearchParams,
+  ]);
 
   const chatPane =
     active !== null ? (
@@ -295,6 +316,7 @@ export function MessagesPage() {
             query={query}
             onQueryChange={(next) => setParam('q', next)}
             loading={conversationsQuery.isPending}
+            bodyMatches={bodyMatches}
           />
         </div>
 
@@ -311,6 +333,7 @@ export function MessagesPage() {
           conversation={active}
           contacts={contactIndex}
           onToggleMute={() => update.mutate({ id: active.id, patch: { muted: !active.muted } })}
+          canDelete={messagingService.capabilities.deleteConversation}
           onToggleArchive={() => {
             update.mutate({ id: active.id, patch: { archived: !active.archived } });
             detailsDrawer.close();

@@ -6,6 +6,7 @@ import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { AppException } from '../../../common/errors/app.exception';
 import { zodBody } from '../../../common/validation/zod-validation.pipe';
 import { Can } from '../../../shared/authz';
+import { RateLimited } from '../../../shared/rate-limit';
 import { sendMessageSchema, type SendMessageInput } from '../dto/ai.schema';
 import { AiMessageService, type AiStreamEvent } from '../services/ai-message.service';
 
@@ -56,7 +57,15 @@ import { AiMessageService, type AiStreamEvent } from '../services/ai-message.ser
 export class AiMessageController {
   constructor(private readonly messages: AiMessageService) {}
 
-  /** API §11.3 — send a turn; the answer streams back. */
+  /**
+   * API §11.3 — send a turn; the answer streams back.
+   *
+   * `ai_doctor` (M-8): counted per clinician account while
+   * `RATE_LIMIT_ENABLED` is on; past `RATE_LIMIT_AI_DOCTOR_MAX` per window
+   * the send is 429 `rate_limited` + `Retry-After` before anything is
+   * written. Concurrency is bounded separately in the service.
+   */
+  @RateLimited('ai_doctor')
   @Post(':conversationId/messages')
   async send(
     @CurrentUser() user: AuthenticatedUser,

@@ -1,6 +1,7 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import { Card, Section, Text } from '@/components';
 import { DoctorResults } from '@/features/doctors/components/DoctorResults';
 import { useDoctorSearch } from '@/features/doctors/hooks';
@@ -43,7 +44,22 @@ type Props = NativeStackScreenProps<DiscoverStackParamList, 'Department'>;
 export function DepartmentScreen({ route, navigation }: Props) {
   const t = useT();
   const { departmentId, departmentName, description } = route.params;
-  const doctors = useDoctorSearch({ departmentId });
+  // Route params are untrusted input: a hospital filter is applied only
+  // when it is a non-empty string, and then it is the server-given id
+  // passed straight through as a discovery filter (as Discover does).
+  const hospitalId = nonEmpty(route.params.hospitalId);
+  const hospitalName = hospitalId === undefined ? undefined : nonEmpty(route.params.hospitalName);
+  const doctors = useDoctorSearch({
+    departmentId,
+    ...(hospitalId === undefined ? {} : { hospitalId }),
+  });
+  const heading =
+    hospitalName === undefined
+      ? departmentName
+      : t('department.heading.atHospital', {
+          department: isolate(departmentName),
+          hospital: isolate(hospitalName),
+        });
 
   return (
     <DoctorResults
@@ -58,9 +74,21 @@ export function DepartmentScreen({ route, navigation }: Props) {
       emptyBodyKey="department.empty.body"
       header={
         <>
-          <Text variant="h1" {...headingA11y(departmentName)}>
+          <Text variant="h1" {...headingA11y(heading)}>
             {departmentName}
           </Text>
+          {hospitalName === undefined ? null : (
+            <Text
+              variant="bodyStrong"
+              color="textSecondary"
+              testID="department-hospital"
+              // Spoken once, as part of the heading above.
+              accessibilityElementsHidden
+              importantForAccessibility="no"
+            >
+              {isolate(hospitalName)}
+            </Text>
+          )}
 
           {description === undefined || description === null ? null : (
             <Card tone="sunken" testID="department-description">
@@ -84,4 +112,8 @@ export function DepartmentScreen({ route, navigation }: Props) {
       }
     />
   );
+}
+
+function nonEmpty(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() !== '' ? value : undefined;
 }

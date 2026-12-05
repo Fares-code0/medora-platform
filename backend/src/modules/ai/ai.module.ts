@@ -15,6 +15,7 @@ import { PatientAiContextRepository } from './repositories/patient-ai-context.re
 import { PatientAiConversationRepository } from './repositories/patient-ai-conversation.repository';
 import { AiContextService } from './services/ai-context.service';
 import { AiConversationService } from './services/ai-conversation.service';
+import { AiGenerationSlots } from './services/ai-generation-slots';
 import { AiMessageService } from './services/ai-message.service';
 import { AiSettingsService } from './services/ai-settings.service';
 import { AiJobs } from './services/ai.jobs';
@@ -79,6 +80,7 @@ import { PatientAiService } from './services/patient-ai.service';
     AiContextService,
     AiContextRepository,
     AiMessageService,
+    AiGenerationSlots,
     AiSettingsService,
     AiSettingsRepository,
     AiJobs,

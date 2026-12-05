@@ -32,7 +32,7 @@ import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
-import { AI_GATEWAY, AiTranscriptLog, type AiGatewayPort } from '../../../shared/ai';
+import { AI_GATEWAY, aiFailureCode, AiTranscriptLog, type AiGatewayPort } from '../../../shared/ai';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import type {
   PatientAiConversationCreated,
@@ -258,6 +258,7 @@ export class PatientAiService {
     let text = '';
     let status: 'COMPLETE' | 'STOPPED' | 'ERROR' = 'COMPLETE';
     let error: string | null = null;
+    let failure: unknown = null;
     let stored: PatientMessageRow | undefined;
 
     try {
@@ -285,7 +286,9 @@ export class PatientAiService {
         status = 'STOPPED';
       } else {
         status = 'ERROR';
+        // A typed gateway failure (M-8) is an AppException: its fixed sentence is shown.
         error = cause instanceof AppException ? cause.message : 'The assistant could not answer. Try again.';
+        failure = cause;
       }
     } finally {
       // See `AiMessageService.send`: a generator returned at a suspended
@@ -315,7 +318,7 @@ export class PatientAiService {
         completionChars: text.length,
         durationMs: Date.now() - startedAt,
         outcome: finished.status.toLowerCase(),
-        ...(error === null ? {} : { errorCode: 'generation_failed' }),
+        ...(error === null ? {} : { errorCode: aiFailureCode(failure) }),
       });
     }
 
