@@ -23,6 +23,12 @@
 -- …) stay per row. Helper DEFINITIONS are not changed, and the signed-context
 -- policies (20261205190000) are untouched.
 --
+-- Fingerprints are taken over the body with carriage returns removed: a
+-- function's stored source keeps the line endings of the migration file it came
+-- from, so a Windows checkout (core.autocrlf) and a Linux one (CI) would
+-- otherwise hash the same body differently. The values are the LF bodies, as git
+-- stores the files.
+--
 -- Staleness guard: the inlined bodies are copies of the four helpers as they
 -- stand in 20261124130000 / 20261205100000. If any of them has been redefined
 -- since, this migration refuses to run instead of freezing an outdated rule
@@ -34,12 +40,12 @@ BEGIN;
 
 DO $guard$
 DECLARE
-  expected constant jsonb := '{"clinical_visible":"a28c93a032202db7810d963aa2eeaf10","clinical_writable":"3c52e9ef8328e671f2f6d0d5e0e50c37","org_visible":"51b463c95310be3e9edbfbd53834ae35","patient_writable":"5a7a84cd9693637b3f86eba3fbc7e43e","scope":"e0756b7fd8a578d01eaaab99959e8f21"}';
+  expected constant jsonb := '{"clinical_visible":"9d9c55a56268f819621488cb26cfaec5","clinical_writable":"d440af0970bf2eba3f11f94c235b2d55","org_visible":"c0c86c693d06514ca83ddad40bd2393b","patient_writable":"5a7a84cd9693637b3f86eba3fbc7e43e","scope":"9d98ca65ee3f3602633dcfbbae6e4561"}';
   r record;
 BEGIN
   FOR r IN SELECT key, value FROM jsonb_each_text(expected) LOOP
     IF NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
-                    WHERE n.nspname = 'app_rls' AND p.proname = r.key AND md5(p.prosrc) = r.value) THEN
+                    WHERE n.nspname = 'app_rls' AND p.proname = r.key AND md5(replace(p.prosrc, chr(13), '')) = r.value) THEN
       RAISE EXCEPTION 'app_rls.% differs from the body this migration inlines; re-derive the expansion first', r.key
         USING ERRCODE = '55000';
     END IF;
