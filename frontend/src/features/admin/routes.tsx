@@ -262,18 +262,38 @@ export const adminRoutes: readonly RouteObject[] = [
     children: [
       {
         index: true,
-        lazy: demoOnly('communications', async () => {
-          const { CommunicationsSection } = await import('./communications/CommunicationsSection');
-          return { Component: CommunicationsSection };
+        // Live: the metadata table, the second-admin approval and the flags
+        // queue over API §9.11 (`communications/live/`). Written as a literal
+        // seam call so the production rewrite (scripts/mock-boundary.ts)
+        // drops the seeded demo screen from the bundle.
+        lazy: selectService<SectionLoader>({
+          mock: async () => {
+            const { CommunicationsSection } =
+              await import('./communications/CommunicationsSection');
+            return { Component: CommunicationsSection };
+          },
+          http: async () => {
+            const { LiveCommunicationsSection } =
+              await import('./communications/live/LiveCommunicationsSection');
+            return { Component: LiveCommunicationsSection };
+          },
         }),
       },
       {
         path: ':conversationId',
         handle: { titleKey: 'route.conversation' } satisfies RouteHandle,
-        lazy: demoOnly('communications', async () => {
-          const { ConversationViewerPage } =
-            await import('./communications/ConversationViewerPage');
-          return { Component: ConversationViewerPage };
+        // Live: content behind a justified, second-admin-approved grant.
+        lazy: selectService<SectionLoader>({
+          mock: async () => {
+            const { ConversationViewerPage } =
+              await import('./communications/ConversationViewerPage');
+            return { Component: ConversationViewerPage };
+          },
+          http: async () => {
+            const { LiveConversationViewerPage } =
+              await import('./communications/live/LiveConversationViewerPage');
+            return { Component: LiveConversationViewerPage };
+          },
         }),
       },
     ],
@@ -283,15 +303,31 @@ export const adminRoutes: readonly RouteObject[] = [
    * shape ADM-05 and ADM-01 took: a screen with a service, a taxonomy and a
    * drawer of its own is not a clinic-management section.
    */
-  section('logs', 'admin.section.logs', async () => {
-    const { SystemLogsSection } = await import('./logs/SystemLogsSection');
-    return { Component: SystemLogsSection };
-  }),
+  {
+    path: 'logs',
+    handle: { titleKey: 'admin.section.logs' } satisfies RouteHandle,
+    // Live: the audit ledger, `GET /audit-events` (API §14).
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { SystemLogsSection } = await import('./logs/SystemLogsSection');
+        return { Component: SystemLogsSection };
+      },
+      http: async () => {
+        const { LiveSystemLogsSection } = await import('./logs/live/LiveSystemLogsSection');
+        return { Component: LiveSystemLogsSection };
+      },
+    }),
+  },
   /*
    * Admin Reports (ADM-08), the last §3 screen. Its own module for the same
    * reason ADM-01, ADM-05 and ADM-07 have one: it carries a derivation layer,
    * a service and a widget shell of its own, none of which is clinic
    * management.
+   *
+   * Still demo-only: every `/reports` route is guarded by
+   * `appointments.manageOwn` and scoped to the caller's own `doctors` row,
+   * and that capability is outside the admin role's ceiling — no
+   * administrator-level report exists in the API yet.
    */
   section('reports', 'admin.section.reports', async () => {
     const { ReportsSection } = await import('./reports/ReportsSection');
