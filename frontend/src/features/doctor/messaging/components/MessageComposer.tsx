@@ -188,8 +188,8 @@ export function MessageComposer({
       <div className="mt-1 flex items-center justify-between px-1">
         {demoHint ? (
           <p className="text-caption text-text-secondary">
-            Drafts save automatically · type <code className="font-mono">[fail]</code> to preview the
-            retry flow
+            Drafts save automatically · type <code className="font-mono">[fail]</code> to preview
+            the retry flow
           </p>
         ) : (
           <p className="text-caption text-text-secondary">{t('messaging.composer.liveHint')}</p>

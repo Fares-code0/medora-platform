@@ -73,9 +73,7 @@ export function useThreadQuery(conversationId: string) {
 const NO_MESSAGES: readonly ChatMessage[] = [];
 
 /** The loaded pages as one timeline, oldest first (pages arrive newest first). */
-export function threadMessages(
-  pages: readonly ThreadPage[] | undefined,
-): readonly ChatMessage[] {
+export function threadMessages(pages: readonly ThreadPage[] | undefined): readonly ChatMessage[] {
   if (pages === undefined) return NO_MESSAGES;
   return [...pages].reverse().flatMap((page) => page.messages);
 }

@@ -26,12 +26,7 @@ import {
   Tooltip,
   type MenuEntry,
 } from '@/components/ui';
-import {
-  ME_ID,
-  localId,
-  type ChatMessage,
-  type Conversation,
-} from '@/features/shared-domain/conversations';
+import { ME_ID, type ChatMessage, type Conversation } from '@/features/shared-domain/conversations';
 import { useT } from '@/i18n';
 import { copyText } from '@/utils/clipboard';
 import { cn } from '@/utils/cn';
@@ -228,7 +223,9 @@ export function ChatWorkspace({
                       {
                         key,
                         message: {
-                          id: localId('failed'),
+                          // Not `localId`: that lives in the demo store, which a production
+                          // bundle must not carry (scripts/mock-boundary.ts).
+                          id: `failed-${key}`,
                           authorId: ME_ID,
                           kind: 'text',
                           body,
@@ -248,7 +245,14 @@ export function ChatWorkspace({
         },
       );
     },
-    [capabilities.keepsFailedSends, conversation.draft, conversation.id, scheduleReply, send, toast],
+    [
+      capabilities.keepsFailedSends,
+      conversation.draft,
+      conversation.id,
+      scheduleReply,
+      send,
+      toast,
+    ],
   );
 
   const copyMessage = useCallback(

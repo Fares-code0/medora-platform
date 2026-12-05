@@ -33,7 +33,12 @@ function conversationView(overrides: Record<string, unknown> = {}) {
     archived: false,
     muted: false,
     draft: '',
-    lastMessage: { id: MSG_NEW, authorId: ME, body: 'See you at 3', sentAt: '2026-12-01T10:00:00.000Z' },
+    lastMessage: {
+      id: MSG_NEW,
+      authorId: ME,
+      body: 'See you at 3',
+      sentAt: '2026-12-01T10:00:00.000Z',
+    },
     ...overrides,
   };
 }
@@ -147,9 +152,23 @@ describe('httpMessagingService — reads', () => {
     const { requests } = stubApi({
       'GET /messages/search': () =>
         paged([
-          { messageId: 'm1', conversationId: CV, topic: null, authorId: DOC, body: 'x', sentAt: '' },
+          {
+            messageId: 'm1',
+            conversationId: CV,
+            topic: null,
+            authorId: DOC,
+            body: 'x',
+            sentAt: '',
+          },
           { messageId: 'm2', conversationId: CV, topic: null, authorId: ME, body: 'x', sentAt: '' },
-          { messageId: 'm3', conversationId: 'cv-2', topic: null, authorId: ME, body: 'x', sentAt: '' },
+          {
+            messageId: 'm3',
+            conversationId: 'cv-2',
+            topic: null,
+            authorId: ME,
+            body: 'x',
+            sentAt: '',
+          },
         ]),
     });
     await expect(httpMessagingService.searchMessages('potassium')).resolves.toEqual([
