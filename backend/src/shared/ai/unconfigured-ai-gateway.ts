@@ -1,7 +1,6 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
-import { AppException } from '../../common/errors/app.exception';
-
+import { AiGatewayError } from './ai-gateway.errors';
 import type {
   AiDelta,
   AiGatewayPort,
@@ -62,10 +61,15 @@ export class UnconfiguredAiGateway implements AiGatewayPort {
   }
 }
 
-function unconfigured(): AppException {
-  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
-    message: 'The AI assistant is not configured',
-    code: 'service_unavailable',
+/**
+ * The same 503 `service_unavailable` envelope and message as before M-8,
+ * now typed (`kind: 'unconfigured'`, never retryable) so the resilience
+ * decorator neither retries it nor counts it against the circuit breaker:
+ * a deployment without a key is a configuration state, not a provider
+ * outage.
+ */
+function unconfigured(): AiGatewayError {
+  return new AiGatewayError('unconfigured', {
     detail: 'Set AI_PROVIDER and AI_API_KEY to enable generation',
   });
 }

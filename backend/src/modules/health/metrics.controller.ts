@@ -9,8 +9,10 @@ import { ConfigService } from '../../config';
 import { JobMetricsService } from '../../shared/jobs';
 import { CacheService } from '../../shared/cache';
 import {
+  AiGatewayMetrics,
   MetricsRegistry,
   RateLimitMetrics,
+  renderAiGatewayMetrics,
   renderCacheMetrics,
   renderJobMetrics,
   renderRateLimitMetrics,
@@ -39,6 +41,7 @@ export class MetricsController {
     private readonly jobs: JobMetricsService,
     private readonly cache: CacheService,
     private readonly rateLimit: RateLimitMetrics,
+    private readonly ai: AiGatewayMetrics,
   ) {}
 
   @Get('metrics')
@@ -56,7 +59,8 @@ export class MetricsController {
         this.registry.render() +
           renderJobMetrics(this.jobs.all()) +
           renderCacheMetrics(this.cache.metrics()) +
-          renderRateLimitMetrics(this.rateLimit.snapshot()),
+          renderRateLimitMetrics(this.rateLimit.snapshot()) +
+          renderAiGatewayMetrics(this.ai.snapshot()),
       );
   }
 }

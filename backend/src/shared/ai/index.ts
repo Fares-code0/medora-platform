@@ -17,6 +17,14 @@ export {
   type AiTurn,
 } from './ai-gateway.types';
 export {
+  AI_GATEWAY_ERROR_KINDS,
+  AiGatewayError,
+  aiFailureCode,
+  aiGatewayErrorKind,
+  type AiGatewayErrorKind,
+  type AiGatewayErrorOptions,
+} from './ai-gateway.errors';
+export {
   AI_LOG_RETENTION_DAYS,
   AiTranscriptLog,
   type AiTranscriptRecord,

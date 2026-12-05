@@ -710,3 +710,47 @@ describe('background-job topology guard (#138)', () => {
     expect(new ConfigService(loadEnv()).jobsInlineSingleInstance).toBe(true);
   });
 });
+
+describe('the AI gateway resilience settings (M-8)', () => {
+  it('defaults to safe, bounded values', () => {
+    setEnv({});
+    const config = new ConfigService(loadEnv());
+    expect(config.aiGatewayResilience).toEqual({
+      deadlineMs: 120_000,
+      firstTokenTimeoutMs: 20_000,
+      maxRetries: 2,
+      retryBaseDelayMs: 250,
+      retryMaxDelayMs: 4_000,
+      breakerFailureThreshold: 5,
+      breakerCooldownMs: 30_000,
+    });
+    expect(config.env.AI_DOCTOR_MAX_CONCURRENT_GENERATIONS).toBe(2);
+    expect(config.env.RATE_LIMIT_AI_DOCTOR_MAX).toBe(20);
+    expect(config.env.RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS).toBe(60);
+  });
+
+  it('accepts zero retries', () => {
+    setEnv({ AI_GATEWAY_MAX_RETRIES: '0' });
+    expect(new ConfigService(loadEnv()).aiGatewayResilience.maxRetries).toBe(0);
+  });
+
+  it.each([
+    ['AI_GATEWAY_MAX_RETRIES', '6'],
+    ['AI_GATEWAY_DEADLINE_MS', '0'],
+    ['AI_GATEWAY_BREAKER_FAILURE_THRESHOLD', '0'],
+    ['AI_DOCTOR_MAX_CONCURRENT_GENERATIONS', '0'],
+  ])('refuses %s=%j', (variable, value) => {
+    setEnv({ [variable]: value });
+    expect(captureError().message).toContain(variable);
+  });
+
+  it('refuses a first-token timeout longer than the deadline', () => {
+    setEnv({ AI_GATEWAY_DEADLINE_MS: '5000', AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS: '6000' });
+    expect(captureError().message).toContain('AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS');
+  });
+
+  it('refuses a base backoff above the max backoff', () => {
+    setEnv({ AI_GATEWAY_RETRY_BASE_DELAY_MS: '5000', AI_GATEWAY_RETRY_MAX_DELAY_MS: '1000' });
+    expect(captureError().message).toContain('AI_GATEWAY_RETRY_BASE_DELAY_MS');
+  });
+});
