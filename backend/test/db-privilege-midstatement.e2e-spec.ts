@@ -356,20 +356,28 @@ describe('a context changed mid-statement gains nothing (CRITICAL-1)', () => {
 
 describe('the catalog (CRITICAL-1)', () => {
   it('has no policy that reads a setting directly, calls a getter per row, or calls a helper that reads the context', async () => {
+    // Linear, not correlated: the context-reading helpers are found once, and
+    // each policy's text is scanned once for the app_rls functions it calls.
+    // (A per-policy x per-function regex built from the function name compiled
+    // a fresh pattern for every pair and took > 30 s on a CI runner.)
     const bad = await owner.query<{ p: string }>(
-      `SELECT tablename || '.' || policyname AS p FROM pg_policies
-        WHERE schemaname = 'public'
-          AND ((coalesce(qual, '') || ' ' || coalesce(with_check, '')) ~ 'current_setting\\(''app\\.'
-            OR (coalesce(qual, '') || ' ' || coalesce(with_check, ''))
-               ~ '(?<!SELECT )app_rls\\.(scope|current_user_id|current_hospital_id|current_patient_id|registering_patient)\\(\\)'
-            OR EXISTS (SELECT 1 FROM pg_proc f
-                        WHERE f.pronamespace = 'app_rls'::regnamespace
-                          AND f.proname NOT IN ('scope','current_hospital_id','current_user_id','current_patient_id','registering_patient','context_ok')
-                          AND f.prosrc ~ 'app_rls\\.(scope|current_user_id|current_hospital_id|current_patient_id)\\(\\)|current_setting\\(''app\\.'
-                          AND (coalesce(qual, '') || ' ' || coalesce(with_check, '')) ~ ('app_rls\\.' || f.proname || '\\(')))`,
+      `WITH readers AS MATERIALIZED (
+         SELECT f.proname FROM pg_proc f
+          WHERE f.pronamespace = 'app_rls'::regnamespace
+            AND f.proname NOT IN ('scope','current_hospital_id','current_user_id','current_patient_id','registering_patient','context_ok')
+            AND f.prosrc ~ 'app_rls\\.(scope|current_user_id|current_hospital_id|current_patient_id)\\(\\)|current_setting\\(''app\\.'
+       ), pol AS (
+         SELECT tablename || '.' || policyname AS p, coalesce(qual, '') || ' ' || coalesce(with_check, '') AS t
+           FROM pg_policies WHERE schemaname = 'public'
+       )
+       SELECT p FROM pol
+        WHERE t ~ 'current_setting\\(''app\\.'
+           OR t ~ '(?<!SELECT )app_rls\\.(scope|current_user_id|current_hospital_id|current_patient_id|registering_patient)\\(\\)'
+           OR EXISTS (SELECT 1 FROM regexp_matches(t, 'app_rls\\.(\\w+)\\(', 'g') AS m(name)
+                       JOIN readers r ON r.proname = m.name[1])
+        ORDER BY 1`,
     );
     expect(bad.rows).toEqual([]);
-    // A correlated regex scan over every policy's text: ~5 s on a developer machine.
   }, 30_000);
 
   it('reads the context settings only inside the verifying functions', async () => {
