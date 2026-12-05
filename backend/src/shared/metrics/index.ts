@@ -11,8 +11,10 @@ export {
   UNMATCHED_ROUTE,
   renderCacheMetrics,
   renderJobMetrics,
+  renderPoolMetrics,
   type CacheCounterRow,
   type JobCounters,
+  type PoolGauges,
 } from './metrics.registry';
 export {
   RateLimitMetrics,

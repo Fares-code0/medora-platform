@@ -580,6 +580,15 @@ describe('the database pool bounds (OPS-03)', () => {
     expect(keys.map((k) => env[k])).toEqual([10, 5_000, 30_000, 0, 60_000]);
   });
 
+  it('defaults the ADR-057 knobs to today’s behaviour: no recycling, no keepalive, medora-api', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.DATABASE_POOL_MAX_LIFETIME_SECONDS).toBe(0);
+    expect(env.DATABASE_KEEPALIVE).toBe(false);
+    expect(env.DATABASE_KEEPALIVE_INITIAL_DELAY_MS).toBe(10_000);
+    expect(env.DATABASE_APPLICATION_NAME).toBe('medora-api');
+  });
+
   it('reads explicit values and allows 0 to disable a server timeout', () => {
     setEnv({
       DATABASE_POOL_MAX: '20',
@@ -602,6 +611,11 @@ describe('the database pool bounds (OPS-03)', () => {
     ['DATABASE_STATEMENT_TIMEOUT_MS', '-1'],
     ['DATABASE_STATEMENT_TIMEOUT_MS', 'soon'],
     ['DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS', '3600001'],
+    ['DATABASE_POOL_MAX_LIFETIME_SECONDS', '-1'],
+    ['DATABASE_POOL_MAX_LIFETIME_SECONDS', '86401'],
+    ['DATABASE_KEEPALIVE', 'sometimes'],
+    ['DATABASE_APPLICATION_NAME', 'has space'],
+    ['DATABASE_APPLICATION_NAME', 'x'.repeat(64)],
   ])('refuses %s=%j', (key, value) => {
     setEnv({ [key]: value });
     expect(captureError().message).toContain(key);

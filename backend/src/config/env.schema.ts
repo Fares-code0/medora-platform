@@ -124,6 +124,20 @@ export const envSchema = z.object({
   // yet. Set it per deployment once those are measured.
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().min(0).max(3_600_000).default(0),
   DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: z.coerce.number().int().min(0).max(3_600_000).default(60_000),
+  /**
+   * ADR-057 — further pool knobs, all defaulting to today's behaviour.
+   * `DATABASE_POOL_MAX_LIFETIME_SECONDS=0` never recycles a connection (the
+   * pg-pool default); `DATABASE_KEEPALIVE` off sends no TCP keepalive.
+   * `DATABASE_APPLICATION_NAME` labels this process's sessions in
+   * `pg_stat_activity` (CLIs set their own kind before the env is read).
+   */
+  DATABASE_POOL_MAX_LIFETIME_SECONDS: z.coerce.number().int().min(0).max(86_400).default(0),
+  DATABASE_KEEPALIVE: booleanish.default(false),
+  DATABASE_KEEPALIVE_INITIAL_DELAY_MS: z.coerce.number().int().min(0).max(3_600_000).default(10_000),
+  DATABASE_APPLICATION_NAME: z
+    .string()
+    .regex(/^[A-Za-z0-9][A-Za-z0-9:._-]{0,62}$/, 'letters, digits and : . _ - only, at most 63 characters')
+    .default('medora-api'),
 
   // ── Object storage (M25) ─────────────────────────────────────────────
   S3_ENDPOINT: z.string().url(),

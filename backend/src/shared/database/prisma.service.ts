@@ -1,5 +1,5 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import type { PoolConfig } from 'pg';
+import { Pool, type PoolConfig } from 'pg';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
 import { PrismaClient } from '../../generated/prisma/client';
@@ -37,6 +37,10 @@ export function pgPoolConfig(
     | 'DATABASE_IDLE_TIMEOUT_MS'
     | 'DATABASE_STATEMENT_TIMEOUT_MS'
     | 'DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS'
+    | 'DATABASE_POOL_MAX_LIFETIME_SECONDS'
+    | 'DATABASE_KEEPALIVE'
+    | 'DATABASE_KEEPALIVE_INITIAL_DELAY_MS'
+    | 'DATABASE_APPLICATION_NAME'
   >,
 ): PoolConfig {
   return {
@@ -46,7 +50,22 @@ export function pgPoolConfig(
     idleTimeoutMillis: env.DATABASE_IDLE_TIMEOUT_MS,
     statement_timeout: env.DATABASE_STATEMENT_TIMEOUT_MS,
     idle_in_transaction_session_timeout: env.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+    // ADR-057: 0 = never recycle, false = no keepalive (today's behaviour).
+    maxLifetimeSeconds: env.DATABASE_POOL_MAX_LIFETIME_SECONDS,
+    keepAlive: env.DATABASE_KEEPALIVE,
+    keepAliveInitialDelayMillis: env.DATABASE_KEEPALIVE_INITIAL_DELAY_MS,
+    application_name: env.DATABASE_APPLICATION_NAME,
   };
+}
+
+/** A point-in-time reading of the `pg` pool (ADR-057), for `/metrics`. */
+export interface PoolStats {
+  readonly max: number;
+  /** Connections that exist (checked out + idle). */
+  readonly total: number;
+  readonly idle: number;
+  /** Requests queued for a connection. */
+  readonly waiting: number;
 }
 
 /**
@@ -81,6 +100,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   /** Signs the tenant context (D-01); undefined without DATABASE_CONTEXT_KEY. */
   private readonly signer: ContextSigner | undefined;
 
+  /** The pool behind the adapter; owned here so its counters can be read. */
+  private readonly pool: Pool;
+
   constructor(private readonly config: ConfigService) {
     // Every session in UTC: adapter-pg sends a timestamptz as an offset-less
     // UTC wall-clock string, which PostgreSQL reads in the session TimeZone.
@@ -88,7 +110,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // in-database comparison with now() (grant expiry, content grants,
     // triggers, partition routing) would be wrong by the offset. The OPS-03
     // pool bounds come from pgPoolConfig; the startup options add TimeZone.
-    const adapter = new PrismaPg({ ...pgPoolConfig(config.env), options: SESSION_OPTIONS });
+    const pool = new Pool({ ...pgPoolConfig(config.env), options: SESSION_OPTIONS });
+    const adapter = new PrismaPg(pool, { disposeExternalPool: true });
     const key = config.env.DATABASE_CONTEXT_KEY;
     const signer = key === undefined ? undefined : createContextSigner(Buffer.from(key, 'base64'));
     // §2.15: with tenant context on, every transaction opens with the
@@ -96,7 +119,18 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // signed with DATABASE_CONTEXT_KEY (D-01).
     super({ adapter: config.env.DATABASE_TENANT_CONTEXT ? tenantAwareFactory(adapter, signer) : adapter });
     this.signer = signer;
+    this.pool = pool;
     this.db = withSoftDelete(this);
+  }
+
+  /** Pool occupancy: `totalCount`, `idleCount`, `waitingCount` of the `pg` pool. */
+  poolStats(): PoolStats {
+    return {
+      max: this.config.env.DATABASE_POOL_MAX,
+      total: this.pool.totalCount,
+      idle: this.pool.idleCount,
+      waiting: this.pool.waitingCount,
+    };
   }
 
   /**

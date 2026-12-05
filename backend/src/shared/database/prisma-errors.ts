@@ -259,3 +259,16 @@ export function isExclusionViolation(error: unknown, constraint?: string): boole
 export function isPoolExhausted(error: unknown): boolean {
   return error instanceof Error && error.message.includes('timeout exceeded when trying to connect');
 }
+
+/**
+ * ADR-057 — the database could not take this request *right now* and nothing
+ * was written: the pool had no connection (`isPoolExhausted`), a lock wait
+ * gave up or deadlocked (`isLockNotGranted`, rolled back), or Prisma's
+ * interactive transaction never started / ran past its `maxWait` / `timeout`
+ * (P2028, rolled back). The global exception filter answers all three with a
+ * retryable 503 instead of a 500.
+ */
+export function isDatabaseBusy(error: unknown): boolean {
+  if (isPoolExhausted(error) || isLockNotGranted(error)) return true;
+  return error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2028';
+}
