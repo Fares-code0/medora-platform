@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { BREAK_GLASS_IN_FORCE } from '../break-glass.policy';
+
 /** The data categories a grant or a request may name (§2.11, §2.12). */
 export const DATA_CATEGORIES = ['identity', 'records', 'labs', 'prescriptions', 'allergies'] as const;
 export type DataCategory = (typeof DATA_CATEGORIES)[number];
@@ -18,8 +20,16 @@ export const requestExceptionalAccessSchema = z.object({
   hospitalId: z.string().uuid(),
   categories,
   reason,
-  /** Limited duration (§2.11): at most 24 hours, default one hour. */
-  durationMinutes: z.number().int().min(1).max(1440).default(60),
+  /**
+   * Limited duration (§2.11): at most 24 hours, default one hour — an
+   * implementation default the owner has not validated (ADR-059).
+   */
+  durationMinutes: z
+    .number()
+    .int()
+    .min(BREAK_GLASS_IN_FORCE.minDurationMinutes)
+    .max(BREAK_GLASS_IN_FORCE.maxDurationMinutes)
+    .default(BREAK_GLASS_IN_FORCE.defaultDurationMinutes),
   /** Re-authentication: the requester's current password. */
   password: z.string().min(1).max(256),
 });
