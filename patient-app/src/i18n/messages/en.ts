@@ -916,6 +916,8 @@ export const en = {
   'hospital.locations': 'Where to find it',
   'hospital.openMap': 'Open in maps',
   'hospital.clinics': 'Clinics',
+  'hospital.department.hint': 'Shows the doctors in this department at {hospital}',
+  'department.heading.atHospital': '{department} at {hospital}',
   'hospital.departments': 'Departments',
   'hospital.specialties': 'Specialties',
 

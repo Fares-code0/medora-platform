@@ -834,6 +834,8 @@ export const ar: Messages = {
   'hospital.locations': 'أين تجده',
   'hospital.openMap': 'فتح في الخرائط',
   'hospital.clinics': 'العيادات',
+  'hospital.department.hint': 'يعرض أطباء هذا القسم في {hospital}',
+  'department.heading.atHospital': '{department} في {hospital}',
   'hospital.departments': 'الأقسام',
   'hospital.specialties': 'التخصصات',
 
