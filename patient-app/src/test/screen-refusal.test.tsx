@@ -74,7 +74,10 @@ const SERVICES: readonly (readonly [MessageKey, object])[] = [
   ['capability.messages', appointmentService],
   ['capability.clinic', hospitalService],
   ['capability.clinic', clinicService],
-  ['capability.departments', doctorService],
+  // The department list is live now and `capability.departments` went with its
+  // refusal; the doctor service is still refused here so Discover's failed
+  // states stay covered. The label is not asserted.
+  ['capability.clinic', doctorService],
   ['capability.clinic', emergencyService],
   ['capability.healthRecords', healthService],
   ['capability.recentActivity', activityService],

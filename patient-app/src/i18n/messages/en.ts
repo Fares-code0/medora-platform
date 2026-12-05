@@ -98,7 +98,6 @@ export const en = {
   // and `authErrorKey` interpolate it into a translated sentence. They
   // used to be plain English strings in the service layer, which made
   // every refusal half-translated: "Recent activity غير متاح بعد."
-  'capability.departments': 'The list of departments',
   'capability.profileEdit': 'Editing your personal details',
   'capability.privacyRequests': 'Your privacy requests',
   'capability.dataExport': 'Requesting your data',
@@ -652,6 +651,8 @@ export const en = {
   'discover.specialty.label': 'Specialty',
   'discover.department.label': 'Department',
   'discover.department.all': 'Any department',
+  'discover.department.error': 'Could not load departments.',
+  'discover.department.empty': 'No departments to filter by yet.',
   'discover.hospital.label': 'Hospital',
   'discover.hospital.all': 'Any hospital',
   'discover.hospitalsCard.title': 'Hospitals',

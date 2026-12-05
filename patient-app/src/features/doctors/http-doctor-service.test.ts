@@ -1,4 +1,3 @@
-import { EndpointNotImplementedError } from '@/api/seam';
 import { ResponseContractError } from '@/schemas/envelope';
 import { isApiError } from '@/types/api';
 
@@ -320,18 +319,70 @@ describe('listSpecialties', () => {
 });
 
 describe('listDepartments', () => {
-  it('refuses by name — GET /patient/departments is not built (M23)', async () => {
-    const error: unknown = await httpDoctorService.listDepartments().catch((e: unknown) => e);
+  const UUID_A = '3f2b8c1e-5a47-4d0e-9f61-2c7d8e9a0b11';
+  const UUID_B = '9a1d4e7b-2c36-4f58-8b0a-5e6f7d8c9a22';
 
-    expect(error).toBeInstanceOf(EndpointNotImplementedError);
-    expect((error as EndpointNotImplementedError).dependency).toBe('BE-11 / M23');
-  });
-
-  it('does not reach the network at all', async () => {
+  it('reads GET /patient/departments with no query parameters', async () => {
     const { calls } = stubFetch([json(200, { data: [] })]);
 
-    await httpDoctorService.listDepartments().catch(() => undefined);
+    await httpDoctorService.listDepartments();
 
-    expect(calls).toHaveLength(0);
+    expect(calls).toHaveLength(1);
+    const url = new URL(calls[0]?.url ?? '');
+    expect(url.pathname).toMatch(/\/patient\/departments$/);
+    expect(url.search).toBe('');
+  });
+
+  it('maps { id, name } and sets description to null rather than inventing one', async () => {
+    stubFetch([
+      json(200, {
+        data: [
+          { id: UUID_A, name: 'Cardiology' },
+          { id: UUID_B, name: 'Dermatology' },
+        ],
+      }),
+    ]);
+
+    const result = await httpDoctorService.listDepartments();
+
+    expect(result).toEqual([
+      { id: UUID_A, name: 'Cardiology', description: null },
+      { id: UUID_B, name: 'Dermatology', description: null },
+    ]);
+  });
+
+  it('accepts an empty catalogue', async () => {
+    stubFetch([json(200, { data: [] })]);
+    expect(await httpDoctorService.listDepartments()).toEqual([]);
+  });
+
+  it.each([
+    ['an extra key', { id: UUID_A, name: 'Cardiology', description: 'Heart' }],
+    ['a missing name', { id: UUID_A }],
+    ['a missing id', { name: 'Cardiology' }],
+    ['an empty name', { id: UUID_A, name: '' }],
+    ['a non-string id', { id: 7, name: 'Cardiology' }],
+  ])('refuses %s at the seam', async (_label, item) => {
+    stubFetch([json(200, { data: [item] })]);
+
+    const error: unknown = await httpDoctorService.listDepartments().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ResponseContractError);
+  });
+
+  it('refuses a body that is not the envelope', async () => {
+    stubFetch([json(200, [{ id: UUID_A, name: 'Cardiology' }])]);
+
+    const error: unknown = await httpDoctorService.listDepartments().catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ResponseContractError);
+  });
+
+  it('surfaces a server error as an API error', async () => {
+    stubFetch([json(500, { error: { code: 'internal', message: 'boom' } })]);
+
+    const error: unknown = await httpDoctorService.listDepartments().catch((e: unknown) => e);
+
+    expect(isApiError(error)).toBe(true);
   });
 });
