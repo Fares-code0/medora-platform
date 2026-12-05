@@ -17,12 +17,12 @@ import { apiClient } from '../client';
  *   GET /patient/doctors/{id}      P3.2  :52
  *   GET /patient/specialties       P3.3  :57
  *
- * `GET /patient/departments` (P3.4) is **not built** — `departments`
- * belongs to the administration module (ADR-004, M23) and the doctors
- * module deliberately does not read it. There is therefore no
- * departments call in this file, and no plausible-looking path for one.
- * Filtering BY `departmentId` works today; listing the departments does
- * not.
+ * `GET /patient/departments` (P3.4) is built on the backend branch
+ * `claude/patient-departments-api` (PR #183): any authenticated user, no
+ * query parameters, `{ data: [{ id, name }] }` of active catalogue
+ * departments ordered by name. The ids are the catalogue ids
+ * `GET /patient/doctors?departmentId=` filters on. It is the one list
+ * here parsed STRICTLY (see `departmentSchema`).
  *
  * ── These are not `GET /doctors` ─────────────────────────────────────
  *
@@ -99,12 +99,25 @@ const specialtySchema = z.object({
   parentId: z.string().nullable().optional(),
 });
 
+/**
+ * Strict, unlike the allow-lists above: the contract is exactly
+ * `{ id, name }`. A missing key fails at the seam, and so does an extra
+ * one — a department list that started carrying anything else is a
+ * contract change this client has not reviewed, not data to strip quietly.
+ */
+const departmentSchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+});
+
 const searchResponseSchema = envelopeSchema(paginatedSchema(summarySchema));
 const detailResponseSchema = envelopeSchema(detailSchema);
 const specialtiesResponseSchema = envelopeSchema(z.array(specialtySchema));
+const departmentsResponseSchema = envelopeSchema(z.array(departmentSchema));
 
 export type WireDoctorSummary = z.infer<typeof summarySchema>;
 export type WireDoctorDetail = z.infer<typeof detailSchema>;
+export type WireDepartment = z.infer<typeof departmentSchema>;
 export type WireSpecialty = z.infer<typeof specialtySchema>;
 export type WireDoctorSearch = z.infer<typeof searchResponseSchema>;
 
@@ -157,5 +170,10 @@ export const doctorEndpoints = {
   async specialties(signal?: AbortSignal) {
     const raw = await apiClient.get<unknown>('patient/specialties', signal ? { signal } : {});
     return parseResponse('GET /patient/specialties', specialtiesResponseSchema, raw);
+  },
+
+  async departments(signal?: AbortSignal) {
+    const raw = await apiClient.get<unknown>('patient/departments', signal ? { signal } : {});
+    return parseResponse('GET /patient/departments', departmentsResponseSchema, raw);
   },
 };

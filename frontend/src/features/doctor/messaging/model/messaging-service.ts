@@ -7,14 +7,10 @@ import type { ChatMessage, Contact, Conversation } from '@/features/shared-domai
  * reasoning the laboratory and pharmacy ports record
  * (`labs/model/lab-service.ts`): `import/no-restricted-paths` forbids
  * `src/api` from importing a feature, so a port under `features/` cannot have
- * an HTTP adapter in `src/api/endpoints/` — and messaging cannot have one
- * anyway, because the backend implements auth, `/health`, `/ready` and
- * `/me/*` and no conversation endpoint exists
- * (`docs/handoff/auth-seam.md` §3). Fabricating an adapter for routes that do
- * not exist would be a lie that typechecks. The day they land, this file moves
- * to `src/types/messaging/`, the adapter is written, and `service.ts` grows a
- * `selectService` call; every consumer already imports `service.ts`, so
- * nothing downstream changes.
+ * an HTTP adapter in `src/api/endpoints/`. The adapter therefore sits in the
+ * feature's own `http/` folder (`http/http-messaging-service.ts`), on the
+ * REST surface of API §9 (`/conversations`, `/conversations/{id}/messages`,
+ * `/conversations/{id}/read`, `/messages/search`).
  */
 
 /**
@@ -42,12 +38,74 @@ export interface SendMessageInput {
    * flipped rather than duplicated in the thread.
    */
   readonly attempt: number;
+  /**
+   * One key per send *intent* (API §0.5, ADR-014): reused by that intent's
+   * retries, never by a different message, so a send the network lost but
+   * the server executed is answered with the stored message rather than
+   * posted twice. `POST /conversations/{id}/messages` is `@Idempotent()`.
+   */
+  readonly idempotencyKey?: string;
+  /**
+   * The thread had a saved draft. Sending does not clear it server-side, so
+   * a transport that stores drafts clears it after a successful send.
+   */
+  readonly clearDraft?: boolean;
+}
+
+/** One page of a thread, oldest message first; `nextCursor` reads further back. */
+export interface ThreadPage {
+  readonly messages: readonly ChatMessage[];
+  readonly nextCursor: string | null;
+}
+
+/** A conversation whose message bodies matched a search, and how many of them did. */
+export interface MessageSearchHit {
+  readonly conversationId: string;
+  readonly matches: number;
+}
+
+/**
+ * What this transport can do. The screen asks rather than assumes, so a
+ * control the server does not offer is disabled with its reason instead of
+ * failing on click — and the demo's simulated replies never appear live.
+ */
+export interface MessagingCapabilities {
+  /** The demo's canned counterpart reply behind a typing indicator. */
+  readonly simulatedReplies: boolean;
+  /** `PATCH /conversations/{id}` has no `unreadCount` field (API §9.7). */
+  readonly markUnread: boolean;
+  /** No route deletes a conversation; patient threads keep their history (API §9.5). */
+  readonly deleteConversation: boolean;
+  /**
+   * The transport keeps a failed send in the thread itself (the demo store).
+   * The server keeps nothing it refused, so live the screen holds the failed
+   * copy and its Retry.
+   */
+  readonly keepsFailedSends: boolean;
+  /** The composer's "type [fail]" hint is a demo device. */
+  readonly demoHints: boolean;
 }
 
 export interface MessagingService {
+  readonly capabilities: MessagingCapabilities;
+
   /* ── Reads ─────────────────────────────────────────────────── */
   fetchContacts(): Promise<readonly Contact[]>;
-  fetchConversations(): Promise<readonly Conversation[]>;
+  /**
+   * Every conversation of the signed-in user, each carrying at most its
+   * latest message as the list preview — the thread itself is
+   * `fetchThread`. `viewerId` is the signed-in account, so the transport can
+   * tell "me" from a participant id.
+   */
+  fetchConversations(viewerId: string | null): Promise<readonly Conversation[]>;
+  /** One page of a thread, read backwards from `before` (newest page first). */
+  fetchThread(
+    conversationId: string,
+    viewerId: string | null,
+    before?: string,
+  ): Promise<ThreadPage>;
+  /** Full-text search over message bodies in the caller's own threads (API §9.8). */
+  searchMessages(query: string): Promise<readonly MessageSearchHit[]>;
   /**
    * The shell's unread badge. Its own method rather than a count derived
    * from `fetchConversations` on the client, because the badge is polled

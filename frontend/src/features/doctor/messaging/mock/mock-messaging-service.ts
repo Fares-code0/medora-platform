@@ -11,10 +11,12 @@ import {
 
 import type {
   ConversationPatch,
+  MessageSearchHit,
   MessagingService,
   SendMessageInput,
+  ThreadPage,
 } from '../model/messaging-service';
-import { totalUnread } from '../model/selectors';
+import { messageMatchCount, totalUnread } from '../model/selectors';
 
 /**
  * Mock messaging service — Promise-based seams shaped like the future
@@ -39,6 +41,24 @@ async function fetchContacts(): Promise<readonly Contact[]> {
 async function fetchConversations(): Promise<readonly Conversation[]> {
   await delay(LATENCY_MS);
   return readStoredConversations();
+}
+
+/** The whole stored thread in one page — the demo store has no cursor to walk. */
+async function fetchThread(conversationId: string): Promise<ThreadPage> {
+  await delay(120);
+  const conversation = readStoredConversations().find((entry) => entry.id === conversationId);
+  if (conversation === undefined) throw new Error('Conversation not found');
+  return { messages: conversation.messages, nextCursor: null };
+}
+
+async function searchMessages(query: string): Promise<readonly MessageSearchHit[]> {
+  await delay(120);
+  return readStoredConversations()
+    .map((conversation) => ({
+      conversationId: conversation.id,
+      matches: messageMatchCount(conversation, query.trim()),
+    }))
+    .filter((hit) => hit.matches > 0);
 }
 
 async function fetchMessagingBadge(): Promise<{ readonly unread: number }> {
@@ -217,8 +237,17 @@ async function openDirectConversation(contactId: string): Promise<string> {
  * a type alone does not keep a seam closed.
  */
 export const mockMessagingService: MessagingService = {
+  capabilities: {
+    simulatedReplies: true,
+    markUnread: true,
+    deleteConversation: true,
+    keepsFailedSends: true,
+    demoHints: true,
+  },
   fetchContacts,
   fetchConversations,
+  fetchThread,
+  searchMessages,
   fetchMessagingBadge,
   updateConversation,
   deleteConversation,

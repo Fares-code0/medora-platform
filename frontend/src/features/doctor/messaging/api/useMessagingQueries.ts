@@ -1,8 +1,10 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createKeyFactory } from '@/api/query-keys';
+import { useAuth } from '@/app/providers';
+import type { ChatMessage } from '@/features/shared-domain/conversations';
 
-import type { ConversationPatch, SendMessageInput } from '../model/messaging-service';
+import type { ConversationPatch, SendMessageInput, ThreadPage } from '../model/messaging-service';
 
 /**
  * Phase 19 (code splitting): the service is loaded on demand inside each
@@ -26,12 +28,63 @@ const CONVERSATIONS_KEY = [...messagingKeys.all, 'conversations'] as const;
 const CONTACTS_KEY = [...messagingKeys.all, 'contacts'] as const;
 const BADGE_KEY = [...messagingKeys.all, 'badge'] as const;
 
+const THREAD_KEY = [...messagingKeys.all, 'thread'] as const;
+const SEARCH_KEY = [...messagingKeys.all, 'search'] as const;
+
 const BADGE_POLL_MS = 30_000;
+/*
+ * No realtime channel exists yet (#133), so a colleague's reply reaches an
+ * open inbox by polling: the list every 30 s, the open thread every 15 s.
+ * Every write also invalidates the whole `messagingKeys.all` family.
+ */
+const LIST_POLL_MS = 30_000;
+const THREAD_POLL_MS = 15_000;
+/** `GET /messages/search` takes at least two characters (API §9.8). */
+export const MIN_SEARCH_LENGTH = 2;
+
+/** The signed-in account, so the transport can tell "me" from a participant. */
+function useViewerId(): string | null {
+  return useAuth().user?.id ?? null;
+}
 
 export function useConversationsQuery() {
+  const viewerId = useViewerId();
   return useQuery({
-    queryKey: CONVERSATIONS_KEY,
-    queryFn: () => service().then((messaging) => messaging.fetchConversations()),
+    queryKey: [...CONVERSATIONS_KEY, viewerId],
+    queryFn: () => service().then((messaging) => messaging.fetchConversations(viewerId)),
+    staleTime: 10_000,
+    refetchInterval: LIST_POLL_MS,
+  });
+}
+
+/** One thread, newest page first; `fetchNextPage` reads further back. */
+export function useThreadQuery(conversationId: string) {
+  const viewerId = useViewerId();
+  return useInfiniteQuery({
+    queryKey: [...THREAD_KEY, conversationId, viewerId],
+    queryFn: ({ pageParam }) =>
+      service().then((messaging) => messaging.fetchThread(conversationId, viewerId, pageParam)),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    refetchInterval: THREAD_POLL_MS,
+  });
+}
+
+const NO_MESSAGES: readonly ChatMessage[] = [];
+
+/** The loaded pages as one timeline, oldest first (pages arrive newest first). */
+export function threadMessages(pages: readonly ThreadPage[] | undefined): readonly ChatMessage[] {
+  if (pages === undefined) return NO_MESSAGES;
+  return [...pages].reverse().flatMap((page) => page.messages);
+}
+
+/** Message-body search (API §9.8); idle below the server's minimum length. */
+export function useMessageSearchQuery(query: string) {
+  const trimmed = query.trim();
+  return useQuery({
+    queryKey: [...SEARCH_KEY, trimmed],
+    queryFn: () => service().then((messaging) => messaging.searchMessages(trimmed)),
+    enabled: trimmed.length >= MIN_SEARCH_LENGTH,
     staleTime: 10_000,
   });
 }

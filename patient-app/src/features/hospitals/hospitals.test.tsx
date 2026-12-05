@@ -1,7 +1,10 @@
 import type { ComponentProps } from 'react';
 
 import { fireEvent, waitFor } from '@testing-library/react-native';
+import { StyleSheet } from 'react-native';
 
+
+import { isolate } from '@/accessibility/bidi';
 import { hospitalEndpoints } from '@/api/endpoints/hospitals';
 import { renderWithProviders } from '@/test/render';
 
@@ -80,6 +83,44 @@ describe('the hospital detail', () => {
     expect(view.queryByTestId('hospital-locations')).toBeNull();
     expect(view.queryByTestId('hospital-call')).toBeNull();
     expect(view.queryByText('Clinics')).toBeNull();
+  });
+});
+
+describe('the hospital detail departments', () => {
+  it('opens a department with the hospital the server sent', async () => {
+    const view = renderWithProviders(<HospitalDetailScreen {...detailProps} />);
+
+    fireEvent.press(await view.findByTestId('hospital-department-DEP-1'));
+
+    expect(navigation.navigate).toHaveBeenCalledWith('Department', {
+      departmentId: 'DEP-1',
+      departmentName: 'Cardiology',
+      hospitalId: 'HOS-1',
+      hospitalName: 'Medora Clinic',
+    });
+  });
+
+  it('exposes each department as a labelled, 44pt button with an isolated name', async () => {
+    const view = renderWithProviders(<HospitalDetailScreen {...detailProps} />);
+
+    const row = await view.findByTestId('hospital-department-DEP-1');
+    expect(row.props.accessibilityRole).toBe('button');
+    expect(row.props.accessibilityLabel).toBe(isolate('Cardiology'));
+    expect(row.props.accessibilityHint).toBe(
+      `Shows the doctors in this department at ${isolate('Medora Clinic')}`,
+    );
+    // ListItem's body row carries the theme's minimum touch target.
+    const body = row.children[0] as unknown as { props: { style: unknown } };
+    expect(StyleSheet.flatten(body.props.style as never).minHeight).toBeGreaterThanOrEqual(44);
+  });
+
+  it('renders in Arabic with the localized hint', async () => {
+    const view = renderWithProviders(<HospitalDetailScreen {...detailProps} />, {
+      locale: 'ar',
+    });
+
+    const row = await view.findByTestId('hospital-department-DEP-1');
+    expect(row.props.accessibilityHint).toContain('يعرض أطباء هذا القسم في');
   });
 });
 

@@ -50,6 +50,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import {
   AI_GATEWAY,
+  aiFailureCode,
   AiTranscriptLog,
   type AiGatewayPort,
   type AiTurn,
@@ -59,6 +60,7 @@ import type { AiMessageView } from '../dto/ai.dto';
 import type { SendMessageInput } from '../dto/ai.schema';
 import { AiConversationRepository } from '../repositories/ai-conversation.repository';
 import { AiContextService } from './ai-context.service';
+import { AiGenerationSlots } from './ai-generation-slots';
 import { buildSystemPrompt, outputTokensFor, titleFromMessage } from './ai-prompt.builder';
 import { toMessageView } from './ai-projection';
 import { AiSettingsService } from './ai-settings.service';
@@ -92,6 +94,7 @@ export class AiMessageService {
     private readonly settings: AiSettingsService,
     private readonly transcript: AiTranscriptLog,
     @Inject(AI_GATEWAY) private readonly gateway: AiGatewayPort,
+    private readonly slots: AiGenerationSlots,
   ) {}
 
   /**
@@ -105,6 +108,24 @@ export class AiMessageService {
    * this returning one — see `ai-message.controller.ts`.
    */
   async *send(
+    user: AuthenticatedUser,
+    conversationId: string,
+    input: SendMessageInput,
+    signal: AbortSignal,
+  ): AsyncGenerator<AiStreamEvent> {
+    // M-8: at most `AI_DOCTOR_MAX_CONCURRENT_GENERATIONS` streams per
+    // account. Taken on the first pull — before any header is written, so
+    // a refusal is a real 429 — and freed when this generator finishes or
+    // is `return()`ed by a controller whose client went away.
+    const release = this.slots.acquire(user.id);
+    try {
+      yield* this.exchange(user, conversationId, input, signal);
+    } finally {
+      release();
+    }
+  }
+
+  private async *exchange(
     user: AuthenticatedUser,
     conversationId: string,
     input: SendMessageInput,
@@ -162,6 +183,7 @@ export class AiMessageService {
     let text = '';
     let status: 'COMPLETE' | 'STOPPED' | 'ERROR' = 'COMPLETE';
     let error: string | null = null;
+    let failure: unknown = null;
 
     try {
       const stream = this.gateway.generate(
@@ -188,6 +210,7 @@ export class AiMessageService {
       } else {
         status = 'ERROR';
         error = messageOf(cause);
+        failure = cause;
       }
     } finally {
       // The client went away mid-stream. Recognised **here** and not
@@ -222,7 +245,8 @@ export class AiMessageService {
         completionChars: text.length,
         durationMs: Date.now() - startedAt,
         outcome: finished.status.toLowerCase(),
-        ...(error === null ? {} : { errorCode: 'generation_failed' }),
+        // `ai_<kind>` for a typed gateway failure (M-8), else `generation_failed`.
+        ...(error === null ? {} : { errorCode: aiFailureCode(failure) }),
       });
     }
 

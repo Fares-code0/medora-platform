@@ -118,8 +118,19 @@ export type DiscoverStackParamList = {
    * this route is a list that already had both. It is not in
    * `linking.ts` for the same reason: a deep link would arrive with an
    * id and nothing to put in the header.
+   *
+   * `hospitalId` / `hospitalName` are present when the patient came from
+   * a hospital's own screen: the id is the one the server sent and is
+   * used only as a discovery filter on the doctor search, so the list is
+   * that hospital's department. Absent, the search is by department alone.
    */
-  Department: { departmentId: string; departmentName: string; description?: string | null };
+  Department: {
+    departmentId: string;
+    departmentName: string;
+    description?: string | null;
+    hospitalId?: string;
+    hospitalName?: string;
+  };
 };
 
 export type AppointmentsStackParamList = {
