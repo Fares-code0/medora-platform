@@ -46,6 +46,7 @@ const BASE_ENV: Readonly<Record<string, string>> = {
 
 const BOOKING_MAX = 2;
 const LINK_MAX = 2;
+const AI_DOCTOR_MAX = 4;
 
 function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): ConfigService {
   return new ConfigService({
@@ -57,6 +58,8 @@ function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): Conf
     RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: 30,
     RATE_LIMIT_ACCOUNT_LINK_MAX: LINK_MAX,
     RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: 30,
+    RATE_LIMIT_AI_DOCTOR_MAX: AI_DOCTOR_MAX,
+    RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS: 45,
   } as Env);
 }
 
@@ -263,6 +266,50 @@ describe('PrincipalRateLimitGuard (#78, D2)', () => {
       }
     },
   );
+});
+
+describe('the ai_doctor bucket (M-8)', () => {
+  it('is per-user: counted by the principal guard with its own window, not by the address guard', async () => {
+    const principal = guardWith({ enabled: true, bucket: 'ai_doctor', answer: redisHit(1), principal: true });
+    await expect(principal.guard.canActivate(contextFor('doc-1'))).resolves.toBe(true);
+    expect(principal.calls).toEqual(['ai_doctor:u:doc-1']);
+    expect(principal.windows).toEqual([45]);
+
+    const address = guardWith({ enabled: true, bucket: 'ai_doctor', answer: redisHit(1) });
+    await expect(address.guard.canActivate(context)).resolves.toBe(true);
+    expect(address.calls).toEqual([]);
+  });
+
+  it('answers 429 + Retry-After past RATE_LIMIT_AI_DOCTOR_MAX', async () => {
+    const atLimit = guardWith({ enabled: true, bucket: 'ai_doctor', answer: redisHit(AI_DOCTOR_MAX), principal: true });
+    await expect(atLimit.guard.canActivate(contextFor('doc-1'))).resolves.toBe(true);
+
+    const over = guardWith({ enabled: true, bucket: 'ai_doctor', answer: redisHit(AI_DOCTOR_MAX + 1, 9), principal: true });
+    const refusal = await refusalOf(over.guard.canActivate(contextFor('doc-1')));
+    expect(refusal.getStatus()).toBe(429);
+    expect(refusal.code).toBe('rate_limited');
+    expect(refusal.retryAfterSeconds).toBe(9);
+  });
+
+  it('is not protected: fails open when no store can count, and is not forced on in production', async () => {
+    const unavailable = guardWith({
+      enabled: true,
+      bucket: 'ai_doctor',
+      answer: { source: 'unavailable' },
+      principal: true,
+    });
+    await expect(unavailable.guard.canActivate(contextFor('doc-1'))).resolves.toBe(true);
+
+    const production = guardWith({
+      enabled: false,
+      appEnv: 'production',
+      bucket: 'ai_doctor',
+      answer: redisHit(99),
+      principal: true,
+    });
+    await expect(production.guard.canActivate(contextFor('doc-1'))).resolves.toBe(true);
+    expect(production.calls).toEqual([]);
+  });
 });
 
 /** A Redis stand-in that can be switched off, behind the real memory fallback. */

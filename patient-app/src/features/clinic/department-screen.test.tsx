@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { Text as RNText } from 'react-native';
 
+import { isolate, withoutIsolates } from '@/accessibility/bidi';
 import type { DoctorSearchParams, PatientSafeDoctor } from '@/features/doctors/model/types';
 import { doctorService } from '@/features/doctors/service';
 import type { DiscoverStackParamList } from '@/navigation/routes';
@@ -186,5 +187,115 @@ describe('the department screen', () => {
     // Retryable, and offered: a network failure is the one kind a
     // patient can do something about.
     expect(view.getByTestId('department-doctors-error-retry')).toBeTruthy();
+  });
+});
+
+describe('the department screen reached from a hospital', () => {
+  const HOSPITAL_PARAMS = {
+    ...PARAMS,
+    hospitalId: 'HOS-1',
+    hospitalName: 'Medora Clinic',
+  };
+
+  it('searches with both the department and the hospital', async () => {
+    const search = jest.spyOn(doctorService, 'search').mockResolvedValue({
+      items: [doctor('DR-1', 'Layla Haddad')],
+      totalItems: 1,
+      hasMore: false,
+    });
+    installed.push(search);
+
+    const view = renderDepartment(HOSPITAL_PARAMS);
+
+    expect(await view.findByTestId('doctor-card-DR-1')).toBeTruthy();
+    expect(lastParams(search).departmentId).toBe('DP-1');
+    expect(lastParams(search).hospitalId).toBe('HOS-1');
+  });
+
+  it('sends no hospital filter when none arrived, or when the param is blank', async () => {
+    const search = jest
+      .spyOn(doctorService, 'search')
+      .mockResolvedValue({ items: [], totalItems: 0, hasMore: false });
+    installed.push(search);
+
+    const view = renderDepartment({ ...PARAMS, hospitalId: '  ', hospitalName: 'Medora Clinic' });
+    await view.findByText('No doctors listed here yet');
+
+    expect(lastParams(search).hospitalId).toBeUndefined();
+    expect(view.queryByTestId('department-hospital', { includeHiddenElements: true })).toBeNull();
+  });
+
+  it('names both the department and the hospital, isolated, in the heading', async () => {
+    installed.push(
+      jest.spyOn(doctorService, 'search').mockResolvedValue({
+        items: [doctor('DR-1', 'Layla Haddad')],
+        totalItems: 1,
+        hasMore: false,
+      }),
+    );
+
+    const view = renderDepartment(HOSPITAL_PARAMS);
+
+    await view.findByTestId('doctor-card-DR-1');
+    expect(view.getByTestId('department-hospital', { includeHiddenElements: true })).toBeTruthy();
+    const heading = view.getByRole('header', { name: /Cardiology.*Medora Clinic/ });
+    expect(heading).toBeTruthy();
+    expect(withoutIsolates(heading.props.accessibilityLabel as string)).toBe(
+      'Cardiology at Medora Clinic',
+    );
+  });
+
+  it('shows the loading state, then an empty answer for this hospital', async () => {
+    installed.push(
+      jest
+        .spyOn(doctorService, 'search')
+        .mockResolvedValue({ items: [], totalItems: 0, hasMore: false }),
+    );
+
+    const view = renderDepartment(HOSPITAL_PARAMS);
+
+    expect(view.getByTestId('department-doctors-loading')).toBeTruthy();
+    expect(await view.findByText('No doctors listed here yet')).toBeTruthy();
+  });
+
+  it('retries a failed search with the same two filters', async () => {
+    const search = jest
+      .spyOn(doctorService, 'search')
+      .mockRejectedValueOnce(Object.assign(new Error('offline'), { kind: 'network' }))
+      .mockResolvedValue({
+        items: [doctor('DR-1', 'Layla Haddad')],
+        totalItems: 1,
+        hasMore: false,
+      });
+    installed.push(search);
+
+    const view = renderDepartment(HOSPITAL_PARAMS);
+    await act(async () => {
+      fireEvent.press(await view.findByTestId('department-doctors-error-retry'));
+    });
+
+    expect(await view.findByTestId('doctor-card-DR-1')).toBeTruthy();
+    expect(lastParams(search)).toMatchObject({ departmentId: 'DP-1', hospitalId: 'HOS-1' });
+  });
+
+  it('lays out for Arabic with isolated names', async () => {
+    installed.push(
+      jest.spyOn(doctorService, 'search').mockResolvedValue({
+        items: [doctor('DR-1', 'ليلى حداد')],
+        totalItems: 1,
+        hasMore: false,
+      }),
+    );
+
+    const view = renderDepartment({
+      ...HOSPITAL_PARAMS,
+      departmentName: 'القلب Cardiology',
+      hospitalName: 'مستشفى Medora',
+    });
+
+    await view.findByTestId('doctor-card-DR-1');
+    expect(
+      view.getByTestId('department-hospital', { includeHiddenElements: true }).props.children,
+    ).toBe(isolate('مستشفى Medora'));
   });
 });

@@ -75,7 +75,6 @@ export const ar: Messages = {
   // and `authErrorKey` interpolate it into a translated sentence. They
   // used to be plain English strings in the service layer, which made
   // every refusal half-translated: "Recent activity غير متاح بعد."
-  'capability.departments': 'قائمة الأقسام',
   'capability.profileEdit': 'تعديل بياناتك الشخصية',
   'capability.privacyRequests': 'طلبات الخصوصية الخاصة بك',
   'capability.dataExport': 'طلب بياناتك',
@@ -584,6 +583,8 @@ export const ar: Messages = {
   'discover.specialty.label': 'التخصص',
   'discover.department.label': 'القسم',
   'discover.department.all': 'كل الأقسام',
+  'discover.department.error': 'تعذّر تحميل الأقسام.',
+  'discover.department.empty': 'لا توجد أقسام للتصفية بها حتى الآن.',
   'discover.hospital.label': 'المستشفى',
   'discover.hospital.all': 'أي مستشفى',
   'discover.hospitalsCard.title': 'المستشفيات',
@@ -834,6 +835,8 @@ export const ar: Messages = {
   'hospital.locations': 'أين تجده',
   'hospital.openMap': 'فتح في الخرائط',
   'hospital.clinics': 'العيادات',
+  'hospital.department.hint': 'يعرض أطباء هذا القسم في {hospital}',
+  'department.heading.atHospital': '{department} في {hospital}',
   'hospital.departments': 'الأقسام',
   'hospital.specialties': 'التخصصات',
 

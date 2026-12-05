@@ -165,4 +165,25 @@ export class ConfigService {
   get isAiConfigured(): boolean {
     return (this.env.AI_PROVIDER ?? '').length > 0 && (this.env.AI_API_KEY ?? '').length > 0;
   }
+
+  /** The AI gateway's resilience settings (M-8, `shared/ai/resilient-ai-gateway.ts`). */
+  get aiGatewayResilience(): {
+    readonly deadlineMs: number;
+    readonly firstTokenTimeoutMs: number;
+    readonly maxRetries: number;
+    readonly retryBaseDelayMs: number;
+    readonly retryMaxDelayMs: number;
+    readonly breakerFailureThreshold: number;
+    readonly breakerCooldownMs: number;
+  } {
+    return {
+      deadlineMs: this.env.AI_GATEWAY_DEADLINE_MS,
+      firstTokenTimeoutMs: this.env.AI_GATEWAY_FIRST_TOKEN_TIMEOUT_MS,
+      maxRetries: this.env.AI_GATEWAY_MAX_RETRIES,
+      retryBaseDelayMs: this.env.AI_GATEWAY_RETRY_BASE_DELAY_MS,
+      retryMaxDelayMs: this.env.AI_GATEWAY_RETRY_MAX_DELAY_MS,
+      breakerFailureThreshold: this.env.AI_GATEWAY_BREAKER_FAILURE_THRESHOLD,
+      breakerCooldownMs: this.env.AI_GATEWAY_BREAKER_COOLDOWN_MS,
+    };
+  }
 }
