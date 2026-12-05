@@ -52,6 +52,18 @@ log "drill: $SRC_HOST:$SRC_PORT/$SRC_DB -> $DST_HOST:$DST_PORT/$DST_DB (out $OUT
 log "client: $("$PG_DUMP" --version)"
 log "source server: $(src -U "$OWNER" -d "$SRC_DB" -qAt -c 'show server_version')  destination server: $(dst -U "$SUPERUSER" -d postgres -qAt -c 'show server_version')"
 
+# The client tools must be at least the newest server major involved: pg_dump
+# refuses an older-client/newer-server pair, and pg_restore of a newer archive
+# format fails mid-way. Checked up front so a drill never half-runs (PostgreSQL
+# 19 is the development/test/staging target; use the 19 client utilities).
+client_major="$("$PG_DUMP" --version | sed -E 's/.* ([0-9]+)(\.[0-9]+)?.*/\1/')"
+src_major=$(( $(src -U "$OWNER" -d "$SRC_DB" -qAt -c 'show server_version_num') / 10000 ))
+dst_major=$(( $(dst -U "$SUPERUSER" -d postgres -qAt -c 'show server_version_num') / 10000 ))
+need_major=$(( src_major > dst_major ? src_major : dst_major ))
+if [ "$client_major" -lt "$need_major" ]; then
+  fail "client tools are PostgreSQL $client_major but a server is $need_major: use the $need_major (or newer) pg_dump/pg_restore (PGBIN)"
+fi
+
 # 1. Source fingerprints (before the dump, so the comparison is against what was dumped
 #    only if the source is quiescent — run against a stopped-writes copy or a replica).
 src -U "$OWNER" -d "$SRC_DB" -qAt -f "$here/catalog-fingerprint.sql" > "$OUT/src-catalog.txt"
