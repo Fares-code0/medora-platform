@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, runAsSystem } from '../../../shared/database';
 import type { Prisma } from '../../../generated/prisma/client';
 import type { RecordIssueStatus } from '../dto/record-issue.schema';
 
@@ -13,6 +13,17 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
  * for its **`PT-…` handle** only. API §0.4 masks administrator patient
  * projections; the queue needs to say *which* chart, not *whose* — and an
  * administrator who needs the identity has the audited reveal (M7.3).
+ *
+ * ## Why every statement runs under `system`, with the hospital in the WHERE
+ *
+ * A Hospital Admin's own scope sees no `medical_records` row (global hospital
+ * policy, ADR-053: clinical content needs a clinical actor), and
+ * `record_issue_reports` is visible exactly when its record is. The queue
+ * needs only the record's reference fields above — never its content — so
+ * these three statements are a reviewed elevation: signed `system` scope,
+ * confined by an explicit `record.hospitalId` equal to the caller's own
+ * hospital, which the service derives server-side (`hospitalOf`), never from
+ * the request.
  */
 const ISSUE_SELECT = {
   id: true,
@@ -57,7 +68,7 @@ export class RecordIssueRepository {
       ...(criteria.status === undefined ? {} : { status: criteria.status }),
     };
 
-    const [rows, totalItems] = await Promise.all([
+    const [rows, totalItems] = await runAsSystem(async () => await Promise.all([
       this.prisma.db.recordIssueReport.findMany({
         where,
         select: ISSUE_SELECT,
@@ -71,7 +82,7 @@ export class RecordIssueRepository {
         take: criteria.pageSize,
       }),
       this.prisma.db.recordIssueReport.count({ where }),
-    ]);
+    ]));
 
     return { rows, totalItems };
   }
@@ -80,10 +91,13 @@ export class RecordIssueRepository {
   find(id: string, hospitalId: string): Promise<RecordIssueRow | null> {
     if (!UUID.test(id)) return Promise.resolve(null);
 
-    return this.prisma.db.recordIssueReport.findFirst({
-      where: { id, record: { hospitalId } },
-      select: ISSUE_SELECT,
-    });
+    return runAsSystem(
+      async () =>
+        await this.prisma.db.recordIssueReport.findFirst({
+          where: { id, record: { hospitalId } },
+          select: ISSUE_SELECT,
+        }),
+    );
   }
 
   /**
@@ -98,16 +112,21 @@ export class RecordIssueRepository {
     readonly from: RecordIssueStatus;
     readonly to: RecordIssueStatus;
     readonly actorId: string;
+    /** The caller's own hospital: the statement runs under `system` (see the header). */
+    readonly hospitalId: string;
   }): Promise<boolean> {
     const resolving = input.to === 'resolved';
 
-    const updated = await this.prisma.db.recordIssueReport.updateMany({
-      where: { id: input.id, status: input.from },
-      data: {
-        status: input.to,
-        ...(resolving ? { resolvedBy: input.actorId, resolvedAt: new Date() } : {}),
-      },
-    });
+    const updated = await runAsSystem(
+      async () =>
+        await this.prisma.db.recordIssueReport.updateMany({
+          where: { id: input.id, status: input.from, record: { hospitalId: input.hospitalId } },
+          data: {
+            status: input.to,
+            ...(resolving ? { resolvedBy: input.actorId, resolvedAt: new Date() } : {}),
+          },
+        }),
+    );
 
     return updated.count === 1;
   }
