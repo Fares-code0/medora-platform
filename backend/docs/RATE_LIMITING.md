@@ -34,6 +34,29 @@ If Redis is unreachable the limit **lets requests through** and logs the outage 
 closed would turn a Redis outage into a sign-in outage; the per-account controls above do not
 depend on Redis.
 
+## The doctor assistant: `ai_doctor` and the concurrency guard (M-8)
+
+`POST /ai/conversations/:conversationId/messages` (the clinician assistant's streamed send,
+API §11.3) carries `@RateLimited('ai_doctor')`. Every send can reach a paid model provider once
+one is approved, so two bounds apply:
+
+| Control | Keyed on | Store | On when |
+|---|---|---|---|
+| `ai_doctor` bucket: `RATE_LIMIT_AI_DOCTOR_MAX` sends per `RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS` | the **signed-in account** (`PRINCIPAL_KEYED_BUCKETS`; doctors of one hospital share an egress address) | Redis, per-instance memory fallback | `RATE_LIMIT_ENABLED=true` only — **not** forced on in production |
+| Concurrent streams per account: `AI_DOCTOR_MAX_CONCURRENT_GENERATIONS` | the signed-in account | this instance's memory (`AiGenerationSlots`) | Always |
+
+Both refuse with **429 `rate_limited` + `Retry-After`** before anything is written (no question
+stored, no provider call), as an ordinary HTTP status rather than an SSE error frame. The
+bucket is counted after authentication and authorization, so a 401/403 spends nothing.
+
+`ai_doctor` is **not** a protected bucket: when neither Redis nor the memory fallback can count
+it lets the send through (like `patient_ai`), so a Redis outage does not also take the
+assistant down; the concurrency guard and the AI gateway's circuit breaker
+(`shared/ai/resilient-ai-gateway.ts`) still bound it. The concurrency guard is per instance —
+with N instances one account can hold up to N x the limit at once; the Redis bucket is the
+cross-instance bound. Neither needs a schema change. The patient assistant keeps its
+`patient_ai` bucket and its own per-turn in-flight guard (one placeholder row per turn).
+
 ## Configuration
 
 | Variable | Default | Meaning |
@@ -42,6 +65,9 @@ depend on Redis.
 | `RATE_LIMIT_ENABLED` | `false` | Turns the per-client limit on |
 | `RATE_LIMIT_AUTH_MAX` | `20` | Requests per window per client address, across the routes above |
 | `RATE_LIMIT_AUTH_WINDOW_SECONDS` | `60` | Window length |
+| `RATE_LIMIT_AI_DOCTOR_MAX` | `20` | Doctor assistant sends per window per clinician account (`ai_doctor`) |
+| `RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS` | `60` | `ai_doctor` window length |
+| `AI_DOCTOR_MAX_CONCURRENT_GENERATIONS` | `2` | Doctor assistant streams one account may hold open at once, per instance |
 
 The numbers are **guardrails, not product rules** — no document states them, the same footing
 as the upload limits in `file-policy.ts`. Twenty a minute is well above what one person signing
@@ -86,4 +112,6 @@ failure the disabled default prevents.
 | Guard: no bucket / disabled / under / over / counter down | `src/shared/rate-limit/rate-limit.guard.spec.ts` (fake counter) | Passing |
 | Counter: shared across instances, window not extended, expiry, unreachable Redis answers at once | `src/shared/rate-limit/redis-rate-limiter.spec.ts` — **needs Redis** (`REDIS_URL`; CI runs `redis:7-alpine`) | Passing |
 | Over HTTP: 429 + `Retry-After`; one allowance across routes; **forged `X-Forwarded-For` ignored by default**; `/health` and `/auth/refresh` not limited; with a trusted proxy, clients counted separately and a forged left-hand entry changes nothing | `test/rate-limit.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
+| `ai_doctor`: per user, own max/window, 429 past it, fails open when no store counts, not forced in production | `src/shared/rate-limit/rate-limit.guard.spec.ts` (fake counter) | Passing |
+| `ai_doctor` over HTTP: 429 + `Retry-After` before generating, another doctor from the same address unaffected, 401 not charged; a second concurrent stream 429 with nothing written, slot freed on disconnect | `test/ai-doctor-limits.e2e-spec.ts` — needs PostgreSQL and Redis; fake AI gateway | Passing |
 | **The production proxy's real `X-Forwarded-For` behaviour** | Only on the deployment, per the checklist above | **NOT VERIFIED — pending** |

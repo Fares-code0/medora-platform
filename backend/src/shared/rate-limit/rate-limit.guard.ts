@@ -42,6 +42,12 @@ function limitFor(
         max: env.RATE_LIMIT_ACCOUNT_LINK_MAX,
         windowSeconds: env.RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS,
       };
+    case 'ai_doctor':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_AI_DOCTOR_MAX,
+        windowSeconds: env.RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS,
+      };
     default:
       return config.rateLimit;
   }
@@ -199,7 +205,8 @@ export class RateLimitGuard extends BucketRateLimitGuard {
  * The per-user buckets (#78). Registered in `AuthModule` after the access
  * token and authorization guards, so the principal exists and a request
  * refused on authentication or authorization is not charged to the user's
- * allowance. Its buckets are the protected ones: no counter means 503.
+ * allowance. `patient_booking` and `account_link` are protected (no counter
+ * means 503); `ai_doctor` is not (no counter lets the request through).
  */
 @Injectable()
 export class PrincipalRateLimitGuard extends BucketRateLimitGuard {

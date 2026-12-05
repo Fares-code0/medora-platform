@@ -3,7 +3,6 @@ import {
   type WireDoctorDetail,
   type WireDoctorSummary,
 } from '@/api/endpoints/doctors';
-import { EndpointNotImplementedError } from '@/api/seam';
 
 import type {
   Department,
@@ -16,27 +15,15 @@ import type {
 /**
  * The HTTP adapter for doctor discovery — checklist G-01…G-05, G-08.
  *
- * ── Three of four methods are live; the fourth is not, and says so ───
+ * ── All four methods are live ────────────────────────────────────────
  *
- * `search`, `getById` and `listSpecialties` call routes that exist
- * (contract §3, all ✅ LIVE). `listDepartments` does not, because
- * `GET /patient/departments` is not built: `departments` is the
- * administration module's table (ADR-004, M23) and reading it from the
- * doctors module would misplace ownership.
+ * `search`, `getById` and `listSpecialties` call routes that have been
+ * live since BE-04; `listDepartments` calls `GET /patient/departments`
+ * (backend PR #183), which serves active catalogue departments as
+ * `{ id, name }`. The ids are the ones `search` filters on.
  *
- * So this adapter is **partial** rather than all-or-nothing, which is a
- * departure from `unavailableService` and is deliberate. The alternative
- * — holding three working endpoints back until a fourth arrives — would
- * keep a production build failing on doctor search for no reason other
- * than the shape of a helper. The one absent method throws the same
- * `EndpointNotImplementedError` the whole-service helper throws, so a
- * screen that calls it renders the same honest "not available yet" state
- * and nothing new had to be invented to express it.
- *
- * Filtering BY `departmentId` works today and is untouched by this: the
- * server accepts the parameter. What is missing is the list of
- * departments to choose from, which G-07 needs and which the contract
- * says to build from `departmentName` on the results until M23 lands.
+ * The contract carries no description, so `Department.description` is
+ * `null` here and nothing is invented to fill it.
  *
  * ── Fields the server does not project ───────────────────────────────
  *
@@ -116,8 +103,17 @@ export const httpDoctorService: DoctorService = {
     return response.data.map((specialty) => ({ id: specialty.id, name: specialty.name }));
   },
 
-  /** `GET /patient/departments` is contract §3.4 P3.4 — NOT BUILT (M23). */
-  listDepartments(): Promise<readonly Department[]> {
-    return Promise.reject(new EndpointNotImplementedError('BE-11 / M23', 'capability.departments'));
+  /**
+   * `GET /patient/departments` (contract §3.4 P3.4). The server sends
+   * `{ id, name }` only, so `description` is `null` at this seam — never
+   * an invented one.
+   */
+  async listDepartments(): Promise<readonly Department[]> {
+    const response = await doctorEndpoints.departments();
+    return response.data.map((department) => ({
+      id: department.id,
+      name: department.name,
+      description: null,
+    }));
   },
 };
