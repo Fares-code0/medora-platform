@@ -25,7 +25,9 @@ type SectionLoader = () => Promise<{ Component: ComponentType }>;
 
 /*
  * The sections a live build serves from the Medora API (FE-10.10) are
- * declared with `liveSection()`; today that is Appointment Oversight alone.
+ * declared with `liveSection()` (Appointment Oversight), or as a literal
+ * `selectService({ mock, http })` where a seeded demo screen remains for the
+ * demo build (Announcements, System Logs).
  * Every `section()` is built over a seeded demo store, so a live build routes
  * it to "Not connected yet" instead — see `demoOnly`. Doctors and Platform
  * Settings are declared by hand below and connect their own way.
@@ -220,10 +222,26 @@ export const adminRoutes: readonly RouteObject[] = [
     const { ResourcesSection } = await import('./sections/ResourcesSection');
     return { Component: ResourcesSection };
   }),
-  section('announcements', 'admin.section.announcements', async () => {
-    const { AnnouncementsSection } = await import('./sections/AnnouncementsSection');
-    return { Component: AnnouncementsSection };
-  }),
+  /*
+   * Announcements: live over `/administration/announcements`. A literal seam
+   * call (not `demoOnly`) so the demo build keeps the seeded screen and the
+   * production rewrite (scripts/mock-boundary.ts) drops it from the bundle.
+   */
+  {
+    path: 'announcements',
+    handle: { titleKey: 'admin.section.announcements' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { AnnouncementsSection } = await import('./sections/AnnouncementsSection');
+        return { Component: AnnouncementsSection };
+      },
+      http: async () => {
+        const { LiveAnnouncementsSection } =
+          await import('./announcements/LiveAnnouncementsSection');
+        return { Component: LiveAnnouncementsSection };
+      },
+    }),
+  },
   section('policies', 'admin.section.policies', async () => {
     const { PoliciesSection } = await import('./sections/PoliciesSection');
     return { Component: PoliciesSection };
