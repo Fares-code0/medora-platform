@@ -294,11 +294,11 @@ export function LiveAnnouncementsSection() {
                   </p>
 
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <span className="text-caption text-text-tertiary">
+                    <span className="text-caption text-text-secondary">
                       {t('admin.announcements.posted', { date: formatDate(item.createdAt) })}
                     </span>
                     {item.expiresAt !== null ? (
-                      <span className="inline-flex items-center gap-1 text-caption text-text-tertiary">
+                      <span className="inline-flex items-center gap-1 text-caption text-text-secondary">
                         <CalendarClock aria-hidden="true" className="h-3 w-3" strokeWidth={1.75} />
                         {t('admin.announcements.expires', { date: formatDate(item.expiresAt) })}
                       </span>
