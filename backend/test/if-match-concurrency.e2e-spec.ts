@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
@@ -14,8 +16,12 @@ import {
   purgeHospitalRecords,
   registrationBody,
   testEmail,
+  tokenFromLink,
 } from './support/auth-app';
 import { createGate, waitUntil } from './support/barrier';
+import { orderTest, post as labPost, specimenBody } from './support/lab-fixture';
+import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
+import { body as mailBody } from './support/smtp-sink';
 
 /**
  * ADR-055 — ETag on reads, If-Match on writes (owner decision 8).
@@ -149,6 +155,7 @@ afterAll(async () => {
   if (harness === undefined) return;
   if (charts.length > 0) {
     const owned = { patient: { publicId: { in: charts } } };
+    await harness.prisma.labOrder.deleteMany({ where: owned });
     await harness.prisma.patientMedication.deleteMany({ where: owned });
     await harness.prisma.prescription.deleteMany({ where: owned });
     await harness.prisma.medicalRecord.deleteMany({ where: owned });
@@ -160,6 +167,7 @@ afterAll(async () => {
     await purgeHospitalRecords(harness.prisma, rows.map((row) => row.id));
     await harness.prisma.patient.deleteMany({ where: { publicId: { in: charts } } });
   }
+  await destroyPatientRecords(harness.prisma, RR_TAG);
   await harness.reset();
   await harness.close();
 });
@@ -437,5 +445,510 @@ describe('patients', () => {
       patchPatient(doctor, id, '+20 100 000 0004', current),
     ]);
     expect(race.map((r) => r.status).sort()).toEqual([200, 412]);
+  });
+});
+
+// ── True concurrency: no gates, no mocks ────────────────────────────────
+//
+// The tests above park both requests at a known step. These fire the
+// requests at the live app together (`Promise.all`) and let the database
+// arbitrate, once per endpoint family. The outcome is deterministic whatever
+// the interleaving, because whichever write lands first moves the row's
+// `updated_at`:
+//
+//   - the loser read the row before the winner committed -> it passes the
+//     early check and is stopped by the compare inside the write (412);
+//   - the loser read it after the winner committed -> early check (412).
+//
+// Either way it is 412 (the documented 409 `stale_write` / `conflict` is
+// reserved for requests that carried no `If-Match`), and the 412 carries the
+// ETag of the version that beat it — from the early check, or by a re-read
+// after the write lost (`lostRace`).
+//
+// Every test then reads the *row*: the loser's content is nowhere, the
+// winner's is, and the row sits at exactly the winner's returned version
+// (one write, not two).
+
+const statusesOf = (responses: readonly request.Response[]): number[] =>
+  responses.map((response) => response.status).sort((a, b) => a - b);
+
+/** The one 2xx among `responses`, with the 412 losers checked. */
+function winnerOf(responses: readonly request.Response[], winners = 1): request.Response {
+  const won = responses.filter((response) => response.status >= 200 && response.status < 300);
+  const lost = responses.filter((response) => response.status === 412);
+  expect(won).toHaveLength(winners);
+  expect(lost).toHaveLength(responses.length - winners);
+  const winner = won[0] as request.Response;
+  const current = etagOf(winner);
+  for (const response of lost) {
+    expect(errorBody(response).code).toBe('precondition_failed');
+    expect(response.headers['etag']).toBe(current);
+  }
+  return winner;
+}
+
+const getTag = async (doctor: Doctor, path: string): Promise<string> =>
+  etagOf(await request(harness.server).get(path).set(authed(doctor)));
+
+describe('true concurrency — simultaneous requests holding one ETag', () => {
+  it('medical record PATCH: one 200, the rest 412; the row is the winner’s, one version row', async () => {
+    const doctor = await seedDoctor('ifm-c-rec');
+    const id = await seedRecord(doctor, await seedPatient(doctor));
+    const tag = await getTag(doctor, `${RECORDS}/${id}`);
+
+    const responses = await Promise.all(['A', 'B', 'C', 'D'].map((c) => patchRecord(doctor, id, `Edit ${c}`, tag)));
+    const winner = winnerOf(responses);
+
+    const row = await harness.prisma.medicalRecord.findFirstOrThrow({
+      where: { publicId: id },
+      select: { chiefComplaint: true },
+    });
+    expect(row.chiefComplaint).toBe(
+      `Edit ${'ABCD'[responses.indexOf(winner)] as string}`,
+    );
+    expect(await harness.prisma.recordVersion.count({ where: { record: { publicId: id } } })).toBe(1);
+    expect(await getTag(doctor, `${RECORDS}/${id}`)).toBe(etagOf(winner));
+  });
+
+  it('medical record PATCH without If-Match keeps its pre-existing behaviour (no 412, ever)', async () => {
+    const doctor = await seedDoctor('ifm-c-rec-none');
+    const id = await seedRecord(doctor, await seedPatient(doctor));
+
+    const responses = await Promise.all(['A', 'B'].map((c) => patchRecord(doctor, id, `Bare ${c}`)));
+
+    // Each request is either serialised after the other (a second, valid
+    // edit: 200) or caught reading a row that moved under it (409
+    // stale_write) — never a precondition failure, which needs a header.
+    for (const response of responses) {
+      expect([200, 409]).toContain(response.status);
+      if (response.status === 409) expect(errorBody(response).code).toBe('stale_write');
+    }
+    expect(responses.some((r) => r.status === 200)).toBe(true);
+    const versions = await harness.prisma.recordVersion.count({ where: { record: { publicId: id } } });
+    expect(versions).toBe(responses.filter((r) => r.status === 200).length);
+  });
+
+  it('medical record status: one 200, one 412; the status moved once', async () => {
+    const doctor = await seedDoctor('ifm-c-rec-status');
+    const id = await seedRecord(doctor, await seedPatient(doctor));
+    const tag = await getTag(doctor, `${RECORDS}/${id}`);
+
+    const move = () =>
+      request(harness.server)
+        .post(`${RECORDS}/${id}/status`)
+        .set(authed(doctor))
+        .set('If-Match', tag)
+        .send({ status: 'active' })
+        .then((response) => response);
+    const responses = await Promise.all([move(), move(), move()]);
+    const winner = winnerOf(responses);
+
+    expect(await harness.prisma.recordTimelineEvent.count({
+      where: { record: { publicId: id }, kind: 'STATUS_CHANGED' },
+    })).toBe(1);
+    expect(await getTag(doctor, `${RECORDS}/${id}`)).toBe(etagOf(winner));
+  });
+
+  it('appointment cancel: one 200, one 412; one cancellation event; version = the winner’s', async () => {
+    const doctor = await seedDoctor('ifm-c-apt-cancel');
+    const id = await bookOk(doctor, await seedPatient(doctor), '09:00');
+    const tag = await getTag(doctor, `${APPOINTMENTS}/${id}`);
+
+    const cancel = (reason: string) =>
+      request(harness.server)
+        .post(`${APPOINTMENTS}/${id}/cancel`)
+        .set(authed(doctor))
+        .set('If-Match', tag)
+        .send({ reason })
+        .then((response) => response);
+    const responses = await Promise.all([cancel('Reason A'), cancel('Reason B'), cancel('Reason C')]);
+    const winner = winnerOf(responses);
+
+    expect(await statusOf(id)).toBe('CANCELLED');
+    expect(await eventsFor(id, 'appointment.cancelled')).toBe(1);
+    expect(await harness.prisma.appointmentEvent.count({
+      where: { appointment: { publicId: id }, action: 'CANCEL' },
+    })).toBe(1);
+    expect(await getTag(doctor, `${APPOINTMENTS}/${id}`)).toBe(etagOf(winner));
+  });
+
+  it('appointment reschedule to different times: one 200, one 412; the slot is the winner’s', async () => {
+    const doctor = await seedDoctor('ifm-c-apt-move');
+    const id = await bookOk(doctor, await seedPatient(doctor), '09:00');
+    const tag = await getTag(doctor, `${APPOINTMENTS}/${id}`);
+
+    const times = ['10:00', '12:00', '14:00'];
+    const responses = await Promise.all(
+      times.map((time) =>
+        request(harness.server)
+          .post(`${APPOINTMENTS}/${id}/reschedule`)
+          .set(authed(doctor))
+          .set('If-Match', tag)
+          .send({ dateTime: slot(time), reason: `Move to ${time}` })
+          .then((response) => response),
+      ),
+    );
+    const winner = winnerOf(responses);
+
+    const row = await harness.prisma.appointment.findUniqueOrThrow({
+      where: { publicId: id },
+      select: { startsAt: true },
+    });
+    expect(row.startsAt.toISOString()).toBe(slot(times[responses.indexOf(winner)] as string));
+    expect(await harness.prisma.appointmentEvent.count({
+      where: { appointment: { publicId: id }, action: 'RESCHEDULE' },
+    })).toBe(1);
+    expect(await getTag(doctor, `${APPOINTMENTS}/${id}`)).toBe(etagOf(winner));
+  });
+
+  it('appointment cancel without If-Match: still 200 + (409 | 200 only if serialised) — never 412', async () => {
+    const doctor = await seedDoctor('ifm-c-apt-none');
+    const id = await bookOk(doctor, await seedPatient(doctor), '09:00');
+
+    const responses = await Promise.all([
+      post(doctor, `${APPOINTMENTS}/${id}/cancel`, { reason: 'Reason A' }),
+      post(doctor, `${APPOINTMENTS}/${id}/cancel`, { reason: 'Reason B' }),
+    ]);
+
+    // The loser is either caught reading a moved row (409 stale_write) or
+    // arrives after the commit and meets the state machine (409
+    // invalid_status_transition). Exactly one cancellation either way.
+    expect(statusesOf(responses)).toEqual([200, 409]);
+    expect(await eventsFor(id, 'appointment.cancelled')).toBe(1);
+  });
+
+  it('patient PATCH: one 200, the rest 412; the row is the winner’s', async () => {
+    const doctor = await seedDoctor('ifm-c-patient');
+    const id = await seedPatient(doctor);
+    const tag = await getTag(doctor, `${PATIENTS}/${id}`);
+
+    const phones = ['+20 100 000 1001', '+20 100 000 1002', '+20 100 000 1003'];
+    const patch = (phone: string) =>
+      request(harness.server)
+        .patch(`${PATIENTS}/${id}`)
+        .set(authed(doctor))
+        .set('If-Match', tag)
+        .send({ phone })
+        .then((response) => response);
+    const responses = await Promise.all(phones.map(patch));
+    const winner = winnerOf(responses);
+
+    const row = await harness.prisma.patient.findFirstOrThrow({ where: { publicId: id }, select: { phone: true } });
+    expect(row.phone).toBe(phones[responses.indexOf(winner)]);
+    expect(await getTag(doctor, `${PATIENTS}/${id}`)).toBe(etagOf(winner));
+  });
+
+  it('patient PATCH without If-Match keeps its pre-existing behaviour (both 200, last write wins)', async () => {
+    const doctor = await seedDoctor('ifm-c-patient-none');
+    const id = await seedPatient(doctor);
+    const responses = await Promise.all(
+      ['+20 100 000 2001', '+20 100 000 2002'].map((phone) =>
+        request(harness.server).patch(`${PATIENTS}/${id}`).set(authed(doctor)).send({ phone }).then((r) => r),
+      ),
+    );
+    expect(statusesOf(responses)).toEqual([200, 200]);
+  });
+
+  describe('prescriptions', () => {
+    let medicationId = '';
+
+    const draft = async (doctor: Doctor, patient: string): Promise<string> => {
+      medicationId =
+        medicationId ||
+        (await harness.prisma.medication.findFirstOrThrow({ where: { name: 'Amoxil' }, select: { id: true } })).id;
+      const created = await post(doctor, '/api/v1/prescriptions', {
+        patientId: patient,
+        medicationId,
+        strength: '500 mg',
+        dosage: '1 capsule',
+        frequency: 'Three times daily',
+        durationDays: 7,
+        quantity: 21,
+        refillsAllowed: 0,
+        instructions: 'Take with food. Complete the course.',
+        startDate: '2026-09-14T00:00:00.000Z',
+      });
+      expect(created.status).toBe(201);
+      return dataOf<{ id: string }>(created).id;
+    };
+
+    const act = (doctor: Doctor, id: string, verb: string, body: object, tag?: string) => {
+      const call = request(harness.server).post(`/api/v1/prescriptions/${id}/${verb}`).set(authed(doctor));
+      return (tag === undefined ? call : call.set('If-Match', tag)).send(body).then((response) => response);
+    };
+
+    it('sign: one 200, the rest 412; signed once (one prescribed event)', async () => {
+      const doctor = await seedDoctor('ifm-c-rx-sign');
+      const id = await draft(doctor, await seedPatient(doctor));
+      const tag = await getTag(doctor, `/api/v1/prescriptions/${id}`);
+
+      const responses = await Promise.all([act(doctor, id, 'sign', {}, tag), act(doctor, id, 'sign', {}, tag)]);
+      const winner = winnerOf(responses);
+
+      const row = await harness.prisma.prescription.findFirstOrThrow({
+        where: { publicId: id },
+        select: { status: true },
+      });
+      expect(row.status).toBe('ACTIVE');
+      expect(await harness.prisma.prescriptionTimelineEvent.count({
+        where: { prescription: { publicId: id } },
+      })).toBe(1);
+      expect(await getTag(doctor, `/api/v1/prescriptions/${id}`)).toBe(etagOf(winner));
+    });
+
+    it('discontinue: one 200, the rest 412; discontinued once', async () => {
+      const doctor = await seedDoctor('ifm-c-rx-stop');
+      const id = await draft(doctor, await seedPatient(doctor));
+      expect((await act(doctor, id, 'sign', {})).status).toBe(200);
+      const tag = await getTag(doctor, `/api/v1/prescriptions/${id}`);
+
+      const stop = (reason: string) => act(doctor, id, 'discontinue', { reason }, tag);
+      const responses = await Promise.all([stop('Reason A is long enough'), stop('Reason B is long enough')]);
+      const winner = winnerOf(responses);
+
+      const row = await harness.prisma.prescription.findFirstOrThrow({
+        where: { publicId: id },
+        select: { status: true, discontinuedReason: true },
+      });
+      expect(row.status).toBe('DISCONTINUED');
+      expect(row.discontinuedReason).toBe(`Reason ${'AB'[responses.indexOf(winner)] as string} is long enough`);
+      expect(await getTag(doctor, `/api/v1/prescriptions/${id}`)).toBe(etagOf(winner));
+    });
+
+    it('sign without If-Match keeps its pre-existing behaviour (one 200, one 409, never 412)', async () => {
+      const doctor = await seedDoctor('ifm-c-rx-none');
+      const id = await draft(doctor, await seedPatient(doctor));
+      const responses = await Promise.all([act(doctor, id, 'sign', {}), act(doctor, id, 'sign', {})]);
+      expect(statusesOf(responses)).toEqual([200, 409]);
+    });
+  });
+
+  describe('lab orders', () => {
+    it('transition: one 200, the rest 412; one collected event', async () => {
+      const doctor = await seedDoctor('ifm-c-lab');
+      const patient = await seedPatient(doctor);
+      const order = await orderTest(harness, doctor.token, patient);
+      const tag = await getTag(doctor, `/api/v1/lab-orders/${order.id}`);
+
+      const collect = () =>
+        request(harness.server)
+          .post(`/api/v1/lab-orders/${order.id}/transition`)
+          .set(authed(doctor))
+          .set('If-Match', tag)
+          .send({ to: 'collected', specimen: specimenBody() })
+          .then((response) => response);
+      const responses = await Promise.all([collect(), collect(), collect()]);
+      const winner = winnerOf(responses);
+
+      const row = await harness.prisma.labOrder.findFirstOrThrow({
+        where: { publicId: order.id },
+        select: { status: true },
+      });
+      expect(row.status).toBe('COLLECTED');
+      expect(await harness.prisma.labTimelineEvent.count({
+        where: { order: { publicId: order.id }, kind: 'COLLECTED' },
+      })).toBe(1);
+      expect(await getTag(doctor, `/api/v1/lab-orders/${order.id}`)).toBe(etagOf(winner));
+    });
+
+    it('transition without If-Match keeps its pre-existing behaviour (one 200, one 409, never 412)', async () => {
+      const doctor = await seedDoctor('ifm-c-lab-none');
+      const patient = await seedPatient(doctor);
+      const order = await orderTest(harness, doctor.token, patient);
+      const collect = () =>
+        labPost(harness, doctor.token, `/${order.id}/transition`, { to: 'collected', specimen: specimenBody() }).then(
+          (response) => response,
+        );
+      const responses = await Promise.all([collect(), collect()]);
+      expect(statusesOf(responses)).toEqual([200, 409]);
+    });
+  });
+});
+
+// ── Reschedule requests (staff queue) ───────────────────────────────────
+
+const RR_TAG = 'ifmrr';
+const ME_APPOINTMENTS = '/api/v1/me/appointments';
+const QUEUE = `${APPOINTMENTS}/reschedule-requests`;
+const MONDAY_2029 = Date.parse('2029-03-05T00:00:00.000Z') + 86_400_000;
+
+describe('true concurrency — reschedule requests', () => {
+  let patients: PatientRecord[] = [];
+  let dayOffset = 0;
+
+  const at = (time: string): Date => {
+    const [h, m] = time.split(':').map(Number);
+    return new Date(MONDAY_2029 + dayOffset * 7 * 86_400_000 + ((h as number) * 60 + (m as number)) * 60_000);
+  };
+
+  async function patientAccount(index: number): Promise<string> {
+    const email = testEmail(`ifm-rr-p${String(index)}-${randomUUID().slice(0, 6)}`);
+    await request(harness.server).post(REGISTER).send(registrationBody({ email, role: 'patient' })).expect(201);
+    await request(harness.server)
+      .post('/api/v1/auth/verify-email')
+      .send({ token: tokenFromLink(mailBody(harness.sink.lastTo(email) as never)) })
+      .expect(204);
+    const login = await request(harness.server).post(LOGIN).send({ email, password: PASSWORD }).expect(200);
+    const row = await harness.prisma.user.findUniqueOrThrow({ where: { email } });
+    await harness.prisma.patient.update({
+      where: { id: (patients[index] as PatientRecord).id },
+      data: { userId: row.id },
+    });
+    return dataOf<{ accessToken: string }>(login).accessToken;
+  }
+
+  async function publishSlot(doctor: Doctor, startsAt: Date): Promise<string> {
+    const employment = await harness.prisma.doctorEmployment.findFirstOrThrow({
+      where: { doctorId: doctor.id, endedAt: null },
+      select: { id: true, hospitalId: true },
+    });
+    return (
+      await harness.prisma.publishedSlot.create({
+        data: { hospitalId: employment.hospitalId, doctorEmploymentId: employment.id, startsAt, durationMinutes: 30 },
+        select: { id: true },
+      })
+    ).id;
+  }
+
+  /** A pending reschedule request for a fresh confirmed appointment; returns its id and queue ETag. */
+  async function pendingRequest(doctor: Doctor, index: number): Promise<{ id: string; tag: string }> {
+    dayOffset += 1;
+    const token = await patientAccount(index);
+    const booked = await request(harness.server)
+      .post(ME_APPOINTMENTS)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({ slotId: await publishSlot(doctor, at('10:00')), reason: 'Routine check' });
+    expect(booked.status, JSON.stringify(booked.body)).toBe(201);
+    const reference = dataOf<{ id: string }>(booked).id;
+    expect((await post(doctor, `${APPOINTMENTS}/${reference}/approve`, {})).status).toBe(200);
+    const filed = await request(harness.server)
+      .post(`${ME_APPOINTMENTS}/${reference}/reschedule-requests`)
+      .set('Authorization', `Bearer ${token}`)
+      .set('Idempotency-Key', randomUUID())
+      .send({ slotId: await publishSlot(doctor, at('11:00')) });
+    expect(filed.status, JSON.stringify(filed.body)).toBe(201);
+    const id = dataOf<{ id: string }>(filed).id;
+    const row = await harness.prisma.appointmentRescheduleRequest.findUniqueOrThrow({ where: { id } });
+    return { id, tag: `W/"${String(row.updatedAt.getTime())}"` };
+  }
+
+  const decide = (doctor: Doctor, id: string, verb: 'approve' | 'reject', tag?: string) => {
+    const call = request(harness.server).post(`${QUEUE}/${id}/${verb}`).set(authed(doctor));
+    return (tag === undefined ? call : call.set('If-Match', tag))
+      .send(verb === 'reject' ? { reason: 'The doctor is away that morning' } : {})
+      .then((response) => response);
+  };
+
+  beforeAll(async () => {
+    patients = await createPatientRecords(harness.prisma, RR_TAG, 4);
+  }, 60_000);
+
+  it('the queue item carries updatedAt, from which the tag is derived', async () => {
+    const doctor = await seedDoctor('ifm-rr-list');
+    const { id, tag } = await pendingRequest(doctor, 0);
+    const list = await request(harness.server).get(QUEUE).set(authed(doctor));
+    expect(list.status).toBe(200);
+    const item = dataOf<{ id: string; updatedAt: string }[]>(list).find((entry) => entry.id === id);
+    expect(`W/"${String(Date.parse(item?.updatedAt ?? ''))}"`).toBe(tag);
+  });
+
+  it('approve: one 200, the rest 412; the appointment moved once', async () => {
+    const doctor = await seedDoctor('ifm-rr-approve');
+    const { id, tag } = await pendingRequest(doctor, 1);
+
+    const responses = await Promise.all([decide(doctor, id, 'approve', tag), decide(doctor, id, 'approve', tag)]);
+
+    // The request carries its version in `updatedAt`, not an ETag header,
+    // on the response; the winner is the one 2xx.
+    expect(statusesOf(responses)).toEqual([200, 412]);
+    const loser = responses.find((r) => r.status === 412) as request.Response;
+    expect(errorBody(loser).code).toBe('precondition_failed');
+    const row = await harness.prisma.appointmentRescheduleRequest.findUniqueOrThrow({
+      where: { id },
+      select: { status: true, appointment: { select: { startsAt: true, status: true } } },
+    });
+    expect(row.status).toBe('approved');
+    expect(row.appointment.status).toBe('RESCHEDULED');
+    expect(row.appointment.startsAt.toISOString()).toBe(at('11:00').toISOString());
+    expect(await harness.prisma.appointmentEvent.count({
+      where: { appointment: { rescheduleRequests: { some: { id } } }, action: 'RESCHEDULE' },
+    })).toBe(1);
+  });
+
+  it('reject: one 200, the rest 412; rejected once', async () => {
+    const doctor = await seedDoctor('ifm-rr-reject');
+    const { id, tag } = await pendingRequest(doctor, 2);
+
+    const responses = await Promise.all([decide(doctor, id, 'reject', tag), decide(doctor, id, 'reject', tag)]);
+
+    expect(statusesOf(responses)).toEqual([200, 412]);
+    expect((await harness.prisma.appointmentRescheduleRequest.findUniqueOrThrow({ where: { id } })).status).toBe(
+      'rejected',
+    );
+  });
+
+  it('approve vs reject with one tag: exactly one decision lands, the other is 412', async () => {
+    const doctor = await seedDoctor('ifm-rr-mixed');
+    const { id, tag } = await pendingRequest(doctor, 3);
+
+    const responses = await Promise.all([decide(doctor, id, 'approve', tag), decide(doctor, id, 'reject', tag)]);
+
+    expect(statusesOf(responses)).toEqual([200, 412]);
+    const status = (await harness.prisma.appointmentRescheduleRequest.findUniqueOrThrow({ where: { id } })).status;
+    expect(status).toBe(responses[0]?.status === 200 ? 'approved' : 'rejected');
+  });
+
+  it('without If-Match a decided request is still 409 not_pending (unchanged)', async () => {
+    const doctor = await seedDoctor('ifm-rr-none');
+    const { id } = await pendingRequest(doctor, 0);
+    expect((await decide(doctor, id, 'reject')).status).toBe(200);
+    const again = await decide(doctor, id, 'approve');
+    expect(again.status).toBe(409);
+  });
+});
+
+// ── Header grammar ──────────────────────────────────────────────────────
+
+describe('If-Match grammar and 412 ETag', () => {
+  it.each([
+    ['unquoted', '12345'],
+    ['empty', ''],
+    ['list with garbage', 'W/"1", nonsense'],
+    ['unterminated quote', 'W/"123'],
+    ['star in a list', '*, W/"1"'],
+  ])('%s is 400 invalid_if_match and writes nothing', async (_name, header) => {
+    const doctor = await seedDoctor(`ifm-g-${_name.replace(/\W/g, '')}`);
+    const id = await seedRecord(doctor, await seedPatient(doctor));
+    const bad = await patchRecord(doctor, id, 'Should not land', header);
+    expect(bad.status).toBe(400);
+    expect(errorBody(bad).code).toBe('invalid_if_match');
+    const row = await harness.prisma.medicalRecord.findFirstOrThrow({
+      where: { publicId: id },
+      select: { chiefComplaint: true },
+    });
+    expect(row.chiefComplaint).toBe('Original complaint');
+  });
+
+  it('a strong or weak echo of the current tag matches; a list matches if any member does; a foreign tag never does', async () => {
+    const doctor = await seedDoctor('ifm-g-forms');
+    const id = await seedRecord(doctor, await seedPatient(doctor));
+    const weak = await getTag(doctor, `${RECORDS}/${id}`);
+    const strong = weak.slice(2);
+
+    const first = await patchRecord(doctor, id, 'Strong form', strong);
+    expect(first.status).toBe(200);
+    const listed = await patchRecord(doctor, id, 'List form', `"nope", ${etagOf(first)}`);
+    expect(listed.status).toBe(200);
+
+    const foreign = await patchRecord(doctor, id, 'Foreign', '"not-ours"');
+    expect(foreign.status).toBe(412);
+    expect(foreign.headers['etag']).toBe(etagOf(listed));
+  });
+
+  it('If-Match: * on a resource that does not exist is still 404, not a pass', async () => {
+    const doctor = await seedDoctor('ifm-g-404');
+    const gone = await patchRecord(doctor, 'REC-NOPE-0', 'x', '*');
+    expect(gone.status).toBe(404);
   });
 });

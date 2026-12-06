@@ -36,7 +36,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import {
   type IfMatch,
   resolveIfMatch,
-  staleOrPrecondition,
+  lostRace,
 } from '../../../common/http/optimistic-concurrency';
 import {
   appliedFilterNames,
@@ -366,11 +366,14 @@ export class RecordService {
       }, this.eventWithin(current.publicId, 'medical_record.updated'));
     } catch (error) {
       if (error instanceof VersionConflict) {
-        throw staleOrPrecondition(precondition, () =>
-          AppException.conflict(
-            'The record changed while this update was in flight; reload and try again',
-            'stale_write',
-          ),
+        throw await lostRace(
+          precondition,
+          () =>
+            AppException.conflict(
+              'The record changed while this update was in flight; reload and try again',
+              'stale_write',
+            ),
+          () => this.require(user, publicId),
         );
       }
 
@@ -417,7 +420,7 @@ export class RecordService {
       ...(expected === undefined ? {} : { expectedUpdatedAt: expected }),
     }, this.eventWithin(current.publicId, 'medical_record.status_changed'));
 
-    if (!moved) throw staleOrPrecondition(precondition, staleWrite);
+    if (!moved) throw await lostRace(precondition, staleWrite, () => this.require(user, publicId));
 
     await this.afterCommit(user, current.publicId, {
       action: 'medical_record.status_change',

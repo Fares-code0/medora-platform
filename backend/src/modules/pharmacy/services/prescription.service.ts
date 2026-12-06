@@ -14,7 +14,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import {
   type IfMatch,
   resolveIfMatch,
-  staleOrPrecondition,
+  lostRace,
 } from '../../../common/http/optimistic-concurrency';
 import {
   appliedFilterNames,
@@ -400,11 +400,14 @@ export class PrescriptionService {
     // Lost the compare-and-set: a colleague signed this draft between
     // the read and the write.
     if (row === null) {
-      throw staleOrPrecondition(precondition, () =>
-        AppException.conflict(
-          'This prescription was signed by someone else while this request was in flight',
-          'conflict',
-        ),
+      throw await lostRace(
+        precondition,
+        () =>
+          AppException.conflict(
+            'This prescription was signed by someone else while this request was in flight',
+            'conflict',
+          ),
+        () => this.prescriptions.findForDoctor(doctorId, publicId),
       );
     }
 
@@ -546,8 +549,10 @@ export class PrescriptionService {
     });
 
     if (row === null) {
-      throw staleOrPrecondition(precondition, () =>
-        AppException.conflict('This prescription changed while the request was in flight', 'conflict'),
+      throw await lostRace(
+        precondition,
+        () => AppException.conflict('This prescription changed while the request was in flight', 'conflict'),
+        () => this.prescriptions.findForDoctor(doctorId, publicId),
       );
     }
 

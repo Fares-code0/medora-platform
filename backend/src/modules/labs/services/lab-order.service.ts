@@ -41,7 +41,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import {
   type IfMatch,
   resolveIfMatch,
-  staleOrPrecondition,
+  lostRace,
 } from '../../../common/http/optimistic-concurrency';
 import {
   appliedFilterNames,
@@ -383,11 +383,14 @@ export class LabOrderService {
     });
 
     if (row === null) {
-      throw staleOrPrecondition(precondition, () =>
-        AppException.conflict(
-          'This order was moved by someone else while this request was in flight',
-          'conflict',
-        ),
+      throw await lostRace(
+        precondition,
+        () =>
+          AppException.conflict(
+            'This order was moved by someone else while this request was in flight',
+            'conflict',
+          ),
+        () => this.require(user, publicId),
       );
     }
 

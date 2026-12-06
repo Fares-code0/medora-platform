@@ -79,3 +79,58 @@ Server, after the clients ship: add the operation keys (`record.update`, `record
 - Cost: a successful unrelated write to the row (any `updated_at` bump) invalidates an in-flight editor's tag, including a status change by a colleague; that is the intended semantics.
 - Limit: the tag covers the row's own `updated_at`. A child collection written without touching the parent row does not change it (documented per resource above; record children are written through the record `PATCH`, which bumps it).
 - 409 `stale_write` is **kept** for the no-`If-Match` case: it is part of the published contract (`docs/multi-hospital/API_CONTRACT_CHANGES.md`) and the web client branches on it.
+
+## Rationale
+
+- **`updated_at` as the version** keeps the change schema-free and migration-free; every Prisma write already stamps it, and the compare-and-set is a predicate on a column the write changes anyway.
+- **Compare and write in one atomic step** is the only form that survives two simultaneous requests: an early compare on a row read earlier is advisory (fast failure, current tag in the response), the authoritative compare is part of the write (`UPDATE … WHERE updated_at = $v`) or is made under the row/doctor lock that the write already holds.
+- **412 rather than 409** for a stale `If-Match`: the client stated a precondition and it failed (RFC 9110 §13.1.1). 409 `stale_write` / `conflict` is kept for requests that carry no `If-Match`, so no existing client sees a changed status.
+- **Optional-but-enforced-when-present** because no current client sends the header (see Rollout).
+
+## Scope
+
+In: the 16 write routes of the six resources in "Rollout" (record PATCH + status, appointment status moves and reschedule, reschedule-request approve/reject, patient PATCH, prescription sign/cancel/discontinue, lab-order transition) and the `ETag` header on their single-resource reads and write responses. Out: everything under "Outside the initial rollout", the patient-app endpoints, and any change to a request or response body other than `updatedAt` on `StaffRescheduleRequestView`.
+
+## Implementation status (2026-12-06)
+
+Implemented and covered by `backend/test/if-match-concurrency.e2e-spec.ts` and `backend/src/common/http/optimistic-concurrency.spec.ts`.
+
+Atomicity audit (every If-Match route; the compare is never a separate read-then-write):
+
+| Route family | Authoritative compare |
+|---|---|
+| Appointment approve / reject / cancel / complete / no-show / propose-slots | `updateMany WHERE id AND status AND updated_at` in `transitionIn`; terminal moves also hold the doctor schedule lock |
+| Appointment reschedule | compared under the doctor schedule lock and again in the move's `WHERE` |
+| Reschedule request approve | `updated_at` compared under `FOR UPDATE` on the request row (after the doctor lock) |
+| Reschedule request reject | `updateMany WHERE id AND status='pending' AND updated_at …` |
+| Medical record PATCH | compared under `FOR NO KEY UPDATE` row lock in the write transaction |
+| Medical record status | `updateMany WHERE id AND status AND updated_at` |
+| Patient PATCH | `updateMany WHERE id AND updated_at` (only when the header is present) |
+| Prescription sign / cancel / discontinue | `updateMany WHERE id AND status AND updated_at` |
+| Lab-order transition | `updateMany WHERE id AND status AND deleted_at IS NULL AND updated_at` |
+
+No route needed an atomicity fix. Two ordering fixes were made so that a *concurrent decision* surfaces as 412, not 409, when the request carried `If-Match`: reschedule-request approve now compares the version under the lock before the `pending` check, and reject re-reads the request after a lost compare-and-set and answers 412 (with the current tag) whenever its version differs, not only while it is still pending. Requests without `If-Match` keep their 409 `not_pending` answers unchanged.
+
+Concurrency tests (no gates or mocks; `Promise.all` against the live app): for each family, simultaneous requests with one ETag give exactly one 2xx and the rest 412 `precondition_failed`; the persisted row is the winner's; side-effect rows (record version, timeline/event rows, outbox events) number exactly one; and the row's tag after the race equals the winner's response tag (one write). The no-`If-Match` counterparts show the pre-existing behaviour (409, or a second valid edit when serialised; never 412).
+
+Known limit: a 412 raised by the early check carries the current `ETag`; a 412 raised by the write itself (the loser read before the winner committed) carries none, since that path has not re-read the row. The client reloads either way. Attaching the tag to the late 412 would need a re-read in each service and is listed below.
+
+Malformed `If-Match` (unquoted, empty, unterminated quote, garbage in a list, `*` inside a list) is 400 `invalid_if_match` and writes nothing. `W/` is accepted and ignored in comparison; `*` matches any existing resource and a missing resource is still 404.
+
+## Security implications
+
+- Closes lost updates on clinical data (charts, prescriptions, lab orders, appointments): a stale editor can no longer overwrite a colleague's change.
+- The tag is a millisecond timestamp. It discloses the time of the last write to a row the caller can already read; it is not a secret and grants nothing (the header is only a precondition; authorisation and scope checks run before it and are unchanged).
+- The 412 response and its `ETag` are produced only after the caller has been authorised for the resource and reached it in scope, so the header cannot be used to probe resources the caller cannot read (out-of-scope resources remain 404).
+- Because `If-Match` is not yet required, a client or script that omits it is not protected; the protection is opt-in until the clients ship (below).
+
+## Outstanding owner decisions
+
+1. Make `If-Match` **mandatory** (428 `precondition_required`) per operation, after the web client and patient app send it. Infrastructure present (`IF_MATCH_REQUIRED`, currently empty). Not enabled: it would break every current client.
+2. Whether the late 412 (lost at the write) must also carry the current `ETag` (extra read per route).
+3. Whether to extend coverage to the routes listed under "Outside the initial rollout".
+4. Strong vs weak tag: the documented deviation (weak tag, `W/` ignored) is kept unless the owner prefers strict RFC 9110 strong comparison.
+
+## Production rollout pending
+
+Nothing here is deployed. Rollout order: (1) deploy the server change (safe: optional header, no schema change, no migration); (2) ship the `frontend/` and `patient-app/` changes described in "Follow-up"; (3) only then populate `IF_MATCH_REQUIRED` operation by operation and re-run the concurrency suite. Monitor 412 and 400 `invalid_if_match` rates after step 2.

@@ -4,6 +4,7 @@ import { AppException } from '../errors/app.exception';
 
 import {
   entityTag,
+  lostRace,
   parseIfMatch,
   resolveIfMatch,
   staleOrPrecondition,
@@ -77,5 +78,39 @@ describe('staleOrPrecondition', () => {
 
   it('is a 412 when it did', () => {
     expect(staleOrPrecondition({ kind: 'any' }, conflict).getStatus()).toBe(412);
+  });
+
+  it('carries the current tag when the caller holds the version', () => {
+    const error = staleOrPrecondition({ kind: 'any' }, conflict, V);
+    expect(error.currentEtag).toBe(entityTag(V));
+  });
+});
+
+describe('lostRace', () => {
+  const conflict = (): AppException => AppException.conflict('lost', 'stale_write');
+
+  it('is the 409 without If-Match and never re-reads', async () => {
+    let reads = 0;
+    const error = await lostRace(undefined, conflict, () => {
+      reads += 1;
+      return Promise.resolve({ updatedAt: V });
+    });
+    expect(error.getStatus()).toBe(409);
+    expect(reads).toBe(0);
+  });
+
+  it('is a 412 carrying the re-read version with If-Match', async () => {
+    const error = await lostRace({ kind: 'any' }, conflict, () => Promise.resolve({ updatedAt: V }));
+    expect(error.getStatus()).toBe(412);
+    expect(error.currentEtag).toBe(entityTag(V));
+  });
+
+  it('is still a 412 (without a tag) when the row is gone or the read fails', async () => {
+    const gone = await lostRace({ kind: 'any' }, conflict, () => Promise.resolve(null));
+    expect(gone.getStatus()).toBe(412);
+    expect(gone.currentEtag).toBeUndefined();
+    const broken = await lostRace({ kind: 'any' }, conflict, () => Promise.reject(new Error('db down')));
+    expect(broken.getStatus()).toBe(412);
+    expect(broken.currentEtag).toBeUndefined();
   });
 });
