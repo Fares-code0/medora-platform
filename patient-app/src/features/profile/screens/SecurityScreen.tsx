@@ -6,6 +6,7 @@ import { View } from 'react-native';
 import { headingA11y } from '@/accessibility/a11y';
 import {
   AsyncBoundary,
+  Button,
   Card,
   ConfirmSheet,
   Divider,
@@ -92,6 +93,7 @@ export function SecurityScreen() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [pendingRevoke, setPendingRevoke] = useState<ActiveSession | null>(null);
+  const [confirmRevokeOthers, setConfirmRevokeOthers] = useState(false);
   const sessionsKey = profileKeys.sessions();
   const sessions = useQuery({
     queryKey: sessionsKey,
@@ -105,6 +107,18 @@ export function SecurityScreen() {
       void queryClient.invalidateQueries({ queryKey: sessionsKey });
     },
     onError: () => toast.show(t('security.devices.failed'), 'error'),
+  });
+
+  // "Sign out everywhere else" (API §2.5), on the same terms as one row:
+  // confirmed, never optimistic, and never this phone — the server keeps
+  // the calling session, and the list is re-read either way.
+  const revokeOthers = useMutation({
+    mutationFn: () => profileService.revokeOtherSessions(),
+    onSuccess: () => toast.show(t('security.devices.othersSignedOut'), 'success'),
+    onError: () => toast.show(t('security.devices.othersFailed'), 'error'),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: sessionsKey });
+    },
   });
 
   return (
@@ -158,36 +172,51 @@ export function SecurityScreen() {
           empty={{ icon: 'smartphone', title: t('security.devices.empty') }}
         >
           {(data) => (
-            <Card padded={false}>
-              <View style={{ paddingHorizontal: theme.space[4] }}>
-                {data.map((session, index) => (
-                  <View key={session.id}>
-                    {index === 0 ? null : <Divider />}
-                    <ListItem
-                      testID={`session-${session.id}`}
-                      title={session.deviceLabel ?? t('security.devices.unnamed')}
-                      subtitle={t('security.devices.lastUsed', {
-                        when: formatRelative(session.lastSeenAt),
-                      })}
-                      value={
-                        session.current
-                          ? t('security.devices.thisDevice')
-                          : t('security.devices.signOut')
-                      }
-                      icon="smartphone"
-                      readOnly={session.current}
-                      {...(session.current
-                        ? {}
-                        : {
-                            destructive: true,
-                            accessibilityHint: t('security.devices.hint'),
-                            onPress: () => setPendingRevoke(session),
-                          })}
-                    />
-                  </View>
-                ))}
-              </View>
-            </Card>
+            <View style={{ rowGap: theme.space[3] }}>
+              <Card padded={false}>
+                <View style={{ paddingHorizontal: theme.space[4] }}>
+                  {data.map((session, index) => (
+                    <View key={session.id}>
+                      {index === 0 ? null : <Divider />}
+                      <ListItem
+                        testID={`session-${session.id}`}
+                        title={session.deviceLabel ?? t('security.devices.unnamed')}
+                        subtitle={t('security.devices.lastUsed', {
+                          when: formatRelative(session.lastSeenAt),
+                        })}
+                        value={
+                          session.current
+                            ? t('security.devices.thisDevice')
+                            : t('security.devices.signOut')
+                        }
+                        icon="smartphone"
+                        readOnly={session.current}
+                        {...(session.current
+                          ? {}
+                          : {
+                              destructive: true,
+                              accessibilityHint: t('security.devices.hint'),
+                              onPress: () => setPendingRevoke(session),
+                            })}
+                      />
+                    </View>
+                  ))}
+                </View>
+              </Card>
+              {data.some((session) => !session.current) ? (
+                <Button
+                  testID="session-revoke-others"
+                  label={t('security.devices.signOutOthers')}
+                  hint={t('security.devices.signOutOthersHint')}
+                  tone="secondary"
+                  icon="logOut"
+                  fullWidth
+                  loading={revokeOthers.isPending}
+                  disabled={revokeOthers.isPending}
+                  onPress={() => setConfirmRevokeOthers(true)}
+                />
+              ) : null}
+            </View>
           )}
         </AsyncBoundary>
       </Section>
@@ -219,6 +248,20 @@ export function SecurityScreen() {
           if (session !== null) revoke.mutate(session.id);
         }}
         onCancel={() => setPendingRevoke(null)}
+      />
+
+      <ConfirmSheet
+        visible={confirmRevokeOthers}
+        testID="session-revoke-others-confirm"
+        title={t('security.devices.signOutOthersTitle')}
+        detail={t('security.devices.confirmOthersDetail')}
+        confirmLabel={t('security.devices.signOutOthers')}
+        tone="destructive"
+        onConfirm={() => {
+          setConfirmRevokeOthers(false);
+          revokeOthers.mutate();
+        }}
+        onCancel={() => setConfirmRevokeOthers(false)}
       />
     </Screen>
   );
