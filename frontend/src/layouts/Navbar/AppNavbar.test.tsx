@@ -1,6 +1,9 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
+import type * as ReactRouterDom from 'react-router-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
+
+import { routes } from '@/routes';
 
 import { doctorNavigation } from '../navigation';
 
@@ -23,6 +26,12 @@ import { AppNavbar } from './AppNavbar';
  */
 
 const can = vi.fn();
+const navigate = vi.fn();
+
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal<typeof ReactRouterDom>()),
+  useNavigate: () => navigate,
+}));
 
 vi.mock('@/app/providers', () => ({ useCan: () => can }));
 vi.mock('./AppBreadcrumb', () => ({ AppBreadcrumb: () => <nav>breadcrumb</nav> }));
@@ -50,15 +59,27 @@ describe('the navbar AI entry', () => {
     expect(screen.getByRole('button', { name: 'Open Medora AI' })).toBeInTheDocument();
   });
 
-  it('draws its icon in the launcher icon colour, not the ai variant’s inverse text', () => {
-    // The tile is white in both themes; text-inverse is white in light mode,
-    // which rendered the Sparkles icon invisible (seen in a real browser).
+  it('is the ocean-blue glass launcher carrying the Medora mark, light sweep masked to the logo', () => {
     can.mockImplementation((permission: string) => permission === 'ai.use');
     renderNavbar();
 
     const launcher = screen.getByRole('button', { name: 'Open Medora AI' });
-    expect(launcher).toHaveClass('bg-ai-launcher', 'border-ai-launcher-border', 'text-ai-launcher-icon');
-    expect(launcher.querySelector('svg[data-brand="medora-ai"]')).not.toBeNull();
+    expect(launcher).toHaveClass('medora-ai-launcher');
+    const mark = launcher.querySelector('svg[data-brand="medora-ai"]');
+    expect(mark).not.toBeNull();
+    const sweep = mark?.querySelector('[data-testid="medora-ai-sweep"]');
+    const masked = sweep?.parentElement;
+    const maskId = masked?.getAttribute('mask')?.match(/url\(#(.+)\)/)?.[1];
+    expect(maskId).toBeTruthy();
+    expect(mark?.querySelector(`mask[id="${maskId}"] path`)).not.toBeNull();
+  });
+
+  it('still opens the assistant when clicked', () => {
+    can.mockImplementation((permission: string) => permission === 'ai.use');
+    renderNavbar();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Medora AI' }));
+    expect(navigate).toHaveBeenCalledWith(routes.doctor.assistant);
   });
 
   it('is withheld from a doctor who does not, matching the sidebar', () => {

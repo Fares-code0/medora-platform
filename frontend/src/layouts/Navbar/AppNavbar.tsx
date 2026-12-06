@@ -11,7 +11,7 @@ import { useDisclosure } from '@/hooks/useDisclosure';
 import { useOutsideClick } from '@/hooks/useOutsideClick';
 import { useT } from '@/i18n';
 import { routes } from '@/routes';
-import { Logo, MedoraAiLogo } from '@/shared/components/branding';
+import { Logo, MedoraAiLauncherMark } from '@/shared/components/branding';
 import { EASE_EMPHASIZED, EASE_IN, motionTokens } from '@/styles/motion';
 
 import { type NavigationConfig } from '../navigation';
@@ -121,9 +121,9 @@ export function AppNavbar({ config, elevated, onMenuToggle }: AppNavbarProps) {
             {showAiEntry ? (
               <Tooltip content={t('nav.assistant')}>
                 <IconButton
-                  icon={MedoraAiLogo}
+                  icon={MedoraAiLauncherMark}
                   variant="ai"
-                  className="border border-ai-launcher-border bg-ai-launcher text-ai-launcher-icon"
+                  className="medora-ai-launcher"
                   aria-label={t('shell.openAssistant')}
                   onClick={() => navigate(routes.doctor.assistant)}
                 />

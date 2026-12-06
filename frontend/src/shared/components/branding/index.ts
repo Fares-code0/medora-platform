@@ -4,6 +4,7 @@
  */
 export { Logo, type LogoProps, type LogoSize, type LogoColor, type LogoVariant } from './Logo';
 export { MedoraAiLogo } from './MedoraAiLogo';
+export { MedoraAiLauncherMark } from './MedoraAiLauncherMark';
 export { MedoraIntro, type MedoraIntroProps } from './MedoraIntro';
 export {
   MEDORA_INTRO_TIMING,
