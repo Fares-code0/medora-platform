@@ -58,6 +58,18 @@ const REVIEWED: Readonly<Record<string, string>> = {
     "D6: a reception caller's own hospital desk, resolved from their own staffing (TenantContextResolver)",
   'modules/doctors/repositories/availability.repository.ts':
     "D8: the authenticated doctor's own current employment's hospital timezone (no PHI)",
+  // ADR-053 (D9): platform_settings, job_dead_letters and job_schedule_leases
+  // now have Row-Level Security, so their readers choose `system` explicitly.
+  'modules/appointments/services/clinic-timezone.ts':
+    'ADR-053: the platform default timezone from platform_settings (platform configuration, no PHI), read by jobs with no request scope too',
+  'shared/platform-policy/prisma-platform-policy.source.ts':
+    'ADR-053: platform policy from platform_settings (platform configuration, no PHI), read on unauthenticated paths too (login, the maintenance guard)',
+  'shared/jobs/prisma-dead-letter.store.ts':
+    'ADR-053: job_dead_letters is platform operations data (no hospital data); a job runner records failures, a Platform Admin request already authorized by the route guard lists and replays',
+  'shared/jobs/prisma-schedule-lease.store.ts':
+    "ADR-053: job_schedule_leases is platform operations data (no hospital data): the scheduler's own lease rows",
+  'modules/medical-records/repositories/record-issue.repository.ts':
+    "ADR-053: the Hospital Admin record-issue queue reads record REFERENCE fields only (never content), every statement confined by an explicit record.hospitalId equal to the caller's own hospital, derived server-side (hospitalOf), never from the request",
   'modules/medical-records/services/record-issue.service.ts': "the reviewer's own hospital, from their staffing",
   'modules/administration/services/operations.service.ts': "the operator's own hospital, from their staffing",
   'modules/pharmacy/repositories/safety.repository.ts':
