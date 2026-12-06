@@ -52,7 +52,7 @@ the test reads.
 
 ## 2. The runtime dependencies, and what each is for
 
-Seventeen. Every one is reachable from `index.ts`, or is a navigator's declared
+Eighteen. Every one is reachable from `index.ts`, or is a navigator's declared
 peer.
 
 | Package                                                     | Capability                                              |
@@ -61,6 +61,7 @@ peer.
 | `expo-status-bar`                                           | The status bar's contrast follows the theme             |
 | `expo-secure-store`                                         | The refresh token and its session guard, nothing else (T-02) |
 | `expo-local-authentication`                                 | The opt-in app unlock (D-15)                            |
+| `expo-location`                                             | Compare Hospitals → Nearby: one coarse, foreground reading on the patient's tap (OD-10; `STORE_PRIVACY.md` §1) |
 | `expo-font` · `expo-asset`                                  | `@expo/vector-icons` loads its glyph font through them  |
 | `@react-navigation/native` · `native-stack` · `bottom-tabs` | The navigator (A-03)                                    |
 | `react-native-screens` · `react-native-safe-area-context`   | Declared peers of both navigators                       |
@@ -90,7 +91,7 @@ back through the rule above: a line naming the capability.
 ## 3. What the app does NOT install, deliberately
 
 `docs/ARCHITECTURE.md` §1 holds that list with the reasoning (MMKV,
-`expo-screen-capture`, `expo-notifications`, `i18next`, `expo-location`), and
+`expo-screen-capture`, `expo-notifications`, `i18next`), and
 `store-privacy.test.ts` §1 enforces the permission-raising half of it.
 
 One consequence is worth stating here because it looks like a gap and is not:

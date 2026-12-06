@@ -211,10 +211,14 @@ describe('the endpoint sources', () => {
  *   (`GET /patient/hospitals/{id}`) — the hospital is the thing asked
  *   for, not a header or body field scoping some other request. The
  *   plain word `hospitals` is the URL path segment.
+ * - `discovery.ts`: the `hospital` field of each comparison RESPONSE row,
+ *   and `hospitalId` — the same optional discovery FILTER as `doctors.ts`
+ *   (contract §5), narrowing a list the server already scoped.
  */
 const ALLOWED_HOSPITAL_NAMES: Readonly<Record<string, ReadonlySet<string>>> = {
   'appointments.ts': new Set(['hospital', 'hospitalrefschema']),
   'doctors.ts': new Set(['hospital', 'hospitalrefschema', 'hospitalid']),
+  'discovery.ts': new Set(['hospital', 'hospitalid']),
   'hospitals.ts': new Set([
     'hospitals',
     'hospitalendpoints',

@@ -380,12 +380,15 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     // because that file is a transcription of one controller and a
     // `me/sessions` path in it would make its own header untrue — the
     // reason `account.ts` is not part of `auth.ts`.
+    // `discovery.ts` is Compare Hospitals: `GET /patient/discovery/search`
+    // (`discovery.controller.ts`, contract §5) — checked below.
     // Every further addition needs the same justification — a route that
     // exists — and this list is where it is claimed.
     expect(fs.readdirSync(endpointsDir).sort()).toEqual([
       'account.ts',
       'appointments.ts',
       'auth.ts',
+      'discovery.ts',
       'doctors.ts',
       'hospitals.ts',
       'notifications.ts',
@@ -515,6 +518,30 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     expect(new Set(called)).toEqual(
       new Set(['GET patient/hospitals', 'GET patient/hospitals/${encodeURIComponent(hospitalId)}']),
     );
+  });
+
+  it('the discovery adapter calls only the comparison search, which the controller serves', () => {
+    const source = fs
+      .readFileSync(path.resolve(__dirname, '..', 'api', 'endpoints', 'discovery.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    const called = [
+      ...source.matchAll(/apiClient\.(get|post|put|patch|delete)<[^>]*>\(\s*[`']([^`']+)[`']/g),
+    ].map((entry) => `${(entry[1] ?? '').toUpperCase()} ${entry[2] ?? ''}`);
+    expect(called).toEqual(['GET patient/discovery/search']);
+
+    const controller = fs.readFileSync(
+      path.join(BACKEND, 'src', 'modules', 'doctors', 'discovery', 'discovery.controller.ts'),
+      'utf8',
+    );
+    expect(controller).toContain("@Controller('patient')");
+    expect(controller).toContain("@Get('discovery/search')");
+    // The sort keys the client may send are the server's own.
+    const schema = fs.readFileSync(
+      path.join(BACKEND, 'src', 'modules', 'doctors', 'discovery', 'discovery.schema.ts'),
+      'utf8',
+    );
+    expect(schema).toContain("sort: z.enum(['distance', 'nextAvailable', 'name'])");
   });
 
   it('the notification adapter calls the live routes and no unbuilt one', () => {
