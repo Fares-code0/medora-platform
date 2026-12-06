@@ -23,7 +23,8 @@ import { PrismaService } from '../../../shared/database';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const PROFILE_SELECT = {
+/** Exported for the ADR-054 exposure contract test. */
+export const PROFILE_SELECT = {
   publicId: true,
   firstName: true,
   lastName: true,

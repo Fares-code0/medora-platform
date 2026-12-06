@@ -19,7 +19,8 @@ import { PrismaService } from '../../../shared/database';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-const QUEUE_SELECT = {
+/** Exported for the ADR-054 exposure contract test. */
+export const QUEUE_SELECT = {
   id: true,
   ticket: true,
   patientId: true,
@@ -33,7 +34,8 @@ const QUEUE_SELECT = {
   patient: { select: { publicId: true } },
 } as const;
 
-const WAITING_SELECT = {
+/** Exported for the ADR-054 exposure contract test. */
+export const WAITING_SELECT = {
   id: true,
   patientId: true,
   appointmentId: true,
