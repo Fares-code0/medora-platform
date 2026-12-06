@@ -29,6 +29,11 @@ export interface ConversationPatch {
   readonly draft?: string;
 }
 
+/** The edit window, from the message's `sentAt` (backend `EDIT_WINDOW_MS`). */
+export const MESSAGE_EDIT_WINDOW_MS = 5 * 60 * 1000;
+/** The longest message body the server accepts. */
+export const MESSAGE_MAX_LENGTH = 16_000;
+
 export interface SendMessageInput {
   readonly conversationId: string;
   readonly body: string;
@@ -118,6 +123,13 @@ export interface MessagingService {
   updateConversation(id: string, patch: ConversationPatch): Promise<void>;
   deleteConversation(id: string): Promise<void>;
   sendMessage(input: SendMessageInput): Promise<void>;
+  /**
+   * Edits the viewer's own sent message (`PATCH /conversations/{id}/messages/
+   * {messageId}`). The server decides: author only, within
+   * {@link MESSAGE_EDIT_WINDOW_MS} of `sentAt`, 1–16000 characters. Resolves
+   * once the server has confirmed; the screen re-reads the thread.
+   */
+  editMessage(conversationId: string, messageId: string, body: string): Promise<void>;
   markConversationRead(id: string): Promise<void>;
   /** Opens (or creates) the direct conversation with a contact. */
   openDirectConversation(contactId: string): Promise<string>;

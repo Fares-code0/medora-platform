@@ -152,6 +152,21 @@ export function useSendMessageMutation() {
   });
 }
 
+export function useEditMessageMutation() {
+  const invalidate = useInvalidateMessaging();
+  return useMutation({
+    mutationFn: (input: {
+      readonly conversationId: string;
+      readonly messageId: string;
+      readonly body: string;
+    }) =>
+      service().then((messaging) =>
+        messaging.editMessage(input.conversationId, input.messageId, input.body),
+      ),
+    onSettled: invalidate,
+  });
+}
+
 export function useDeliverReplyMutation() {
   const invalidate = useInvalidateMessaging();
   return useMutation({

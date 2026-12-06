@@ -556,6 +556,13 @@ export const ar: Messages = {
     'سيحتاج ذلك الجهاز إلى تسجيل الدخول من جديد. ويبقى هذا الهاتف مسجَّل الدخول.',
   'security.devices.signedOut': 'تم تسجيل خروج ذلك الجهاز.',
   'security.devices.failed': 'تعذّر تسجيل خروج ذلك الجهاز. حاول مرة أخرى.',
+  'security.devices.signOutOthers': 'تسجيل خروج جميع الأجهزة الأخرى',
+  'security.devices.signOutOthersHint': 'يسجّل خروج كل جهاز من ميدورا ما عدا هذا الهاتف',
+  'security.devices.signOutOthersTitle': 'تسجيل خروج جميع الأجهزة الأخرى؟',
+  'security.devices.confirmOthersDetail':
+    'سيحتاج كل جهاز آخر إلى تسجيل الدخول من جديد. ويبقى هذا الهاتف مسجَّل الدخول.',
+  'security.devices.othersSignedOut': 'تم تسجيل خروج جميع الأجهزة الأخرى.',
+  'security.devices.othersFailed': 'تعذّر تسجيل خروج الأجهزة الأخرى. حاول مرة أخرى.',
   'security.devices.notice': 'إذا لم تتعرّف على جهاز هنا، فسجّل خروجه وغيّر كلمة المرور.',
   'security.section.protection': 'كيف يحمي ميدورا معلوماتك',
   'security.protection.body':

@@ -98,6 +98,8 @@ export interface ProfileService {
   update(values: Partial<Record<ProfileFieldId, string>>): Promise<PatientProfile>;
   listSessions(): Promise<readonly ActiveSession[]>;
   revokeSession(id: string): Promise<void>;
+  /** Ends every session except the one this phone holds. */
+  revokeOtherSessions(): Promise<void>;
 
   /**
    * The two privacy requests (P-09, P-10). Read together because the
