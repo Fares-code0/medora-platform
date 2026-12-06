@@ -268,6 +268,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `lab_test_catalogue` | Global/reference | id | — | — | Reference | No policy; read-only reference for the runtime role | No |
 | `lab_timeline_events` | Indirect | id | lab_orders | lab_orders, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `legacy_clinical_entries` | Internal/system | id | — (verbatim `source_hospital_id`) | — | PHI | Append-only provenance ledger for D-12; RLS enabled with no policy — owner/operator only (`20261205145000`) | No |
+| `legal_holds` | Direct | id | hospital_id | hospitals, retention_policies | PHI | SELECT only: system scope, or hospital_id = context (a hospital never reads another hospital's holds or reasons); no write policy — placed/released only by SECURITY DEFINER functions (signed system scope + platform admin); append-only by trigger (D-07, `20261206150000`) | Yes |
 | `login_events` | Internal/system | id | — | users | Operational | No hospital policy; per-user or system access | No |
 | `medical_records` | Direct | id | hospital_id | appointments, departments, doctor_employments, doctors, hospital_departments, hospital_medical_records, patients | PHI | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |
 | `medication_monographs` | Global/reference | medication_id | — | medications | Reference | No policy; read-only reference for the runtime role | No |
@@ -321,8 +322,11 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `record_treatment_plan_items` | Indirect | id | medical_records | medical_records | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `record_versions` | Indirect | id | medical_records | medical_records, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `report_exports` | Indirect | id | files | files, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
+| `retention_evaluation_items` | Direct | id | hospital_id | retention_evaluations | Operational | SELECT only: system scope, or hospital_id = context; no write policy — written only by `retention_dry_run()` (SECURITY DEFINER); append-only by trigger (D-07, `20261206150000`) | Yes |
+| `retention_evaluations` | Direct | id | hospital_id | hospitals, retention_policies | Operational | SELECT only: system scope, or hospital_id = context; no write policy — written only by `retention_dry_run()`; append-only, `mode` is `dry_run` only (D-07, `20261206150000`) | Yes |
 | `resources` | Direct | id | hospital_id | departments, hospital_departments, hospitals | Operational | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |
 | `retention_policies` | Global/reference | category | — | — | Operational | Readable by every context; no write policy — the runtime role cannot change a period (D-10, `20261205150000`) | Yes |
+| `retention_sources` | Global/reference | category,source_table | — | retention_policies | Operational | Readable by every context; no write policy — the registry changes by migration only (D-07, `20261206150000`) | Yes |
 | `role_permissions` | Global/reference | role_id,permission_id | — | permissions, roles, users | Reference | No policy; read-only reference for the runtime role | No |
 | `roles` | Internal/system | id | hospital_id (custom roles only; system roles NULL) | hospitals, roles | Reference | No hospital policy; custom roles are hospital-scoped by the service (§2.8), system roles are reference data | No |
 | `rooms` | Direct | id | hospital_id | departments, hospital_departments, hospitals | Operational | ALL: hospital_id = context (USING and WITH CHECK); legacy NULL rows per #17 | Yes |

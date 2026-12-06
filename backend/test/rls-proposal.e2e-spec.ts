@@ -63,6 +63,10 @@ const POST_PROPOSAL_TABLES = new Set([
   'appointment_reschedule_requests',
   'satisfaction_surveys',
   'patient_access_grants',
+  // D-07 (ADR-058): created by 20261206150000, after the proposal.
+  'legal_holds',
+  'retention_evaluations',
+  'retention_evaluation_items',
 ]);
 
 const PROPOSAL = readFileSync(
