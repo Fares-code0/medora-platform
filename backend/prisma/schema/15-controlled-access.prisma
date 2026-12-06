@@ -36,7 +36,16 @@ model ExceptionalAccessGrant {
   reviewedBy              String?   @map("reviewed_by") @db.Uuid
   reviewedAt              DateTime? @map("reviewed_at") @db.Timestamptz(3)
   reviewOutcome           String?   @map("review_outcome") @db.VarChar(20)
-  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  /// The reviewer's note on a retrospective Emergency Override review
+  /// (ADR-059). Written once, with `reviewed_at`.
+  reviewNote              String?   @map("review_note")
+  /// Post-event review of an Emergency Override (ADR-059): PENDING until the
+  /// review is recorded, then REVIEWED. NULL for Exceptional Access. Set by
+  /// the database on insert, never by the caller.
+  reviewStatus            String?   @map("review_status") @db.VarChar(20)
+  /// Start + 24 h. Immutable; a PENDING review past it is overdue.
+  reviewDueAt             DateTime? @map("review_due_at") @db.Timestamptz(3)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt               DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   requester     User                  @relation("ExceptionalAccessRequester", fields: [requesterUserId], references: [id], onDelete: Restrict)

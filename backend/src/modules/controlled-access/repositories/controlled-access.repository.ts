@@ -35,6 +35,8 @@ export interface GrantRow {
   readonly revokedAt: Date | null;
   readonly reviewedAt: Date | null;
   readonly reviewOutcome: string | null;
+  readonly reviewStatus: string | null;
+  readonly reviewDueAt: Date | null;
 }
 
 export interface RequestRow {
@@ -88,6 +90,8 @@ const GRANT_SELECT = {
   revokedAt: true,
   reviewedAt: true,
   reviewOutcome: true,
+  reviewStatus: true,
+  reviewDueAt: true,
 } as const;
 
 const REQUEST_SELECT = {
@@ -229,10 +233,23 @@ export class ControlledAccessRepository {
     return result.count === 1;
   }
 
-  async reviewGrant(tx: Tx, id: string, reviewerId: string, outcome: string): Promise<boolean> {
+  async reviewGrant(
+    tx: Tx,
+    id: string,
+    reviewerId: string,
+    outcome: string,
+    note: string | undefined,
+  ): Promise<boolean> {
     const result = await tx.exceptionalAccessGrant.updateMany({
       where: { id, kind: 'EMERGENCY', reviewedAt: null },
-      data: { reviewedBy: reviewerId, reviewedAt: new Date(), reviewOutcome: outcome },
+      // The note is stored with the review (ADR-059); before, it was discarded.
+      data: {
+        reviewedBy: reviewerId,
+        reviewedAt: new Date(),
+        reviewOutcome: outcome,
+        reviewNote: note ?? null,
+        reviewStatus: 'REVIEWED',
+      },
     });
     return result.count === 1;
   }

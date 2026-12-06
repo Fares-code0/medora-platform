@@ -289,6 +289,10 @@ describe('controlled cross-hospital access', () => {
                'ACTIVE', true, $6, now(), 30, now() - interval '1 minute', now() + interval '29 minutes', now())`,
       [grant, ids.requesterB, ids.hospitalA, ids.patientA, ids.recordA, ids.approverA],
     );
+    // ADR-059: a `records` grant does not reveal the patient's identity rows.
+    expect(await visiblePatients(requester)).toEqual([ids.patientB]);
+    expect(await visibleRecords(requester)).toEqual([ids.recordB]);
+    await owner.query(`UPDATE exceptional_access_grants SET categories = ARRAY['identity','records'] WHERE id = $1`, [grant]);
     expect(await visiblePatients(requester)).toEqual(sorted(ids.patientA, ids.patientB));
     expect(await visibleRecords(requester)).toEqual(sorted(ids.recordA, ids.recordB));
     // Another user at the same hospital gains nothing from someone else's grant.
@@ -312,14 +316,14 @@ describe('controlled cross-hospital access', () => {
       `INSERT INTO information_requests
          (id, requester_user_id, requester_hospital_id, target_hospital_id, patient_id,
           hospital_medical_record_id, requested_items, reason, status, updated_at)
-       VALUES ($1, $2, $3, $4, $5, $6, ARRAY['labs'], 'Continuity of care request', 'PENDING', now())`,
+       VALUES ($1, $2, $3, $4, $5, $6, ARRAY['identity','labs'], 'Continuity of care request', 'PENDING', now())`,
       [requestId, ids.requesterB, ids.hospitalB, ids.hospitalA, ids.patientA, ids.recordA],
     );
     // Nothing is shared before approval.
     expect(await visiblePatients(requester)).toEqual([ids.patientB]);
 
     await owner.query(
-      `UPDATE information_requests SET status = 'APPROVED', approved_items = ARRAY['labs'], decided_by = $2,
+      `UPDATE information_requests SET status = 'APPROVED', approved_items = ARRAY['identity','labs'], decided_by = $2,
               decided_at = now(), share_expires_at = now() + interval '1 day' WHERE id = $1`,
       [requestId, ids.approverA],
     );

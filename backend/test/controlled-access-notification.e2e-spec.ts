@@ -129,7 +129,8 @@ function requestGrant(token: string, body: Record<string, unknown> = {}) {
       hospitalId: hospitalB,
       categories: ['allergies'],
       reason: REASON,
-      durationMinutes: 60,
+      // An Emergency Override lasts at most 30 minutes (ADR-059); Exceptional Access is unchanged.
+      durationMinutes: (body['kind'] ?? 'EMERGENCY') === 'EMERGENCY' ? 30 : 60,
       password: PASSWORD,
       ...body,
     });

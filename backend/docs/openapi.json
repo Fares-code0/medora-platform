@@ -7833,7 +7833,6 @@
                     "type": "array"
                   },
                   "durationMinutes": {
-                    "default": 60,
                     "maximum": 1440,
                     "minimum": 1,
                     "type": "integer"
