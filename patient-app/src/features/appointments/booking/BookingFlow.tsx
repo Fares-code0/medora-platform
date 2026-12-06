@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { useNavigation, type NavigationProp } from '@react-navigation/native';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useNavigation } from '@react-navigation/native';
+import type {
+  NativeStackNavigationProp,
+  NativeStackScreenProps,
+} from '@react-navigation/native-stack';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { announce, headingA11y } from '@/accessibility/a11y';
@@ -134,7 +137,7 @@ export function BookingFlow({ route }: Props) {
   const { formatDate, formatDateTime, formatTime } = useDateFormat();
   const t = useT();
   const toast = useToast();
-  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
 
   const preselectedDoctorId = route.params?.doctorId;
   /**
@@ -261,7 +264,7 @@ export function BookingFlow({ route }: Props) {
     setFailure(null);
     try {
       const trimmedNotes = notes.trim();
-      const created = await booking.mutateAsync({
+      await booking.mutateAsync({
         doctorId,
         slotId,
         startsAt: slotStartsAt,
@@ -275,9 +278,21 @@ export function BookingFlow({ route }: Props) {
       });
       toast.show(t('booking.submitted.toast'), 'success');
       announce(t('booking.submitted.a11y'));
-      navigation.navigate('Tabs', {
-        screen: 'AppointmentsTab',
-        params: { screen: 'AppointmentDetail', params: { appointmentId: created.id } },
+      // Close the whole booking modal and land on the EXISTING Home tab.
+      //
+      // `navigate('Tabs', …)` from here used to push a second `Tabs` route
+      // on top of this full-screen modal: since React Navigation 7, a
+      // stack's NAVIGATE only reuses a route that is the current one, or
+      // when `pop` is set. The duplicate tabs opened on AppointmentDetail
+      // and, above a modal, presented as a sheet over "Check and send",
+      // with the real tab bar buried underneath. `popTo` pops back to the
+      // root's own `Tabs` (and past Emergency, when booking began there);
+      // `pop: true` returns the Home stack to its root rather than pushing
+      // another HomeRoot. The new appointment is in the Appointments tab:
+      // `useBookAppointment` invalidates the appointment queries.
+      navigation.popTo('Tabs', {
+        screen: 'HomeTab',
+        params: { screen: 'HomeRoot', pop: true },
       });
     } catch (error) {
       const classified = classifyActionError(error);
