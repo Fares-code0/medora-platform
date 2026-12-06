@@ -9,9 +9,11 @@ import type { MessagingService } from './model/messaging-service';
  * (`docs/handoff/auth-seam.md` §1, rule 3), and the only one that reads the
  * mock flag for it, through `selectService`.
  *
- * Live, messaging is **not connected** (FE-10.8 — outside FE-10's scope): the
- * HTTP adapter answers every thread operation as not connected and serves
- * only the unread count, which the notifications API already provides.
+ * Live, the HTTP adapter (`http/http-messaging-service.ts`) speaks API §9:
+ * the conversation list, threads, send, read receipts, per-viewer flags,
+ * search and the unread badge. What the API does not serve (the contacts
+ * directory, deleting a conversation, mark-as-unread, realtime delivery) is
+ * declared in its `capabilities` or refused as not connected, never faked.
  *
  * **Keep importing this module dynamically from the query layer.** The shell's
  * unread badge pulls `api/useMessagingQueries` into the entry chunk, so a
