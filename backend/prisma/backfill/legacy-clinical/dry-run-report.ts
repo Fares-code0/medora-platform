@@ -509,18 +509,26 @@ export function parseArgs(argv: readonly string[]): Cli {
   const format = get('--format') ?? 'markdown';
   if (format !== 'markdown' && format !== 'json')
     throw new Error('--format must be markdown or json');
-  const patientIds = get('--patient-ids')
+  const requested = get('--patient-ids')
     ?.split(',')
+    .map((id) => id.trim())
     .filter((id) => id !== '');
-  for (const id of patientIds ?? []) {
+  for (const id of requested ?? []) {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id))
       throw new Error(`not a uuid: ${id}`);
   }
+  // A repeated id would only repeat a scope entry; normalise so the report's scope count is honest.
+  const patientIds =
+    requested === undefined ? undefined : [...new Set(requested.map((id) => id.toLowerCase()))];
+  // A bad bound must be refused, not coerced (NaN would silently print no ids, a negative number would slice from the end).
+  const rawMax = get('--max-ids') ?? '50';
+  if (!/^[0-9]+$/.test(rawMax) || Number(rawMax) < 1 || Number(rawMax) > 10_000)
+    throw new Error('--max-ids must be an integer from 1 to 10000');
   return {
     format,
     out: get('--out') ?? null,
     patientIds,
-    maxIds: Number(get('--max-ids') ?? 50),
+    maxIds: Number(rawMax),
     label: get('--label') ?? 'unlabelled',
   };
 }

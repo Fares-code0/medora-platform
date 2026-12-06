@@ -35,9 +35,9 @@ migration readiness) are good production candidates; proposing them is a follow-
 
 ## Consequences / limitations
 
-- **CI**: `.github/workflows/ci.yml` `backend-image` boots the image with `APP_ENV=staging` and development
-  values (localhost CORS and cookie, loopback mail and S3, no tenant context). It now refuses to start. The
-  lead must change that job (e.g. `APP_ENV=test`, which it was effectively testing) — not edited here.
+- **CI**: `.github/workflows/ci.yml` `backend-image` boots the image with development values (localhost
+  CORS and cookie, loopback mail and S3, no tenant context), which staging now refuses; the job therefore
+  boots it with `APP_ENV=test` (changed in #191).
 - Pending (not yet applied) migrations cannot be seen from the image (it ships no `prisma/`); that remains a
   deploy-pipeline check (`prisma migrate status`).
 - Demo credentials are not probed at boot (RLS hides the rows); see the plan, step 5.
@@ -48,3 +48,53 @@ migration readiness) are good production candidates; proposing them is a follow-
 
 `src/config/env.staging.spec.ts`, `src/config/env.spec.ts` (topology matrix), `src/shared/database/boot-checks.spec.ts`,
 `test/staging-boot-checks.e2e-spec.ts` (unreachable DB, owner role, runtime-role positive control).
+
+## Verification of the storage and presentation claims (follow-up, 2026-12-06)
+
+* **Storage**: every instant column in `prisma/schema/*.prisma` is `@db.Timestamptz` (a grep for `DateTime` fields without
+  `Timestamptz` finds only `@db.Date` and `@db.Time(0)`). The `Time(0)` columns (`start_time` / `end_time` of doctor and facility
+  schedules, notification `quiet_from` / `quiet_to`) are deliberate wall-clock times, interpreted in the hospital zone, not instants.
+* **Display and scheduling**: `hospitals.timezone` (IANA, default `UTC`) holds the zone used for appointment wall-clock rules; instants are
+  converted only at presentation boundaries (verified table in `docs/multi-hospital/UTC_MIGRATION_PLAN.md`).
+* **Staging boot checks** exist: `checkStagingReadiness` (`boot-checks.ts`), `env.staging.spec.ts`, `boot-checks.spec.ts`,
+  `test/staging-boot-checks.e2e-spec.ts`.
+
+## Unresolved decision: reporting and dashboard timezone
+
+The doctor dashboard "today", week and 14-day trend bucket by **UTC day** (`dashboard.service.ts` `windowFor`,
+`date_trunc('day', starts_at)`). Whether a dashboard or report follows the **hospital** zone or the **viewer's** zone is a product
+decision that no source answers; it is **not decided here** and the current UTC behaviour is unchanged. Until decided, report and
+dashboard day boundaries must not be described as local days.
+
+## No historical backfill, no guessing
+
+No stored timestamp is rewritten by this ADR. Historical rows that may have been written on a non-UTC session are **not** corrected
+and no historical timezone is assumed or guessed: the offset and window depend on deployment history only the owner has (see the plan,
+step 3). Audit rows are append-only and are never rewritten. Detection is read-only (`prisma/ops/utc-backfill-dryrun.sql`).
+
+## Rationale
+
+One unambiguous storage standard avoids per-row zone interpretation; presentation-time conversion lets each hospital show its own wall
+clock; staging running the production rules catches configuration errors before production.
+
+## Implementation status
+
+Merged (PR #191): UTC pin on every connection, staging env rules and boot checks, dry-run detector, migration plan. Nothing further
+implemented in this follow-up (documentation only).
+
+## Security implications
+
+Staging refusing placeholder secrets, loopback origins, mock providers and a non-restricted runtime role reduces the chance of a
+development configuration reaching a public environment. A wrong blanket timestamp correction would corrupt clinical and audit timing,
+which is why none is done. Boot-check messages name the rule, never a value.
+
+## Outstanding owner decisions
+
+Dashboard/report zone (hospital vs viewer); which environments ever wrote on a non-UTC session and from when; whether the audit ledger
+may be re-partitioned (ADR-058 legal-hold interaction); whether the staging-only rules become production rules.
+
+## Production rollout pending
+
+Production behaviour is unchanged. The production `ALTER DATABASE … SET timezone = 'UTC'` check, the dry-run on a restored production copy,
+and any backfill or partition re-alignment need owner sign-off. CI `backend-image` boots with `APP_ENV=test` (see Consequences).
+
