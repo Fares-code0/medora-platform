@@ -1,0 +1,134 @@
+/*
+ * Medora AI launcher — the circular ocean-blue glass button in the doctor
+ * navbar and the frosted logo inside it (MedoraAiLauncherMark).
+ *
+ * Selectors are `button.medora-ai-launcher` so they outrank the single-class
+ * Tailwind utilities IconButton already carries (shape, fill, focus radius)
+ * without !important.
+ *
+ * Colours are the palette primitives (blue-600/700, navy-800/950, blue-200/400,
+ * white) written as rgba() for their alpha, so palette.test.ts still reads them.
+ *
+ * Motion is transform + opacity only. Both loops stop under
+ * prefers-reduced-motion and under the in-app reduce-motion setting.
+ */
+
+button.medora-ai-launcher {
+  position: relative;
+  isolation: isolate;
+  /* No overflow: hidden — IconButton's 44px coarse-pointer hit area is an
+     ::after that reaches past this edge (.touch-target), and clipping it
+     would shrink the tap target back to 32px. */
+  border-radius: 9999px;
+  border: 1px solid rgba(216, 234, 251, 0.3);
+  color: #ffffff;
+  background:
+    radial-gradient(130% 130% at 30% 18%, rgba(22, 119, 200, 0.95) 0%, rgba(18, 104, 173, 0.95) 40%, rgba(14, 39, 64, 0.97) 100%);
+  -webkit-backdrop-filter: blur(8px) saturate(140%);
+  backdrop-filter: blur(8px) saturate(140%);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 -5px 9px rgba(6, 17, 31, 0.45),
+    0 0 10px rgba(90, 166, 234, 0.32);
+  transition-property: transform, box-shadow;
+  transition-duration: 200ms;
+  transition-timing-function: ease-out;
+}
+
+/* Glass sheen across the upper half of the disc. */
+button.medora-ai-launcher::before {
+  content: '';
+  position: absolute;
+  inset: 1px 3px 50% 3px;
+  z-index: 0;
+  border-radius: 9999px 9999px 60% 60% / 9999px 9999px 40% 40%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+
+button.medora-ai-launcher:hover {
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.4),
+    inset 0 -5px 9px rgba(6, 17, 31, 0.4),
+    0 0 14px rgba(90, 166, 234, 0.48);
+}
+
+/* Keep the app's keyboard focus ring (it is a box-shadow too) on top of the glow. */
+button.medora-ai-launcher:focus-visible {
+  box-shadow:
+    var(--shadow-focus),
+    0 0 10px rgba(90, 166, 234, 0.32);
+}
+
+/* ── The mark ─────────────────────────────────────────────────────── */
+
+.medora-ai-launcher .mal-float {
+  position: relative;
+  z-index: 1;
+  width: 22px;
+  height: auto;
+  overflow: visible;
+  /* The sweep band is a large rect; a mask hides it but does not stop it
+     catching pointer hits around the button. The button takes the click. */
+  pointer-events: none;
+  filter: drop-shadow(0 1px 1.5px rgba(6, 17, 31, 0.45));
+  animation: mal-float 4.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+/* Bobbing like something light resting on water. */
+@keyframes mal-float {
+  0%,
+  100% {
+    transform: translate3d(0, 0.6px, 0) rotate(0deg);
+  }
+  30% {
+    transform: translate3d(0, -1.2px, 0) rotate(-1.5deg);
+  }
+  65% {
+    transform: translate3d(0, -0.4px, 0) rotate(1deg);
+  }
+}
+
+/*
+ * The band starts beyond the upper-right corner, crosses to the lower left,
+ * fading out as it reaches the left side, then waits unseen and restarts.
+ * px in an SVG transform are user units of the 600 x 392 mark viewBox.
+ */
+.mal-sweep {
+  opacity: 0;
+  animation: mal-sweep 5.6s cubic-bezier(0.45, 0.05, 0.4, 1) infinite;
+}
+
+@keyframes mal-sweep {
+  0% {
+    transform: translate(310px, -310px);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.9;
+  }
+  45% {
+    opacity: 0.85;
+  }
+  68% {
+    transform: translate(-310px, 310px);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-310px, 310px);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .medora-ai-launcher .mal-float,
+  .mal-sweep {
+    animation: none;
+  }
+}
+
+html[data-reduce-motion='on'] .medora-ai-launcher .mal-float,
+html[data-reduce-motion='on'] .mal-sweep {
+  animation: none;
+}
