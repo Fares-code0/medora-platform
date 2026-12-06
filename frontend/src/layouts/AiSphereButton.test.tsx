@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type * as ReactRouterDom from 'react-router-dom';
 import { MemoryRouter } from 'react-router-dom';
@@ -96,5 +99,32 @@ describe('the mobile Medora AI sphere', () => {
 
     expect(sphere()).toBeNull();
     expect(screen.getByRole('navigation')).toHaveClass('medora-glass-frame');
+  });
+});
+
+describe('the dock and sphere stylesheet', () => {
+  // jsdom evaluates no CSS, so the rules that carry behaviour are pinned at
+  // the source, the way palette.test.ts reads tokens.css.
+  const css = readFileSync(join(__dirname, 'AiSphere.css'), 'utf8');
+
+  it('stops the sphere’s float under both reduced-motion switches', () => {
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: reduce\)\s*\{\s*button\.medora-ai-sphere\s*\{\s*animation: none;/,
+    );
+    expect(css).toMatch(/html\[data-reduce-motion='on'\] button\.medora-ai-sphere\s*\{\s*animation: none;/);
+  });
+
+  it('paints no strip of its own, and lets taps through everywhere but the frame and sphere', () => {
+    const dock = /\.medora-dock \{([^}]*)\}/.exec(css)?.[1] ?? '';
+    expect(dock).toContain('background: transparent;');
+    expect(dock).toContain('pointer-events: none;');
+    expect(css).toMatch(
+      /\.medora-dock > \.medora-glass-frame,\s*\.medora-dock > \.medora-ai-sphere \{\s*pointer-events: auto;/,
+    );
+  });
+
+  it('keeps the sphere at least the 44px minimum touch target', () => {
+    const size = /--sphere-size: (\d+)px;/.exec(css)?.[1];
+    expect(Number(size)).toBeGreaterThanOrEqual(44);
   });
 });

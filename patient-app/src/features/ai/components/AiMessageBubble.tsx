@@ -94,7 +94,7 @@ export function AiMessageBubble({ message, failed = false, onRetry, testID }: Ai
       >
         {fromPatient ? null : (
           <View style={[styles.attribution, { columnGap: theme.space[1] }]}>
-            <Icon name="cpu" size={14} color="textTertiary" />
+            <Icon name="medora" size={14} color="textTertiary" />
             <Text variant="caption" color="textTertiary">
               {author}
             </Text>

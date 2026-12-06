@@ -10,19 +10,38 @@
 
 /* ── Dock: holds the frame and reserves room for the sphere ─────────── */
 
+/*
+ * The dock is sticky at the bottom of the page scroller (AppShell's <main>)
+ * and has no background of its own: content scrolls behind it and shows
+ * around the frame. It takes no pointer events itself — only the frame and
+ * the sphere do — so its transparent gutters never swallow a tap meant for
+ * the page beneath.
+ */
 .medora-dock {
   /* 8px, and no inner padding on the frame: five tabs at 360px keep ~67px
      each, above the 65px French "d’ensemble" needs (BottomTabBar.test.tsx). */
   --dock-gutter: 8px;
   --sphere-size: 48px;
-  /* How far the sphere dips into the frame's top padding. */
-  --sphere-overlap: 12px;
-  position: relative;
+  /* How far the sphere dips into the frame: just past its top edge, so it
+     reads as floating above the frame rather than sitting in it. */
+  --sphere-overlap: 4px;
+  /* Sticky here, not via a utility class: this rule would otherwise win over
+     Tailwind's `sticky` at equal specificity. Sticky is also positioned, so
+     it anchors the absolutely placed sphere. */
+  position: sticky;
+  bottom: 0;
   padding: 8px var(--dock-gutter) max(8px, env(safe-area-inset-bottom));
+  background: transparent;
+  pointer-events: none;
+}
+
+.medora-dock > .medora-glass-frame,
+.medora-dock > .medora-ai-sphere {
+  pointer-events: auto;
 }
 
 /* With the sphere, the dock reserves the part of it that rises above the
-   frame, so the sphere never sits over page content. */
+   frame, so at the end of the scroll the sphere covers no content. */
 .medora-dock[data-ai-sphere] {
   padding-top: calc(var(--sphere-size) - var(--sphere-overlap));
 }
