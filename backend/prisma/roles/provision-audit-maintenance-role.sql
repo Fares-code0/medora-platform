@@ -48,6 +48,19 @@ GRANT SELECT ON public.platform_settings TO medora_audit_maintenance;
 -- The two partition operations: keep future months ready, drop expired ones.
 GRANT EXECUTE ON FUNCTION public.create_audit_events_partition(date) TO medora_audit_maintenance;
 GRANT EXECUTE ON FUNCTION public.drop_audit_events_partition(text) TO medora_audit_maintenance;
+-- D-07: the legal-hold probe (a boolean); the drop function refuses while a hold is active.
+-- Only once 20261206150000 has run (that migration grants it to a role provisioned earlier).
+DO $hold$
+BEGIN
+  IF to_regprocedure('public.audit_retention_hold_active()') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION public.audit_retention_hold_active() TO medora_audit_maintenance;
+  END IF;
+  -- Whether the owner has approved deleting audit partitions (20261206155000); the drop function refuses when not.
+  IF to_regprocedure('public.audit_partition_drop_days()') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION public.audit_partition_drop_days() TO medora_audit_maintenance;
+  END IF;
+END
+$hold$;
 
 -- Not granted, on purpose: any table other than platform_settings (the
 -- maintenance role reads no audit event, patient or clinical row), INSERT /

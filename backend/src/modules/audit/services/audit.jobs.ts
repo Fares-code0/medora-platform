@@ -42,7 +42,7 @@ export class AuditJobs implements OnModuleInit {
   onModuleInit(): void {
     this.registry.register({
       name: 'audit.retention-sweep',
-      summary: 'Creates the months ahead and drops partitions past the retention window (M28.5).',
+      summary: 'Creates the months ahead and drops partitions past the retention window ONLY when enabled and owner-approved (paused by default, ADR-058; M28.5).',
       schedule: dailyAtUtc(3, 10),
       retry: DEFAULT_RETRY,
       timeoutMs: 10 * 60_000,
@@ -55,6 +55,9 @@ export class AuditJobs implements OnModuleInit {
           dropped: result.dropped.length,
           deferred: result.deferred.length,
           kept: result.kept,
+          wouldHaveDropped: result.wouldHaveDropped.length,
+          approaching: result.approaching.length,
+          dropEnabled: result.dropEnabled,
         };
       },
     });

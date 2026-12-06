@@ -68,7 +68,26 @@ const COLUMNS: ReadonlyArray<DataTableColumn<MaskedPatient>> = [
   },
 ];
 
-export function MaskedDirectoryPage() {
+export interface MaskedDirectoryPageProps {
+  /** The page heading; the staff workspaces' own by default. */
+  readonly title?: string;
+  readonly caption?: string;
+  /**
+   * Makes each row selectable and reports the chosen patient (the Hospital
+   * Admin's account linking, #125). Without it the directory stays
+   * read-only, as the staff workspaces have it.
+   */
+  readonly onSelect?: (patient: MaskedPatient) => void;
+  /** Says what selecting a row does, shown right above the table. */
+  readonly selectHint?: string;
+}
+
+export function MaskedDirectoryPage({
+  title = 'Patient directory',
+  caption = 'Registered patients, with identifiers masked.',
+  onSelect,
+  selectHint,
+}: MaskedDirectoryPageProps = {}) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const q = useDebouncedValue(search.trim(), 300);
@@ -85,11 +104,7 @@ export function MaskedDirectoryPage() {
   return (
     <PageContainer width="2xl">
       <PageSections>
-        <ContentHeader
-          title="Patient directory"
-          caption="Registered patients, with identifiers masked."
-          icon={Users}
-        />
+        <ContentHeader title={title} caption={caption} icon={Users} />
 
         <Alert variant="info" title="Identifiers are masked">
           Names, record numbers and contact details are masked by the server for your role, and
@@ -109,11 +124,20 @@ export function MaskedDirectoryPage() {
           containerClassName="max-w-md"
         />
 
+        {selectHint === undefined ? null : (
+          <p className="text-body-sm text-text-secondary">
+            {selectHint}
+          </p>
+        )}
+
         <DataTable
           caption="Registered patients with masked identifiers"
           columns={COLUMNS}
           rows={rows}
           getRowId={(row) => row.patientId}
+          // A placeholder page (the previous search, kept while the next
+          // loads) is not offered for selection.
+          onRowClick={query.isPlaceholderData ? undefined : onSelect}
           loading={query.isPending}
           error={
             query.isError
