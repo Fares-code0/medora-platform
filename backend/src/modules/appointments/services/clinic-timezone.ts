@@ -28,7 +28,7 @@
 
 import { Injectable } from '@nestjs/common';
 
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, runAsSystem } from '../../../shared/database';
 
 export interface ClinicTimezoneSource {
   current(): Promise<string>;
@@ -45,10 +45,15 @@ export class PlatformClinicTimezone implements ClinicTimezoneSource {
   constructor(private readonly prisma: PrismaService) {}
 
   async current(): Promise<string> {
-    const row = await this.prisma.db.platformSetting.findUnique({
-      where: { key: LOCALIZATION_KEY },
-      select: { value: true },
-    });
+    // Platform configuration: an explicit `system` read, so a job with no
+    // request scope reads it too (platform_settings has RLS, ADR-053).
+    const row = await runAsSystem(
+      async () =>
+        await this.prisma.db.platformSetting.findUnique({
+          where: { key: LOCALIZATION_KEY },
+          select: { value: true },
+        }),
+    );
 
     const value: unknown = row?.value;
     if (typeof value !== 'object' || value === null) return FALLBACK;

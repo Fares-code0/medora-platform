@@ -310,6 +310,7 @@ export class RolesService {
         code: input.code,
         label: input.label,
         baseRoleId: base.id,
+        baseRoleCode: base.code,
         hospitalId,
         actorId: actor.id,
       });

@@ -149,6 +149,7 @@ export class RecordIssueService {
       from,
       to: input.status,
       actorId: user.id,
+      hospitalId,
     });
 
     // Lost the race: someone else moved it between the read and the write.

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 
 import type { PlatformPolicySource, PolicyOverrides } from '../../config';
-import { PrismaService } from '../database';
+import { PrismaService, runAsSystem } from '../database';
 
 /**
  * The database layer of M3.3's policy resolution (RM M24.6).
@@ -45,10 +45,16 @@ export class PrismaPlatformPolicySource implements PlatformPolicySource {
   constructor(private readonly prisma: PrismaService) {}
 
   async load(): Promise<PolicyOverrides> {
-    const rows = await this.prisma.db.platformSetting.findMany({
-      where: { key: { in: ['security', 'general', 'retention'] } },
-      select: { key: true, value: true },
-    });
+    // Platform configuration, read on unauthenticated paths too (login, the
+    // maintenance guard): an explicit `system` read, never "no context"
+    // (platform_settings has Row-Level Security, ADR-053).
+    const rows = await runAsSystem(
+      async () =>
+        await this.prisma.db.platformSetting.findMany({
+          where: { key: { in: ['security', 'general', 'retention'] } },
+          select: { key: true, value: true },
+        }),
+    );
 
     const stored = new Map(rows.map((row) => [row.key, asObject(row.value)] as const));
     const security = stored.get('security') ?? {};

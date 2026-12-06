@@ -413,12 +413,15 @@ describe('authorization columns change only under explicit administration', () =
 describe('the authorization model', () => {
   it('a hospital creates a custom role for itself only, and never edits a system role', async () => {
     expect(
-      await code(hospitalA(), `INSERT INTO roles (code, label, is_system, hospital_id, updated_at)
-                               VALUES ($1, 'Custom', false, $2, now())`, [`idp_a_${tag}`, ids.hospitalA]),
+      // A custom role derives from a staff/clinical role (global hospital policy, ADR-053).
+      await code(hospitalA(), `INSERT INTO roles (code, label, is_system, base_role_id, hospital_id, updated_at)
+                               SELECT $1, 'Custom', false, r.id, $2, now() FROM roles r WHERE r.code = 'reception'`,
+        [`idp_a_${tag}`, ids.hospitalA]),
     ).toBe('ok');
     expect(
-      await code(hospitalA(), `INSERT INTO roles (code, label, is_system, hospital_id, updated_at)
-                               VALUES ($1, 'Custom', false, $2, now())`, [`idp_b_${tag}`, ids.hospitalB]),
+      await code(hospitalA(), `INSERT INTO roles (code, label, is_system, base_role_id, hospital_id, updated_at)
+                               SELECT $1, 'Custom', false, r.id, $2, now() FROM roles r WHERE r.code = 'reception'`,
+        [`idp_b_${tag}`, ids.hospitalB]),
     ).toBe('42501');
     expect(await rows(hospitalA(), `UPDATE roles SET label = 'Hijacked' WHERE code = 'doctor'`)).toBe(0);
     expect(
