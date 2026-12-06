@@ -27,7 +27,7 @@ type SectionLoader = () => Promise<{ Component: ComponentType }>;
  * The sections a live build serves from the Medora API (FE-10.10) are
  * declared with `liveSection()` (Appointment Oversight), or as a literal
  * `selectService({ mock, http })` where a seeded demo screen remains for the
- * demo build (Announcements, System Logs).
+ * demo build (Announcements, Holidays, Policies, System Logs).
  * Every `section()` is built over a seeded demo store, so a live build routes
  * it to "Not connected yet" instead — see `demoOnly`. Doctors and Platform
  * Settings are declared by hand below and connect their own way.
@@ -210,10 +210,21 @@ export const adminRoutes: readonly RouteObject[] = [
     const { ScheduleSection } = await import('./sections/ScheduleSection');
     return { Component: ScheduleSection };
   }),
-  section('holidays', 'admin.section.holidays', async () => {
-    const { HolidaysSection } = await import('./sections/HolidaysSection');
-    return { Component: HolidaysSection };
-  }),
+  // Live: `/administration/holidays` (no PATCH, so no Edit live).
+  {
+    path: 'holidays',
+    handle: { titleKey: 'admin.section.holidays' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { HolidaysSection } = await import('./sections/HolidaysSection');
+        return { Component: HolidaysSection };
+      },
+      http: async () => {
+        const { LiveHolidaysSection } = await import('./holidays/LiveHolidaysSection');
+        return { Component: LiveHolidaysSection };
+      },
+    }),
+  },
   section('rooms', 'admin.section.rooms', async () => {
     const { RoomsSection } = await import('./sections/RoomsSection');
     return { Component: RoomsSection };
@@ -242,10 +253,21 @@ export const adminRoutes: readonly RouteObject[] = [
       },
     }),
   },
-  section('policies', 'admin.section.policies', async () => {
-    const { PoliciesSection } = await import('./sections/PoliciesSection');
-    return { Component: PoliciesSection };
-  }),
+  // Live: `/administration/policies`.
+  {
+    path: 'policies',
+    handle: { titleKey: 'admin.section.policies' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { PoliciesSection } = await import('./sections/PoliciesSection');
+        return { Component: PoliciesSection };
+      },
+      http: async () => {
+        const { LivePoliciesSection } = await import('./policies/LivePoliciesSection');
+        return { Component: LivePoliciesSection };
+      },
+    }),
+  },
   section('templates', 'admin.section.templates', async () => {
     const { TemplatesSection } = await import('./sections/TemplatesSection');
     return { Component: TemplatesSection };
