@@ -16,7 +16,9 @@
  *    backends never see each other's rows (RLS decides from that
  *    transaction's context only), and a backend used by both leaves no
  *    context behind;
- *  - an unsigned context set by hand through the pooler sees nothing;
+ *  - an unsigned context set by hand through the pooler sees nothing, nor does
+ *    a signed context whose settings were altered, and a context-less write
+ *    changes no row (fail closed);
  *  - the application cannot set `app.*` itself.
  */
 import { randomUUID } from 'node:crypto';
@@ -206,6 +208,35 @@ describe.skipIf(PGBOUNCER_URL === '')('tenant context through PgBouncer (transac
     } finally {
       await client.end();
     }
+  });
+
+  it('FAIL CLOSED: a context signed for hospital A but altered to name hospital B sees nothing', async () => {
+    const client = new Client({ connectionString: PGBOUNCER_URL, options: '-c TimeZone=UTC' });
+    await client.connect();
+    try {
+      const signed = contextStatement(scopeOf('A'));
+      // Same signature, hospital id swapped: the signature no longer covers the settings.
+      const tampered = signed.values.map((value) => (value === hospital.A ? hospital.B : value));
+      expect(tampered).not.toEqual(signed.values);
+      await client.query('BEGIN');
+      await client.query(signed.text, tampered);
+      const seen = await client.query<{ n: number }>(
+        'SELECT count(*)::int AS n FROM hospital_medical_records WHERE patient_id = ANY($1::uuid[])',
+        [patientIds],
+      );
+      await client.query('ROLLBACK');
+      expect(seen.rows[0]?.n).toBe(0);
+    } finally {
+      await client.end();
+    }
+  });
+
+  it('FAIL CLOSED: with no context a write through the pooler affects no row', async () => {
+    const changed = await runtime.$executeRawUnsafe(
+      `UPDATE hospital_medical_records SET updated_at = updated_at WHERE patient_id = ANY($1::uuid[])`,
+      patientIds,
+    );
+    expect(changed).toBe(0);
   });
 
   it('the application still refuses to set app.* itself', async () => {

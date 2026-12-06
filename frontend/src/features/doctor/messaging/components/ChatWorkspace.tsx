@@ -27,12 +27,14 @@ import {
   type MenuEntry,
 } from '@/components/ui';
 import { ME_ID, type ChatMessage, type Conversation } from '@/features/shared-domain/conversations';
-import { useT } from '@/i18n';
+import { useT, type MessageKey } from '@/i18n';
+import { isApiError } from '@/types/api';
 import { copyText } from '@/utils/clipboard';
 import { cn } from '@/utils/cn';
 import { dayDiffFromToday, formatDate } from '@/utils/dates';
 
 import {
+  isMessagingRefusal,
   useDeleteConversationMutation,
   useDeliverReplyMutation,
   useMarkConversationReadMutation,
@@ -81,6 +83,39 @@ function dayLabel(iso: string): string {
 interface FailedSend {
   readonly message: ChatMessage;
   readonly key: string;
+}
+
+/**
+ * A retried send whose key the server already executed (ADR-014): the
+ * message went, only its answer was lost. Not a failure — the thread's
+ * refetch shows the stored message.
+ */
+function wasAlreadySent(error: unknown): boolean {
+  return (
+    isApiError(error) && error.kind === 'conflict' && error.code === 'idempotency_request_committed'
+  );
+}
+
+/**
+ * Why the server refused a send, when it said. `undefined` is a failure that
+ * proves nothing (network, 5xx): Retry under the same key is the answer.
+ */
+function sendRefusalKey(error: unknown): MessageKey | undefined {
+  if (!isApiError(error)) return undefined;
+  switch (error.kind) {
+    case 'not_found':
+      return 'messaging.send.notAvailable';
+    case 'forbidden':
+      return 'messaging.send.forbidden';
+    case 'validation':
+      return 'messaging.send.invalid';
+    case 'conflict':
+      return error.code === 'idempotency_request_in_progress'
+        ? 'messaging.send.inProgress'
+        : 'messaging.send.readOnly';
+    default:
+      return undefined;
+  }
 }
 
 interface TimelineEntry {
@@ -145,12 +180,16 @@ export function ChatWorkspace({
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const typingTimer = useRef<number | null>(null);
   const markedReadFor = useRef<string | null>(null);
+  const readActivity = useRef<string | null>(null);
 
   const contacts = conversationContacts(conversation, contactIndex);
   const direct = contacts.length === 1 ? contacts[0] : undefined;
   const title = conversationTitle(conversation, contactIndex);
+  // 404/403 on the thread: not this caller's to read. Nothing of it is shown
+  // and nothing is sent to it.
+  const unavailable = thread.isError && isMessagingRefusal(thread.error);
 
-  // Opening a thread clears its unread count — once per conversation id
+  // Opening a thread resets its local state — once per conversation id
   // (a previous-id ref guards StrictMode re-runs).
   useEffect(() => {
     if (markedReadFor.current === conversation.id) return;
@@ -158,8 +197,28 @@ export function ChatWorkspace({
     setEarlierRevealed(false);
     setTyping(false);
     setFailedSends([]);
-    if (conversation.unreadCount > 0) markRead.mutate(conversation.id);
-  }, [conversation.id, conversation.unreadCount, markRead]);
+  }, [conversation.id]);
+
+  // An open thread is a read thread: clear its unread count on opening, and
+  // again whenever the server reports new activity in it while it stays open
+  // (a reply that arrived on a poll). The count shown is always the
+  // server's; this only tells it the reader has seen the thread.
+  useEffect(() => {
+    // Only once the thread has loaded: a thread the server refuses is never
+    // marked read (that would ask for it again just to be refused).
+    if (conversation.unreadCount === 0 || unavailable || !thread.isSuccess) return;
+    const activity = `${conversation.id}@${conversation.lastActivityAt}`;
+    if (readActivity.current === activity) return;
+    readActivity.current = activity;
+    markRead.mutate(conversation.id);
+  }, [
+    conversation.id,
+    conversation.lastActivityAt,
+    conversation.unreadCount,
+    markRead,
+    thread.isSuccess,
+    unavailable,
+  ]);
 
   useEffect(
     () => () => {
@@ -213,7 +272,12 @@ export function ChatWorkspace({
             setFailedSends((current) => current.filter((entry) => entry.key !== key));
             scheduleReply();
           },
-          onError: () => {
+          onError: (error) => {
+            if (wasAlreadySent(error)) {
+              setFailedSends((current) => current.filter((entry) => entry.key !== key));
+              return;
+            }
+            const refusal = sendRefusalKey(error);
             if (!capabilities.keepsFailedSends) {
               setFailedSends((current) =>
                 current.some((entry) => entry.key === key)
@@ -239,7 +303,8 @@ export function ChatWorkspace({
             toast({
               variant: 'error',
               title: 'Message not delivered',
-              description: 'Use Retry on the message to send it again.',
+              description:
+                refusal === undefined ? 'Use Retry on the message to send it again.' : t(refusal),
             });
           },
         },
@@ -251,6 +316,7 @@ export function ChatWorkspace({
       conversation.id,
       scheduleReply,
       send,
+      t,
       toast,
     ],
   );
@@ -390,6 +456,13 @@ export function ChatWorkspace({
             <Skeleton className="ms-auto h-10 w-2/5 rounded-surface" />
             <Skeleton className="h-10 w-1/2 rounded-surface" />
           </div>
+        ) : unavailable ? (
+          <div className="p-4">
+            <ErrorState
+              title={t('messaging.thread.unavailable')}
+              description={t('messaging.thread.unavailableBody')}
+            />
+          </div>
         ) : thread.isError ? (
           <div className="p-4">
             <ErrorState
@@ -440,7 +513,8 @@ export function ChatWorkspace({
           </div>
         ) : null}
 
-        {visible.map((entry) => (
+        {/* A thread refused on a later poll keeps nothing it showed before. */}
+        {(unavailable ? [] : visible).map((entry) => (
           <div key={entry.message.id}>
             {entry.daySeparator !== null ? (
               <div className="my-3 flex items-center gap-3 px-4" role="separator">
@@ -493,7 +567,7 @@ export function ChatWorkspace({
         key={conversation.id}
         draft={conversation.draft}
         sending={send.isPending}
-        disabled={conversation.readOnly === true}
+        disabled={conversation.readOnly === true || unavailable}
         demoHint={capabilities.demoHints}
         onSend={(body) => handleSend(body, 0)}
         onDraftChange={(draft) => messagingService.saveDraft(conversation.id, draft)}

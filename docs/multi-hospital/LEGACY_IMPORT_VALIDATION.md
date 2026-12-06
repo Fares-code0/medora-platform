@@ -107,3 +107,55 @@ other findings / not-migrated sources.
    encounter-only allergies, ended-active medications, `medical_notes`, full values vs checksum).
 4. Whether held rows (multi-item text, missing dose/frequency/reaction, soft-deleted patient) should be resolved by a
    clinician before import, and whether `NAME_MULTI_ITEM` should be relaxed for combination drug names.
+
+## 10. Decision record (ADR-060 reserved; no ADR file exists, this document is the record) - follow-up 2026-12-06
+
+### Decision
+
+The legacy allergy/medication import is **validation plus a read-only dry run only**. The import script exists but is **not authorised
+to run**; nothing here writes clinical data, guesses a clinical value, or assigns a hospital.
+
+### Rationale
+
+Real production data and counts are unknown, clinical free text is ambiguous, and the multi-hospital rule is that legacy rows are never
+attributed to a hospital without verified evidence. A server-enforced read-only report lets the owner decide with facts.
+
+### Scope
+
+`backend/prisma/backfill/legacy-clinical/` (`dry-run-report.ts`, `dry-run.sql`, `import.sql`, `verify.sql`), migration
+`20261206170000_legacy_import_validation`, `test/db-legacy-import-dry-run.e2e-spec.ts`, `src/shared/database/legacy-dry-run-cli.spec.ts`.
+
+### Review of the merged implementation against the requirements
+
+| Requirement | Where | Result |
+|---|---|---|
+| Input validation | `parseArgs`: format, UUID patient ids; **added**: trim and de-duplicate ids, `--max-ids` must be an integer 1-10000 (a non-number or negative value was previously coerced silently) | complete |
+| Duplicate detection | `DUPLICATE_LEGACY`, `DUPLICATE_LEGACY_CONFLICT`, `PATIENT_POSSIBLE_DUPLICATE` | complete; synonyms and misspellings are not detected (stated) |
+| Hospital ownership | the dry run and import never read or write an owner: ledger rows carry `source_hospital_id` as the source states it (NULL for legacy), never inferred; ambiguous ownership belongs to `ownership-dry-run.ts`, which proposes and never assigns | complete; a unit test asserts no rule assigns a hospital |
+| Referential integrity | `PATIENT_MISSING` (reject), `PATIENT_SOFT_DELETED`, `ENCOUNTER_RECORD_DELETED` (hold) | complete |
+| Invalid / missing field reporting | `NAME_MISSING`, `DATE_RANGE_INVALID`, `REACTION_MISSING`, `DOSAGE_MISSING`, `FREQUENCY_MISSING`, `NAME_MULTI_ITEM` | complete |
+| Idempotency | `ON CONFLICT (source_table, source_column, source_id) DO NOTHING`; report shows `already imported` / `to import` | complete |
+| Clear dry-run report | counts, reason codes, row UUIDs only, rules table, safety block (read-only, transaction id never assigned, rolled back) | complete |
+
+Known gaps, deliberately not "fixed" because they need an owner decision: a requested `--patient-ids` entry that matches no legacy row is simply
+absent from the report (it is not listed as "not found"); no check can detect merged patients (no merge model).
+
+### Implementation status
+
+Merged (PR #192) plus the CLI input hardening and unit spec above (`legacy-dry-run-cli.spec.ts`). No write path was added.
+
+### Security implications
+
+Reports hold no clinical values (ids and codes only); the tool refuses to start without `MEDORA_LEGACY_DRY_RUN=read-only` and, in production,
+without an authorisation reference; PostgreSQL itself refuses writes in the transaction. The output file contains row UUIDs and must be stored
+as confidential.
+
+### Outstanding owner decisions
+
+Section 9 above (authorise a dry run; authorise the import and its batch name; section 6 of `LEGACY_ALLERGY_MEDICATION_MIGRATION.md`;
+held-row handling; `NAME_MULTI_ITEM` relaxation).
+
+### Production rollout pending
+
+No production dry run has been run or authorised; the import is prohibited until the owner has reviewed a real-data report.
+

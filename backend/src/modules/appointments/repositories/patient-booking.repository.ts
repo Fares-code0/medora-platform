@@ -1101,7 +1101,18 @@ export class PatientBookingRepository {
             FROM appointment_reschedule_requests
            WHERE id = ${input.requestId}::uuid FOR UPDATE`;
         const request = locked[0];
-        if (request === undefined || request.status !== 'pending') return { kind: 'not_pending' as const };
+        if (request === undefined) return { kind: 'not_pending' as const };
+        // ADR-055: a client holding a version that is no longer current is
+        // told so (412) even when the request has since been decided — that
+        // decision is exactly the change its tag no longer names. Without an
+        // `If-Match` the request is `not_pending` (409), as before.
+        if (
+          input.expectedUpdatedAt !== undefined &&
+          request.updated_at.getTime() !== input.expectedUpdatedAt.getTime()
+        ) {
+          return { kind: 'precondition_failed' as const };
+        }
+        if (request.status !== 'pending') return { kind: 'not_pending' as const };
         // D7: past its 48 hours the request is expired — recorded as such
         // (the row is locked; this commits) and never approved.
         if (request.lapsed) {
@@ -1114,14 +1125,6 @@ export class PatientBookingRepository {
         if (input.hospitalId !== undefined && request.hospital_id !== input.hospitalId) {
           return { kind: 'stale' as const };
         }
-        // ADR-055: the version the client decided on, compared under the lock.
-        if (
-          input.expectedUpdatedAt !== undefined &&
-          request.updated_at.getTime() !== input.expectedUpdatedAt.getTime()
-        ) {
-          return { kind: 'precondition_failed' as const };
-        }
-
         await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${request.appointment_id}::uuid FOR UPDATE`;
         const appointment = await tx.appointment.findUniqueOrThrow({
           where: { id: request.appointment_id },
