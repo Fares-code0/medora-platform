@@ -27,7 +27,9 @@
 --     custom role derived from either), the clinical-content tables below
 --     are invisible except through the existing controlled-access path
 --     (exceptional access / approved information request, unchanged), and
---     never writable. Platform scope already sees none of them. Doctors,
+--     never writable. When break-glass's category-aware controlled access
+--     (20261206161000, ADR-059) is already applied, that path is category-
+--     aware too (same result in either deploy order; see section 3). Platform scope already sees none of them. Doctors,
 --     and the laboratory / pharmacy / nurse categories, are unchanged
 --     (which clinical tables those may read is an owner decision, ADR-053).
 --
@@ -192,6 +194,16 @@ DECLARE
     ['prescription_notes', 'prescriptions', 'prescription_id'],
     ['prescription_safety_warnings', 'prescriptions', 'prescription_id'],
     ['prescription_timeline_events', 'prescriptions', 'prescription_id']];
+  -- Data categories of controlled access (break-glass, ADR-059,
+  -- 20261206161000). When that migration is already applied, the
+  -- category-aware helper exists and the exceptional-access path is built
+  -- with it — a table without a category gets none (deny by default) — so the
+  -- policies are the same whichever of the two migrations is applied first.
+  category_of constant jsonb :=
+    '{"medical_records":"records","lab_orders":"labs","prescriptions":"prescriptions","patient_allergies":"allergies"}';
+  categorised constant boolean :=
+    to_regprocedure('app_rls.has_controlled_category_access_ctx(uuid, uuid, uuid, text)') IS NOT NULL;
+  via_grant text;
   i int;
 BEGIN
   FOREACH t IN ARRAY roots LOOP
@@ -204,9 +216,16 @@ BEGIN
     EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || '_clinical_actor_delete', t);
     -- Read: a non-clinical actor sees a row only through controlled access
     -- (the same helper and arguments the permissive read policy uses).
-    EXECUTE format('CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR SELECT USING (%s OR '
-                   'app_rls.has_controlled_access_ctx(( SELECT app_rls.current_user_id()), patient_id, hospital_id))',
-                   t || '_clinical_actor_read', t, denied);
+    via_grant := CASE
+      WHEN NOT categorised THEN
+        ' OR app_rls.has_controlled_access_ctx(( SELECT app_rls.current_user_id()), patient_id, hospital_id)'
+      WHEN category_of ? t THEN
+        format(' OR app_rls.has_controlled_category_access_ctx(( SELECT app_rls.current_user_id()), patient_id, hospital_id, %L::text)',
+               category_of ->> t)
+      ELSE ''
+    END;
+    EXECUTE format('CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR SELECT USING (%s%s)',
+                   t || '_clinical_actor_read', t, denied, via_grant);
     EXECUTE format('CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR INSERT WITH CHECK (%s)',
                    t || '_clinical_actor_write', t, denied);
     EXECUTE format('CREATE POLICY %I ON public.%I AS RESTRICTIVE FOR UPDATE USING (%s) WITH CHECK (%s)',
@@ -237,6 +256,22 @@ BEGIN
   END LOOP;
 END
 $clinical_actor$;
+
+-- With the category-aware helper present, no policy of this migration may
+-- use the uncategorised one (20261206161000's invariant).
+DO $category_assert$
+DECLARE bad text;
+BEGIN
+  IF to_regprocedure('app_rls.has_controlled_category_access_ctx(uuid, uuid, uuid, text)') IS NOT NULL THEN
+    SELECT string_agg(tablename || '.' || policyname, ', ') INTO bad FROM pg_policies
+     WHERE schemaname = 'public' AND policyname ~ '_clinical_actor_'
+       AND (coalesce(qual, '') || ' ' || coalesce(with_check, '')) ~ 'app_rls\.has_controlled_access';
+    IF bad IS NOT NULL THEN
+      RAISE EXCEPTION 'global_hospital_policy: uncategorised controlled access in %', bad;
+    END IF;
+  END IF;
+END
+$category_assert$;
 
 -- ── 4. EXECUTE for the roles that evaluate policies (20261205100000 pattern) ─
 DO $grant_existing$

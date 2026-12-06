@@ -74,6 +74,13 @@ Unchanged: doctors; `system` and `patient` scope; `platform` scope (already saw 
 Hospital Admin's EXCEPTIONAL-access read (Q5 of the exposure matrix) keeps working exactly as before — the
 semantics of controlled access belong to the break-glass workstream and are not changed here.
 
+Composition with category-scoped break-glass (`20261206161000`, review G-M2): when
+`app_rls.has_controlled_category_access_ctx` exists as `20261206100000` runs, the exceptional-access branch of
+each `<t>_clinical_actor_read` policy is built with it (`medical_records`→records, `lab_orders`→labs,
+`prescriptions`→prescriptions, `patient_allergies`→allergies; other roots deny by default; children follow their
+parent), and the migration asserts no `_clinical_actor_` policy keeps the uncategorised helper. Either deploy order
+gives the same result: admin and reception read clinical rows only through exceptional access.
+
 ### 3. Row-Level Security on the remaining tables (D9)
 
 | Table | Class | Read | Write |
@@ -83,7 +90,7 @@ semantics of controlled access belong to the break-glass workstream and are not 
 | `platform_settings` | Internal/system | any verified context | `system`, `platform` |
 | `admin_profiles` | Global/reference | `system`, `platform`, own row | `system`, `platform` |
 | `doctor_verification_documents` | Global/reference | `system`, `platform`, the doctor's own | same |
-| `doctors` | Global/reference | any verified context | INSERT/DELETE `system`/`platform`; UPDATE `system`/`platform` or own row (`user_id` cannot be re-pointed) |
+| `doctors` | Global/reference | any verified context | INSERT/DELETE `system`/`platform`; UPDATE `system`/`platform` or own row (`user_id` cannot be re-pointed); outside `system`/`platform` a trigger keeps `verified_by` and `practice_status` fixed and lets `verification_status`/`verified_at` only step down to `pending`/NULL (review G-M1) |
 | `staff_members` | Global/reference | any verified context | `system`, `platform` |
 
 "Any verified context" is the existing `roles_read` rule: a verified scope or a verified user id. No context and

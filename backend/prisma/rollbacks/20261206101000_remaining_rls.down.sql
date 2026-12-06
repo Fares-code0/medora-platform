@@ -40,6 +40,14 @@ BEGIN
 END
 $rollback$;
 
+-- The verification guards (review G-M1) and their context guards.
+DROP TRIGGER IF EXISTS doctors_verification_guard ON public.doctors;
+DROP TRIGGER IF EXISTS doctor_verification_documents_decision_guard ON public.doctor_verification_documents;
+DROP TRIGGER IF EXISTS a0_require_verified_tenant_context ON public.doctors;
+DROP TRIGGER IF EXISTS a0_require_verified_tenant_context ON public.doctor_verification_documents;
+DROP FUNCTION IF EXISTS public.doctors_verification_guard();
+DROP FUNCTION IF EXISTS public.doctor_verification_documents_decision_guard();
+
 ALTER TABLE public.job_dead_letters DISABLE ROW LEVEL SECURITY;
 ALTER TABLE public.job_schedule_leases DISABLE ROW LEVEL SECURITY;
 ALTER TABLE public.platform_integrations DISABLE ROW LEVEL SECURITY;

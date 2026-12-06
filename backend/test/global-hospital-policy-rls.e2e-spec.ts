@@ -410,6 +410,59 @@ describe('clinical content needs a clinical actor (D1)', () => {
     expect(await rows(grantedAdmin(), `UPDATE medical_records SET chief_complaint = 'x' WHERE id = $1`, [ids.recordA])).toBe(0);
   });
 
+  it('composes with category-scoped break-glass whichever migration runs first (review G-M2)', async () => {
+    // Re-runs this migration inside a rolled-back owner transaction after a
+    // stand-in for 20261206161000's helper is created: the exceptional-access
+    // path must then be the category-checked one, and nothing may keep the
+    // uncategorised helper. The stand-in reads the real grant but covers
+    // `records` only, as the fixture grant's categories do.
+    const migration = readFileSync(
+      join(__dirname, '../prisma/migrations/20261206100000_global_hospital_policy/migration.sql'),
+      'utf8',
+    ).replace(/^(BEGIN|COMMIT);\s*$/gm, '');
+    const policyText = async (): Promise<Map<string, string>> =>
+      new Map(
+        (
+          await owner.query<{ n: string; q: string }>(
+            `SELECT polname AS n, pg_get_expr(polqual, polrelid) AS q FROM pg_policy WHERE polname ~ '_clinical_actor_read$'`,
+          )
+        ).rows.map((r) => [r.n, r.q]),
+      );
+    await owner.query('BEGIN');
+    try {
+      expect((await policyText()).get('medical_records_clinical_actor_read')).toContain('has_controlled_access_ctx');
+      await owner.query(`
+        CREATE FUNCTION app_rls.has_controlled_category_access_ctx(ctx_user uuid, p_patient uuid, p_hospital uuid, p_category text)
+        RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog
+        AS $$ SELECT p_category = 'records' AND app_rls.has_controlled_access_ctx(ctx_user, p_patient, p_hospital) $$`);
+      await owner.query(migration);
+      const after = await policyText();
+      expect(after.get('medical_records_clinical_actor_read')).toContain(`has_controlled_category_access_ctx`);
+      expect(after.get('medical_records_clinical_actor_read')).toContain(`'records'::text`);
+      expect(after.get('lab_orders_clinical_actor_read')).toContain(`'labs'::text`);
+      for (const [name, qual] of after) expect(qual, name).not.toMatch(/has_controlled_access_ctx/);
+      // Behaviour as the runtime role: the records grant reads records (and
+      // their children), never another category; a plain admin still nothing.
+      await owner.query(`SET LOCAL ROLE ${ROLE}`);
+      const read = async (context: Context, sql: string, params: unknown[]): Promise<number> => {
+        const signed = contextStatement({
+          scope: (context.scope ?? '') as TenantScope,
+          hospitalId: context.hospitalId,
+          userId: context.userId,
+          patientId: context.patientId,
+        });
+        await owner.query(signed.text, signed.values);
+        return (await owner.query(sql, params)).rowCount ?? 0;
+      };
+      expect(await read(grantedAdmin(), 'SELECT 1 FROM medical_records WHERE id = $1', [ids.recordA])).toBe(1);
+      expect(await read(grantedAdmin(), 'SELECT 1 FROM record_notes WHERE id = $1', [ids.recordNoteA])).toBe(1);
+      expect(await read(grantedAdmin(), 'SELECT 1 FROM lab_orders WHERE id = $1', [ids.labOrderA])).toBe(0);
+      expect(await read(hospitalAdmin(), 'SELECT 1 FROM medical_records WHERE id = $1', [ids.recordA])).toBe(0);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
+  });
+
   it('still lets system scope reach everything', async () => {
     for (const [table, row] of CLINICAL_READS) {
       expect(await rows(system(), `SELECT 1 FROM ${table} WHERE id = $1`, [row()]), table).toBe(1);
@@ -566,6 +619,76 @@ describe('remaining Row-Level Security (D9)', () => {
     expect(await outcome(doctorA(), `UPDATE doctors SET user_id = $2 WHERE id = $1`, [ids.doctorB, ids.doctorUserA])).toBe('42501');
     expect(await outcome(platformAdmin(), `UPDATE doctors SET full_name = 'x' WHERE id = $1`, [ids.doctorA])).toBe('ok');
     expect(await rows(hospitalAdmin(), 'DELETE FROM doctors WHERE id = $1', [ids.doctorB])).toBe(0);
+  });
+
+  it('never lets a doctor verify, un-suspend or decide for themselves (review G-M1)', async () => {
+    const own = (): Context => ({ scope: 'self', userId: ids.doctorUserA });
+    for (const context of [doctorA, own]) {
+      for (const set of [
+        `verification_status = 'verified'`,
+        `verification_status = 'rejected'`,
+        `verified_at = now()`,
+        `verified_by = '${ids.adminPA}'`,
+        `practice_status = 'suspended'`,
+      ]) {
+        expect(await outcome(context(), `UPDATE doctors SET ${set} WHERE id = $1`, [ids.doctorA]), set).toBe('42501');
+      }
+      // The own profile and the self-service re-verification still work.
+      expect(await outcome(context(), `UPDATE doctors SET title = 'Own' WHERE id = $1`, [ids.doctorA])).toBe('ok');
+      expect(
+        await outcome(
+          context(),
+          `UPDATE doctors SET verification_status = 'pending', verified_at = NULL, license_number = license_number WHERE id = $1`,
+          [ids.doctorA],
+        ),
+      ).toBe('ok');
+      // Documents: no self-decision, no pre-decided filing; an undecided filing is fine.
+      for (const set of [
+        `decision = 'approved'`,
+        `decided_by = '${ids.doctorUserA}'`,
+        `decided_at = now()`,
+        `reject_reason = 'x'`,
+        'check_authentic = true',
+        'check_current = true',
+        'check_identity_match = true',
+      ]) {
+        expect(
+          await outcome(context(), `UPDATE doctor_verification_documents SET ${set} WHERE id = $1`, [ids.verificationA]),
+          set,
+        ).toBe('42501');
+      }
+      expect(
+        await outcome(
+          context(),
+          `INSERT INTO doctor_verification_documents (doctor_id, kind, file_id, decision, updated_at)
+           VALUES ($1, 'medical_license', $2, 'approved', now())`,
+          [ids.doctorA, ids.fileA],
+        ),
+      ).toBe('42501');
+      expect(
+        await outcome(
+          context(),
+          `INSERT INTO doctor_verification_documents (doctor_id, kind, file_id, updated_at) VALUES ($1, 'medical_license', $2, now())`,
+          [ids.doctorA, ids.fileA],
+        ),
+      ).toBe('ok');
+    }
+    // The platform's verification path is unchanged.
+    expect(
+      await outcome(
+        platformAdmin(),
+        `UPDATE doctors SET verification_status = 'verified', verified_at = now(), verified_by = $2, practice_status = 'suspended' WHERE id = $1`,
+        [ids.doctorA, ids.adminPA],
+      ),
+    ).toBe('ok');
+    expect(
+      await outcome(
+        platformAdmin(),
+        `UPDATE doctor_verification_documents SET decision = 'approved', decided_by = $2, decided_at = now(), check_authentic = true WHERE id = $1`,
+        [ids.verificationA, ids.adminPA],
+      ),
+    ).toBe('ok');
+    expect(await outcome(system(), `UPDATE doctors SET verification_status = 'verified' WHERE id = $1`, [ids.doctorA])).toBe('ok');
   });
 
   it('keeps the staff pool readable, writable only by the platform', async () => {
