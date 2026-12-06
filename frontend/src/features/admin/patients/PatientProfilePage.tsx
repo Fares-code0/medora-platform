@@ -14,7 +14,6 @@ import { cn } from '@/utils/cn';
 import { MaskedIdentifier } from '../phi';
 
 import { AccessGrid } from './AccessGrid';
-import { AccountLinkPanel } from './account-link/AccountLinkPanel';
 import { PatientsError } from './api/patients.api';
 import { usePatientsDocument, usePatientsMutations } from './api/usePatientsQueries';
 import { PatientReasonDialog } from './PatientReasonDialog';
@@ -208,8 +207,11 @@ function PatientProfilePageContent() {
       />
 
       {tab === 'profile' ? <PatientProfileTab patient={patient} /> : null}
-      {/* ADR-048: the panel renders only for `patients.manageAccounts`. */}
-      {tab === 'profile' && canManage ? <AccountLinkPanel patientId={patient.id} /> : null}
+      {/*
+        No account linking here (#125): the link API is hospital-tier and
+        answers a Platform Admin 404 (ADR-048, OD-07). Linking happens at a
+        hospital's desk, in the Hospital Admin workspace (/hospital-admin/patients).
+      */}
       {tab === 'activity' ? <PatientActivityTab patient={patient} /> : null}
       {tab === 'permissions' ? (
         <AccessGrid

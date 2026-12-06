@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
+import { isolate } from '@/accessibility/bidi';
 import { Button, Icon, Text } from '@/components';
 import { useDateFormat, useT } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -59,8 +60,8 @@ export function AiMessageBubble({ message, failed = false, onRetry, testID }: Ai
   const author = fromPatient ? t('ai.chat.author.you') : t('ai.chat.author.assistant');
   const time = formatTime(message.at);
   const label = failed
-    ? t('ai.chat.bubble.failedA11y', { author, body: message.body })
-    : t('ai.chat.bubble.a11y', { author, body: message.body, time });
+    ? t('ai.chat.bubble.failedA11y', { author, body: isolate(message.body) })
+    : t('ai.chat.bubble.a11y', { author, body: isolate(message.body), time });
 
   const background = failed
     ? theme.colors.errorSubtle
