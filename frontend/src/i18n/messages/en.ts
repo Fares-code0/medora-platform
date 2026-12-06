@@ -2134,6 +2134,18 @@ export const en = {
   'hospitalAdmin.error.network': 'Medora could not be reached. Check your connection and try again.',
   'hospitalAdmin.error.session': 'Your session has ended. Sign in again to continue.',
   'hospitalAdmin.error.server': 'Something went wrong on our side. Try again in a moment.',
+  // Hospital Admin: patient account linking (#125)
+  'hospitalAdmin.nav.accountLinking': 'Account Linking',
+  'hospitalAdmin.accountLinking.title': 'Patient account linking',
+  'hospitalAdmin.accountLinking.caption': 'Link a patient\'s Medora app account to their record at this hospital, with the code the patient shows at the desk.',
+  'hospitalAdmin.accountLinking.drawerTitle': 'Link patient account',
+  'hospitalAdmin.accountLinking.checkTitle': 'Confirm the person, not the screen',
+  'hospitalAdmin.accountLinking.checkBody': 'Identifiers are masked. Check the patient against an identity document in person, and make sure this is their record before linking. Only a patient your hospital has a clinical relationship with can be linked; a booking alone is not enough.',
+  'hospitalAdmin.accountLinking.selectHint': 'Select a patient to link or unlink their app account.',
+  'hospitalAdmin.accountLinking.patientId': 'Patient ID',
+  'hospitalAdmin.accountLinking.name': 'Name (masked)',
+  'hospitalAdmin.accountLinking.mrn': 'MRN (masked)',
+  'hospitalAdmin.accountLinking.dateOfBirth': 'Date of birth (masked)',
 } as const;
 
 /**

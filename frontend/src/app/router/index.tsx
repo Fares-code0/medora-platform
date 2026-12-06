@@ -257,6 +257,27 @@ const hospitalAdminWorkspace: RouteObject = {
               element: <RequirePermission permission="settings.manageSystem" />,
               children: [...hospitalAdminManagementRoutes],
             },
+            {
+              // Both capabilities the screen's two endpoints require: the
+              // masked directory (`patients.view`) and the link itself.
+              element: <RequirePermission permission="patients.manageAccounts" />,
+              children: [
+                {
+                  element: <RequirePermission permission="patients.view" />,
+                  children: [
+                    {
+                      path: 'patients',
+                      handle: { titleKey: 'hospitalAdmin.nav.accountLinking' } satisfies RouteHandle,
+                      lazy: async () => {
+                        const { HospitalAccountLinkingPage } =
+                          await import('./HospitalAccountLinkingPage');
+                        return { Component: HospitalAccountLinkingPage };
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
             hospitalAdminPreferencesRoute,
             { path: '*', element: <NotFoundPage /> },
           ],
