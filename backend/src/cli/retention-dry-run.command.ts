@@ -1,7 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 
 import { runAsSystem } from '../shared/database/tenant-context';
-import { RetentionService } from '../modules/retention/retention.service';
+import { RetentionService } from './retention-dry-run.service';
 
 import { RetentionDryRunCliModule } from './retention-dry-run.module';
 

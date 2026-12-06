@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
 
-import { PrismaService } from '../../shared/database';
+import { PrismaService } from '../shared/database';
 
 export interface RetentionReportRow {
   readonly category: string;
