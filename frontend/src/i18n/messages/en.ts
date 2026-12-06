@@ -2195,6 +2195,19 @@ export const en = {
   'admin.announcements.toast.archived': 'Archived',
   'admin.announcements.toast.restored': 'Restored',
   'admin.announcements.toast.saveFailed': 'Could not save the announcement',
+  'messaging.edit.action': 'Edit message',
+  'messaging.edit.edited': 'Edited',
+  'messaging.edit.title': 'Edit message',
+  'messaging.edit.label': 'Your message',
+  'messaging.edit.save': 'Save',
+  'messaging.edit.cancel': 'Cancel',
+  'messaging.edit.saved': 'Message updated',
+  'messaging.edit.empty': 'The message can’t be empty.',
+  'messaging.edit.tooLong': 'The message is too long (16,000 characters at most).',
+  'messaging.edit.windowPassed': 'The edit window has passed. A message can only be edited within five minutes of sending.',
+  'messaging.edit.notAllowed': 'This message can’t be edited, or the conversation isn’t available.',
+  'messaging.edit.invalid': 'The change wasn’t accepted. Check that the message isn’t empty or too long.',
+  'messaging.edit.failed': 'The change wasn’t saved. Try again.',
 } as const;
 
 /**

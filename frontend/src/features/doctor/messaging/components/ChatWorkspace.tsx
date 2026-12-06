@@ -43,6 +43,7 @@ import {
   useUpdateConversationMutation,
   threadMessages,
 } from '../api/useMessagingQueries';
+import { MESSAGE_EDIT_WINDOW_MS } from '../model/messaging-service';
 import {
   PRESENCE_META,
   contactById,
@@ -54,6 +55,7 @@ import { messagingService } from '../service';
 
 import { MessageBubble } from './MessageBubble';
 import { MessageComposer } from './MessageComposer';
+import { MessageEditDialog } from './MessageEditDialog';
 
 /**
  * Chat workspace — header (participants, presence, thread actions),
@@ -175,6 +177,7 @@ export function ChatWorkspace({
   const [earlierRevealed, setEarlierRevealed] = useState(false);
   const [earlierLoading, setEarlierLoading] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [failedSends, setFailedSends] = useState<readonly FailedSend[]>([]);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -197,6 +200,7 @@ export function ChatWorkspace({
     setEarlierRevealed(false);
     setTyping(false);
     setFailedSends([]);
+    setEditing(null);
   }, [conversation.id]);
 
   // An open thread is a read thread: clear its unread count on opening, and
@@ -339,6 +343,17 @@ export function ChatWorkspace({
     },
     [failedSends, handleSend],
   );
+
+  // Only your own confirmed text message, inside the window from the server's
+  // `sentAt`; never on a refused or read-only thread. The server still decides.
+  const canEdit = conversation.readOnly !== true && !unavailable;
+  const editable = (message: ChatMessage): boolean =>
+    canEdit &&
+    message.authorId === ME_ID &&
+    message.kind === 'text' &&
+    message.status !== 'failed' &&
+    message.status !== 'sending' &&
+    Date.now() - new Date(message.sentAt).getTime() <= MESSAGE_EDIT_WINDOW_MS;
 
   const menuEntries: readonly MenuEntry[] = [
     {
@@ -531,6 +546,7 @@ export function ChatWorkspace({
               grouped={entry.grouped}
               onCopy={copyMessage}
               onRetry={retryMessage}
+              onEdit={editable(entry.message) ? setEditing : undefined}
             />
           </div>
         ))}
@@ -572,6 +588,15 @@ export function ChatWorkspace({
         onSend={(body) => handleSend(body, 0)}
         onDraftChange={(draft) => messagingService.saveDraft(conversation.id, draft)}
       />
+
+      {editing !== null && canEdit ? (
+        <MessageEditDialog
+          key={editing.id}
+          conversationId={conversation.id}
+          message={editing}
+          onClose={() => setEditing(null)}
+        />
+      ) : null}
 
       <ConfirmationDialog
         open={confirmDelete}

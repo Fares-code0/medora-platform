@@ -248,6 +248,41 @@ describe('httpMessagingService — writes', () => {
     expect(requests[0]?.headers['Idempotency-Key']).toBe('intent-1');
   });
 
+  it('edits a message with PATCH, parsing the confirmed message strictly', async () => {
+    const { requests } = stubApi({
+      [`PATCH /conversations/${CV}/messages/${MSG_NEW}`]: () =>
+        envelope({
+          ...messageView(MSG_NEW, ME, 'Fixed', '2026-12-01T10:00:00.000Z'),
+          editedAt: '2026-12-01T10:01:00.000Z',
+        }),
+    });
+    await expect(httpMessagingService.editMessage(CV, MSG_NEW, 'Fixed')).resolves.toBeUndefined();
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ method: 'PATCH', body: { body: 'Fixed' } });
+  });
+
+  it('rejects a malformed edit response', async () => {
+    stubApi({
+      [`PATCH /conversations/${CV}/messages/${MSG_NEW}`]: () => envelope({ id: MSG_NEW }),
+    });
+    await expect(httpMessagingService.editMessage(CV, MSG_NEW, 'Fixed')).rejects.toBeDefined();
+  });
+
+  it.each([
+    [409, 'conflict'],
+    [403, 'forbidden'],
+    [404, 'not_found'],
+    [422, 'validation'],
+  ] as const)('maps an edit refused with %i to %s', async (status, kind) => {
+    stubApi({
+      [`PATCH /conversations/${CV}/messages/${MSG_NEW}`]: () =>
+        json({ message: 'refused', code: 'refused' }, status),
+    });
+    await expect(httpMessagingService.editMessage(CV, MSG_NEW, 'Fixed')).rejects.toMatchObject({
+      kind,
+    });
+  });
+
   it('clears a stored draft once the message it was for has gone', async () => {
     const { requests } = stubApi({
       [`POST /conversations/${CV}/messages`]: () =>
