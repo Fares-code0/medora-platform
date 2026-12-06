@@ -532,9 +532,11 @@ export class RecordRepository {
    * the row is compared under the lock: any write since — every document
    * write here and every status change stamps `updated_at` — is a
    * `VersionConflict` (409), and nothing is written. The API carries no
-   * client version yet, so the window guarded is the request's own
-   * read-to-write interval; a client-supplied `If-Match` would widen it to
-   * the editor's screen (owner decision).
+   * client version unless the request carries `If-Match` (ADR-055): then
+   * the service passes the version the client named, which the early check
+   * has already proved equal to the row it read, and a mismatch here is
+   * the caller's 412 instead of 409. Without `If-Match` the window guarded
+   * is the request's own read-to-write interval.
    */
   async update(
     input: {
@@ -613,13 +615,23 @@ export class RecordRepository {
       readonly to: RecordStatus;
       readonly actorId: string;
       readonly actorName: string;
+      /**
+       * ADR-055: the `updated_at` the client's `If-Match` named. Part of the
+       * compare-and-set's `WHERE`, so the status and the version are checked
+       * by the one statement that writes.
+       */
+      readonly expectedUpdatedAt?: Date;
     },
     /** D-05: the outbox event, run last inside the write's transaction. */
     within?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.medicalRecord.updateMany({
-        where: { id: input.recordId, status: input.from },
+        where: {
+          id: input.recordId,
+          status: input.from,
+          ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
+        },
         data: {
           status: input.to,
           ...(UUID.test(input.actorId) ? { updatedBy: input.actorId } : {}),

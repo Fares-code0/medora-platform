@@ -363,6 +363,9 @@ Existing codes keep their meaning (ADR-012). New codes are **proposed** and beco
 | `service_unavailable` | 503 | Yes | Provider or dependency down | Say the action did not happen |
 | `invalid_status_transition` | 409 | Yes | The appointment's status does not allow the action | Re-read the appointment and explain |
 | `stale_write` | 409 | Yes (doctor-side appointments) | Lost a concurrent update | Re-read; do not retry blindly |
+| `precondition_failed` | 412 | Yes (staff writes, ADR-055) | `If-Match` is not the resource's current ETag; the response `ETag` is the current one | Re-read; re-apply the edit; do not retry blindly |
+| `invalid_if_match` | 400 | Yes (ADR-055) | `If-Match` is neither `*` nor a list of entity tags | Fix the header |
+| `precondition_required` | 428 | Reserved (ADR-055; no route requires `If-Match` yet) | `If-Match` required and absent | Send the ETag last read |
 | `slot_taken` | 409 | Proposed (§6) | Slot booked, withdrawn or past (`detail.reason`) | Offer to fetch fresh slots |
 | `insurance_not_covered` | 422 | Proposed (§6) | Insured patient, option not covered | Explain; offer covered options |
 | `appointment_action_not_allowed` | 409 | Proposed | Policy window forbids the action (`detail` says why) | Explain the policy result verbatim |

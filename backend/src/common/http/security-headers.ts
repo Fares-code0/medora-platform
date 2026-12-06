@@ -68,7 +68,8 @@ export function applyCors(app: NestExpressApplication, origins: readonly string[
  * Response headers a cross-origin browser client may read. Neither is
  * CORS-safelisted, so without this `response.headers.get(...)` returns null
  * in the web app: the 429 / 503 `Retry-After` countdown could never be shown
- * (Phase 2 review M1), nor the support reference on an error. Both carry no
- * personal data — a number of seconds and an opaque request id.
+ * (Phase 2 review M1), nor the support reference on an error. All carry no
+ * personal data — a number of seconds, an opaque request id, and (ADR-055)
+ * the `ETag`, a version token derived from a row's `updated_at`.
  */
-export const CORS_EXPOSED_HEADERS = ['Retry-After', CORRELATION_ID_HEADER] as const;
+export const CORS_EXPOSED_HEADERS = ['Retry-After', CORRELATION_ID_HEADER, 'ETag'] as const;

@@ -14,6 +14,11 @@ import type { Response } from 'express';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { sendCsv } from '../../../common/http/csv-export';
+import {
+  EmitsEntityTag,
+  type IfMatch,
+  IfMatchHeader,
+} from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, NotPhi, PhiRead } from '../../../shared/authz';
 import { Idempotent } from '../../../shared/idempotency';
@@ -148,6 +153,7 @@ export class LabOrderController {
 
   /** API §8.3 — the full order. */
   @PhiRead('lab_order')
+  @EmitsEntityTag()
   @Get(':labOrderId')
   detail(
     @CurrentUser() user: AuthenticatedUser,
@@ -157,14 +163,16 @@ export class LabOrderController {
   }
 
   /** API §8.5 — move along the pipeline. 200: the order already exists. */
+  @EmitsEntityTag({ ifMatch: true })
   @Post(':labOrderId/transition')
   @HttpCode(HttpStatus.OK)
   transition(
     @CurrentUser() user: AuthenticatedUser,
     @Param('labOrderId') labOrderId: string,
     @Body(zodBody(transitionLabOrderSchema)) body: TransitionLabOrderInput,
+    @IfMatchHeader() precondition: IfMatch | undefined,
   ): Promise<LabOrderDetailView> {
-    return this.orders.transition(user, labOrderId, body);
+    return this.orders.transition(user, labOrderId, body, precondition);
   }
 
   /** API §8.6 — enter results. The flag is computed, never accepted. */
