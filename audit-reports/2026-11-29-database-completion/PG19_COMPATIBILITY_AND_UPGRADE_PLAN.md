@@ -1,10 +1,12 @@
 # PostgreSQL 19 — compatibility evidence and production upgrade plan
 
-Status (2026-11-30):
-- **Owner position:** preliminary approval of PostgreSQL 19, subject to this evidence.
-- **Development and CI:** switched to 19 on this branch, pinned by digest.
-- **`CLAUDE.md`:** not changed. The proposed edit is in §3 and needs final confirmation.
-- **Production:** nothing executed or scheduled.
+Status (2026-12-05, owner decision 4):
+- **Owner position:** PostgreSQL 19 is APPROVED for development, automated testing, CI and staging only.
+- **Development and CI:** on 19, pinned by digest.
+- **`CLAUDE.md`:** line 14 now reads "PostgreSQL 19 via Prisma (dev/test/CI/staging; production upgrade pending)".
+- **Production:** unchanged; nothing executed, scheduled or configured.
+- **Staging:** the repository holds no staging deployment configuration; staging must use the same pinned
+  `postgres:19-alpine` image (or a managed PostgreSQL 19) and the 19 client utilities.
 
 All evidence comes from disposable clusters on this machine. Detailed logs are in the session scratchpad
 (`impl-wsf.md`, `pg19-*.out`).
@@ -23,7 +25,7 @@ All evidence comes from disposable clusters on this machine. Detailed logs are i
 | Full backend suite | 297 files, app as the restricted runtime role, signing enforced | ✔ 4,443 passed. The 21 failures were all classified: the real ones were fixed and re-run (216/217, the last passes with a longer timeout); the rest are environmental (no Redis, Windows-only tooling issues) |
 | Behaviour change found | PG 18+ reports an `ON DELETE RESTRICT` violation as **`23001`** (restrict_violation); 16 reports `23503` (verified on 18.4 and 19.0) | Application **unaffected**: it maps neither code. One spec made version-aware |
 | Data checksums | 19 `initdb` enables checksums by default; a 16 cluster without them needs `pg_upgrade --no-data-checksums` (or a later offline `pg_checksums --enable`) | documented |
-| Backup tooling | `pg_dump`/`pg_restore` must be the **target-or-newer major** (a 16 client cannot dump a 19 server). The CI image client is 19; operators need the 19 client | documented |
+| Backup tooling | `pg_dump`/`pg_restore` must be the **target-or-newer major** (a 16 client cannot dump a 19 server). The CI image client is 19; operators need the 19 client | `restore-drill.sh` now refuses a client older than the newest server major (tested: 18 client vs 19 server refused before any dump; 19 client accepted) |
 | Upgrade | 16 → 19 on a 4.26 M-row / 143-table / 1.7 GB dataset | ✔ dump/restore: rows identical, catalog equal modulo expression re-rendering. ✔ `pg_upgrade --link`: rows and catalog identical |
 | Performance | 10 hot queries, EXPLAIN ANALYZE, runtime role under RLS | same plans; 19 equal or faster (e.g. patient-name ILIKE 14.8 s → 2.6 s; records worklist 93 → 59 ms) |
 | Clients | `frontend/` and `patient-app/` have no direct database access | not affected |
@@ -45,7 +47,7 @@ All evidence comes from disposable clusters on this machine. Detailed logs are i
 - **Tests:** version gates in three specs now accept "16 or newer". One RESTRICT error-code expectation is
   version-aware.
 
-## 3. Proposed `CLAUDE.md` change — NOT APPLIED, awaiting final confirmation
+## 3. `CLAUDE.md` change — applied 2026-12-05 for dev/test/CI/staging (production pending)
 
 ```diff
 -| `backend/`                   | NestJS 10 API, PostgreSQL 16 via Prisma            |
