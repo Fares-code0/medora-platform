@@ -1,0 +1,14 @@
+import { hospitalAdminService as http } from './http/hospital-admin-service';
+
+/**
+ * The hospital administration seam — the only module the feature's screens
+ * and queries import (`docs/handoff/auth-seam.md` §1, rule 3).
+ *
+ * One adapter, the live one, on purpose: there is no hospital-tier data in
+ * the demo backend to stand in for, and a fixture would be invented hospital
+ * configuration shown as real. A demo build never routes an administrator
+ * here (`useAdminScope` answers the platform tier there), so nothing needs a
+ * mock to render.
+ */
+export const hospitalAdminService = http;
+export type { HospitalAdminService } from './http/hospital-admin-service';
