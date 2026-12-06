@@ -33,7 +33,7 @@ authorization boundary; the route guard only shapes the screen.
 | `/admin/staff` | Staff | Not connected (API exists) | `GET /administration/staff` (paged) and its writes. Hospital staffing lists are #200. |
 | `/admin/departments` | Departments | Not connected (API exists) | `/administration/departments`. Depends on staff and department ids; do it after Staff. |
 | `/admin/shifts` | Shifts | Not connected (API exists) | `/administration/shifts` (no PATCH). Depends on Staff. |
-| `/admin/schedule` | Schedule | Not connected (API exists) | `GET`/`PUT /administration/working-days`. The PUT replaces all seven days, so the screen needs a read-modify-write. |
+| `/admin/schedule` | Schedule | Live | `GET`/`PUT /administration/working-days`. The PUT replaces all seven days, so each save re-reads the week and changes one day. The table is global (no `hospital_id`); last write wins. |
 | `/admin/holidays` | Holidays | Live | `GET`/`POST`/`DELETE /administration/holidays` (no PATCH, so there is no Edit live). |
 | `/admin/rooms` | Rooms | Not connected (API exists) | `/administration/rooms`. Depends on departments. |
 | `/admin/resources` | Resources | Not connected (API exists) | `/administration/resources`. Depends on rooms. |

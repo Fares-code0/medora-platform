@@ -27,7 +27,7 @@ type SectionLoader = () => Promise<{ Component: ComponentType }>;
  * The sections a live build serves from the Medora API (FE-10.10) are
  * declared with `liveSection()` (Appointment Oversight), or as a literal
  * `selectService({ mock, http })` where a seeded demo screen remains for the
- * demo build (Announcements, Holidays, Policies, Templates, System Logs).
+ * demo build (Announcements, Schedule, Holidays, Policies, Templates, System Logs).
  * Every `section()` is built over a seeded demo store, so a live build routes
  * it to "Not connected yet" instead — see `demoOnly`. Doctors and Platform
  * Settings are declared by hand below and connect their own way.
@@ -206,10 +206,24 @@ export const adminRoutes: readonly RouteObject[] = [
     const { ShiftsSection } = await import('./sections/ShiftsSection');
     return { Component: ShiftsSection };
   }),
-  section('schedule', 'admin.section.schedule', async () => {
-    const { ScheduleSection } = await import('./sections/ScheduleSection');
-    return { Component: ScheduleSection };
-  }),
+  /*
+   * Working schedule: live over `/administration/working-days`. A literal
+   * seam call (not `demoOnly`) for the same reason as Announcements below.
+   */
+  {
+    path: 'schedule',
+    handle: { titleKey: 'admin.section.schedule' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { ScheduleSection } = await import('./sections/ScheduleSection');
+        return { Component: ScheduleSection };
+      },
+      http: async () => {
+        const { LiveScheduleSection } = await import('./schedule/LiveScheduleSection');
+        return { Component: LiveScheduleSection };
+      },
+    }),
+  },
   // Live: `/administration/holidays` (no PATCH, so no Edit live).
   {
     path: 'holidays',
