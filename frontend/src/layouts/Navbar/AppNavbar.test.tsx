@@ -74,6 +74,15 @@ describe('the navbar AI entry', () => {
     expect(mark?.querySelector(`mask[id="${maskId}"] path`)).not.toBeNull();
   });
 
+  it('steps aside below md, where the bottom bar’s AI sphere is the entry', () => {
+    // Same breakpoint as AppShell's `isMd` (768px, Tailwind `md`), so at
+    // every width exactly one of the two doors is drawn.
+    can.mockImplementation((permission: string) => permission === 'ai.use');
+    renderNavbar();
+
+    expect(screen.getByRole('button', { name: 'Open Medora AI' })).toHaveClass('hidden', 'md:inline-flex');
+  });
+
   it('still opens the assistant when clicked', () => {
     can.mockImplementation((permission: string) => permission === 'ai.use');
     renderNavbar();

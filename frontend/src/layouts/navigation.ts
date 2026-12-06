@@ -37,7 +37,7 @@ import {
 import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import type { MessageKey } from '@/i18n';
 import { routes } from '@/routes';
-import { MedoraAiLogo } from '@/shared/components/branding';
+import { MedoraMarkIcon } from '@/shared/components/branding';
 import type { Permission, Role } from '@/types/auth';
 
 /**
@@ -231,7 +231,7 @@ export const doctorNavigation: NavigationConfig = {
         {
           id: 'assistant',
           labelKey: 'nav.assistant',
-          icon: MedoraAiLogo,
+          icon: MedoraMarkIcon,
           path: routes.doctor.assistant,
           requiredPermission: 'ai.use',
           isAvailable: isAiAssistantAvailable,
