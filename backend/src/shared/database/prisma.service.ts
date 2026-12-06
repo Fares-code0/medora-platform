@@ -18,6 +18,16 @@ import {
   SIGNING_PROBE_USER,
   signingReasons,
 } from './runtime-role.check';
+import {
+  DATABASE_FACTS_SQL,
+  type DatabaseFacts,
+  databaseFindings,
+  MIGRATION_COUNTS_SQL,
+  MIGRATION_FACTS_SQL,
+  type MigrationFacts,
+  migrationFindings,
+  refusalMessage,
+} from './boot-checks';
 import { type SoftDeletedClient, withSoftDelete } from './soft-delete';
 
 /** Startup options of every application database session (see the constructor). */
@@ -142,10 +152,52 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
    * immediately, not on whichever request happens to arrive first.
    */
   async onModuleInit(): Promise<void> {
-    await this.$connect();
+    try {
+      await this.$connect();
+      // The driver adapter connects lazily: prove reachability now, inside the
+      // sanitising guard, instead of on the first role-check query.
+      if (this.config.isStaging) await this.$queryRaw`SELECT 1`;
+    } catch (error) {
+      // Staging refuses with a message that cannot carry the connection
+      // string: a driver error may name the host, user or URL.
+      if (this.config.isStaging) {
+        const code = (error as { code?: unknown }).code;
+        throw new Error(
+          `Staging boot checks failed: could not connect to the database${typeof code === 'string' ? ` (${code})` : ''}`,
+        );
+      }
+      throw error;
+    }
     this.logger.log('Database connected');
     await this.checkRuntimeRole();
     await this.checkContextSigning();
+    await this.checkStagingReadiness();
+  }
+
+  /**
+   * Staging only (ADR-056): server version, session TimeZone and migration
+   * readiness. Production's boot is unchanged and does not run this.
+   */
+  private async checkStagingReadiness(): Promise<void> {
+    if (!this.config.isStaging) return;
+    const [facts] = await this.$queryRawUnsafe<DatabaseFacts[]>(DATABASE_FACTS_SQL);
+    if (facts === undefined) throw new Error('Staging boot checks failed: could not read the server settings');
+    const findings = databaseFindings(facts);
+
+    const [present] = await this.$queryRawUnsafe<{ tablePresent: boolean }[]>(MIGRATION_FACTS_SQL);
+    if (present?.tablePresent === true) {
+      const [counts] = await this.$queryRawUnsafe<Omit<MigrationFacts, 'tablePresent'>[]>(MIGRATION_COUNTS_SQL);
+      findings.push(...migrationFindings({ tablePresent: true, unfinished: 0, rolledBack: 0, applied: 0, ...counts }));
+    } else {
+      findings.push(...migrationFindings({ tablePresent: false, unfinished: 0, rolledBack: 0, applied: 0 }));
+    }
+
+    for (const finding of findings.filter((f) => f.level === 'warn')) {
+      this.logger.warn(`Staging: ${finding.message}`);
+    }
+    const refusal = refusalMessage(findings);
+    if (refusal !== undefined) throw new Error(refusal);
+    this.logger.log('Staging boot checks passed');
   }
 
   /**
@@ -154,7 +206,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
    * deploy.
    */
   /**
-   * Refuses to serve production on a role that bypasses Row-Level Security
+   * Refuses to serve production or staging on a role that bypasses Row-Level Security
    * (see `runtime-role.check.ts`).
    */
   private async checkRuntimeRole(): Promise<void> {
@@ -163,14 +215,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     const reasons = bypassReasons(facts);
     if (reasons.length === 0) return;
     const message = `Database role "${facts.role}" bypasses Row-Level Security: it ${reasons.join(', ')}`;
-    if (this.config.isProduction) {
+    if (this.config.enforcesBootSafety) {
       throw new Error(`${message}. Connect as the provisioned runtime role (prisma/roles/provision-runtime-role.sql).`);
     }
-    this.logger.warn(`${message} (allowed outside production)`);
+    this.logger.warn(`${message} (allowed outside production and staging)`);
   }
 
   /**
-   * D-01: with tenant context on, production refuses to start unless the
+   * D-01: with tenant context on, production and staging refuse to start unless the
    * database enforces signed context and accepts this application's
    * signature (see `signingReasons`). Elsewhere it warns.
    */
@@ -200,8 +252,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       return;
     }
     const message = `Tenant context signing: the database ${reasons.join('; ')}`;
-    if (this.config.isProduction) throw new Error(`${message}. See docs/multi-hospital/DATABASE_ROLES.md §6.`);
-    this.logger.warn(`${message} (allowed outside production)`);
+    if (this.config.enforcesBootSafety) throw new Error(`${message}. See docs/multi-hospital/DATABASE_ROLES.md §6.`);
+    this.logger.warn(`${message} (allowed outside production and staging)`);
   }
 
   async onModuleDestroy(): Promise<void> {
