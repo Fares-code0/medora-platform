@@ -15,7 +15,13 @@ BEGIN READ ONLY;
 WITH params AS (SELECT NULLIF(current_setting('medora.legacy_patient_ids', true), '')::uuid[] AS ids),
 src AS (
   SELECT s.category, s.source_table, s.source_column, s.source_id, md5(s.original::text) AS checksum
-    FROM params, public.legacy_clinical_source_rows(params.ids) AS s
+    FROM params, public.legacy_clinical_validated_rows(params.ids) AS s
+   WHERE s.disposition = 'eligible'   -- held / rejected rows are never imported (see dry-run report)
+),
+excluded AS (
+  SELECT s.category, count(*) AS n
+    FROM params, public.legacy_clinical_validated_rows(params.ids) AS s
+   WHERE s.disposition <> 'eligible' GROUP BY s.category
 ),
 led AS (
   SELECT e.category, e.source_table, e.source_column, e.source_id, e.original_checksum AS checksum
@@ -40,8 +46,10 @@ SELECT c.category,
                       FILTER (WHERE j.src_id IS NOT NULL), ''))            AS source_checksum,
        md5(COALESCE(string_agg(j.led_id::text || ':' || j.led_sum, ',' ORDER BY j.led_id)
                       FILTER (WHERE j.src_id IS NOT NULL AND j.led_id IS NOT NULL), '')) AS imported_checksum,
-       (count(*) FILTER (WHERE j.src_id IS NOT NULL AND (j.led_id IS NULL OR j.src_sum <> j.led_sum)) = 0) AS ok
+       (count(*) FILTER (WHERE j.src_id IS NOT NULL AND (j.led_id IS NULL OR j.src_sum <> j.led_sum)) = 0) AS ok,
+       COALESCE(max(x.n), 0)                                              AS excluded_by_rule
   FROM cats AS c
+  LEFT JOIN excluded AS x ON x.category = c.category
   LEFT JOIN joined AS j ON j.category = c.category
  GROUP BY c.category
  ORDER BY c.category;
