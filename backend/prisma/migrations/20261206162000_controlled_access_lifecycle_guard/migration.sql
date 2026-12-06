@@ -1,6 +1,10 @@
 -- ADR-059 (owner decision 3, Break-Glass): the database enforces the grant
--- and information-request lifecycle, so no runtime-role write can create,
--- widen, extend (renew), re-attribute or erase controlled access.
+-- and information-request lifecycle the API already enforces: a runtime-role
+-- write can create controlled access only as an eligible requester, acting as
+-- themselves, now; and cannot widen, extend (renew), re-attribute, date or
+-- erase it. (Amended before any deployment, after the Round-2 review: server
+-- clock, requester eligibility, category vocabulary, requester hospital,
+-- active-account admins.)
 --
 -- The gap: `exceptional_access_grants_tenant` / `information_requests_tenant`
 -- are FOR ALL policies that let the requester (and the target hospital's
@@ -26,8 +30,17 @@
 --   INSERT  status PENDING, or ACTIVE only for an EMERGENCY that requires no
 --           approval (OD-04: "without waiting for approval"); never REJECTED /
 --           REVOKED / EXPIRED. No decision, revocation or review fields. An
---           ACTIVE window never exceeds `duration_minutes`. The requester is
---           the signed context user (attribution) unless scope = system.
+--           ACTIVE window never exceeds `duration_minutes` (CHECK 1..1440) and
+--           starts now. Unless scope = system: the requester is the signed
+--           context user, eligible as the API decides
+--           (`controlled_access_actor_ctx`: EMERGENCY — a `doctor` in clinical
+--           standing at the context hospital; EXCEPTIONAL — that, or a Hospital
+--           Admin for its own hospital, or a Platform Admin under platform
+--           scope; patients, other roles and other scopes never), and
+--           `reauthenticated_at` is now (the API re-authenticates in the same
+--           request). "Now" = statement_timestamp() ± 5 min clock-skew
+--           tolerance (not a policy value).
+--           categories: never NULL, within the API vocabulary (CHECK).
 --   UPDATE  identity of the grant is immutable (kind, requester, hospital,
 --           patient, record, reason, requires_approval, duration,
 --           reauthenticated_at, created_at). `categories` may only narrow.
@@ -35,7 +48,8 @@
 --           EXPIRED; REJECTED / REVOKED / EXPIRED are final. Approval/rejection
 --           only from PENDING, by the signed context user, who must hold an
 --           active Hospital Admin assignment at the grant's hospital (ADR-047
---           §5), and an approved window ≤ duration_minutes. Once set,
+--           §5) on an active, undeleted account; decided now, and an approved
+--           window starts now and is ≤ duration_minutes. Once set,
 --           starts_at, approver, decided_at and decision_note never change and
 --           expires_at never moves later (no renewal) nor becomes NULL.
 --           A revocation is set once, with status REVOKED, by the signed user
@@ -44,7 +58,10 @@
 --           already a CHECK), and is then final.
 --   DELETE  refused (the rows are the evidence of access).
 -- information_requests
---   INSERT  PENDING only, nothing decided, requester = signed user unless system.
+--   INSERT  PENDING only, nothing decided. Unless system: requester = signed
+--           user, eligible as `requesterHospital()` decides, and
+--           requester_hospital_id = the context hospital (NULL for a Platform
+--           Admin). Items: never NULL, within the vocabulary (CHECK).
 --   UPDATE  identity immutable (requester, both hospitals, patient, record,
 --           requested_items, reason, created_at). PENDING → APPROVED | REJECTED
 --           | REVOKED; APPROVED → REVOKED | EXPIRED; others final. Decision by
@@ -66,9 +83,86 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $fn$
   SELECT p_user IS NOT NULL AND p_hospital IS NOT NULL AND EXISTS (
     SELECT 1 FROM public.hospital_role_assignments a
       JOIN public.roles r ON r.id = a.role_id
-     WHERE a.user_id = p_user AND a.hospital_id = p_hospital AND a.revoked_at IS NULL AND r.code = 'admin')
+      JOIN public.users u ON u.id = a.user_id
+     WHERE a.user_id = p_user AND a.hospital_id = p_hospital AND a.revoked_at IS NULL AND r.code = 'admin'
+       AND u.status = 'active' AND u.deleted_at IS NULL)
 $fn$;
 REVOKE ALL ON FUNCTION app_rls.is_active_hospital_admin(uuid, uuid) FROM PUBLIC;
+
+-- Who the acting user is, for a request (ControlledAccessService
+-- `assertMayRequestExceptional` / `requesterHospital`, mirrored — nothing
+-- added): an active, undeleted account whose system role is
+--   'clinical_doctor'  role `doctor`, in clinical standing AT the context
+--                      hospital (PrismaRoleRepository.doctorStanding: doctor
+--                      not deleted, VERIFIED, practice ACTIVE or VACATION, an
+--                      unended employment there, the hospital ACTIVE and not
+--                      deleted), under `hospital` scope;
+--   'hospital_admin'   role `admin` with an active admin assignment at the
+--                      context hospital and no active platform grant, under
+--                      `hospital` scope (AdminScopeService: hospital scope);
+--   'platform_admin'   role `admin` with an active platform grant and no admin
+--                      assignment, under `platform` scope;
+-- else NULL (a patient, any other role, a doctor out of standing, any other
+-- scope). The API compares `user.role` to the system codes exactly, so a
+-- custom role is NULL here too.
+CREATE OR REPLACE FUNCTION app_rls.controlled_access_actor_ctx(ctx_scope text, ctx_hospital uuid, ctx_user uuid)
+RETURNS text
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $fn$
+  SELECT CASE
+    WHEN ctx_user IS NULL OR NOT EXISTS (
+           SELECT 1 FROM public.users u WHERE u.id = ctx_user AND u.status = 'active' AND u.deleted_at IS NULL)
+      THEN NULL
+    WHEN ctx_scope = 'hospital' AND ctx_hospital IS NOT NULL AND EXISTS (
+           SELECT 1 FROM public.users u
+             JOIN public.roles r ON r.id = u.role_id AND r.is_system AND r.code = 'doctor'
+             JOIN public.doctors d ON d.user_id = u.id AND d.deleted_at IS NULL
+                                  AND d.verification_status = 'verified' AND d.practice_status IN ('active', 'vacation')
+             JOIN public.doctor_employments e ON e.doctor_id = d.id AND e.ended_at IS NULL AND e.hospital_id = ctx_hospital
+             JOIN public.hospitals h ON h.id = e.hospital_id AND h.status = 'ACTIVE' AND h.deleted_at IS NULL
+            WHERE u.id = ctx_user)
+      THEN 'clinical_doctor'
+    WHEN NOT EXISTS (SELECT 1 FROM public.users u JOIN public.roles r ON r.id = u.role_id AND r.is_system AND r.code = 'admin'
+                      WHERE u.id = ctx_user)
+      THEN NULL
+    WHEN ctx_scope = 'hospital' AND app_rls.is_active_hospital_admin(ctx_user, ctx_hospital)
+         AND NOT EXISTS (SELECT 1 FROM public.platform_admin_grants g WHERE g.user_id = ctx_user AND g.revoked_at IS NULL)
+      THEN 'hospital_admin'
+    WHEN ctx_scope = 'platform'
+         AND EXISTS (SELECT 1 FROM public.platform_admin_grants g WHERE g.user_id = ctx_user AND g.revoked_at IS NULL)
+         AND NOT EXISTS (SELECT 1 FROM public.hospital_role_assignments a JOIN public.roles r ON r.id = a.role_id
+                          WHERE a.user_id = ctx_user AND a.revoked_at IS NULL AND r.code = 'admin')
+      THEN 'platform_admin'
+    ELSE NULL
+  END
+$fn$;
+REVOKE ALL ON FUNCTION app_rls.controlled_access_actor_ctx(text, uuid, uuid) FROM PUBLIC;
+
+-- Server clock: every time the application stamps (start of a window, a
+-- decision, a revocation, a review, the re-authentication) must be "now" —
+-- the application writes `new Date()` — within this clock-skew tolerance
+-- between the application host and the database. A tolerance, not a policy
+-- value: it stops dormant (future-dated) grants and back/forward-dated
+-- decisions, and allows nothing the API does not do.
+CREATE OR REPLACE FUNCTION app_rls.controlled_access_is_now(p_at timestamptz) RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog AS $fn$
+  SELECT p_at IS NOT NULL
+     AND p_at BETWEEN statement_timestamp() - interval '5 minutes' AND statement_timestamp() + interval '5 minutes'
+$fn$;
+REVOKE ALL ON FUNCTION app_rls.controlled_access_is_now(timestamptz) FROM PUBLIC;
+
+-- Category vocabulary (DATA_CATEGORIES in controlled-access.schema.ts), and
+-- never NULL: the evidence row always names what it covers.
+ALTER TABLE public.exceptional_access_grants
+  DROP CONSTRAINT IF EXISTS exceptional_access_grants_categories_vocabulary_check,
+  ADD CONSTRAINT exceptional_access_grants_categories_vocabulary_check
+    CHECK (categories IS NOT NULL
+           AND categories <@ ARRAY['identity', 'records', 'labs', 'prescriptions', 'allergies']::varchar(40)[]);
+ALTER TABLE public.information_requests
+  DROP CONSTRAINT IF EXISTS information_requests_items_vocabulary_check,
+  ADD CONSTRAINT information_requests_items_vocabulary_check
+    CHECK (requested_items IS NOT NULL AND approved_items IS NOT NULL
+           AND requested_items <@ ARRAY['identity', 'records', 'labs', 'prescriptions', 'allergies']::varchar(40)[]
+           AND approved_items <@ ARRAY['identity', 'records', 'labs', 'prescriptions', 'allergies']::varchar(40)[]);
 
 DO $grant_existing$
 DECLARE g record;
@@ -80,7 +174,9 @@ BEGIN
      WHERE p.oid = 'app_rls.scope()'::regprocedure
        AND a.privilege_type = 'EXECUTE' AND a.grantee <> 0 AND a.grantee <> p.proowner
   LOOP
-    EXECUTE format('GRANT EXECUTE ON FUNCTION app_rls.is_active_hospital_admin(uuid, uuid) TO %s', g.role);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION app_rls.is_active_hospital_admin(uuid, uuid), '
+                   'app_rls.controlled_access_actor_ctx(text, uuid, uuid), '
+                   'app_rls.controlled_access_is_now(timestamptz) TO %s', g.role);
   END LOOP;
 END
 $grant_existing$;
@@ -91,6 +187,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 DECLARE
   is_system boolean;
   actor uuid;
+  actor_kind text;
 BEGIN
   IF NOT row_security_active(TG_RELID) THEN
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
@@ -105,6 +202,24 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NOT is_system AND NEW.requester_user_id IS DISTINCT FROM actor THEN
       RAISE EXCEPTION 'exceptional_access_grants: the requester must be the acting user' USING ERRCODE = '42501';
+    END IF;
+    IF NOT is_system THEN
+      -- Eligibility, as the API decides it (no new policy): Emergency Override
+      -- for a doctor in clinical standing only; Exceptional Access for such a
+      -- doctor, a Hospital Admin for its own hospital, or a Platform Admin.
+      actor_kind := app_rls.controlled_access_actor_ctx(app_rls.scope(), app_rls.current_hospital_id(), actor);
+      IF actor_kind IS NULL
+         OR NOT (actor_kind = 'clinical_doctor'
+                 OR (NEW.kind = 'EXCEPTIONAL' AND actor_kind = 'platform_admin')
+                 OR (NEW.kind = 'EXCEPTIONAL' AND actor_kind = 'hospital_admin'
+                     AND NEW.hospital_id = app_rls.current_hospital_id())) THEN
+        RAISE EXCEPTION 'exceptional_access_grants: the acting user is not eligible for % access', NEW.kind
+          USING ERRCODE = '42501';
+      END IF;
+      -- Re-authentication happens in the request that creates the grant.
+      IF NOT app_rls.controlled_access_is_now(NEW.reauthenticated_at) THEN
+        RAISE EXCEPTION 'exceptional_access_grants: re-authentication must be current' USING ERRCODE = '23514';
+      END IF;
     END IF;
     IF NEW.approver_user_id IS NOT NULL OR NEW.decided_at IS NOT NULL OR NEW.decision_note IS NOT NULL
        OR NEW.revoked_at IS NOT NULL OR NEW.revoked_by IS NOT NULL
@@ -125,6 +240,10 @@ BEGIN
       IF NEW.expires_at > NEW.starts_at + make_interval(mins => NEW.duration_minutes) THEN
         RAISE EXCEPTION 'exceptional_access_grants: the window exceeds the requested duration' USING ERRCODE = '23514';
       END IF;
+      IF NOT is_system AND NOT app_rls.controlled_access_is_now(NEW.starts_at) THEN
+        RAISE EXCEPTION 'exceptional_access_grants: an Emergency Override starts now (no dormant grant)'
+          USING ERRCODE = '23514';
+      END IF;
     ELSE
       RAISE EXCEPTION 'exceptional_access_grants: a grant is created PENDING (or ACTIVE for an Emergency Override)'
         USING ERRCODE = '23514';
@@ -144,7 +263,7 @@ BEGIN
     RAISE EXCEPTION 'exceptional_access_grants: the grant''s kind, requester, patient, hospital, reason and duration are immutable'
       USING ERRCODE = '23514';
   END IF;
-  IF NOT (NEW.categories <@ OLD.categories) THEN
+  IF NEW.categories IS NULL OR NOT (NEW.categories <@ OLD.categories) THEN
     RAISE EXCEPTION 'exceptional_access_grants: categories may only narrow' USING ERRCODE = '23514';
   END IF;
   IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
@@ -168,6 +287,11 @@ BEGIN
                           OR NOT app_rls.is_active_hospital_admin(actor, NEW.hospital_id)) THEN
       RAISE EXCEPTION 'exceptional_access_grants: only the hospital''s own Hospital Admin decides, as themselves'
         USING ERRCODE = '42501';
+    END IF;
+    -- A decision is made now; an approval's window starts now (no dormant or back-dated grant).
+    IF NOT is_system AND (NOT app_rls.controlled_access_is_now(NEW.decided_at)
+                          OR (NEW.status = 'ACTIVE' AND NOT app_rls.controlled_access_is_now(NEW.starts_at))) THEN
+      RAISE EXCEPTION 'exceptional_access_grants: a decision, and an approved window, start now' USING ERRCODE = '23514';
     END IF;
   ELSIF OLD.status = 'PENDING' AND NEW.status IN ('ACTIVE', 'REJECTED') THEN
     RAISE EXCEPTION 'exceptional_access_grants: a decision names its decider' USING ERRCODE = '23514';
@@ -200,6 +324,9 @@ BEGIN
       RAISE EXCEPTION 'exceptional_access_grants: only the requester or the hospital''s admin revokes, as themselves'
         USING ERRCODE = '42501';
     END IF;
+    IF NOT is_system AND NOT app_rls.controlled_access_is_now(NEW.revoked_at) THEN
+      RAISE EXCEPTION 'exceptional_access_grants: a revocation is made now' USING ERRCODE = '23514';
+    END IF;
   END IF;
 
   -- retrospective review: once, on an Emergency Override, by the hospital's admin
@@ -219,6 +346,9 @@ BEGIN
       RAISE EXCEPTION 'exceptional_access_grants: only the hospital''s own Hospital Admin reviews, as themselves'
         USING ERRCODE = '42501';
     END IF;
+    IF NOT is_system AND NOT app_rls.controlled_access_is_now(NEW.reviewed_at) THEN
+      RAISE EXCEPTION 'exceptional_access_grants: a review is made now' USING ERRCODE = '23514';
+    END IF;
   END IF;
   RETURN NEW;
 END
@@ -231,6 +361,7 @@ LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 DECLARE
   is_system boolean;
   actor uuid;
+  actor_kind text;
 BEGIN
   IF NOT row_security_active(TG_RELID) THEN
     IF TG_OP = 'DELETE' THEN RETURN OLD; END IF;
@@ -245,6 +376,19 @@ BEGIN
   IF TG_OP = 'INSERT' THEN
     IF NOT is_system AND NEW.requester_user_id IS DISTINCT FROM actor THEN
       RAISE EXCEPTION 'information_requests: the requester must be the acting user' USING ERRCODE = '42501';
+    END IF;
+    IF NOT is_system THEN
+      -- As `requesterHospital()`: a doctor in standing or a Hospital Admin asks
+      -- from its context hospital; a Platform Admin from no hospital.
+      actor_kind := app_rls.controlled_access_actor_ctx(app_rls.scope(), app_rls.current_hospital_id(), actor);
+      IF actor_kind IS NULL THEN
+        RAISE EXCEPTION 'information_requests: the acting user is not eligible to request information'
+          USING ERRCODE = '42501';
+      END IF;
+      IF NEW.requester_hospital_id IS DISTINCT FROM
+         (CASE WHEN actor_kind = 'platform_admin' THEN NULL ELSE app_rls.current_hospital_id() END) THEN
+        RAISE EXCEPTION 'information_requests: the requesting hospital is the acting context''s' USING ERRCODE = '42501';
+      END IF;
     END IF;
     IF NEW.status <> 'PENDING' OR cardinality(NEW.approved_items) > 0 OR NEW.decided_by IS NOT NULL
        OR NEW.decided_at IS NOT NULL OR NEW.decision_note IS NOT NULL OR NEW.share_expires_at IS NOT NULL
@@ -285,11 +429,14 @@ BEGIN
       RAISE EXCEPTION 'information_requests: only the owning hospital''s Hospital Admin decides, as themselves'
         USING ERRCODE = '42501';
     END IF;
+    IF NOT is_system AND NOT app_rls.controlled_access_is_now(NEW.decided_at) THEN
+      RAISE EXCEPTION 'information_requests: a decision is made now' USING ERRCODE = '23514';
+    END IF;
   ELSIF OLD.status = 'PENDING' AND NEW.status IN ('APPROVED', 'REJECTED') THEN
     RAISE EXCEPTION 'information_requests: a decision names its decider' USING ERRCODE = '23514';
   END IF;
 
-  IF OLD.status <> 'PENDING' AND NOT (NEW.approved_items <@ OLD.approved_items) THEN
+  IF OLD.status <> 'PENDING' AND (NEW.approved_items IS NULL OR NOT (NEW.approved_items <@ OLD.approved_items)) THEN
     RAISE EXCEPTION 'information_requests: approved items may only narrow' USING ERRCODE = '23514';
   END IF;
   IF OLD.status = 'PENDING' AND NEW.status IN ('PENDING', 'REJECTED', 'REVOKED') AND cardinality(NEW.approved_items) > 0 THEN

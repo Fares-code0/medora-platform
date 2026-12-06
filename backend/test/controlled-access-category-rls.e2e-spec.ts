@@ -58,6 +58,10 @@ const ids = {
   otherB: randomUUID(),
   staffA: randomUUID(),
   adminA: randomUUID(),
+  adminB: randomUUID(),
+  suspendedAdminA: randomUUID(),
+  doctorB: randomUUID(),
+  employmentB: randomUUID(),
   allergyPA: randomUUID(),
   allergyQA: randomUUID(),
   allergyPC: randomUUID(),
@@ -99,6 +103,12 @@ const ctx = {
   other: (): Context => ({ scope: 'hospital', hospitalId: ids.hospitalB, userId: ids.otherB }),
   staffA: (): Context => ({ scope: 'hospital', hospitalId: ids.hospitalA, userId: ids.staffA }),
   adminA: (): Context => ({ scope: 'hospital', hospitalId: ids.hospitalA, userId: ids.adminA }),
+  adminB: (): Context => ({ scope: 'hospital', hospitalId: ids.hospitalB, userId: ids.adminB }),
+  suspendedAdminA: (): Context => ({
+    scope: 'hospital',
+    hospitalId: ids.hospitalA,
+    userId: ids.suspendedAdminA,
+  }),
   system: (): Context => ({ scope: 'system' }),
 };
 
@@ -224,10 +234,30 @@ beforeAll(async () => {
   await seedUser(ids.otherB, 'othb', 'doctor');
   await seedUser(ids.staffA, 'stfa', 'doctor');
   await seedUser(ids.adminA, 'adma', 'admin');
-  await owner.query(
-    `INSERT INTO hospital_role_assignments (user_id, hospital_id, role_id)
-     SELECT $1, $2, r.id FROM roles r WHERE r.code = 'admin'`,
+  await seedUser(ids.adminB, 'admb', 'admin');
+  await seedUser(ids.suspendedAdminA, 'susa', 'admin');
+  for (const [user, hospital] of [
     [ids.adminA, ids.hospitalA],
+    [ids.adminB, ids.hospitalB],
+    [ids.suspendedAdminA, ids.hospitalA],
+  ] as const) {
+    await owner.query(
+      `INSERT INTO hospital_role_assignments (user_id, hospital_id, role_id)
+       SELECT $1, $2, r.id FROM roles r WHERE r.code = 'admin'`,
+      [user, hospital],
+    );
+  }
+  await owner.query(`UPDATE users SET status = 'suspended' WHERE id = $1`, [ids.suspendedAdminA]);
+  // The requester is a doctor in clinical standing at hospital B (verified, employed there).
+  await owner.query(
+    `INSERT INTO doctors (id, user_id, full_name, specialty, license_number, contact_email, contact_phone,
+                          verification_status, updated_at)
+     VALUES ($1, $2, 'Bgi Doctor', 'GP', $3, $4, '+1 555 000 0002', 'verified', now())`,
+    [ids.doctorB, ids.requesterB, `LIC-BGI-${tag}`, `doctor.${tag}@bgi.e2e.test`],
+  );
+  await owner.query(
+    `INSERT INTO doctor_employments (id, doctor_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())`,
+    [ids.employmentB, ids.doctorB, ids.hospitalB],
   );
   for (const [id, patient, hospital, hmr] of [
     [ids.allergyPA, ids.patientP, ids.hospitalA, ids.hmrPA],
@@ -265,9 +295,13 @@ afterAll(async () => {
     patients,
   ]);
   await owner.query('DELETE FROM patients WHERE id = ANY($1::uuid[])', [patients]);
-  await owner.query('DELETE FROM hospital_role_assignments WHERE user_id = $1', [ids.adminA]);
+  await owner.query('DELETE FROM hospital_role_assignments WHERE user_id = ANY($1::uuid[])', [
+    [ids.adminA, ids.adminB, ids.suspendedAdminA],
+  ]);
+  await owner.query('DELETE FROM doctor_employments WHERE id = $1', [ids.employmentB]);
+  await owner.query('DELETE FROM doctors WHERE id = $1', [ids.doctorB]);
   await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [
-    [ids.requesterB, ids.otherB, ids.staffA, ids.adminA],
+    [ids.requesterB, ids.otherB, ids.staffA, ids.adminA, ids.adminB, ids.suspendedAdminA],
   ]);
   await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [
     [ids.hospitalA, ids.hospitalB, ids.hospitalC],
@@ -373,7 +407,8 @@ describe('category-scoped controlled access (20261206161000)', () => {
     expect(legacy.rows).toEqual([]);
     const scoped = await owner.query<{ t: string; c: string }>(
       `SELECT tablename AS t, substring(qual from 'has_controlled_category_access_ctx\\(.*''(\\w+)''::text\\)') AS c
-         FROM pg_policies WHERE schemaname = 'public' AND qual ~ 'has_controlled_category_access_ctx' ORDER BY 1`,
+         FROM pg_policies WHERE schemaname = 'public' AND qual ~ 'has_controlled_category_access_ctx'
+          AND policyname = tablename || '_read' ORDER BY 1`,
     );
     expect(scoped.rows).toEqual([
       { t: 'hospital_medical_records', c: 'identity' },
@@ -382,6 +417,23 @@ describe('category-scoped controlled access (20261206161000)', () => {
       { t: 'patient_allergies', c: 'allergies' },
       { t: 'prescriptions', c: 'prescriptions' },
     ]);
+    // Any other policy that admits rows through controlled access (e.g. the
+    // clinical-actor restriction of ADR-053, when deployed) uses its table's category.
+    const expected: Record<string, string> = Object.fromEntries(
+      scoped.rows.map((row) => [row.t, row.c]),
+    );
+    const others = await owner.query<{ t: string; c: string }>(
+      `SELECT tablename AS t, substring(qual from 'has_controlled_category_access_ctx\\(.*''(\\w+)''::text\\)') AS c
+         FROM pg_policies WHERE schemaname = 'public' AND qual ~ 'has_controlled_category_access_ctx'
+          AND policyname <> tablename || '_read'`,
+    );
+    for (const row of others.rows) expect(row.c, row.t).toBe(expected[row.t]);
+  });
+
+  it('a Hospital Admin holding an approved grant reads only its category (the exceptional path survives any clinical-actor restriction)', async () => {
+    await clearGrants();
+    await grant({ categories: ['allergies'], requesterId: ids.adminB });
+    expect(await visible(ctx.adminB())).toEqual(['allergyPA']);
   });
 });
 
@@ -394,15 +446,19 @@ describe('the grant lifecycle guard (20261206162000)', () => {
       status: string;
       approver?: string | null;
       minutes?: number;
+      startsIn?: string;
+      reauthenticatedAt?: string;
+      categories?: string[];
     },
   ) =>
     client.query(
       `INSERT INTO exceptional_access_grants
          (kind, requester_user_id, hospital_id, patient_id, hospital_medical_record_id, categories, reason, status,
           requires_approval, approver_user_id, reauthenticated_at, duration_minutes, starts_at, expires_at, updated_at)
-       VALUES ($1, $2, $3, $4, $5, ARRAY['allergies'], 'Unconscious patient, emergency', $6::text, $7, $8::uuid, now(), 30,
-               CASE WHEN $6::text = 'ACTIVE' THEN now() END,
-               CASE WHEN $6::text = 'ACTIVE' THEN now() + make_interval(mins => $9::int) END, now())
+       VALUES ($1, $2, $3, $4, $5, $12::varchar[], 'Unconscious patient, emergency', $6::text, $7, $8::uuid,
+               coalesce($10::timestamptz, now()), 30,
+               CASE WHEN $6::text = 'ACTIVE' THEN now() + $11::interval END,
+               CASE WHEN $6::text = 'ACTIVE' THEN now() + $11::interval + make_interval(mins => $9::int) END, now())
        RETURNING id`,
       [
         values.kind,
@@ -414,6 +470,9 @@ describe('the grant lifecycle guard (20261206162000)', () => {
         values.kind === 'EXCEPTIONAL',
         values.approver ?? null,
         values.minutes ?? 30,
+        values.reauthenticatedAt ?? null,
+        values.startsIn ?? '0 seconds',
+        values.categories ?? ['allergies'],
       ],
     );
 
@@ -458,6 +517,97 @@ describe('the grant lifecycle guard (20261206162000)', () => {
         }),
       ),
     ).rejects.toThrow(/exceeds the requested duration/);
+  });
+
+  it('no dormant grant: an Emergency Override starting in the future is refused (server clock)', async () => {
+    await clearGrants();
+    await expect(
+      as(ctx.requester(), (client) =>
+        insertGrant(client, {
+          requesterId: ids.requesterB,
+          kind: 'EMERGENCY',
+          status: 'ACTIVE',
+          startsIn: '1 year',
+        }),
+      ),
+    ).rejects.toThrow(/starts now \(no dormant grant\)/);
+    await expect(
+      as(ctx.requester(), (client) =>
+        insertGrant(client, {
+          requesterId: ids.requesterB,
+          kind: 'EMERGENCY',
+          status: 'ACTIVE',
+          startsIn: '-1 day',
+        }),
+      ),
+    ).rejects.toThrow(/starts now \(no dormant grant\)/);
+  });
+
+  it('re-authentication must be current: a stale reauthenticated_at is refused', async () => {
+    await expect(
+      as(ctx.requester(), (client) =>
+        insertGrant(client, {
+          requesterId: ids.requesterB,
+          kind: 'EMERGENCY',
+          status: 'ACTIVE',
+          reauthenticatedAt: '2000-01-01T00:00:00Z',
+        }),
+      ),
+    ).rejects.toThrow(/re-authentication must be current/);
+  });
+
+  it('eligibility mirrors the API: no Emergency Override by a doctor out of standing, an admin, or a patient', async () => {
+    const emergencyAs = (context: Context, requesterId: string) =>
+      as(context, (client) =>
+        insertGrant(client, { requesterId, kind: 'EMERGENCY', status: 'ACTIVE' }),
+      );
+    // a doctor-role account with no verified doctor record / employment (no clinical standing)
+    await expect(emergencyAs(ctx.other(), ids.otherB)).rejects.toThrow(
+      /not eligible for EMERGENCY/,
+    );
+    // a Hospital Admin
+    await expect(emergencyAs(ctx.adminB(), ids.adminB)).rejects.toThrow(
+      /not eligible for EMERGENCY/,
+    );
+    // the requesting doctor, but under a context other than its own hospital
+    await expect(
+      emergencyAs(
+        { scope: 'hospital', hospitalId: ids.hospitalC, userId: ids.requesterB },
+        ids.requesterB,
+      ),
+    ).rejects.toThrow(/not eligible for EMERGENCY/);
+    // patient scope writes no grant row at all
+    await expect(
+      emergencyAs({ scope: 'patient', userId: ids.requesterB }, ids.requesterB),
+    ).rejects.toThrow(/not eligible|row-level security/);
+    // a Hospital Admin may ask for EXCEPTIONAL (pending) only at its own hospital, as the API allows
+    await expect(
+      as(ctx.adminB(), (client) =>
+        insertGrant(client, { requesterId: ids.adminB, kind: 'EXCEPTIONAL', status: 'PENDING' }),
+      ),
+    ).rejects.toThrow(/not eligible for EXCEPTIONAL/);
+  });
+
+  it('categories: never NULL, never outside the API vocabulary', async () => {
+    await clearGrants();
+    await expect(
+      as(ctx.requester(), (client) =>
+        insertGrant(client, {
+          requesterId: ids.requesterB,
+          kind: 'EMERGENCY',
+          status: 'ACTIVE',
+          categories: ['bogus'],
+        }),
+      ),
+    ).rejects.toThrow(/categories_vocabulary_check/);
+    const live = await grant({ kind: 'EMERGENCY', categories: ['allergies'] });
+    await expect(
+      as(ctx.requester(), (client) =>
+        client.query('UPDATE exceptional_access_grants SET categories = NULL WHERE id = $1', [
+          live,
+        ]),
+      ),
+    ).rejects.toThrow(/categories may only narrow|categories_vocabulary_check/);
   });
 
   it('renewal denied: the requester cannot extend a live grant, nor reopen an expired one', async () => {
@@ -544,6 +694,21 @@ describe('the grant lifecycle guard (20261206162000)', () => {
         ),
       ),
     ).rejects.toThrow(/exceeds the requested duration/);
+    // a suspended admin (assignment still unrevoked) cannot approve
+    await expect(approve(ctx.suspendedAdminA(), ids.suspendedAdminA)).rejects.toThrow(
+      /only the hospital's own Hospital Admin decides/,
+    );
+    // an approval cannot be dated ahead (dormant grant)
+    await expect(
+      as(ctx.adminA(), (client) =>
+        client.query(
+          `UPDATE exceptional_access_grants SET status = 'ACTIVE', approver_user_id = $2, decided_at = now(),
+                  starts_at = now() + interval '5 years', expires_at = now() + interval '5 years 20 minutes'
+            WHERE id = $1`,
+          [pending, ids.adminA],
+        ),
+      ),
+    ).rejects.toThrow(/an approved window, start now/);
     expect((await approve(ctx.adminA(), ids.adminA)).rowCount).toBe(1);
     expect(await visible(ctx.requester())).toEqual(['allergyPA']);
     await expect(
@@ -633,7 +798,11 @@ describe('the grant lifecycle guard (20261206162000)', () => {
 describe('the information-request lifecycle guard (20261206162000)', () => {
   it('a request is created PENDING by its requester; decided once by the owning admin; never extended', async () => {
     await clearGrants();
-    const insert = (status: string, requesterId: string) =>
+    const insert = (
+      status: string,
+      requesterId: string,
+      requesterHospital: string = ids.hospitalB,
+    ) =>
       as(ctx.requester(), (client) =>
         client.query<{ id: string }>(
           `INSERT INTO information_requests
@@ -645,12 +814,24 @@ describe('the information-request lifecycle guard (20261206162000)', () => {
                    CASE WHEN $6::text = 'APPROVED' THEN $7::uuid END,
                    CASE WHEN $6::text = 'APPROVED' THEN now() END, now())
            RETURNING id`,
-          [requesterId, ids.hospitalB, ids.hospitalA, ids.patientP, ids.hmrPA, status, ids.adminA],
+          [
+            requesterId,
+            requesterHospital,
+            ids.hospitalA,
+            ids.patientP,
+            ids.hmrPA,
+            status,
+            ids.adminA,
+          ],
         ),
       );
     await expect(insert('APPROVED', ids.requesterB)).rejects.toThrow(/created PENDING, undecided/);
     await expect(insert('PENDING', ids.otherB)).rejects.toThrow(
       /the requester must be the acting user/,
+    );
+    // the requesting hospital is the acting context's, never another
+    await expect(insert('PENDING', ids.requesterB, ids.hospitalC)).rejects.toThrow(
+      /the requesting hospital is the acting context's/,
     );
     const id = (await insert('PENDING', ids.requesterB)).rows[0]?.id ?? '';
 

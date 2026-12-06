@@ -45,8 +45,14 @@
 --  3. `app_rls.clinical_visible`, which no policy calls any more (20261205191000
 --     inlined it), is redefined without the uncategorised disjunct, so a future
 --     policy written with it does not reopen the gap.
---  4. Asserts: no policy references `has_controlled_access` any more; exactly
---     the five read policies use the category helper, each with its category;
+--     The same rewrite applies to EVERY policy on those five tables, so a
+--     restrictive policy that admits a non-clinical actor "only through
+--     controlled access" (20261206100000, global hospital policy, when it is
+--     deployed first) keeps that path, category-aware; on the other tables
+--     that path is removed (deny by default), as for the permissive policy.
+--  4. Asserts: no policy references `has_controlled_access` any more; the five
+--     `<t>_read` policies use the category helper with their category, and no
+--     policy uses it with another table's category;
 --     20261205192000's three catalog checks still hold; no self-comparison.
 --
 -- Unchanged: own-hospital, patient and system visibility; writes (controlled
@@ -112,7 +118,12 @@ BEGIN
               AND (coalesce(qual, '') || ' ' || coalesce(with_check, '')) ~ 'app_rls\.has_controlled_access'
   LOOP
     category := category_of ->> r.tablename;
-    IF category IS NOT NULL AND r.policyname = r.tablename || '_read' THEN
+    -- Every policy on a categorised table keeps controlled access, now
+    -- category-aware: the permissive `<t>_read`, and any restrictive policy
+    -- that admits rows "only through controlled access" (e.g. a clinical-actor
+    -- restriction added before this migration runs) — that exception is kept,
+    -- not dropped, and narrowed to the table's category.
+    IF category IS NOT NULL THEN
       replacement := 'app_rls.has_controlled_category_access_ctx(( SELECT app_rls.current_user_id() AS current_user_id), \1, \2, '
                      || quote_literal(category) || '::text)';
       q := regexp_replace(r.qual, call_re, replacement, 'g');
@@ -171,12 +182,18 @@ BEGIN
      AND p.qual ~ ('app_rls\.has_controlled_category_access_ctx\(\( SELECT app_rls\.current_user_id\(\) AS current_user_id\), (\w+\.)?patient_id, (\w+\.)?hospital_id, ''' || m.cat || '''::text\)');
   IF n <> 5 THEN RAISE EXCEPTION 'category_rls: expected 5 category-scoped read policies, found %', n; END IF;
 
-  SELECT string_agg(tablename || '.' || policyname, ', ') INTO bad FROM pg_policies
-   WHERE schemaname = 'public'
-     AND (coalesce(qual, '') || ' ' || coalesce(with_check, '')) ~ 'has_controlled_category_access_ctx'
-     AND (policyname <> tablename || '_read'
-          OR tablename NOT IN ('hospital_medical_records', 'medical_records', 'lab_orders', 'prescriptions', 'patient_allergies'));
-  IF bad IS NOT NULL THEN RAISE EXCEPTION 'category_rls: unexpected category-scoped policies: %', bad; END IF;
+  -- every use of the category helper is on a categorised table, with that table's category
+  SELECT string_agg(p.tablename || '.' || p.policyname, ', ') INTO bad FROM pg_policies p
+    LEFT JOIN (VALUES ('hospital_medical_records', 'identity'), ('medical_records', 'records'), ('lab_orders', 'labs'),
+                      ('prescriptions', 'prescriptions'), ('patient_allergies', 'allergies')) AS m(t, cat)
+      ON p.tablename = m.t
+   WHERE p.schemaname = 'public'
+     AND (coalesce(p.qual, '') || ' ' || coalesce(p.with_check, '')) ~ 'has_controlled_category_access_ctx'
+     AND (m.cat IS NULL
+          OR regexp_replace(coalesce(p.qual, '') || ' ' || coalesce(p.with_check, ''),
+                            'has_controlled_category_access_ctx\([^)]*\)[^)]*\), (\w+\.)?patient_id, (\w+\.)?hospital_id, ''' || m.cat || '''::text\)', '', 'g')
+             ~ 'has_controlled_category_access_ctx');
+  IF bad IS NOT NULL THEN RAISE EXCEPTION 'category_rls: category helper used off its table''s category: %', bad; END IF;
 
   -- 20261205192000's checks
   SELECT string_agg(tablename || '.' || policyname, ', ') INTO bad FROM pg_policies
