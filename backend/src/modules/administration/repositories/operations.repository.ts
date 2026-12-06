@@ -25,7 +25,6 @@ export const QUEUE_SELECT = {
   ticket: true,
   patientId: true,
   patientName: true,
-  reason: true,
   priority: true,
   enqueuedAt: true,
   estimatedMinutes: true,

@@ -447,7 +447,10 @@ function toQueueView(row: QueueRow, now: Date) {
     // nobody can be called from is not a queue.
     patientMrn: row.patient === null ? null : maskMrn(row.patient.publicId),
     patientName: row.patientName,
-    reason: row.reason,
+    // ADR-054: the visit reason is withheld from every queue reader
+    // (reception, hospital admin). The key stays, empty, so a client that
+    // still renders it shows a blank rather than failing.
+    reason: '',
     priority: QUEUE_PRIORITY_TO_WIRE[row.priority],
     enqueuedAt: row.enqueuedAt.toISOString(),
     // Derived from timestamps, never stored.
