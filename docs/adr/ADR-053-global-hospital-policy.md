@@ -2,10 +2,12 @@
 
 - **Status:** Accepted (owner decisions D1 and D9, 2026-12). Registered in `docs/DECISIONS.md` by the lead.
 - **Date:** 2026-12-06
-- **Migrations:** `20261206100000_global_hospital_policy`, `20261206101000_remaining_rls`
+- **Migrations:** `20261206100000_global_hospital_policy`, `20261206101000_remaining_rls`,
+  `20261206102000_reports_bookmarks_backups_rls`
 - **Pre-apply check:** `backend/prisma/roles/ghp-preapply-check.sql`
 - **Rollbacks:** `backend/prisma/rollbacks/20261206100000_global_hospital_policy.down.sql`,
-  `backend/prisma/rollbacks/20261206101000_remaining_rls.down.sql`
+  `backend/prisma/rollbacks/20261206101000_remaining_rls.down.sql`,
+  `backend/prisma/rollbacks/20261206102000_reports_bookmarks_backups_rls.down.sql`
 - **Builds on:** ADR-042 (multi-hospital tenancy), ADR-047 (hospital-scoped authorization), the signed tenant
   context of `20261205190000`–`20261205194000`, `CLINICAL_EXPOSURE_MATRIX.md` (2026-11-30).
 
@@ -111,8 +113,32 @@ Reference/catalogue data (no tenant data; no change): `_conventions_reference`, 
 `drug_interactions`, `holidays`, `icd_codes`, `insurance_providers`, `lab_analyte_specs`, `lab_test_catalogue`,
 `medication_monographs`, `medication_strengths`, `medications`, `policies`, `specialties`, `visit_types`.
 `legacy_clinical_entries`: RLS with no permissive policy (owner only, `20261205145000`), unchanged. Per-user or
-platform data that is not hospital data, left for a follow-up (see Blocked): `backups`, `incident_bookmarks`,
-`saved_reports`, `scheduled_reports`, `scheduled_report_runs`, `doctor_specialties`.
+platform data: `backups`, `incident_bookmarks`, `saved_reports`, `scheduled_reports` and `scheduled_report_runs`
+are now covered (section 5); `doctor_specialties` (a join of the global doctor directory to the specialty
+catalogue, no hospital or patient column) remains without a policy, with `doctors` and `specialties`.
+
+### 5. Reports, incident bookmarks and backups (owner decisions, 2026-12-06)
+
+`20261206102000_reports_bookmarks_backups_rls`. No hospital column exists on these tables; "the correct hospital"
+is the hospital the owner is staff of (`app_rls.identity_staff_of_hospital`, any doctor employment, staff
+affiliation or hospital-admin assignment) when the context is `hospital` scope, and the platform administrator
+themselves in `platform` scope. Role-based access is the database copy of the API's permission
+(`app_rls.holds_permission_ctx`: role grants plus user overrides; the API's locks, ceilings and standing only
+narrow further).
+
+| Table | Rule |
+|---|---|
+| `saved_reports`, `scheduled_reports` | owner only, `appointments.manageOwn` (the `ReportsController` permission), hospital/platform scope; `system` for background work |
+| `scheduled_report_runs` | read as the parent report's owner; write `system` only (no application path writes runs yet) |
+| `report_exports` | existing "via files" hospital policy, plus a RESTRICTIVE owner boundary (requester, same permission; `system`) |
+| `incident_bookmarks` | owner only, `logs.view` (the `IncidentBookmarkController` permission), hospital/platform scope; `system` |
+| `backups` | `system`, or `platform` scope for a user with an ACTIVE `platform_admin_grants` row; never a hospital scope or a Hospital Admin |
+
+Incident participants: the schema has no incident-participant model (a bookmark has `owner_id` and a free-text
+`incident_ref`). None was invented: bookmarks are owner-only until the owner defines who a participant is.
+Backups reuse the existing model: `/platform-settings/*` requires `settings.manageSystem` (admin role only), and
+platform scope itself requires an active, audited platform administrator grant (OD-07); the database re-checks
+that grant.
 
 ## Blocked — owner input needed
 
@@ -125,9 +151,9 @@ platform data that is not hospital data, left for a follow-up (see Blocked): `ba
    unaffiliated doctor/staff row, per scope.
 3. **Hospital-scope access without a user id**, and a patient's own booking (which runs in `hospital` scope with
    the patient's user id): treated as today (not restricted by the clinical-actor rule). Needed: confirmation.
-4. **Per-user report tables** (`saved_reports`, `scheduled_reports`, `scheduled_report_runs`,
-   `incident_bookmarks`) and `backups`: owner-only/self policies need the report scheduler moved to
-   `runAsSystem`; needed: confirmation that these are user-private and the retention of their runs.
+4. **(Decided 2026-12-06, see section 5.)** Per-user report tables, bookmarks and backups are now confined. Still
+   open: the retention of scheduled-report runs, and the future report scheduler/exporter must run under
+   `runAsSystem` (nothing in the application reads or writes them outside a request today).
 5. **Exceptional access by a Hospital Admin** (exposure matrix Q5) and the category-unlimited database read under
    a grant (D2): break-glass workstream; documented, not changed.
 
@@ -139,3 +165,55 @@ platform data that is not hospital data, left for a follow-up (see Blocked): `ba
   before); it is no longer copied into new custom roles.
 - Rollback restores the previous behaviour exactly (rollback files above); the application changes are correct
   with or without the migrations.
+
+## Rationale
+
+Every hospital shares one mandatory minimum baseline; a hospital may be stricter, never weaker. A database rule
+is the last line of defence when a service, a query or SQL run as the runtime role is wrong, so each rule the API
+already enforces has a database copy that a test proves with a restricted role, not by reading policy text.
+Tenant isolation is mandatory, and neither a Hospital Admin nor a Platform Admin acquires clinical access by
+being an administrator. Ambiguous tables stay restrictive (deny) rather than guessing an ownership rule.
+
+## Scope
+
+In: the category ceilings and platform-only capabilities for roles, the clinical-actor rule on the clinical
+content tables, RLS on the eight D9 tables, and the six report/bookmark/backup tables (section 5).
+Out: laboratory/pharmacy/nurse table lists, hospital-filtered `doctors`/`staff_members`, incident participants,
+FORCE ROW LEVEL SECURITY, exceptional access (break-glass workstream), the report exporter/scheduler itself.
+
+## Implementation status
+
+Implemented on branch `claude/global-hospital-policy-rls` (PR #196), verified on disposable databases only:
+migrations `20261206100000`, `20261206101000`, `20261206102000` with down files; restricted-runtime-role tests in
+`backend/test/global-hospital-policy-rls.e2e-spec.ts` (cross-hospital denial, owner-only bookmarks and reports,
+backups closed to every hospital user and open to an active platform operator); `schedule-lease.e2e-spec.ts`
+updated to the approved state (RLS enabled, `system` policy). Tenant-owned table audit: every table with a
+`hospital_id` or `patient_id` column has RLS and a permissive policy except `legacy_clinical_entries` (deny-all by
+design); no table uses FORCE (RLS_DESIGN.md Appendix A). Not complete: see Outstanding owner decisions. The
+rls-inventory, rls-proposal, rls-runtime-role and rls-patient-clinical-files specs run against `medora_test` and
+are run centrally.
+
+## Security implications
+
+- A Hospital Admin can no longer read or write `backups`, other users' bookmarks or reports, or any clinical
+  content; platform scope without an active grant also reads no backup.
+- The database role-check for reports and bookmarks is a floor, not the API's full check: a role holding the
+  permission but failing the API's standing rule is stopped by the API, not by RLS.
+- `system` scope sees all rows of these tables; callers of `runAsSystem` are reviewed in
+  `tenant-scope-callsites.spec.ts`. This migration adds none.
+- Rolling back `20261206102000` re-opens all six tables to any SQL run as the runtime role (down file warns).
+
+## Outstanding owner decisions
+
+1. Who is an "incident participant" (needs a model before a bookmark can be shared).
+2. Retention of scheduled-report runs and of report exports.
+3. FORCE ROW LEVEL SECURITY on the owner role (would subject migrations/seeds to policies).
+4. Items 1 to 3 and 5 of "Blocked" above.
+5. Whether a hospital-scope user without a hospital employment/affiliation record may keep own saved reports
+   (today: no).
+
+## Production rollout pending
+
+**Yes.** Nothing here is deployed. The migrations have run only on disposable databases. Production rollout needs
+the pre-apply check (`ghp-preapply-check.sql`), the runtime role provisioned, and the application changes released
+with the migrations.

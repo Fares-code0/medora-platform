@@ -752,3 +752,320 @@ describe('catalog invariants (20261205192000) still hold', () => {
     expect(missing.rows).toEqual([]);
   });
 });
+
+// ── Reports, incident bookmarks and backups (20261206102000, ADR-053) ──────
+describe('reports, incident bookmarks and backups (owner decisions, ADR-053)', () => {
+  const x = {
+    adminHB: id(),
+    assignA: id(),
+    assignB: id(),
+    grantPA: id(),
+    savedDoc: id(),
+    savedRecep: id(),
+    scheduledDoc: id(),
+    runDoc: id(),
+    bookmarkAdmin: id(),
+    bookmarkAdminB: id(),
+    backup: id(),
+    exportDoc: id(),
+    adminOff: id(),
+    bookmarkOff: id(),
+    customRole: id(),
+    customUser: id(),
+  };
+  const adminB = (): Context => ({ scope: 'hospital', hospitalId: ids.hospitalB, userId: x.adminHB });
+
+  beforeAll(async () => {
+    await seedUser(x.adminHB, 'hb', 'admin');
+    const adminRole = (await owner.query<{ id: string }>(`SELECT id FROM roles WHERE code = 'admin'`)).rows[0]!.id;
+    for (const [row, user, hospital] of [
+      [x.assignA, ids.adminHA, ids.hospitalA],
+      [x.assignB, x.adminHB, ids.hospitalB],
+    ] as const) {
+      await owner.query(
+        `INSERT INTO hospital_role_assignments (id, user_id, hospital_id, role_id) VALUES ($1, $2, $3, $4)`,
+        [row, user, hospital, adminRole],
+      );
+    }
+    await owner.query(
+      `INSERT INTO platform_admin_grants (id, user_id, reason) VALUES ($1, $2, 'ghp e2e platform operator')`,
+      [x.grantPA, ids.adminPA],
+    );
+    // A REVOKED grant (the last active one cannot be revoked): the platform scope alone is not enough.
+    await owner.query(
+      `INSERT INTO platform_admin_grants (user_id, reason, revoked_at) VALUES ($1, 'ghp e2e revoked operator', now())`,
+      [x.adminHB],
+    );
+    // A disabled administrator who still holds an unrevoked grant, with a bookmark.
+    await seedUser(x.adminOff, 'off', 'admin');
+    await owner.query(`UPDATE users SET status = 'inactive' WHERE id = $1`, [x.adminOff]);
+    await owner.query(`INSERT INTO platform_admin_grants (user_id, reason) VALUES ($1, 'ghp e2e disabled operator')`, [x.adminOff]);
+    await owner.query(`INSERT INTO incident_bookmarks (id, owner_id, name, updated_at) VALUES ($1, $2, 'off bookmark', now())`, [x.bookmarkOff, x.adminOff]);
+    // A custom role bound to hospital A, derived from doctor, granted the reports permission.
+    await owner.query(
+      `INSERT INTO roles (id, code, label, is_system, base_role_id, hospital_id, updated_at)
+       SELECT $1, $2, 'Policy bound doctor', false, r.id, $3, now() FROM roles r WHERE r.code = 'doctor'`,
+      [x.customRole, customCodes[1], ids.hospitalA],
+    );
+    await owner.query(
+      `INSERT INTO role_permissions (role_id, permission_id) SELECT $1, p.id FROM permissions p WHERE p.code = 'appointments.manageOwn'`,
+      [x.customRole],
+    );
+    await seedUser(x.customUser, 'cust', customCodes[1]!);
+    await owner.query(
+      `INSERT INTO saved_reports (id, owner_id, name, category, updated_at) VALUES ($1, $2, 'doc report', 'appointments', now())`,
+      [x.savedDoc, ids.doctorUserA],
+    );
+    await owner.query(
+      `INSERT INTO saved_reports (id, owner_id, name, category, updated_at) VALUES ($1, $2, 'recep report', 'appointments', now())`,
+      [x.savedRecep, ids.receptionUser],
+    );
+    await owner.query(
+      `INSERT INTO scheduled_reports (id, owner_id, name, category, frequency, recipients, next_run_at, updated_at)
+       VALUES ($1, $2, 'doc schedule', 'appointments', 'weekly', ARRAY['a@ghp.e2e.test'], now() + interval '1 day', now())`,
+      [x.scheduledDoc, ids.doctorUserA],
+    );
+    await owner.query(
+      `INSERT INTO scheduled_report_runs (id, scheduled_report_id, ran_at, status) VALUES ($1, $2, now(), 'sent')`,
+      [x.runDoc, x.scheduledDoc],
+    );
+    await owner.query(
+      `INSERT INTO incident_bookmarks (id, owner_id, name, updated_at) VALUES ($1, $2, 'ha bookmark', now()), ($3, $4, 'hb bookmark', now())`,
+      [x.bookmarkAdmin, ids.adminHA, x.bookmarkAdminB, x.adminHB],
+    );
+    await owner.query(
+      `INSERT INTO backups (id, label, size_mb, kind, storage_ref) VALUES ($1, 'ghp backup', 1.0, 'manual', 'ghp/ref')`,
+      [x.backup],
+    );
+  }, 60_000);
+
+  afterAll(async () => {
+    if (owner === undefined) return;
+    await owner.query('DELETE FROM backups WHERE id = $1', [x.backup]);
+    await owner.query('DELETE FROM incident_bookmarks WHERE id = ANY($1::uuid[])', [[x.bookmarkAdmin, x.bookmarkAdminB]]);
+    await owner.query('DELETE FROM scheduled_report_runs WHERE id = $1', [x.runDoc]);
+    await owner.query('DELETE FROM scheduled_reports WHERE id = $1', [x.scheduledDoc]);
+    await owner.query('DELETE FROM saved_reports WHERE id = ANY($1::uuid[])', [[x.savedDoc, x.savedRecep]]);
+    // The platform grant is append-only: it leaves with its user (cascade) in the file-level cleanup.
+    await owner.query('DELETE FROM hospital_role_assignments WHERE id = ANY($1::uuid[])', [[x.assignA, x.assignB]]);
+    await owner.query('DELETE FROM incident_bookmarks WHERE id = $1', [x.bookmarkOff]);
+    await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[x.adminHB, x.adminOff, x.customUser]]);
+    await owner.query('DELETE FROM role_permissions WHERE role_id = $1', [x.customRole]);
+    await owner.query('DELETE FROM roles WHERE id = $1', [x.customRole]);
+  });
+
+  it('enables RLS with a policy and the signed-context guard on all five tables', async () => {
+    const catalog = await owner.query<{ relname: string; policies: string }>(
+      `SELECT c.relname, (SELECT string_agg(p.polname, ',' ORDER BY p.polname) FROM pg_policy p WHERE p.polrelid = c.oid) AS policies
+         FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relrowsecurity
+          AND c.relname IN ('saved_reports', 'scheduled_reports', 'scheduled_report_runs', 'incident_bookmarks', 'backups')
+        ORDER BY 1`,
+    );
+    expect(catalog.rows.map((r) => r.relname)).toEqual([
+      'backups', 'incident_bookmarks', 'saved_reports', 'scheduled_report_runs', 'scheduled_reports',
+    ]);
+    for (const row of catalog.rows) expect(row.policies, row.relname).toContain('signed_tenant_context');
+  });
+
+  it('shows a saved or scheduled report to its owner only, in the owner’s hospital', async () => {
+    expect(await rows(doctorA(), 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(1);
+    expect(await rows(doctorA(), 'SELECT 1 FROM scheduled_reports WHERE id = $1', [x.scheduledDoc])).toBe(1);
+    expect(await rows(doctorA(), 'SELECT 1 FROM scheduled_report_runs WHERE id = $1', [x.runDoc])).toBe(1);
+    // another user of the same hospital
+    expect(await rows(reception(), 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(0);
+    expect(await rows(reception(), 'SELECT 1 FROM scheduled_reports WHERE id = $1', [x.scheduledDoc])).toBe(0);
+    expect(await rows(reception(), 'SELECT 1 FROM scheduled_report_runs WHERE id = $1', [x.runDoc])).toBe(0);
+    // a user with no staffing record at the context hospital reaches nothing, not even their own row
+    expect(await rows(reception(), 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedRecep])).toBe(0);
+    // administrators do not read other people's reports
+    for (const context of [hospitalAdmin, platformAdmin]) {
+      expect(await rows(context(), 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(0);
+    }
+    // no context, patient scope
+    expect(await rows(null, 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(0);
+    expect(await rows({ scope: 'patient', patientId: ids.patientA, userId: ids.doctorUserA }, 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(0);
+    expect(await rows(system(), 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(1);
+  });
+
+  it('denies reports across hospitals, for reads and writes', async () => {
+    // the owner presenting another hospital's context is not staff there
+    const crossHospital: Context = { scope: 'hospital', hospitalId: ids.hospitalB, userId: ids.doctorUserA };
+    expect(await rows(crossHospital, 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(0);
+    expect(await rows(crossHospital, 'SELECT 1 FROM scheduled_reports WHERE id = $1', [x.scheduledDoc])).toBe(0);
+    expect(await rows(doctorB(), 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(0);
+    expect(await rows(doctorB(), `UPDATE saved_reports SET name = 'x' WHERE id = $1`, [x.savedDoc])).toBe(0);
+    expect(await rows(doctorB(), 'DELETE FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(0);
+    expect(
+      await outcome(
+        crossHospital,
+        `INSERT INTO saved_reports (owner_id, name, category, updated_at) VALUES ($1, 'x', 'appointments', now())`,
+        [ids.doctorUserA],
+      ),
+    ).toBe('42501');
+    expect(
+      await outcome(
+        doctorA(),
+        `INSERT INTO saved_reports (owner_id, name, category, updated_at) VALUES ($1, 'x', 'appointments', now())`,
+        [ids.receptionUser],
+      ),
+    ).toBe('42501');
+  });
+
+  it('lets the owner write own reports, and gives no role without the permission any access', async () => {
+    expect(
+      await outcome(
+        doctorA(),
+        `INSERT INTO saved_reports (owner_id, name, category, updated_at) VALUES ($1, 'mine', 'appointments', now())`,
+        [ids.doctorUserA],
+      ),
+    ).toBe('ok');
+    expect(await rows(doctorA(), `UPDATE saved_reports SET name = 'renamed' WHERE id = $1`, [x.savedDoc])).toBe(1);
+    // The admin role does not hold `appointments.manageOwn`: not even their own report.
+    expect(
+      await outcome(
+        hospitalAdmin(),
+        `INSERT INTO saved_reports (owner_id, name, category, updated_at) VALUES ($1, 'x', 'appointments', now())`,
+        [ids.adminHA],
+      ),
+    ).toBe('42501');
+  });
+
+  it('lets only the system scope write a report run', async () => {
+    expect(
+      await outcome(doctorA(), `INSERT INTO scheduled_report_runs (scheduled_report_id, ran_at, status) VALUES ($1, now(), 'sent')`, [x.scheduledDoc]),
+    ).toBe('42501');
+    expect(
+      await outcome(system(), `INSERT INTO scheduled_report_runs (scheduled_report_id, ran_at, status) VALUES ($1, now(), 'sent')`, [x.scheduledDoc]),
+    ).toBe('ok');
+    expect(await rows(doctorA(), 'DELETE FROM scheduled_report_runs WHERE id = $1', [x.runDoc])).toBe(0);
+  });
+
+  it('adds an owner boundary to report exports', async () => {
+    // Existing hospital policy (via files) still applies; the new restrictive
+    // policy means a user can never read or create an export they do not own.
+    const fileId = id();
+    await owner.query(
+      `INSERT INTO files (id, storage_key, original_name, mime_type, size_bytes, checksum_sha256, kind, hospital_id)
+       VALUES ($1, $2, 'export.csv', 'text/csv', 1, repeat('b', 64), 'verification_document', $3)`,
+      [fileId, `ghp/${tag}/export.csv`, ids.hospitalA],
+    );
+    try {
+      await owner.query(
+        `INSERT INTO report_exports (id, requested_by, category, format, status, file_id, completed_at) VALUES ($1, $2, 'appointments', 'csv', 'ready', $3, now())`,
+        [x.exportDoc, ids.doctorUserA, fileId],
+      );
+      expect(await rows(doctorA(), 'SELECT 1 FROM report_exports WHERE id = $1', [x.exportDoc])).toBe(1);
+      expect(await rows(reception(), 'SELECT 1 FROM report_exports WHERE id = $1', [x.exportDoc])).toBe(0);
+      expect(await rows(hospitalAdmin(), 'SELECT 1 FROM report_exports WHERE id = $1', [x.exportDoc])).toBe(0);
+      expect(await rows(doctorB(), 'SELECT 1 FROM report_exports WHERE id = $1', [x.exportDoc])).toBe(0);
+      expect(await rows(system(), 'SELECT 1 FROM report_exports WHERE id = $1', [x.exportDoc])).toBe(1);
+    } finally {
+      await owner.query('DELETE FROM report_exports WHERE id = $1', [x.exportDoc]);
+      await owner.query('DELETE FROM files WHERE id = $1', [fileId]);
+    }
+  });
+
+  it('shows an incident bookmark to its owner only — not to another user, even a Hospital Admin of the same hospital', async () => {
+    expect(await rows(hospitalAdmin(), 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(1);
+    expect(await rows(grantedAdmin(), 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(0);
+    expect(await rows(doctorA(), 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(0);
+    expect(await rows(platformAdmin(), 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(0);
+    expect(await rows(hospitalAdmin(), 'SELECT 1 FROM incident_bookmarks')).toBe(1);
+    expect(await rows(null, 'SELECT 1 FROM incident_bookmarks')).toBe(0);
+    expect(await rows(system(), 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(1);
+  });
+
+  it('denies incident bookmarks across hospitals, for reads and writes', async () => {
+    const crossHospital: Context = { scope: 'hospital', hospitalId: ids.hospitalB, userId: ids.adminHA };
+    expect(await rows(crossHospital, 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(0);
+    expect(await rows(adminB(), 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(0);
+    expect(await rows(adminB(), 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdminB])).toBe(1);
+    expect(await rows(adminB(), `UPDATE incident_bookmarks SET name = 'x' WHERE id = $1`, [x.bookmarkAdmin])).toBe(0);
+    expect(await rows(adminB(), 'DELETE FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(0);
+    expect(await outcome(crossHospital, `INSERT INTO incident_bookmarks (owner_id, name, updated_at) VALUES ($1, 'x', now())`, [ids.adminHA])).toBe('42501');
+    // and nobody can create a bookmark in someone else's name
+    expect(await outcome(hospitalAdmin(), `INSERT INTO incident_bookmarks (owner_id, name, updated_at) VALUES ($1, 'x', now())`, [x.adminHB])).toBe('42501');
+    expect(await outcome(hospitalAdmin(), `INSERT INTO incident_bookmarks (owner_id, name, updated_at) VALUES ($1, 'mine', now())`, [ids.adminHA])).toBe('ok');
+    // `logs.view` is required: a doctor cannot keep bookmarks even of their own
+    expect(await outcome(doctorA(), `INSERT INTO incident_bookmarks (owner_id, name, updated_at) VALUES ($1, 'mine', now())`, [ids.doctorUserA])).toBe('42501');
+  });
+
+  it('keeps backups from every hospital user, including a Hospital Admin', async () => {
+    for (const context of [hospitalAdmin, adminB, grantedAdmin, doctorA, reception]) {
+      expect(await rows(context(), 'SELECT 1 FROM backups WHERE id = $1', [x.backup])).toBe(0);
+      expect(await rows(context(), `UPDATE backups SET label = 'x' WHERE id = $1`, [x.backup])).toBe(0);
+      expect(await rows(context(), 'DELETE FROM backups WHERE id = $1', [x.backup])).toBe(0);
+      expect(
+        await outcome(context(), `INSERT INTO backups (label, size_mb, kind, storage_ref) VALUES ('x', 1.0, 'manual', 'r')`),
+      ).toBe('42501');
+    }
+    expect(await rows(null, 'SELECT 1 FROM backups')).toBe(0);
+    expect(await rows({ scope: 'patient', patientId: ids.patientA, userId: ids.doctorUserA }, 'SELECT 1 FROM backups')).toBe(0);
+    expect(await rows({ scope: 'self', userId: ids.adminPA }, 'SELECT 1 FROM backups')).toBe(0);
+  });
+
+  it('still lets the authorised platform path read and write backups', async () => {
+    expect(await rows(platformAdmin(), 'SELECT 1 FROM backups WHERE id = $1', [x.backup])).toBe(1);
+    expect(await rows(system(), 'SELECT 1 FROM backups WHERE id = $1', [x.backup])).toBe(1);
+    expect(
+      await outcome(platformAdmin(), `INSERT INTO backups (label, size_mb, kind, storage_ref) VALUES ('p', 1.0, 'manual', 'r')`),
+    ).toBe('ok');
+  });
+
+  it('requires an ACTIVE platform administrator grant, not just the platform scope', async () => {
+    // a platform-scope context for an account that holds no grant (or whose grant was revoked)
+    expect(await rows({ scope: 'platform', userId: ids.adminHA }, 'SELECT 1 FROM backups WHERE id = $1', [x.backup])).toBe(0);
+    expect(await rows({ scope: 'platform', userId: x.adminHB }, 'SELECT 1 FROM backups WHERE id = $1', [x.backup])).toBe(0);
+  });
+
+  it('stops an ex-employee: ended employment or revoked assignment no longer reaches own reports or bookmarks', async () => {
+    expect(await rows(doctorA(), 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(1);
+    expect(await rows(hospitalAdmin(), 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(1);
+    await owner.query(`UPDATE doctor_employments SET ended_at = now() WHERE id = $1`, [ids.employmentA]);
+    await owner.query(`UPDATE hospital_role_assignments SET revoked_at = now() WHERE id = $1`, [x.assignA]);
+    try {
+      expect(await rows(doctorA(), 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(0);
+      expect(await rows(doctorA(), 'SELECT 1 FROM scheduled_reports WHERE id = $1', [x.scheduledDoc])).toBe(0);
+      expect(await outcome(doctorA(), `INSERT INTO saved_reports (owner_id, name, category, updated_at) VALUES ($1, 'x', 'appointments', now())`, [ids.doctorUserA])).toBe('42501');
+      expect(await rows(hospitalAdmin(), 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(0);
+      expect(await outcome(hospitalAdmin(), `INSERT INTO incident_bookmarks (owner_id, name, updated_at) VALUES ($1, 'x', now())`, [ids.adminHA])).toBe('42501');
+    } finally {
+      await owner.query(`UPDATE doctor_employments SET ended_at = NULL WHERE id = $1`, [ids.employmentA]);
+      await owner.query(`UPDATE hospital_role_assignments SET revoked_at = NULL WHERE id = $1`, [x.assignA]);
+    }
+    expect(await rows(doctorA(), 'SELECT 1 FROM saved_reports WHERE id = $1', [x.savedDoc])).toBe(1);
+  });
+
+  it('counts a hospital-bound custom role only at its own hospital', async () => {
+    const holds = async (hospital: string | null) =>
+      (await owner.query<{ h: boolean }>(`SELECT app_rls.holds_permission_ctx($1, $2, 'appointments.manageOwn') AS h`, [x.customUser, hospital])).rows[0]!.h;
+    expect(await holds(ids.hospitalA)).toBe(true);
+    expect(await holds(ids.hospitalB)).toBe(false);
+    expect(await holds(null)).toBe(false);
+    // a system role is not hospital-bound
+    expect(
+      (await owner.query<{ h: boolean }>(`SELECT app_rls.holds_permission_ctx($1, $2, 'appointments.manageOwn') AS h`, [ids.doctorUserA, ids.hospitalB])).rows[0]!.h,
+    ).toBe(true);
+  });
+
+  it('requires an active Platform Administrator in platform scope — for own rows and for backups', async () => {
+    // platform scope, but no grant: own bookmark and backups are unreachable
+    expect(await rows({ scope: 'platform', userId: ids.adminHA }, 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdmin])).toBe(0);
+    expect(await rows({ scope: 'platform', userId: ids.adminHA }, 'SELECT 1 FROM backups')).toBe(0);
+    // revoked grant
+    expect(await rows({ scope: 'platform', userId: x.adminHB }, 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkAdminB])).toBe(0);
+    // disabled account with an unrevoked grant
+    const off: Context = { scope: 'platform', userId: x.adminOff };
+    expect(await rows(off, 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkOff])).toBe(0);
+    expect(await rows(off, 'SELECT 1 FROM backups WHERE id = $1', [x.backup])).toBe(0);
+    expect(await outcome(off, `INSERT INTO backups (label, size_mb, kind, storage_ref) VALUES ('x', 1.0, 'manual', 'r')`)).toBe('42501');
+    // the same account, reactivated, is a platform operator again
+    await owner.query(`UPDATE users SET status = 'active' WHERE id = $1`, [x.adminOff]);
+    try {
+      expect(await rows(off, 'SELECT 1 FROM backups WHERE id = $1', [x.backup])).toBe(1);
+      expect(await rows(off, 'SELECT 1 FROM incident_bookmarks WHERE id = $1', [x.bookmarkOff])).toBe(1);
+    } finally {
+      await owner.query(`UPDATE users SET status = 'inactive' WHERE id = $1`, [x.adminOff]);
+    }
+  });
+});
