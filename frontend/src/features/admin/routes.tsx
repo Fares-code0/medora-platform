@@ -27,7 +27,7 @@ type SectionLoader = () => Promise<{ Component: ComponentType }>;
  * The sections a live build serves from the Medora API (FE-10.10) are
  * declared with `liveSection()` (Appointment Oversight), or as a literal
  * `selectService({ mock, http })` where a seeded demo screen remains for the
- * demo build (Announcements, System Logs).
+ * demo build (Announcements, Templates, System Logs).
  * Every `section()` is built over a seeded demo store, so a live build routes
  * it to "Not connected yet" instead — see `demoOnly`. Doctors and Platform
  * Settings are declared by hand below and connect their own way.
@@ -246,10 +246,25 @@ export const adminRoutes: readonly RouteObject[] = [
     const { PoliciesSection } = await import('./sections/PoliciesSection');
     return { Component: PoliciesSection };
   }),
-  section('templates', 'admin.section.templates', async () => {
-    const { TemplatesSection } = await import('./sections/TemplatesSection');
-    return { Component: TemplatesSection };
-  }),
+  /*
+   * Document Templates: live over `/administration/document-templates`. A
+   * literal seam call, like Announcements, so the demo screen is stripped
+   * from a production bundle.
+   */
+  {
+    path: 'templates',
+    handle: { titleKey: 'admin.section.templates' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { TemplatesSection } = await import('./sections/TemplatesSection');
+        return { Component: TemplatesSection };
+      },
+      http: async () => {
+        const { LiveTemplatesSection } = await import('./templates/LiveTemplatesSection');
+        return { Component: LiveTemplatesSection };
+      },
+    }),
+  },
   /*
    * Communication Monitoring (ADM-06B). Same child-route shape as doctors
    * and patients — the viewer is nested under the section so `useMatches()`
