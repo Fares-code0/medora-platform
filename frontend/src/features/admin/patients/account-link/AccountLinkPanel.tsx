@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { useMutation } from '@tanstack/react-query';
 import { Link2, Unlink } from 'lucide-react';
@@ -98,7 +98,18 @@ type Outcome =
   | { readonly kind: 'linked'; readonly result: AccountLinked }
   | { readonly kind: 'unlinked'; readonly result: AccountUnlinked };
 
-export function AccountLinkPanel({ patientId }: { readonly patientId: string }) {
+export function AccountLinkPanel({
+  patientId,
+  subject,
+}: {
+  readonly patientId: string;
+  /**
+   * The record being linked, as the desk identified it (masked). Shown in the
+   * link and unlink dialogs so the final confirmation names the record and a
+   * desk cannot act on the wrong patient by mistake (#125).
+   */
+  readonly subject?: ReactNode;
+}) {
   const t = useT();
   const can = useCan();
   const { toast } = useToast();
@@ -256,6 +267,7 @@ export function AccountLinkPanel({ patientId }: { readonly patientId: string }) 
         }
       >
         <Stack gap={4}>
+          {subject}
           {linkError === null ? null : (
             <Alert variant="error" title={t('accountLink.linkDialog.failed')}>
               {linkError}
@@ -315,7 +327,9 @@ export function AccountLinkPanel({ patientId }: { readonly patientId: string }) 
         cancelLabel={t('accountLink.unlinkDialog.cancel')}
         tone="destructive"
         loading={unlink.isPending}
-      />
+      >
+        {subject}
+      </ConfirmationDialog>
     </Card>
   );
 }

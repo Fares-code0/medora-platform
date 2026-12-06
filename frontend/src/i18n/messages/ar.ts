@@ -2292,4 +2292,16 @@ export const ar: Messages = {
   'hospitalAdmin.error.network': 'تعذّر الوصول إلى Medora. تحقّق من اتصالك وحاول مرة أخرى.',
   'hospitalAdmin.error.session': 'انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة.',
   'hospitalAdmin.error.server': 'حدث خطأ من جهتنا. حاول مرة أخرى بعد قليل.',
+  // Hospital Admin: patient account linking (#125)
+  'hospitalAdmin.nav.accountLinking': 'ربط الحسابات',
+  'hospitalAdmin.accountLinking.title': 'ربط حسابات المرضى',
+  'hospitalAdmin.accountLinking.caption': 'اربط حساب المريض في تطبيق Medora بسجله في هذا المستشفى، باستخدام الرمز الذي يعرضه المريض في المكتب.',
+  'hospitalAdmin.accountLinking.drawerTitle': 'ربط حساب المريض',
+  'hospitalAdmin.accountLinking.checkTitle': 'تحقّق من الشخص، لا من الشاشة',
+  'hospitalAdmin.accountLinking.checkBody': 'المعرّفات مخفية جزئيًا. تحقّق من هوية المريض بوثيقة رسمية حضوريًا، وتأكد أن هذا سجله قبل الربط. لا يمكن ربط إلا مريض تربطه بمستشفاك علاقة سريرية؛ الحجز وحده لا يكفي.',
+  'hospitalAdmin.accountLinking.selectHint': 'اختر مريضًا لربط حسابه في التطبيق أو إلغاء ربطه.',
+  'hospitalAdmin.accountLinking.patientId': 'معرّف المريض',
+  'hospitalAdmin.accountLinking.name': 'الاسم (مخفي جزئيًا)',
+  'hospitalAdmin.accountLinking.mrn': 'رقم السجل الطبي (مخفي جزئيًا)',
+  'hospitalAdmin.accountLinking.dateOfBirth': 'تاريخ الميلاد (مخفي جزئيًا)',
 };
