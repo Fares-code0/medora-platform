@@ -9,7 +9,9 @@ import { Button } from '@/components/ui';
 import { findContactForPatient } from '@/features/shared-domain/conversations';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
+import { isApiError } from '@/types/api';
 import { cn } from '@/utils/cn';
 
 import {
@@ -49,6 +51,7 @@ function isFolder(value: string | null): value is MessagingFolder {
 
 export function MessagesPage() {
   const navigate = useNavigate();
+  const t = useT();
   const { conversationId } = useParams<{ conversationId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
   const isLg = useMediaQuery('(min-width: 1024px)');
@@ -229,14 +232,24 @@ export function MessagesPage() {
    * conversations".
    */
   if (conversationsQuery.isError) {
+    // 403: this account has no `messages.send`. Retrying cannot change that.
+    const forbidden =
+      isApiError(conversationsQuery.error) && conversationsQuery.error.kind === 'forbidden';
     return (
       <div className="mx-auto max-w-container-2xl px-3 py-3 md:px-4">
         <h1 className="sr-only">Messages</h1>
-        <ErrorState
-          title="Couldn't load your conversations"
-          error={conversationsQuery.error}
-          onRetry={() => void conversationsQuery.refetch()}
-        />
+        {forbidden ? (
+          <ErrorState
+            title={t('messaging.list.forbidden')}
+            description={t('messaging.list.forbiddenBody')}
+          />
+        ) : (
+          <ErrorState
+            title="Couldn't load your conversations"
+            error={conversationsQuery.error}
+            onRetry={() => void conversationsQuery.refetch()}
+          />
+        )}
       </div>
     );
   }

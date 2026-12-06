@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type * as Providers from '@/app/providers';
 import { AppProviders } from '@/app/providers';
+import { useInternalLinkNavigation } from '@/hooks/useInternalLinkNavigation';
 import { routes } from '@/routes';
 import { envelope, json, stubApi, type StubbedRequest } from '@/test/api-stub';
 
@@ -34,7 +35,10 @@ vi.mock('@/app/providers', async (importOriginal) => {
   };
 });
 
-const LOAD = { timeout: 5_000 };
+// Each wait stays well inside the per-test budget below, so a slow run fails
+// on the wait that stalled, not on the test's own timeout.
+const LOAD = { timeout: 3_000 };
+const TEST_BUDGET = { timeout: 15_000 };
 
 function conversation() {
   return {
@@ -101,7 +105,7 @@ function renderThread() {
   );
 }
 
-describe('MessagesPage — live', () => {
+describe('MessagesPage — live', TEST_BUDGET, () => {
   it('renders the server’s thread and sends with an Idempotency-Key, retrying under the same key', async () => {
     let attempts = 0;
     const { requests } = stubApi({
@@ -181,5 +185,224 @@ describe('MessagesPage — live', () => {
       await screen.findByText(/This conversation is read-only/, undefined, LOAD),
     ).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+  });
+});
+
+/** The shell's in-app link handling, which turns a row's `href` into a route change. */
+function LinkNavigation() {
+  useInternalLinkNavigation();
+  return null;
+}
+
+function renderInbox(path: string = routes.doctor.messages) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <AppProviders>
+        <LinkNavigation />
+        <Routes>
+          <Route path={routes.doctor.messages} element={<MessagesPage />} />
+          <Route path={`${routes.doctor.messages}/:conversationId`} element={<MessagesPage />} />
+        </Routes>
+      </AppProviders>
+    </MemoryRouter>,
+  );
+}
+
+const OTHER = '66666666-6666-4666-8666-666666666666';
+
+describe('MessagesPage — live, end to end', TEST_BUDGET, () => {
+  it('lists the server’s conversations, opens one, and sends into it', async () => {
+    const { requests, unmatched } = stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([conversation()]),
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({ items: [message('m-2', DOC, 'Thanks, received')], nextCursor: null }),
+      [`POST /conversations/${CV}/messages`]: () =>
+        json(envelope(message('m-3', ME, 'On my way')), 201),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    const user = userEvent.setup();
+    renderInbox();
+
+    // Nothing is fetched for a thread before one is opened.
+    const row = await screen.findByRole('listitem', undefined, LOAD);
+    expect(row).toHaveTextContent('Cardiology referral');
+    expect(requests.some((request) => request.path.endsWith('/messages'))).toBe(false);
+
+    await user.click(row);
+    const timeline = await screen.findByLabelText(/Messages with/, undefined, LOAD);
+    expect(await within(timeline).findByText('Thanks, received', undefined, LOAD)).toBeVisible();
+
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'On my way{Enter}');
+    await waitFor(() =>
+      expect(
+        requests.filter(
+          (request) => request.method === 'POST' && request.path.endsWith('/messages'),
+        ),
+      ).toHaveLength(1),
+    );
+    const send = requests.find((request) => request.method === 'POST');
+    expect(send?.path).toBe(`/conversations/${CV}/messages`);
+    expect(send?.body).toEqual({ body: 'On my way' });
+    expect(send?.headers['Idempotency-Key']).toEqual(expect.any(String));
+    expect(screen.queryByText('Not delivered')).not.toBeInTheDocument();
+    expect(unmatched).toEqual([]);
+  });
+
+  it('shows an id outside the caller’s list as not found, without asking for its thread', async () => {
+    const { requests } = stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([conversation()]),
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({ items: [message('m-2', DOC, 'Thanks, received')], nextCursor: null }),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    renderInbox(routes.doctor.conversation(OTHER));
+
+    expect(await screen.findByText('Conversation not found', undefined, LOAD)).toBeVisible();
+    expect(screen.queryByLabelText(/Messages with/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('textbox', { name: 'Message' })).not.toBeInTheDocument();
+    // No thread was read — neither the unknown id nor the listed one.
+    expect(requests.some((request) => request.path.endsWith('/messages'))).toBe(false);
+  });
+
+  it('shows a thread the server answers 404 as not available, with no other thread’s data', async () => {
+    const other = {
+      ...conversation(),
+      id: OTHER,
+      topic: 'Ward round',
+      lastMessage: null,
+    };
+    const { requests } = stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([conversation(), other]),
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({ items: [message('m-2', DOC, 'Private thread body')], nextCursor: null }),
+      [`GET /conversations/${OTHER}/messages`]: () =>
+        json({ message: 'Conversation not found', code: 'not_found' }, 404),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    renderInbox(routes.doctor.conversation(OTHER));
+
+    expect(
+      await screen.findByText('This conversation isn’t available', undefined, LOAD),
+    ).toBeVisible();
+    const timeline = screen.getByLabelText(/Messages with/);
+    expect(within(timeline).queryByText('Private thread body')).not.toBeInTheDocument();
+    expect(within(timeline).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+    // Only the refused id was asked for — once; a 404 is not retried.
+    const threadReads = requests.filter((request) => request.path.endsWith('/messages'));
+    expect(threadReads.map((request) => request.path)).toEqual([
+      `/conversations/${OTHER}/messages`,
+    ]);
+  });
+
+  it('drops what a thread showed once a later read of it is refused', async () => {
+    let threadReads = 0;
+    stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([conversation()]),
+      [`GET /conversations/${CV}/messages`]: () => {
+        threadReads += 1;
+        return threadReads === 1
+          ? envelope({ items: [message('m-2', DOC, 'Private thread body')], nextCursor: null })
+          : json({ message: 'Conversation not found', code: 'not_found' }, 404);
+      },
+      [`POST /conversations/${CV}/messages`]: () =>
+        json(envelope(message('m-3', ME, 'On my way')), 201),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    const user = userEvent.setup();
+    renderThread();
+
+    const timeline = await screen.findByLabelText(/Messages with/, undefined, LOAD);
+    expect(await within(timeline).findByText('Private thread body', undefined, LOAD)).toBeVisible();
+
+    // The send's settle refetches the thread; this time the server refuses it.
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'On my way{Enter}');
+
+    expect(
+      await screen.findByText('This conversation isn’t available', undefined, LOAD),
+    ).toBeVisible();
+    expect(screen.queryByText('Private thread body')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Message' })).toBeDisabled();
+  });
+
+  it('says messaging is not available to an account the server answers 403', async () => {
+    stubApi({
+      'GET /conversations': () => json({ message: 'Forbidden', code: 'forbidden' }, 403),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    renderInbox();
+
+    expect(
+      await screen.findByText('Messaging isn’t available for your account', undefined, LOAD),
+    ).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
+  it('treats a retry the server already applied as sent, not as a second failure', async () => {
+    let attempts = 0;
+    stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([conversation()]),
+      [`GET /conversations/${CV}/messages`]: () => envelope({ items: [], nextCursor: null }),
+      [`POST /conversations/${CV}/messages`]: () => {
+        attempts += 1;
+        return attempts === 1
+          ? json({ message: 'Upstream failed', code: 'server_error', ref: 'r1' }, 500)
+          : json(
+              {
+                message: 'The request with this Idempotency-Key was already applied',
+                code: 'idempotency_request_committed',
+              },
+              409,
+            );
+      },
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    const user = userEvent.setup();
+    renderThread();
+
+    await user.type(
+      await screen.findByRole('textbox', { name: 'Message' }, LOAD),
+      'Follow-up at 3{Enter}',
+    );
+    expect(await screen.findByText('Not delivered', undefined, LOAD)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Retry sending message' }));
+    await waitFor(() => expect(screen.queryByText('Not delivered')).not.toBeInTheDocument());
+    expect(attempts).toBe(2);
+  });
+
+  it('marks an open thread read again when the server reports a new reply in it', async () => {
+    let listCalls = 0;
+    const reads: string[] = [];
+    stubApi({
+      'GET /conversations': (request) => {
+        if (request.query.get('folder') === 'archived') return page([]);
+        listCalls += 1;
+        // Read once → a reply lands (new activity, unread again) → read again → clear.
+        const state =
+          reads.length === 0
+            ? { unreadCount: 1, lastActivityAt: '2026-12-01T10:05:00.000Z' }
+            : reads.length === 1
+              ? { unreadCount: 1, lastActivityAt: '2026-12-01T10:06:00.000Z' }
+              : { unreadCount: 0, lastActivityAt: '2026-12-01T10:06:00.000Z' };
+        return page([{ ...conversation(), ...state }]);
+      },
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({ items: [message('m-2', DOC, 'Thanks, received')], nextCursor: null }),
+      [`POST /conversations/${CV}/read`]: (request) => {
+        reads.push(String((request.body as { messageId: string }).messageId));
+        return envelope({ receipted: 1 });
+      },
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    renderThread();
+
+    await waitFor(() => expect(reads).toHaveLength(2), LOAD);
+    expect(reads).toEqual(['m-2', 'm-2']);
+    expect(listCalls).toBeGreaterThanOrEqual(3);
   });
 });

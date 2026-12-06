@@ -148,6 +148,51 @@ describe('httpMessagingService — reads', () => {
     });
   });
 
+  it('reads the newest page without a cursor, and ends the thread on a null one', async () => {
+    const { requests } = stubApi({
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({
+          items: [messageView(MSG_NEW, DOC, 'Only one', '2026-12-01T10:05:00.000Z')],
+          nextCursor: null,
+        }),
+    });
+    const page = await httpMessagingService.fetchThread(CV, ME);
+    expect(page.nextCursor).toBeNull();
+    expect(requests[0]?.query.has('before')).toBe(false);
+  });
+
+  it('refuses a message status outside the API vocabulary', async () => {
+    stubApi({
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({
+          items: [
+            { ...messageView(MSG_NEW, DOC, 'x', '2026-12-01T10:05:00.000Z'), status: 'seen' },
+          ],
+          nextCursor: null,
+        }),
+    });
+    await expect(httpMessagingService.fetchThread(CV, ME)).rejects.toMatchObject({
+      code: 'malformed_response',
+    });
+  });
+
+  it('passes a 403 on the list (no messages.send) through as forbidden', async () => {
+    stubApi({
+      'GET /conversations': () => json({ message: 'Forbidden', code: 'forbidden' }, 403),
+    });
+    await expect(httpMessagingService.fetchConversations(ME)).rejects.toMatchObject({
+      kind: 'forbidden',
+    });
+  });
+
+  it('reports a dropped connection as a network failure', async () => {
+    // No route: the stub rejects the fetch the way a lost connection does.
+    stubApi({});
+    await expect(httpMessagingService.fetchThread(CV, ME)).rejects.toMatchObject({
+      kind: 'network',
+    });
+  });
+
   it('groups search hits by conversation', async () => {
     const { requests } = stubApi({
       'GET /messages/search': () =>
@@ -243,6 +288,27 @@ describe('httpMessagingService — writes', () => {
     });
     await httpMessagingService.markConversationRead(CV);
     expect(requests[1]).toMatchObject({ method: 'POST', body: { messageId: MSG_NEW } });
+  });
+
+  it('surfaces a refused body’s 422 as a validation error', async () => {
+    stubApi({
+      [`POST /conversations/${CV}/messages`]: () =>
+        json(
+          { message: 'Validation failed', code: 'validation', fieldErrors: { body: ['Too long'] } },
+          422,
+        ),
+    });
+    await expect(
+      httpMessagingService.sendMessage({ conversationId: CV, body: 'x', attempt: 0 }),
+    ).rejects.toMatchObject({ kind: 'validation' });
+  });
+
+  it('sends no read receipt for an empty thread', async () => {
+    const { requests } = stubApi({
+      [`GET /conversations/${CV}/messages`]: () => envelope({ items: [], nextCursor: null }),
+    });
+    await httpMessagingService.markConversationRead(CV);
+    expect(requests.map((request) => request.method)).toEqual(['GET']);
   });
 
   it('patches per-viewer state, and refuses the unread count the API has no field for', async () => {

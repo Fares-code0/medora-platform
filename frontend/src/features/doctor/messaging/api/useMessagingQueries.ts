@@ -3,6 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { createKeyFactory } from '@/api/query-keys';
 import { useAuth } from '@/app/providers';
 import type { ChatMessage } from '@/features/shared-domain/conversations';
+import { isApiError } from '@/types/api';
 
 import type { ConversationPatch, SendMessageInput, ThreadPage } from '../model/messaging-service';
 
@@ -42,6 +43,16 @@ const THREAD_POLL_MS = 15_000;
 /** `GET /messages/search` takes at least two characters (API §9.8). */
 export const MIN_SEARCH_LENGTH = 2;
 
+/**
+ * The server's "this is not yours to read": 404 for a thread the caller is
+ * not in (or that does not exist — the API does not say which), 403 for an
+ * account without `messages.send`. Neither changes on a timer, so a refused
+ * thread stops polling instead of asking again every 15 s.
+ */
+export function isMessagingRefusal(error: unknown): boolean {
+  return isApiError(error) && (error.kind === 'not_found' || error.kind === 'forbidden');
+}
+
 /** The signed-in account, so the transport can tell "me" from a participant. */
 function useViewerId(): string | null {
   return useAuth().user?.id ?? null;
@@ -53,7 +64,7 @@ export function useConversationsQuery() {
     queryKey: [...CONVERSATIONS_KEY, viewerId],
     queryFn: () => service().then((messaging) => messaging.fetchConversations(viewerId)),
     staleTime: 10_000,
-    refetchInterval: LIST_POLL_MS,
+    refetchInterval: (query) => (isMessagingRefusal(query.state.error) ? false : LIST_POLL_MS),
   });
 }
 
@@ -66,7 +77,7 @@ export function useThreadQuery(conversationId: string) {
       service().then((messaging) => messaging.fetchThread(conversationId, viewerId, pageParam)),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
-    refetchInterval: THREAD_POLL_MS,
+    refetchInterval: (query) => (isMessagingRefusal(query.state.error) ? false : THREAD_POLL_MS),
   });
 }
 

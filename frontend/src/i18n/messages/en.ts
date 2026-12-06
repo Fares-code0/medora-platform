@@ -2134,6 +2134,15 @@ export const en = {
   'hospitalAdmin.error.network': 'Medora could not be reached. Check your connection and try again.',
   'hospitalAdmin.error.session': 'Your session has ended. Sign in again to continue.',
   'hospitalAdmin.error.server': 'Something went wrong on our side. Try again in a moment.',
+  'messaging.thread.unavailable': 'This conversation isn’t available',
+  'messaging.thread.unavailableBody': 'It may not exist, or you may not be one of its participants.',
+  'messaging.list.forbidden': 'Messaging isn’t available for your account',
+  'messaging.list.forbiddenBody': 'Your role doesn’t include sending messages. Ask your hospital administrator if you need access.',
+  'messaging.send.notAvailable': 'This conversation isn’t available, so the message wasn’t sent.',
+  'messaging.send.forbidden': 'Your account can’t send messages, so this one wasn’t sent.',
+  'messaging.send.readOnly': 'This conversation is read-only, so the message wasn’t sent.',
+  'messaging.send.invalid': 'The message wasn’t accepted. Check that it isn’t empty or too long.',
+  'messaging.send.inProgress': 'This message is still being sent. Wait a moment, then use Retry.',
 } as const;
 
 /**

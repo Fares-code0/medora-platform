@@ -2292,4 +2292,13 @@ export const ar: Messages = {
   'hospitalAdmin.error.network': 'تعذّر الوصول إلى Medora. تحقّق من اتصالك وحاول مرة أخرى.',
   'hospitalAdmin.error.session': 'انتهت جلستك. سجّل الدخول مرة أخرى للمتابعة.',
   'hospitalAdmin.error.server': 'حدث خطأ من جهتنا. حاول مرة أخرى بعد قليل.',
+  'messaging.thread.unavailable': 'هذه المحادثة غير متاحة',
+  'messaging.thread.unavailableBody': 'ربما لا تكون موجودة، أو لست أحد المشاركين فيها.',
+  'messaging.list.forbidden': 'المراسلة غير متاحة لحسابك',
+  'messaging.list.forbiddenBody': 'لا يتضمّن دورك إرسال الرسائل. اطلب من مسؤول المستشفى منحك الصلاحية إن كنت تحتاجها.',
+  'messaging.send.notAvailable': 'هذه المحادثة غير متاحة، لذا لم تُرسَل الرسالة.',
+  'messaging.send.forbidden': 'لا يمكن لحسابك إرسال الرسائل، لذا لم تُرسَل هذه الرسالة.',
+  'messaging.send.readOnly': 'هذه المحادثة للقراءة فقط، لذا لم تُرسَل الرسالة.',
+  'messaging.send.invalid': 'لم تُقبل الرسالة. تحقّق من أنها ليست فارغة أو طويلة جدًا.',
+  'messaging.send.inProgress': 'لا تزال هذه الرسالة قيد الإرسال. انتظر قليلًا ثم استخدم «إعادة المحاولة».',
 };
