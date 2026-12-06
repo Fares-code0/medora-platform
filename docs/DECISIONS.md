@@ -4994,9 +4994,10 @@ Linking happens at the hospital desk, after an in-person identity check.
 Reach: staff link only records their hospital holds (a Hospital Medical
 Record there, the masked directory's reach, F-08/OD-07). Anything else —
 another hospital's record, an unknown handle, a Platform Admin caller — is
-404. Errors: 422 `link_code_invalid` (unknown, malformed, expired or used,
-indistinguishable), 422 `account_not_patient`, 409 `patient_already_linked`,
-409 `account_already_linked`, 409 `patient_account_not_linked` on unlink.
+404. Errors: every refused link answers 422 `link_code_invalid`, the same
+response as an unknown, malformed, expired or used code (owner decision D3);
+the precise reason is written to the audit log only. 409
+`patient_account_not_linked` on unlink.
 
 `patient_account_link_codes` stores `code_hash` (SHA-256, CHECK
 `^[0-9a-f]{64}$`) and is classified Internal/system in the RLS inventory —
