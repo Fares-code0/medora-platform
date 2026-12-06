@@ -260,6 +260,21 @@ export class AuditRepository {
   }
 
   /**
+   * The audit_logs period the OWNER approved for deleting partitions (ADR-058),
+   * or `null` when deletion is not approved. The database enforces the same
+   * thing inside `drop_audit_events_partition`; this lets the sweep report
+   * rather than attempt a drop it would be refused.
+   */
+  async dropApprovedDays(): Promise<number | null> {
+    const rows = await this.prisma.$queryRaw<{ days: number | null }[]>`
+      SELECT public.audit_partition_drop_days() AS days
+    `;
+
+    return rows[0]?.days ?? null;
+  }
+
+
+  /**
    * Drops one monthly partition.
    *
    * `$executeRawUnsafe` because a table name cannot be a bind parameter.

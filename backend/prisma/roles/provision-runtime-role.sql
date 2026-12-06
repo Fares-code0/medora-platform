@@ -66,7 +66,11 @@ BEGIN
     'public.retention_assert_action_permitted(text, uuid, uuid, uuid)',
     'public.place_legal_hold(text, text, uuid, uuid, text)',
     'public.release_legal_hold(uuid, text)',
-    'public.audit_retention_hold_active()'
+    'public.audit_retention_hold_active()',
+    'public.retention_dry_run_rows(text, timestamptz)',
+    'public.place_platform_legal_hold(text, text, uuid, text)',
+    'public.retention_is_platform_admin(uuid)',
+    'public.audit_partition_drop_days()'
   ] LOOP
     IF to_regprocedure(fn) IS NOT NULL THEN
       EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO __RUNTIME_ROLE__', fn);

@@ -45,6 +45,8 @@ model RetentionSource {
   hospitalColumn String?  @map("hospital_column") @db.VarChar(63)
   patientColumn  String?  @map("patient_column") @db.VarChar(63)
   userColumn     String?  @map("user_column") @db.VarChar(63)
+  /// true only where the deletion path honours legal holds (migration 20261206160000).
+  holdsEnforced  Boolean  @default(false) @map("holds_enforced")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
   policy RetentionPolicy @relation(fields: [category], references: [category], onDelete: Restrict, onUpdate: NoAction)
@@ -63,7 +65,10 @@ model LegalHold {
   /// hospital | patient | user — closed by CHECK.
   subjectType   String    @map("subject_type") @db.VarChar(10)
   subjectId     String    @map("subject_id") @db.Uuid
-  hospitalId    String    @map("hospital_id") @db.Uuid
+  /// NULL only for a platform-scope hold (CHECK legal_holds_scope_check, migration 20261206160000).
+  hospitalId    String?   @map("hospital_id") @db.Uuid
+  /// hospital | platform — hospital scope needs hospital_id, platform scope forbids it (CHECK).
+  scope         String    @default("hospital") @db.VarChar(10)
   reason        String    @db.VarChar(500)
   placedBy      String    @map("placed_by") @db.Uuid
   placedAt      DateTime  @default(now()) @map("placed_at") @db.Timestamptz(3)

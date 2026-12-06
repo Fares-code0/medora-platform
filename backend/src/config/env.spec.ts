@@ -80,6 +80,19 @@ describe('loadEnv (RM M3.1)', () => {
     expect(env.SECURITY_LOCKOUT_MINUTES).toBe(15);
   });
 
+  it('keeps audit partition deletion OFF unless the value is exactly "true" (fail-safe)', () => {
+    setEnv({});
+    expect(loadEnv().AUDIT_PARTITION_DROP_ENABLED).toBe(false);
+    for (const value of ['', 'TRUE', 'True', '1', 'yes', 'on', 'tru', ' true', 'true ', 'false', 'null']) {
+      resetEnvForTesting();
+      setEnv({ AUDIT_PARTITION_DROP_ENABLED: value });
+      expect(loadEnv().AUDIT_PARTITION_DROP_ENABLED, JSON.stringify(value)).toBe(false);
+    }
+    resetEnvForTesting();
+    setEnv({ AUDIT_PARTITION_DROP_ENABLED: 'true' });
+    expect(loadEnv().AUDIT_PARTITION_DROP_ENABLED).toBe(true);
+  });
+
   it('names the missing variable in the error message', () => {
     setEnv({ DATABASE_URL: undefined });
 

@@ -28,9 +28,54 @@ export interface RetentionReportRow {
   /** null while the policy has no approved period: there is no candidate set. */
   readonly candidates: number | null;
   readonly oldestAt: Date | null;
+  /** What a future job would do with the candidates: the approved action, else `none`. */
+  readonly proposedAction: string;
+  /** `category` (category-wide flag), `rows` (some rows are held by a hold), or `none`. */
+  readonly holdStatus: 'category' | 'rows' | 'none';
+  /** Why the category/source is or is not eligible. Never names a record. */
+  readonly reason: string;
+}
+
+/**
+ * Candidate records are reported as COUNTS (never row content or ids): that is what the dry run
+ * is allowed to see. The proposed action and the reason are derived from the policy state alone.
+ */
+export function describeEligibility(input: {
+  policyState: string;
+  policyAction: string | null;
+  categoryLegalHold: boolean;
+  held: number;
+  candidates: number | null;
+}): Pick<RetentionReportRow, 'proposedAction' | 'holdStatus' | 'reason'> {
+  const holdStatus = input.categoryLegalHold ? 'category' : input.held > 0 ? 'rows' : 'none';
+  if (input.policyState === 'external') {
+    return { proposedAction: 'none', holdStatus, reason: 'ineligible: held outside the application; the application has no action on it' };
+  }
+  if (input.policyState === 'retain') {
+    return { proposedAction: 'none', holdStatus, reason: 'ineligible: the category is set to retain' };
+  }
+  if (input.policyState !== 'approved') {
+    return { proposedAction: 'none', holdStatus, reason: 'ineligible: no approved action and period (pending owner approval)' };
+  }
+  const proposedAction = input.policyAction ?? 'none';
+  if (input.categoryLegalHold) {
+    return { proposedAction, holdStatus, reason: 'ineligible: the whole category is under legal hold' };
+  }
+  const candidates = input.candidates ?? 0;
+  return {
+    proposedAction,
+    holdStatus,
+    reason:
+      candidates > 0
+        ? `eligible: ${candidates} record(s) older than the approved period${input.held > 0 ? `; ${input.held} held record(s) excluded by legal hold` : ''}`
+        : input.held > 0
+          ? 'ineligible: every record past the period is excluded by a legal hold, or none is old enough'
+          : 'ineligible: no record is older than the approved period',
+  };
 }
 
 interface RawRow {
+  policy_action: string | null;
   category: string;
   evaluation_id: string;
   run_key: string;
@@ -66,7 +111,7 @@ export class RetentionService {
 
   async report(evaluationId: string): Promise<RetentionReportRow[]> {
     const rows = await this.prisma.$queryRaw<RawRow[]>`
-      SELECT e.category, e.id AS evaluation_id, e.run_key, e.evaluated_at, e.policy_state,
+      SELECT e.category, e.id AS evaluation_id, e.run_key, e.evaluated_at, e.policy_state, e.policy_action,
              e.category_legal_hold, i.hospital_id, i.source_table, i.total_count, i.held_count,
              i.candidate_count, i.oldest_at
         FROM public.retention_evaluations e
@@ -86,6 +131,54 @@ export class RetentionService {
       held: Number(row.held_count),
       candidates: row.candidate_count === null ? null : Number(row.candidate_count),
       oldestAt: row.oldest_at,
+      ...describeEligibility({
+        policyState: row.policy_state,
+        policyAction: row.policy_action,
+        categoryLegalHold: row.category_legal_hold,
+        held: Number(row.held_count),
+        candidates: row.candidate_count === null ? null : Number(row.candidate_count),
+      }),
     }));
   }
+
+  /**
+   * The same evaluation WITHOUT recording it: calls the STABLE `retention_dry_run_rows`, which cannot
+   * write (it runs in a READ ONLY transaction in the tests). Nothing is stored; there is no evaluation id.
+   */
+  async preview(category: string, now?: Date): Promise<RetentionReportRow[]> {
+    const rows = await this.prisma.$queryRaw<{ res: PreviewResult }[]>`
+      SELECT public.retention_dry_run_rows(${category}, ${now ?? null}::timestamptz) AS res`;
+    const res = rows[0]?.res;
+    if (res === undefined) throw new Error('retention_dry_run_rows returned nothing');
+    return res.rows.map((item) => ({
+      category: res.category,
+      evaluationId: 'preview',
+      runKey: 'preview',
+      evaluatedAt: new Date(res.as_of),
+      policyState: res.state,
+      categoryLegalHold: res.category_hold,
+      hospitalId: item.h,
+      sourceTable: item.t,
+      total: Number(item.total),
+      held: Number(item.held),
+      candidates: item.cand === null ? null : Number(item.cand),
+      oldestAt: item.oldest === null ? null : new Date(item.oldest),
+      ...describeEligibility({
+        policyState: res.state,
+        policyAction: res.action,
+        categoryLegalHold: res.category_hold,
+        held: Number(item.held),
+        candidates: item.cand === null ? null : Number(item.cand),
+      }),
+    }));
+  }
+}
+
+interface PreviewResult {
+  category: string;
+  state: string;
+  action: string | null;
+  category_hold: boolean;
+  as_of: string;
+  rows: { h: string | null; t: string; total: number | string; held: number | string; cand: number | string | null; oldest: string | null }[];
 }

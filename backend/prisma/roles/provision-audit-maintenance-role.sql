@@ -55,6 +55,10 @@ BEGIN
   IF to_regprocedure('public.audit_retention_hold_active()') IS NOT NULL THEN
     GRANT EXECUTE ON FUNCTION public.audit_retention_hold_active() TO medora_audit_maintenance;
   END IF;
+  -- Whether the owner has approved deleting audit partitions (20261206155000); the drop function refuses when not.
+  IF to_regprocedure('public.audit_partition_drop_days()') IS NOT NULL THEN
+    GRANT EXECUTE ON FUNCTION public.audit_partition_drop_days() TO medora_audit_maintenance;
+  END IF;
 END
 $hold$;
 
