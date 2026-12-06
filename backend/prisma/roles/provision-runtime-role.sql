@@ -53,12 +53,27 @@ GRANT EXECUTE ON FUNCTION public.create_audit_events_partition(date) TO __RUNTIM
 -- D-07 (ADR-058): the non-destructive retention framework. The evaluator only
 -- counts and records; the hold functions refuse everyone but a signed system
 -- scope acting as an active platform administrator; the probe returns a boolean.
-GRANT EXECUTE ON FUNCTION public.retention_dry_run(text, text, timestamptz) TO __RUNTIME_ROLE__;
-GRANT EXECUTE ON FUNCTION public.retention_policy_state(text, integer, uuid, timestamptz, boolean) TO __RUNTIME_ROLE__;
-GRANT EXECUTE ON FUNCTION public.retention_assert_action_permitted(text, uuid, uuid, uuid) TO __RUNTIME_ROLE__;
-GRANT EXECUTE ON FUNCTION public.place_legal_hold(text, text, uuid, uuid, text) TO __RUNTIME_ROLE__;
-GRANT EXECUTE ON FUNCTION public.release_legal_hold(uuid, text) TO __RUNTIME_ROLE__;
-GRANT EXECUTE ON FUNCTION public.audit_retention_hold_active() TO __RUNTIME_ROLE__;
+-- Granted only when 20261206150000 has run: the template is also applied to
+-- databases that predate it (and that migration grants to roles provisioned
+-- before it).
+DO $retention$
+DECLARE
+  fn text;
+BEGIN
+  FOREACH fn IN ARRAY ARRAY[
+    'public.retention_dry_run(text, text, timestamptz)',
+    'public.retention_policy_state(text, integer, uuid, timestamptz, boolean)',
+    'public.retention_assert_action_permitted(text, uuid, uuid, uuid)',
+    'public.place_legal_hold(text, text, uuid, uuid, text)',
+    'public.release_legal_hold(uuid, text)',
+    'public.audit_retention_hold_active()'
+  ] LOOP
+    IF to_regprocedure(fn) IS NOT NULL THEN
+      EXECUTE format('GRANT EXECUTE ON FUNCTION %s TO __RUNTIME_ROLE__', fn);
+    END IF;
+  END LOOP;
+END
+$retention$;
 -- Idempotent correction of a role provisioned with the old blanket grant.
 -- Audit retention is the maintenance role's (provision-audit-maintenance-
 -- role.sql); the drop function also refuses this role by itself.
