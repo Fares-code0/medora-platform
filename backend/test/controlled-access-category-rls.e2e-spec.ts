@@ -168,7 +168,7 @@ async function grant(options: {
       window === 'none'
         ? null
         : window === 'live'
-          ? new Date(Date.now() + 29 * 60_000)
+          ? new Date(Date.now() + 28 * 60_000)
           : new Date(Date.now() - 1_000),
     ],
   );
@@ -434,6 +434,19 @@ describe('category-scoped controlled access (20261206161000)', () => {
     await clearGrants();
     await grant({ categories: ['allergies'], requesterId: ids.adminB });
     expect(await visible(ctx.adminB())).toEqual(['allergyPA']);
+    // control: the doctor in standing holding the same approved grant reads too
+    await clearGrants();
+    await grant({ categories: ['allergies'], requesterId: ids.requesterB });
+    expect(await visible(ctx.requester())).toEqual(['allergyPA']);
+  });
+
+  it('Round 3: an EMERGENCY grant held by a non-doctor reads nothing; an approved EXCEPTIONAL one is unchanged', async () => {
+    await clearGrants();
+    await grant({ kind: 'EMERGENCY', categories: ['allergies'], requesterId: ids.adminB });
+    expect(await visible(ctx.adminB())).toEqual([]);
+    await clearGrants();
+    await grant({ kind: 'EMERGENCY', categories: ['allergies'], requesterId: ids.requesterB });
+    expect(await visible(ctx.requester())).toEqual(['allergyPA']);
   });
 });
 
@@ -757,21 +770,22 @@ describe('the grant lifecycle guard (20261206162000)', () => {
 
   it('retrospective review: an Emergency Override, by the hospital’s admin, once; with its note', async () => {
     await clearGrants();
-    const emergency = await grant({ kind: 'EMERGENCY', categories: ['allergies'] });
+    // a post-event review: the override's window has passed
+    const emergency = await grant({ kind: 'EMERGENCY', categories: ['allergies'], window: 'expired' });
     const exceptional = await grant({ categories: ['allergies'] });
     const review = (context: Context, id: string, reviewer: string) =>
       as(context, (client) =>
         client.query(
           `UPDATE exceptional_access_grants SET reviewed_by = $2, reviewed_at = now(), review_outcome = 'JUSTIFIED',
-                  review_note = 'Emergency confirmed' WHERE id = $1`,
+                  review_note = 'Emergency confirmed', review_status = 'REVIEWED' WHERE id = $1`,
           [id, reviewer],
         ),
       );
     await expect(review(ctx.staffA(), emergency, ids.staffA)).rejects.toThrow(
-      /only the hospital's own Hospital Admin reviews/,
+      /only the hospital's own Hospital Admin holding logs.view reviews/,
     );
     await expect(review(ctx.adminA(), exceptional, ids.adminA)).rejects.toThrow(
-      /a review is of an Emergency Override/,
+      /a review closes a pending Emergency Override review/,
     );
     expect((await review(ctx.adminA(), emergency, ids.adminA)).rowCount).toBe(1);
     await expect(review(ctx.adminA(), emergency, ids.adminA)).rejects.toThrow(/a review is final/);
