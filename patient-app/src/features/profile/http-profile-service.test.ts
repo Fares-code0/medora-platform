@@ -416,6 +416,30 @@ describe('revoking a session', () => {
   });
 });
 
+describe('signing out every other session', () => {
+  it('POSTs to revoke-others and names no session', async () => {
+    const requests: { url: string; method: string | undefined }[] = [];
+    global.fetch = jest.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push({ url: String(input), method: init?.method });
+      return Promise.resolve(json(200, { data: { revoked: 2 } }));
+    });
+
+    await expect(httpProfileService.revokeOtherSessions()).resolves.toBeUndefined();
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.url).toMatch(/\/me\/sessions\/revoke-others$/);
+    expect(requests[0]?.method).toBe('POST');
+  });
+
+  it('surfaces a refusal rather than reporting success', async () => {
+    stubFetch([json(401, { message: 'Unauthorized', code: 'unauthorized' })]);
+
+    const error: unknown = await httpProfileService.revokeOtherSessions().catch((e: unknown) => e);
+
+    expect(isApiError(error)).toBe(true);
+  });
+});
+
 describe('failures', () => {
   it('fails at the seam when the account block is missing', async () => {
     stubFetch([json(200, { data: { patient: null } })]);

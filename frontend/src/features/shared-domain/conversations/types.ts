@@ -68,6 +68,8 @@ export interface ChatMessage {
   readonly sentAt: string;
   readonly status: MessageStatus;
   readonly attachments?: readonly MessageAttachment[];
+  /** When the author last edited the body (server `editedAt`); absent if never edited. */
+  readonly editedAt?: string;
 }
 
 export interface SharedLink {

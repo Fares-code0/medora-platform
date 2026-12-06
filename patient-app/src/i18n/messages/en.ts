@@ -623,6 +623,13 @@ export const en = {
     'That device will have to sign in again. This phone stays signed in.',
   'security.devices.signedOut': 'That device has been signed out.',
   'security.devices.failed': 'That device could not be signed out. Try again.',
+  'security.devices.signOutOthers': 'Sign out all other devices',
+  'security.devices.signOutOthersHint': 'Signs every device except this phone out of Medora',
+  'security.devices.signOutOthersTitle': 'Sign out all other devices?',
+  'security.devices.confirmOthersDetail':
+    'Every other device will have to sign in again. This phone stays signed in.',
+  'security.devices.othersSignedOut': 'All other devices have been signed out.',
+  'security.devices.othersFailed': 'The other devices could not be signed out. Try again.',
   'security.devices.notice':
     'If you do not recognise a device here, sign it out and change your password.',
   'security.section.protection': 'How Medora protects your information',
