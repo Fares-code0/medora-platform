@@ -430,11 +430,21 @@ describe('clinical content needs a clinical actor (D1)', () => {
       );
     await owner.query('BEGIN');
     try {
-      expect((await policyText()).get('medical_records_clinical_actor_read')).toContain('has_controlled_access_ctx');
-      await owner.query(`
-        CREATE FUNCTION app_rls.has_controlled_category_access_ctx(ctx_user uuid, p_patient uuid, p_hospital uuid, p_category text)
-        RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog
-        AS $$ SELECT p_category = 'records' AND app_rls.has_controlled_access_ctx(ctx_user, p_patient, p_hospital) $$`);
+      // Once 20261206161000 is deployed too (both branches on main), the real
+      // category helper already exists: re-run this migration against it
+      // instead of a stand-in, so the test holds in either state.
+      const realHelper = (
+        await owner.query<{ h: boolean }>(
+          `SELECT to_regprocedure('app_rls.has_controlled_category_access_ctx(uuid,uuid,uuid,text)') IS NOT NULL AS h`,
+        )
+      ).rows[0]?.h;
+      if (realHelper !== true) {
+        expect((await policyText()).get('medical_records_clinical_actor_read')).toContain('has_controlled_access_ctx');
+        await owner.query(`
+          CREATE FUNCTION app_rls.has_controlled_category_access_ctx(ctx_user uuid, p_patient uuid, p_hospital uuid, p_category text)
+          RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog
+          AS $$ SELECT p_category = 'records' AND app_rls.has_controlled_access_ctx(ctx_user, p_patient, p_hospital) $$`);
+      }
       await owner.query(migration);
       const after = await policyText();
       expect(after.get('medical_records_clinical_actor_read')).toContain(`has_controlled_category_access_ctx`);
