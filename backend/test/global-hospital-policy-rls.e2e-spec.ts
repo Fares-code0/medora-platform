@@ -34,6 +34,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { categoryOf, ceilingFor, type RoleCategory } from '../src/shared/authz/authz-policy';
 import type { TenantScope } from '../src/shared/database/tenant-context';
 
+import { closeThenDrop, createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import { contextStatement, installContextKey } from './support/context-key';
 
@@ -132,8 +133,8 @@ async function outcome(context: Context | null, sql: string, params: unknown[] =
   });
 }
 
-async function seedUser(userId: string, local: string, role: string): Promise<void> {
-  await owner.query(
+async function seedUser(userId: string, local: string, role: string, client: Client = owner): Promise<void> {
+  await client.query(
     `INSERT INTO users (id, public_id, first_name, last_name, display_name, email, phone, role_id,
                         terms_accepted_at, privacy_accepted_at, updated_at)
      SELECT $1, $2, 'Policy', 'Probe', 'Policy Probe', $3, '+1 555 000 0000', r.id, now(), now(), now()
@@ -411,7 +412,10 @@ describe('clinical content needs a clinical actor (D1)', () => {
   });
 
   it('composes with category-scoped break-glass whichever migration runs first (review G-M2)', async () => {
-    // Re-runs this migration inside a rolled-back owner transaction after a
+    // Runs in its OWN database (isolated): re-running the migration DROPs and
+    // CREATEs the policies on every clinical table and holds ACCESS EXCLUSIVE
+    // locks on them until the rollback, which deadlocked specs running in
+    // parallel on the shared database. Re-runs this migration inside a rolled-back owner transaction after a
     // stand-in for 20261206161000's helper is created: the exceptional-access
     // path must then be the category-checked one, and nothing may keep the
     // uncategorised helper. The stand-in reads the real grant but covers
@@ -420,6 +424,90 @@ describe('clinical content needs a clinical actor (D1)', () => {
       join(__dirname, '../prisma/migrations/20261206100000_global_hospital_policy/migration.sql'),
       'utf8',
     ).replace(/^(BEGIN|COMMIT);\s*$/gm, '');
+    isolated = await createIsolatedDatabase(OWNER_URL, 'ghpcomp');
+    const iso = new Client({ connectionString: isolated.url.replace(/\?.*$/, '') });
+    await iso.connect();
+    try {
+      await installContextKey(iso);
+      const ownerRole = (await iso.query<{ r: string }>('SELECT current_user AS r')).rows[0]?.r ?? '';
+      const template = readFileSync(join(__dirname, '../prisma/roles/provision-runtime-role.sql'), 'utf8')
+        .replaceAll('__RUNTIME_ROLE__', ROLE)
+        .replaceAll('__OWNER_ROLE__', ownerRole);
+      await withRoleProvisioningLock(iso, async () => {
+        await applyRoleStatement(iso, template);
+      });
+      await seedComposition(iso);
+      await composes(iso, migration);
+    } finally {
+      await closeThenDrop(iso, isolated);
+      isolated = undefined;
+    }
+  }, 240_000);
+
+  let isolated: IsolatedDatabase | undefined;
+  afterAll(async () => {
+    await isolated?.drop();
+  });
+
+  /** The minimal fixture of the composition test, in its own database (same ids as the shared one). */
+  async function seedComposition(c: Client): Promise<void> {
+    await c.query(`INSERT INTO hospitals (id, public_id, name, updated_at) VALUES ($1, $2, $3, now())`, [
+      ids.hospitalA, `hsp_ghp_${ids.hospitalA.slice(0, 8)}`, `Policy Hospital A ${ids.hospitalA.slice(0, 8)}`,
+    ]);
+    await seedUser(ids.doctorUserA, 'doca', 'doctor', c);
+    await seedUser(ids.adminHA, 'ha', 'admin', c);
+    await seedUser(ids.adminGranted, 'hag', 'admin', c);
+    await c.query(
+      `INSERT INTO patients (id, public_id, mrn, full_name, date_of_birth, gender, blood_type, phone, updated_at)
+       VALUES ($1, $2, $3, 'Policy Patient', '1980-01-01', 'female', 'O+', '+1 555 000 0001', now())`,
+      [ids.patientA, `PT-GHP${tag}`, `MRN-GHP-${tag}`],
+    );
+    await c.query(`INSERT INTO hospital_medical_records (id, patient_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())`, [
+      ids.hmrA, ids.patientA, ids.hospitalA,
+    ]);
+    await c.query(
+      `INSERT INTO doctors (id, user_id, full_name, specialty, license_number, contact_email, contact_phone, updated_at)
+       VALUES ($1, $2, 'Policy Doctor', 'GP', $3, $4, '+1 555 000 0002', now())`,
+      [ids.doctorA, ids.doctorUserA, `LIC-GHP-a-${tag}`, `doctor.a.${tag}@ghp.e2e.test`],
+    );
+    await c.query(`INSERT INTO doctor_employments (id, doctor_id, hospital_id, updated_at) VALUES ($1, $2, $3, now())`, [
+      ids.employmentA, ids.doctorA, ids.hospitalA,
+    ]);
+    await c.query(
+      `INSERT INTO medical_records (id, public_id, patient_id, doctor_id, visit_date, visit_type, chief_complaint,
+                                    history_of_present_illness, physical_examination, hospital_id,
+                                    hospital_medical_record_id, doctor_employment_id, updated_at)
+       VALUES ($1, $2, $3, $4, now(), 'Consult', 'cc', 'hpi', 'pe', $5, $6, $7, now())`,
+      [ids.recordA, `MR-GHP${tag}`, ids.patientA, ids.doctorA, ids.hospitalA, ids.hmrA, ids.employmentA],
+    );
+    await c.query(
+      `INSERT INTO record_notes (id, record_id, author_id, title, body, updated_at)
+       VALUES ($1, $2, $3, 'Private', 'doctor-only note', now())`,
+      [ids.recordNoteA, ids.recordA, ids.doctorUserA],
+    );
+    await c.query(
+      `INSERT INTO lab_test_catalogue (id, name, code, category, specimen_type, container, updated_at)
+       VALUES ($1, $2, $3, 'Hematology', 'Whole blood', 'EDTA', now())`,
+      [ids.test, `Policy CBC ${tag}`, `GHP${tag}`],
+    );
+    await c.query(
+      `INSERT INTO lab_orders (id, public_id, patient_id, test_id, ordered_by, clinical_indication, hospital_id,
+                               hospital_medical_record_id, doctor_employment_id, updated_at)
+       VALUES ($1, $2, $3, $4, $5, 'indication', $6, $7, $8, now())`,
+      [ids.labOrderA, `LAB-GHP${tag}`, ids.patientA, ids.test, ids.doctorA, ids.hospitalA, ids.hmrA, ids.employmentA],
+    );
+    await c.query(
+      `INSERT INTO exceptional_access_grants
+         (id, kind, requester_user_id, hospital_id, patient_id, hospital_medical_record_id, categories,
+          reason, status, requires_approval, approver_user_id, reauthenticated_at, duration_minutes,
+          starts_at, expires_at, updated_at)
+       VALUES ($1, 'EXCEPTIONAL', $2, $3, $4, $5, ARRAY['records'], 'Complaint investigation',
+               'ACTIVE', true, $6, now(), 30, now() - interval '1 minute', now() + interval '29 minutes', now())`,
+      [ids.grant, ids.adminGranted, ids.hospitalA, ids.patientA, ids.hmrA, ids.adminHA],
+    );
+  }
+
+  async function composes(owner: Client, migration: string): Promise<void> {
     const policyText = async (): Promise<Map<string, string>> =>
       new Map(
         (
@@ -471,7 +559,7 @@ describe('clinical content needs a clinical actor (D1)', () => {
     } finally {
       await owner.query('ROLLBACK');
     }
-  });
+  }
 
   it('still lets system scope reach everything', async () => {
     for (const [table, row] of CLINICAL_READS) {
