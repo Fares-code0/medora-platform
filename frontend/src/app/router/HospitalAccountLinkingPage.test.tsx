@@ -5,6 +5,8 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type * as Env from '@/configs/env';
+import { LocaleProvider, loadCatalogue, setFormatLocale } from '@/i18n';
+import { setPreference } from '@/services/preferences';
 import { envelope, json, stubApi } from '@/test/api-stub';
 import type { Permission } from '@/types/auth';
 
@@ -213,6 +215,104 @@ describe('Hospital Admin: patient account linking', () => {
     expect(await screen.findByRole('dialog', { name: 'Link patient account' })).toBeInTheDocument();
   });
 
+  it('shows the server-confirmed reference, not the row the desk clicked', async () => {
+    stubApi({
+      'GET /patients': () => directory([AMIRA]),
+      'POST /patients/PT-1001/account-link': () =>
+        envelope({ patient: { id: 'PT-1001' }, linkedAt: '2026-12-06T10:00:00.000Z' }),
+    });
+    renderPage();
+    await fillAndSubmit(await openLinkDialog('A**** H*****'), 'ABCD-EFGH');
+
+    const reference = await screen.findByTestId('account-link-reference');
+    expect(reference).toHaveTextContent('Record linked: PT-1001');
+  });
+
+  it('honours a rate limit: says how long, and keeps Link disabled', async () => {
+    let posts = 0;
+    stubApi({
+      'GET /patients': () => directory([AMIRA]),
+      'POST /patients/PT-1001/account-link': () => {
+        posts += 1;
+        return new Response(JSON.stringify({ code: 'rate_limited', message: 'Too many requests' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '30' },
+        });
+      },
+    });
+    renderPage();
+    const dialog = await openLinkDialog('A**** H*****');
+    await fillAndSubmit(dialog, 'ABCD-EFGH');
+
+    expect(
+      await within(dialog).findByText('Too many attempts. Try again in 30 seconds.'),
+    ).toBeInTheDocument();
+    // The limit is not a verdict on the code: nothing says it was wrong.
+    expect(within(dialog).queryByText(/unknown, expired or already used/)).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Link account' })).toBeDisabled();
+    expect(posts).toBe(1);
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  // An expired session (401) is the API client's to handle — refresh, replay,
+  // or end the session — before the panel ever sees it; it is not a link outcome.
+  it('answers a capability the server withdrew (403) as a refusal, never a success', async () => {
+    stubApi({
+      'GET /patients': () => directory([AMIRA]),
+      'POST /patients/PT-1001/account-link': () =>
+        json({ code: 'forbidden', message: 'Refused' }, 403),
+    });
+    renderPage();
+    const dialog = await openLinkDialog('A**** H*****');
+    await fillAndSubmit(dialog, 'ABCD-EFGH');
+
+    expect(
+      await within(dialog).findByText('Your account is not allowed to manage patient accounts.'),
+    ).toBeInTheDocument();
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.queryByText('App account linked')).toBeNull();
+  });
+
+  it('answers a record outside this hospital as not available, and claims nothing', async () => {
+    stubApi({
+      'GET /patients': () => directory([AMIRA]),
+      'POST /patients/PT-1001/account-link': () =>
+        json({ code: 'not_found', message: 'Patient not found' }, 404),
+    });
+    renderPage();
+    const dialog = await openLinkDialog('A**** H*****');
+    await fillAndSubmit(dialog, 'ABCD-EFGH');
+
+    expect(await within(dialog).findByText('Nothing was linked')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/another hospital/i)).toBeNull();
+    expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('reports a directory that failed to load, and retries on request', async () => {
+    let calls = 0;
+    stubApi({
+      'GET /patients': () => {
+        calls += 1;
+        return calls === 1
+          ? json({ code: 'server_error', message: 'boom' }, 500)
+          : json(directory([AMIRA]));
+      },
+    });
+    renderPage();
+
+    expect(await screen.findByText("Couldn't load the patient directory")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(await screen.findByText('A**** H*****')).toBeInTheDocument();
+  });
+
+  it('treats a malformed directory as a failure, never as rows', async () => {
+    stubApi({ 'GET /patients': () => directory([{ patientId: 42 }]) });
+    renderPage();
+
+    expect(await screen.findByText("Couldn't load the patient directory")).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('offers no link action without patients.manageAccounts', async () => {
     can.permissions = ['patients.view'];
     stubApi({ 'GET /patients': () => directory([AMIRA]) });
@@ -221,5 +321,42 @@ describe('Hospital Admin: patient account linking', () => {
     await userEvent.click(await screen.findByText('A**** H*****'));
     const drawer = await screen.findByRole('dialog', { name: 'Link patient account' });
     expect(within(drawer).queryByRole('button', { name: 'Link app account' })).toBeNull();
+  });
+});
+
+describe('Hospital Admin: patient account linking, in Arabic', () => {
+  afterEach(() => {
+    setPreference('locale', 'en');
+    setFormatLocale('en');
+  });
+
+  it('renders the directory and the drawer in Arabic, keeping identifiers left-to-right', async () => {
+    await loadCatalogue('ar');
+    setPreference('locale', 'ar');
+    stubApi({ 'GET /patients': () => directory([AMIRA]) });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <LocaleProvider>
+        <QueryClientProvider client={client}>
+          <MemoryRouter initialEntries={['/hospital-admin/patients']}>
+            <HospitalAccountLinkingPage />
+          </MemoryRouter>
+        </QueryClientProvider>
+      </LocaleProvider>,
+    );
+
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'ربط حسابات المرضى' }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('searchbox', { name: 'البحث عن المرضى' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'معرّف المريض' })).toBeInTheDocument();
+    expect(screen.queryByText('Patient directory')).toBeNull();
+    expect(screen.queryByText('Search patients')).toBeNull();
+
+    const id = await screen.findByText('PT-1001');
+    expect(id).toHaveAttribute('dir', 'ltr');
+
+    await userEvent.click(screen.getByText('A**** H*****'));
+    expect(await screen.findByRole('dialog', { name: 'ربط حساب المريض' })).toBeInTheDocument();
   });
 });

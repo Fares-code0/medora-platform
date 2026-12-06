@@ -291,7 +291,6 @@
   "features/doctor/useDoctorSearchIndex.ts": 7,
   "features/shared-domain/audited-access/access-grant.ts": 2,
   "features/shared-domain/data-error-reports/types.ts": 1,
-  "features/staff/directory/MaskedDirectoryPage.tsx": 12,
   "hooks/useShareLink.ts": 4,
   "i18n/locales.ts": 3,
   "layouts/Sidebar/AppSidebar.tsx": 1,
