@@ -2,7 +2,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
-import { isolate } from '@/accessibility/bidi';
+import { isolate, isolateLtr } from '@/accessibility/bidi';
 import {
   AsyncBoundary,
   Badge,
@@ -74,7 +74,7 @@ export function HospitalDetailScreen({ navigation, route }: Props) {
               />
               {data.phone === null || !isDialable(data.phone) ? null : (
                 <Button
-                  label={t('hospital.call', { phone: data.phone })}
+                  label={t('hospital.call', { phone: isolateLtr(data.phone) })}
                   tone="secondary"
                   icon="phone"
                   fullWidth
