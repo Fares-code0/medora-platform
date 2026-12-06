@@ -34,11 +34,11 @@ authorization boundary; the route guard only shapes the screen.
 | `/admin/departments` | Departments | Not connected (API exists) | `/administration/departments`. Depends on staff and department ids; do it after Staff. |
 | `/admin/shifts` | Shifts | Not connected (API exists) | `/administration/shifts` (no PATCH). Depends on Staff. |
 | `/admin/schedule` | Schedule | Not connected (API exists) | `GET`/`PUT /administration/working-days`. The PUT replaces all seven days, so the screen needs a read-modify-write. |
-| `/admin/holidays` | Holidays | Not connected (API exists). Live once the Holidays and Policies PR (branch `claude/issue-129-holidays-policies`) merges. | `GET`/`POST`/`DELETE /administration/holidays` (no PATCH, so there is no Edit live). |
+| `/admin/holidays` | Holidays | Live | `GET`/`POST`/`DELETE /administration/holidays` (no PATCH, so there is no Edit live). |
 | `/admin/rooms` | Rooms | Not connected (API exists) | `/administration/rooms`. Depends on departments. |
 | `/admin/resources` | Resources | Not connected (API exists) | `/administration/resources`. Depends on rooms. |
 | `/admin/announcements` | Announcements | Live | `/administration/announcements`. |
-| `/admin/policies` | Policies | Not connected (API exists). Live once the Holidays and Policies PR (branch `claude/issue-129-holidays-policies`) merges. | `/administration/policies`; the server owns `version`. |
+| `/admin/policies` | Policies | Live | `/administration/policies`; the server owns `version`. |
 | `/admin/templates` | Templates | Live | `/administration/document-templates`. The API has no template body or updated-at, so neither is shown. |
 | `/admin/communications`, `/admin/communications/:conversationId` | Communication Monitoring | Live | API §9.11 oversight (`/admin/conversations`, flags). |
 | `/admin/logs` | System Logs | Live | `GET /audit-events` (API §14). |
