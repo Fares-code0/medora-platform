@@ -216,7 +216,14 @@ export function AccountLinkPanel({
 
         {outcome?.kind === 'linked' ? (
           <Alert variant="success" title={t('accountLink.linked.title')}>
-            {t('accountLink.linked.body', { time: formatDateTime(outcome.result.linkedAt) })}
+            {t('accountLink.linked.body', { time: formatDateTime(outcome.result.linkedAt) })}{' '}
+            {/* The reference is the server's answer, not the row the desk clicked. */}
+            <span data-testid="account-link-reference">
+              {t('accountLink.linked.reference')}{' '}
+              <span className="font-mono" dir="ltr">
+                {outcome.result.patientId}
+              </span>
+            </span>
           </Alert>
         ) : null}
         {outcome?.kind === 'unlinked' ? (
