@@ -27,6 +27,7 @@ import {
   runAuditRetentionCommand,
 } from '../src/cli/audit-retention.command';
 import { AuditRetentionCliModule } from '../src/cli/audit-retention.module';
+import { resetEnvForTesting } from '../src/config/env';
 
 import { createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
@@ -663,7 +664,20 @@ describe('the audit maintenance role and the retention command (H1)', () => {
     expect(await run(`SELECT create_audit_events_partition('${PAST}'::date)`)).toBe('ok');
     expect(await run(`DROP TABLE ${PAST_NAME}`)).toBe('42501');
     expect(await run(`ALTER TABLE audit_events DETACH PARTITION ${PAST_NAME}`)).toBe('42501');
-    expect(await run(`SELECT drop_audit_events_partition('${PAST_NAME}')`)).toBe('ok');
+    // Owner decision (ADR-058): deleting audit logs is paused until the owner approves a period.
+    expect(await run(`SELECT drop_audit_events_partition('${PAST_NAME}')`)).toBe('55000');
+    const kept = await owner.query('SELECT to_regclass($1) IS NOT NULL AS present', [`public.${PAST_NAME}`]);
+    expect(kept.rows[0]).toEqual({ present: true });
+    const policyBefore = await owner.query(`SELECT action, retention_days, approved_by, approved_at FROM retention_policies WHERE category = 'audit_logs'`);
+    await owner.query(`UPDATE retention_policies SET action = 'delete', retention_days = 1, approved_by = gen_random_uuid(), approved_at = now() WHERE category = 'audit_logs'`);
+    try {
+      expect(await run(`SELECT drop_audit_events_partition('${PAST_NAME}')`)).toBe('ok');
+    } finally {
+      const p = policyBefore.rows[0] as { action: string | null; retention_days: number | null; approved_by: string | null; approved_at: Date | null };
+      await owner.query(
+        `UPDATE retention_policies SET action = $1, retention_days = $2, approved_by = $3, approved_at = $4 WHERE category = 'audit_logs'`,
+        [p.action, p.retention_days, p.approved_by, p.approved_at]);
+    }
     const gone = await owner.query('SELECT to_regclass($1) AS rel', [`public.${PAST_NAME}`]);
     expect(gone.rows[0]).toEqual({ rel: null });
   });
@@ -715,43 +729,94 @@ describe('the audit maintenance role and the retention command (H1)', () => {
         await isolatedOwner.end();
       }
 
-      const errors = vi.spyOn(ConsoleLogger.prototype, 'error');
-      const warnings = vi.spyOn(ConsoleLogger.prototype, 'warn');
-      const result = capture();
-      try {
-        const code = await runAuditRetentionCommand(
-          urlFor(isolated.url, login, password),
-          openAuditRetention,
-          result.out,
-        );
-        expect(code, result.error.join('\n')).toBe(0);
-        // No other module booted: nothing failed or warned at startup (the
-        // refresh-successor sweep that used to query `sessions` is not here).
-        expect(errors).not.toHaveBeenCalled();
-        expect(warnings.mock.calls.filter(([message]) => !String(message).includes('deferred'))).toEqual([]);
-      } finally {
-        errors.mockRestore();
-        warnings.mockRestore();
+      const iso = isolated;
+      const PAUSED = 'Audit partition deletion is PAUSED (owner decision, ADR-058)';
+      const textOf = (call: unknown[]): string =>
+        call.map((arg) => (typeof arg === 'string' ? arg : JSON.stringify(arg))).join(' ');
+      interface Swept {
+        dropped: string[];
+        deferred: string[];
+        created: string[];
+        wouldHaveDropped: string[];
+        dropEnabled: boolean;
       }
+      const sweepOnce = async (): Promise<{ swept: Swept; warned: string[] }> => {
+        const errors = vi.spyOn(ConsoleLogger.prototype, 'error');
+        const warnings = vi.spyOn(ConsoleLogger.prototype, 'warn');
+        const result = capture();
+        try {
+          const code = await runAuditRetentionCommand(
+            urlFor(iso.url, login, password),
+            openAuditRetention,
+            result.out,
+          );
+          expect(code, result.error.join('\n')).toBe(0);
+          // No other module booted: nothing failed at startup (the refresh-successor sweep that
+          // used to query `sessions` is not here).
+          expect(errors).not.toHaveBeenCalled();
+          expect(result.error).toEqual([]);
+          return {
+            swept: JSON.parse(result.log[0] ?? '{}') as Swept,
+            warned: warnings.mock.calls.map((call) => textOf(call as unknown[])),
+          };
+        } finally {
+          errors.mockRestore();
+          warnings.mockRestore();
+        }
+      };
+      const stateOf = async () => {
+        const check = new Client({ connectionString: iso.url.replace(/\?.*$/, '') });
+        await check.connect();
+        try {
+          const state = await check.query<{ past: boolean; dflt: boolean; current: boolean; future: boolean }>(
+            `SELECT to_regclass('public.${PAST_NAME}') IS NOT NULL AS past,
+                    to_regclass('public.audit_events_default') IS NOT NULL AS dflt,
+                    to_regclass('public.audit_events_' || to_char(now(), 'YYYY_MM')) IS NOT NULL AS current,
+                    to_regclass('public.audit_events_' || to_char(now() + interval '6 months', 'YYYY_MM')) IS NOT NULL AS future`,
+          );
+          return state.rows[0];
+        } finally {
+          await check.end();
+        }
+      };
 
-      expect(result.error).toEqual([]);
-      const swept = JSON.parse(result.log[0] ?? '{}') as { dropped: string[]; deferred: string[]; created: string[] };
-      expect(swept.dropped).toContain(PAST_NAME);
-      expect(swept.deferred).toEqual([]);
-      expect(swept.created).toHaveLength(12);
-      for (const name of swept.dropped) expect(name).toMatch(/^audit_events_\d{4}_\d{2}$/);
+      // (a) Default: deletion is PAUSED. The command still succeeds, creates the months ahead, reports what
+      // it would have dropped, and drops nothing. The only warning is the intended PAUSED one.
+      const paused = await sweepOnce();
+      expect(paused.warned).toHaveLength(1);
+      expect(paused.warned[0]).toContain(PAUSED);
+      expect(paused.swept.dropEnabled).toBe(false);
+      expect(paused.swept.dropped).toEqual([]);
+      expect(paused.swept.deferred).toEqual([]);
+      expect(paused.swept.wouldHaveDropped).toContain(PAST_NAME);
+      expect(paused.swept.created).toHaveLength(12);
+      expect(await stateOf()).toEqual({ past: true, dflt: true, current: true, future: true });
 
-      const check = new Client({ connectionString: isolated.url.replace(/\?.*$/, '') });
-      await check.connect();
+      // (b) Both gates open: the owner approves the audit_logs policy in the isolated database AND the
+      // environment enables dropping for the command. Then, and only then, the old month is dropped.
+      const approver = new Client({ connectionString: iso.url.replace(/\?.*$/, '') });
+      await approver.connect();
+      const previousFlag = process.env['AUDIT_PARTITION_DROP_ENABLED'];
       try {
-        const state = await check.query<{ past: boolean; dflt: boolean; current: boolean }>(
-          `SELECT to_regclass('public.${PAST_NAME}') IS NOT NULL AS past,
-                  to_regclass('public.audit_events_default') IS NOT NULL AS dflt,
-                  to_regclass('public.audit_events_' || to_char(now(), 'YYYY_MM')) IS NOT NULL AS current`,
+        await approver.query(
+          `UPDATE retention_policies SET action = 'delete', retention_days = 365, approved_by = gen_random_uuid(), approved_at = now()
+            WHERE category = 'audit_logs'`,
         );
-        expect(state.rows[0]).toEqual({ past: false, dflt: true, current: true });
+        process.env['AUDIT_PARTITION_DROP_ENABLED'] = 'true';
+        resetEnvForTesting();
+        const open = await sweepOnce();
+        expect(open.warned).toEqual([]);
+        expect(open.swept.dropEnabled).toBe(true);
+        expect(open.swept.dropped).toEqual([PAST_NAME]);
+        expect(open.swept.deferred).toEqual([]);
+        expect(open.swept.created).toHaveLength(12);
+        for (const name of open.swept.dropped) expect(name).toMatch(/^audit_events_\d{4}_\d{2}$/);
+        expect(await stateOf()).toEqual({ past: false, dflt: true, current: true, future: true });
       } finally {
-        await check.end();
+        if (previousFlag === undefined) delete process.env['AUDIT_PARTITION_DROP_ENABLED'];
+        else process.env['AUDIT_PARTITION_DROP_ENABLED'] = previousFlag;
+        resetEnvForTesting();
+        await approver.end();
       }
     },
     180_000,

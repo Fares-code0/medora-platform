@@ -16,6 +16,7 @@ import {
   FlaskConical,
   FolderHeart,
   Layers,
+  Link2,
   LayoutDashboard,
   ListOrdered,
   MapPin,
@@ -653,6 +654,18 @@ export const hospitalAdminNavigation: NavigationConfig = {
           icon: Layers,
           path: routes.hospitalAdmin.departments,
           requiredPermission: 'settings.manageSystem',
+        },
+        {
+          /*
+           * Staff-mediated account linking (#125, ADR-048). The API is
+           * hospital-tier (a Platform Admin is refused), so the entry lives
+           * here and not in /admin.
+           */
+          id: 'account-linking',
+          labelKey: 'hospitalAdmin.nav.accountLinking',
+          icon: Link2,
+          path: routes.hospitalAdmin.accountLinking,
+          requiredPermission: 'patients.manageAccounts',
         },
       ],
     },

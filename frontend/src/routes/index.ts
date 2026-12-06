@@ -234,6 +234,11 @@ export const routes = {
     location: (id: string) => `/hospital-admin/locations/${id}`,
     departments: '/hospital-admin/departments',
     department: (id: string) => `/hospital-admin/departments/${id}`,
+    /**
+     * Patient account linking at this hospital's desk (#125, ADR-048). The
+     * selected patient is screen state only, never part of the path.
+     */
+    accountLinking: '/hospital-admin/patients',
     preferences: (section: DoctorSettingsSection = 'account') =>
       `/hospital-admin/preferences/${section}`,
   },
