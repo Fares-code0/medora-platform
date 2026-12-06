@@ -6,6 +6,7 @@ import type { Request, Response } from 'express';
 import { Public } from '../../common/auth/public.decorator';
 import { AppException } from '../../common/errors/app.exception';
 import { ConfigService } from '../../config';
+import { PrismaService } from '../../shared/database';
 import { JobMetricsService } from '../../shared/jobs';
 import { CacheService } from '../../shared/cache';
 import {
@@ -15,6 +16,7 @@ import {
   renderAiGatewayMetrics,
   renderCacheMetrics,
   renderJobMetrics,
+  renderPoolMetrics,
   renderRateLimitMetrics,
 } from '../../shared/metrics';
 
@@ -41,6 +43,7 @@ export class MetricsController {
     private readonly jobs: JobMetricsService,
     private readonly cache: CacheService,
     private readonly rateLimit: RateLimitMetrics,
+    private readonly prisma: PrismaService,
     private readonly ai: AiGatewayMetrics,
   ) {}
 
@@ -60,6 +63,7 @@ export class MetricsController {
           renderJobMetrics(this.jobs.all()) +
           renderCacheMetrics(this.cache.metrics()) +
           renderRateLimitMetrics(this.rateLimit.snapshot()) +
+          renderPoolMetrics(this.prisma.poolStats()) +
           renderAiGatewayMetrics(this.ai.snapshot()),
       );
   }

@@ -94,6 +94,8 @@ export const DATABASE_CLIENT_FILES: Readonly<Record<string, string>> = {
     "the application's own PrismaService (its session TimeZone=UTC pin) against a bare owner client as the negative control; asserts timestamp storage, not RLS",
   'appointment-open-cap-connection.e2e-spec.ts':
     'a one-connection pool built from E2E_RUNTIME_DATABASE_URL (the runtime role, tenant context on) when the mode is on, the owner URL otherwise: it proves the cap count needs no second connection',
+  'pgbouncer-context.e2e-spec.ts':
+    'opt-in (PGBOUNCER_URL): an owner fixture client plus the runtime role through PgBouncer, whose role and signed-context probe run at boot (onModuleInit); asserts context isolation across pooled backends',
 };
 
 export function runtimeRoleRequired(): boolean {

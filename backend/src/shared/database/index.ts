@@ -13,6 +13,7 @@ export {
   isExclusionViolation,
   isLastPlatformAdminViolation,
   isLockNotGranted,
+  isDatabaseBusy,
   isPoolExhausted,
   isUniqueViolation,
 } from './prisma-errors';

@@ -605,7 +605,7 @@ describe('refresh', () => {
     });
 
     it(
-      `a lock wait past REFRESH_TX_TIMEOUT_MS is a retryable 500, not a refusal`,
+      `a lock wait past REFRESH_TX_TIMEOUT_MS is a retryable 503, not a refusal`,
       async () => {
         const email = await seedAccount('wait-timeout');
         const { refreshToken } = await signIn(email);
@@ -616,8 +616,11 @@ describe('refresh', () => {
         const timedOut = await startRefresh(refreshToken);
         await release();
 
-        // Not the 401 that signs a client out, and nothing was decided.
-        expect(timedOut.status).toBe(500);
+        // Not the 401 that signs a client out, and nothing was decided:
+        // ADR-057's busy-database answer (nothing committed), which both
+        // clients treat like any 5xx — keep the session, offer a retry.
+        expect(timedOut.status).toBe(503);
+        expect(timedOut.headers['retry-after']).toBe('2');
         expect(refreshTokenOf(timedOut)).toBe('');
         const after = await harness.prisma.session.findUniqueOrThrow({ where: { id: sessionId } });
         expect(after.refreshTokenHash).toBe(before.refreshTokenHash);

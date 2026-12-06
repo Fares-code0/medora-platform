@@ -26,6 +26,8 @@ async function open(): Promise<BootstrapApplication> {
   // The command boots the application only to reach its services; it must
   // not start this instance's scheduled sweeps on the way.
   process.env['JOBS_ENABLED'] = 'false';
+  // ADR-057: this process kind in pg_stat_activity (before the env is read).
+  process.env['DATABASE_APPLICATION_NAME'] = 'medora-bootstrap-admin';
   loadDotenvFile();
   loadEnv();
 

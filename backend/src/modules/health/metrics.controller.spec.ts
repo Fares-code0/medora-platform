@@ -13,6 +13,8 @@ import {
   renderRateLimitMetrics,
 } from '../../shared/metrics';
 
+import type { PrismaService } from '../../shared/database';
+import { renderPoolMetrics } from '../../shared/metrics';
 import { MetricsController } from './metrics.controller';
 
 /**
@@ -28,6 +30,7 @@ describe('MetricsController', () => {
       { all: () => [] } as unknown as JobMetricsService,
       { metrics: () => [] } as unknown as CacheService,
       new RateLimitMetrics(),
+      { poolStats: () => ({ max: 10, total: 0, idle: 0, waiting: 0 }) } as unknown as PrismaService,
       new AiGatewayMetrics(),
     );
 
@@ -78,6 +81,16 @@ describe('MetricsController', () => {
     expect(text).toContain('medora_rate_limit_refused_total{bucket="patient_booking",source="redis"} 1');
     expect(text).toContain('medora_rate_limit_refused_total{bucket="account_link",source="redis"} 1');
     expect(text).toContain('medora_rate_limit_max_instances 4\n');
+  });
+
+  it('renders the pool gauges with active = total - idle (ADR-057)', () => {
+    const text = renderPoolMetrics({ max: 10, total: 6, idle: 2, waiting: 3 });
+    expect(text).toContain('# TYPE medora_db_pool_waiting_requests gauge');
+    expect(text).toContain('medora_db_pool_max 10\n');
+    expect(text).toContain('medora_db_pool_connections 6\n');
+    expect(text).toContain('medora_db_pool_idle_connections 2\n');
+    expect(text).toContain('medora_db_pool_active_connections 4\n');
+    expect(text).toContain('medora_db_pool_waiting_requests 3\n');
   });
 
   it('renders the AI gateway outcome, retry and circuit metrics (M-8) with fixed-vocabulary labels only', () => {

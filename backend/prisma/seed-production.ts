@@ -22,7 +22,7 @@ if (connectionString === undefined || connectionString.length === 0) {
   throw new Error('DATABASE_URL is not set');
 }
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString, options: '-c TimeZone=UTC' }) });
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString, options: '-c TimeZone=UTC', application_name: 'medora-seed' }) });
 
 async function run(): Promise<void> {
   await prisma.$connect();
