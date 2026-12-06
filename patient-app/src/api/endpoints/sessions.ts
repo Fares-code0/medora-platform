@@ -90,4 +90,14 @@ export const sessionEndpoints = {
   async revoke(sessionId: string): Promise<void> {
     await apiClient.delete<unknown>(`me/sessions/${encodeURIComponent(sessionId)}`);
   },
+
+  /**
+   * 200 `{ revoked }`. Ends every session but the one the calling token
+   * was minted from. The count is not read: the screen re-reads the list,
+   * which is the server's answer to "what is still signed in", the same
+   * way the web client does (`http-settings-service.ts`).
+   */
+  async revokeOthers(): Promise<void> {
+    await apiClient.post<unknown>('me/sessions/revoke-others');
+  },
 };

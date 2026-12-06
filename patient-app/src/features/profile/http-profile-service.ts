@@ -233,6 +233,11 @@ export const httpProfileService: ProfileService = {
     await sessionEndpoints.revoke(id);
   },
 
+  /** `POST /me/sessions/revoke-others` — API §2.5. The server picks which sessions end. */
+  async revokeOtherSessions(): Promise<void> {
+    await sessionEndpoints.revokeOthers();
+  },
+
   /**
    * The two privacy requests (P-09, P-10) have **no route at all**.
    *
