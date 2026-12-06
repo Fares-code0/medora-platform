@@ -15,11 +15,11 @@ and none that can delete, anonymise or archive.
   `otp_codes`), `files`, `notifications`, outbox (`domain_events`), idempotency (`idempotency_records`). All stay
   `action NULL, retention_days NULL` = pending.
 - `retention_sources`: registry of table, age column and hospital/patient/user key per category (migration-written, read-only).
-- `legal_holds`: per-subject (`hospital|patient|user`), optional hospital, append-only history (trigger), RLS read-only;
+- `legal_holds`: per-subject (`hospital|patient|user`), **every hold carries the hospital whose data it protects** (cross-hospital matter = one hold per hospital); a hospital scope reads only its own holds, system reads all; reasons must never contain PHI; append-only history (trigger), RLS read-only;
   placed/released only by `place_legal_hold` / `release_legal_hold` (SECURITY DEFINER; signed **system** scope AND an
   active platform administrator; recorded in `privileged_operations`). A hold no registered source could match is refused.
 - `retention_evaluations` + `_items`: one append-only row per run; `mode` CHECK allows **only** `dry_run`.
-- `retention_dry_run(category, run_key, now)`: SECURITY INVOKER (RLS bounds what is counted), one category per run,
+- `retention_dry_run(category, run_key, now)`: SECURITY DEFINER with an explicit tenant boundary (hospital scope filters every source by its own hospital and skips sources without a hospital key; it reads holds as owner so no caller reads them), the only writer of evaluation rows (no INSERT policy exists, so rows cannot be forged), one category per run,
   system or hospital scope only; platform categories system-only; hospital scope skips sources with no hospital key;
   idempotent per (category, run key, hospital); candidate counts exist only for an `approved` policy (none today); held
   rows (category flag or subject hold) are never candidates.

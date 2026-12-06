@@ -83,6 +83,7 @@ afterAll(async () => {
   if (db === undefined) return;
   await setPolicy('clinical_records', `action = NULL, retention_days = NULL, approved_by = NULL, approved_at = NULL, legal_hold = false`);
   await db.owner.query(`UPDATE retention_policies SET legal_hold = false WHERE category = 'audit_logs'`);
+  await setPolicy('notifications', `action = NULL, retention_days = NULL, approved_by = NULL, approved_at = NULL`);
   await dropClinicalWorld(db.owner, world);
   await db.close();
 }, 60_000);
@@ -142,6 +143,23 @@ describe('D-07 — dry-run evaluation', () => {
     expect(backups.items).toHaveLength(0);
   });
 
+  it('refuses a forged evaluation row from any tenant scope', async () => {
+    const insert = (ctx: { scope: string; hospitalId?: string }) =>
+      db.as(ctx, (c) =>
+        c.query(
+          `INSERT INTO retention_evaluations (category, run_key, mode, scope, hospital_id, as_of, policy_state, category_legal_hold, sources_evaluated, sources_skipped)
+           VALUES ('clinical_records', $1, 'dry_run', $2, $3, now(), 'unset', false, 0, 0)`,
+          [randomUUID(), ctx.scope, ctx.hospitalId ?? null],
+        ),
+      );
+    await expect(insert({ scope: 'hospital', hospitalId: world.hospitals[0] ?? '' })).rejects.toMatchObject({ code: '42501' });
+    await expect(insert({ scope: 'system' })).rejects.toMatchObject({ code: '42501' });
+    await expect(
+      db.as({ scope: 'system' }, (c) =>
+        c.query(`INSERT INTO retention_evaluation_items (evaluation_id, source_table, total_count, held_count) VALUES ($1, 'x', 0, 0)`, [randomUUID()])),
+    ).rejects.toMatchObject({ code: '42501' });
+  });
+
   it('records evaluations append-only and has no execute mode', async () => {
     const { id } = await dryRun({ scope: 'system' }, 'clinical_records', `ao-${randomUUID()}`);
     await expect(db.owner.query(`UPDATE retention_evaluations SET run_key = 'x' WHERE id = $1`, [id])).rejects.toMatchObject({ code: '42501' });
@@ -168,49 +186,74 @@ describe('D-07 — legal holds and the candidate set', () => {
     const candidatesBefore = sum(before.items, 'hospital_medical_records', 'candidate_count');
     expect(candidatesBefore).toBeGreaterThanOrEqual(2);
 
-    // Not an admin / not system scope / hospital scope: refused.
+    const [hospA, hospB] = world.hospitals as [string, string];
     const doctor = world.users[0] ?? '';
-    const place = (ctx: { scope: string; userId?: string; hospitalId?: string }) =>
-      db.as(ctx, (c) => c.query<{ id: string }>('SELECT public.place_legal_hold($1, $2, $3, NULL, $4) AS id', ['clinical_records', 'patient', world.patient, 'court order 2026-17']));
+    const place = (ctx: { scope: string; userId?: string; hospitalId?: string }, hospital: string | null = hospA, type = 'patient', subject = world.patient) =>
+      db.as(ctx, (c) => c.query<{ id: string }>('SELECT public.place_legal_hold($1, $2, $3, $4, $5) AS id', ['clinical_records', type, subject, hospital, 'court order 2026-17']));
+    // Not an admin / not system scope / hospital scope / no hospital: refused.
     await expect(place({ scope: 'system', userId: doctor })).rejects.toMatchObject({ code: '42501' });
     await expect(place({ scope: 'system' })).rejects.toMatchObject({ code: '42501' });
-    await expect(place({ scope: 'hospital', hospitalId: world.hospitals[0] ?? '', userId: admin })).rejects.toMatchObject({ code: '42501' });
+    await expect(place({ scope: 'hospital', hospitalId: hospA, userId: admin })).rejects.toMatchObject({ code: '42501' });
+    await expect(place({ scope: 'system', userId: admin }, null)).rejects.toMatchObject({ code: '22023' });
     // Direct writes by the runtime role are refused: no write policy exists.
     await expect(
       db.as({ scope: 'system', userId: admin }, (c) =>
-        c.query(`INSERT INTO legal_holds (category, subject_type, subject_id, reason, placed_by) VALUES ('clinical_records','patient',$1,'direct insert',$2)`, [world.patient, admin])),
+        c.query(`INSERT INTO legal_holds (category, subject_type, subject_id, hospital_id, reason, placed_by) VALUES ('clinical_records','patient',$1,$2,'direct insert',$3)`, [world.patient, hospA, admin])),
     ).rejects.toMatchObject({ code: '42501' });
 
-    const held = await place({ scope: 'system', userId: admin });
-    const holdId = held.rows[0]?.id as string;
-    expect(holdId).toBeTruthy();
-    const again = await place({ scope: 'system', userId: admin });
-    expect(again.rows[0]?.id).toBe(holdId); // placing twice is a no-op
+    const holdA = (await place({ scope: 'system', userId: admin }, hospA)).rows[0]?.id as string;
+    const holdB = (await place({ scope: 'system', userId: admin }, hospB)).rows[0]?.id as string;
+    expect(holdA).toBeTruthy();
+    expect((await place({ scope: 'system', userId: admin }, hospA)).rows[0]?.id).toBe(holdA); // placing twice is a no-op
 
     const after = await dryRun({ scope: 'system' }, 'clinical_records', `c1-${randomUUID()}`, FUTURE);
     expect(sum(after.items, 'hospital_medical_records', 'held_count')).toBeGreaterThanOrEqual(2);
     expect(sum(after.items, 'hospital_medical_records', 'candidate_count')).toBe(candidatesBefore - 2);
 
-    // A hospital scope sees the platform-wide hold too (it must exclude the subject).
-    const asA = await dryRun({ scope: 'hospital', hospitalId: world.hospitals[0] ?? '' }, 'clinical_records', `c2-${randomUUID()}`, FUTURE);
+    // A hospital scope excludes its own held subject...
+    const asA = await dryRun({ scope: 'hospital', hospitalId: hospA }, 'clinical_records', `c2-${randomUUID()}`, FUTURE);
     expect(sum(asA.items, 'hospital_medical_records', 'held_count')).toBe(1);
+    // ...and can never read another hospital's hold or its reason.
+    const readB = await db.as({ scope: 'hospital', hospitalId: hospB }, (c) => c.query<{ id: string; hospital_id: string }>('SELECT id, hospital_id FROM legal_holds'));
+    expect(readB.rows.map((r) => r.id)).not.toContain(holdA);
+    expect(readB.rows.every((r) => r.hospital_id === hospB)).toBe(true);
+    const crossRead = await db.as({ scope: 'hospital', hospitalId: hospB }, (c) => c.query('SELECT reason FROM legal_holds WHERE id = $1', [holdA]));
+    expect(crossRead.rowCount).toBe(0);
 
-    // The guard: the held subject is refused; an unheld subject of an approved category is not.
-    const assertFor = (subject: string | null, type: string | null = 'patient') =>
-      db.owner.query('SELECT public.retention_assert_action_permitted($1, $2, $3, NULL)', ['clinical_records', type, subject]);
-    await expect(assertFor(world.patient)).rejects.toMatchObject({ code: '55000', message: expect.stringContaining('legal hold') as unknown });
-    await expect(assertFor(null, null)).rejects.toMatchObject({ code: '55000', message: expect.stringContaining('subject holds') as unknown });
-    await expect(assertFor(randomUUID())).resolves.toBeDefined();
+    // The guard: ANY applicable hold refuses (hospital, patient, user); unrelated subjects are permitted.
+    const assertFor = (hospital: string | null, patient: string | null, user: string | null = null) =>
+      db.owner.query('SELECT public.retention_assert_action_permitted($1, $2, $3, $4)', ['clinical_records', hospital, patient, user]);
+    await expect(assertFor(hospA, world.patient)).rejects.toMatchObject({ code: '55000', message: expect.stringContaining('legal hold') as unknown });
+    await expect(assertFor(null, world.patient)).rejects.toMatchObject({ code: '55000' });
+    await expect(assertFor(null, null)).rejects.toMatchObject({ code: '55000' }); // category-wide while holds exist
+    await expect(assertFor(hospA, randomUUID())).resolves.toBeDefined();
+    // A user hold (notifications has a user key): the guard checks the user as well.
+    await setPolicy('notifications', `action = 'delete', retention_days = 1, approved_by = $1, approved_at = now()`, [randomUUID()]);
+    const userHoldRows = await db.as({ scope: 'system', userId: admin }, (c) =>
+      c.query<{ id: string }>('SELECT public.place_legal_hold($1, $2, $3, $4, $5) AS id', ['notifications', 'user', doctor, hospA, 'subpoena 88']),
+    );
+    const userHold = userHoldRows.rows[0]?.id as string;
+    const assertNotif = (hospital: string | null, patient: string | null, user: string | null) =>
+      db.owner.query('SELECT public.retention_assert_action_permitted($1, $2, $3, $4)', ['notifications', hospital, patient, user]);
+    await expect(assertNotif(hospA, randomUUID(), doctor)).rejects.toMatchObject({ code: '55000' });
+    await expect(assertNotif(hospB, randomUUID(), doctor)).resolves.toBeDefined(); // the user hold is hospital A's
+    await expect(assertNotif(hospA, randomUUID(), randomUUID())).resolves.toBeDefined();
+    const hospitalHold = (await place({ scope: 'system', userId: admin }, hospA, 'hospital', hospA)).rows[0]?.id as string;
+    await expect(assertFor(hospA, randomUUID())).rejects.toMatchObject({ code: '55000' }); // hospital hold covers every subject of A
+    await expect(assertFor(hospB, randomUUID())).resolves.toBeDefined();
 
     // Release: admin only, once; history stays.
-    const release = (userId: string) =>
-      db.as({ scope: 'system', userId }, (c) => c.query('SELECT public.release_legal_hold($1, $2) AS ok', [holdId, 'court order withdrawn']));
-    await expect(release(doctor)).rejects.toMatchObject({ code: '42501' });
-    expect((await release(admin)).rows[0]).toEqual({ ok: true });
-    expect((await release(admin)).rows[0]).toEqual({ ok: false });
+    const release = (id: string, userId: string) =>
+      db.as({ scope: 'system', userId }, (c) => c.query('SELECT public.release_legal_hold($1, $2) AS ok', [id, 'court order withdrawn']));
+    const holdId = holdA;
+    await expect(release(holdId, doctor)).rejects.toMatchObject({ code: '42501' });
+    expect((await release(holdId, admin)).rows[0]).toEqual({ ok: true });
+    expect((await release(holdId, admin)).rows[0]).toEqual({ ok: false });
+    for (const id of [holdB, userHold, hospitalHold]) await release(id, admin);
+    await setPolicy('notifications', `action = NULL, retention_days = NULL, approved_by = NULL, approved_at = NULL`);
     await expect(db.owner.query('UPDATE legal_holds SET reason = $2 WHERE id = $1', [holdId, 'rewritten history'])).rejects.toMatchObject({ code: '42501' });
     await expect(db.owner.query('DELETE FROM legal_holds WHERE id = $1', [holdId])).rejects.toMatchObject({ code: '42501' });
-    await expect(assertFor(world.patient)).resolves.toBeDefined();
+    await expect(assertFor(hospA, world.patient)).resolves.toBeDefined();
     const released = await db.owner.query<{ released_by: string }>('SELECT released_by, released_at FROM legal_holds WHERE id = $1', [holdId]);
     expect(released.rows[0]?.released_by).toBe(admin);
 
@@ -218,14 +261,14 @@ describe('D-07 — legal holds and the candidate set', () => {
     await setPolicy('clinical_records', `action = 'archive', legal_hold = true`);
     const flagged = await dryRun({ scope: 'system' }, 'clinical_records', `c3-${randomUUID()}`, FUTURE);
     expect(sum(flagged.items, 'hospital_medical_records', 'candidate_count')).toBe(0);
-    await expect(assertFor(randomUUID())).rejects.toMatchObject({ code: '55000' });
+    await expect(assertFor(hospA, randomUUID())).rejects.toMatchObject({ code: '55000' });
     await setPolicy('clinical_records', `legal_hold = false`);
   });
 
   it('refuses a hold no source could match', async () => {
     await expect(
       db.as({ scope: 'system', userId: admin }, (c) =>
-        c.query('SELECT public.place_legal_hold($1, $2, $3, NULL, $4)', ['job_dead_letters', 'patient', world.patient, 'nothing keyed by patient'])),
+        c.query('SELECT public.place_legal_hold($1, $2, $3, $4, $5)', ['job_dead_letters', 'patient', world.patient, world.hospitals[0], 'nothing keyed by patient'])),
     ).rejects.toMatchObject({ code: '22023' });
   });
 });
@@ -264,7 +307,7 @@ describe('D-07 — audit partition drop honours legal holds', () => {
     await expect(drop()).resolves.toBeDefined(); // no hold: unchanged (the month does not exist: no-op)
 
     const hold = await db.as({ scope: 'system', userId: admin }, (c) =>
-      c.query<{ id: string }>('SELECT public.place_legal_hold($1, $2, $3, NULL, $4) AS id', ['audit_logs', 'user', world.users[0], 'regulator request 44']));
+      c.query<{ id: string }>('SELECT public.place_legal_hold($1, $2, $3, $4, $5) AS id', ['audit_logs', 'user', world.users[0], world.hospitals[0], 'regulator request 44']));
     const holdId = hold.rows[0]?.id as string;
     expect((await db.owner.query('SELECT public.audit_retention_hold_active() AS h')).rows[0]).toEqual({ h: true });
     await expect(drop()).rejects.toMatchObject({ code: '55000' });

@@ -55,7 +55,7 @@ GRANT EXECUTE ON FUNCTION public.create_audit_events_partition(date) TO __RUNTIM
 -- scope acting as an active platform administrator; the probe returns a boolean.
 GRANT EXECUTE ON FUNCTION public.retention_dry_run(text, text, timestamptz) TO __RUNTIME_ROLE__;
 GRANT EXECUTE ON FUNCTION public.retention_policy_state(text, integer, uuid, timestamptz, boolean) TO __RUNTIME_ROLE__;
-GRANT EXECUTE ON FUNCTION public.retention_assert_action_permitted(text, text, uuid, uuid) TO __RUNTIME_ROLE__;
+GRANT EXECUTE ON FUNCTION public.retention_assert_action_permitted(text, uuid, uuid, uuid) TO __RUNTIME_ROLE__;
 GRANT EXECUTE ON FUNCTION public.place_legal_hold(text, text, uuid, uuid, text) TO __RUNTIME_ROLE__;
 GRANT EXECUTE ON FUNCTION public.release_legal_hold(uuid, text) TO __RUNTIME_ROLE__;
 GRANT EXECUTE ON FUNCTION public.audit_retention_hold_active() TO __RUNTIME_ROLE__;

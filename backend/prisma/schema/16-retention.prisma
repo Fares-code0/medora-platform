@@ -63,7 +63,7 @@ model LegalHold {
   /// hospital | patient | user — closed by CHECK.
   subjectType   String    @map("subject_type") @db.VarChar(10)
   subjectId     String    @map("subject_id") @db.Uuid
-  hospitalId    String?   @map("hospital_id") @db.Uuid
+  hospitalId    String    @map("hospital_id") @db.Uuid
   reason        String    @db.VarChar(500)
   placedBy      String    @map("placed_by") @db.Uuid
   placedAt      DateTime  @default(now()) @map("placed_at") @db.Timestamptz(3)

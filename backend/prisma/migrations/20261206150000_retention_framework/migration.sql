@@ -114,7 +114,9 @@ CREATE TABLE IF NOT EXISTS public.legal_holds (
   category       varchar(60) NOT NULL REFERENCES public.retention_policies (category) ON DELETE RESTRICT,
   subject_type   varchar(10) NOT NULL,
   subject_id     uuid NOT NULL,
-  hospital_id    uuid,
+  -- Every hold belongs to ONE hospital's data: a hospital scope never sees another hospital's holds
+  -- (nor their reasons). A cross-hospital matter is one hold per hospital.
+  hospital_id    uuid NOT NULL,
   reason         varchar(500) NOT NULL,
   placed_by      uuid NOT NULL,
   placed_at      timestamptz(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -139,13 +141,12 @@ ALTER TABLE public.legal_holds ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.legal_holds FROM PUBLIC;
 -- Read only: no INSERT/UPDATE/DELETE policy exists, so the runtime role can
 -- change nothing directly; holds are placed and released through the two
--- SECURITY DEFINER functions below. A hospital sees its own holds and the
--- platform-wide ones (hospital_id NULL): it must, to exclude those subjects.
+-- SECURITY DEFINER functions below. A hospital sees its
+-- own holds only. The free-text `reason` must never contain PHI.
 DROP POLICY IF EXISTS legal_holds_read ON public.legal_holds;
 CREATE POLICY legal_holds_read ON public.legal_holds FOR SELECT USING (
   (SELECT app_rls.scope()) = 'system'
-  OR ((SELECT app_rls.scope()) = 'hospital'
-      AND (hospital_id IS NULL OR hospital_id = (SELECT app_rls.current_hospital_id()))));
+  OR ((SELECT app_rls.scope()) = 'hospital' AND hospital_id = (SELECT app_rls.current_hospital_id())));
 
 CREATE OR REPLACE FUNCTION public.retention_append_only() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
@@ -234,20 +235,12 @@ DROP POLICY IF EXISTS retention_evaluations_read ON public.retention_evaluations
 CREATE POLICY retention_evaluations_read ON public.retention_evaluations FOR SELECT USING (
   (SELECT app_rls.scope()) = 'system'
   OR ((SELECT app_rls.scope()) = 'hospital' AND hospital_id = (SELECT app_rls.current_hospital_id())));
-DROP POLICY IF EXISTS retention_evaluations_insert ON public.retention_evaluations;
-CREATE POLICY retention_evaluations_insert ON public.retention_evaluations FOR INSERT WITH CHECK (
-  ((SELECT app_rls.scope()) = 'system' AND scope = 'system')
-  OR ((SELECT app_rls.scope()) = 'hospital' AND scope = 'hospital' AND hospital_id = (SELECT app_rls.current_hospital_id())));
-
+-- No INSERT policy on either table: the runtime role cannot write an evaluation row directly. Rows are
+-- written only by retention_dry_run() (SECURITY DEFINER, below), so a hospital cannot forge one.
 DROP POLICY IF EXISTS retention_evaluation_items_read ON public.retention_evaluation_items;
 CREATE POLICY retention_evaluation_items_read ON public.retention_evaluation_items FOR SELECT USING (
   (SELECT app_rls.scope()) = 'system'
   OR ((SELECT app_rls.scope()) = 'hospital' AND hospital_id = (SELECT app_rls.current_hospital_id())));
-DROP POLICY IF EXISTS retention_evaluation_items_insert ON public.retention_evaluation_items;
-CREATE POLICY retention_evaluation_items_insert ON public.retention_evaluation_items FOR INSERT WITH CHECK (
-  (SELECT app_rls.scope()) = 'system'
-  OR ((SELECT app_rls.scope()) = 'hospital' AND hospital_id = (SELECT app_rls.current_hospital_id())));
-
 DROP TRIGGER IF EXISTS retention_evaluations_append_only_trg ON public.retention_evaluations;
 CREATE TRIGGER retention_evaluations_append_only_trg BEFORE UPDATE OR DELETE ON public.retention_evaluations
   FOR EACH ROW EXECUTE FUNCTION public.retention_append_only();
@@ -276,17 +269,18 @@ $fn$;
 REVOKE ALL ON FUNCTION public.retention_policy_state(text, integer, uuid, timestamptz, boolean) FROM PUBLIC;
 
 -- ── 6. The evaluator: dry-run only ────────────────────────────────────────
--- SECURITY INVOKER on purpose: every table is read with the caller's own
--- tenant context, so Row-Level Security bounds what is counted. On top of it
--- the function refuses any scope but 'system' and 'hospital', limits a hospital
--- scope to its own hospital (and to sources that carry a hospital column), and
--- evaluates `platform` categories under 'system' only. It reads no column but
+-- SECURITY DEFINER (pinned search_path) so the evaluation rows can be written only here, never by a
+-- caller. The tenant boundary is therefore explicit, not inherited from RLS: the function refuses any
+-- scope but a verified 'system' or 'hospital' (the getters verify the signature), restricts a hospital
+-- scope with `hospital_column = <own hospital>` on EVERY source (sources without a hospital column are
+-- skipped), and evaluates `platform` categories under 'system' only. It reads legal_holds as the owner,
+-- so a hospital's candidate set honours holds without the caller ever reading them. It reads no column but
 -- the time, hospital, patient and user keys the registry names, and writes only
 -- the append-only evaluation rows. One call = one category.
 CREATE OR REPLACE FUNCTION public.retention_dry_run(
   p_category text, p_run_key text DEFAULT NULL, p_now timestamptz DEFAULT NULL)
 RETURNS uuid
-LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE
   v_scope    text := app_rls.scope();
   v_hospital uuid := app_rls.current_hospital_id();
@@ -414,7 +408,7 @@ REVOKE ALL ON FUNCTION public.retention_dry_run(text, text, timestamptz) FROM PU
 -- It returns nothing; it raises (55000) unless the action is permitted. Today
 -- every category is unset or external, so it raises for all of them.
 CREATE OR REPLACE FUNCTION public.retention_assert_action_permitted(
-  p_category text, p_subject_type text DEFAULT NULL, p_subject_id uuid DEFAULT NULL, p_hospital_id uuid DEFAULT NULL)
+  p_category text, p_hospital_id uuid DEFAULT NULL, p_patient_id uuid DEFAULT NULL, p_user_id uuid DEFAULT NULL)
 RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $fn$
 DECLARE
@@ -438,25 +432,21 @@ BEGIN
   IF pol.legal_hold THEN
     RAISE EXCEPTION 'retention: category % is under legal hold', p_category USING ERRCODE = '55000';
   END IF;
-  IF p_subject_id IS NULL THEN
-    -- A category-wide action cannot honour a per-subject hold: refuse while any exists.
-    IF EXISTS (SELECT 1 FROM public.legal_holds h WHERE h.category = p_category AND h.released_at IS NULL) THEN
-      RAISE EXCEPTION 'retention: category % has active subject holds; act per subject', p_category USING ERRCODE = '55000';
-    END IF;
-  ELSE
-    IF p_subject_type IS NULL OR p_subject_type NOT IN ('hospital', 'patient', 'user') THEN
-      RAISE EXCEPTION 'retention: unknown subject type' USING ERRCODE = '22023';
-    END IF;
-    IF EXISTS (SELECT 1 FROM public.legal_holds h
-                WHERE h.category = p_category AND h.released_at IS NULL
-                  AND h.subject_type = p_subject_type AND h.subject_id = p_subject_id
-                  AND (h.hospital_id IS NULL OR p_hospital_id IS NULL OR h.hospital_id = p_hospital_id)) THEN
-      RAISE EXCEPTION 'retention: the subject is under legal hold' USING ERRCODE = '55000';
-    END IF;
+  -- ANY applicable hold refuses (hospital, patient and user are all checked). A hold is applicable when it
+  -- names this subject and (the hospital matches or the caller did not say which hospital: conservative).
+  -- With no subject at all, any active hold in the category refuses.
+  IF EXISTS (
+    SELECT 1 FROM public.legal_holds h
+     WHERE h.category = p_category AND h.released_at IS NULL
+       AND ((p_hospital_id IS NULL AND p_patient_id IS NULL AND p_user_id IS NULL)
+            OR (h.subject_type = 'hospital' AND (p_hospital_id IS NULL OR h.subject_id = p_hospital_id))
+            OR (h.subject_type = 'patient' AND h.subject_id = p_patient_id AND (p_hospital_id IS NULL OR h.hospital_id = p_hospital_id))
+            OR (h.subject_type = 'user'    AND h.subject_id = p_user_id    AND (p_hospital_id IS NULL OR h.hospital_id = p_hospital_id)))) THEN
+    RAISE EXCEPTION 'retention: an active legal hold applies to this action' USING ERRCODE = '55000';
   END IF;
 END
 $fn$;
-REVOKE ALL ON FUNCTION public.retention_assert_action_permitted(text, text, uuid, uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.retention_assert_action_permitted(text, uuid, uuid, uuid) FROM PUBLIC;
 
 -- ── 8. Placing and releasing a hold: the only write path ──────────────────
 CREATE OR REPLACE FUNCTION public.retention_require_hold_authority() RETURNS uuid
@@ -498,6 +488,9 @@ BEGIN
     INTO v_supported;
   IF NOT v_supported THEN
     RAISE EXCEPTION 'place_legal_hold: category "%" has no source keyed by %', p_category, p_subject_type USING ERRCODE = '22023';
+  END IF;
+  IF p_subject_type <> 'hospital' AND p_hospital_id IS NULL THEN
+    RAISE EXCEPTION 'place_legal_hold: a patient or user hold names the hospital whose data it protects' USING ERRCODE = '22023';
   END IF;
   IF p_subject_type = 'hospital' THEN
     IF v_hospital IS NOT NULL AND v_hospital <> p_subject_id THEN
@@ -635,7 +628,7 @@ BEGIN
   LOOP
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.retention_dry_run(text, text, timestamptz) TO %s', g.role);
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.retention_policy_state(text, integer, uuid, timestamptz, boolean) TO %s', g.role);
-    EXECUTE format('GRANT EXECUTE ON FUNCTION public.retention_assert_action_permitted(text, text, uuid, uuid) TO %s', g.role);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public.retention_assert_action_permitted(text, uuid, uuid, uuid) TO %s', g.role);
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.place_legal_hold(text, text, uuid, uuid, text) TO %s', g.role);
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.release_legal_hold(uuid, text) TO %s', g.role);
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.audit_retention_hold_active() TO %s', g.role);
