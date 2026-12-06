@@ -4,9 +4,7 @@ import { AnimatePresence, m } from 'framer-motion';
 import { PanelLeft, Search, X } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
-import { useCan } from '@/app/providers';
 import { IconButton, Tooltip, TopNavbar } from '@/components/ui';
-import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useOutsideClick } from '@/hooks/useOutsideClick';
 import { useT } from '@/i18n';
@@ -14,6 +12,7 @@ import { routes } from '@/routes';
 import { Logo, MedoraAiLauncherMark } from '@/shared/components/branding';
 import { EASE_EMPHASIZED, EASE_IN, motionTokens } from '@/styles/motion';
 
+import { useShowAiEntry } from '../ai-entry';
 import { type NavigationConfig } from '../navigation';
 
 import { AppBreadcrumb } from './AppBreadcrumb';
@@ -43,7 +42,6 @@ export interface AppNavbarProps {
 }
 
 export function AppNavbar({ config, elevated, onMenuToggle }: AppNavbarProps) {
-  const can = useCan();
   const search = useDisclosure();
   const navigate = useNavigate();
   const t = useT();
@@ -56,8 +54,8 @@ export function AppNavbar({ config, elevated, onMenuToggle }: AppNavbarProps) {
   // (D-08). It used to read `featureFlags.aiAssistant`, which was false while
   // both of those showed the entry and the route mounted unconditionally —
   // one module, three doors, two different rules, and this was the door that
-  // lied about it.
-  const showAiEntry = config.role === 'doctor' && can('ai.use') && isAiAssistantAvailable();
+  // lied about it. The mobile AI sphere answers to the same hook.
+  const showAiEntry = useShowAiEntry(config.role);
   // A shell with no search index offers no search: an empty one would answer
   // every query with "No matches" (D-26's defect). The staff shells have none.
   const searchKey = config.searchPlaceholderKey;
@@ -123,7 +121,10 @@ export function AppNavbar({ config, elevated, onMenuToggle }: AppNavbarProps) {
                 <IconButton
                   icon={MedoraAiLauncherMark}
                   variant="ai"
-                  className="medora-ai-launcher"
+                  // Below md the floating sphere over the bottom bar is the
+                  // AI entry (same gate, same breakpoint as the bar), so the
+                  // navbar launcher steps aside there.
+                  className="medora-ai-launcher hidden md:inline-flex"
                   aria-label={t('shell.openAssistant')}
                   onClick={() => navigate(routes.doctor.assistant)}
                 />

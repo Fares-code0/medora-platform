@@ -79,10 +79,14 @@ export const MedoraAiLauncherMark: LucideIcon = forwardRef<
           <stop offset="0.55" stopColor="#e8f2fc" stopOpacity="0.24" />
           <stop offset="1" stopColor="#d8eafb" stopOpacity="0.16" />
         </linearGradient>
+        {/* Bright-blue shoulders around a white core: the sweep reads as
+            light passing through blue glass, not a flat white bar. */}
         <linearGradient id={bandId} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0" stopColor="#ffffff" stopOpacity="0" />
+          <stop offset="0" stopColor="#5aa6ea" stopOpacity="0" />
+          <stop offset="0.28" stopColor="#5aa6ea" stopOpacity="0.75" />
           <stop offset="0.5" stopColor="#ffffff" stopOpacity="1" />
-          <stop offset="1" stopColor="#ffffff" stopOpacity="0" />
+          <stop offset="0.72" stopColor="#5aa6ea" stopOpacity="0.75" />
+          <stop offset="1" stopColor="#5aa6ea" stopOpacity="0" />
         </linearGradient>
       </defs>
 
@@ -102,9 +106,9 @@ export const MedoraAiLauncherMark: LucideIcon = forwardRef<
             CSS moves it across the mark toward the lower left. */}
         <g className="mal-sweep" data-testid="medora-ai-sweep">
           <rect
-            x={-90}
+            x={-190}
             y={-700}
-            width={180}
+            width={380}
             height={1400}
             fill={`url(#${bandId})`}
             transform={`translate(${CX} ${CY}) rotate(-45)`}

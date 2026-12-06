@@ -62,16 +62,20 @@ button.medora-ai-launcher:focus-visible {
 
 /* ── The mark ─────────────────────────────────────────────────────── */
 
-.medora-ai-launcher .mal-float {
+/* Shared by every host of the mark (navbar launcher, mobile AI sphere). */
+.mal-float {
   position: relative;
   z-index: 1;
-  width: 22px;
   height: auto;
   overflow: visible;
   /* The sweep band is a large rect; a mask hides it but does not stop it
-     catching pointer hits around the button. The button takes the click. */
+     catching pointer hits around the host. The host takes the click. */
   pointer-events: none;
   filter: drop-shadow(0 1px 1.5px rgba(6, 17, 31, 0.45));
+}
+
+.medora-ai-launcher .mal-float {
+  width: 22px;
   animation: mal-float 4.8s ease-in-out infinite;
   will-change: transform;
 }
@@ -92,31 +96,32 @@ button.medora-ai-launcher:focus-visible {
 
 /*
  * The band starts beyond the upper-right corner, crosses to the lower left,
- * fading out as it reaches the left side, then waits unseen and restarts.
- * px in an SVG transform are user units of the 600 x 392 mark viewBox.
+ * fading out as it reaches the left side, then pauses unseen (~1.4s) and
+ * restarts. px in an SVG transform are user units of the 600 x 392 mark
+ * viewBox. The mask confines it to the glyph, so only the logo lights up.
  */
 .mal-sweep {
   opacity: 0;
-  animation: mal-sweep 5.6s cubic-bezier(0.45, 0.05, 0.4, 1) infinite;
+  animation: mal-sweep 4.2s cubic-bezier(0.45, 0.05, 0.4, 1) infinite;
 }
 
 @keyframes mal-sweep {
   0% {
-    transform: translate(310px, -310px);
+    transform: translate(280px, -280px);
     opacity: 0;
   }
-  10% {
-    opacity: 0.9;
+  8% {
+    opacity: 1;
   }
-  45% {
-    opacity: 0.85;
+  50% {
+    opacity: 0.95;
   }
-  68% {
-    transform: translate(-310px, 310px);
+  66% {
+    transform: translate(-280px, 280px);
     opacity: 0;
   }
   100% {
-    transform: translate(-310px, 310px);
+    transform: translate(-280px, 280px);
     opacity: 0;
   }
 }
