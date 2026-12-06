@@ -5,6 +5,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import {
   AsyncBoundary,
   Button,
@@ -145,7 +146,7 @@ export function AiConversationsScreen({ route }: Props) {
                       <Button
                         testID={`ai-conversation-delete-${conversation.id}`}
                         label={t('ai.conversations.delete')}
-                        hint={t('ai.conversations.delete.a11y', { title: label(conversation) })}
+                        hint={t('ai.conversations.delete.a11y', { title: isolate(label(conversation)) })}
                         tone="ghost"
                         size="sm"
                         icon="trash"

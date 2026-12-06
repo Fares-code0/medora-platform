@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolateLtr } from '@/accessibility/bidi';
 import { createKeyFactory } from '@/api/query-keys';
 import {
   AsyncBoundary,
@@ -106,7 +107,7 @@ export function ClinicScreen({ navigation }: Props) {
               <View style={{ rowGap: theme.space[2], marginTop: theme.space[2] }}>
                 {clinic.phone === null ? null : (
                   <Button
-                    label={t('clinic.call', { phone: clinic.phone })}
+                    label={t('clinic.call', { phone: isolateLtr(clinic.phone) })}
                     tone="secondary"
                     icon="phone"
                     fullWidth
