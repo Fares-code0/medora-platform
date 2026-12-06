@@ -18,6 +18,10 @@ model RetentionPolicy {
   /// NULL = requires owner approval. No period is chosen by the platform.
   retentionDays    Int?      @map("retention_days")
   legalHold        Boolean   @default(false) @map("legal_hold")
+  /// tenant | platform | external — closed by CHECK (migration 20261206150000).
+  scopeKind        String    @default("tenant") @map("scope_kind") @db.VarChar(10)
+  /// false = held outside the application (backups): no application action exists.
+  appActionAllowed Boolean   @default(true) @map("app_action_allowed")
   approvedBy       String?   @map("approved_by") @db.Uuid
   approvedAt       DateTime? @map("approved_at") @db.Timestamptz(3)
   notes            String?
@@ -25,5 +29,99 @@ model RetentionPolicy {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(3)
 
+  sources     RetentionSource[]
+  holds       LegalHold[]
+  evaluations RetentionEvaluation[]
+
   @@map("retention_policies")
+}
+
+/// Where a category lives and how it is aged / tenant-scoped / subject-scoped
+/// (ADR-058). Read-only to the application: written by migrations.
+model RetentionSource {
+  category       String   @db.VarChar(60)
+  sourceTable    String   @map("source_table") @db.VarChar(63)
+  timeColumn     String   @map("time_column") @db.VarChar(63)
+  hospitalColumn String?  @map("hospital_column") @db.VarChar(63)
+  patientColumn  String?  @map("patient_column") @db.VarChar(63)
+  userColumn     String?  @map("user_column") @db.VarChar(63)
+  /// true only where the deletion path honours legal holds (migration 20261206160000).
+  holdsEnforced  Boolean  @default(false) @map("holds_enforced")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  policy RetentionPolicy @relation(fields: [category], references: [category], onDelete: Restrict, onUpdate: NoAction)
+
+  @@id([category, sourceTable])
+  @@map("retention_sources")
+}
+
+/// A per-subject legal hold (ADR-058). Append-only history; placed and released
+/// only by `place_legal_hold` / `release_legal_hold` (signed system scope +
+/// active platform administrator). The unique index over the ACTIVE hold
+/// (with COALESCE(hospital_id, nil uuid)) lives in the migration.
+model LegalHold {
+  id            String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  category      String    @db.VarChar(60)
+  /// hospital | patient | user — closed by CHECK.
+  subjectType   String    @map("subject_type") @db.VarChar(10)
+  subjectId     String    @map("subject_id") @db.Uuid
+  /// NULL only for a platform-scope hold (CHECK legal_holds_scope_check, migration 20261206160000).
+  hospitalId    String?   @map("hospital_id") @db.Uuid
+  /// hospital | platform — hospital scope needs hospital_id, platform scope forbids it (CHECK).
+  scope         String    @default("hospital") @db.VarChar(10)
+  reason        String    @db.VarChar(500)
+  placedBy      String    @map("placed_by") @db.Uuid
+  placedAt      DateTime  @default(now()) @map("placed_at") @db.Timestamptz(3)
+  releasedBy    String?   @map("released_by") @db.Uuid
+  releasedAt    DateTime? @map("released_at") @db.Timestamptz(3)
+  releaseReason String?   @map("release_reason") @db.VarChar(500)
+
+  policy RetentionPolicy @relation(fields: [category], references: [category], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([category, subjectType, subjectId], map: "legal_holds_subject_idx")
+  @@map("legal_holds")
+}
+
+/// One dry-run of one category (ADR-058). Append-only; `mode` can only be 'dry_run'.
+model RetentionEvaluation {
+  id                  String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  category            String   @db.VarChar(60)
+  runKey              String   @map("run_key") @db.VarChar(100)
+  mode                String   @default("dry_run") @db.VarChar(10)
+  scope               String   @db.VarChar(10)
+  hospitalId          String?  @map("hospital_id") @db.Uuid
+  actorUserId         String?  @map("actor_user_id") @db.Uuid
+  evaluatedAt         DateTime @default(now()) @map("evaluated_at") @db.Timestamptz(3)
+  asOf                DateTime @map("as_of") @db.Timestamptz(3)
+  policyState         String   @map("policy_state") @db.VarChar(10)
+  policyAction        String?  @map("policy_action") @db.VarChar(20)
+  policyRetentionDays Int?     @map("policy_retention_days")
+  categoryLegalHold   Boolean  @map("category_legal_hold")
+  cutoff              DateTime? @db.Timestamptz(3)
+  sourcesEvaluated    Int      @map("sources_evaluated")
+  sourcesSkipped      Int      @map("sources_skipped")
+
+  policy RetentionPolicy         @relation(fields: [category], references: [category], onDelete: Restrict, onUpdate: NoAction)
+  items  RetentionEvaluationItem[]
+
+  @@index([category, evaluatedAt(sort: Desc)], map: "retention_evaluations_category_idx")
+  @@map("retention_evaluations")
+}
+
+/// The counts one evaluation produced, per source table and hospital.
+model RetentionEvaluationItem {
+  id             BigInt    @id @default(autoincrement())
+  evaluationId   String    @map("evaluation_id") @db.Uuid
+  hospitalId     String?   @map("hospital_id") @db.Uuid
+  sourceTable    String    @map("source_table") @db.VarChar(63)
+  totalCount     BigInt    @map("total_count")
+  heldCount      BigInt    @map("held_count")
+  /// NULL while the policy is not approved (no period = no candidate set).
+  candidateCount BigInt?   @map("candidate_count")
+  oldestAt       DateTime? @map("oldest_at") @db.Timestamptz(3)
+
+  evaluation RetentionEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+
+  @@index([evaluationId], map: "retention_evaluation_items_eval_idx")
+  @@map("retention_evaluation_items")
 }

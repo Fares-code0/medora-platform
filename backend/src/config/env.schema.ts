@@ -616,6 +616,17 @@ export const envSchema = z.object({
   // panel.
   RETENTION_AUDIT_LOG_DAYS: positiveInt.default(365),
 
+  // Owner decision (ADR-058): automatic deletion of audit partitions is PAUSED.
+  // The daily sweep still creates partitions and reports which are past the window
+  // above ("would have been dropped"), but drops one only when this is EXACTLY the
+  // string `true` AND the database also holds an approved `audit_logs` delete
+  // policy. Fail-safe by construction: unset, empty, `1`, `TRUE`, `yes`, a typo or
+  // any unparseable value is DISABLED — it never falls back to deleting.
+  AUDIT_PARTITION_DROP_ENABLED: z
+    .string()
+    .optional()
+    .transform((value) => value === 'true'),
+
   // ── Dead-letter retention (ADR-051, #137) ────────────────────────────
   // How long a dead letter (and its replay history) is kept in
   // `job_dead_letters` before `jobs.dead-letter-retention-sweep` deletes it.

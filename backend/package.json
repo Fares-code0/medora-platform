@@ -37,6 +37,7 @@
     "openapi:check": "nest build && node dist/cli/openapi-generate.js --check",
     "crypto:reencrypt": "node dist/cli/reencrypt-envelopes.js",
     "audit:retention": "node dist/cli/audit-retention.js",
+    "retention:dry-run": "node dist/cli/retention-dry-run.js",
     "db:reset": "prisma migrate reset --force",
     "db:backfill:dry-run": "tsx prisma/backfill/ownership-dry-run.ts",
     "legacy:dry-run": "tsx prisma/backfill/legacy-clinical/dry-run-report.ts",

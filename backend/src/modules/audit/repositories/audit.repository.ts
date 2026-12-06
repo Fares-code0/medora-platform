@@ -247,6 +247,34 @@ export class AuditRepository {
   }
 
   /**
+   * Whether a legal hold (category flag or a per-subject hold) is active on the
+   * audit ledger (D-07, ADR-058). A partition cannot be dropped around held rows,
+   * so retention defers every drop while this is true; the database refuses too.
+   */
+  async retentionHeld(): Promise<boolean> {
+    const rows = await this.prisma.$queryRaw<{ held: boolean }[]>`
+      SELECT public.audit_retention_hold_active() AS held
+    `;
+
+    return rows[0]?.held === true;
+  }
+
+  /**
+   * The audit_logs period the OWNER approved for deleting partitions (ADR-058),
+   * or `null` when deletion is not approved. The database enforces the same
+   * thing inside `drop_audit_events_partition`; this lets the sweep report
+   * rather than attempt a drop it would be refused.
+   */
+  async dropApprovedDays(): Promise<number | null> {
+    const rows = await this.prisma.$queryRaw<{ days: number | null }[]>`
+      SELECT public.audit_partition_drop_days() AS days
+    `;
+
+    return rows[0]?.days ?? null;
+  }
+
+
+  /**
    * Drops one monthly partition.
    *
    * `$executeRawUnsafe` because a table name cannot be a bind parameter.
