@@ -138,3 +138,82 @@ set `track_extra_parameters`, set `DATABASE_STATEMENT_TIMEOUT_MS=0` and `DATABAS
 `test/pgbouncer-context.e2e-spec.ts` is opt-in: `PGBOUNCER_URL=postgresql://<runtime-role>:<pw>@host:6433/<db>`
 (runtime role through PgBouncer), `DATABASE_URL` = direct owner URL, optional `PGBOUNCER_POOL_SIZE` (default 2, must be
 below the application pool of 10 for the sharing proof). Skipped otherwise.
+
+## Supported connection modes (follow-up, 2026-12-06)
+
+| Mode | Supported | For |
+|---|---|---|
+| **Direct** to PostgreSQL (default) | yes | API, jobs, all CLIs, migrations, seeds, backups |
+| **PgBouncer, `pool_mode = transaction`** | yes, tested (settings above) | API and `audit-retention` / `bootstrap-admin` CLIs only |
+| PgBouncer, `pool_mode = session` | works (a session pooler is functionally a direct connection) but **not tested here**; it gives no multiplexing benefit for the API pool and is the mode for tools that need session state | re-encryption CLI lock client, `prisma migrate`, `pg_dump`, seeds, if a pooler must be in the path |
+| PgBouncer, `pool_mode = statement` | **no** (transactions are impossible) | - |
+
+Limitations behind a transaction pooler:
+
+* **Tenant context is transaction-scoped.** The signed context is applied with `set_config(..., true)` (= `SET LOCAL`)
+  inside the same transaction as the query, and verified by the database in that transaction. Nothing is session-level, so
+  a backend shared by two requests carries no context between them. A session-level `set_config(..., false)`
+  is refused by the adapter and leaks through a pooler (negative control in the spec).
+* **No session state**: no session `SET`, temp tables, cursors `WITH HOLD`, `LISTEN/NOTIFY` (none in `src`), `DISCARD`/`server_reset_query`
+  reliance. `TimeZone`, `statement_timeout`, `idle_in_transaction_session_timeout` and `application_name` are startup
+  parameters, so PgBouncer must track them (`track_extra_parameters`).
+* **Prepared statements**: the application uses unnamed statements; named ones need `max_prepared_statements > 0`
+  (PgBouncer 1.21+).
+* **Advisory locks**: only transaction-scoped (`pg_advisory_xact_lock`: job schedule lease, open-appointment cap) are safe. The
+  re-encryption lock is a **session** advisory lock on a dedicated direct `pg.Client`; the CLI detects a transaction pooler and refuses
+  (`ReencryptionPoolerDetectedError`). `prisma migrate` takes a session advisory lock: direct only.
+
+Environment variables (all in `src/config/env.schema.ts`, defaults equal the former behaviour; none is a production value):
+`DATABASE_URL`, `DATABASE_POOL_MAX` (10), `DATABASE_CONNECTION_TIMEOUT_MS` (5000), `DATABASE_IDLE_TIMEOUT_MS` (30000),
+`DATABASE_STATEMENT_TIMEOUT_MS` (0), `DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS` (60000), `DATABASE_POOL_MAX_LIFETIME_SECONDS` (0),
+`DATABASE_KEEPALIVE` (false), `DATABASE_KEEPALIVE_INITIAL_DELAY_MS` (10000), `DATABASE_APPLICATION_NAME` (`medora-api`),
+`DATABASE_TENANT_CONTEXT` and `DATABASE_CONTEXT_KEY` (required in staging/production). Test-only: `PGBOUNCER_URL`,
+`PGBOUNCER_POOL_SIZE`.
+
+Fail-closed behaviour (verified by reading `tenant-context.adapter.ts`, `tenant-context.ts` and the spec): the adapter sets the
+signed context inside each transaction; with no context it passes through and the database policies see no `app.scope`, so **every
+tenant-scoped row is invisible and a write changes no row**. A context whose settings do not match its signature, an unsigned context, or an
+expired one (signature carries an expiry) is treated the same by the database. Application SQL that tries to write `app.*` is refused.
+A restricted runtime role is required at boot (refuse in staging/production).
+
+## Code review: hard-coded pool values
+
+None. Every pool bound reaches `new Pool` through `pgPoolConfig(config.env)` from the environment schema; the only literals are the
+schema defaults above (= pre-existing behaviour) and `SESSION_OPTIONS` (`-c TimeZone=UTC`, a correctness setting, not a size).
+`backend/.env.example` lists them as commented defaults. Reported, not changed: `backend/docker-compose.yml` is development-only.
+
+## Security implications
+
+* The pooler is outside the trust boundary only as a transport: RLS decisions use the signed, per-transaction context, so a mix-up of
+  backends cannot widen access. A pooler or a managed proxy that rewrites startup parameters or resets sessions is **unverified**
+  and must be tested with this spec before use.
+* Ignoring the two timeout startup parameters (`ignore_startup_parameters`) would silently remove the bound: forbidden above.
+* 503 `Retry-After` is only returned when no write has committed in the request, so a client is never told to retry done work.
+* Pool metrics need `METRICS_TOKEN`.
+
+## Implementation status
+
+Merged (PR #190): configurable pool, `DatabaseBusyInterceptor`, pool metrics, documentation, opt-in PgBouncer spec. Follow-up (this
+change): documented modes and limitations; two additional fail-closed cases in `test/pgbouncer-context.e2e-spec.ts` (a signed context
+altered to name another hospital sees nothing; a context-less write changes no row). The spec skips unless `PGBOUNCER_URL` is set; it was
+**not run against a PgBouncer** in this follow-up (none started), so the two new cases are verified only to compile and lint.
+
+## Rationale
+
+Configuration by environment with unchanged defaults keeps production behaviour identical until the owner chooses numbers; transaction
+pooling is the only mode that multiplexes, and it is safe only because tenant context was already transaction-local.
+
+## Scope
+
+Backend connection handling only. No change to production configuration, compose files used by production or CI.
+
+## Outstanding owner decisions
+
+The "Blocked" list above (production pool/instance numbers, role-level timeouts, booking `lock_timeout`, max lifetime/keepalive,
+dedicated worker, whether a pooler is used at all, whether a session-mode pooler is wanted for tooling).
+
+## Production rollout pending
+
+No production pooler or pool value has been chosen or deployed. Rollout needs: the owner's numbers, the spec run against the exact
+PgBouncer version and settings (or managed proxy) on staging, then the budget formula checked against `max_connections`.
+

@@ -336,3 +336,50 @@ Rehearsed 2026-11-28 (WS-F): both paths preserved catalog and rows.
    provision scripts → signing key → `preflight.sql` exit 0 → start the application (whose own boot
    check refuses an unsafe runtime role).
 6. Monitoring and alerts of §9 in place; on-call knows §5 and §7.
+
+## 13. FUTURE production upgrade to PostgreSQL 19 — NOT EXECUTED; REQUIRES OWNER APPROVAL
+
+**Status: plan only.** PostgreSQL 19 is the target for development, test, CI and staging. The production
+upgrade is **postponed** by owner decision; nothing in this section has been run against production, and no
+production configuration is changed by it. Do not start any step without the owner's written approval of
+the date, the maintenance window and the rollback criteria.
+
+### 13.1 Backup and restore tooling compatibility (what this runbook already establishes)
+
+- Dump with the `pg_dump` of the **newest** major involved. A 19 client can dump a 16 server; an older client
+  cannot dump a newer server. `pg_restore` must be the same or a newer major than the `pg_dump` that wrote the
+  archive (it refuses an archive format newer than itself); restoring a 16-written archive into 19 with the
+  19 `pg_restore` is the rehearsed path (§5, 208 s for the 1.7 GB perf set).
+- A dump is logical and portable across majors; a physical base backup/WAL archive (§3) is **not**: it restores
+  only to the same major, so after an upgrade a fresh base backup must be taken before the old archive is
+  retired, and PITR across the upgrade point is not possible.
+- Roles, `ALTER DATABASE … SET` and `ALTER ROLE … IN DATABASE` settings are not in `-Fc`; re-apply (§4, §5).
+- Migration compatibility: all 100 migrations in `prisma/migrations` apply to a fresh PostgreSQL 19.0 database
+  and `npm run db:check` reports no difference (verified 2026-12-06 on a disposable cluster; CI already runs the
+  suite on `postgres:19-alpine`).
+
+### 13.2 Plan (each step is a gate; stop and roll back at the first failed gate)
+
+1. **Compatibility validation.** Re-run on a *restored copy of production* (not production): migrations
+   status, `db:check`, preflight, the backend suite as the runtime role, and the §11 PostgreSQL 19 notes
+   (`max_locks_per_transaction`, MD5 logins, extension updates, locale-provider REINDEX). Record versions of
+   `pg_dump`, `pg_restore`, the server and each extension.
+2. **Backup verification.** Take a verified logical backup and a base backup immediately before the window;
+   `pg_restore -l` the archive, restore it to a scratch 19 cluster, compare row and catalog fingerprints (§6).
+   A backup that has not been restored is not a backup.
+3. **Restore testing.** Time a full restore and a PITR restore on the same hardware class; the measured time
+   must fit the agreed RTO, otherwise the window is extended or the method changed (pg_upgrade vs dump/restore).
+4. **Maintenance window.** Owner-approved date and duration; applications drained (API and jobs stopped, so
+   no writes), connection poolers paused, monitoring silenced for the window only. Choose `pg_upgrade --check`
+   then `--link`/`--copy`, or dump/restore (§11).
+5. **Rollback plan.** Before the cut-over keep the old cluster untouched (`--copy`/`--clone`, or do not start
+   it after `--link` until the go/no-go; with `--link` the old cluster is unusable once the new one has been
+   started — then rollback is restore of the pre-window backup). Rollback triggers: failed fingerprint
+   comparison, failed preflight, failed boot check, or error rate above the owner-set threshold; decision
+   owner named in advance. After rollback, writes made on the new cluster are lost unless replayed — so the
+   go/no-go point is before any application traffic.
+6. **Post-upgrade.** `ALTER EXTENSION … UPDATE`, `vacuumdb --all --analyze-in-stages`, preflight, boot checks
+   of the application (runtime role, signed context), fresh base backup, restore drill (§10) within the week.
+
+Open owner decisions: go-live date, window length, RTO/RPO, upgrade method, rollback decision owner, whether
+managed-service constraints apply. None is decided here.
