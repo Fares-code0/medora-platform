@@ -16,10 +16,11 @@
  * can be its own `<Text>`, a `writingDirection` style is still the
  * better tool (see `EmergencyCallButton`); this is for when it cannot.
  *
- * Nothing calls these yet: they are prepared for hospital and doctor
- * names (ADR-042), which will be the first mixed-direction values the
- * app interpolates. A helper is cheaper to land before the first
- * screen needs it than to retrofit after.
+ * Every value that is data rather than copy gets one when it is
+ * interpolated: hospital, doctor and department names (ADR-042), and
+ * free text such as message and notification bodies, AI conversation
+ * titles and reschedule notes (#47). A catalogue template that already
+ * carries the isolates (the emergency strings) needs no second pair.
  *
  * - `isolate` — first-strong isolate (FSI … PDI). The value's own first
  *   strong letter picks its direction: right-to-left for an Arabic name,

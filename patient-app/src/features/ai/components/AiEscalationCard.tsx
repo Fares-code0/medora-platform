@@ -1,5 +1,6 @@
 import { StyleSheet, View } from 'react-native';
 
+import { isolate } from '@/accessibility/bidi';
 import { Button, Card, Icon, Text } from '@/components';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -38,7 +39,7 @@ export function AiEscalationCard({ body, onEmergency, testID }: AiEscalationCard
         accessible
         accessibilityRole="alert"
         accessibilityLiveRegion="assertive"
-        accessibilityLabel={`${t('ai.chat.escalation.title')}. ${t('ai.chat.escalation.a11y', { body })}`}
+        accessibilityLabel={`${t('ai.chat.escalation.title')}. ${t('ai.chat.escalation.a11y', { body: isolate(body) })}`}
         style={{ rowGap: theme.space[2] }}
       >
         <View style={[styles.row, { columnGap: theme.space[2] }]}>

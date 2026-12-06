@@ -2,6 +2,7 @@ import { memo } from 'react';
 
 import { StyleSheet, View } from 'react-native';
 
+import { isolate } from '@/accessibility/bidi';
 import { Badge, Button, Card, Icon, Text } from '@/components';
 import type { IconName } from '@/components/Icon';
 import { useT, useDateFormat } from '@/i18n';
@@ -84,8 +85,8 @@ export const NotificationRow = memo(function NotificationRow({
       accessibilityLabel={
         isUnread
           ? t('notifications.unread.a11y', {
-              title: notification.title,
-              body: notification.body,
+              title: isolate(notification.title),
+              body: isolate(notification.body),
             })
           : `${notification.title}. ${notification.body}`
       }
