@@ -11,7 +11,7 @@ here.
 
 | Tree                         | What it is                                         |
 | ---------------------------- | -------------------------------------------------- |
-| `backend/`                   | NestJS 10 API, PostgreSQL 16 via Prisma            |
+| `backend/`                   | NestJS 10 API, PostgreSQL 19 via Prisma (dev/test/CI/staging; production upgrade pending) |
 | `frontend/`                  | Doctor/admin web SPA (React)                       |
 | `patient-app/`               | Patient mobile client (React Native + Expo)        |
 | `docs/`                      | Decisions (`docs/DECISIONS.md`), ADRs and planning |
