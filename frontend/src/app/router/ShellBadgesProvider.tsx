@@ -34,7 +34,18 @@ import { localizedRelativeDayLabel } from '@/utils/dates';
  */
 const FEED_SIZE = 6;
 
-export function ShellBadgesProvider({ children }: { children: ReactNode }) {
+export function ShellBadgesProvider({
+  children,
+  platformBadges = true,
+}: {
+  children: ReactNode;
+  /**
+   * `false` in the Hospital Admin workspace (#120): the verification queue
+   * is the platform tier's (`GET /doctors` is platform-scope on the API), so
+   * a Hospital Admin's shell does not ask for it.
+   */
+  platformBadges?: boolean;
+}) {
   const { user } = useAuth();
   const { toast } = useToast();
   const { locale } = useLocale();
@@ -43,7 +54,7 @@ export function ShellBadgesProvider({ children }: { children: ReactNode }) {
   // Doctor verifications waiting on an administrator (FE-10.10). Asked for
   // only in the admin shell — a doctor may not read the roster — and shown
   // as nothing while loading or after a failure, never as a stand-in count.
-  const pending = usePendingVerificationsCount(user?.role === 'admin');
+  const pending = usePendingVerificationsCount(user?.role === 'admin' && platformBadges);
   const recent = useRecentNotificationsQuery(FEED_SIZE);
   const update = useUpdateNotificationsMutation();
   const markAll = useMarkAllNotificationsReadMutation();
@@ -87,7 +98,7 @@ export function ShellBadgesProvider({ children }: { children: ReactNode }) {
         // Phase 14: the messages badge now comes from the messaging
         // workspace, not the notifications feature's mini chat.
         messages: messaging.data?.unread ?? 0,
-        pendingRequests: user?.role === 'admin' ? (pending.data ?? 0) : 0,
+        pendingRequests: user?.role === 'admin' && platformBadges ? (pending.data ?? 0) : 0,
       },
       feed,
       markRead: (id: string) => updateMutate({ ids: [id], patch: { read: true } }),
@@ -118,6 +129,7 @@ export function ShellBadgesProvider({ children }: { children: ReactNode }) {
     recent.isPending,
     messaging.data,
     pending.data,
+    platformBadges,
     user?.role,
     updateMutate,
     markAllMutate,
