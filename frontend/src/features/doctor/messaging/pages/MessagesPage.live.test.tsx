@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type * as Providers from '@/app/providers';
 import { AppProviders } from '@/app/providers';
@@ -87,6 +87,17 @@ function page(items: readonly unknown[]) {
     totalPages: items.length === 0 ? 0 : 1,
   });
 }
+
+beforeAll(() => {
+  // jsdom has no <dialog> modal API; the edit dialog's Modal needs one.
+  const proto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>;
+  proto['showModal'] = function showModal(this: HTMLDialogElement) {
+    this.open = true;
+  };
+  proto['close'] = function close(this: HTMLDialogElement) {
+    this.open = false;
+  };
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -404,5 +415,74 @@ describe('MessagesPage — live, end to end', TEST_BUDGET, () => {
     await waitFor(() => expect(reads).toHaveLength(2), LOAD);
     expect(reads).toEqual(['m-2', 'm-2']);
     expect(listCalls).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('MessagesPage — editing a sent message', TEST_BUDGET, () => {
+  const RECENT = new Date(Date.now() - 60_000).toISOString();
+  const thread = (editedBody?: string) => [
+    { ...message('m-theirs', DOC, 'Thanks, received'), sentAt: RECENT },
+    {
+      ...message('m-mine', ME, editedBody ?? 'ECG attched'),
+      sentAt: RECENT,
+      editedAt: editedBody === undefined ? null : new Date().toISOString(),
+    },
+    { ...message('m-old', ME, 'Older note'), sentAt: '2026-12-01T10:00:00.000Z' },
+  ];
+
+  function stubThread(patch: (request: StubbedRequest) => unknown, edited: () => boolean) {
+    return stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([conversation()]),
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({ items: edited() ? thread('ECG attached').reverse() : thread().reverse(), nextCursor: null }),
+      [`PATCH /conversations/${CV}/messages/m-mine`]: patch,
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+  }
+
+  it('edits an own recent message once, then shows the new body and Edited', async () => {
+    let done = false;
+    const { requests } = stubThread(() => {
+      done = true;
+      return envelope({ ...message('m-mine', ME, 'ECG attached'), editedAt: new Date().toISOString() });
+    }, () => done);
+    const user = userEvent.setup();
+    renderThread();
+
+    const timeline = await screen.findByLabelText(/Messages with/, undefined, LOAD);
+    expect(await within(timeline).findByText('ECG attched', undefined, LOAD)).toBeVisible();
+    // Only the one own, in-window message offers Edit.
+    expect(screen.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
+
+    await user.click(screen.getByRole('button', { name: 'Edit message' }));
+    const field = await screen.findByRole('textbox', { name: 'Your message' }, LOAD);
+    await user.clear(field);
+    await user.type(field, 'ECG attached{Enter}');
+
+    expect(await within(timeline).findByText('ECG attached', undefined, LOAD)).toBeVisible();
+    expect(within(timeline).getByText(/Edited/)).toBeVisible();
+    expect(requests.filter((r) => r.method === 'PATCH')).toHaveLength(1);
+    expect(requests.find((r) => r.method === 'PATCH')?.body).toEqual({ body: 'ECG attached' });
+  });
+
+  it('says the window has passed on a 409 and keeps the original body', async () => {
+    stubThread(
+      () => json({ message: 'The five-minute edit window has passed', code: 'conflict' }, 409),
+      () => false,
+    );
+    const user = userEvent.setup();
+    renderThread();
+
+    const timeline = await screen.findByLabelText(/Messages with/, undefined, LOAD);
+    await within(timeline).findByText('ECG attched', undefined, LOAD);
+    await user.click(screen.getByRole('button', { name: 'Edit message' }));
+    const field = await screen.findByRole('textbox', { name: 'Your message' }, LOAD);
+    await user.clear(field);
+    await user.type(field, 'ECG attached{Enter}');
+
+    expect(await screen.findByText(/The edit window has passed/, undefined, LOAD)).toBeVisible();
+    expect(within(timeline).getByText('ECG attched')).toBeVisible();
+    expect(within(timeline).queryByText('ECG attached')).not.toBeInTheDocument();
   });
 });

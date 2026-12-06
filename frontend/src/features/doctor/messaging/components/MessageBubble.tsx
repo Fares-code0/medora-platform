@@ -6,6 +6,7 @@ import {
   Clock3,
   Copy,
   FileText,
+  Pencil,
   Image as ImageIcon,
   RefreshCw,
   TriangleAlert,
@@ -18,7 +19,7 @@ import {
   type Contact,
   type MessageStatus,
 } from '@/features/shared-domain/conversations';
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { MessageBody } from './MessageBody';
@@ -54,6 +55,8 @@ export interface MessageBubbleProps {
   grouped: boolean;
   onCopy: (body: string) => void;
   onRetry: (body: string) => void;
+  /** Offered only on your own sent text message, inside the edit window (the workspace decides). */
+  onEdit?: ((message: ChatMessage) => void) | undefined;
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -62,7 +65,9 @@ export const MessageBubble = memo(function MessageBubble({
   grouped,
   onCopy,
   onRetry,
+  onEdit,
 }: MessageBubbleProps) {
+  const t = useT();
   const isMine = message.authorId === ME_ID;
   const author = isMine ? undefined : resolvedAuthor;
 
@@ -158,6 +163,9 @@ export const MessageBubble = memo(function MessageBubble({
               )}
             >
               <span>{timeLabel(message.sentAt)}</span>
+              {message.editedAt !== undefined ? (
+                <span>· {t('messaging.edit.edited')}</span>
+              ) : null}
               {isMine && status ? (
                 <>
                   <status.icon
@@ -192,6 +200,17 @@ export const MessageBubble = memo(function MessageBubble({
                   variant="neutral"
                   aria-label="Retry sending message"
                   onClick={() => onRetry(message.body)}
+                />
+              </Tooltip>
+            ) : null}
+            {onEdit !== undefined ? (
+              <Tooltip content={t('messaging.edit.action')}>
+                <IconButton
+                  icon={Pencil}
+                  size="sm"
+                  variant="neutral"
+                  aria-label={t('messaging.edit.action')}
+                  onClick={() => onEdit(message)}
                 />
               </Tooltip>
             ) : null}

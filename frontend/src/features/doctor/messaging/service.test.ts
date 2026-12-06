@@ -29,6 +29,7 @@ describe('the messaging seam', () => {
       'capabilities',
       'deleteConversation',
       'deliverReply',
+      'editMessage',
       'fetchContacts',
       'fetchConversations',
       'fetchMessagingBadge',
