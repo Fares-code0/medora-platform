@@ -133,8 +133,34 @@ export function resolveIfMatch(
 export function staleOrPrecondition(
   precondition: IfMatch | undefined,
   otherwise: () => AppException,
+  /** The row's version now, when the caller holds it (read under the lock). */
+  current?: Date,
 ): AppException {
-  return precondition === undefined ? otherwise() : AppException.preconditionFailed();
+  return precondition === undefined
+    ? otherwise()
+    : AppException.preconditionFailed(current === undefined ? undefined : entityTag(current));
+}
+
+/**
+ * {@link staleOrPrecondition} for a write that lost its compare-and-set
+ * after the transaction ended. With an `If-Match`, the row is read again so
+ * the 412 carries the version that beat the client (`reread` is best-effort:
+ * a row that vanished or a failed read leaves the 412 without a tag, never
+ * turns it into another error). Without one, no read is made and the
+ * pre-existing 409 is returned.
+ *
+ * Without a tag on the 412, Express would stamp the response with an
+ * `ETag` hashed from the error body — a value no `If-Match` could ever
+ * match — so a tag-less 412 is the exception, not the rule.
+ */
+export async function lostRace(
+  precondition: IfMatch | undefined,
+  otherwise: () => AppException,
+  reread: () => Promise<{ readonly updatedAt: Date } | null | undefined>,
+): Promise<AppException> {
+  if (precondition === undefined) return otherwise();
+  const row = await reread().catch(() => null);
+  return staleOrPrecondition(precondition, otherwise, row?.updatedAt);
 }
 
 // ── Emitting the tag ─────────────────────────────────────────────────────

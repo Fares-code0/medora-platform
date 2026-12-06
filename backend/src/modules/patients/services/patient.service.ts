@@ -42,6 +42,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { AppException } from '../../../common/errors/app.exception';
 import {
   type IfMatch,
+  lostRace,
   resolveIfMatch,
   withVersion,
 } from '../../../common/http/optimistic-concurrency';
@@ -483,7 +484,11 @@ export class PatientService {
       medicalNotes: input.medicalNotes,
     }, expected);
     // ADR-055: the client's version is no longer the row's — nothing written.
-    if (updated === null) throw AppException.preconditionFailed();
+    if (updated === null) {
+      throw await lostRace(precondition, () => AppException.preconditionFailed(), () =>
+        this.requireReachable(user, publicId),
+      );
+    }
 
     await this.audit.record({
       action: 'patient.update',

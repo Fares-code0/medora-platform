@@ -231,7 +231,10 @@ export class RescheduleRequestService {
       throw error;
     }
 
-    if (result.kind === 'precondition_failed') throw AppException.preconditionFailed();
+    if (result.kind === 'precondition_failed') {
+      const now = await this.requests.requestForScope(scope, requestId).catch(() => null);
+      throw AppException.preconditionFailed(now === null ? undefined : entityTag(now.updatedAt));
+    }
     if (result.kind === 'not_pending') throw notPending(request);
     if (result.kind === 'expired') throw requestExpired();
     if (result.kind === 'stale') {
@@ -296,15 +299,16 @@ export class RescheduleRequestService {
       });
     }, expected);
     if (rejected === null) {
-      // ADR-055: still pending but no longer at the version the client saw.
+      // D7: it lapsed between the read and the write.
+      if (await this.requests.expireIfLapsed(request.id)) throw requestExpired();
+      // ADR-055: no longer at the version the client saw — including when a
+      // colleague has decided it meanwhile (that decision is the change).
       if (expected !== undefined) {
         const now = await this.requests.requestForScope(scope, request.id);
-        if (now?.status === 'pending' && now.updatedAt.getTime() !== expected.getTime()) {
+        if (now !== null && now.updatedAt.getTime() !== expected.getTime()) {
           throw AppException.preconditionFailed(entityTag(now.updatedAt));
         }
       }
-      // D7: it lapsed between the read and the write.
-      if (await this.requests.expireIfLapsed(request.id)) throw requestExpired();
       // #74: still pending means the appointment can no longer move (it
       // started, or left the reschedulable statuses): the request is
       // superseded, not declined, and the patient gets no "rejected" notice.

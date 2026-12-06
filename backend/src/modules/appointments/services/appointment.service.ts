@@ -44,6 +44,7 @@ import { AppException } from '../../../common/errors/app.exception';
 import {
   type IfMatch,
   resolveIfMatch,
+  lostRace,
   staleOrPrecondition,
   withVersion,
 } from '../../../common/http/optimistic-concurrency';
@@ -489,7 +490,7 @@ export class AppointmentService {
         locked.updatedAt.getTime() !== current.updatedAt.getTime() ||
         locked.startsAt.getTime() !== current.startsAt.getTime()
       ) {
-        throw staleOrPrecondition(precondition, staleWrite);
+        throw staleOrPrecondition(precondition, staleWrite, locked.updatedAt);
       }
 
       // R-01: the hospital and employment the move's slot must belong to.
@@ -587,7 +588,9 @@ export class AppointmentService {
       throw error;
     });
 
-    if (result === null) throw staleOrPrecondition(precondition, staleWrite);
+    if (result === null) {
+      throw await lostRace(precondition, staleWrite, () => this.appointments.findForDoctor(doctorId, publicId));
+    }
 
     await this.afterCommit({
       user,
@@ -676,7 +679,9 @@ export class AppointmentService {
       return moved;
     });
 
-    if (result === null) throw staleOrPrecondition(precondition, staleWrite);
+    if (result === null) {
+      throw await lostRace(precondition, staleWrite, () => this.appointments.findForDoctor(doctorId, publicId));
+    }
 
     await this.afterCommit({
       user,
@@ -780,7 +785,11 @@ export class AppointmentService {
       ? await this.appointments.underAppointmentDoctorLock(current.id, work)
       : await this.appointments.atomically(work);
 
-    if (result === null) throw staleOrPrecondition(input.precondition, staleWrite);
+    if (result === null) {
+      throw await lostRace(input.precondition, staleWrite, () =>
+        this.appointments.findForDoctor(doctorId, input.publicId),
+      );
+    }
 
     await this.afterCommit({
       user: input.user,
