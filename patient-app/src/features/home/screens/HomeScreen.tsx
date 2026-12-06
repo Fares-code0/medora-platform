@@ -286,7 +286,7 @@ export function HomeScreen() {
       */}
       <AiModeCard
         testID="home-assistant-card"
-        icon="cpu"
+        icon="medora"
         title={t('ai.home.title')}
         body={t('ai.home.entry')}
         hint={t('ai.home.entry.hint')}

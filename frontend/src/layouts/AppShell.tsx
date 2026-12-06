@@ -9,6 +9,7 @@ import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { useInternalLinkNavigation } from '@/hooks/useInternalLinkNavigation';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { getPreference, setPreference } from '@/services/preferences';
+import { cn } from '@/utils/cn';
 
 import { BottomTabBar } from './BottomTabBar';
 import { FeatureErrorBoundary } from './FeatureErrorBoundary';
@@ -100,11 +101,22 @@ export function AppShell({ config }: { config: NavigationConfig }) {
             to the initial containing block, escape this element's overflow
             clip, and stretch the document's scroll height past the viewport —
             which unpins the h-dvh chrome and opens a band of empty background
-            below the bottom tab bar. */}
+            below the bottom tab bar.
+
+            Below md the bottom bar lives INSIDE this scroller, after the page:
+            sticky to its bottom, it floats over the content while scrolling
+            (the page shows through and around its glass frame — no separate
+            strip of shell background under it), and at the end of the scroll
+            it sits after the last item, so nothing is hidden behind it. The
+            flex column keeps it at the bottom on a page shorter than the
+            screen. */}
         <main
           id={MAIN_CONTENT_ID}
           tabIndex={-1}
-          className="relative flex-1 overflow-y-auto focus:outline-none"
+          className={cn(
+            'relative flex-1 overflow-y-auto focus:outline-none',
+            !isMd && 'flex flex-col',
+          )}
           onScroll={(event) => setElevated(event.currentTarget.scrollTop > 0)}
         >
           {/* Route transition per UX §4.1: incoming content fades + rises
@@ -117,6 +129,7 @@ export function AppShell({ config }: { config: NavigationConfig }) {
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.2, ease: [0, 0, 0.2, 1] }}
+            className={isMd ? undefined : 'flex-1'}
           >
             {/*
               Inside the shell, so a feature that throws does not take the
@@ -128,9 +141,8 @@ export function AppShell({ config }: { config: NavigationConfig }) {
               <Outlet />
             </FeatureErrorBoundary>
           </m.div>
+          {!isMd ? <BottomTabBar config={config} onMore={mobileNav.open} /> : null}
         </main>
-
-        {!isMd ? <BottomTabBar config={config} onMore={mobileNav.open} /> : null}
       </div>
 
       {!isLg ? (

@@ -79,7 +79,7 @@ export function AiTypingIndicator({ testID }: AiTypingIndicatorProps) {
       accessibilityLiveRegion="polite"
       style={[styles.row, { columnGap: theme.space[2] }]}
     >
-      <Icon name="cpu" size={16} color="textTertiary" />
+      <Icon name="medora" size={16} color="textTertiary" />
       <View {...decorative} style={[styles.dots, { columnGap: theme.space[1] }]}>
         {values.map((value, index) => (
           <Animated.View

@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AppShell } from './AppShell';
 import type { NavigationConfig } from './navigation';
@@ -29,6 +29,16 @@ vi.mock('@/app/providers', () => ({ useAuth: () => ({ user: { id: 'doctor-1' } }
 vi.mock('@/hooks/useInternalLinkNavigation', () => ({ useInternalLinkNavigation: () => {} }));
 vi.mock('@/hooks/useDocumentTitle', () => ({ useDocumentTitle: () => {} }));
 vi.mock('./useRouteTitle', () => ({ useRouteTitle: () => 'Labs' }));
+
+// Viewport width for the shell's breakpoints; below md by default, as the
+// jsdom matchMedia stub answers every query with `false`.
+const viewport = vi.hoisted(() => ({ width: 360 }));
+vi.mock('@/hooks/useMediaQuery', () => ({
+  useMediaQuery: (query: string) => {
+    const min = /min-width:\s*(\d+)px/.exec(query)?.[1];
+    return min !== undefined && viewport.width >= Number(min);
+  },
+}));
 
 const config: NavigationConfig = { items: [] } as unknown as NavigationConfig;
 
@@ -59,5 +69,32 @@ describe('AppShell scroll container', () => {
 
     expect(frame.className).toContain('h-dvh');
     expect(frame.className).toContain('overflow-hidden');
+  });
+});
+
+describe('the mobile bottom bar floats over the page', () => {
+  afterEach(() => {
+    viewport.width = 360;
+  });
+
+  it('lives inside the page scroller, after the content, so the page runs on behind it', () => {
+    // Not a sibling strip under <main> painted in the shell background: the
+    // bar is sticky inside the scroller (see AiSphere.css), and the column
+    // keeps it at the bottom of a short page.
+    renderShell();
+
+    const main = screen.getByRole('main');
+    const bar = screen.getByRole('navigation');
+    expect(main).toContainElement(bar);
+    expect(main.lastElementChild).toBe(bar);
+    expect(main).toHaveClass('flex', 'flex-col');
+  });
+
+  it('is not drawn from md up, where the scroller keeps its plain block layout', () => {
+    viewport.width = 820;
+    renderShell();
+
+    expect(screen.queryByRole('navigation')).toBeNull();
+    expect(screen.getByRole('main')).not.toHaveClass('flex-col');
   });
 });

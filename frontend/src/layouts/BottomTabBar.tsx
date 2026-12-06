@@ -108,7 +108,7 @@ export function BottomTabBar({ config, onMore }: BottomTabBarProps) {
 
   return (
     <div
-      className="medora-dock sticky bottom-0 z-sticky"
+      className="medora-dock z-sticky"
       data-ai-sphere={showAiSphere ? '' : undefined}
     >
       <nav

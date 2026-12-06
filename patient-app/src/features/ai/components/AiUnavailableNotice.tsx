@@ -32,7 +32,7 @@ export function AiUnavailableNotice({ testID }: { readonly testID?: string }) {
         style={{ rowGap: theme.space[2] }}
       >
       <View style={[styles.row, { columnGap: theme.space[2] }]}>
-        <Icon name="cpu" size={20} color="info" />
+        <Icon name="medora" size={20} color="info" />
         <Text variant="h3" color="info" style={styles.grow}>
           {title}
         </Text>
