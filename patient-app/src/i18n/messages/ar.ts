@@ -337,6 +337,7 @@ export const ar: Messages = {
   'home.empty.body': 'عندما يكون لديك موعد سيظهر هنا.',
   'home.empty.action': 'حجز موعد',
   'home.nextAppointment.a11y': 'الموعد القادم، {when} مع {doctor}',
+  'home.nextAppointment.a11yHospital': 'الموعد القادم، {when} مع {doctor}، في {hospital}',
   'home.nextAppointment.hint': 'يفتح الموعد',
   'home.quickActions': 'إجراءات سريعة',
   'home.action.book': 'حجز',
