@@ -1,4 +1,4 @@
-import { apiClient } from '@/api/client';
+import { apiClient, UPLOAD_TIMEOUT_MS } from '@/api/client';
 import {
   LARGE_LIST_MAX_PAGES,
   asRecord,
@@ -53,12 +53,20 @@ import type {
  * · `PATCH /conversations/{id}` — pin / star / archive / mute / draft.
  * · `GET /messages/search?q=` — body search inside the caller's own threads.
  * · `GET /notifications/badge-counts` — the shell's unread number (API §11).
+ * · `POST /files` (multipart, `kind=message_attachment`) — an upload whose
+ *   file id a send carries in `attachmentIds` (API §9.4, §17.1).
+ * · `GET /attachments/{id}/download` — a short-lived signed URL; 403
+ *   `scan_pending` until the malware scan clears the file (API §9.10).
+ * · `POST /conversations { participantIds }` — `@Idempotent()`; creates a
+ *   thread with colleagues at the caller's hospital (API §9.2). Used by
+ *   `openDirectConversation` when no direct thread with that account exists.
  *
  * What it does **not** serve, so the screen disables rather than fakes:
  *
  * · the contacts directory (API §9.9 `GET /contacts` is not implemented), so
  *   there is no list of people to address a new conversation to and
- *   participant ids cannot be resolved to names;
+ *   participant ids cannot be resolved to names — `openDirectConversation`
+ *   works, but nothing live can hand it a colleague's id yet;
  * · deleting a conversation (no route; patient threads keep their history,
  *   API §9.5 — a message delete is a documented 405);
  * · "mark as unread" (`PATCH` has no `unreadCount`);
@@ -232,9 +240,10 @@ function saveDraft(id: string, draft: string): void {
 
 async function sendMessage(input: SendMessageInput): Promise<void> {
   cancelDraft(input.conversationId);
+  const attachmentIds = input.attachmentIds ?? [];
   await apiClient.post(
     `${conversationPath(input.conversationId)}/messages`,
-    { body: input.body },
+    attachmentIds.length === 0 ? { body: input.body } : { body: input.body, attachmentIds },
     input.idempotencyKey === undefined ? {} : { idempotencyKey: input.idempotencyKey },
   );
   // Sending does not clear a stored draft server-side, and a stale "Draft:"
@@ -256,6 +265,85 @@ async function editMessage(
   );
   // Strict parse of the confirmed message; the thread re-read shows it.
   toChatMessage(readData(data, 'edited message'), null);
+}
+
+/**
+ * The signed URL is followed by an anchor click in this origin, so its scheme
+ * decides what that click does: a `javascript:`, `data:` or `blob:` URL from a
+ * misconfigured API must never become "Download". Object stores sign `https:`;
+ * plain `http:` only in a development build (the compose stack's MinIO).
+ */
+function isFollowableUrl(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  return url.protocol === 'https:' || (import.meta.env.DEV && url.protocol === 'http:');
+}
+
+async function uploadAttachment(file: File): Promise<MessageAttachment> {
+  const form = new FormData();
+  // The kind first: the server reads text parts that precede the file.
+  form.append('kind', 'message_attachment');
+  form.append('file', file, file.name);
+  const what = 'uploaded attachment';
+  const record = asRecord(
+    readData(await apiClient.post('/files', form, { timeoutMs: UPLOAD_TIMEOUT_MS }), what),
+    what,
+  );
+  return {
+    id: readString(record, 'id', what),
+    kind: readString(record, 'mimeType', what).startsWith('image/') ? 'image' : 'file',
+    name: readString(record, 'name', what),
+    sizeLabel: sizeLabel(file.size),
+  };
+}
+
+async function attachmentDownloadUrl(attachmentId: string): Promise<string> {
+  const what = 'attachment download';
+  const url = readString(
+    asRecord(
+      readData(
+        await apiClient.get(`/attachments/${encodeURIComponent(attachmentId)}/download`),
+        what,
+      ),
+      what,
+    ),
+    'url',
+    what,
+  );
+  if (!isFollowableUrl(url)) throw malformedResponse(`${what}.url`);
+  return url;
+}
+
+/**
+ * The direct thread with one account if the caller already has one, else a
+ * new one (`POST /conversations` creates unconditionally, so the lookup is
+ * what keeps "New message" to a colleague from opening a second thread).
+ */
+async function openDirectConversation(contactId: string): Promise<string> {
+  const [inbox, archived] = await Promise.all([readFolder('inbox'), readFolder('archived')]);
+  for (const item of [...inbox, ...archived]) {
+    const record = asRecord(item, 'conversation');
+    const participants = readArray(record, 'participantIds', 'conversation');
+    if (record['kind'] === 'direct' && participants.includes(contactId)) {
+      return readString(record, 'id', 'conversation');
+    }
+  }
+  const created = asRecord(
+    readData(
+      await apiClient.post(
+        '/conversations',
+        { participantIds: [contactId] },
+        { idempotencyKey: crypto.randomUUID() },
+      ),
+      'created conversation',
+    ),
+    'created conversation',
+  );
+  return readString(created, 'id', 'created conversation');
 }
 
 async function updateConversation(id: string, patch: ConversationPatch): Promise<void> {
@@ -296,6 +384,7 @@ export const httpMessagingService: MessagingService = {
     deleteConversation: false,
     keepsFailedSends: false,
     demoHints: false,
+    attachments: true,
   },
 
   // API §9.9's directory is not served: nobody to address, no names to show.
@@ -322,8 +411,9 @@ export const httpMessagingService: MessagingService = {
   sendMessage,
   editMessage,
   markConversationRead,
-  // Opening a thread with a contact needs the directory's ids (API §9.9).
-  openDirectConversation: () => Promise.reject(notConnected('Messaging contacts')),
+  openDirectConversation,
+  uploadAttachment,
+  attachmentDownloadUrl,
   saveDraft,
   // A live transport never asks for a reply; one arrives on the next poll.
   deliverReply: () => Promise.resolve(),
