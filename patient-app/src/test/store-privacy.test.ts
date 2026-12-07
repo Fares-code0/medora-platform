@@ -174,6 +174,76 @@ describe('§1 — the app raises two opt-in permission prompts, and §1.1 names 
     }
   });
 
+  it('ships no location foreground service, and nothing that could run one', () => {
+    // expo-location's own manifest declares location foreground services;
+    // the manifest merger copies them into the app unless the app removes
+    // them. `plugins/with-no-location-services.js` does, and this is what
+    // fails when a library upgrade adds one the plugin does not name.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const plugin = require('../../plugins/with-no-location-services') as {
+      LOCATION_SERVICES: string[];
+      removeLocationServices: (manifest: unknown) => {
+        manifest: {
+          $: Record<string, string>;
+          application: { $: Record<string, string>; service?: { $: Record<string, string> }[] }[];
+        };
+      };
+    };
+    const library = fs.readFileSync(
+      path.join(
+        ROOT,
+        'node_modules',
+        'expo-location',
+        'android',
+        'src',
+        'main',
+        'AndroidManifest.xml',
+      ),
+      'utf8',
+    );
+    const declared = [...library.matchAll(/<service\b[^>]*>/g)]
+      .map((tag) => tag[0])
+      .filter((tag) => /foregroundServiceType="[^"]*location/.test(tag))
+      .map((tag) => /android:name="([^"]+)"/.exec(tag)?.[1] ?? '')
+      .map((name) => (name.startsWith('.') ? `expo.modules.location${name}` : name));
+
+    expect(declared.length).toBeGreaterThan(0);
+    expect([...plugin.LOCATION_SERVICES].sort()).toEqual([...declared].sort());
+
+    const app = readJson('app.json') as { expo: { plugins: unknown[] } };
+    expect(app.expo.plugins).toContain('./plugins/with-no-location-services');
+
+    const result = plugin.removeLocationServices({
+      manifest: {
+        $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+        application: [{ $: { 'android:name': '.MainApplication' } }],
+      },
+    });
+    expect(result.manifest.$['xmlns:tools']).toBe('http://schemas.android.com/tools');
+    expect(result.manifest.application[0]?.service).toEqual(
+      declared.map((name) => ({ $: { 'android:name': name, 'tools:node': 'remove' } })),
+    );
+
+    // And nothing that could start one: no task manager to receive
+    // background updates, and the plugin options that would add the
+    // FOREGROUND_SERVICE / BACKGROUND permissions are off.
+    expect('expo-task-manager' in dependencies).toBe(false);
+    const locationPlugin = app.expo.plugins.find(
+      (entry): entry is [string, Record<string, unknown>] =>
+        Array.isArray(entry) && entry[0] === 'expo-location',
+    );
+    expect(locationPlugin?.[1]).toMatchObject({
+      isAndroidBackgroundLocationEnabled: false,
+      isAndroidForegroundServiceEnabled: false,
+      isIosBackgroundLocationEnabled: false,
+      locationAlwaysAndWhenInUsePermission: false,
+      locationAlwaysPermission: false,
+    });
+    const serialized = JSON.stringify(app);
+    expect(serialized).not.toContain('FOREGROUND_SERVICE');
+    expect(serialized).not.toContain('UIBackgroundModes');
+  });
+
   it('dials with tel:, which is why CALL_PHONE is unused', () => {
     const dial = fs.readFileSync(
       path.join(ROOT, 'src', 'features', 'emergency', 'dial.ts'),

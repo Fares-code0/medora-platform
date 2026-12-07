@@ -2,6 +2,7 @@ import type { ComponentProps } from 'react';
 
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 
+import { clearPhiCache } from '@/api/query-client';
 import { renderWithProviders } from '@/test/render';
 
 import { CompareHospitalsScreen } from './CompareHospitalsScreen';
@@ -546,5 +547,160 @@ describe('in Arabic', () => {
     const label: string = card.props.accessibilityLabel;
     expect(label).toContain(`${FSI}Medora North${PDI}`);
     expect(label).toContain(`على بُعد ${LRI}7.5${PDI} كم`);
+  });
+});
+
+/**
+ * How long the position lives (patient app `docs/STORE_PRIVACY.md` §6).
+ *
+ * The coarse "lat,lng" exists in two places on the phone: `useNearby`'s
+ * state, and the keys of the cached searches made with it. Each test below
+ * ends a different way — Stop, a replaced search, a new position, a failed
+ * search, sign-out, leaving mid-lookup — and then looks in the cache, and at
+ * what was sent afterwards, for any trace of it.
+ */
+describe('the position is kept no longer than Nearby is on', () => {
+  const FIRST = '31.96,35.91';
+  const SECOND = '32.01,35.87';
+
+  /** Every cached discovery search whose key carries a position. */
+  function cachedPositions(view: ReturnType<typeof show>): string[] {
+    return view.queryClient
+      .getQueryCache()
+      .findAll({ queryKey: ['discovery'] })
+      .map((query) => (query.queryKey[2] as { near?: string } | undefined)?.near)
+      .filter((near): near is string => near !== undefined);
+  }
+
+  async function turnOn(view: ReturnType<typeof show>) {
+    fireEvent.press(nearbyButton(view));
+    await view.findByTestId('compare-nearby-on');
+    await waitFor(() => expect(cachedPositions(view).length).toBeGreaterThan(0));
+  }
+
+  it('a search replaced while Nearby is on leaves nothing behind once it is off', async () => {
+    loc.readPermission.mockResolvedValue('granted');
+    loc.readCoarsePosition.mockResolvedValue({ kind: 'ok', near: FIRST });
+    const search = mockSearch();
+    const view = show();
+    // The app keeps an unobserved search for five minutes (`query-client.ts`);
+    // the test client keeps none, which would hide the one being replaced.
+    view.queryClient.setQueryDefaults(['discovery'], { gcTime: 5 * 60_000 });
+    await view.findByTestId('compare-hospital-H-Alpha');
+    await turnOn(view);
+
+    fireEvent.changeText(view.getByTestId('compare-search'), 'heart');
+    await waitFor(() => expect(lastCall(search)).toMatchObject({ q: 'heart', near: FIRST }));
+    // Two searches were made with the position: before and after typing.
+    expect(cachedPositions(view)).toEqual([FIRST, FIRST]);
+
+    fireEvent.press(view.getByTestId('compare-nearby-off'));
+
+    expect(cachedPositions(view)).toEqual([]);
+    await waitFor(() => expect(lastCall(search)).toMatchObject({ q: 'heart' }));
+    expect(lastCall(search).near).toBeUndefined();
+  });
+
+  it('a new position replaces the old one, which is never sent again', async () => {
+    loc.readPermission.mockResolvedValue('granted');
+    loc.readCoarsePosition
+      .mockResolvedValueOnce({ kind: 'ok', near: FIRST })
+      .mockResolvedValueOnce({ kind: 'ok', near: SECOND });
+    const search = mockSearch();
+    const view = show();
+    await view.findByTestId('compare-hospital-H-Alpha');
+    await turnOn(view);
+    fireEvent.press(view.getByTestId('compare-nearby-off'));
+    const sentBefore = search.mock.calls.length;
+
+    await turnOn(view);
+
+    expect(cachedPositions(view)).toEqual([SECOND]);
+    const sentAfter = search.mock.calls.slice(sentBefore).map(([params]) => params.near);
+    expect(sentAfter).not.toContain(FIRST);
+    expect(sentAfter).toContain(SECOND);
+  });
+
+  it('a failed search with the position keeps the list usable and nothing once off', async () => {
+    loc.readPermission.mockResolvedValue('granted');
+    loc.readCoarsePosition.mockResolvedValue({ kind: 'ok', near: FIRST });
+    const search = jest
+      .spyOn(discoveryService, 'search')
+      .mockImplementation((params) =>
+        params.near === undefined
+          ? Promise.resolve(answer([row('D1', 'Alpha')]))
+          : Promise.reject(new Error('boom')),
+      );
+    const view = show();
+    await view.findByTestId('compare-hospital-H-Alpha');
+
+    fireEvent.press(nearbyButton(view));
+    expect(await view.findByTestId('compare-list-error')).toBeTruthy();
+
+    fireEvent.press(view.getByTestId('compare-nearby-off'));
+
+    expect(cachedPositions(view)).toEqual([]);
+    expect(await view.findByTestId('compare-hospital-H-Alpha')).toBeTruthy();
+    expect(lastCall(search).near).toBeUndefined();
+  });
+
+  it('sign-out clears it from the cache, and nothing is asked with it afterwards', async () => {
+    loc.readPermission.mockResolvedValue('granted');
+    loc.readCoarsePosition.mockResolvedValue({ kind: 'ok', near: FIRST });
+    const search = mockSearch();
+    const view = show();
+    await view.findByTestId('compare-hospital-H-Alpha');
+    await turnOn(view);
+
+    // What signing out does (`SessionProvider` → `clearPhiCache`), and the
+    // navigator then unmounts the signed-in tree, this screen with it.
+    clearPhiCache(view.queryClient);
+    const sent = search.mock.calls.length;
+    view.unmount();
+
+    expect(cachedPositions(view)).toEqual([]);
+    expect(search.mock.calls.length).toBe(sent);
+  });
+
+  it('leaving during the lookup drops a position that arrives later', async () => {
+    loc.readPermission.mockResolvedValue('granted');
+    let deliver: (value: { kind: 'ok'; near: string }) => void = () => undefined;
+    loc.readCoarsePosition.mockReturnValue(
+      new Promise((resolve) => {
+        deliver = resolve;
+      }),
+    );
+    const search = mockSearch();
+    const view = show();
+    await view.findByTestId('compare-hospital-H-Alpha');
+    fireEvent.press(nearbyButton(view));
+    await view.findByTestId('compare-nearby-locating');
+
+    view.unmount();
+    await act(async () => {
+      deliver({ kind: 'ok', near: FIRST });
+    });
+
+    expect(search.mock.calls.every(([params]) => params.near === undefined)).toBe(true);
+    expect(cachedPositions(view)).toEqual([]);
+  });
+
+  it('a denial leaves no position and the comparison keeps working', async () => {
+    loc.readPermission.mockResolvedValue('undetermined');
+    loc.requestPermission.mockResolvedValue('denied');
+    const search = mockSearch();
+    const view = show();
+    await view.findByTestId('compare-hospital-H-Alpha');
+
+    fireEvent.press(nearbyButton(view));
+    await view.findByText('Use your location?');
+    fireEvent.press(view.getByTestId('compare-nearby-explain-confirm'));
+    await view.findByTestId('compare-nearby-denied');
+    fireEvent.changeText(view.getByTestId('compare-search'), 'heart');
+
+    await waitFor(() => expect(lastCall(search)).toMatchObject({ q: 'heart' }));
+    expect(loc.readCoarsePosition).not.toHaveBeenCalled();
+    expect(search.mock.calls.every(([params]) => params.near === undefined)).toBe(true);
+    expect(cachedPositions(view)).toEqual([]);
   });
 });
