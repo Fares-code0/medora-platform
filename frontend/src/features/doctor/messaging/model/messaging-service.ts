@@ -1,4 +1,9 @@
-import type { ChatMessage, Contact, Conversation } from '@/features/shared-domain/conversations';
+import type {
+  ChatMessage,
+  Contact,
+  Conversation,
+  MessageAttachment,
+} from '@/features/shared-domain/conversations';
 
 /**
  * The messaging port — `api/seam.ts`'s pattern, one feature, one port.
@@ -34,6 +39,23 @@ export const MESSAGE_EDIT_WINDOW_MS = 5 * 60 * 1000;
 /** The longest message body the server accepts. */
 export const MESSAGE_MAX_LENGTH = 16_000;
 
+/**
+ * Attachment rules, transcribed from the server's `message_attachment` policy
+ * (`backend/src/shared/files/file-policy.ts`) and `sendMessageSchema`
+ * (`attachmentIds` max 10). The server still decides — its 422 wording is
+ * shown — these only stop an upload that could never be accepted.
+ */
+export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
+export const ATTACHMENT_MAX_COUNT = 10;
+export const ATTACHMENT_MIME_TYPES: readonly string[] = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'text/csv',
+  'text/plain',
+];
+
 export interface SendMessageInput {
   readonly conversationId: string;
   readonly body: string;
@@ -55,6 +77,11 @@ export interface SendMessageInput {
    * a transport that stores drafts clears it after a successful send.
    */
   readonly clearDraft?: boolean;
+  /**
+   * Uploads (`uploadAttachment`) to send with the message. A retry reuses
+   * the same ids with the same key: the request must be the same request.
+   */
+  readonly attachmentIds?: readonly string[];
 }
 
 /** One page of a thread, oldest message first; `nextCursor` reads further back. */
@@ -89,6 +116,12 @@ export interface MessagingCapabilities {
   readonly keepsFailedSends: boolean;
   /** The composer's "type [fail]" hint is a demo device. */
   readonly demoHints: boolean;
+  /**
+   * Uploading and downloading message attachments (`POST /files` kind
+   * `message_attachment`, `GET /attachments/{id}/download`). The demo store
+   * holds no bytes, so it has nothing to upload to or download from.
+   */
+  readonly attachments: boolean;
 }
 
 export interface MessagingService {
@@ -135,6 +168,17 @@ export interface MessagingService {
   openDirectConversation(contactId: string): Promise<string>;
 
   /**
+   * Stores one file as a message upload and answers it as the attachment it
+   * will become. Its `id` is what `SendMessageInput.attachmentIds` carries.
+   */
+  uploadAttachment(file: File): Promise<MessageAttachment>;
+  /**
+   * A short-lived signed URL for one attachment in a thread the caller is
+   * in. Refused with 403 `scan_pending` until the malware scan clears it.
+   */
+  attachmentDownloadUrl(attachmentId: string): Promise<string>;
+
+  /**
    * Draft autosave. **Synchronous and fire-and-forget by contract**, because
    * it fires on every debounced keystroke in the composer: a promise here
    * would put a hundred in-flight writes behind one thread and the last one
@@ -155,4 +199,4 @@ export interface MessagingService {
   deliverReply(conversationId: string): Promise<void>;
 }
 
-export type { ChatMessage, Contact, Conversation };
+export type { ChatMessage, Contact, Conversation, MessageAttachment };

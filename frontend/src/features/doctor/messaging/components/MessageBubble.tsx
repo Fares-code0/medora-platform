@@ -5,6 +5,7 @@ import {
   CheckCheck,
   Clock3,
   Copy,
+  Download,
   FileText,
   Pencil,
   Image as ImageIcon,
@@ -17,6 +18,7 @@ import {
   ME_ID,
   type ChatMessage,
   type Contact,
+  type MessageAttachment,
   type MessageStatus,
 } from '@/features/shared-domain/conversations';
 import { formatDateWith, useT } from '@/i18n';
@@ -57,6 +59,13 @@ export interface MessageBubbleProps {
   onRetry: (body: string) => void;
   /** Offered only on your own sent text message, inside the edit window (the workspace decides). */
   onEdit?: ((message: ChatMessage) => void) | undefined;
+  /**
+   * Fetches an attachment's signed link and follows it. Absent where the
+   * transport has no file store; never offered on an unsent (failed) copy.
+   */
+  onOpenAttachment?: ((attachment: MessageAttachment) => void) | undefined;
+  /** The attachment whose link is being fetched, so its button shows progress. */
+  openingAttachmentId?: string | null;
 }
 
 export const MessageBubble = memo(function MessageBubble({
@@ -66,6 +75,8 @@ export const MessageBubble = memo(function MessageBubble({
   onCopy,
   onRetry,
   onEdit,
+  onOpenAttachment,
+  openingAttachmentId = null,
 }: MessageBubbleProps) {
   const t = useT();
   const isMine = message.authorId === ME_ID;
@@ -147,11 +158,26 @@ export const MessageBubble = memo(function MessageBubble({
                     <FileText className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
                   </span>
                 )}
-                <div className="min-w-0">
-                  <p className="truncate text-body-sm font-medium text-text-primary">
-                    {attachment.name}
-                  </p>
-                  <p className="text-caption text-text-tertiary">{attachment.sizeLabel}</p>
+                <div className="flex min-w-0 flex-1 items-center gap-2">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-body-sm font-medium text-text-primary">
+                      {attachment.name}
+                    </p>
+                    <p className="text-caption text-text-tertiary">{attachment.sizeLabel}</p>
+                  </div>
+                  {onOpenAttachment !== undefined && !failed ? (
+                    <Tooltip content={t('messaging.attach.download', { name: attachment.name })}>
+                      <IconButton
+                        icon={Download}
+                        size="sm"
+                        variant="neutral"
+                        aria-label={t('messaging.attach.download', { name: attachment.name })}
+                        loading={openingAttachmentId === attachment.id}
+                        disabled={openingAttachmentId !== null}
+                        onClick={() => onOpenAttachment(attachment)}
+                      />
+                    </Tooltip>
+                  ) : null}
                 </div>
               </div>
             ))}

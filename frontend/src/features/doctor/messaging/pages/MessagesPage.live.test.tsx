@@ -182,6 +182,139 @@ describe('MessagesPage — live', TEST_BUDGET, () => {
     ).toBeDisabled();
   });
 
+  it('uploads a picked file and sends its id with the message, once', async () => {
+    const FILE_ID = '66666666-6666-4666-8666-666666666666';
+    const { requests } = stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([conversation()]),
+      [`GET /conversations/${CV}/messages`]: () => envelope({ items: [], nextCursor: null }),
+      'POST /files': () =>
+        json(
+          envelope({
+            id: FILE_ID,
+            name: 'ecg.pdf',
+            sizeKb: 1,
+            mimeType: 'application/pdf',
+            kind: 'message_attachment',
+            checksumSha256: 'abc',
+            scanStatus: 'pending',
+            uploadedAt: '2026-12-01T10:00:00.000Z',
+          }),
+          201,
+        ),
+      [`POST /conversations/${CV}/messages`]: () =>
+        json(envelope(message('m-3', ME, 'ECG attached')), 201),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    const user = userEvent.setup();
+    renderThread();
+
+    await screen.findByRole('button', { name: 'Attach a file' }, LOAD);
+    const file = new File(['%PDF-1.4'], 'ecg.pdf', { type: 'application/pdf' });
+    await user.upload(screen.getByTestId('attachment-input'), file);
+
+    const list = await screen.findByRole('list', { name: 'Attachments to send' });
+    expect(await within(list).findByText('8 B', undefined, LOAD)).toBeInTheDocument();
+
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'ECG attached');
+    const sendButton = screen.getByRole('button', { name: 'Send message' });
+    await user.dblClick(sendButton);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('list', { name: 'Attachments to send' })).not.toBeInTheDocument(),
+    );
+    const sends = requests.filter(
+      (request: StubbedRequest) => request.method === 'POST' && request.path.endsWith('/messages'),
+    );
+    expect(sends).toHaveLength(1);
+    expect(sends[0]?.body).toEqual({ body: 'ECG attached', attachmentIds: [FILE_ID] });
+    const upload = requests.find((request: StubbedRequest) => request.path === '/files');
+    expect((upload?.body as FormData).get('kind')).toBe('message_attachment');
+  });
+
+  it('refuses a file type the server would refuse, and blocks the send while an upload failed', async () => {
+    const { requests } = stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([conversation()]),
+      [`GET /conversations/${CV}/messages`]: () => envelope({ items: [], nextCursor: null }),
+      'POST /files': () => json({ message: 'Storage unavailable', code: 'service_unavailable' }, 503),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    const user = userEvent.setup({ applyAccept: false });
+    renderThread();
+    await screen.findByRole('button', { name: 'Attach a file' }, LOAD);
+
+    await user.upload(
+      screen.getByTestId('attachment-input'),
+      new File(['MZ'], 'setup.exe', { type: 'application/x-msdownload' }),
+    );
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'setup.exe isn’t a supported file type.',
+    );
+    expect(requests.some((request: StubbedRequest) => request.path === '/files')).toBe(false);
+
+    await user.upload(
+      screen.getByTestId('attachment-input'),
+      new File(['%PDF'], 'ecg.pdf', { type: 'application/pdf' }),
+    );
+    expect(
+      await screen.findByText(
+        'File storage isn’t available right now. Try again later.',
+        undefined,
+        LOAD,
+      ),
+    ).toBeInTheDocument();
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'ECG');
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+
+    await user.click(screen.getByRole('button', { name: 'Remove ecg.pdf' }));
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled();
+  });
+
+  it('downloads an attachment through its signed link, and says when the scan has not cleared it', async () => {
+    const ATT = '99999999-9999-4999-8999-999999999999';
+    let scanned = false;
+    stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? page([]) : page([conversation()]),
+      [`GET /conversations/${CV}/messages`]: () =>
+        envelope({
+          items: [
+            {
+              ...message('m-2', DOC, 'Report attached'),
+              attachments: [
+                { id: ATT, name: 'report.pdf', kind: 'file', sizeBytes: 2048, scannedAt: null },
+              ],
+            },
+          ],
+          nextCursor: null,
+        }),
+      [`GET /attachments/${ATT}/download`]: () =>
+        scanned
+          ? envelope({ url: 'https://store.example/report.pdf?sig=1' })
+          : json({ message: 'Not yet scanned', code: 'scan_pending' }, 403),
+      'GET /notifications/badge-counts': () => envelope({ notifications: 0, messages: 0 }),
+    });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const user = userEvent.setup();
+    renderThread();
+
+    const download = await screen.findByRole('button', { name: 'Download report.pdf' }, LOAD);
+    await user.click(download);
+    expect(
+      await screen.findByText(/still being checked for malware/, undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(click).not.toHaveBeenCalled();
+
+    scanned = true;
+    await user.click(screen.getByRole('button', { name: 'Download report.pdf' }));
+    await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
+    const anchor = click.mock.instances[0] as unknown as HTMLAnchorElement;
+    expect(anchor.href).toBe('https://store.example/report.pdf?sig=1');
+    expect(anchor.download).toBe('report.pdf');
+    click.mockRestore();
+  });
+
   it('says a read-only thread cannot take new messages', async () => {
     stubApi({
       'GET /conversations': (request) =>

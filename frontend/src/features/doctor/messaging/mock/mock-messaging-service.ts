@@ -287,6 +287,8 @@ export const mockMessagingService: MessagingService = {
     deleteConversation: true,
     keepsFailedSends: true,
     demoHints: true,
+    // The demo store holds no bytes: nothing to upload to or download from.
+    attachments: false,
   },
   fetchContacts,
   fetchConversations,
@@ -301,4 +303,7 @@ export const mockMessagingService: MessagingService = {
   openDirectConversation,
   saveDraft,
   deliverReply,
+  uploadAttachment: () => Promise.reject(new Error('Attachments are not available in the demo')),
+  attachmentDownloadUrl: () =>
+    Promise.reject(new Error('Attachments are not available in the demo')),
 };

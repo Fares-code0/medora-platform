@@ -25,7 +25,10 @@ describe('the messaging seam', () => {
     // `capabilities`, `fetchThread` and `searchMessages` joined the port when
     // the HTTP adapter connected API §9: a thread is read page by page and
     // searched on the server, and the screen asks which controls exist.
+    // `uploadAttachment` and `attachmentDownloadUrl` joined with message
+    // attachments (`POST /files`, `GET /attachments/{id}/download`).
     expect(Object.keys(messagingService).sort()).toStrictEqual([
+      'attachmentDownloadUrl',
       'capabilities',
       'deleteConversation',
       'deliverReply',
@@ -40,6 +43,7 @@ describe('the messaging seam', () => {
       'searchMessages',
       'sendMessage',
       'updateConversation',
+      'uploadAttachment',
     ]);
   });
 
