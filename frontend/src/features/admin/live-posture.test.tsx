@@ -94,14 +94,10 @@ function renderAt(element: React.ReactNode, path = '/') {
 
 describe('sections the API does not serve', () => {
   it.each([
-    ['index', 'Overview'],
-    ['clinic', 'Hospital Overview'],
-    ['queue', 'Queue Management'],
     ['staff', 'Staff Management'],
     // System Logs left this list when it connected to `GET /audit-events`
     // (see "sections connected to the API" below).
     ['reports', 'Reports'],
-    ['profile', 'My Profile'],
   ])('%s renders its header over "Not connected yet"', async (path, label) => {
     const Component = await componentOf(findRoute(path));
     renderAt(<Component />);
@@ -236,27 +232,41 @@ describe('platform settings', () => {
   });
 });
 
+describe('Overview, Profile and the hospital functions, in a live build', () => {
+  it('loads the live Overview and Profile screens', async () => {
+    expect((await componentOf(findRoute('index'))).name).toBe('LiveAdminOverviewSection');
+    expect((await componentOf(findRoute('profile'))).name).toBe('LiveProfileSection');
+  });
+
+  it.each([
+    ['clinic', 'Hospital Overview'],
+    ['queue', 'Queue Management'],
+    ['waiting-room', 'Waiting Room'],
+  ])(
+    '/admin/%s says it is unavailable at platform level, not "Not connected yet"',
+    async (slug, label) => {
+      const Component = await componentOf(findRoute(slug));
+      renderAt(<Component />);
+      expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
+      expect(
+        screen.getByRole('heading', { name: 'Not available at platform level' }),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('heading', { name: 'Not connected yet' })).not.toBeInTheDocument();
+    },
+  );
+});
+
 /**
- * The reception workspace serves Queue and Waiting Room through the same
- * loaders as the admin routes, so a live build shows a receptionist exactly
- * what it shows an administrator: the section header over "Not connected
- * yet" — the screens stay demo-only.
+ * The reception workspace serves Queue and Waiting Room through
+ * `clinicOperationsLoaders`: in a live build the real screens, because the
+ * endpoints are hospital-scoped and admit reception. The `/admin` routes (the
+ * platform tier) do not mount them; see above.
  */
 describe('Queue and Waiting Room for reception, in a live build', () => {
-  it.each([
-    ['queue', clinicOperationsLoaders.queue, 'Queue Management'],
-    ['waiting-room', clinicOperationsLoaders.waitingRoom, 'Waiting Room'],
-  ] as const)('%s renders its header over "Not connected yet"', async (slug, load, label) => {
-    const { Component } = await load();
-    const { unmount } = renderAt(<Component />);
-    expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Not connected yet' })).toBeInTheDocument();
-    unmount();
-
-    // The admin route for the same section says exactly the same.
-    const Admin = await componentOf(findRoute(slug));
-    renderAt(<Admin />);
-    expect(screen.getByRole('heading', { name: label })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Not connected yet' })).toBeInTheDocument();
+  it('load the live screens', async () => {
+    const queue = await clinicOperationsLoaders.queue();
+    const waiting = await clinicOperationsLoaders.waitingRoom();
+    expect(queue.Component.name).toBe('LiveQueueSection');
+    expect(waiting.Component.name).toBe('LiveWaitingRoomSection');
   });
 });

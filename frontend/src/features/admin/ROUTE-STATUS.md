@@ -22,14 +22,14 @@ authorization boundary; the route guard only shapes the screen.
 
 | Route | Section | Status | API / blocker |
 | --- | --- | --- | --- |
-| `/admin` | Overview | Not connected (API exists) | `GET /administration/overview`. The demo dashboard aggregates other demo stores, so it should be wired after the sections it summarises. |
-| `/admin/clinic` | Clinic | Not connected (API exists) | Built over the overview, queue and announcements stores; follows them. |
+| `/admin` | Overview | Live (partial) | The work waiting on the administrator, counted from the live doctors, appointment-oversight and communications documents (`deriveActionQueue`). Not shown, and said so on screen: hospital figures (`GET /administration/overview` counts `appointments`, `queue_entries`, `waiting_room_entries`, which RLS hides from `platform` scope, so it would answer zeros), the patient-flags row (no patient roster) and the generated telemetry/health/active-user widgets (no API). |
+| `/admin/clinic` | Clinic (Hospital Overview) | Unavailable at platform level | Explicit state, not "Not connected". Needs a hospital-scoped session, or a platform-wide aggregate endpoint: `GET /administration/overview` is not `@HospitalScope` but returns all-zero figures to a Platform Admin (clinical rows are invisible to `platform` scope; `app_rls.clinical_visible`). No hospital-admin screen consumes it yet. |
 | `/admin/doctors`, `/admin/doctors/:doctorId` | Doctors | Live | Connects through its own adapter. |
-| `/admin/patients`, `/admin/patients/:patientId` | Patients | Blocked | No platform-tier patient roster contract. `GET /patients` is `@HospitalScope`, and a Platform Admin holds no patient reach (OD-07). Account linking is hospital-tier and lives at `/hospital-admin/patients` (#125). |
+| `/admin/patients`, `/admin/patients/:patientId` | Patients | Blocked | Re-verified 2026-12-07: still no platform-tier patient roster contract. Every `/patients` read is `@HospitalScope`, and a Platform Admin holds no patient reach (OD-07). Needs a platform-scope, masked patient directory endpoint. Account linking is hospital-tier (`/hospital-admin/patients`, #125). |
 | `/admin/appointments` | Appointment Oversight | Live | `liveSection`. |
 | `/admin/jobs` | Jobs | Live | `liveSection`. |
-| `/admin/queue` | Queue | Not connected (API exists) | `GET /administration/queue` is hospital-scoped and shared with reception. It needs an HTTP adapter for the shared clinic-operations store. |
-| `/admin/waiting-room` | Waiting room | Not connected (API exists) | `GET /administration/waiting-room` and `POST …/call`/`…/seat`; same shared store as the queue. |
+| `/admin/queue` | Queue | Unavailable at platform level (live for reception) | `GET /administration/queue` is `@HospitalScope`; a Platform Admin gets 403 `hospital_scope_required`. Needs a hospital-scoped admin session. The live screen (`operations/LiveQueueSection`, advance/remove with confirmation) is served to reception through `clinicOperationsLoaders`; the writes are `@Roles('admin')` so reception sees none, and no hospital-admin route mounts it yet. Assign-room is not built (needs a room list). |
+| `/admin/waiting-room` | Waiting room | Unavailable at platform level (live for reception) | `GET /administration/waiting-room`, `POST …/call`, `POST …/seat` are `@HospitalScope`; same dependency as the queue. Live screen `operations/LiveWaitingRoomSection` (call/seat with confirmation, 409 handled) is served to reception; writes are admin-only. No check-in/check-out route exists in the API. |
 | `/admin/staff` | Staff | Not connected (API exists) | `GET /administration/staff` (paged) and its writes. Hospital staffing lists are #200. |
 | `/admin/departments` | Departments | Not connected (API exists) | `/administration/departments`. Depends on staff and department ids; do it after Staff. |
 | `/admin/shifts` | Shifts | Not connected (API exists) | `/administration/shifts` (no PATCH). Depends on Staff. |
@@ -42,6 +42,6 @@ authorization boundary; the route guard only shapes the screen.
 | `/admin/templates` | Templates | Live | `/administration/document-templates`. The API has no template body or updated-at, so neither is shown. |
 | `/admin/communications`, `/admin/communications/:conversationId` | Communication Monitoring | Live | API §9.11 oversight (`/admin/conversations`, flags). |
 | `/admin/logs` | System Logs | Live | `GET /audit-events` (API §14). |
-| `/admin/reports` | Reports | Blocked | Every `/reports` route needs `appointments.manageOwn` and is scoped to the caller's own doctor row, so no administrator-level report exists. Needs a backend issue. |
-| `/admin/profile` | Profile | Not connected (API exists) | `/me/profile` (`self-profile.controller.ts`) is the candidate; the screen's fields have not yet been checked against it. |
+| `/admin/reports` | Reports | Blocked | Re-verified 2026-12-07: `reports.controller.ts` and `analytics.controller.ts` are both `@Can('appointments.manageOwn')`, which is outside the admin ceiling (`authz-policy.ts`), and are scoped to the caller's own doctor row. Needs an administrator-level report endpoint (platform/hospital aggregates under an admin capability). |
+| `/admin/profile` | Profile | Live (read-only) | `GET /me/profile` (`account` half). `PATCH /me/profile` and photo are practitioner-only (404 for an admin), so there is no edit here; phone, password and two-factor are in My Preferences (`/admin/preferences/account`). Title, biography, sessions and devices have no API and are not shown. |
 | `/admin/settings`, `/admin/settings/:panel` | Platform Settings | Live | Connects through its own panels (users, roles, permission matrix and others). |
