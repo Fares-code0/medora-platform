@@ -26,7 +26,12 @@ import {
   Tooltip,
   type MenuEntry,
 } from '@/components/ui';
-import { ME_ID, type ChatMessage, type Conversation } from '@/features/shared-domain/conversations';
+import {
+  ME_ID,
+  type ChatMessage,
+  type Conversation,
+  type MessageAttachment,
+} from '@/features/shared-domain/conversations';
 import { useT, type MessageKey } from '@/i18n';
 import { isApiError } from '@/types/api';
 import { copyText } from '@/utils/clipboard';
@@ -85,6 +90,41 @@ function dayLabel(iso: string): string {
 interface FailedSend {
   readonly message: ChatMessage;
   readonly key: string;
+  /** Sent again with Retry: the same key must carry the same request. */
+  readonly attachments: readonly MessageAttachment[];
+}
+
+/**
+ * Why an attachment's link was not issued. 403 `scan_pending` is the scan
+ * gate (an infected file answers the same code), 404 a file no longer in a
+ * thread the caller is in, 503 no file store.
+ */
+function downloadRefusalKey(error: unknown): MessageKey {
+  if (!isApiError(error)) return 'messaging.attach.downloadFailed';
+  if (error.kind === 'forbidden' && error.code === 'scan_pending') {
+    return 'messaging.attach.scanPending';
+  }
+  if (error.kind === 'not_found') return 'messaging.attach.notAvailable';
+  if (
+    error.code === 'service_unavailable' ||
+    (error.kind === 'server' && error.ref === 'HTTP-503')
+  ) {
+    return 'messaging.attach.storageUnavailable';
+  }
+  if (error.code === 'malformed_response') return 'messaging.attach.linkRefused';
+  return 'messaging.attach.downloadFailed';
+}
+
+/**
+ * Hands the browser the signed URL. Cross-origin storage decides the
+ * disposition, so `download` is a request rather than a guarantee.
+ */
+function followUrl(url: string, filename: string): void {
+  const anchor = window.document.createElement('a');
+  anchor.href = url;
+  anchor.rel = 'noopener noreferrer';
+  anchor.download = filename;
+  anchor.click();
 }
 
 /**
@@ -179,6 +219,7 @@ export function ChatWorkspace({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
   const [failedSends, setFailedSends] = useState<readonly FailedSend[]>([]);
+  const [openingAttachmentId, setOpeningAttachmentId] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const typingTimer = useRef<number | null>(null);
@@ -262,7 +303,12 @@ export function ChatWorkspace({
   }, [capabilities.simulatedReplies, conversation.id, reply]);
 
   const handleSend = useCallback(
-    (body: string, attempt: number, key: string = crypto.randomUUID()) => {
+    (
+      body: string,
+      attempt: number,
+      key: string = crypto.randomUUID(),
+      attachments: readonly MessageAttachment[] = [],
+    ) => {
       send.mutate(
         {
           conversationId: conversation.id,
@@ -270,6 +316,9 @@ export function ChatWorkspace({
           attempt,
           idempotencyKey: key,
           clearDraft: conversation.draft !== '',
+          ...(attachments.length === 0
+            ? {}
+            : { attachmentIds: attachments.map((attachment) => attachment.id) }),
         },
         {
           onSuccess: () => {
@@ -290,6 +339,7 @@ export function ChatWorkspace({
                       ...current,
                       {
                         key,
+                        attachments,
                         message: {
                           // Not `localId`: that lives in the demo store, which a production
                           // bundle must not carry (scripts/mock-boundary.ts).
@@ -299,6 +349,7 @@ export function ChatWorkspace({
                           body,
                           sentAt: new Date().toISOString(),
                           status: 'failed',
+                          ...(attachments.length === 0 ? {} : { attachments }),
                         },
                       },
                     ],
@@ -339,9 +390,30 @@ export function ChatWorkspace({
   const retryMessage = useCallback(
     (body: string) => {
       const held = failedSends.find((entry) => entry.message.body === body);
-      handleSend(body, 1, held?.key);
+      handleSend(body, 1, held?.key, held?.attachments);
     },
     [failedSends, handleSend],
+  );
+
+  // One link at a time: a second click while one is being issued is ignored,
+  // so a double click does not fetch (and follow) two signed URLs.
+  const openAttachment = useCallback(
+    (attachment: MessageAttachment) => {
+      if (openingAttachmentId !== null) return;
+      setOpeningAttachmentId(attachment.id);
+      messagingService
+        .attachmentDownloadUrl(attachment.id)
+        .then((url) => followUrl(url, attachment.name))
+        .catch((error: unknown) =>
+          toast({
+            variant: 'error',
+            title: t('messaging.attach.downloadTitle'),
+            description: t(downloadRefusalKey(error)),
+          }),
+        )
+        .finally(() => setOpeningAttachmentId(null));
+    },
+    [openingAttachmentId, t, toast],
   );
 
   // Only your own confirmed text message, inside the window from the server's
@@ -547,6 +619,8 @@ export function ChatWorkspace({
               onCopy={copyMessage}
               onRetry={retryMessage}
               onEdit={editable(entry.message) ? setEditing : undefined}
+              onOpenAttachment={capabilities.attachments ? openAttachment : undefined}
+              openingAttachmentId={openingAttachmentId}
             />
           </div>
         ))}
@@ -585,7 +659,12 @@ export function ChatWorkspace({
         sending={send.isPending}
         disabled={conversation.readOnly === true || unavailable}
         demoHint={capabilities.demoHints}
-        onSend={(body) => handleSend(body, 0)}
+        onSend={(body, attachments) => handleSend(body, 0, undefined, attachments)}
+        onUploadAttachment={
+          capabilities.attachments
+            ? (file: File) => messagingService.uploadAttachment(file)
+            : undefined
+        }
         onDraftChange={(draft) => messagingService.saveDraft(conversation.id, draft)}
       />
 

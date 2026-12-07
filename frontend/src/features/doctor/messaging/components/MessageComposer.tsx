@@ -1,12 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { ChangeEvent, KeyboardEvent } from 'react';
 
-import { SendHorizontal, Smile } from 'lucide-react';
+import { FileText, LoaderCircle, Paperclip, SendHorizontal, Smile, X } from 'lucide-react';
 
 import { Button, IconButton, Tooltip } from '@/components/ui';
+import type { MessageAttachment } from '@/features/shared-domain/conversations';
 import { useOutsideClick } from '@/hooks/useOutsideClick';
-import { useT } from '@/i18n';
+import { useT, type MessageKey } from '@/i18n';
+import { isApiError } from '@/types/api';
 import { cn } from '@/utils/cn';
+
+import {
+  ATTACHMENT_MAX_BYTES,
+  ATTACHMENT_MAX_COUNT,
+  ATTACHMENT_MIME_TYPES,
+} from '../model/messaging-service';
 
 /**
  * Chat composer — floating multi-line input. Enter sends, Shift+Enter
@@ -20,11 +28,39 @@ const DRAFT_DEBOUNCE_MS = 600;
 
 const EMOJI = ['🙂', '😀', '😂', '👍', '🙏', '❤️', '🎉', '😢', '😮', '🤝', '✅', '⏰'] as const;
 
+/** One file picked in the composer: uploading, stored (has its id), or refused. */
+interface PendingAttachment {
+  readonly localId: string;
+  readonly name: string;
+  readonly status: 'uploading' | 'ready' | 'failed';
+  readonly attachment?: MessageAttachment;
+  readonly errorKey?: MessageKey;
+}
+
+/** Why the server refused an upload, in the composer's words. */
+function uploadErrorKey(error: unknown): MessageKey {
+  if (!isApiError(error)) return 'messaging.attach.failed';
+  if (error.code === 'service_unavailable') return 'messaging.attach.storageUnavailable';
+  switch (error.kind) {
+    case 'validation':
+      return 'messaging.attach.rejected';
+    case 'forbidden':
+      return 'messaging.attach.forbidden';
+    case 'server':
+      if (error.ref === 'HTTP-503') return 'messaging.attach.storageUnavailable';
+      if (error.ref === 'HTTP-413') return 'messaging.attach.tooLarge';
+      return 'messaging.attach.failed';
+    default:
+      return 'messaging.attach.failed';
+  }
+}
+
 export interface MessageComposerProps {
   /** Initial value when switching conversations (stored draft). */
   draft: string;
   sending: boolean;
-  onSend: (body: string) => void;
+  /** The body, and the stored uploads to send with it (empty without any). */
+  onSend: (body: string, attachments: readonly MessageAttachment[]) => void;
   onDraftChange: (draft: string) => void;
   disabled?: boolean;
   /**
@@ -32,6 +68,11 @@ export interface MessageComposerProps {
    * realtime channel (#133) — so the hint says when replies appear instead.
    */
   demoHint?: boolean;
+  /**
+   * Stores one picked file (`POST /files`). Absent where the transport has no
+   * file store (the demo), and then the composer offers no attach control.
+   */
+  onUploadAttachment?: ((file: File) => Promise<MessageAttachment>) | undefined;
 }
 
 export function MessageComposer({
@@ -41,10 +82,14 @@ export function MessageComposer({
   onDraftChange,
   disabled = false,
   demoHint = true,
+  onUploadAttachment,
 }: MessageComposerProps) {
   const t = useT();
   const [value, setValue] = useState(draft);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [pending, setPending] = useState<readonly PendingAttachment[]>([]);
+  const [pickError, setPickError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const emojiRef = useRef<HTMLDivElement | null>(null);
   const draftTimer = useRef<number | null>(null);
@@ -84,12 +129,60 @@ export function MessageComposer({
     textareaRef.current?.focus();
   };
 
+  // Every picked file must be stored before the message can go: a send that
+  // silently dropped an upload still in flight (or one the server refused)
+  // would deliver a different message from the one on screen.
+  const attachmentsSettled = pending.every((entry) => entry.status === 'ready');
+
   const send = () => {
     const body = value.trim();
-    if (body === '' || sending || disabled) return;
+    if (body === '' || sending || disabled || !attachmentsSettled) return;
     if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
+    const attachments = pending.flatMap((entry) =>
+      entry.attachment === undefined ? [] : [entry.attachment],
+    );
     setValue('');
-    onSend(body);
+    setPending([]);
+    setPickError(null);
+    onSend(body, attachments);
+  };
+
+  const pickFiles = (event: ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    // Cleared so picking the same file again (after removing it) fires again.
+    event.target.value = '';
+    if (onUploadAttachment === undefined || files.length === 0) return;
+    setPickError(null);
+    if (files.length > ATTACHMENT_MAX_COUNT - pending.length) {
+      setPickError(t('messaging.attach.tooMany', { max: ATTACHMENT_MAX_COUNT }));
+      return;
+    }
+    for (const file of files) {
+      if (!ATTACHMENT_MIME_TYPES.includes(file.type)) {
+        setPickError(t('messaging.attach.wrongType', { name: file.name }));
+        return;
+      }
+      if (file.size > ATTACHMENT_MAX_BYTES) {
+        setPickError(t('messaging.attach.tooLarge', { name: file.name }));
+        return;
+      }
+    }
+    for (const file of files) {
+      const localId = crypto.randomUUID();
+      const settle = (patch: Partial<PendingAttachment>) =>
+        setPending((current) =>
+          current.map((entry) => (entry.localId === localId ? { ...entry, ...patch } : entry)),
+        );
+      setPending((current) => [...current, { localId, name: file.name, status: 'uploading' }]);
+      onUploadAttachment(file).then(
+        (attachment) => settle({ status: 'ready', attachment }),
+        (error: unknown) => settle({ status: 'failed', errorKey: uploadErrorKey(error) }),
+      );
+    }
+  };
+
+  const removePending = (localId: string) => {
+    setPending((current) => current.filter((entry) => entry.localId !== localId));
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -105,6 +198,63 @@ export function MessageComposer({
 
   return (
     <div className="border-t border-border bg-surface p-3">
+      {pending.length > 0 ? (
+        <ul aria-label={t('messaging.attach.listLabel')} className="mb-2 flex flex-wrap gap-1.5">
+          {pending.map((entry) => (
+            <li
+              key={entry.localId}
+              className={cn(
+                'flex max-w-full items-center gap-1.5 rounded-surface border bg-surface-sunken py-1 ps-2 pe-1',
+                entry.status === 'failed' ? 'border-error' : 'border-border',
+              )}
+            >
+              {entry.status === 'uploading' ? (
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="h-3.5 w-3.5 shrink-0 animate-spin text-text-secondary"
+                />
+              ) : (
+                <FileText aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-primary" />
+              )}
+              <span className="min-w-0">
+                <span className="block truncate text-caption font-medium text-text-primary">
+                  {entry.name}
+                </span>
+                {entry.status === 'uploading' ? (
+                  <span className="block text-caption text-text-secondary" role="status">
+                    {t('messaging.attach.uploading')}
+                  </span>
+                ) : entry.attachment !== undefined ? (
+                  <span className="block text-caption text-text-secondary">
+                    {entry.attachment.sizeLabel}
+                  </span>
+                ) : entry.errorKey !== undefined ? (
+                  <span className="block text-caption text-error" role="alert">
+                    {t(entry.errorKey, { name: entry.name })}
+                  </span>
+                ) : null}
+              </span>
+              <IconButton
+                icon={X}
+                size="sm"
+                variant="neutral"
+                aria-label={t('messaging.attach.remove', { name: entry.name })}
+                onClick={() => removePending(entry.localId)}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {pickError !== null ? (
+        <p role="alert" className="mb-2 px-1 text-caption text-error">
+          {pickError}
+        </p>
+      ) : null}
+      {!attachmentsSettled ? (
+        <p className="mb-2 px-1 text-caption text-text-secondary">
+          {t('messaging.attach.pendingBlocksSend')}
+        </p>
+      ) : null}
       <div
         className={cn(
           'flex items-end gap-2 rounded-surface border border-border-strong bg-surface p-2',
@@ -151,6 +301,30 @@ export function MessageComposer({
           </Tooltip>
         </div>
 
+        {onUploadAttachment !== undefined ? (
+          <>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              hidden
+              accept={ATTACHMENT_MIME_TYPES.join(',')}
+              data-testid="attachment-input"
+              onChange={pickFiles}
+            />
+            <Tooltip content={t('messaging.attach.action')}>
+              <IconButton
+                icon={Paperclip}
+                size="sm"
+                variant="neutral"
+                aria-label={t('messaging.attach.action')}
+                disabled={disabled || pending.length >= ATTACHMENT_MAX_COUNT}
+                onClick={() => fileInputRef.current?.click()}
+              />
+            </Tooltip>
+          </>
+        ) : null}
+
         <textarea
           ref={textareaRef}
           rows={1}
@@ -178,7 +352,7 @@ export function MessageComposer({
           size="sm"
           leadingIcon={SendHorizontal}
           loading={sending}
-          disabled={disabled || value.trim() === ''}
+          disabled={disabled || value.trim() === '' || !attachmentsSettled}
           onClick={send}
           aria-label="Send message"
         >

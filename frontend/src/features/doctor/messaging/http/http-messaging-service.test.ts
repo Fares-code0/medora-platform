@@ -378,9 +378,6 @@ describe('httpMessagingService — what the API does not serve', () => {
     await expect(httpMessagingService.fetchContacts()).rejects.toMatchObject({
       code: 'not_connected',
     });
-    await expect(httpMessagingService.openDirectConversation('ct-1')).rejects.toMatchObject({
-      code: 'not_connected',
-    });
     await expect(httpMessagingService.deleteConversation(CV)).rejects.toMatchObject({
       code: 'not_connected',
     });
@@ -395,6 +392,134 @@ describe('httpMessagingService — what the API does not serve', () => {
       deleteConversation: false,
       keepsFailedSends: false,
       demoHints: false,
+      attachments: true,
     });
+  });
+});
+
+describe('httpMessagingService — attachments', () => {
+  const FILE_ID = '66666666-6666-4666-8666-666666666666';
+
+  function fileView(overrides: Record<string, unknown> = {}) {
+    return {
+      id: FILE_ID,
+      name: 'ecg.pdf',
+      sizeKb: 2,
+      mimeType: 'application/pdf',
+      kind: 'message_attachment',
+      checksumSha256: 'abc',
+      scanStatus: 'pending',
+      uploadedAt: '2026-12-01T10:00:00.000Z',
+      ...overrides,
+    };
+  }
+
+  it('uploads a message attachment as multipart, kind first, and answers it as an attachment', async () => {
+    const { requests } = stubApi({ 'POST /files': () => json(envelope(fileView()), 201) });
+    const file = new File(['%PDF-1.4 body'], 'ecg.pdf', { type: 'application/pdf' });
+
+    const attachment = await httpMessagingService.uploadAttachment(file);
+
+    expect(attachment).toEqual({ id: FILE_ID, kind: 'file', name: 'ecg.pdf', sizeLabel: '13 B' });
+    const form = requests[0]?.body as FormData;
+    expect([...form.keys()]).toEqual(['kind', 'file']);
+    expect(form.get('kind')).toBe('message_attachment');
+    expect((form.get('file') as File).name).toBe('ecg.pdf');
+  });
+
+  it('reads an image upload as an image attachment', async () => {
+    stubApi({
+      'POST /files': () => json(envelope(fileView({ name: 'x.png', mimeType: 'image/png' })), 201),
+    });
+    const file = new File(['png'], 'x.png', { type: 'image/png' });
+    await expect(httpMessagingService.uploadAttachment(file)).resolves.toMatchObject({
+      kind: 'image',
+    });
+  });
+
+  it('passes a refused upload’s 422 through as a validation error', async () => {
+    stubApi({
+      'POST /files': () =>
+        json(
+          {
+            message: 'This file cannot be uploaded',
+            code: 'validation_failed',
+            errors: { file: ['Unsupported type'] },
+          },
+          422,
+        ),
+    });
+    const file = new File(['x'], 'x.pdf', { type: 'application/pdf' });
+    await expect(httpMessagingService.uploadAttachment(file)).rejects.toMatchObject({
+      kind: 'validation',
+    });
+  });
+
+  it('sends the uploads’ ids with the message, and no field without any', async () => {
+    const { requests } = stubApi({
+      [`POST /conversations/${CV}/messages`]: () =>
+        json(envelope(messageView(MSG_NEW, ME, 'See attached', '2026-12-01T10:00:00.000Z')), 201),
+    });
+    await httpMessagingService.sendMessage({
+      conversationId: CV,
+      body: 'See attached',
+      attempt: 0,
+      idempotencyKey: 'key-1',
+      attachmentIds: [FILE_ID],
+    });
+    expect(requests[0]?.body).toEqual({ body: 'See attached', attachmentIds: [FILE_ID] });
+  });
+
+  it('answers an attachment’s signed link, and refuses one it must not follow', async () => {
+    let url = 'https://store.example/ecg.pdf?sig=1';
+    const { requests } = stubApi({
+      [`GET /attachments/${FILE_ID}/download`]: () => envelope({ url }),
+    });
+    await expect(httpMessagingService.attachmentDownloadUrl(FILE_ID)).resolves.toBe(url);
+    expect(requests[0]?.path).toBe(`/attachments/${FILE_ID}/download`);
+
+    url = 'javascript:alert(1)';
+    await expect(httpMessagingService.attachmentDownloadUrl(FILE_ID)).rejects.toMatchObject({
+      code: 'malformed_response',
+    });
+  });
+
+  it('passes the scan gate’s 403 scan_pending through', async () => {
+    stubApi({
+      [`GET /attachments/${FILE_ID}/download`]: () =>
+        json({ message: 'Not yet scanned', code: 'scan_pending' }, 403),
+    });
+    await expect(httpMessagingService.attachmentDownloadUrl(FILE_ID)).rejects.toMatchObject({
+      kind: 'forbidden',
+      code: 'scan_pending',
+    });
+  });
+});
+
+describe('httpMessagingService — opening a direct conversation', () => {
+  const COLLEAGUE = '77777777-7777-4777-8777-777777777777';
+
+  it('opens the existing direct thread with that account, creating nothing', async () => {
+    const { requests } = stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived' ? paged([]) : paged([conversationView()]),
+    });
+    await expect(httpMessagingService.openDirectConversation(DOC)).resolves.toBe(CV);
+    expect(requests.some((request) => request.method === 'POST')).toBe(false);
+  });
+
+  it('creates one with POST /conversations under an Idempotency-Key when none exists', async () => {
+    const created = '88888888-8888-4888-8888-888888888888';
+    const { requests } = stubApi({
+      'GET /conversations': (request) =>
+        request.query.get('folder') === 'archived'
+          ? paged([])
+          : paged([conversationView({ kind: 'group', participantIds: [ME, DOC, COLLEAGUE] })]),
+      'POST /conversations': () => json(envelope({ id: created }), 201),
+    });
+    await expect(httpMessagingService.openDirectConversation(COLLEAGUE)).resolves.toBe(created);
+    const post = requests.find((request) => request.method === 'POST');
+    expect(post?.body).toEqual({ participantIds: [COLLEAGUE] });
+    expect(post?.headers['Idempotency-Key']).toEqual(expect.any(String));
   });
 });
