@@ -182,6 +182,31 @@ describe('Tests screen', () => {
     expect(screen.queryByText(/mg|mmol|normal|high|low|critical/i)).toBeNull();
   });
 
+  it('renders no hospital, and infers none, when the server sent null (#43)', async () => {
+    jest.spyOn(healthService, 'listLabTests').mockResolvedValue({
+      items: [
+        {
+          id: 'LO-1',
+          testName: 'Full blood count',
+          category: null,
+          specimenType: null,
+          status: 'in_progress',
+          requestedAt: '2026-11-01T08:00:00Z',
+          collectedAt: null,
+          completedAt: null,
+          hospitalName: null,
+        },
+      ],
+      totalItems: 1,
+      hasMore: false,
+    });
+    renderWithProviders(<TestsScreen />);
+    await waitFor(() => expect(screen.getByTestId('test-status-LO-1')).toBeTruthy());
+    expect(screen.queryByText(/hospital|clinic/i)).toBeNull();
+    const label = screen.getByLabelText(/Full blood count/).props.accessibilityLabel as string;
+    expect(label).not.toMatch(/hospital/i);
+  });
+
   it('isolates the test and hospital names inside the spoken label (#47)', async () => {
     jest.spyOn(healthService, 'listLabTests').mockResolvedValue({
       items: [
