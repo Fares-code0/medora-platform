@@ -657,6 +657,17 @@ export const hospitalAdminNavigation: NavigationConfig = {
         },
         {
           /*
+           * Staffing (#120 Part B): doctor employments (`doctors.manage`) and
+           * staff affiliations (`roles.manage`). No single capability gates
+           * the page; it shows each part for its own and explains a missing one.
+           */
+          id: 'staffing',
+          labelKey: 'hospitalAdmin.nav.staffing',
+          icon: UsersRound,
+          path: routes.hospitalAdmin.staffing,
+        },
+        {
+          /*
            * Staff-mediated account linking (#125, ADR-048). The API is
            * hospital-tier (a Platform Admin is refused), so the entry lives
            * here and not in /admin.

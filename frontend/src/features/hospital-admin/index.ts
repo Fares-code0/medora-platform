@@ -3,4 +3,9 @@
  * scope is one hospital. See `routes.tsx` for how it is mounted and
  * `service.ts` for the API it reads.
  */
-export { hospitalAdminHomeRoute, hospitalAdminManagementRoutes } from './routes';
+export {
+  hospitalAdminDoctorEmploymentsRoute,
+  hospitalAdminHomeRoute,
+  hospitalAdminManagementRoutes,
+  hospitalAdminStaffingRoute,
+} from './routes';

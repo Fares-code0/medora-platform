@@ -53,3 +53,31 @@ export const hospitalAdminManagementRoutes: readonly RouteObject[] = [
   collection('locations', 'hospitalAdmin.nav.locations'),
   collection('departments', 'hospitalAdmin.nav.departments'),
 ];
+
+/**
+ * Staffing (#120 Part B). The landing page stays open inside the workspace:
+ * it shows each part only for the capability its endpoints require
+ * (`doctors.manage`, `roles.manage`) and explains a missing one.
+ */
+export const hospitalAdminStaffingRoute: RouteObject = {
+  path: 'staffing',
+  handle: { titleKey: 'hospitalAdmin.nav.staffing' } satisfies RouteHandle,
+  lazy: async () => {
+    const { StaffingPage } = await import('./pages/StaffingPage');
+    return { Component: StaffingPage };
+  },
+};
+
+/**
+ * One doctor's employment record. Composed by the app router inside a
+ * `doctors.manage` guard — the capability `GET /doctors/{id}/employments`
+ * requires — so a deep link does not outlive a withdrawn grant.
+ */
+export const hospitalAdminDoctorEmploymentsRoute: RouteObject = {
+  path: 'staffing/doctors/:doctorId',
+  handle: { titleKey: 'hospitalAdmin.staffing.employment.title' } satisfies RouteHandle,
+  lazy: async () => {
+    const { DoctorEmploymentsPage } = await import('./pages/DoctorEmploymentsPage');
+    return { Component: DoctorEmploymentsPage };
+  },
+};
