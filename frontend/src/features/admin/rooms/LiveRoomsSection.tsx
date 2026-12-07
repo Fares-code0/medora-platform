@@ -1,0 +1,483 @@
+import { useMemo, useState } from 'react';
+
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { DoorOpen, Pencil, Plus, Trash2 } from 'lucide-react';
+
+import { useToast } from '@/app/providers';
+import { Grid } from '@/components/layout';
+import { StatusBadge } from '@/components/patterns';
+import {
+  Button,
+  ConfirmationDialog,
+  Drawer,
+  Input,
+  SearchInput,
+  Select,
+  Textarea,
+} from '@/components/ui';
+import { useDisclosure } from '@/hooks/useDisclosure';
+import { useT } from '@/i18n';
+
+import { ROOM_STATUS_KIND } from '../administration.meta';
+import { AsyncSection, Overline } from '../components/primitives';
+import { SectionShell, ToolbarGrow } from '../components/SectionShell';
+import { departmentKeys, httpDepartmentsService } from '../departments/departments';
+import { adminRefusal } from '../refusal';
+
+import {
+  ROOM_KIND_KEY,
+  ROOM_KINDS,
+  ROOM_LIMITS,
+  ROOM_STATUS_KEY,
+  ROOM_STATUSES,
+  httpRoomsService as service,
+  roomKeys,
+  type LiveRoom,
+  type LiveRoomKind,
+  type LiveRoomStatus,
+  type NewRoom,
+  type RoomChanges,
+} from './rooms';
+
+/**
+ * Rooms, live: `GET/POST/PATCH/DELETE /administration/rooms`.
+ *
+ * The list is the whole collection, so search and the kind and status
+ * filters are honest client-side. A room belongs to a department, which the
+ * server requires and checks (422 "No such department"). The status is
+ * editable on the card itself, because turning a room over is the action
+ * this board exists for.
+ */
+
+interface FormState {
+  name: string;
+  kind: LiveRoomKind;
+  status: LiveRoomStatus;
+  capacity: string;
+  note: string;
+  departmentId: string;
+}
+
+const EMPTY_FORM: FormState = {
+  name: '',
+  kind: 'consultation',
+  status: 'available',
+  capacity: '1',
+  note: '',
+  departmentId: '',
+};
+
+type FieldErrors = Partial<Record<'name' | 'capacity' | 'note' | 'departmentId', string>>;
+
+export function LiveRoomsSection() {
+  const t = useT();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+
+  const query = useQuery({ queryKey: roomKeys.list, queryFn: () => service.list() });
+  const departments = useQuery({
+    queryKey: departmentKeys.list,
+    queryFn: () => httpDepartmentsService.list(),
+  });
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: roomKeys.list });
+
+  const create = useMutation({
+    mutationFn: (draft: NewRoom) => service.create(draft),
+    onSuccess: refresh,
+  });
+  const update = useMutation({
+    mutationFn: ({ id, changes }: { id: string; changes: RoomChanges }) =>
+      service.update(id, changes),
+    onSuccess: refresh,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => service.remove(id),
+    onSuccess: refresh,
+  });
+
+  const [kind, setKind] = useState('all');
+  const [status, setStatus] = useState('all');
+  const [search, setSearch] = useState('');
+  const [form, setForm] = useState<FormState>(EMPTY_FORM);
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [editing, setEditing] = useState<LiveRoom | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<LiveRoom | null>(null);
+  const drawer = useDisclosure(false);
+
+  const departmentName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const department of departments.data ?? []) map.set(department.id, department.name);
+    return (id: string) => map.get(id) ?? t('admin.rooms.department.unknown');
+  }, [departments.data, t]);
+
+  const tally = useMemo(() => {
+    const counts: Record<LiveRoomStatus, number> = {
+      available: 0,
+      occupied: 0,
+      cleaning: 0,
+      maintenance: 0,
+    };
+    for (const room of query.data ?? []) counts[room.status] += 1;
+    return counts;
+  }, [query.data]);
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm({ ...EMPTY_FORM, departmentId: departments.data?.[0]?.id ?? '' });
+    setErrors({});
+    drawer.open();
+  };
+
+  const openEdit = (item: LiveRoom) => {
+    setEditing(item);
+    setForm({
+      name: item.name,
+      kind: item.kind,
+      status: item.status,
+      capacity: String(item.capacity),
+      note: item.note,
+      departmentId: item.departmentId,
+    });
+    setErrors({});
+    drawer.open();
+  };
+
+  const failed =
+    (titleKey: 'admin.rooms.toast.saveFailed' | 'admin.rooms.toast.removeFailed') =>
+    (error: unknown) => {
+      toast({ variant: 'error', title: t(titleKey), description: adminRefusal(error) });
+      // A failure does not prove nothing was stored: show the server's list.
+      void query.refetch();
+    };
+
+  const setRoomStatus = (room: LiveRoom, next: LiveRoomStatus) => {
+    update.mutate(
+      { id: room.id, changes: { status: next } },
+      {
+        onSuccess: () =>
+          toast({
+            variant: 'success',
+            title: t('admin.rooms.toast.statusSet', {
+              name: room.name,
+              status: t(ROOM_STATUS_KEY[next]),
+            }),
+          }),
+        onError: failed('admin.rooms.toast.saveFailed'),
+      },
+    );
+  };
+
+  const submit = () => {
+    const name = form.name.trim();
+    const note = form.note.trim();
+    const capacity = Number(form.capacity);
+    const found: FieldErrors = {};
+    if (name.length === 0) found.name = t('admin.rooms.error.nameRequired');
+    else if (name.length > ROOM_LIMITS.name) found.name = t('admin.rooms.error.nameTooLong');
+    if (
+      form.capacity.trim() === '' ||
+      !Number.isInteger(capacity) ||
+      capacity < 1 ||
+      capacity > ROOM_LIMITS.capacityMax
+    ) {
+      found.capacity = t('admin.rooms.error.capacityInvalid');
+    }
+    if (note.length > ROOM_LIMITS.note) found.note = t('admin.rooms.error.noteTooLong');
+    if (form.departmentId === '') found.departmentId = t('admin.rooms.error.departmentRequired');
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+
+    // The drawer closes on success only: a refused write keeps what was typed.
+    if (editing !== null) {
+      const changes: RoomChanges = {
+        ...(name === editing.name ? {} : { name }),
+        ...(form.kind === editing.kind ? {} : { kind: form.kind }),
+        ...(form.status === editing.status ? {} : { status: form.status }),
+        ...(capacity === editing.capacity ? {} : { capacity }),
+        ...(note === editing.note ? {} : { note }),
+        ...(form.departmentId === editing.departmentId ? {} : { departmentId: form.departmentId }),
+      };
+      if (Object.keys(changes).length === 0) {
+        drawer.close();
+        return;
+      }
+      update.mutate(
+        { id: editing.id, changes },
+        {
+          onSuccess: () => {
+            toast({ variant: 'success', title: t('admin.rooms.toast.updated') });
+            drawer.close();
+          },
+          onError: failed('admin.rooms.toast.saveFailed'),
+        },
+      );
+      return;
+    }
+    create.mutate(
+      {
+        name,
+        kind: form.kind,
+        status: form.status,
+        capacity,
+        note,
+        departmentId: form.departmentId,
+      },
+      {
+        onSuccess: () => {
+          toast({ variant: 'success', title: t('admin.rooms.toast.added') });
+          drawer.close();
+        },
+        onError: failed('admin.rooms.toast.saveFailed'),
+      },
+    );
+  };
+
+  const confirmDelete = () => {
+    const room = pendingDelete;
+    if (room === null) return;
+    remove.mutate(room.id, {
+      onSuccess: () => {
+        setPendingDelete(null);
+        toast({ variant: 'success', title: t('admin.rooms.toast.removed') });
+      },
+      onError: (error) => {
+        setPendingDelete(null);
+        failed('admin.rooms.toast.removeFailed')(error);
+      },
+    });
+  };
+
+  const q = search.trim().toLowerCase();
+  const visible = (query.data ?? []).filter((room) => {
+    if (kind !== 'all' && room.kind !== kind) return false;
+    if (status !== 'all' && room.status !== status) return false;
+    return q === '' || `${room.name} ${room.note}`.toLowerCase().includes(q);
+  });
+  const saving = create.isPending || update.isPending;
+
+  return (
+    <SectionShell
+      slug="rooms"
+      actions={
+        <Button leadingIcon={Plus} onClick={openCreate}>
+          {t('admin.rooms.new')}
+        </Button>
+      }
+      toolbar={
+        <>
+          <ToolbarGrow>
+            <SearchInput
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              onClear={() => setSearch('')}
+              placeholder={t('admin.rooms.search.placeholder')}
+              aria-label={t('admin.rooms.search.label')}
+            />
+          </ToolbarGrow>
+          <Select
+            options={[
+              { value: 'all', label: t('admin.rooms.filter.kindAll') },
+              ...ROOM_KINDS.map((value) => ({ value, label: t(ROOM_KIND_KEY[value]) })),
+            ]}
+            value={kind}
+            onChange={setKind}
+            aria-label={t('admin.rooms.filter.kindLabel')}
+            containerClassName="sm:w-52"
+          />
+          <Select
+            options={[
+              { value: 'all', label: t('admin.rooms.filter.statusAll') },
+              ...ROOM_STATUSES.map((value) => ({ value, label: t(ROOM_STATUS_KEY[value]) })),
+            ]}
+            value={status}
+            onChange={setStatus}
+            aria-label={t('admin.rooms.filter.statusLabel')}
+            containerClassName="sm:w-44"
+          />
+        </>
+      }
+    >
+      <AsyncSection
+        isLoading={query.isLoading}
+        isError={query.isError}
+        error={query.error}
+        onRetry={() => void query.refetch()}
+      >
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {ROOM_STATUSES.map((key) => (
+              <div
+                key={key}
+                className="flex flex-col gap-1 rounded-surface border border-border bg-surface p-3"
+              >
+                <Overline>{t(ROOM_STATUS_KEY[key])}</Overline>
+                <span className="text-h4 font-bold text-text-primary tabular-nums">
+                  {tally[key]}
+                </span>
+              </div>
+            ))}
+          </div>
+
+          {visible.length === 0 ? (
+            <p className="rounded-surface border border-dashed border-border px-4 py-10 text-center text-body-sm text-text-secondary">
+              {t(
+                (query.data ?? []).length === 0
+                  ? 'admin.rooms.empty.none'
+                  : 'admin.rooms.empty.filtered',
+              )}
+            </p>
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+              {visible.map((room) => (
+                <article
+                  key={room.id}
+                  className="flex flex-col gap-3 rounded-surface border border-border bg-surface p-4"
+                >
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2">
+                      <DoorOpen
+                        aria-hidden="true"
+                        className="h-4 w-4 shrink-0 text-text-secondary"
+                        strokeWidth={1.75}
+                      />
+                      <span className="truncate text-body font-semibold text-text-primary">
+                        {room.name}
+                      </span>
+                    </div>
+                    <StatusBadge
+                      status={ROOM_STATUS_KIND[room.status]}
+                      label={t(ROOM_STATUS_KEY[room.status])}
+                    />
+                  </div>
+                  <div className="flex items-center justify-between text-caption text-text-secondary">
+                    <span>{t(ROOM_KIND_KEY[room.kind])}</span>
+                    <span className="tabular-nums">
+                      {t('admin.rooms.capacity', { count: room.capacity })}
+                    </span>
+                  </div>
+                  <div className="text-caption text-text-secondary">
+                    {departmentName(room.departmentId)}
+                  </div>
+                  {room.note === '' ? null : (
+                    <p className="text-caption text-text-secondary">{room.note}</p>
+                  )}
+                  <div className="flex items-center gap-1">
+                    <Select
+                      options={ROOM_STATUSES.map((value) => ({
+                        value,
+                        label: t(ROOM_STATUS_KEY[value]),
+                      }))}
+                      value={room.status}
+                      onChange={(next) => setRoomStatus(room, next as LiveRoomStatus)}
+                      aria-label={t('admin.rooms.status.set.aria', { name: room.name })}
+                      containerClassName="flex-1"
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leadingIcon={Pencil}
+                      aria-label={t('admin.rooms.edit.aria', { name: room.name })}
+                      onClick={() => openEdit(room)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leadingIcon={Trash2}
+                      aria-label={t('admin.rooms.remove.aria', { name: room.name })}
+                      onClick={() => setPendingDelete(room)}
+                    />
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </div>
+      </AsyncSection>
+
+      <Drawer
+        open={drawer.isOpen}
+        onClose={() => {
+          if (!saving) drawer.close();
+        }}
+        title={t(editing === null ? 'admin.rooms.drawer.new' : 'admin.rooms.drawer.edit')}
+        size="md"
+        footer={
+          <>
+            <Button variant="ghost" onClick={drawer.close} disabled={saving}>
+              {t('admin.rooms.cancel')}
+            </Button>
+            <Button onClick={submit} disabled={saving}>
+              {t(editing === null ? 'admin.rooms.add' : 'admin.rooms.save')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <Input
+            label={t('admin.rooms.field.name')}
+            value={form.name}
+            onChange={(event) => setForm((f) => ({ ...f, name: event.target.value }))}
+            maxLength={ROOM_LIMITS.name}
+            required
+            error={errors.name}
+          />
+          <Grid columns={{ base: 1, md: 2 }} gap={4}>
+            <Select
+              label={t('admin.rooms.field.kind')}
+              options={ROOM_KINDS.map((value) => ({ value, label: t(ROOM_KIND_KEY[value]) }))}
+              value={form.kind}
+              onChange={(value) => setForm((f) => ({ ...f, kind: value as LiveRoomKind }))}
+            />
+            <Select
+              label={t('admin.rooms.field.status')}
+              options={ROOM_STATUSES.map((value) => ({ value, label: t(ROOM_STATUS_KEY[value]) }))}
+              value={form.status}
+              onChange={(value) => setForm((f) => ({ ...f, status: value as LiveRoomStatus }))}
+            />
+          </Grid>
+          <Grid columns={{ base: 1, md: 2 }} gap={4}>
+            <Select
+              label={t('admin.rooms.field.department')}
+              options={(departments.data ?? []).map((department) => ({
+                value: department.id,
+                label: department.name,
+              }))}
+              value={form.departmentId}
+              onChange={(value) => setForm((f) => ({ ...f, departmentId: value }))}
+              error={errors.departmentId}
+            />
+            <Input
+              label={t('admin.rooms.field.capacity')}
+              type="number"
+              min={1}
+              max={ROOM_LIMITS.capacityMax}
+              value={form.capacity}
+              onChange={(event) => setForm((f) => ({ ...f, capacity: event.target.value }))}
+              error={errors.capacity}
+            />
+          </Grid>
+          <Textarea
+            label={t('admin.rooms.field.note')}
+            rows={3}
+            value={form.note}
+            onChange={(event) => setForm((f) => ({ ...f, note: event.target.value }))}
+            maxLength={ROOM_LIMITS.note}
+            error={errors.note}
+          />
+        </div>
+      </Drawer>
+
+      <ConfirmationDialog
+        open={pendingDelete !== null}
+        onClose={() => setPendingDelete(null)}
+        onConfirm={confirmDelete}
+        title={t('admin.rooms.delete.title', { name: pendingDelete?.name ?? '' })}
+        description={t('admin.rooms.delete.description')}
+        confirmLabel={t('admin.rooms.delete.confirm')}
+        tone="destructive"
+        loading={remove.isPending}
+      />
+    </SectionShell>
+  );
+}
