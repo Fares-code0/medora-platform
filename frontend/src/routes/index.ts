@@ -239,6 +239,10 @@ export const routes = {
      * selected patient is screen state only, never part of the path.
      */
     accountLinking: '/hospital-admin/patients',
+    /** Staffing (#120 Part B): employments and affiliations at this hospital. */
+    staffing: '/hospital-admin/staffing',
+    doctorEmployments: (doctorId: string) =>
+      `/hospital-admin/staffing/doctors/${encodeURIComponent(doctorId)}`,
     preferences: (section: DoctorSettingsSection = 'account') =>
       `/hospital-admin/preferences/${section}`,
   },

@@ -3,7 +3,15 @@ import { isValidElement, type ReactElement } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
-import { hospitalAdminNavigation } from '@/layouts';
+import { DEFAULT_PERMISSION_MATRIX, type PlatformRole } from '@/features/admin/permissions';
+import {
+  adminNavigation,
+  doctorNavigation,
+  hospitalAdminNavigation,
+  laboratoryNavigation,
+  pharmacyNavigation,
+  receptionNavigation,
+} from '@/layouts';
 import { routes } from '@/routes';
 
 import { RequirePermission, RequireRole } from './guards';
@@ -76,6 +84,40 @@ describe('patient account linking route (#125)', () => {
           (element.props as { tier?: string }).tier === 'platform',
       ),
     ).toBe(false);
+  });
+
+  // The API caps `patients.manageAccounts` to the `admin` category
+  // (`authz-policy.ts` ADMIN_ONLY): no staff role, custom role or override can
+  // hold it, so no staff workspace may offer linking. Pinned per role.
+  it.each(['doctor', 'reception', 'nurse', 'laboratory', 'pharmacy'])(
+    'is refused to the %s role, and holds no capability any staff role is seeded with',
+    (role) => {
+      const roles = (found?.guards ?? [])
+        .filter((element) => element.type === RequireRole)
+        .map((element) => (element.props as { role?: string }).role);
+      expect(roles).toEqual(['admin']);
+      expect(roles).not.toContain(role);
+      if (role !== 'nurse') {
+        const seeded = DEFAULT_PERMISSION_MATRIX[role as Exclude<PlatformRole, 'admin'>];
+        expect(seeded).not.toContain('patients.manageAccounts');
+      }
+    },
+  );
+
+  it('appears in no staff navigation', () => {
+    for (const config of [
+      doctorNavigation,
+      receptionNavigation,
+      laboratoryNavigation,
+      pharmacyNavigation,
+      adminNavigation,
+    ]) {
+      const items = config.sections.flatMap((section) => section.items);
+      expect(items.some((entry) => entry.path === routes.hospitalAdmin.accountLinking)).toBe(false);
+      expect(items.some((entry) => entry.requiredPermission === 'patients.manageAccounts')).toBe(
+        false,
+      );
+    }
   });
 
   it('has a navigation entry gated on the linking capability', () => {

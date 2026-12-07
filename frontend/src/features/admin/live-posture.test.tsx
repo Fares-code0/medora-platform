@@ -94,7 +94,6 @@ function renderAt(element: React.ReactNode, path = '/') {
 
 describe('sections the API does not serve', () => {
   it.each([
-    ['staff', 'Staff Management'],
     // System Logs left this list when it connected to `GET /audit-events`
     // (see "sections connected to the API" below).
     ['reports', 'Reports'],
@@ -128,6 +127,21 @@ describe('sections connected to the API', () => {
     const doctors = findRoute('doctors').children ?? [];
     const names = await Promise.all(doctors.map(async (child) => (await componentOf(child)).name));
     expect(names).toEqual(['DoctorsSection', 'DoctorProfilePage']);
+  });
+
+  it('loads the live screens for Staff, Departments, Shifts, Rooms and Resources', async () => {
+    const names = await Promise.all(
+      ['staff', 'departments', 'shifts', 'rooms', 'resources'].map(
+        async (path) => (await componentOf(findRoute(path))).name,
+      ),
+    );
+    expect(names).toEqual([
+      'LiveStaffSection',
+      'LiveDepartmentsSection',
+      'LiveShiftsSection',
+      'LiveRoomsSection',
+      'LiveResourcesSection',
+    ]);
   });
 
   it('loads the live audit-ledger screen for System Logs', async () => {

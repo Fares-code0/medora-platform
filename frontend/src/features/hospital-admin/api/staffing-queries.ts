@@ -1,0 +1,122 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+
+import { useInvalidateAdminScope } from '@/hooks/useAdminScope';
+import { isApiError, type ApiError } from '@/types/api';
+
+import type {
+  EndAccessInput,
+  StartAffiliationInput,
+  StartEmploymentInput,
+} from '../model/staffing';
+import { hospitalAdminService, hospitalStaffingService } from '../service';
+
+import { hospitalAdminKeys, useRecheckScopeOnForbidden, useScopedHospital } from './queries';
+
+/**
+ * Staffing queries for the Hospital Admin workspace (#120 Part B).
+ *
+ * As in `queries.ts`, the hospital is the session's and is part of every key,
+ * so one hospital's answer is never served for another. A write is sent for
+ * the hospital the session holds at the moment it is sent; with none (the
+ * scope was withdrawn while the page was open) it is refused here, before
+ * any request, exactly as the server would refuse it.
+ *
+ * Nothing is optimistic. Every write re-reads what it changed.
+ */
+
+export const staffingKeys = {
+  employments: (hospitalId: string, doctorId: string) =>
+    [...hospitalAdminKeys.hospital(hospitalId), 'staffing', 'employments', doctorId] as const,
+  departmentOptions: (hospitalId: string) =>
+    [...hospitalAdminKeys.hospital(hospitalId), 'staffing', 'department-options'] as const,
+};
+
+/** The refusal a write gets when the session holds no hospital any more. */
+function noHospitalScope(): ApiError & Error {
+  const error: ApiError = { kind: 'forbidden', code: 'hospital_scope_required' };
+  return Object.assign(new Error('API error: forbidden'), error);
+}
+
+function isForbidden(error: unknown): boolean {
+  return isApiError(error) && error.kind === 'forbidden';
+}
+
+/** A doctor's employments at this hospital, as the server confines them. */
+export function useDoctorEmployments(doctorId: string, enabled = true) {
+  const hospital = useScopedHospital();
+  const hospitalId = hospital?.id ?? '';
+  const query = useQuery({
+    queryKey: staffingKeys.employments(hospitalId, doctorId),
+    queryFn: ({ signal }) => hospitalStaffingService.listEmployments(doctorId, signal),
+    enabled: enabled && hospitalId !== '' && doctorId !== '',
+    retry: false,
+  });
+  useRecheckScopeOnForbidden(query.error);
+  return query;
+}
+
+/**
+ * This hospital's active departments, to name one on a new employment or
+ * affiliation. The route needs `settings.manageSystem`; without it the
+ * department is simply not offered (it is optional on the API).
+ */
+export function useDepartmentOptions(enabled: boolean) {
+  const hospital = useScopedHospital();
+  const hospitalId = hospital?.id ?? '';
+  return useQuery({
+    queryKey: staffingKeys.departmentOptions(hospitalId),
+    queryFn: ({ signal }) =>
+      hospitalAdminService.departments.list(
+        hospitalId,
+        { page: 1, pageSize: 100, status: 'ACTIVE' },
+        signal,
+      ),
+    enabled: enabled && hospitalId !== '',
+    retry: false,
+  });
+}
+
+export function useStaffingMutations() {
+  const hospital = useScopedHospital();
+  const hospitalId = hospital?.id ?? '';
+  const queryClient = useQueryClient();
+  const invalidateScope = useInvalidateAdminScope();
+
+  const scoped = <T>(send: (hospitalId: string) => Promise<T>): Promise<T> =>
+    hospitalId === '' ? Promise.reject(noHospitalScope()) : send(hospitalId);
+
+  const onError = (error: unknown) => {
+    if (isForbidden(error)) invalidateScope();
+  };
+  const refreshStaffing = () =>
+    queryClient.invalidateQueries({
+      queryKey: [...hospitalAdminKeys.hospital(hospitalId), 'staffing'],
+    });
+
+  const startEmployment = useMutation({
+    mutationFn: (input: StartEmploymentInput) =>
+      scoped((id) => hospitalStaffingService.startEmployment(id, input)),
+    onSuccess: refreshStaffing,
+    onError,
+  });
+  const endEmployment = useMutation({
+    mutationFn: ({ employmentId, input }: { employmentId: string; input: EndAccessInput }) =>
+      scoped((id) => hospitalStaffingService.endEmployment(id, employmentId, input)),
+    onSuccess: refreshStaffing,
+    onError,
+  });
+  const startAffiliation = useMutation({
+    mutationFn: (input: StartAffiliationInput) =>
+      scoped((id) => hospitalStaffingService.startAffiliation(id, input)),
+    onSuccess: refreshStaffing,
+    onError,
+  });
+  const endAffiliation = useMutation({
+    mutationFn: ({ affiliationId, input }: { affiliationId: string; input: EndAccessInput }) =>
+      scoped((id) => hospitalStaffingService.endAffiliation(id, affiliationId, input)),
+    onSuccess: refreshStaffing,
+    onError,
+  });
+
+  return { startEmployment, endEmployment, startAffiliation, endAffiliation };
+}
