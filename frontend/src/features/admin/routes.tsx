@@ -27,7 +27,8 @@ type SectionLoader = () => Promise<{ Component: ComponentType }>;
  * The sections a live build serves from the Medora API (FE-10.10) are
  * declared with `liveSection()` (Appointment Oversight), or as a literal
  * `selectService({ mock, http })` where a seeded demo screen remains for the
- * demo build (Announcements, Schedule, Holidays, Policies, Templates, System Logs).
+ * demo build (Overview, Profile, Announcements, Schedule, Holidays, Policies,
+ * Templates, System Logs).
  * Every `section()` is built over a seeded demo store, so a live build routes
  * it to "Not connected yet" instead — see `demoOnly`. Doctors and Platform
  * Settings are declared by hand below and connect their own way.
@@ -85,14 +86,58 @@ const loadWaitingRoom: SectionLoader = async () => {
 
 /**
  * Queue and Waiting Room for the reception workspace, which owns them in its
- * sidebar and serves them at its own paths. The same components and the same
- * demo/live choice as the admin routes below — the seeded demo in a demo
- * build, "Not connected yet" in a live one — so the two areas cannot drift.
+ * sidebar and serves them at its own paths. The seeded demo in a demo build;
+ * in a live build the screens over `GET /administration/queue` and
+ * `/administration/waiting-room`, which are hospital-scoped and admit
+ * reception. Written as literal seam calls so the production rewrite
+ * (scripts/mock-boundary.ts) drops the seeded screens from the bundle.
+ *
+ * The `/admin` routes below are the platform tier, which those endpoints
+ * refuse, so they do not mount these: see `HospitalScopeUnavailableSection`.
  */
 export const clinicOperationsLoaders = {
-  queue: demoOnly('queue', loadQueue),
-  waitingRoom: demoOnly('waiting-room', loadWaitingRoom),
+  queue: selectService<SectionLoader>({
+    mock: loadQueue,
+    http: async () => {
+      const { LiveQueueSection } = await import('./operations/LiveQueueSection');
+      return { Component: LiveQueueSection };
+    },
+  }),
+  waitingRoom: selectService<SectionLoader>({
+    mock: loadWaitingRoom,
+    http: async () => {
+      const { LiveWaitingRoomSection } = await import('./operations/LiveWaitingRoomSection');
+      return { Component: LiveWaitingRoomSection };
+    },
+  }),
 } as const;
+
+/**
+ * A platform-tier route for a hospital function: the seeded demo in a demo
+ * build, an explicit "not available at platform level" state in a live one
+ * (never "Not connected yet": the API exists, this tier may not use it).
+ */
+function platformUnavailable(
+  slug: SectionSlug,
+  titleKey: MessageKey,
+  load: SectionLoader,
+): RouteObject {
+  return {
+    path: slug,
+    handle: { titleKey } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: load,
+      http: async () => {
+        const { HospitalScopeUnavailableSection } =
+          await import('./operations/HospitalScopeUnavailableSection');
+        function Unavailable() {
+          return <HospitalScopeUnavailableSection slug={slug} />;
+        }
+        return { Component: Unavailable };
+      },
+    }),
+  };
+}
 
 export const adminRoutes: readonly RouteObject[] = [
   {
@@ -100,12 +145,22 @@ export const adminRoutes: readonly RouteObject[] = [
     // Kept identical to SECTION_META.overview.labelKey by
     // `administration.meta.test.ts`.
     handle: { titleKey: 'admin.section.overview' } satisfies RouteHandle,
-    lazy: demoOnly('overview', async () => {
-      const { AdminOverviewSection } = await import('./overview/AdminOverviewSection');
-      return { Component: AdminOverviewSection };
+    // Live: the work waiting on the administrator, from the live doctor,
+    // appointment and conversation documents.
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { AdminOverviewSection } = await import('./overview/AdminOverviewSection');
+        return { Component: AdminOverviewSection };
+      },
+      http: async () => {
+        const { LiveAdminOverviewSection } = await import('./overview/LiveAdminOverviewSection');
+        return { Component: LiveAdminOverviewSection };
+      },
     }),
   },
-  section('clinic', 'admin.section.clinic', async () => {
+  // Hospital figures: `GET /administration/overview` counts rows platform
+  // scope cannot read, so a live build says so instead of drawing zeros.
+  platformUnavailable('clinic', 'admin.section.clinic', async () => {
     const { ClinicOverviewSection } = await import('./sections/ClinicOverviewSection');
     return { Component: ClinicOverviewSection };
   }),
@@ -192,8 +247,8 @@ export const adminRoutes: readonly RouteObject[] = [
     const { JobsSection } = await import('./jobs/JobsSection');
     return { Component: JobsSection };
   }),
-  section('queue', 'admin.section.queue', loadQueue),
-  section('waiting-room', 'admin.section.waitingRoom', loadWaitingRoom),
+  platformUnavailable('queue', 'admin.section.queue', loadQueue),
+  platformUnavailable('waiting-room', 'admin.section.waitingRoom', loadWaitingRoom),
   // Live: `/administration/staff` (paged) and its writes.
   {
     path: 'staff',
@@ -457,10 +512,21 @@ export const adminRoutes: readonly RouteObject[] = [
     const { ReportsSection } = await import('./reports/ReportsSection');
     return { Component: ReportsSection };
   }),
-  section('profile', 'admin.section.profile', async () => {
-    const { AdminProfileSection } = await import('./sections/AdminProfileSection');
-    return { Component: AdminProfileSection };
-  }),
+  // Live: the caller's own account, `GET /me/profile` (read-only).
+  {
+    path: 'profile',
+    handle: { titleKey: 'admin.section.profile' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { AdminProfileSection } = await import('./sections/AdminProfileSection');
+        return { Component: AdminProfileSection };
+      },
+      http: async () => {
+        const { LiveProfileSection } = await import('./profile/LiveProfileSection');
+        return { Component: LiveProfileSection };
+      },
+    }),
+  },
   {
     path: 'settings',
     handle: { titleKey: 'admin.section.settings' } satisfies RouteHandle,
