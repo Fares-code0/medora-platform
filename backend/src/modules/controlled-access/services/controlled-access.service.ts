@@ -5,13 +5,15 @@
  * ## Exceptional Access / Emergency Override
  *
  * - **Who may request:** a doctor in clinical standing, or an administrator
- *   with a resolved scope (a Hospital Admin only for its own hospital). This
+ *   with a resolved scope (a Hospital Admin only for its own hospital) for
+ *   Exceptional Access; an Emergency Override is doctor-only (ADR-059). This
  *   is a dedicated server-side eligibility rule, separate from every matrix
  *   capability: no role holds it implicitly through the permission matrix,
  *   and nothing in the matrix can grant it.
  * - **Every request** names one patient, one hospital, the data categories and
- *   a reason, carries a duration (≤ 24 h), and re-proves the requester's
- *   password through the shared `ReauthenticationPort`.
+ *   a reason, carries a duration (Exceptional ≤ 24 h; Emergency ≤ 30 min, a
+ *   longer need being a new request), and re-proves the requester's password
+ *   through the shared `ReauthenticationPort`.
  * - **EXCEPTIONAL** always waits for an independent approver — the target
  *   hospital's own Hospital Admin, never the requester, never a Platform
  *   Admin (audit F-11; the per-hospital waiver no longer applies). No data
@@ -49,8 +51,11 @@ import {
   AdminScopeService,
   HospitalContextService,
   PermissionResolver,
+  principalOf,
   ReauthenticationPort,
 } from '../../../shared/authz';
+
+import { BREAK_GLASS_IN_FORCE } from '../break-glass.policy';
 
 import type {
   ApproveExceptionalAccessInput,
@@ -83,6 +88,10 @@ export interface GrantView {
   readonly expiresAt: string | null;
   readonly requiresApproval: boolean;
   readonly reviewOutcome: string | null;
+  /** Emergency Override review (ADR-059): PENDING | REVIEWED; null for Exceptional Access. */
+  readonly reviewStatus: string | null;
+  /** Start + 24 h; a PENDING review past it is overdue. */
+  readonly reviewDueAt: string | null;
 }
 
 export interface InformationRequestView {
@@ -134,6 +143,8 @@ const grantView = (row: GrantRow): GrantView => ({
   expiresAt: row.expiresAt?.toISOString() ?? null,
   requiresApproval: row.requiresApproval,
   reviewOutcome: row.reviewOutcome,
+  reviewStatus: row.reviewStatus,
+  reviewDueAt: row.reviewDueAt?.toISOString() ?? null,
 });
 
 const requestView = (row: RequestRow): InformationRequestView => ({
@@ -348,8 +359,17 @@ export class ControlledAccessService {
     await this.assertHospitalAdminOf(user, grant.hospitalId);
     if (grant.requesterUserId === user.id) throw AppException.forbidden('You cannot review your own override');
     if (grant.kind !== 'EMERGENCY') throw AppException.conflict('Only an Emergency Override is reviewed');
+    // A post-event review: not of a pending request, nor of an override still live.
+    if (grant.status === 'PENDING' || (grant.status === 'ACTIVE' && (grant.expiresAt?.getTime() ?? 0) > Date.now())) {
+      throw AppException.conflict('An override is reviewed after the event (revoked, expired or past its end)');
+    }
+    // The reviewer must also hold the audit permission (ADR-059; the database
+    // guard requires the same of the signed user).
+    if (!(await this.permissions.can(principalOf(user), BREAK_GLASS_IN_FORCE.reviewerPermission))) {
+      throw AppException.forbidden('Reviewing an Emergency Override requires audit-log access');
+    }
     await this.access.transaction(async (tx) => {
-      if (!(await this.access.reviewGrant(tx, grant.id, user.id, input.outcome))) {
+      if (!(await this.access.reviewGrant(tx, grant.id, user.id, input.outcome, input.note))) {
         throw AppException.conflict('The override has already been reviewed');
       }
       await this.disclosures.recordIn(tx, {
@@ -661,7 +681,13 @@ export class ControlledAccessService {
     throw AppException.notFound('Patient not found');
   }
 
-  /** Eligibility for Break-Glass (see the header). */
+  /**
+   * Eligibility for Exceptional Access (unchanged by ADR-059 Round 3): a
+   * doctor in clinical standing, or an administrator with a resolved scope (a
+   * Hospital Admin only for its own hospital; a Platform Admin anywhere). An
+   * Emergency Override is doctor-only, enforced in `requestExceptional` and by
+   * the database.
+   */
   private async assertMayRequestExceptional(user: AuthenticatedUser, hospitalId: string): Promise<void> {
     if (user.role === 'doctor') {
       if ((await this.permissions.standingFor(user.id, user.role)) === 'clinical') return;

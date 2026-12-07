@@ -34,6 +34,11 @@ import type { Prisma } from '../../../generated/prisma/client';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import {
+  type IfMatch,
+  resolveIfMatch,
+  lostRace,
+} from '../../../common/http/optimistic-concurrency';
+import {
   appliedFilterNames,
   csvFileName,
   EXPORT_ROW_LIMIT,
@@ -312,6 +317,7 @@ export class RecordService {
     user: AuthenticatedUser,
     publicId: string,
     input: UpdateRecordInput,
+    precondition?: IfMatch,
   ): Promise<MedicalRecordDetailView> {
     const current = await this.require(user, publicId);
 
@@ -324,6 +330,10 @@ export class RecordService {
     if (current.doctor.id !== (await this.requireDoctor(user))) {
       throw AppException.forbidden('Only the record’s author may edit it', 'not_record_author');
     }
+
+    // ADR-055: a client that names the version it edited from is held to it,
+    // here early and again, atomically, under the row lock below.
+    const expected = resolveIfMatch(precondition, current.updatedAt, 'record.update');
 
     assertEditable(current.status);
 
@@ -352,13 +362,18 @@ export class RecordService {
         actorName: await this.actorName(user),
         guard: assertEditable,
         // D-04: the diff above was computed from this version of the row.
-        expectedUpdatedAt: current.updatedAt,
+        expectedUpdatedAt: expected ?? current.updatedAt,
       }, this.eventWithin(current.publicId, 'medical_record.updated'));
     } catch (error) {
       if (error instanceof VersionConflict) {
-        throw AppException.conflict(
-          'The record changed while this update was in flight; reload and try again',
-          'stale_write',
+        throw await lostRace(
+          precondition,
+          () =>
+            AppException.conflict(
+              'The record changed while this update was in flight; reload and try again',
+              'stale_write',
+            ),
+          () => this.require(user, publicId),
         );
       }
 
@@ -387,8 +402,10 @@ export class RecordService {
     user: AuthenticatedUser,
     publicId: string,
     input: RecordStatusInput,
+    precondition?: IfMatch,
   ): Promise<MedicalRecordDetailView> {
     const current = await this.require(user, publicId);
+    const expected = resolveIfMatch(precondition, current.updatedAt, 'record.status');
     const target = RECORD_STATUS_FROM_WIRE[input.status];
     if (target === undefined) throw AppException.notFound('Unknown status');
 
@@ -400,9 +417,10 @@ export class RecordService {
       to: target,
       actorId: user.id,
       actorName: await this.actorName(user),
+      ...(expected === undefined ? {} : { expectedUpdatedAt: expected }),
     }, this.eventWithin(current.publicId, 'medical_record.status_changed'));
 
-    if (!moved) throw staleWrite();
+    if (!moved) throw await lostRace(precondition, staleWrite, () => this.require(user, publicId));
 
     await this.afterCommit(user, current.publicId, {
       action: 'medical_record.status_change',

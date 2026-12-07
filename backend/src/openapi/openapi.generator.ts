@@ -15,6 +15,10 @@ import { z, type ZodType } from 'zod';
 import { IS_PUBLIC_KEY } from '../common/auth/public.decorator';
 import { FILE_UPLOAD_FIELD_METADATA } from '../common/http/file-upload.decorator';
 import {
+  ENTITY_TAG_METADATA,
+  type EntityTagMetadata,
+} from '../common/http/optimistic-concurrency';
+import {
   AUTHENTICATED_METADATA,
   CAN_METADATA,
   ROLES_METADATA,
@@ -406,6 +410,21 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
       }
     }
 
+    // ADR-055: `ETag` on a single-resource response, `If-Match` on a write.
+    const tagged = Reflect.getMetadata(ENTITY_TAG_METADATA, route.handler) as
+      | EntityTagMetadata
+      | undefined;
+    if (tagged?.ifMatch === true) {
+      parameters.push({
+        name: 'If-Match',
+        in: 'header',
+        required: false,
+        description:
+          'ADR-055. The ETag last read for this resource (`W/"<epoch ms of updated_at>"`), or `*`. When present and not current the write is refused with 412 `precondition_failed` (current ETag in the response header) and nothing is written; malformed is 400 `invalid_if_match`. Optional in this rollout; without it the pre-existing 409 interleaving detection applies.',
+        schema: { type: 'string' },
+      });
+    }
+
     const rule = route.rule;
     const operation: Json = {
       operationId,
@@ -438,7 +457,26 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
         [String(successStatus(route))]: {
           description:
             'Success status Nest answers with. The payload is the `{ "data": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.',
+          ...(tagged === undefined
+            ? {}
+            : {
+                headers: {
+                  ETag: {
+                    description:
+                      'ADR-055. Weak entity tag of the resource version: `W/"<epoch ms of updated_at>"`.',
+                    schema: { type: 'string' },
+                  },
+                },
+              }),
         },
+        ...(tagged?.ifMatch === true
+          ? {
+              '412': {
+                description:
+                  'ADR-055. `If-Match` did not match the resource: code `precondition_failed`; the `ETag` header carries the current version.',
+              },
+            }
+          : {}),
         default: {
           description:
             'Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b).',

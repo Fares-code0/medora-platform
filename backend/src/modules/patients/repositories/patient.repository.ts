@@ -91,6 +91,8 @@ const PATIENT_SELECT = {
   riskLevel: true,
   registeredAt: true,
   lastVisitAt: true,
+  // The row's version — the `ETag` of ADR-055; never projected to the wire.
+  updatedAt: true,
   userId: true,
   // D-11: the primary doctor is per hospital. The live primary assignments
   // (attributed ones only — a legacy, hospital-less row belongs to no chart)
@@ -146,6 +148,29 @@ export interface PatientListCriteria {
   readonly sort: 'name:asc' | 'name:desc' | 'lastVisit:desc' | 'lastVisit:asc' | 'registered:desc';
   readonly page: number;
   readonly pageSize: number;
+}
+
+/** The columns a `PATCH /patients/:id` may write. */
+function patientData(
+  data: {
+    readonly status?: PatientStatus | undefined;
+    readonly riskLevel?: RiskLevel | undefined;
+    readonly phone?: string | undefined;
+    readonly email?: string | null | undefined;
+    readonly address?: string | null | undefined;
+    readonly medicalNotes?: string | null | undefined;
+  },
+  actorId: string,
+): Prisma.PatientUpdateManyMutationInput & { updatedBy?: string } {
+  return {
+    ...(data.status === undefined ? {} : { status: data.status }),
+    ...(data.riskLevel === undefined ? {} : { riskLevel: data.riskLevel }),
+    ...(data.phone === undefined ? {} : { phone: data.phone }),
+    ...(data.email === undefined ? {} : { email: data.email }),
+    ...(data.address === undefined ? {} : { address: data.address }),
+    ...(data.medicalNotes === undefined ? {} : { medicalNotes: data.medicalNotes }),
+    ...(UUID.test(actorId) ? { updatedBy: actorId } : {}),
+  };
 }
 
 @Injectable()
@@ -406,18 +431,27 @@ export class PatientRepository {
       readonly address?: string | null | undefined;
       readonly medicalNotes?: string | null | undefined;
     },
-  ): Promise<PatientRow> {
+    /**
+     * ADR-055: the `updated_at` the client's `If-Match` named. When given,
+     * the write is one `UPDATE … WHERE id AND updated_at` and a stale
+     * version is `null` with nothing written.
+     */
+    expectedUpdatedAt?: Date,
+  ): Promise<PatientRow | null> {
+    if (expectedUpdatedAt !== undefined) {
+      return this.prisma.$transaction(async (tx) => {
+        const moved = await tx.patient.updateMany({
+          where: { id: patientId, updatedAt: expectedUpdatedAt },
+          data: patientData(data, actorId),
+        });
+        if (moved.count === 0) return null;
+        return tx.patient.findUniqueOrThrow({ where: { id: patientId }, select: PATIENT_SELECT });
+      });
+    }
+
     return this.prisma.db.patient.update({
       where: { id: patientId },
-      data: {
-        ...(data.status === undefined ? {} : { status: data.status }),
-        ...(data.riskLevel === undefined ? {} : { riskLevel: data.riskLevel }),
-        ...(data.phone === undefined ? {} : { phone: data.phone }),
-        ...(data.email === undefined ? {} : { email: data.email }),
-        ...(data.address === undefined ? {} : { address: data.address }),
-        ...(data.medicalNotes === undefined ? {} : { medicalNotes: data.medicalNotes }),
-        ...(UUID.test(actorId) ? { updatedBy: actorId } : {}),
-      },
+      data: patientData(data, actorId),
       select: PATIENT_SELECT,
     });
   }

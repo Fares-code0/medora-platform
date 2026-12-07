@@ -276,10 +276,16 @@ export class PrescriptionRepository {
       /** The visit this was prescribed at, when §7.6 bound one (M15.2). */
       readonly recordId: string | null;
       readonly instructions: string;
+      /** ADR-055: the `updated_at` the client's `If-Match` named; part of the `WHERE`. */
+      readonly expectedUpdatedAt?: Date;
     },
   ): Promise<DetailRow | null> {
     const updated = await tx.prescription.updateMany({
-      where: { id: input.prescriptionId, status: 'DRAFT' },
+      where: {
+        id: input.prescriptionId,
+        status: 'DRAFT',
+        ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
+      },
       data: {
         status: input.to,
         signedAt: input.signedAt,
@@ -502,10 +508,16 @@ export class PrescriptionRepository {
     readonly act: string;
     /** D-05: the outbox event, in the discontinuation's commit. */
     readonly within?: ((tx: Db, row: DetailRow) => Promise<void>) | undefined;
+    /** ADR-055: the `updated_at` the client's `If-Match` named; part of the `WHERE`. */
+    readonly expectedUpdatedAt?: Date | undefined;
   }): Promise<DetailRow | null> {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.prescription.updateMany({
-        where: { id: input.prescriptionId, status: input.from },
+        where: {
+          id: input.prescriptionId,
+          status: input.from,
+          ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
+        },
         data: {
           status: 'DISCONTINUED',
           discontinuedReason: input.reason,

@@ -108,12 +108,25 @@ export default tseslint.config(
               message: 'Cross-feature imports are forbidden; compose in src/app (§3.4).',
             },
             {
+              // The Hospital Admin workspace (#120) is its own feature; shared
+              // screens are composed in src/app, never imported across.
+              target: './src/features/hospital-admin',
+              from: [
+                './src/features/doctor',
+                './src/features/admin',
+                './src/features/auth',
+                './src/features/staff',
+              ],
+              message: 'Cross-feature imports are forbidden; compose in src/app (§3.4).',
+            },
+            {
               target: './src/features/shared-domain',
               from: [
                 './src/features/doctor',
                 './src/features/admin',
                 './src/features/auth',
                 './src/features/staff',
+                './src/features/hospital-admin',
               ],
               message: 'shared-domain must not depend on role features (§3.3).',
             },

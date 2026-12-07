@@ -49,7 +49,7 @@ export function AiHomeScreen() {
       <Screen testID="ai-home-screen">
         <View style={{ rowGap: theme.space[1] }}>
           <View style={[styles.row, { columnGap: theme.space[2] }]}>
-            <Icon name="cpu" size={26} color="primary" />
+            <Icon name="medora" size={26} color="primary" />
             <Text variant="h1" style={styles.grow} {...headingA11y(title)}>
               {title}
             </Text>

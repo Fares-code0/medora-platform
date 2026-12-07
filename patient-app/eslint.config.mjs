@@ -124,7 +124,7 @@ export default tseslint.config(
   /* Config files sit outside every tsconfig project, so type-aware rules
      cannot run on them. Same arrangement as `frontend/eslint.config.js`. */
   {
-    files: ['*.config.{js,mjs,ts}', 'eslint.config.mjs', 'jest.config.js'],
+    files: ['*.config.{js,mjs,ts}', 'eslint.config.mjs', 'jest.config.js', 'plugins/*.js'],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: {
       globals: { module: 'readonly', require: 'readonly', __dirname: 'readonly' },

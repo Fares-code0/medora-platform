@@ -36,6 +36,9 @@ export const PHI_QUERY_DOMAINS: readonly string[] = [
   'activity',
   'ai-conversations',
   'appointments',
+  // Compare Hospitals: coverage under the patient's own policy, and — with
+  // Nearby on — their coarse position in the query key.
+  'discovery',
   'health-records',
   'lab-results',
   'messages',

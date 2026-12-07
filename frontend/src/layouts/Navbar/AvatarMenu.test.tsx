@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as Providers from '@/app/providers';
 import { ThemeProvider } from '@/app/providers/ThemeProvider';
 
+import { WorkspaceLinksProvider } from '../workspace-override';
+
 import { AvatarMenu } from './AvatarMenu';
 
 /**
@@ -109,5 +111,32 @@ describe('the avatar menu — My Profile', () => {
     await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
     expect(screen.getByTestId('path')).toHaveTextContent('/admin/preferences');
     expect(screen.getByTestId('path')).not.toHaveTextContent('/admin/settings');
+  });
+
+  // Inside /hospital-admin (#120) the account links stay in that workspace:
+  // the platform tier's /admin preferences would only be sent back.
+  it('keeps a Hospital Admin’s Settings inside the hospital workspace, with no profile', async () => {
+    account.name = 'Hospital Admin';
+    account.role = 'admin';
+    render(
+      <ThemeProvider>
+        <MemoryRouter>
+          <WorkspaceLinksProvider
+            links={{
+              settings: '/hospital-admin/preferences/account',
+              sidebarSettings: '/hospital-admin/preferences/account',
+              profile: null,
+            }}
+          >
+            <AvatarMenu />
+          </WorkspaceLinksProvider>
+          <PathProbe />
+        </MemoryRouter>
+      </ThemeProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: /Hospital Admin/ }));
+    expect(screen.queryByRole('menuitem', { name: 'My Profile' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Settings' }));
+    expect(screen.getByTestId('path')).toHaveTextContent('/hospital-admin/preferences/account');
   });
 });

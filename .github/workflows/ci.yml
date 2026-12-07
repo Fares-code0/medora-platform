@@ -346,8 +346,11 @@ jobs:
       - name: Start the image and check liveness
         run: |
           set -euo pipefail
+          # APP_ENV=test: since ADR-056 staging enforces the production safety
+          # checks (https origins, signed tenant context, runtime role, no dev
+          # mail sink), which this local-values liveness check cannot meet.
           docker run -d --name medora-backend-ci --network host \
-            -e APP_ENV=staging -e PORT=3000 -e CORS_ORIGINS=http://localhost:5173 \
+            -e APP_ENV=test -e PORT=3000 -e CORS_ORIGINS=http://localhost:5173 \
             -e DATABASE_URL=postgresql://medora:medora@127.0.0.1:5432/medora_image?schema=public \
             -e REDIS_URL=redis://127.0.0.1:6379 \
             -e S3_ENDPOINT=http://127.0.0.1:9000 -e S3_REGION=us-east-1 -e S3_BUCKET=ci \

@@ -4,6 +4,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isolateLtr } from '@/accessibility/bidi';
 import { Button, Icon, Screen, Text } from '@/components';
 import { useT } from '@/i18n';
 import type { AuthStackParamList } from '@/navigation/routes';
@@ -64,7 +65,7 @@ export function VerifyEmailScreen({ navigation, route }: Props) {
           {t('auth.verify.title')}
         </Text>
         <Text variant="body" color="textSecondary" align="center">
-          {t('auth.verify.body', { email })}
+          {t('auth.verify.body', { email: isolateLtr(email) })}
         </Text>
       </View>
 

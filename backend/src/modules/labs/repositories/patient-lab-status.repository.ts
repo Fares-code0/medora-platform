@@ -13,7 +13,8 @@ import { Injectable } from '@nestjs/common';
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 
-const STATUS_SELECT = {
+/** Exported for the ADR-054 exposure contract test. */
+export const STATUS_SELECT = {
   publicId: true,
   status: true,
   requestedAt: true,

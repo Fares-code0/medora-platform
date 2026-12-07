@@ -35,11 +35,11 @@ function Count() {
   return <p>pending: {counts.pendingRequests}</p>;
 }
 
-function renderBadge() {
+function renderBadge(platformBadges = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
-      <ShellBadgesProvider>
+      <ShellBadgesProvider platformBadges={platformBadges}>
         <Count />
       </ShellBadgesProvider>
     </QueryClientProvider>,
@@ -58,6 +58,14 @@ describe('the pending-requests badge', () => {
     session.role = 'doctor';
     pendingVerifications.mockResolvedValue(3);
     renderBadge();
+    await waitFor(() => expect(screen.getByText('pending: 0')).toBeInTheDocument());
+    expect(pendingVerifications).not.toHaveBeenCalled();
+  });
+
+  // #120: the verification queue is platform-tier on the API (`GET /doctors`).
+  it('is not asked for in the Hospital Admin shell', async () => {
+    pendingVerifications.mockResolvedValue(3);
+    renderBadge(false);
     await waitFor(() => expect(screen.getByText('pending: 0')).toBeInTheDocument());
     expect(pendingVerifications).not.toHaveBeenCalled();
   });

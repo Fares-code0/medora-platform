@@ -17,17 +17,20 @@ import { patientsRoutes } from '@/features/doctor/patients';
 import { pharmacyRoutes } from '@/features/doctor/pharmacy';
 import { reportsRoutes } from '@/features/doctor/reports';
 import { settingsRoutes } from '@/features/doctor/settings';
+import { hospitalAdminHomeRoute, hospitalAdminManagementRoutes } from '@/features/hospital-admin';
 import { StaffHomePage, type StaffRole } from '@/features/staff';
 import { useT } from '@/i18n';
 import {
   adminNavigation,
   AppShell,
   doctorNavigation,
+  hospitalAdminNavigation,
   laboratoryNavigation,
   pharmacyNavigation,
   receptionNavigation,
   type NavigationConfig,
   type RouteHandle,
+  WorkspaceLinksProvider,
 } from '@/layouts';
 import {
   PRACTITIONER_SETTINGS_SECTIONS,
@@ -41,6 +44,7 @@ import { NotFoundPage, ForbiddenPage, RouteErrorPage } from '../error-boundary/E
 
 import { RequireAuth, RequirePermission, RequireRole } from './guards';
 import { LegacyAdministrationRoute } from './LegacyAdministrationRoute';
+import { RequireAdminScope } from './RequireAdminScope';
 import { RootRedirect } from './RootRedirect';
 import { ShellBadgesProvider } from './ShellBadgesProvider';
 
@@ -177,6 +181,108 @@ const adminPreferencesRoute: RouteObject = {
           ),
         };
       },
+    },
+  ],
+};
+
+/*
+ * ── Hospital Admin workspace (#120) ─────────────────────────────────────
+ *
+ * An administrator whose server-side scope is one hospital
+ * (`adminScope.type === 'hospital'` on `GET /auth/session`). Its own tree,
+ * shell and navigation, separate from the platform tier at `/admin`: the
+ * scope guard sends a Hospital Admin who opens an `/admin` URL here, and a
+ * Platform Admin who opens one of these back to `/admin`. The server is the
+ * boundary either way — it refuses platform routes to a Hospital Admin and
+ * confines every hospital route to that administrator's own hospital.
+ */
+
+const HOSPITAL_ADMIN_LINKS = {
+  settings: routes.hospitalAdmin.preferences(),
+  sidebarSettings: routes.hospitalAdmin.preferences(),
+  profile: null,
+} as const;
+
+/** The administrator's own account preferences — the same Settings Center sections as `/admin/preferences`. */
+const hospitalAdminPreferencesRoute: RouteObject = {
+  path: 'preferences',
+  handle: { titleKey: 'admin.section.preferences' } satisfies RouteHandle,
+  children: [
+    { index: true, element: <Navigate to={routes.hospitalAdmin.preferences()} replace /> },
+    {
+      path: ':section',
+      lazy: async () => {
+        const [{ SettingsPage }, { SETTINGS_SECTIONS }] = await Promise.all([
+          import('@/features/doctor/settings/pages/SettingsPage'),
+          import('@/features/doctor/settings/model/types'),
+        ]);
+        const sections = SETTINGS_SECTIONS.map((meta) => meta.id).filter(
+          (id) => !PRACTITIONER_SETTINGS_SECTIONS.includes(id),
+        );
+        return {
+          Component: () => (
+            <SettingsPage
+              buildSectionPath={(section) => routes.hospitalAdmin.preferences(section)}
+              backHref={routes.hospitalAdmin.root}
+              sections={sections}
+            />
+          ),
+        };
+      },
+    },
+  ],
+};
+
+const hospitalAdminWorkspace: RouteObject = {
+  element: <RequireRole role="admin" />,
+  children: [
+    {
+      element: <RequireAdminScope tier="hospital" />,
+      children: [
+        {
+          path: routes.hospitalAdmin.root,
+          element: (
+            <WorkspaceLinksProvider links={HOSPITAL_ADMIN_LINKS}>
+              <ShellBadgesProvider platformBadges={false}>
+                <Suspense fallback={<AreaFallback />}>
+                  <AppShell config={hospitalAdminNavigation} />
+                </Suspense>
+              </ShellBadgesProvider>
+            </WorkspaceLinksProvider>
+          ),
+          children: [
+            hospitalAdminHomeRoute,
+            {
+              // The capability every hospital administration endpoint requires.
+              element: <RequirePermission permission="settings.manageSystem" />,
+              children: [...hospitalAdminManagementRoutes],
+            },
+            {
+              // Both capabilities the screen's two endpoints require: the
+              // masked directory (`patients.view`) and the link itself.
+              element: <RequirePermission permission="patients.manageAccounts" />,
+              children: [
+                {
+                  element: <RequirePermission permission="patients.view" />,
+                  children: [
+                    {
+                      path: 'patients',
+                      handle: { titleKey: 'hospitalAdmin.nav.accountLinking' } satisfies RouteHandle,
+                      lazy: async () => {
+                        const { HospitalAccountLinkingPage } =
+                          await import('./HospitalAccountLinkingPage');
+                        return { Component: HospitalAccountLinkingPage };
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+            hospitalAdminPreferencesRoute,
+            { path: '*', element: <NotFoundPage /> },
+          ],
+        },
+      ],
     },
   ],
 };
@@ -443,32 +549,40 @@ export const appRoutes: readonly RouteObject[] = [
             ],
           },
           // ── Admin workspace (same AppShell, admin config) ───────
+          // The platform tier (#120): a Hospital Admin is sent to
+          // /hospital-admin, and an administrator with no scope is told so.
           {
             element: <RequireRole role="admin" />,
             children: [
               {
-                path: routes.admin.root,
-                element: (
-                  <ShellBadgesProvider>
-                    <Suspense fallback={<AreaFallback />}>
-                      <AdminSearchProvider>
-                        <AdminPhiAccessProvider>
-                          <AdminContentAccessProvider>
-                            <AppShell config={adminNavigation} />
-                          </AdminContentAccessProvider>
-                        </AdminPhiAccessProvider>
-                      </AdminSearchProvider>
-                    </Suspense>
-                  </ShellBadgesProvider>
-                ),
+                element: <RequireAdminScope tier="platform" />,
                 children: [
-                  ...adminRoutes,
-                  adminPreferencesRoute,
-                  { path: '*', element: <NotFoundPage /> },
+                  {
+                    path: routes.admin.root,
+                    element: (
+                      <ShellBadgesProvider>
+                        <Suspense fallback={<AreaFallback />}>
+                          <AdminSearchProvider>
+                            <AdminPhiAccessProvider>
+                              <AdminContentAccessProvider>
+                                <AppShell config={adminNavigation} />
+                              </AdminContentAccessProvider>
+                            </AdminPhiAccessProvider>
+                          </AdminSearchProvider>
+                        </Suspense>
+                      </ShellBadgesProvider>
+                    ),
+                    children: [
+                      ...adminRoutes,
+                      adminPreferencesRoute,
+                      { path: '*', element: <NotFoundPage /> },
+                    ],
+                  },
                 ],
               },
             ],
           },
+          hospitalAdminWorkspace,
           receptionWorkspace,
           laboratoryWorkspace,
           pharmacyWorkspace,

@@ -14,8 +14,12 @@ import { apiClient } from '@/api/client';
  * nothing rather than guessing. It is display information, not an
  * authorization boundary (backend Phase 22 shadow mode).
  *
- * `adminScope` is deliberately not read: how Platform Admin and Hospital
- * Admin are told apart is pending an owner decision (GitHub issue #16).
+ * `adminScope` is read for one purpose only: routing an administrator to the
+ * Platform Admin (`/admin`) or the Hospital Admin (`/hospital-admin`)
+ * workspace (#120; #16 is decided). It is not displayed as the doctor's
+ * active hospital is, and it is never an authorization boundary: the server
+ * refuses a platform route to a Hospital Admin and confines a hospital route
+ * to its own hospital whatever this client does.
  */
 
 export interface ActiveHospital {
@@ -43,6 +47,41 @@ export function readActiveHospital(body: unknown): ActiveHospital | null {
   const { id, name } = hospital;
   if (!nonEmptyString(id) || !nonEmptyString(name)) return null;
   return { id, name };
+}
+
+/**
+ * An administrator's server-resolved scope. `null` is the server's answer for
+ * an administrator with no resolvable scope (none assigned, or an ambiguous
+ * assignment); the server refuses every administrative route to such an
+ * account, so the client routes it nowhere either.
+ */
+export type AdminScope =
+  { readonly type: 'platform' } | { readonly type: 'hospital'; readonly hospital: ActiveHospital };
+
+/**
+ * The admin scope from a `{ data: … }` body. Strict in the same way as
+ * `readActiveHospital`: an unknown `type`, or a hospital scope without a
+ * well-formed hospital, reads as `null` — no scope — and never as platform.
+ * Failing closed here keeps a malformed answer from opening the wider tier.
+ */
+export function readAdminScope(body: unknown): AdminScope | null {
+  if (!isRecord(body) || !isRecord(body['data'])) return null;
+  const scope = body['data']['adminScope'];
+  if (!isRecord(scope)) return null;
+  if (scope['type'] === 'platform') return { type: 'platform' };
+  if (scope['type'] !== 'hospital' || !isRecord(scope['hospital'])) return null;
+  const { id, name } = scope['hospital'];
+  if (!nonEmptyString(id) || !nonEmptyString(name)) return null;
+  return { type: 'hospital', hospital: { id, name } };
+}
+
+export async function fetchAdminScope(signal?: AbortSignal): Promise<AdminScope | null> {
+  const body = await apiClient.get<unknown>(
+    '/auth/session',
+    undefined,
+    signal === undefined ? {} : { signal },
+  );
+  return readAdminScope(body);
 }
 
 export async function fetchActiveHospital(signal?: AbortSignal): Promise<ActiveHospital | null> {

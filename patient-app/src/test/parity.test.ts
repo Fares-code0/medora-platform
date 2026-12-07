@@ -380,12 +380,15 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     // because that file is a transcription of one controller and a
     // `me/sessions` path in it would make its own header untrue — the
     // reason `account.ts` is not part of `auth.ts`.
+    // `discovery.ts` is Compare Hospitals: `GET /patient/discovery/search`
+    // (`discovery.controller.ts`, contract §5) — checked below.
     // Every further addition needs the same justification — a route that
     // exists — and this list is where it is claimed.
     expect(fs.readdirSync(endpointsDir).sort()).toEqual([
       'account.ts',
       'appointments.ts',
       'auth.ts',
+      'discovery.ts',
       'doctors.ts',
       'hospitals.ts',
       'notifications.ts',
@@ -403,7 +406,7 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     ]);
   });
 
-  it('the session adapter calls only the two routes the controller exposes', () => {
+  it('the session adapter calls only the three routes the controller exposes', () => {
     const source = fs
       .readFileSync(path.resolve(__dirname, '..', 'api', 'endpoints', 'sessions.ts'), 'utf8')
       .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -415,16 +418,22 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     // The DELETE path is a template, so the captured prefix stops at the
     // interpolation. Both are `me/sessions`; what distinguishes them is
     // the verb, asserted below.
-    expect(new Set(called)).toEqual(new Set(['me/sessions', 'me/sessions/']));
+    expect(new Set(called)).toEqual(
+      new Set(['me/sessions', 'me/sessions/', 'me/sessions/revoke-others']),
+    );
     // `/me/devices` and `/me/login-history` land in the same controller
     // and are deliberately NOT called — neither is on the profile port.
     expect(source).not.toContain('me/devices');
     expect(source).not.toContain('me/login-history');
-    // Nothing writes to a session except the revoke.
-    expect(source).not.toMatch(/apiClient\.(post|put|patch)/);
+    // Nothing writes to a session except the two revokes: the one POST is
+    // sign-out-everywhere-else, and there is no PUT or PATCH.
+    expect(source).not.toMatch(/apiClient\.(put|patch)/);
+    expect([...source.matchAll(/apiClient\.post<[^>]*>\(\s*'([^']+)'/g)].map((m) => m[1])).toEqual([
+      'me/sessions/revoke-others',
+    ]);
   });
 
-  it('the two session routes exist on the controller behind them', () => {
+  it('the three session routes exist on the controller behind them', () => {
     const controller = fs.readFileSync(
       path.join(BACKEND, 'src', 'modules', 'auth', 'controllers', 'account-security.controller.ts'),
       'utf8',
@@ -433,6 +442,7 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     expect(controller).toContain("@Controller('me')");
     expect(controller).toContain("@Get('sessions')");
     expect(controller).toContain("@Delete('sessions/:sessionId')");
+    expect(controller).toContain("@Post('sessions/revoke-others')");
   });
 
   it('the doctor adapter calls only the four routes the projection serves', () => {
@@ -508,6 +518,30 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     expect(new Set(called)).toEqual(
       new Set(['GET patient/hospitals', 'GET patient/hospitals/${encodeURIComponent(hospitalId)}']),
     );
+  });
+
+  it('the discovery adapter calls only the comparison search, which the controller serves', () => {
+    const source = fs
+      .readFileSync(path.resolve(__dirname, '..', 'api', 'endpoints', 'discovery.ts'), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\//g, '')
+      .replace(/\/\/.*$/gm, '');
+    const called = [
+      ...source.matchAll(/apiClient\.(get|post|put|patch|delete)<[^>]*>\(\s*[`']([^`']+)[`']/g),
+    ].map((entry) => `${(entry[1] ?? '').toUpperCase()} ${entry[2] ?? ''}`);
+    expect(called).toEqual(['GET patient/discovery/search']);
+
+    const controller = fs.readFileSync(
+      path.join(BACKEND, 'src', 'modules', 'doctors', 'discovery', 'discovery.controller.ts'),
+      'utf8',
+    );
+    expect(controller).toContain("@Controller('patient')");
+    expect(controller).toContain("@Get('discovery/search')");
+    // The sort keys the client may send are the server's own.
+    const schema = fs.readFileSync(
+      path.join(BACKEND, 'src', 'modules', 'doctors', 'discovery', 'discovery.schema.ts'),
+      'utf8',
+    );
+    expect(schema).toContain("sort: z.enum(['distance', 'nextAvailable', 'name'])");
   });
 
   it('the notification adapter calls the live routes and no unbuilt one', () => {

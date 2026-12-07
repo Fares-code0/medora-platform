@@ -24,7 +24,9 @@
           "maps",
           "geo",
           "comgooglemaps"
-        ]
+        ],
+        "NSLocationWhenInUseUsageDescription": "Medora uses your approximate location only when you choose Nearby hospitals, to show how far each hospital is. It is not saved.",
+        "NSLocationDefaultAccuracyReduced": true
       }
     },
     "android": {
@@ -36,7 +38,12 @@
       },
       "permissions": [
         "android.permission.CALL_PHONE",
-        "android.permission.USE_BIOMETRIC"
+        "android.permission.USE_BIOMETRIC",
+        "android.permission.ACCESS_COARSE_LOCATION"
+      ],
+      "blockedPermissions": [
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.ACCESS_BACKGROUND_LOCATION"
       ]
     },
     "extra": {
@@ -58,7 +65,23 @@
       ],
       "expo-asset",
       "expo-font",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Medora uses your approximate location only when you choose Nearby hospitals, to show how far each hospital is. It is not saved.",
+          "locationAlwaysAndWhenInUsePermission": false,
+          "locationAlwaysPermission": false,
+          "motionUsagePermission": false,
+          "locationFullAccuracyPermission": false,
+          "isIosReducedAccuracyByDefault": true,
+          "isIosBackgroundLocationEnabled": false,
+          "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": false,
+          "isAndroidMotionActivityEnabled": false
+        }
+      ],
+      "./plugins/with-no-location-services"
     ]
   }
 }

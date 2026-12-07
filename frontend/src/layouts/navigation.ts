@@ -15,8 +15,11 @@ import {
   FileText,
   FlaskConical,
   FolderHeart,
+  Layers,
+  Link2,
   LayoutDashboard,
   ListOrdered,
+  MapPin,
   Megaphone,
   MessageSquare,
   MessagesSquare,
@@ -34,7 +37,7 @@ import {
 import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import type { MessageKey } from '@/i18n';
 import { routes } from '@/routes';
-import { MedoraAiLogo } from '@/shared/components/branding';
+import { MedoraMarkIcon } from '@/shared/components/branding';
 import type { Permission, Role } from '@/types/auth';
 
 /**
@@ -228,7 +231,7 @@ export const doctorNavigation: NavigationConfig = {
         {
           id: 'assistant',
           labelKey: 'nav.assistant',
-          icon: MedoraAiLogo,
+          icon: MedoraMarkIcon,
           path: routes.doctor.assistant,
           requiredPermission: 'ai.use',
           isAvailable: isAiAssistantAvailable,
@@ -605,5 +608,68 @@ export const pharmacyNavigation: NavigationConfig = {
     },
   ],
   bottomTabIds: ['home', 'patients'],
+  searchPlaceholderKey: null,
+};
+
+/**
+ * The Hospital Admin workspace (#120): an administrator whose server-side
+ * scope is one hospital. Only the hospital-tier screens the API serves to
+ * that scope are listed; nothing here acts across hospitals.
+ *
+ * `role` is `admin` — there is no separate Hospital Admin role; the scope
+ * comes from the session (`adminScope`). Every entry carries the capability
+ * the API's hospital administration routes require
+ * (`settings.manageSystem`), so a matrix change that withdraws it also
+ * withdraws the entries; the server stays the boundary either way.
+ */
+export const hospitalAdminNavigation: NavigationConfig = {
+  role: 'admin',
+  sections: [
+    {
+      items: [
+        {
+          id: 'home',
+          labelKey: 'hospitalAdmin.nav.overview',
+          icon: Building2,
+          path: routes.hospitalAdmin.root,
+          end: true,
+        },
+        {
+          id: 'clinics',
+          labelKey: 'hospitalAdmin.nav.clinics',
+          icon: Stethoscope,
+          path: routes.hospitalAdmin.clinics,
+          requiredPermission: 'settings.manageSystem',
+        },
+        {
+          id: 'locations',
+          labelKey: 'hospitalAdmin.nav.locations',
+          icon: MapPin,
+          path: routes.hospitalAdmin.locations,
+          requiredPermission: 'settings.manageSystem',
+        },
+        {
+          id: 'departments',
+          labelKey: 'hospitalAdmin.nav.departments',
+          icon: Layers,
+          path: routes.hospitalAdmin.departments,
+          requiredPermission: 'settings.manageSystem',
+        },
+        {
+          /*
+           * Staff-mediated account linking (#125, ADR-048). The API is
+           * hospital-tier (a Platform Admin is refused), so the entry lives
+           * here and not in /admin.
+           */
+          id: 'account-linking',
+          labelKey: 'hospitalAdmin.nav.accountLinking',
+          icon: Link2,
+          path: routes.hospitalAdmin.accountLinking,
+          requiredPermission: 'patients.manageAccounts',
+        },
+      ],
+    },
+  ],
+  bottomTabIds: ['home', 'clinics', 'locations', 'departments'],
   searchPlaceholderKey: null,
 };

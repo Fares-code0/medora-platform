@@ -1,10 +1,11 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import type { PoolConfig } from 'pg';
+import { Pool, type PoolConfig } from 'pg';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
 import { PrismaClient } from '../../generated/prisma/client';
 import { ConfigService } from '../../config';
 
+import { commitTrackingFactory } from './commit-tracking';
 import { tenantAwareFactory } from './tenant-context.adapter';
 import { type ContextSigner, createContextSigner, runWithTenantContext } from './tenant-context';
 import {
@@ -17,6 +18,16 @@ import {
   SIGNING_PROBE_USER,
   signingReasons,
 } from './runtime-role.check';
+import {
+  DATABASE_FACTS_SQL,
+  type DatabaseFacts,
+  databaseFindings,
+  MIGRATION_COUNTS_SQL,
+  MIGRATION_FACTS_SQL,
+  type MigrationFacts,
+  migrationFindings,
+  refusalMessage,
+} from './boot-checks';
 import { type SoftDeletedClient, withSoftDelete } from './soft-delete';
 
 /** Startup options of every application database session (see the constructor). */
@@ -37,6 +48,10 @@ export function pgPoolConfig(
     | 'DATABASE_IDLE_TIMEOUT_MS'
     | 'DATABASE_STATEMENT_TIMEOUT_MS'
     | 'DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS'
+    | 'DATABASE_POOL_MAX_LIFETIME_SECONDS'
+    | 'DATABASE_KEEPALIVE'
+    | 'DATABASE_KEEPALIVE_INITIAL_DELAY_MS'
+    | 'DATABASE_APPLICATION_NAME'
   >,
 ): PoolConfig {
   return {
@@ -46,7 +61,22 @@ export function pgPoolConfig(
     idleTimeoutMillis: env.DATABASE_IDLE_TIMEOUT_MS,
     statement_timeout: env.DATABASE_STATEMENT_TIMEOUT_MS,
     idle_in_transaction_session_timeout: env.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+    // ADR-057: 0 = never recycle, false = no keepalive (today's behaviour).
+    maxLifetimeSeconds: env.DATABASE_POOL_MAX_LIFETIME_SECONDS,
+    keepAlive: env.DATABASE_KEEPALIVE,
+    keepAliveInitialDelayMillis: env.DATABASE_KEEPALIVE_INITIAL_DELAY_MS,
+    application_name: env.DATABASE_APPLICATION_NAME,
   };
+}
+
+/** A point-in-time reading of the `pg` pool (ADR-057), for `/metrics`. */
+export interface PoolStats {
+  readonly max: number;
+  /** Connections that exist (checked out + idle). */
+  readonly total: number;
+  readonly idle: number;
+  /** Requests queued for a connection. */
+  readonly waiting: number;
 }
 
 /**
@@ -81,6 +111,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
   /** Signs the tenant context (D-01); undefined without DATABASE_CONTEXT_KEY. */
   private readonly signer: ContextSigner | undefined;
 
+  /** The pool behind the adapter; owned here so its counters can be read. */
+  private readonly pool: Pool;
+
   constructor(private readonly config: ConfigService) {
     // Every session in UTC: adapter-pg sends a timestamptz as an offset-less
     // UTC wall-clock string, which PostgreSQL reads in the session TimeZone.
@@ -88,15 +121,29 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // in-database comparison with now() (grant expiry, content grants,
     // triggers, partition routing) would be wrong by the offset. The OPS-03
     // pool bounds come from pgPoolConfig; the startup options add TimeZone.
-    const adapter = new PrismaPg({ ...pgPoolConfig(config.env), options: SESSION_OPTIONS });
+    const pool = new Pool({ ...pgPoolConfig(config.env), options: SESSION_OPTIONS });
+    const adapter = new PrismaPg(pool, { disposeExternalPool: true });
     const key = config.env.DATABASE_CONTEXT_KEY;
     const signer = key === undefined ? undefined : createContextSigner(Buffer.from(key, 'base64'));
     // §2.15: with tenant context on, every transaction opens with the
     // request's transaction-local RLS settings (tenant-context.adapter.ts),
     // signed with DATABASE_CONTEXT_KEY (D-01).
-    super({ adapter: config.env.DATABASE_TENANT_CONTEXT ? tenantAwareFactory(adapter, signer) : adapter });
+    super({
+      adapter: commitTrackingFactory(config.env.DATABASE_TENANT_CONTEXT ? tenantAwareFactory(adapter, signer) : adapter),
+    });
     this.signer = signer;
+    this.pool = pool;
     this.db = withSoftDelete(this);
+  }
+
+  /** Pool occupancy: `totalCount`, `idleCount`, `waitingCount` of the `pg` pool. */
+  poolStats(): PoolStats {
+    return {
+      max: this.config.env.DATABASE_POOL_MAX,
+      total: this.pool.totalCount,
+      idle: this.pool.idleCount,
+      waiting: this.pool.waitingCount,
+    };
   }
 
   /**
@@ -105,10 +152,52 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
    * immediately, not on whichever request happens to arrive first.
    */
   async onModuleInit(): Promise<void> {
-    await this.$connect();
+    try {
+      await this.$connect();
+      // The driver adapter connects lazily: prove reachability now, inside the
+      // sanitising guard, instead of on the first role-check query.
+      if (this.config.isStaging) await this.$queryRaw`SELECT 1`;
+    } catch (error) {
+      // Staging refuses with a message that cannot carry the connection
+      // string: a driver error may name the host, user or URL.
+      if (this.config.isStaging) {
+        const code = (error as { code?: unknown }).code;
+        throw new Error(
+          `Staging boot checks failed: could not connect to the database${typeof code === 'string' ? ` (${code})` : ''}`,
+        );
+      }
+      throw error;
+    }
     this.logger.log('Database connected');
     await this.checkRuntimeRole();
     await this.checkContextSigning();
+    await this.checkStagingReadiness();
+  }
+
+  /**
+   * Staging only (ADR-056): server version, session TimeZone and migration
+   * readiness. Production's boot is unchanged and does not run this.
+   */
+  private async checkStagingReadiness(): Promise<void> {
+    if (!this.config.isStaging) return;
+    const [facts] = await this.$queryRawUnsafe<DatabaseFacts[]>(DATABASE_FACTS_SQL);
+    if (facts === undefined) throw new Error('Staging boot checks failed: could not read the server settings');
+    const findings = databaseFindings(facts);
+
+    const [present] = await this.$queryRawUnsafe<{ tablePresent: boolean }[]>(MIGRATION_FACTS_SQL);
+    if (present?.tablePresent === true) {
+      const [counts] = await this.$queryRawUnsafe<Omit<MigrationFacts, 'tablePresent'>[]>(MIGRATION_COUNTS_SQL);
+      findings.push(...migrationFindings({ tablePresent: true, unfinished: 0, rolledBack: 0, applied: 0, ...counts }));
+    } else {
+      findings.push(...migrationFindings({ tablePresent: false, unfinished: 0, rolledBack: 0, applied: 0 }));
+    }
+
+    for (const finding of findings.filter((f) => f.level === 'warn')) {
+      this.logger.warn(`Staging: ${finding.message}`);
+    }
+    const refusal = refusalMessage(findings);
+    if (refusal !== undefined) throw new Error(refusal);
+    this.logger.log('Staging boot checks passed');
   }
 
   /**
@@ -117,7 +206,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
    * deploy.
    */
   /**
-   * Refuses to serve production on a role that bypasses Row-Level Security
+   * Refuses to serve production or staging on a role that bypasses Row-Level Security
    * (see `runtime-role.check.ts`).
    */
   private async checkRuntimeRole(): Promise<void> {
@@ -126,14 +215,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     const reasons = bypassReasons(facts);
     if (reasons.length === 0) return;
     const message = `Database role "${facts.role}" bypasses Row-Level Security: it ${reasons.join(', ')}`;
-    if (this.config.isProduction) {
+    if (this.config.enforcesBootSafety) {
       throw new Error(`${message}. Connect as the provisioned runtime role (prisma/roles/provision-runtime-role.sql).`);
     }
-    this.logger.warn(`${message} (allowed outside production)`);
+    this.logger.warn(`${message} (allowed outside production and staging)`);
   }
 
   /**
-   * D-01: with tenant context on, production refuses to start unless the
+   * D-01: with tenant context on, production and staging refuse to start unless the
    * database enforces signed context and accepts this application's
    * signature (see `signingReasons`). Elsewhere it warns.
    */
@@ -163,8 +252,8 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       return;
     }
     const message = `Tenant context signing: the database ${reasons.join('; ')}`;
-    if (this.config.isProduction) throw new Error(`${message}. See docs/multi-hospital/DATABASE_ROLES.md §6.`);
-    this.logger.warn(`${message} (allowed outside production)`);
+    if (this.config.enforcesBootSafety) throw new Error(`${message}. See docs/multi-hospital/DATABASE_ROLES.md §6.`);
+    this.logger.warn(`${message} (allowed outside production and staging)`);
   }
 
   async onModuleDestroy(): Promise<void> {

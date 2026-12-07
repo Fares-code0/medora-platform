@@ -90,6 +90,12 @@ export interface TransitionInput {
    * the clinic-side moves that invalidate them.
    */
   readonly supersedePending?: boolean | undefined;
+  /**
+   * ADR-055: the `updated_at` the client's `If-Match` named. Part of the
+   * compare-and-set's `WHERE`, so status and version are checked by the one
+   * statement that writes; a stale version is `null`, like a lost status.
+   */
+  readonly expectedUpdatedAt?: Date | undefined;
 }
 
 /** The transaction `withDoctorScheduleLock` hands to its work. */
@@ -676,7 +682,11 @@ export class AppointmentRepository {
     tx: ScheduleTx,
   ): Promise<TransitionResult | null> {
     const updated = await tx.appointment.updateMany({
-      where: { id: input.appointmentId, status: input.from },
+      where: {
+        id: input.appointmentId,
+        status: input.from,
+        ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
+      },
       data: {
         status: input.to,
         ...(input.cancelledReason === undefined

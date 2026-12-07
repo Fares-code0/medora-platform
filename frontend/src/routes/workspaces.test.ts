@@ -59,3 +59,18 @@ describe('isInWorkspace', () => {
     expect(isInWorkspace('/doctor/pharmacy', 'doctor')).toBe(true);
   });
 });
+
+describe('the administrator’s two workspaces (#120)', () => {
+  it('counts the Hospital Admin workspace as an administrator area, for no other role', () => {
+    expect(isInWorkspace('/hospital-admin', 'admin')).toBe(true);
+    expect(isInWorkspace('/hospital-admin/clinics/c1?x=1', 'admin')).toBe(true);
+    expect(isInWorkspace('/admin/users', 'admin')).toBe(true);
+    for (const role of ROLES.filter((each) => each !== 'admin')) {
+      expect(isInWorkspace('/hospital-admin/clinics', role)).toBe(false);
+    }
+  });
+
+  it('does not mistake a look-alike path for the workspace', () => {
+    expect(isInWorkspace('/hospital-administration', 'admin')).toBe(false);
+  });
+});

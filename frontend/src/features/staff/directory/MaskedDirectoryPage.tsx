@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Search, Users } from 'lucide-react';
@@ -7,6 +7,7 @@ import { Alert, EmptyState } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
 import { DataTable, Input, Pagination, type DataTableColumn } from '@/components/ui';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { useT, type TranslateFn } from '@/i18n';
 
 import {
   DIRECTORY_PAGE_SIZE,
@@ -28,47 +29,70 @@ import {
 
 const show = (value: string | null) => value ?? '—';
 
-const COLUMNS: ReadonlyArray<DataTableColumn<MaskedPatient>> = [
-  {
-    id: 'patientId',
-    header: 'Patient ID',
-    cell: (row) => (
-      <span className="font-mono" dir="ltr">
-        {row.patientId}
-      </span>
-    ),
-  },
-  { id: 'name', header: 'Name', cell: (row) => row.name },
-  {
-    id: 'mrn',
-    header: 'MRN',
-    cell: (row) => (
-      <span className="font-mono" dir="ltr">
-        {row.mrn}
-      </span>
-    ),
-  },
-  {
-    id: 'dateOfBirth',
-    header: 'Date of birth',
-    cell: (row) => (
-      <span className="tabular-nums" dir="ltr">
-        {show(row.dateOfBirth)}
-      </span>
-    ),
-  },
-  {
-    id: 'phone',
-    header: 'Phone',
-    cell: (row) => (
-      <span className="font-mono" dir="ltr">
-        {show(row.phone)}
-      </span>
-    ),
-  },
-];
+function directoryColumns(t: TranslateFn): ReadonlyArray<DataTableColumn<MaskedPatient>> {
+  return [
+    {
+      id: 'patientId',
+      header: t('staff.directory.column.patientId'),
+      cell: (row) => (
+        <span className="font-mono" dir="ltr">
+          {row.patientId}
+        </span>
+      ),
+    },
+    { id: 'name', header: t('staff.directory.column.name'), cell: (row) => row.name },
+    {
+      id: 'mrn',
+      header: t('staff.directory.column.mrn'),
+      cell: (row) => (
+        <span className="font-mono" dir="ltr">
+          {row.mrn}
+        </span>
+      ),
+    },
+    {
+      id: 'dateOfBirth',
+      header: t('staff.directory.column.dateOfBirth'),
+      cell: (row) => (
+        <span className="tabular-nums" dir="ltr">
+          {show(row.dateOfBirth)}
+        </span>
+      ),
+    },
+    {
+      id: 'phone',
+      header: t('staff.directory.column.phone'),
+      cell: (row) => (
+        <span className="font-mono" dir="ltr">
+          {show(row.phone)}
+        </span>
+      ),
+    },
+  ];
+}
 
-export function MaskedDirectoryPage() {
+export interface MaskedDirectoryPageProps {
+  /** The page heading; the staff workspaces' own by default. */
+  readonly title?: string;
+  readonly caption?: string;
+  /**
+   * Makes each row selectable and reports the chosen patient (the Hospital
+   * Admin's account linking, #125). Without it the directory stays
+   * read-only, as the staff workspaces have it.
+   */
+  readonly onSelect?: (patient: MaskedPatient) => void;
+  /** Says what selecting a row does, shown right above the table. */
+  readonly selectHint?: string;
+}
+
+export function MaskedDirectoryPage({
+  title,
+  caption,
+  onSelect,
+  selectHint,
+}: MaskedDirectoryPageProps = {}) {
+  const t = useT();
+  const columns = useMemo(() => directoryColumns(t), [t]);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const q = useDebouncedValue(search.trim(), 300);
@@ -86,48 +110,54 @@ export function MaskedDirectoryPage() {
     <PageContainer width="2xl">
       <PageSections>
         <ContentHeader
-          title="Patient directory"
-          caption="Registered patients, with identifiers masked."
+          title={title ?? t('staff.directory.title')}
+          caption={caption ?? t('staff.directory.caption')}
           icon={Users}
         />
 
-        <Alert variant="info" title="Identifiers are masked">
-          Names, record numbers and contact details are masked by the server for your role, and
-          cannot be revealed here. Use the Patient ID to refer to a patient.
+        <Alert variant="info" title={t('staff.directory.maskedTitle')}>
+          {t('staff.directory.maskedBody')}
         </Alert>
 
         <Input
           type="search"
-          label="Search patients"
+          label={t('staff.directory.searchLabel')}
           leadingIcon={Search}
           value={search}
           onChange={(event) => {
             setSearch(event.target.value);
             setPage(1);
           }}
-          placeholder="Name, Patient ID or MRN"
+          placeholder={t('staff.directory.searchPlaceholder')}
           containerClassName="max-w-md"
         />
 
+        {selectHint === undefined ? null : (
+          <p className="text-body-sm text-text-secondary">
+            {selectHint}
+          </p>
+        )}
+
         <DataTable
-          caption="Registered patients with masked identifiers"
-          columns={COLUMNS}
+          caption={t('staff.directory.tableCaption')}
+          columns={columns}
           rows={rows}
           getRowId={(row) => row.patientId}
+          // A placeholder page (the previous search, kept while the next
+          // loads) is not offered for selection.
+          onRowClick={query.isPlaceholderData ? undefined : onSelect}
           loading={query.isPending}
           error={
             query.isError
-              ? { title: "Couldn't load the patient directory", onRetry: () => void query.refetch() }
+              ? { title: t('staff.directory.loadFailed'), onRetry: () => void query.refetch() }
               : undefined
           }
           emptyState={
             <EmptyState
-              title={q === '' ? 'No patients registered' : 'No patients match this search'}
-              description={
-                q === ''
-                  ? 'Registered patients will appear here.'
-                  : 'Try a Patient ID or a different spelling.'
-              }
+              title={t(q === '' ? 'staff.directory.empty.title' : 'staff.directory.noMatch.title')}
+              description={t(
+                q === '' ? 'staff.directory.empty.body' : 'staff.directory.noMatch.body',
+              )}
             />
           }
         />

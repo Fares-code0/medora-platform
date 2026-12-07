@@ -25,7 +25,9 @@ type SectionLoader = () => Promise<{ Component: ComponentType }>;
 
 /*
  * The sections a live build serves from the Medora API (FE-10.10) are
- * declared with `liveSection()`; today that is Appointment Oversight alone.
+ * declared with `liveSection()` (Appointment Oversight), or as a literal
+ * `selectService({ mock, http })` where a seeded demo screen remains for the
+ * demo build (Announcements, Schedule, Holidays, Policies, Templates, System Logs).
  * Every `section()` is built over a seeded demo store, so a live build routes
  * it to "Not connected yet" instead — see `demoOnly`. Doctors and Platform
  * Settings are declared by hand below and connect their own way.
@@ -204,14 +206,39 @@ export const adminRoutes: readonly RouteObject[] = [
     const { ShiftsSection } = await import('./sections/ShiftsSection');
     return { Component: ShiftsSection };
   }),
-  section('schedule', 'admin.section.schedule', async () => {
-    const { ScheduleSection } = await import('./sections/ScheduleSection');
-    return { Component: ScheduleSection };
-  }),
-  section('holidays', 'admin.section.holidays', async () => {
-    const { HolidaysSection } = await import('./sections/HolidaysSection');
-    return { Component: HolidaysSection };
-  }),
+  /*
+   * Working schedule: live over `/administration/working-days`. A literal
+   * seam call (not `demoOnly`) for the same reason as Announcements below.
+   */
+  {
+    path: 'schedule',
+    handle: { titleKey: 'admin.section.schedule' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { ScheduleSection } = await import('./sections/ScheduleSection');
+        return { Component: ScheduleSection };
+      },
+      http: async () => {
+        const { LiveScheduleSection } = await import('./schedule/LiveScheduleSection');
+        return { Component: LiveScheduleSection };
+      },
+    }),
+  },
+  // Live: `/administration/holidays` (no PATCH, so no Edit live).
+  {
+    path: 'holidays',
+    handle: { titleKey: 'admin.section.holidays' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { HolidaysSection } = await import('./sections/HolidaysSection');
+        return { Component: HolidaysSection };
+      },
+      http: async () => {
+        const { LiveHolidaysSection } = await import('./holidays/LiveHolidaysSection');
+        return { Component: LiveHolidaysSection };
+      },
+    }),
+  },
   section('rooms', 'admin.section.rooms', async () => {
     const { RoomsSection } = await import('./sections/RoomsSection');
     return { Component: RoomsSection };
@@ -220,18 +247,60 @@ export const adminRoutes: readonly RouteObject[] = [
     const { ResourcesSection } = await import('./sections/ResourcesSection');
     return { Component: ResourcesSection };
   }),
-  section('announcements', 'admin.section.announcements', async () => {
-    const { AnnouncementsSection } = await import('./sections/AnnouncementsSection');
-    return { Component: AnnouncementsSection };
-  }),
-  section('policies', 'admin.section.policies', async () => {
-    const { PoliciesSection } = await import('./sections/PoliciesSection');
-    return { Component: PoliciesSection };
-  }),
-  section('templates', 'admin.section.templates', async () => {
-    const { TemplatesSection } = await import('./sections/TemplatesSection');
-    return { Component: TemplatesSection };
-  }),
+  /*
+   * Announcements: live over `/administration/announcements`. A literal seam
+   * call (not `demoOnly`) so the demo build keeps the seeded screen and the
+   * production rewrite (scripts/mock-boundary.ts) drops it from the bundle.
+   */
+  {
+    path: 'announcements',
+    handle: { titleKey: 'admin.section.announcements' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { AnnouncementsSection } = await import('./sections/AnnouncementsSection');
+        return { Component: AnnouncementsSection };
+      },
+      http: async () => {
+        const { LiveAnnouncementsSection } =
+          await import('./announcements/LiveAnnouncementsSection');
+        return { Component: LiveAnnouncementsSection };
+      },
+    }),
+  },
+  // Live: `/administration/policies`.
+  {
+    path: 'policies',
+    handle: { titleKey: 'admin.section.policies' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { PoliciesSection } = await import('./sections/PoliciesSection');
+        return { Component: PoliciesSection };
+      },
+      http: async () => {
+        const { LivePoliciesSection } = await import('./policies/LivePoliciesSection');
+        return { Component: LivePoliciesSection };
+      },
+    }),
+  },
+  /*
+   * Document Templates: live over `/administration/document-templates`. A
+   * literal seam call, like Announcements, so the demo screen is stripped
+   * from a production bundle.
+   */
+  {
+    path: 'templates',
+    handle: { titleKey: 'admin.section.templates' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { TemplatesSection } = await import('./sections/TemplatesSection');
+        return { Component: TemplatesSection };
+      },
+      http: async () => {
+        const { LiveTemplatesSection } = await import('./templates/LiveTemplatesSection');
+        return { Component: LiveTemplatesSection };
+      },
+    }),
+  },
   /*
    * Communication Monitoring (ADM-06B). Same child-route shape as doctors
    * and patients — the viewer is nested under the section so `useMatches()`

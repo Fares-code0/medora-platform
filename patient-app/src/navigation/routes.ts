@@ -108,6 +108,8 @@ export type DiscoverStackParamList = {
   DoctorProfile: { doctorId: string };
   /** Hospitals a patient can book at (`GET /patient/hospitals`). */
   Hospitals: undefined;
+  /** Hospitals side by side: next free slot, coverage, distance on request. */
+  CompareHospitals: undefined;
   Hospital: { hospitalId: string; hospitalName?: string };
   Clinic: undefined;
   /**

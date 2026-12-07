@@ -151,7 +151,8 @@ function requestGrant(token: string, body: Record<string, unknown> = {}) {
       hospitalId: hospitalB,
       categories: ['identity', 'allergies'],
       reason: REASON,
-      durationMinutes: 60,
+      // An Emergency Override lasts at most 30 minutes (ADR-059); Exceptional Access is unchanged.
+      durationMinutes: body['kind'] === 'EMERGENCY' ? 30 : 60,
       password: PASSWORD,
       ...body,
     });
@@ -485,7 +486,11 @@ describe('XH-05: the requester’s own lists and the target Hospital Admin’s q
     expect((await queue(doctor.token, '/api/v1/exceptional-access/queue')).status).toBe(403);
     expect((await queue(doctor.token, '/api/v1/information-requests/queue')).status).toBe(403);
 
-    // The review queue empties once reviewed.
+    // The review queue empties once reviewed (a post-event review: the window has passed).
+    await harness.prisma.exceptionalAccessGrant.update({
+      where: { id: emergency.id },
+      data: { startsAt: new Date(Date.now() - 120_000), expiresAt: new Date(Date.now() - 1_000) },
+    });
     const reviewed = await request(harness.server)
       .post(`/api/v1/exceptional-access/${emergency.id}/review`)
       .set(as(adminB))

@@ -107,6 +107,8 @@ export interface RequestRow {
   readonly decisionReason: string | null;
   readonly createdAt: Date;
   readonly decidedAt: Date | null;
+  /** The row's version — the `ETag` of ADR-055. */
+  readonly updatedAt: Date;
 }
 
 export interface SlotTiming {
@@ -148,6 +150,7 @@ const REQUEST_SELECT = {
   decisionReason: true,
   createdAt: true,
   decidedAt: true,
+  updatedAt: true,
   appointment: { select: { publicId: true, doctorId: true } },
 } as const;
 
@@ -212,6 +215,7 @@ function toRequestRow(row: RawRequest): RequestRow {
     decisionReason: row.decisionReason,
     createdAt: row.createdAt,
     decidedAt: row.decidedAt,
+    updatedAt: row.updatedAt,
   };
 }
 
@@ -1074,8 +1078,11 @@ export class PatientBookingRepository {
     readonly actorName: string;
     /** D-05: the outbox event, in the approval's commit. */
     readonly within?: (tx: Tx, moved: ActionAppointmentRow) => Promise<void>;
+    /** ADR-055: the request's `updated_at` the client's `If-Match` named, compared under the row lock. */
+    readonly expectedUpdatedAt?: Date;
   }): Promise<
     | { kind: 'approved'; appointment: ActionAppointmentRow; previousStartsAt: Date }
+    | { kind: 'precondition_failed' }
     | { kind: 'not_pending' }
     | { kind: 'expired' }
     | { kind: 'stale' }
@@ -1086,14 +1093,26 @@ export class PatientBookingRepository {
         await tx.$queryRaw`SELECT id FROM doctors WHERE id = ${input.doctorId}::uuid FOR NO KEY UPDATE`;
         const now = new Date();
         const locked = await tx.$queryRaw<
-          { status: string; appointment_id: string; hospital_id: string; lapsed: boolean }[]
+          { status: string; appointment_id: string; hospital_id: string; lapsed: boolean; updated_at: Date }[]
         >`
           SELECT status, appointment_id::text AS appointment_id, hospital_id::text AS hospital_id,
+                 updated_at,
                  created_at <= ${rescheduleRequestCutoff(now)}::timestamptz AS lapsed
             FROM appointment_reschedule_requests
            WHERE id = ${input.requestId}::uuid FOR UPDATE`;
         const request = locked[0];
-        if (request === undefined || request.status !== 'pending') return { kind: 'not_pending' as const };
+        if (request === undefined) return { kind: 'not_pending' as const };
+        // ADR-055: a client holding a version that is no longer current is
+        // told so (412) even when the request has since been decided — that
+        // decision is exactly the change its tag no longer names. Without an
+        // `If-Match` the request is `not_pending` (409), as before.
+        if (
+          input.expectedUpdatedAt !== undefined &&
+          request.updated_at.getTime() !== input.expectedUpdatedAt.getTime()
+        ) {
+          return { kind: 'precondition_failed' as const };
+        }
+        if (request.status !== 'pending') return { kind: 'not_pending' as const };
         // D7: past its 48 hours the request is expired — recorded as such
         // (the row is locked; this commits) and never approved.
         if (request.lapsed) {
@@ -1106,7 +1125,6 @@ export class PatientBookingRepository {
         if (input.hospitalId !== undefined && request.hospital_id !== input.hospitalId) {
           return { kind: 'stale' as const };
         }
-
         await tx.$queryRaw`SELECT id FROM appointments WHERE id = ${request.appointment_id}::uuid FOR UPDATE`;
         const appointment = await tx.appointment.findUniqueOrThrow({
           where: { id: request.appointment_id },
@@ -1209,6 +1227,8 @@ export class PatientBookingRepository {
     reason: string,
     /** D-05: the outbox event, in the rejection's commit. */
     within?: (tx: Tx, rejected: RequestRow) => Promise<void>,
+    /** ADR-055: part of the compare-and-set's `WHERE`. */
+    expectedUpdatedAt?: Date,
   ): Promise<RequestRow | null> {
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
@@ -1216,6 +1236,7 @@ export class PatientBookingRepository {
         where: {
           id: requestId,
           status: 'pending',
+          ...(expectedUpdatedAt === undefined ? {} : { updatedAt: expectedUpdatedAt }),
           // D7: not past its 48 hours; D6: still in the caller's scope.
           createdAt: { gt: rescheduleRequestCutoff(now) },
           ...staffRequestWhere(scope),

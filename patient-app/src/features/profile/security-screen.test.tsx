@@ -280,6 +280,90 @@ describe('signing another device out (P-06)', () => {
   });
 });
 
+describe('signing out every other device (API §2.5)', () => {
+  const ONLY_THIS_PHONE: ActiveSession[] = [SESSIONS[0] as ActiveSession];
+
+  it('is offered only when another device is signed in', async () => {
+    const view = await renderSecurity(() => Promise.resolve(ONLY_THIS_PHONE));
+
+    await waitFor(() => expect(view.getByText('iPhone 14')).toBeTruthy());
+    expect(view.queryByTestId('session-revoke-others')).toBeNull();
+  });
+
+  it('confirms first, and says this phone stays signed in', async () => {
+    const revokeAll = jest
+      .spyOn(profileService, 'revokeOtherSessions')
+      .mockResolvedValue(undefined);
+    installed.push(revokeAll);
+    const view = await renderSecurity();
+
+    fireEvent.press(await view.findByTestId('session-revoke-others'));
+
+    expect(await view.findByText('Sign out all other devices?')).toBeTruthy();
+    expect(view.getByText(/Every other device will have to sign in again/)).toBeTruthy();
+    expect(revokeAll).not.toHaveBeenCalled();
+  });
+
+  it('signs the others out once confirmed, and re-reads the list', async () => {
+    const revokeAll = jest
+      .spyOn(profileService, 'revokeOtherSessions')
+      .mockResolvedValue(undefined);
+    installed.push(revokeAll);
+    const list = jest
+      .spyOn(profileService, 'listSessions')
+      .mockResolvedValueOnce(SESSIONS)
+      .mockResolvedValue(ONLY_THIS_PHONE);
+    installed.push(list);
+
+    const view = renderWithProviders(<SecurityScreen />);
+    await act(async () => undefined);
+
+    fireEvent.press(await view.findByTestId('session-revoke-others'));
+    fireEvent.press(await view.findByTestId('session-revoke-others-confirm-confirm'));
+
+    await waitFor(() => expect(revokeAll).toHaveBeenCalledTimes(1));
+    expect(await view.findByText('All other devices have been signed out.')).toBeTruthy();
+    // The server's list, not this screen's edit, decides what remains.
+    await waitFor(() => expect(view.queryByText('Pixel 7')).toBeNull());
+    expect(view.getByText('iPhone 14')).toBeTruthy();
+  });
+
+  it('does nothing when the patient backs out', async () => {
+    const revokeAll = jest
+      .spyOn(profileService, 'revokeOtherSessions')
+      .mockResolvedValue(undefined);
+    installed.push(revokeAll);
+    const view = await renderSecurity();
+
+    fireEvent.press(await view.findByTestId('session-revoke-others'));
+    fireEvent.press(await view.findByTestId('session-revoke-others-confirm-cancel'));
+
+    await act(async () => undefined);
+    expect(revokeAll).not.toHaveBeenCalled();
+  });
+
+  it('says so when it fails, and keeps the other devices listed', async () => {
+    const revokeAll = jest
+      .spyOn(profileService, 'revokeOtherSessions')
+      .mockRejectedValue(new Error('network'));
+    installed.push(revokeAll);
+    const view = await renderSecurity();
+
+    fireEvent.press(await view.findByTestId('session-revoke-others'));
+    fireEvent.press(await view.findByTestId('session-revoke-others-confirm-confirm'));
+
+    expect(await view.findByText(/other devices could not be signed out/i)).toBeTruthy();
+    expect(view.getByText('Pixel 7')).toBeTruthy();
+  });
+
+  it('is translated in Arabic', async () => {
+    const view = await renderSecurity(undefined, { locale: 'ar' });
+
+    expect(await view.findByText('تسجيل خروج جميع الأجهزة الأخرى')).toBeTruthy();
+    expect(view.queryByText('Sign out all other devices')).toBeNull();
+  });
+});
+
 describe('the biometric setting (D-15)', () => {
   it('is absent on a device with no enrolled biometric', async () => {
     // `setup.ts` mocks the SDK to "no hardware", which is the honest

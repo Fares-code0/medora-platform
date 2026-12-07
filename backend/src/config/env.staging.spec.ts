@@ -1,0 +1,181 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+import { EnvValidationError, loadEnv, resetEnvForTesting } from './env';
+import { isLoopbackHost } from './env.schema';
+
+/**
+ * ADR-056 — `APP_ENV=staging` runs the production rules plus the staging-only
+ * rules. Every case replaces the whole process environment, as `env.spec.ts`
+ * does, and asserts both that the right variable is named and that no secret
+ * value reaches the message.
+ */
+
+const CONTEXT_KEY = Buffer.from('a-real-context-signing-key-of-32+bytes!!').toString('base64');
+const JWT = 'a-real-staging-signing-key-0123456789abcdef';
+const S3_SECRET = 'a-real-staging-object-store-secret';
+
+const STAGING: Readonly<Record<string, string>> = {
+  APP_ENV: 'staging',
+  CORS_ORIGINS: 'https://staging.medora.health',
+  DATABASE_URL: 'postgresql://medora_rt:an-unguessable-pw-9f3a@db.staging.medora.health:5432/medora?schema=public',
+  REDIS_URL: 'redis://redis.staging.medora.health:6379',
+  S3_ENDPOINT: 'https://s3.staging.medora.health',
+  S3_REGION: 'eu-central-1',
+  S3_BUCKET: 'medora-staging',
+  S3_ACCESS_KEY_ID: 'staging-key',
+  S3_SECRET_ACCESS_KEY: S3_SECRET,
+  JWT_SECRET: JWT,
+  COOKIE_DOMAIN: 'staging.medora.health',
+  APP_PUBLIC_URL: 'https://staging.medora.health',
+  DATA_ENCRYPTION_KEY: 'ZW52ZWxvcGUta2V5LWZvci11bml0LXRlc3RzISEhISE=',
+  SMTP_HOST: 'smtp.staging.medora.health',
+  SMTP_PORT: '587',
+  SMTP_USER: 'mailer',
+  SMTP_PASSWORD: 'smtp-secret-value',
+  SMTP_FROM: 'Medora <no-reply@medora.health>',
+  CLAMAV_HOST: 'clamav',
+  DATABASE_TENANT_CONTEXT: 'true',
+  DATABASE_CONTEXT_KEY: CONTEXT_KEY,
+  JOBS_DRIVER: 'bullmq',
+};
+
+let original: NodeJS.ProcessEnv;
+
+function setEnv(overrides: Readonly<Record<string, string | undefined>> = {}): void {
+  for (const key of Object.keys(process.env)) delete process.env[key];
+  for (const [key, value] of Object.entries({ ...STAGING, ...overrides })) {
+    if (value !== undefined) process.env[key] = value;
+  }
+  resetEnvForTesting();
+}
+
+function refusal(): EnvValidationError {
+  try {
+    loadEnv();
+  } catch (error) {
+    if (error instanceof EnvValidationError) return error;
+    throw error;
+  }
+  throw new Error('Expected loadEnv() to refuse the staging configuration');
+}
+
+beforeEach(() => {
+  original = { ...process.env };
+});
+
+afterEach(() => {
+  for (const key of Object.keys(process.env)) delete process.env[key];
+  Object.assign(process.env, original);
+  resetEnvForTesting();
+});
+
+describe('APP_ENV=staging (ADR-056)', () => {
+  it('accepts a complete, production-shaped staging configuration', () => {
+    setEnv();
+    expect(loadEnv().APP_ENV).toBe('staging');
+  });
+
+  it.each([
+    ['JWT_SECRET', { JWT_SECRET: 'replace-me-with-a-generated-secret' }],
+    ['DATABASE_TENANT_CONTEXT', { DATABASE_TENANT_CONTEXT: 'false' }],
+    ['DATABASE_CONTEXT_KEY', { DATABASE_CONTEXT_KEY: undefined }],
+    ['CLAMAV_HOST', { CLAMAV_HOST: undefined }],
+    ['SMTP_USER', { SMTP_USER: undefined }],
+    ['COOKIE_DOMAIN', { COOKIE_DOMAIN: 'localhost' }],
+    ['S3_SECRET_ACCESS_KEY', { S3_SECRET_ACCESS_KEY: 'medora-dev-secret' }],
+    ['JOBS_DRIVER', { JOBS_DRIVER: 'inline', JOBS_ENABLED: 'true' }],
+    ['DATA_ENCRYPTION_KEY', { DATA_ENCRYPTION_KEY: 'cmVwbGFjZS1tZS13aXRoLW9wZW5zc2wtcmFuZC1iNjQ=' }],
+  ])('refuses %s the way production does', (variable, overrides) => {
+    setEnv(overrides);
+    const error = refusal();
+    expect(error.issues.map((issue) => issue.variable)).toContain(variable);
+    expect(error.message).not.toContain('in production');
+  });
+
+  it.each([
+    ['APP_PUBLIC_URL', { APP_PUBLIC_URL: 'http://staging.medora.health' }, 'https'],
+    ['APP_PUBLIC_URL', { APP_PUBLIC_URL: 'https://127.0.0.1' }, 'loopback'],
+    ['CORS_ORIGINS', { CORS_ORIGINS: 'https://staging.medora.health,http://localhost:5173' }, 'localhost'],
+    ['CORS_ORIGINS', { CORS_ORIGINS: 'https://*.medora.health' }, 'wildcard'],
+    ['CORS_ORIGINS', { CORS_ORIGINS: 'http://staging.medora.health' }, 'https'],
+    ['CORS_ORIGINS', { CORS_ORIGINS: 'https://staging.medora.health/app' }, 'bare origin'],
+    ['CORS_ORIGINS', { CORS_ORIGINS: 'https://127.0.0.1:5173' }, 'loopback'],
+    ['COOKIE_DOMAIN', { COOKIE_DOMAIN: '127.0.0.1' }, 'loopback'],
+    ['SMTP_HOST', { SMTP_HOST: 'mailhog' }, 'mail sink'],
+    ['SMTP_HOST', { SMTP_HOST: '127.0.0.1' }, 'loopback'],
+    ['S3_ENDPOINT', { S3_ENDPOINT: 'http://127.0.0.1:9000' }, 'loopback'],
+    ['AI_PROVIDER', { AI_PROVIDER: 'mock', AI_API_KEY: 'k' }, 'mock provider'],
+    ['AI_API_KEY', { AI_PROVIDER: 'openai-compatible' }, 'required'],
+    ['SMS_PROVIDER', { SMS_PROVIDER: 'fake' }, 'mock provider'],
+    ['DATABASE_URL', { DATABASE_URL: 'postgresql://medora:medora-dev-secret@db:5432/medora' }, 'placeholder'],
+  ])('refuses a staging-only unsafe %s (%#)', (variable, overrides, fragment) => {
+    setEnv(overrides);
+    const error = refusal();
+    const issue = error.issues.find((i) => i.variable === variable);
+    expect(issue?.message).toContain(fragment);
+  });
+
+  it('never prints a secret value when it refuses', () => {
+    setEnv({
+      JWT_SECRET: 'replace-me-with-a-generated-secret',
+      S3_SECRET_ACCESS_KEY: 'changeme-also-a-secret',
+      DATABASE_URL: 'postgresql://medora:medora-dev-secret@localhost:5432/medora',
+      CORS_ORIGINS: 'http://localhost:5173',
+      SMTP_HOST: 'localhost',
+      SMTP_USER: undefined,
+    });
+    const text = refusal().message;
+    for (const secret of [
+      'replace-me-with-a-generated-secret',
+      'changeme-also-a-secret',
+      'medora-dev-secret',
+      'smtp-secret-value',
+      CONTEXT_KEY,
+    ]) {
+      expect(text).not.toContain(secret);
+    }
+  });
+
+  it('leaves production untouched: staging-only rules do not apply there', () => {
+    // http / loopback-looking mail and S3 hosts are not refused in production
+    // by ADR-056 (production behaviour is unchanged).
+    setEnv({
+      APP_ENV: 'production',
+      SMTP_HOST: 'mailhog',
+      S3_ENDPOINT: 'http://127.0.0.1:9000',
+      APP_PUBLIC_URL: 'http://app.medora.health',
+      CORS_ORIGINS: 'http://app.medora.health',
+      AI_PROVIDER: 'mock',
+    });
+    expect(loadEnv().APP_ENV).toBe('production');
+  });
+
+  it('keeps production messages naming production', () => {
+    setEnv({ APP_ENV: 'production', DATABASE_TENANT_CONTEXT: 'false' });
+    const message = refusal().message;
+    expect(message).toContain('must be on in production');
+  });
+
+  it('does not make development or test stricter', () => {
+    setEnv({
+      APP_ENV: 'development',
+      CORS_ORIGINS: 'http://localhost:5173',
+      SMTP_HOST: 'localhost',
+      DATABASE_TENANT_CONTEXT: 'false',
+      DATABASE_CONTEXT_KEY: undefined,
+      JOBS_DRIVER: 'inline',
+    });
+    expect(loadEnv().APP_ENV).toBe('development');
+  });
+});
+
+describe('isLoopbackHost', () => {
+  it.each(['localhost', 'LOCALHOST', 'app.localhost', '127.0.0.1', '127.1.2.3', '::1', '[::1]', '0.0.0.0'])(
+    'treats %s as this machine',
+    (host) => expect(isLoopbackHost(host)).toBe(true),
+  );
+  it.each(['staging.medora.health', '10.0.0.5', 'localhost.example.com', '128.0.0.1'])(
+    'does not treat %s as this machine',
+    (host) => expect(isLoopbackHost(host)).toBe(false),
+  );
+});

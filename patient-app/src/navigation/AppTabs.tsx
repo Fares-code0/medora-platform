@@ -21,6 +21,7 @@ import { HealthRecordsScreen } from '@/features/health/screens/HealthRecordsScre
 import { InsuranceScreen } from '@/features/health/screens/InsuranceScreen';
 import { TestsScreen } from '@/features/health/screens/TestsScreen';
 import { HomeScreen } from '@/features/home/screens/HomeScreen';
+import { CompareHospitalsScreen } from '@/features/hospitals/compare/CompareHospitalsScreen';
 import { HospitalDetailScreen } from '@/features/hospitals/screens/HospitalDetailScreen';
 import { HospitalsScreen } from '@/features/hospitals/screens/HospitalsScreen';
 import { MessagesScreen } from '@/features/messages/screens/MessagesScreen';
@@ -138,6 +139,11 @@ function DiscoverNavigator() {
         name="Hospitals"
         component={HospitalsScreen}
         options={{ title: t('nav.title.hospitals') }}
+      />
+      <DiscoverStack.Screen
+        name="CompareHospitals"
+        component={CompareHospitalsScreen}
+        options={{ title: t('nav.title.compareHospitals') }}
       />
       <DiscoverStack.Screen
         name="Hospital"

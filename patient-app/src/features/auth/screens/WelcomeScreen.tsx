@@ -39,7 +39,7 @@ export function WelcomeScreen({ navigation }: Props) {
   return (
     <Screen edges={['top', 'bottom']} testID="welcome-screen">
       <View style={[styles.hero, { rowGap: theme.space[3], paddingVertical: theme.space[8] }]}>
-        <Icon name="heart" size={48} color="primary" />
+        <Icon name="medora" size={48} color="primary" />
         <Text variant="display" align="center" {...headingA11y('Medora')}>
           Medora
         </Text>

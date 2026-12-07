@@ -6,7 +6,7 @@ import { assertMultiHospitalSeedEnvironment, seedMultiHospital } from './seed/mu
 
 async function main(): Promise<void> {
   const connectionString = assertMultiHospitalSeedEnvironment();
-  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString, options: '-c TimeZone=UTC' }) });
+  const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString, options: '-c TimeZone=UTC', application_name: 'medora-seed' }) });
   try {
     await prisma.$connect();
     const counts = await seedMultiHospital(prisma);

@@ -22,6 +22,7 @@ import { isItemActive } from '../active-item';
 import { useShellBadges } from '../badge-context';
 import { type NavigationConfig } from '../navigation';
 import { ThemeSwitch } from '../ThemeSwitch';
+import { useWorkspaceLinks } from '../workspace-links';
 
 import { ActiveHospital, ActiveHospitalMark } from './ActiveHospital';
 
@@ -118,8 +119,14 @@ export function AppSidebar({
 
   // The administrator's footer link is platform settings; every other role's
   // is its own Settings Center (DEC-006a), which also carries About.
+  // An area outside the role's default workspace (#120) names its own.
+  const override = useWorkspaceLinks();
   const settingsPath =
-    config.role === 'admin' ? routes.admin.settings() : workspaceFor(config.role).settings();
+    override !== null
+      ? override.sidebarSettings
+      : config.role === 'admin'
+        ? routes.admin.settings()
+        : workspaceFor(config.role).settings();
   const settingsRoot = settingsPath.split('/').slice(0, 3).join('/');
 
   /*

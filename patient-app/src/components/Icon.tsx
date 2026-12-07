@@ -1,9 +1,11 @@
 import Feather from '@expo/vector-icons/Feather';
-import { I18nManager } from 'react-native';
+import { I18nManager, Image } from 'react-native';
 
 import { decorative } from '@/accessibility/a11y';
 import { useTheme } from '@/theme';
 import type { ColorToken } from '@/theme/tokens';
+
+import medoraMark from '../../assets/brand/medora-mark.png';
 
 /**
  * The icon vocabulary.
@@ -67,10 +69,12 @@ const GLYPHS = {
   send: 'send',
   paperclip: 'paperclip',
   helpCircle: 'help-circle',
-  // The assistant surfaces (Phase K/L). `cpu` rather than a sparkle or a
-  // wand: the one thing a patient must never be in doubt about on those
-  // screens is that they are talking to a machine, and the iconography
-  // is the first thing that says so.
+  // "This is a machine" — the safety card's not-a-doctor point. The one
+  // thing a patient must never be in doubt about on the assistant screens
+  // is that they are talking to a machine; the assistant's own identity
+  // (headers, byline, typing indicator) is the Medora mark (`medora`), and
+  // every one of those screens still says "AI" in words and carries the
+  // AiDisclaimer.
   cpu: 'cpu',
   camera: 'camera',
   image: 'image',
@@ -110,7 +114,17 @@ const DIRECTIONAL = {
   back: { ltr: 'chevronLeft', rtl: 'chevronRight' },
 } as const;
 
-export type IconName = keyof typeof GLYPHS | keyof typeof DIRECTIONAL;
+/**
+ * The one brand glyph: the official Medora `d·o` symbol. Not a Feather icon —
+ * `assets/brand/medora-mark{,@2x,@3x}.png` are rasterised from the web app's
+ * `MEDORA_GLYPHS.ligature` (frontend/src/shared/components/branding/
+ * medoraLogoPaths.ts), the approved artwork, white on transparent, and tinted
+ * here with the same colour token any other icon takes. It names Medora and
+ * the Medora AI assistant only; functional icons stay Feather.
+ */
+export const BRAND_GLYPH = 'medora';
+
+export type IconName = keyof typeof GLYPHS | keyof typeof DIRECTIONAL | typeof BRAND_GLYPH;
 
 /**
  * Glyphs that keep their name but are drawn MIRRORED in a right-to-left
@@ -133,7 +147,10 @@ export function mirrorsInRtl(name: IconName, isRtl: boolean): boolean {
 const MIRROR_STYLE = { transform: [{ scaleX: -1 }] } as const;
 
 /** Exported for `rtl.test.tsx`, which asserts both directions. */
-export function resolveGlyph(name: IconName, isRtl: boolean): string {
+export function resolveGlyph(
+  name: Exclude<IconName, typeof BRAND_GLYPH>,
+  isRtl: boolean,
+): string {
   if (name in DIRECTIONAL) {
     const pair = DIRECTIONAL[name as keyof typeof DIRECTIONAL];
     return GLYPHS[isRtl ? pair.rtl : pair.ltr];
@@ -151,15 +168,30 @@ export interface IconProps {
 
 export function Icon({ name, size = 20, color = 'textSecondary', label }: IconProps) {
   const theme = useTheme();
+  const a11y =
+    label === undefined
+      ? decorative
+      : { accessible: true, accessibilityRole: 'image' as const, accessibilityLabel: label };
+  if (name === BRAND_GLYPH) {
+    // A square box like Feather's, the wide symbol letterboxed inside it, so
+    // it lines up with the icons it replaces.
+    return (
+      <Image
+        source={medoraMark}
+        resizeMode="contain"
+        testID="icon-medora"
+        style={{ width: size, height: size, tintColor: theme.colors[color] }}
+        {...a11y}
+      />
+    );
+  }
   return (
     <Feather
       name={resolveGlyph(name, I18nManager.isRTL) as keyof typeof Feather.glyphMap}
       size={size}
       color={theme.colors[color]}
       {...(mirrorsInRtl(name, I18nManager.isRTL) ? { style: MIRROR_STYLE } : {})}
-      {...(label === undefined
-        ? decorative
-        : { accessible: true, accessibilityRole: 'image' as const, accessibilityLabel: label })}
+      {...a11y}
     />
   );
 }

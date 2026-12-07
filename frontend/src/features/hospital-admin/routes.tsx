@@ -1,0 +1,55 @@
+import type { RouteObject } from 'react-router-dom';
+
+import type { MessageKey } from '@/i18n';
+import type { RouteHandle } from '@/layouts';
+
+import type { EntityKind } from './model/types';
+
+/**
+ * The Hospital Admin workspace's routes (#120), mounted by the app router
+ * under `/hospital-admin` behind the admin-role and hospital-scope guards.
+ *
+ * The management routes are composed by the app router inside a
+ * `settings.manageSystem` guard — the capability every hospital
+ * administration endpoint requires — so a deep link does not outlive a
+ * withdrawn grant. The landing page stays open: it explains a missing grant
+ * instead of answering 403.
+ */
+
+function collection(kind: EntityKind, titleKey: MessageKey): RouteObject {
+  return {
+    path: kind,
+    handle: { titleKey } satisfies RouteHandle,
+    children: [
+      {
+        index: true,
+        lazy: async () => {
+          const { EntityListPage } = await import('./pages/EntityListPage');
+          return { Component: () => <EntityListPage kind={kind} /> };
+        },
+      },
+      {
+        path: ':id',
+        handle: { titleKey: 'hospitalAdmin.detail.crumb' } satisfies RouteHandle,
+        lazy: async () => {
+          const { EntityDetailPage } = await import('./pages/EntityDetailPage');
+          return { Component: () => <EntityDetailPage kind={kind} /> };
+        },
+      },
+    ],
+  };
+}
+
+export const hospitalAdminHomeRoute: RouteObject = {
+  index: true,
+  lazy: async () => {
+    const { HospitalAdminHomePage } = await import('./pages/HospitalAdminHomePage');
+    return { Component: HospitalAdminHomePage };
+  },
+};
+
+export const hospitalAdminManagementRoutes: readonly RouteObject[] = [
+  collection('clinics', 'hospitalAdmin.nav.clinics'),
+  collection('locations', 'hospitalAdmin.nav.locations'),
+  collection('departments', 'hospitalAdmin.nav.departments'),
+];

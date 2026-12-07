@@ -16,6 +16,7 @@ export function toStaffRequestView(
   const { patient, doctor } = row.appointment;
   return {
     ...toRequestView(row, slots),
+    updatedAt: row.updatedAt.toISOString(),
     // The doctor's own book already serves these six fields in the clear
     // (`appointment-projection.toView`); the queue is the same audience.
     patient: {

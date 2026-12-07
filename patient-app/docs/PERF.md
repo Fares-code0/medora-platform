@@ -23,8 +23,8 @@ nobody can check is a wish; a budget with a number and a check is a gate.
 
 | | |
 |---|---|
-| **Measured** | **3,216,658 bytes (3.22 MB)** on 2026-11-22 — the Android Hermes bytecode bundle, `dist/_expo/static/js/android/*.hbc` |
-| **Budget** | **3.40 MB** (3.20 MB until 2026-11-22; see "Raised to 3.40 MB" below) |
+| **Measured** | **3,447,496 bytes (3.45 MB)** on 2026-12-06 — the Android Hermes bytecode bundle, `dist/_expo/static/js/android/*.hbc` |
+| **Budget** | **3.60 MB** (3.40 MB until 2026-12-06, 3.20 MB until 2026-11-22; see "Raised to 3.60 MB" below) |
 | **Enforced by** | `src/test/bundle-budget.test.ts` |
 | **Method** | `npm run build` (which is `expo export --platform android`), then the test reads the `.hbc` |
 
@@ -139,6 +139,29 @@ That is the same margin this section accepted on 2026-09-12 (5.2%). It is tight
 enough that a date library with its locale data, or an i18n runtime, still
 fails the build. The rule above is unchanged: the number should only go down,
 and the next raise needs its own argument here.
+
+### Raised to 3.60 MB (2026-12-06)
+
+The next raise, with its own argument as the rule above requires. Both bundles
+were built on the same machine with `expo export --platform android`:
+
+| Tree | Bundle | Against 3,400,000 |
+|---|---|---|
+| `main` at `a315cd05` (via the post-booking navigation branch, which changes no size-relevant code) | **3,382,173 bytes** | 17,827 bytes of headroom (0.5%) |
+| The Compare Hospitals branch | **3,447,496 bytes** | 47,496 bytes over |
+
+The branch costs **65,323 bytes**, and unlike the last raise it **does add a
+dependency**: `expo-location`, which the owner approved for the opt-in Nearby
+search, together with the screen, its state machine, the HTTP adapter and about
+fifty catalogue entries in two languages. The two were not measured
+separately. This is the case the guard was written to surface, and it has: the
+library arrived noticed, with a privacy review in `STORE_PRIVACY.md` §1 and its
+manifest pinned by `store-privacy.test.ts`.
+
+The new ceiling, 3,600,000 bytes, leaves **152,504 bytes (4.2%)** above
+today's figure — tighter than the 5.2–5.7% margins accepted before.
+This raise needs the owner's sign-off in review; if it is refused, the
+alternative is to measure `expo-location`'s share and find the cost elsewhere.
 
 ### What the size means
 

@@ -6,6 +6,8 @@ import { Avatar, Dropdown, type MenuEntry } from '@/components/ui';
 import { useT } from '@/i18n';
 import { workspaceFor } from '@/routes/workspaces';
 
+import { useWorkspaceLinks } from '../workspace-links';
+
 /**
  * Avatar menu — UX §1.2 navbar: profile, theme switch (light/dark pill),
  * settings, sign out. Theme selection applies immediately and persists via
@@ -16,6 +18,7 @@ import { workspaceFor } from '@/routes/workspaces';
  */
 export function AvatarMenu() {
   const { user, logout } = useAuth();
+  const override = useWorkspaceLinks();
   const { profile } = useDoctorProfile();
   const navigate = useNavigate();
   const t = useT();
@@ -26,8 +29,10 @@ export function AvatarMenu() {
   const workspace = workspaceFor(user.role);
   // Only a practitioner has a professional profile behind `/me/profile`.
   const displayName = isDoctor ? profile.fullName || user.name : user.name;
-  const profilePath = workspace.profile;
-  const settingsPath = workspace.settings();
+  // An area outside the role's default workspace (the Hospital Admin
+  // workspace, #120) keeps these links inside itself.
+  const profilePath = override === null ? workspace.profile : override.profile;
+  const settingsPath = override === null ? workspace.settings() : override.settings;
 
   const entries: readonly MenuEntry[] = [
     // Staff roles have no profile page (DEC-006a); the entry is absent, not dead.

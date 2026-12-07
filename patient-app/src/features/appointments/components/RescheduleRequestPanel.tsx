@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { announce } from '@/accessibility/a11y';
+import { isolate } from '@/accessibility/bidi';
 import {
   Badge,
   Button,
@@ -152,7 +153,7 @@ export function RescheduleRequestPanel({
           </Text>
           {pending.note === null ? null : (
             <Text variant="caption" color="textTertiary">
-              {t('reschedule.yourNote', { note: pending.note })}
+              {t('reschedule.yourNote', { note: isolate(pending.note) })}
             </Text>
           )}
           <Button
@@ -188,7 +189,7 @@ export function RescheduleRequestPanel({
               </View>
               {request.decisionReason === null || isExpired(request) ? null : (
                 <Text variant="bodySm" color="textSecondary">
-                  {t('reschedule.decisionReason', { reason: request.decisionReason })}
+                  {t('reschedule.decisionReason', { reason: isolate(request.decisionReason) })}
                 </Text>
               )}
               {request.decidedAt === null ? null : (

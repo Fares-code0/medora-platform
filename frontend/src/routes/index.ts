@@ -219,6 +219,29 @@ export const routes = {
     patients: '/pharmacy/patients',
     settings: (section: DoctorSettingsSection = 'account') => `/pharmacy/settings/${section}`,
   },
+  /**
+   * The Hospital Admin workspace (#120): an administrator whose server-side
+   * scope is one hospital (`adminScope.type === 'hospital'` on
+   * `GET /auth/session`). Separate from `/admin`, which is the platform tier.
+   * The hospital is never in the path: it comes from the session, and the
+   * server confines every request to it.
+   */
+  hospitalAdmin: {
+    root: '/hospital-admin',
+    clinics: '/hospital-admin/clinics',
+    clinic: (id: string) => `/hospital-admin/clinics/${id}`,
+    locations: '/hospital-admin/locations',
+    location: (id: string) => `/hospital-admin/locations/${id}`,
+    departments: '/hospital-admin/departments',
+    department: (id: string) => `/hospital-admin/departments/${id}`,
+    /**
+     * Patient account linking at this hospital's desk (#125, ADR-048). The
+     * selected patient is screen state only, never part of the path.
+     */
+    accountLinking: '/hospital-admin/patients',
+    preferences: (section: DoctorSettingsSection = 'account') =>
+      `/hospital-admin/preferences/${section}`,
+  },
 
   /** Pre-Phase-B paths, kept so existing links and bookmarks still resolve. */
   legacy: {

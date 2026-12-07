@@ -136,6 +136,9 @@ const fixtureProfileService: ProfileService = {
     if (target === undefined || target.current) return;
     sessions = sessions.filter((session) => session.id !== id);
   },
+  async revokeOtherSessions() {
+    sessions = sessions.filter((session) => session.current);
+  },
 
   async getPrivacyState() {
     return privacy;

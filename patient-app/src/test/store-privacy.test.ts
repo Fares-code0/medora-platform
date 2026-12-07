@@ -78,7 +78,7 @@ describe('§5 — there are no third parties', () => {
   });
 });
 
-describe('§1 — the app raises one runtime permission prompt, and §1.1 names it', () => {
+describe('§1 — the app raises two opt-in permission prompts, and §1.1 names them', () => {
   const PERMISSION_LIBRARIES = [
     'expo-location',
     'expo-notifications',
@@ -91,7 +91,7 @@ describe('§1 — the app raises one runtime permission prompt, and §1.1 names 
     'react-native-permissions',
   ];
 
-  it('installs no library that could raise one beyond the biometric prompt', () => {
+  it('installs no library that could raise one beyond biometrics and Nearby location', () => {
     // This is the assertion that carries §1: a permission dialog needs a
     // library to request it. `docs/ARCHITECTURE.md` lists expo-location
     // and expo-notifications under "deliberately absent" — nothing in v1
@@ -104,53 +104,144 @@ describe('§1 — the app raises one runtime permission prompt, and §1.1 names 
     // the narrowest of them: iOS shows a Face ID consent alert on first
     // use and Android's USE_BIOMETRIC raises no dialog at all. Nothing
     // it can reach is data — it returns a yes or a no.
+    //
+    // `expo-location` came off it with Compare Hospitals → Nearby (OD-10),
+    // and §1 / §1.1 changed in the same pull request: foreground,
+    // approximate, asked only from the patient's tap
+    // (`features/hospitals/compare/location.ts`).
     const installed = PERMISSION_LIBRARIES.filter((name) => name in dependencies);
 
-    expect(installed).toEqual([]);
+    expect(installed).toEqual(['expo-location']);
     expect('expo-local-authentication' in dependencies).toBe(true);
   });
 
-  it('declares in app.json exactly the four things §1.1 accounts for', () => {
+  it('declares in app.json exactly the things §1.1 accounts for', () => {
     // "No runtime prompt" is not "no manifest entry", and a store
     // reviewer reads the manifest. The document's §1.1 explains each of
-    // these; this test is what stops a FIFTH appearing without the
+    // these; this test is what stops another appearing without the
     // document noticing.
     const app = readJson('app.json') as {
       expo: {
         ios?: { infoPlist?: Record<string, unknown> };
-        android?: { permissions?: string[] };
+        android?: { permissions?: string[]; blockedPermissions?: string[] };
       };
     };
 
     expect(app.expo.android?.permissions ?? []).toEqual([
       'android.permission.CALL_PHONE',
       'android.permission.USE_BIOMETRIC',
+      'android.permission.ACCESS_COARSE_LOCATION',
+    ]);
+    // `expo-location`'s own manifest asks for FINE as well; blocking it is
+    // what keeps Nearby approximate. Background is blocked outright.
+    expect([...(app.expo.android?.blockedPermissions ?? [])].sort()).toEqual([
+      'android.permission.ACCESS_BACKGROUND_LOCATION',
+      'android.permission.ACCESS_FINE_LOCATION',
     ]);
     expect(Object.keys(app.expo.ios?.infoPlist ?? {}).sort()).toEqual([
       'LSApplicationQueriesSchemes',
       'NSFaceIDUsageDescription',
+      // iOS offers approximate location by default (expo-location plugin,
+      // `isIosReducedAccuracyByDefault`), matching Android's COARSE-only.
+      'NSLocationDefaultAccuracyReduced',
+      'NSLocationWhenInUseUsageDescription',
     ]);
   });
 
   it('declares none of the categories that would change the answer entirely', () => {
-    const serialized = JSON.stringify(readJson('app.json'));
+    // The blocked list names FINE and BACKGROUND in order to remove them,
+    // so it is left out of the scan.
+    const app = readJson('app.json') as { expo: { android?: Record<string, unknown> } };
+    const android = { ...app.expo.android };
+    delete android.blockedPermissions;
+    const serialized = JSON.stringify({ ...app, expo: { ...app.expo, android } });
 
     for (const marker of [
-      'NSLocationWhenInUseUsageDescription',
       'NSLocationAlwaysUsageDescription',
+      'NSLocationAlwaysAndWhenInUseUsageDescription',
+      'ACCESS_BACKGROUND_LOCATION',
       'NSCameraUsageDescription',
       'NSContactsUsageDescription',
       'NSPhotoLibraryUsageDescription',
       'NSMicrophoneUsageDescription',
       'NSUserTrackingUsageDescription',
       'ACCESS_FINE_LOCATION',
-      'ACCESS_COARSE_LOCATION',
       'android.permission.CAMERA',
       'READ_CONTACTS',
       'POST_NOTIFICATIONS',
     ]) {
       expect(serialized).not.toContain(marker);
     }
+  });
+
+  it('ships no location foreground service, and nothing that could run one', () => {
+    // expo-location's own manifest declares location foreground services;
+    // the manifest merger copies them into the app unless the app removes
+    // them. `plugins/with-no-location-services.js` does, and this is what
+    // fails when a library upgrade adds one the plugin does not name.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const plugin = require('../../plugins/with-no-location-services') as {
+      LOCATION_SERVICES: string[];
+      removeLocationServices: (manifest: unknown) => {
+        manifest: {
+          $: Record<string, string>;
+          application: { $: Record<string, string>; service?: { $: Record<string, string> }[] }[];
+        };
+      };
+    };
+    const library = fs.readFileSync(
+      path.join(
+        ROOT,
+        'node_modules',
+        'expo-location',
+        'android',
+        'src',
+        'main',
+        'AndroidManifest.xml',
+      ),
+      'utf8',
+    );
+    const declared = [...library.matchAll(/<service\b[^>]*>/g)]
+      .map((tag) => tag[0])
+      .filter((tag) => /foregroundServiceType="[^"]*location/.test(tag))
+      .map((tag) => /android:name="([^"]+)"/.exec(tag)?.[1] ?? '')
+      .map((name) => (name.startsWith('.') ? `expo.modules.location${name}` : name));
+
+    expect(declared.length).toBeGreaterThan(0);
+    expect([...plugin.LOCATION_SERVICES].sort()).toEqual([...declared].sort());
+
+    const app = readJson('app.json') as { expo: { plugins: unknown[] } };
+    expect(app.expo.plugins).toContain('./plugins/with-no-location-services');
+
+    const result = plugin.removeLocationServices({
+      manifest: {
+        $: { 'xmlns:android': 'http://schemas.android.com/apk/res/android' },
+        application: [{ $: { 'android:name': '.MainApplication' } }],
+      },
+    });
+    expect(result.manifest.$['xmlns:tools']).toBe('http://schemas.android.com/tools');
+    expect(result.manifest.application[0]?.service).toEqual(
+      declared.map((name) => ({ $: { 'android:name': name, 'tools:node': 'remove' } })),
+    );
+
+    // And nothing that could start one: no task manager to receive
+    // background updates, and the plugin options that would add the
+    // FOREGROUND_SERVICE / BACKGROUND permissions are off.
+    expect('expo-task-manager' in dependencies).toBe(false);
+    const locationPlugin = app.expo.plugins.find(
+      (entry): entry is [string, Record<string, unknown>] =>
+        Array.isArray(entry) && entry[0] === 'expo-location',
+    );
+    expect(locationPlugin?.[1]).toMatchObject({
+      isAndroidBackgroundLocationEnabled: false,
+      isAndroidForegroundServiceEnabled: false,
+      isIosBackgroundLocationEnabled: false,
+      locationAlwaysAndWhenInUsePermission: false,
+      locationAlwaysPermission: false,
+    });
+    const serialized = JSON.stringify(app);
+    expect(serialized).not.toContain('FOREGROUND_SERVICE');
+    expect(serialized).not.toContain('UIBackgroundModes');
   });
 
   it('dials with tel:, which is why CALL_PHONE is unused', () => {

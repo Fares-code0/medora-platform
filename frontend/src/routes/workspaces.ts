@@ -24,6 +24,13 @@ export interface Workspace {
   readonly profile: string | null;
   /** The full notifications page, where the role has one (otherwise the bell drawer only). */
   readonly notifications: string | null;
+  /**
+   * Further areas the role may be routed into. An administrator's workspace
+   * depends on its server-side scope (#120): `/admin` for the platform tier,
+   * `/hospital-admin` for one hospital. The scope guard on each area decides
+   * which of the two a given administrator is let into.
+   */
+  readonly extraRoots?: readonly string[];
 }
 
 export const WORKSPACES: { readonly [R in Role]: Workspace } = {
@@ -43,6 +50,7 @@ export const WORKSPACES: { readonly [R in Role]: Workspace } = {
         : `${routes.admin.section('preferences')}/${section}`,
     profile: routes.admin.section('profile'),
     notifications: null,
+    extraRoots: [routes.hospitalAdmin.root],
   },
   reception: {
     root: routes.reception.root,
@@ -73,7 +81,7 @@ export function workspaceFor(role: Role): Workspace {
 
 /** Whether a path lies inside a given role's workspace. */
 export function isInWorkspace(path: string, role: Role): boolean {
-  const { root } = WORKSPACES[role];
+  const { root, extraRoots = [] } = WORKSPACES[role];
   const bare = path.split('?')[0] ?? path;
-  return bare === root || bare.startsWith(`${root}/`);
+  return [root, ...extraRoots].some((each) => bare === each || bare.startsWith(`${each}/`));
 }

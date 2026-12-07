@@ -34,6 +34,7 @@ export {
 export {
   adminNavigation,
   doctorNavigation,
+  hospitalAdminNavigation,
   laboratoryNavigation,
   pharmacyNavigation,
   receptionNavigation,
@@ -42,3 +43,5 @@ export {
   type NavigationSection,
   type RouteHandle,
 } from './navigation';
+export { useWorkspaceLinks, type WorkspaceLinks } from './workspace-links';
+export { WorkspaceLinksProvider } from './workspace-override';

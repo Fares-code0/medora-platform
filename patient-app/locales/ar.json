@@ -1,5 +1,6 @@
 {
   "ios": {
-    "NSFaceIDUsageDescription": "افتح قفل ميدورا باستخدام Face ID بدلًا من كلمة المرور."
+    "NSFaceIDUsageDescription": "افتح قفل ميدورا باستخدام Face ID بدلًا من كلمة المرور.",
+    "NSLocationWhenInUseUsageDescription": "يستخدم ميدورا موقعك التقريبي فقط عندما تختار المستشفيات القريبة، ليعرض بُعد كل مستشفى. لا يُحفظ الموقع."
   }
 }

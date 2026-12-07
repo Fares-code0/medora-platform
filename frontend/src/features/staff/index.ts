@@ -9,3 +9,4 @@
  */
 export { StaffHomePage, type StaffRole } from './home/StaffHomePage';
 export { MaskedDirectoryPage } from './directory/MaskedDirectoryPage';
+export type { MaskedPatient } from './directory/masked-directory';

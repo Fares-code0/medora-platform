@@ -75,9 +75,9 @@ function MessageBubble({ message }: { message: Message }) {
     <View
       accessible
       accessibilityLabel={t('thread.message.a11y', {
-        author: message.authorName,
+        author: isolate(message.authorName),
         when: formatDateTime(message.sentAt),
-        body: message.body,
+        body: isolate(message.body),
         status,
       })}
       style={[styles.bubbleRow, { justifyContent: message.mine ? 'flex-end' : 'flex-start' }]}

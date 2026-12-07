@@ -40,6 +40,8 @@ const REVIEWED: Readonly<Record<string, string>> = {
   'modules/auth/services/session.service.ts': 'session rows of the token holder',
   'modules/auth/services/step-up.service.ts': 'pre-authentication: second factor',
   'shared/jobs/job-runner.service.ts': 'platform maintenance jobs (no request, no caller input)',
+  'cli/retention-dry-run.command.ts':
+    "D-07 / ADR-058 retention DRY RUN, CLI only (`npm run retention:dry-run`; no HTTP route, no request, no caller input beyond a category name and run key): runs the SECURITY DEFINER `retention_dry_run` / `retention_dry_run_rows` under an explicit signed system scope so every hospital is counted. It reads only counts, timestamps and policy state (never a row's content), modifies no source or business row, has no execute mode (`retention_evaluations.mode` CHECK = 'dry_run'), and its only write is one append-only evaluation record; `--preview` writes nothing at all",
   'modules/patients/services/patient.service.ts': "the masked directory's reach, from the caller's tenant",
   'modules/patients/services/patient-account-link.service.ts':
     "account linking's reach (ADR-048): the caller's own hospital, from their staffing; the unlink transaction (R-04), keyed on the reached record and its account, deletes the account's personal AI threads",

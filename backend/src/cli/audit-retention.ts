@@ -25,6 +25,8 @@ import { openAuditRetention, runAuditRetentionCommand } from './audit-retention.
 // Fires no schedules; keeps the production jobs-topology guard (#138) from
 // refusing this command under a production shell environment.
 process.env['JOBS_ENABLED'] = 'false';
+// ADR-057: this process kind in pg_stat_activity (before the env is read).
+process.env['DATABASE_APPLICATION_NAME'] = 'medora-audit-retention';
 loadDotenvFile();
 loadEnv();
 

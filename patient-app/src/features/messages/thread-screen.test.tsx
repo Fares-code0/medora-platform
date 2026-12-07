@@ -378,8 +378,12 @@ describe('the bubbles (M-02)', () => {
   it('announces author, time, body and delivery state as one utterance', async () => {
     const view = await renderThread();
 
+    // The author and the body are first-strong isolates (#47): free text
+    // in either script inside the catalogue's sentence.
     expect(
-      await view.findByLabelText(/You, .*\. Is it normal to still feel dizzy\?\. Delivered/),
+      await view.findByLabelText(
+        /^⁨You⁩, .*\. ⁨Is it normal to still feel dizzy\?⁩\. Delivered$/,
+      ),
     ).toBeTruthy();
   });
 
@@ -391,7 +395,9 @@ describe('the bubbles (M-02)', () => {
     // The status appears twice — on the bubble's grouped utterance and on
     // the badge inside it. Both are wanted; the assertion is that the
     // grouped one carries it, since that is what a screen reader reads.
-    expect(await view.findByLabelText(/^You, .*\. .*\. Not sent$/)).toBeTruthy();
+    expect(
+      await view.findByLabelText(/^⁨You⁩, .*\. ⁨.*⁩\. Not sent$/),
+    ).toBeTruthy();
   });
 
   it('names the clinician in a heading, so a rotor has something to jump to', async () => {

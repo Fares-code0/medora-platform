@@ -155,7 +155,7 @@ async function main(): Promise<void> {
   const url = process.env['DATABASE_URL'];
   if (url === undefined) throw new Error('DATABASE_URL is not set');
 
-  const client = new Client({ connectionString: url, options: '-c TimeZone=UTC' });
+  const client = new Client({ connectionString: url, options: '-c TimeZone=UTC', application_name: 'medora-backfill' });
   await client.connect();
   const proposals: Proposal[] = [];
   try {

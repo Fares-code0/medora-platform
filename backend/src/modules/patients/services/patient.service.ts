@@ -41,6 +41,12 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import {
+  type IfMatch,
+  lostRace,
+  resolveIfMatch,
+  withVersion,
+} from '../../../common/http/optimistic-concurrency';
+import {
   appliedFilterNames,
   csvFileName,
   EXPORT_ROW_LIMIT,
@@ -251,7 +257,10 @@ export class PatientService {
 
     const next = await this.patients.nextAppointments([row.id]);
 
-    return toView(atHospital(row, reach.hospitalId), next[row.id] ?? null, new Date());
+    return withVersion(
+      toView(atHospital(row, reach.hospitalId), next[row.id] ?? null, new Date()),
+      row.updatedAt,
+    );
   }
 
   /**
@@ -460,8 +469,10 @@ export class PatientService {
     user: AuthenticatedUser,
     publicId: string,
     input: UpdatePatientInput,
+    precondition?: IfMatch,
   ): Promise<PatientView> {
     const row = await this.requireReachable(user, publicId);
+    const expected = resolveIfMatch(precondition, row.updatedAt, 'patient.update');
 
     const updated = await this.patients.update(row.id, user.id, {
       status: input.status === undefined ? undefined : PATIENT_STATUS_FROM_WIRE[input.status],
@@ -471,7 +482,13 @@ export class PatientService {
       email: input.email,
       address: input.address,
       medicalNotes: input.medicalNotes,
-    });
+    }, expected);
+    // ADR-055: the client's version is no longer the row's — nothing written.
+    if (updated === null) {
+      throw await lostRace(precondition, () => AppException.preconditionFailed(), () =>
+        this.requireReachable(user, publicId),
+      );
+    }
 
     await this.audit.record({
       action: 'patient.update',
@@ -494,7 +511,7 @@ export class PatientService {
 
     const next = await this.patients.nextAppointments([row.id]);
 
-    return toView(updated, next[row.id] ?? null, new Date());
+    return withVersion(toView(updated, next[row.id] ?? null, new Date()), updated.updatedAt);
   }
 
   /** API §4: "patient deletion does not exist" — deactivate only. */
@@ -789,7 +806,7 @@ export class PatientService {
           fullName: input.input.fullName,
           dateOfBirth: new Date(`${input.input.dateOfBirth}T00:00:00Z`),
           gender: input.input.gender === 'male' ? 'MALE' : 'FEMALE',
-          bloodType: BLOOD_TYPE_FROM_WIRE[input.input.bloodType] ?? 'O_POSITIVE',
+          bloodType: documentedBloodType(input.input.bloodType),
           phone: input.input.phone,
           email: input.input.email,
           address: input.input.address,
@@ -975,6 +992,17 @@ function toAlertView(row: AlertRow): PatientAlertView {
     resolutionReason: row.resolutionReason,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+/**
+ * ADR-054: a blood type is only ever the one the clinician documented. An
+ * unrecognised value is refused, never replaced by an assumed group (the
+ * request schema already rejects it; this is the backstop).
+ */
+function documentedBloodType(wire: string): PatientRow['bloodType'] {
+  const member = BLOOD_TYPE_FROM_WIRE[wire];
+  if (member === undefined) throw AppException.validation({ bloodType: ['Blood type is not a recognised value'] });
+  return member;
 }
 
 /** Wire value → Prisma member. `O+` is `O_POSITIVE`; nothing mechanical works. */

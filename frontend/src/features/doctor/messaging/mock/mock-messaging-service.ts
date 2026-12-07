@@ -9,12 +9,14 @@ import {
   type Conversation,
 } from '@/features/shared-domain/conversations';
 
-import type {
-  ConversationPatch,
-  MessageSearchHit,
-  MessagingService,
-  SendMessageInput,
-  ThreadPage,
+import {
+  MESSAGE_EDIT_WINDOW_MS,
+  MESSAGE_MAX_LENGTH,
+  type ConversationPatch,
+  type MessageSearchHit,
+  type MessagingService,
+  type SendMessageInput,
+  type ThreadPage,
 } from '../model/messaging-service';
 import { messageMatchCount, totalUnread } from '../model/selectors';
 
@@ -117,6 +119,48 @@ async function sendMessage(input: SendMessageInput): Promise<void> {
       status: 'delivered',
     });
   }
+}
+
+/** A refusal shaped like the normalized `ApiError` the live adapter throws. */
+function refusal(kind: 'forbidden' | 'not_found' | 'validation' | 'conflict', detail: string) {
+  return Object.assign(
+    new Error(detail),
+    kind === 'validation'
+      ? { kind, fieldErrors: { body: [detail] } }
+      : kind === 'conflict'
+        ? { kind, detail }
+        : { kind },
+  );
+}
+
+/** Same rules as the server: author only, five minutes from `sentAt`, 1–16000 characters. */
+async function editMessage(
+  conversationId: string,
+  messageId: string,
+  body: string,
+): Promise<void> {
+  await delay(250);
+  const conversation = readStoredConversations().find((entry) => entry.id === conversationId);
+  const target = conversation?.messages.find((entry) => entry.id === messageId);
+  if (target === undefined || target.kind !== 'text') {
+    throw refusal('not_found', 'Message not found');
+  }
+  if (target.authorId !== ME_ID) throw refusal('forbidden', 'Only the author can edit a message');
+  if (Date.now() - new Date(target.sentAt).getTime() > MESSAGE_EDIT_WINDOW_MS) {
+    throw refusal('conflict', 'The five-minute edit window has passed');
+  }
+  const trimmed = body.trim();
+  if (trimmed.length < 1 || trimmed.length > MESSAGE_MAX_LENGTH) {
+    throw refusal('validation', 'The message must be 1–16000 characters');
+  }
+  patchConversation(conversationId, (current) => ({
+    ...current,
+    messages: current.messages.map((message) =>
+      message.id === messageId
+        ? { ...message, body: trimmed, editedAt: new Date().toISOString() }
+        : message,
+    ),
+  }));
 }
 
 function appendMessage(conversationId: string, message: ChatMessage): void {
@@ -252,6 +296,7 @@ export const mockMessagingService: MessagingService = {
   updateConversation,
   deleteConversation,
   sendMessage,
+  editMessage,
   markConversationRead,
   openDirectConversation,
   saveDraft,

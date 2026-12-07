@@ -43,7 +43,8 @@ const DOCTOR_SELECT = {
   photoUrl: true,
 } as const;
 
-const SUMMARY_SELECT = {
+/** Exported for `test/patient-exposure-contract.e2e-spec.ts` (ADR-054): the contract test reads it. */
+export const SUMMARY_SELECT = {
   id: true,
   hospitalId: true,
   doctorEmploymentId: true,
@@ -58,6 +59,28 @@ const SUMMARY_SELECT = {
   doctor: { select: DOCTOR_SELECT },
   department: { select: { name: true } },
   visitType: { select: { name: true } },
+} as const;
+
+/** Exported for the ADR-054 exposure contract test; `findOwn` selects exactly this. */
+export const DETAIL_SELECT = {
+  ...SUMMARY_SELECT,
+  notes: true,
+  cancelledReason: true,
+  events: {
+    select: {
+      action: true,
+      fromStatus: true,
+      toStatus: true,
+      occurredAt: true,
+      reason: true,
+      // `actorId` only — never `actorName`. The projection turns it
+      // into a coarse category, and a name would make an
+      // appointment history a staff directory.
+      actorId: true,
+      actor: { select: { role: { select: { code: true } } } },
+    },
+    orderBy: { occurredAt: 'desc' },
+  },
 } as const;
 
 @Injectable()
@@ -111,26 +134,7 @@ export class PatientAppointmentRepository {
   async findOwn(patientPublicId: string, appointmentPublicId: string): Promise<DetailRow | null> {
     return this.prisma.db.appointment.findFirst({
       where: { publicId: appointmentPublicId, patient: { publicId: patientPublicId } },
-      select: {
-        ...SUMMARY_SELECT,
-        notes: true,
-        cancelledReason: true,
-        events: {
-          select: {
-            action: true,
-            fromStatus: true,
-            toStatus: true,
-            occurredAt: true,
-            reason: true,
-            // `actorId` only — never `actorName`. The projection turns it
-            // into a coarse category, and a name would make an
-            // appointment history a staff directory.
-            actorId: true,
-            actor: { select: { role: { select: { code: true } } } },
-          },
-          orderBy: { occurredAt: 'desc' },
-        },
-      },
+      select: DETAIL_SELECT,
     });
   }
 }

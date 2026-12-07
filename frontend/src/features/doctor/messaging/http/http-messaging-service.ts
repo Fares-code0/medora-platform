@@ -47,6 +47,8 @@ import type {
  *   first, cursor-paginated (`nextCursor`). Returned here oldest first.
  * · `POST /conversations/{id}/messages` — send, `@Idempotent()`: the caller's
  *   `Idempotency-Key` makes a retried send safe.
+ * · `PATCH /conversations/{id}/messages/{messageId} { body }` — edit own message
+ *   (author only, 5-minute window; 409 once it has passed, 403 not the author).
  * · `POST /conversations/{id}/read { messageId }` — read up to a message.
  * · `PATCH /conversations/{id}` — pin / star / archive / mute / draft.
  * · `GET /messages/search?q=` — body search inside the caller's own threads.
@@ -97,11 +99,12 @@ function toAttachment(value: unknown): MessageAttachment {
   };
 }
 
-/** A `MessageView` (API §9.3). `editedAt` has no slot in the screen's model yet. */
+/** A `MessageView` (API §9.3). */
 export function toChatMessage(value: unknown, viewerId: string | null): ChatMessage {
   const what = 'message';
   const record = asRecord(value, what);
   const attachments = readArray(record, 'attachments', what).map(toAttachment);
+  const editedAt = readOptionalString(record, 'editedAt', what);
   return {
     id: readString(record, 'id', what),
     authorId: authorOf(readOptionalString(record, 'authorId', what), viewerId),
@@ -110,6 +113,7 @@ export function toChatMessage(value: unknown, viewerId: string | null): ChatMess
     sentAt: readString(record, 'sentAt', what),
     status: readEnum(record, 'status', STATUSES, what),
     ...(attachments.length === 0 ? {} : { attachments }),
+    ...(editedAt === null ? {} : { editedAt }),
   };
 }
 
@@ -241,6 +245,19 @@ async function sendMessage(input: SendMessageInput): Promise<void> {
   }
 }
 
+async function editMessage(
+  conversationId: string,
+  messageId: string,
+  body: string,
+): Promise<void> {
+  const data = await apiClient.patch<unknown>(
+    `${conversationPath(conversationId)}/messages/${encodeURIComponent(messageId)}`,
+    { body },
+  );
+  // Strict parse of the confirmed message; the thread re-read shows it.
+  toChatMessage(readData(data, 'edited message'), null);
+}
+
 async function updateConversation(id: string, patch: ConversationPatch): Promise<void> {
   // `unreadCount` is server state driven by read receipts; `PATCH` has no
   // field for it, so "Mark as unread" is disabled live.
@@ -303,6 +320,7 @@ export const httpMessagingService: MessagingService = {
   updateConversation,
   deleteConversation: () => Promise.reject(notConnected('Deleting conversations')),
   sendMessage,
+  editMessage,
   markConversationRead,
   // Opening a thread with a contact needs the directory's ids (API §9.9).
   openDirectConversation: () => Promise.reject(notConnected('Messaging contacts')),

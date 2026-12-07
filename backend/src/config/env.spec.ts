@@ -80,6 +80,19 @@ describe('loadEnv (RM M3.1)', () => {
     expect(env.SECURITY_LOCKOUT_MINUTES).toBe(15);
   });
 
+  it('keeps audit partition deletion OFF unless the value is exactly "true" (fail-safe)', () => {
+    setEnv({});
+    expect(loadEnv().AUDIT_PARTITION_DROP_ENABLED).toBe(false);
+    for (const value of ['', 'TRUE', 'True', '1', 'yes', 'on', 'tru', ' true', 'true ', 'false', 'null']) {
+      resetEnvForTesting();
+      setEnv({ AUDIT_PARTITION_DROP_ENABLED: value });
+      expect(loadEnv().AUDIT_PARTITION_DROP_ENABLED, JSON.stringify(value)).toBe(false);
+    }
+    resetEnvForTesting();
+    setEnv({ AUDIT_PARTITION_DROP_ENABLED: 'true' });
+    expect(loadEnv().AUDIT_PARTITION_DROP_ENABLED).toBe(true);
+  });
+
   it('names the missing variable in the error message', () => {
     setEnv({ DATABASE_URL: undefined });
 
@@ -580,6 +593,15 @@ describe('the database pool bounds (OPS-03)', () => {
     expect(keys.map((k) => env[k])).toEqual([10, 5_000, 30_000, 0, 60_000]);
   });
 
+  it('defaults the ADR-057 knobs to today’s behaviour: no recycling, no keepalive, medora-api', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.DATABASE_POOL_MAX_LIFETIME_SECONDS).toBe(0);
+    expect(env.DATABASE_KEEPALIVE).toBe(false);
+    expect(env.DATABASE_KEEPALIVE_INITIAL_DELAY_MS).toBe(10_000);
+    expect(env.DATABASE_APPLICATION_NAME).toBe('medora-api');
+  });
+
   it('reads explicit values and allows 0 to disable a server timeout', () => {
     setEnv({
       DATABASE_POOL_MAX: '20',
@@ -602,6 +624,11 @@ describe('the database pool bounds (OPS-03)', () => {
     ['DATABASE_STATEMENT_TIMEOUT_MS', '-1'],
     ['DATABASE_STATEMENT_TIMEOUT_MS', 'soon'],
     ['DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS', '3600001'],
+    ['DATABASE_POOL_MAX_LIFETIME_SECONDS', '-1'],
+    ['DATABASE_POOL_MAX_LIFETIME_SECONDS', '86401'],
+    ['DATABASE_KEEPALIVE', 'sometimes'],
+    ['DATABASE_APPLICATION_NAME', 'has space'],
+    ['DATABASE_APPLICATION_NAME', 'x'.repeat(64)],
   ])('refuses %s=%j', (key, value) => {
     setEnv({ [key]: value });
     expect(captureError().message).toContain(key);
@@ -688,6 +715,9 @@ describe('background-job topology guard (#138)', () => {
     S3_SECRET_ACCESS_KEY: 'a-real-production-key',
   } as const;
 
+  // Staging also refuses development services (ADR-056); production does not.
+  const STAGING_SERVICES = { SMTP_HOST: 'smtp.staging.example', S3_ENDPOINT: 'https://s3.staging.example' };
+
   // [APP_ENV, JOBS_ENABLED, JOBS_DRIVER, JOBS_INLINE_SINGLE_INSTANCE, refused]
   const matrix: readonly (readonly [string, string, string, string | undefined, boolean])[] = [
     ['production', 'true', 'inline', undefined, true],
@@ -697,7 +727,11 @@ describe('background-job topology guard (#138)', () => {
     ['production', 'true', 'bullmq', 'true', false],
     ['production', 'false', 'inline', undefined, false],
     ['production', 'false', 'bullmq', undefined, false],
-    ['staging', 'true', 'inline', undefined, false],
+    // ADR-056: staging runs the production topology rule.
+    ['staging', 'true', 'inline', undefined, true],
+    ['staging', 'true', 'inline', 'true', false],
+    ['staging', 'true', 'bullmq', undefined, false],
+    ['staging', 'false', 'inline', undefined, false],
     ['development', 'true', 'inline', undefined, false],
     ['test', 'false', 'inline', undefined, false],
   ];
@@ -706,7 +740,7 @@ describe('background-job topology guard (#138)', () => {
     '%s JOBS_ENABLED=%s JOBS_DRIVER=%s declared=%s -> refused=%s',
     (appEnv, enabled, driver, declared, refused) => {
       setEnv({
-        ...(appEnv === 'production' ? PRODUCTION : { APP_ENV: appEnv }),
+        ...(appEnv === 'production' || appEnv === 'staging' ? { ...PRODUCTION, APP_ENV: appEnv, ...(appEnv === 'staging' ? STAGING_SERVICES : {}) } : { APP_ENV: appEnv }),
         JOBS_ENABLED: enabled,
         JOBS_DRIVER: driver,
         JOBS_INLINE_SINGLE_INSTANCE: declared,

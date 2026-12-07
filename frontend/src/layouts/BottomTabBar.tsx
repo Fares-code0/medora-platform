@@ -7,6 +7,8 @@ import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { isItemActive } from './active-item';
+import { useShowAiEntry } from './ai-entry';
+import { AiSphereButton } from './AiSphereButton';
 import { useShellBadges } from './badge-context';
 import { bottomTabLabelKey, type NavigationConfig, type NavigationItem } from './navigation';
 
@@ -14,6 +16,13 @@ import { bottomTabLabelKey, type NavigationConfig, type NavigationItem } from '.
  * BottomTabBar — <md navigation (UX §5.1): up to 4 role-configured slots
  * plus "More", which opens the overlay drawer with the full menu. Targets
  * are ≥44px (UX §5.3); active tab uses primary + aria-current.
+ *
+ * Drawn as a floating glass frame (`.medora-glass-frame`, AiSphere.css)
+ * inside a dock that keeps it off the screen edges. In the doctor shell, when
+ * the AI entry is offered (`useShowAiEntry`, the navbar launcher's own gate),
+ * the Medora AI sphere floats over the frame's top edge at the inline-end
+ * corner; the dock reserves the room it rises into, and the frame's top
+ * padding the part it dips into, so it covers neither page content nor a tab.
  */
 export interface BottomTabBarProps {
   config: NavigationConfig;
@@ -84,6 +93,7 @@ export function BottomTabBar({ config, onMore }: BottomTabBarProps) {
   const can = useCan();
   const t = useT();
   const badgeCounts = useShellBadges().counts;
+  const showAiSphere = useShowAiEntry(config.role);
 
   // Matched against EVERY nav path, not just the four tabs, so a deeper
   // section still out-specifies the area index.
@@ -97,23 +107,29 @@ export function BottomTabBar({ config, onMore }: BottomTabBarProps) {
     .slice(0, 4);
 
   return (
-    <nav
-      aria-label={t('shell.primary')}
-      className="sticky bottom-0 z-sticky flex items-stretch gap-0.5 border-t border-border bg-surface px-1 pb-[env(safe-area-inset-bottom)] pt-1"
+    <div
+      className="medora-dock z-sticky"
+      data-ai-sphere={showAiSphere ? '' : undefined}
     >
-      {items.map((item) => (
-        <Tab
-          key={item.id}
-          item={item}
-          label={t(bottomTabLabelKey(item))}
-          active={isItemActive(pathname, item.path, allPaths, item.end)}
-          badgeCount={item.badgeSource ? badgeCounts[item.badgeSource] : 0}
-        />
-      ))}
-      <button type="button" onClick={onMore} className={tabClasses(false)}>
-        <Menu aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
-        <span className={TAB_LABEL_CLASSES}>{t('shell.more')}</span>
-      </button>
-    </nav>
+      <nav
+        aria-label={t('shell.primary')}
+        className="medora-glass-frame flex items-stretch gap-0.5 px-0 py-1"
+      >
+        {items.map((item) => (
+          <Tab
+            key={item.id}
+            item={item}
+            label={t(bottomTabLabelKey(item))}
+            active={isItemActive(pathname, item.path, allPaths, item.end)}
+            badgeCount={item.badgeSource ? badgeCounts[item.badgeSource] : 0}
+          />
+        ))}
+        <button type="button" onClick={onMore} className={tabClasses(false)}>
+          <Menu aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+          <span className={TAB_LABEL_CLASSES}>{t('shell.more')}</span>
+        </button>
+      </nav>
+      {showAiSphere ? <AiSphereButton /> : null}
+    </div>
   );
 }

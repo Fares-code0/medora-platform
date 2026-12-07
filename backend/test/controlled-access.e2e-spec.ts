@@ -271,6 +271,14 @@ describe('Exceptional Access (Break-Glass)', () => {
     expect((await readGrant(platformAdmin, grant.id, 'identity')).status).toBe(404);
   });
 
+  it('an Emergency Override needs a reason of 12 non-whitespace characters and at most 30 minutes (ADR-059); Exceptional Access keeps 1..1440', async () => {
+    const emergency = { kind: 'EMERGENCY' };
+    expect((await breakGlass(doctorB, { ...emergency, reason: '  a b c d e f g h i j k  ' })).status).toBe(422);
+    expect((await breakGlass(doctorB, { ...emergency, durationMinutes: 31 })).status).toBe(422);
+    // Exceptional Access is unchanged: a longer window and the 12-trimmed-character reason are accepted.
+    expect((await breakGlass(doctorB, { durationMinutes: 120, reason: 'a b c d e f g h i j k' })).status).toBe(201);
+  });
+
   it('the database refuses an active grant with no approver (F-11)', async () => {
     const grant = dataOf<{ id: string }>(await breakGlass(doctorB, {}));
     await expect(
@@ -304,12 +312,30 @@ describe('Exceptional Access (Break-Glass)', () => {
       harness.prisma.userActivityLog.count({ where: { userId: adminUser.id, detail: grant.id } }),
     ).resolves.toBe(1);
 
-    const review = await request(harness.server)
+    // A review is post-event (ADR-059): refused while the override is still live ...
+    const early = await request(harness.server)
       .post(`/api/v1/exceptional-access/${grant.id}/review`)
       .set(as(hospitalAdminA))
       .send({ outcome: 'JUSTIFIED' });
+    expect(early.status, JSON.stringify(early.body)).toBe(409);
+    // ... and recorded once its window has passed.
+    await harness.prisma.exceptionalAccessGrant.update({
+      where: { id: grant.id },
+      data: { startsAt: new Date(Date.now() - 120_000), expiresAt: new Date(Date.now() - 1_000) },
+    });
+    const review = await request(harness.server)
+      .post(`/api/v1/exceptional-access/${grant.id}/review`)
+      .set(as(hospitalAdminA))
+      .send({ outcome: 'JUSTIFIED', note: 'Unconscious on arrival; override justified' });
     expect(review.status, JSON.stringify(review.body)).toBe(200);
     expect(dataOf<{ reviewOutcome: string }>(review).reviewOutcome).toBe('JUSTIFIED');
+    // ADR-059: the reviewer's note is kept with the review (it used to be discarded).
+    const reviewed = await harness.prisma.exceptionalAccessGrant.findUniqueOrThrow({
+      where: { id: grant.id },
+      select: { reviewNote: true, reviewedAt: true },
+    });
+    expect(reviewed.reviewNote).toBe('Unconscious on arrival; override justified');
+    expect(reviewed.reviewedAt).not.toBeNull();
   });
 
   it('refuses a doctor without clinical standing', async () => {

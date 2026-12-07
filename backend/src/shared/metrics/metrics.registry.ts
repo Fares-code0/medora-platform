@@ -181,3 +181,36 @@ function labels(values: Readonly<Record<string, string>>): string {
     )
     .join(',');
 }
+
+/** The `pg` pool's occupancy (`PrismaService.poolStats`), structurally. */
+export interface PoolGauges {
+  readonly max: number;
+  readonly total: number;
+  readonly idle: number;
+  readonly waiting: number;
+}
+
+/**
+ * ADR-057 — connection-pool gauges for this process. `active` is
+ * `total - idle` (connections checked out); `waiting` is requests queued for
+ * a connection (the early-warning signal for exhaustion). Per process: sum
+ * across instances for the cluster total against `max_connections`.
+ */
+export function renderPoolMetrics(pool: PoolGauges): string {
+  const gauge = (name: string, help: string, value: number): string[] => [
+    `# HELP ${name} ${help}`,
+    `# TYPE ${name} gauge`,
+    `${name} ${String(value)}`,
+  ];
+  return `${[
+    ...gauge('medora_db_pool_max', 'Configured maximum connections of this process pool.', pool.max),
+    ...gauge('medora_db_pool_connections', 'Open connections in this process pool (active + idle).', pool.total),
+    ...gauge('medora_db_pool_idle_connections', 'Idle connections in this process pool.', pool.idle),
+    ...gauge(
+      'medora_db_pool_active_connections',
+      'Connections checked out by a query or transaction.',
+      Math.max(0, pool.total - pool.idle),
+    ),
+    ...gauge('medora_db_pool_waiting_requests', 'Requests queued waiting for a pool connection.', pool.waiting),
+  ].join('\n')}\n`;
+}

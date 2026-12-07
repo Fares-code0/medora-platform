@@ -1,7 +1,8 @@
-import { Minus, Sparkles, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
+import { Minus, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
 
 import { TONE_CLASSES } from '@/components/charts';
 import { Skeleton } from '@/components/feedback';
+import { MedoraAiLogo } from '@/shared/components/branding';
 import { cn } from '@/utils/cn';
 
 import type { Insight } from '../model/types';
@@ -33,7 +34,7 @@ export function InsightsPanel({
           aria-hidden="true"
           className="flex h-7 w-7 items-center justify-center rounded-surface bg-accent-subtle text-accent"
         >
-          <Sparkles className="h-4 w-4" strokeWidth={1.75} />
+          <MedoraAiLogo className="h-4 w-4" />
         </span>
         <div>
           <h3 className="text-h5 font-semibold text-text-primary">AI insights</h3>

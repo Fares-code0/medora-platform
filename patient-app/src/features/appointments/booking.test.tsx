@@ -241,7 +241,8 @@ describe('submitting', () => {
     expect(request?.doctorId).toBeTruthy();
     expect(request?.slotId).toBeTruthy();
 
-    // It lands on the appointment, not back at step one.
+    // It leaves the flow for the tabs, not back at step one. Where in the
+    // tabs it lands is `booking-navigation.test.tsx`.
     await waitFor(() => expect(screen.getByTestId('tabs-stub')).toBeTruthy());
   });
 

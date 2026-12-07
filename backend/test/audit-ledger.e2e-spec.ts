@@ -616,7 +616,7 @@ describe('M28.4 — incident bookmarks', () => {
 });
 
 describe('M28.5 — retention drops partitions, never rows', () => {
-  it('creates the months ahead and drops only what is wholly past the window', async () => {
+  it('creates the months ahead and, with deletion paused, drops nothing but reports what is wholly past the window', async () => {
     const retention = harness.app.get(AuditRetentionService);
     const days = await retention.retentionDays();
 
@@ -644,27 +644,28 @@ describe('M28.5 — retention drops partitions, never rows', () => {
     const entitled = await harness.app.get(AuditRepository).retentionEntitled();
 
     expect(result.retentionDays).toBe(days);
-    if (entitled) {
-      // January 1985 is more than `auditLogDays` behind today.
-      expect(result.dropped).toContain(partitionNameFor(oldMonth));
-      expect(result.deferred).toEqual([]);
-    } else {
-      expect(result.dropped).toEqual([]);
-      expect(result.deferred).toContain(partitionNameFor(oldMonth));
-      const kept = await harness.prisma.$queryRawUnsafe<{ rel: string | null }[]>(
-        `SELECT to_regclass('public.${partitionNameFor(oldMonth)}')::text AS rel`,
-      );
-      expect(kept[0]?.rel).not.toBeNull();
-      // Clean up as the owner, which the fixture connection is.
-      await harness.prisma.$executeRawUnsafe(
-        `SELECT drop_audit_events_partition('${partitionNameFor(oldMonth)}')`,
-      );
-    }
+    // Owner decision (ADR-058): audit partition deletion is PAUSED. Whatever the connection's
+    // entitlement, nothing is dropped by default; the old-window months are only reported.
+    expect(result.dropEnabled).toBe(false);
+    expect(result.dropPausedBy).toBe('config');
+    expect(result.dropped).toEqual([]);
+    expect(result.wouldHaveDropped).toContain(partitionNameFor(oldMonth));
+    const kept = await harness.prisma.$queryRawUnsafe<{ rel: string | null }[]>(
+      `SELECT to_regclass('public.${partitionNameFor(oldMonth)}')::text AS rel`,
+    );
+    expect(kept[0]?.rel).not.toBeNull();
+    // Even the owner calling the function directly is refused: the policy is not approved.
+    await expect(
+      harness.prisma.$executeRawUnsafe(`SELECT drop_audit_events_partition('${partitionNameFor(oldMonth)}')`),
+    ).rejects.toThrow(/not approved/);
+    // Fixture housekeeping as the owner (deletion is paused, so the helper cannot do it).
+    await harness.prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "${partitionNameFor(oldMonth)}"`);
+    void entitled;
     // The month before "now" is inside the window and must survive —
     // dropping a partition whose month merely *starts* before the cutoff
     // would take retained events with it.
     expect(result.dropped).not.toContain(partitionNameFor(recentMonth));
-    expect(result.deferred).not.toContain(partitionNameFor(recentMonth));
+    expect(result.wouldHaveDropped).not.toContain(partitionNameFor(recentMonth));
     // And the twelve months from `now` exist.
     const ahead = await harness.prisma.$queryRawUnsafe<{ rel: string | null }[]>(
       `SELECT to_regclass('public.${partitionNameFor(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 11, 1)))}')::text AS rel`,

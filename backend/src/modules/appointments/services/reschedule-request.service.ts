@@ -31,6 +31,12 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
+import {
+  entityTag,
+  type IfMatch,
+  resolveIfMatch,
+  withVersion,
+} from '../../../common/http/optimistic-concurrency';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { TenantContextResolver } from '../../../shared/authz';
 import { isExclusionViolation, runAsSystem } from '../../../shared/database';
@@ -139,10 +145,17 @@ export class RescheduleRequestService {
   }
 
   /** `POST /appointments/reschedule-requests/:id/approve`. */
-  async approve(user: AuthenticatedUser, requestId: string): Promise<RescheduleRequestView> {
+  async approve(
+    user: AuthenticatedUser,
+    requestId: string,
+    precondition?: IfMatch,
+  ): Promise<RescheduleRequestView> {
     const scope = await this.resolveQueueActor(user);
     const request = await this.requests.requestForScope(scope, requestId);
     if (request === null) throw requestNotFound();
+    // ADR-055: the version the staff member decided on. Early here, and
+    // again under the request's row lock in `requests.approve`.
+    const expected = resolveIfMatch(precondition, request.updatedAt, 'reschedule_request.approve');
     if (request.status !== 'pending') throw notPending(request);
     if (isRescheduleRequestLapsed(request.createdAt, new Date())) {
       await this.requests.expireIfLapsed(request.id);
@@ -168,6 +181,7 @@ export class RescheduleRequestService {
         slot,
         userId: user.id,
         actorName,
+        ...(expected === undefined ? {} : { expectedUpdatedAt: expected }),
         assertMovable: (appointment: ActionAppointmentRow) => {
           if (
             !PATIENT_RESCHEDULABLE.includes(appointment.status) ||
@@ -217,6 +231,10 @@ export class RescheduleRequestService {
       throw error;
     }
 
+    if (result.kind === 'precondition_failed') {
+      const now = await this.requests.requestForScope(scope, requestId).catch(() => null);
+      throw AppException.preconditionFailed(now === null ? undefined : entityTag(now.updatedAt));
+    }
     if (result.kind === 'not_pending') throw notPending(request);
     if (result.kind === 'expired') throw requestExpired();
     if (result.kind === 'stale') {
@@ -249,10 +267,12 @@ export class RescheduleRequestService {
     user: AuthenticatedUser,
     requestId: string,
     input: RejectRescheduleRequestInput,
+    precondition?: IfMatch,
   ): Promise<RescheduleRequestView> {
     const scope = await this.resolveQueueActor(user);
     const request = await this.requests.requestForScope(scope, requestId);
     if (request === null) throw requestNotFound();
+    const expected = resolveIfMatch(precondition, request.updatedAt, 'reschedule_request.reject');
     if (request.status !== 'pending') throw notPending(request);
     if (isRescheduleRequestLapsed(request.createdAt, new Date())) {
       await this.requests.expireIfLapsed(request.id);
@@ -277,10 +297,18 @@ export class RescheduleRequestService {
         },
         dedupeKey: `appointment.reschedule_request.rejected:${row.id}`,
       });
-    });
+    }, expected);
     if (rejected === null) {
       // D7: it lapsed between the read and the write.
       if (await this.requests.expireIfLapsed(request.id)) throw requestExpired();
+      // ADR-055: no longer at the version the client saw — including when a
+      // colleague has decided it meanwhile (that decision is the change).
+      if (expected !== undefined) {
+        const now = await this.requests.requestForScope(scope, request.id);
+        if (now !== null && now.updatedAt.getTime() !== expected.getTime()) {
+          throw AppException.preconditionFailed(entityTag(now.updatedAt));
+        }
+      }
       // #74: still pending means the appointment can no longer move (it
       // started, or left the reschedulable statuses): the request is
       // superseded, not declined, and the patient gets no "rejected" notice.
@@ -300,13 +328,19 @@ export class RescheduleRequestService {
       metadata: { requestId: rejected.id, status: 'rejected', actorKind: scope.kind },
     });
 
-    return toRequestView(rejected, await this.requests.slotTimings([rejected.requestedSlotId]));
+    return withVersion(
+      toRequestView(rejected, await this.requests.slotTimings([rejected.requestedSlotId])),
+      rejected.updatedAt,
+    );
   }
 
   private async view(requestId: string, scope: StaffScope): Promise<RescheduleRequestView> {
     const row = await this.requests.requestForScope(scope, requestId);
     if (row === null) throw requestNotFound();
-    return toRequestView(row, await this.requests.slotTimings([row.requestedSlotId]));
+    return withVersion(
+      toRequestView(row, await this.requests.slotTimings([row.requestedSlotId])),
+      row.updatedAt,
+    );
   }
 
   /**

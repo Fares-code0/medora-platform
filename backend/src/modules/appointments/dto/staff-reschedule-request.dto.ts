@@ -13,6 +13,11 @@ import type { AppointmentPatientSnapshot } from './appointment.dto';
 import type { RescheduleRequestView } from './patient-appointment.dto';
 
 export interface StaffRescheduleRequestView extends RescheduleRequestView {
+  /**
+   * The request's version, ISO-8601 — the `ETag` an `If-Match` on approve /
+   * reject must carry is `W/"<epoch ms of this>"` (ADR-055).
+   */
+  readonly updatedAt: string;
   /** Same snapshot the doctor's own book embeds (API §5.1). */
   readonly patient: AppointmentPatientSnapshot;
   /** The appointment as it stands now — what approving would move. */

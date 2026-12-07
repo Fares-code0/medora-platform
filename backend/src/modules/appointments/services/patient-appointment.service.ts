@@ -37,7 +37,7 @@ import { bookOpen, patientAvailableActions } from './patient-appointment.policy'
 import { toRequestView } from './reschedule-request.projection';
 
 /** What the projection needs beyond the row. */
-interface Enrichment {
+export interface Enrichment {
   readonly photo: PhotoUrlLookup;
   readonly hospitals: ReadonlyMap<string, { readonly name: string; readonly timezone: string }>;
   readonly pending: ReadonlySet<string>;
@@ -178,7 +178,7 @@ export class PatientAppointmentService {
   }
 }
 
-function toSummary(row: SummaryRow, context: Enrichment): PatientAppointmentSummary {
+export function toSummary(row: SummaryRow, context: Enrichment): PatientAppointmentSummary {
   const status = row.status as AppointmentStatus;
   const hospital = row.hospitalId === null ? undefined : context.hospitals.get(row.hospitalId);
   return {
@@ -209,7 +209,7 @@ function toSummary(row: SummaryRow, context: Enrichment): PatientAppointmentSumm
   };
 }
 
-function toDetail(
+export function toDetail(
   row: DetailRow,
   context: Enrichment,
 ): Omit<PatientAppointmentDetail, 'pendingRescheduleRequest'> {
