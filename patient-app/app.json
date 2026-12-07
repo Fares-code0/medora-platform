@@ -80,7 +80,8 @@
           "isAndroidForegroundServiceEnabled": false,
           "isAndroidMotionActivityEnabled": false
         }
-      ]
+      ],
+      "./plugins/with-no-location-services"
     ]
   }
 }

@@ -63,19 +63,24 @@ The second is `expo-location`, for Compare Hospitals → *Nearby hospitals*
   location by default (the patient can still choose precise; the app
   rounds either way). The `expo-location` config plugin is set to add no
   Always, motion or full-accuracy keys and no background mode, and compiles
-  the motion API out (`expo.location.motionActivityEnabled=false`).
+  the motion API out (`expo.location.motionActivityEnabled=false`). The two
+  location foreground services the library's own manifest declares are
+  removed by `plugins/with-no-location-services.js` (§1.1).
 - **Asked only from the patient's tap**, after the app's own explanation —
   never on launch, on Discover, or on opening Compare Hospitals. A denial is
   not re-prompted; the patient can retry, or open Settings once the OS has
   stopped asking.
 - **One low-accuracy reading, rounded to two decimal places (≈1 km)** before
   anything else sees it. No watch, no history, nothing written to storage;
-  it lives in the screen's memory and in the in-memory query cache, which
-  the sign-out sweep clears (`discovery` is a PHI query domain).
+  it lives in the screen's memory and in the in-memory query cache. It is
+  dropped from both when Nearby is turned off, when the screen closes and
+  on sign-out (`discovery` is a PHI query domain), and a position that
+  arrives after any of those is discarded (`compare-hospitals.test.tsx`,
+  "the position is kept no longer than Nearby is on").
 - **Sent to one place:** the coarse `near=lat,lng` on
-  `GET /patient/discovery/search`, which computes the distances. The backend
-  states it does not store or log it (`discovery.controller.ts`); no backend
-  test asserts that yet. Never sent to analytics, never logged.
+  `GET /patient/discovery/search`, which computes the distances. What the
+  server does with it is now tested, not only stated — see §6. Never sent
+  to analytics; the app's logger is given a request's path at most, never its query string.
 
 Every other one is absent — `expo-notifications`, `expo-camera`,
 `expo-image-picker`, `expo-contacts` — and a notifications library is listed
@@ -107,6 +112,26 @@ document that noticed. Recorded in §6 as an owner decision.
 `NSFaceIDUsageDescription` is no longer part of that finding: D-15 landed and
 the string now describes something the app does.
 
+**What `expo-location` would have added, and does not.** The library's own
+`AndroidManifest.xml` declares two services with
+`android:foregroundServiceType="location"` — `LocationTaskService` (background
+updates delivered to a TaskManager task) and `LocationForegroundService` — and
+the manifest merger copies a library's components into every app that installs
+it. Neither could run here: `expo-task-manager` is not installed, no code calls
+a watch, background or task API (`location.test.ts`), and `FOREGROUND_SERVICE`,
+`FOREGROUND_SERVICE_LOCATION` and `ACCESS_BACKGROUND_LOCATION` are not
+requested. They were still a review finding, because a Play reviewer reads
+"location foreground service" in the merged manifest.
+`plugins/with-no-location-services.js` marks both `tools:node="remove"` in the
+app manifest, so the merger drops them. `store-privacy.test.ts` fails if the
+library ever declares one the plugin does not name. Verified at the config
+level — `npx expo config --type introspect` shows both removals, FINE and
+BACKGROUND removed, COARSE kept, and on iOS only
+`NSLocationWhenInUseUsageDescription` and `NSLocationDefaultAccuracyReduced`
+with no background mode — **not by a native build**: the merged manifest of a
+real Gradle build has not been inspected, and should be once before the first
+store submission (`aapt dump permissions` / the Play Console's manifest view).
+
 ---
 
 ## 2. Apple — App Privacy
@@ -127,7 +152,7 @@ advertising or measurement, and this app has no third party.
 | **Identifiers — user ID** | Yes | Yes | App functionality | The account id in the access token |
 | **Sensitive info** | See §6 | — | — | An open question, named rather than answered |
 | Financial info | No | — | — | No billing (ADR-018 §2, `billing: false`) |
-| Location — coarse | **See §6** | — | App functionality | Only with Nearby on: an approximate position (≈1 km) is sent with one search request so the server can compute distances, and the backend states it is not stored. If that holds, Apple's definition ("collect" means retained beyond servicing the request) suggests **No**; this is a privacy-review decision, recorded in §6 |
+| Location — coarse | **See §6** — **No** on the application's tested behaviour, conditional on one infrastructure check | — | App functionality | Only with Nearby on: an approximate position (≈1 km) is **transmitted** with one search request so the server can compute distances. The API is now tested to keep it nowhere (§6). Apple's definition ("collect" = transmitted off the device and kept longer than needed to service the request in real time) then gives **No** — but only if whatever terminates TLS in front of the API does not log full URLs, which this repository cannot show |
 | Contacts | No | — | — | Not read |
 | User content — photos | No | — | — | P-04 is blocked on BE-15; no picker is installed |
 | Search history | No | — | — | The doctor query is sent to the server for that request and stored nowhere |
@@ -158,7 +183,7 @@ not: whether data is **encrypted in transit**, and whether the user can
 | Personal info — Phone number | Yes | No | No | Required |
 | Personal info — User IDs | Yes | No | No | Required |
 | Health and fitness — Health info | Yes | No | **Processed ephemerally on the device** | Required for the clinical screens |
-| Location — Approximate location | **Yes** (see §6) | No | **Processed ephemerally** — sent with one search request, not stored by the server | Optional — only with Nearby hospitals |
+| Location — Approximate location | **Yes** (see §6) | No | **Processed ephemerally** — sent with one search request; the API is tested to store, log, cache and queue none of it (§6) | Optional — only with Nearby hospitals |
 | App activity | No | — | — | — |
 | App info and performance | No | — | — | — |
 | Device or other IDs | No | — | — | — |
@@ -268,7 +293,38 @@ grep.
    shipping without deciding means a reviewer asks first.
    `NSFaceIDUsageDescription` left this list when D-15 landed.
 
-**Approximate location for Nearby hospitals — a privacy-review decision.** The app sends a coarse position (two decimal places) with `GET /patient/discovery/search` only after the patient chose Nearby and allowed location. Whether the store forms answer "collected" depends on the backend not retaining it, which `discovery.controller.ts` states but no backend test asserts. A privacy reviewer should confirm the backend behaviour and choose the §2 and §3 answers before submission.
+**Approximate location for Nearby hospitals — what is now proven, and the one
+thing that is not.** The app sends a coarse position (two decimal places, ≈1
+km) with `GET /patient/discovery/search` only after the patient chose Nearby,
+read the app's explanation and allowed location. "Not stored" is not "not
+collected", so the facts are kept apart:
+
+| Question | Answer | Evidence |
+|---|---|---|
+| Accessed on the device | Yes — one low-accuracy reading per tap of *Nearby*, foreground only, rounded before use | `location.ts`, `location.test.ts` |
+| Kept on the device | Only in memory while Nearby is on: the screen's state and the keys of the searches made with it. Dropped on *Stop*, on leaving the screen and on sign-out; a late reading is discarded. Never written to storage | `compare-hospitals.test.tsx` ("the position is kept no longer than Nearby is on") |
+| Transmitted to the backend | **Yes** — as the `near` query parameter of that one endpoint, over HTTPS, with no other copy sent anywhere | `discovery.ts`, `http-discovery-service.test.ts` |
+| Processed by the backend | Yes, temporarily: parsed, used in memory to compute and sort `distanceKm`, then discarded with the request. The response carries the distance, never the position | `discovery.service.ts`; `discovery.location-privacy.spec.ts` |
+| Stored persistently by the backend | **No.** Every statement the search issues is a read and none carries the position, on success, for an insured patient and when a read fails. After real requests — accepted, rejected as malformed, unauthenticated, wrong role, and sent as stray parameters to other patient endpoints — no row in **any** table of the database contains it, and no Redis key or value (rate limits, caches, BullMQ queues) does | `discovery.location-privacy.spec.ts`; `test/discovery-location-retention.e2e-spec.ts` (runs in CI against Postgres and Redis) |
+| Logged | **Not by the API.** The access log and the 5xx log write the path without the query string — proved against the real logger configuration for a 200, a 422 and a 500 — and a rejected value is not echoed in the error | `discovery.location-privacy.spec.ts`; the e2e spec above (422 bodies) |
+| Audited | No — the route is `@NotPhi`, and the searches write no audit event | `discovery-location-retention.e2e-spec.ts` |
+| Cached | Not by the API: the response is `Cache-Control: no-store`. On the phone, only in memory as above | the same e2e spec |
+| Accepted anywhere else | No. Only two request schemas in the API accept a coordinate: this `near`, and an administrator setting a **hospital's** location. On the search, other spellings (`lat`, `lng`, `latitude`, …) are stripped by validation; sent to other patient endpoints, they are found retained nowhere afterwards | `discovery.location-privacy.spec.ts` ("no other request schema accepts a coordinate"); the e2e spec above |
+| Shared with third parties | No — there are none (§5) | `store-privacy.test.ts` |
+| Used for analytics or diagnostics | No — no analytics or crash sink exists (§5), and the app's logger is given a request's path at most, never its query string | `api/client.ts` |
+
+**The one condition the code cannot settle:** the position travels in the URL's
+query string, and a reverse proxy, load balancer or hosting platform in front
+of the API commonly logs full URLs. The API's own logs drop the query string;
+the infrastructure's are outside this repository (it contains no backend
+hosting or proxy configuration). Before submission, the operator should
+confirm that the production ingress does not log query strings for this route,
+or strips them. If that holds, the answers are: **Apple — not collected**
+(sent, but not kept beyond servicing the request); **Google — collected,
+processed ephemerally, not shared, optional**. If it does not hold, both
+become "collected" with that log's retention period, and that is a finding to
+fix rather than to declare. Moving `near` out of the URL would remove the
+condition; that is a backend contract change and is not made here.
 
 **None of these is a reason to delay the parts that are answerable**, which
 is why the tables above are complete and these are listed separately.
