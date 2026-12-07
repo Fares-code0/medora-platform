@@ -305,6 +305,36 @@ describe('the next-appointment card (F-03)', () => {
   });
 });
 
+describe('hospital attribution on the next appointment (#41)', () => {
+  it("shows the server's hospital, and names it in the spoken label", async () => {
+    const { findByTestId } = await renderHome({
+      appointments: [
+        { ...NEXT, hospital: { id: 'H-1', name: 'City Hospital', timezone: 'Asia/Amman' } },
+      ],
+    });
+    const hospital = await findByTestId('home-next-appointment-hospital');
+    expect(hospital.props.children).toBe('City Hospital');
+    const card = await findByTestId('home-next-appointment-card');
+    expect(card.props.accessibilityLabel).toContain('⁨City Hospital⁩');
+  });
+
+  it('infers nothing when the server sent no hospital', async () => {
+    const { findByTestId, queryByTestId } = await renderHome({
+      appointments: [{ ...NEXT, hospital: null, departmentName: 'Cardiology' }],
+    });
+    const card = await findByTestId('home-next-appointment-card');
+    expect(queryByTestId('home-next-appointment-hospital')).toBeNull();
+    expect(card.props.accessibilityLabel).not.toMatch(/ at |في/);
+  });
+
+  it("notes the hospital's time only when its zone is not the phone's", async () => {
+    const away = await renderHome({
+      appointments: [{ ...NEXT, clinicTimezone: 'Pacific/Kiritimati', hospital: null }],
+    });
+    expect(await away.findByTestId('home-next-appointment-zone')).toBeTruthy();
+  });
+});
+
 describe('the quick actions (F-04)', () => {
   it.each(['book', 'find', 'messages', 'records'])('offers %s', async (id) => {
     const { getByTestId } = await renderHome();

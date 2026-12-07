@@ -30,13 +30,13 @@ authorization boundary; the route guard only shapes the screen.
 | `/admin/jobs` | Jobs | Live | `liveSection`. |
 | `/admin/queue` | Queue | Not connected (API exists) | `GET /administration/queue` is hospital-scoped and shared with reception. It needs an HTTP adapter for the shared clinic-operations store. |
 | `/admin/waiting-room` | Waiting room | Not connected (API exists) | `GET /administration/waiting-room` and `POST …/call`/`…/seat`; same shared store as the queue. |
-| `/admin/staff` | Staff | Not connected (API exists) | `GET /administration/staff` (paged) and its writes. Hospital staffing lists are #200. |
-| `/admin/departments` | Departments | Not connected (API exists) | `/administration/departments`. Depends on staff and department ids; do it after Staff. |
-| `/admin/shifts` | Shifts | Not connected (API exists) | `/administration/shifts` (no PATCH). Depends on Staff. |
+| `/admin/staff` | Staff | Live | `GET /administration/staff` (server-paged, 20 a page; no search or filter parameter, so the filters act on the page in view) and `POST`/`PATCH`/`DELETE`. Not `@HospitalScope`: one platform table with no `hospital_id`, so a Platform Admin works without a hospital context. No `GET …/:id`, so the detail panel reads the list row. Permissions are shown, never written. Hospital staffing lists are #200. |
+| `/admin/departments` | Departments | Live | `/administration/departments` (list, create, patch, delete). `staffCount` is the server's; deleting a department that still has staff answers 409 and is reported in the server's words. |
+| `/admin/shifts` | Shifts | Live | `GET`/`POST`/`DELETE /administration/shifts`. No PATCH, so the planner's day cells are read-only; to change one, remove and assign again. |
 | `/admin/schedule` | Schedule | Live | `GET`/`PUT /administration/working-days`. The PUT replaces all seven days, so each save re-reads the week and changes one day. The table is global (no `hospital_id`); last write wins. |
 | `/admin/holidays` | Holidays | Live | `GET`/`POST`/`DELETE /administration/holidays` (no PATCH, so there is no Edit live). |
-| `/admin/rooms` | Rooms | Not connected (API exists) | `/administration/rooms`. Depends on departments. |
-| `/admin/resources` | Resources | Not connected (API exists) | `/administration/resources`. Depends on rooms. |
+| `/admin/rooms` | Rooms | Live | `/administration/rooms` (list, create, patch, delete). Needs a department (`departmentId` is required). |
+| `/admin/resources` | Resources | Live | `/administration/resources` (list, create, patch, delete). Stock status is derived by the server and never sent. |
 | `/admin/announcements` | Announcements | Live | `/administration/announcements`. |
 | `/admin/policies` | Policies | Live | `/administration/policies`; the server owns `version`. |
 | `/admin/templates` | Templates | Live | `/administration/document-templates`. The API has no template body or updated-at, so neither is shown. |

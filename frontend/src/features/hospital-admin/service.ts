@@ -12,3 +12,7 @@ import { hospitalAdminService as http } from './http/hospital-admin-service';
  */
 export const hospitalAdminService = http;
 export type { HospitalAdminService } from './http/hospital-admin-service';
+
+/** The hospital-tier staffing routes (#120 Part B), live only for the same reason. */
+export { hospitalStaffingService } from './http/staffing-service';
+export type { HospitalStaffingService } from './http/staffing-service';

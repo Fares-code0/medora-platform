@@ -387,6 +387,7 @@ export const en = {
   'home.empty.body': 'When you have an appointment it will show here.',
   'home.empty.action': 'Book an appointment',
   'home.nextAppointment.a11y': 'Next appointment, {when} with {doctor}',
+  'home.nextAppointment.a11yHospital': 'Next appointment, {when} with {doctor}, at {hospital}',
   'home.nextAppointment.hint': 'Opens the appointment',
   'home.quickActions': 'Quick actions',
   'home.action.book': 'Book',

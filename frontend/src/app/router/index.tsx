@@ -17,7 +17,12 @@ import { patientsRoutes } from '@/features/doctor/patients';
 import { pharmacyRoutes } from '@/features/doctor/pharmacy';
 import { reportsRoutes } from '@/features/doctor/reports';
 import { settingsRoutes } from '@/features/doctor/settings';
-import { hospitalAdminHomeRoute, hospitalAdminManagementRoutes } from '@/features/hospital-admin';
+import {
+  hospitalAdminDoctorEmploymentsRoute,
+  hospitalAdminHomeRoute,
+  hospitalAdminManagementRoutes,
+  hospitalAdminStaffingRoute,
+} from '@/features/hospital-admin';
 import { StaffHomePage, type StaffRole } from '@/features/staff';
 import { useT } from '@/i18n';
 import {
@@ -277,6 +282,12 @@ const hospitalAdminWorkspace: RouteObject = {
                   ],
                 },
               ],
+            },
+            // Staffing (#120 Part B): employments and affiliations at this hospital.
+            hospitalAdminStaffingRoute,
+            {
+              element: <RequirePermission permission="doctors.manage" />,
+              children: [hospitalAdminDoctorEmploymentsRoute],
             },
             hospitalAdminPreferencesRoute,
             { path: '*', element: <NotFoundPage /> },

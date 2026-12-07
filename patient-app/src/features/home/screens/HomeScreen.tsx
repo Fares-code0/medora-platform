@@ -24,6 +24,7 @@ import { useUnlinkedEmptyState } from '@/features/profile/useRecordLink';
 import { useT, type MessageKey, useDateFormat } from '@/i18n';
 import type { RootStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
+import { isDeviceTimeZone } from '@/utils/datetime';
 
 import { Announcements } from '../components/Announcements';
 import { RecentActivity } from '../components/RecentActivity';
@@ -220,10 +221,18 @@ export function HomeScreen() {
                     params: { screen: 'AppointmentDetail', params: { appointmentId: next.id } },
                   })
                 }
-                accessibilityLabel={t('home.nextAppointment.a11y', {
-                  when: formatDateTime(next.startsAt, next.clinicTimezone),
-                  doctor: isolate(doctorName),
-                })}
+                accessibilityLabel={
+                  next.hospital === null
+                    ? t('home.nextAppointment.a11y', {
+                        when: formatDateTime(next.startsAt, next.clinicTimezone),
+                        doctor: isolate(doctorName),
+                      })
+                    : t('home.nextAppointment.a11yHospital', {
+                        when: formatDateTime(next.startsAt, next.clinicTimezone),
+                        doctor: isolate(doctorName),
+                        hospital: isolate(next.hospital.name),
+                      })
+                }
                 accessibilityHint={t('home.nextAppointment.hint')}
               >
                 <View style={[styles.row, { columnGap: theme.space[3] }]}>
@@ -238,6 +247,25 @@ export function HomeScreen() {
                     <Text variant="caption" color="textTertiary">
                       {formatRelative(next.startsAt, { timeZone: next.clinicTimezone })}
                     </Text>
+                    {/* The server's hospital, never inferred (#41). */}
+                    {next.hospital === null ? null : (
+                      <Text
+                        variant="caption"
+                        color="textTertiary"
+                        testID="home-next-appointment-hospital"
+                      >
+                        {next.hospital.name}
+                      </Text>
+                    )}
+                    {isDeviceTimeZone(next.clinicTimezone) ? null : (
+                      <Text
+                        variant="caption"
+                        color="textTertiary"
+                        testID="home-next-appointment-zone"
+                      >
+                        {t('appointment.clinicTime')}
+                      </Text>
+                    )}
                   </View>
                 </View>
                 {/* The server's status, rendered verbatim. */}

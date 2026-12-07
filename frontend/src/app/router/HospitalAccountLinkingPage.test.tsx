@@ -92,7 +92,9 @@ async function openLinkDialog(row: string) {
 
 async function fillAndSubmit(dialog: HTMLElement, code: string) {
   await userEvent.type(within(dialog).getByRole('textbox', { name: /Linking code/ }), code);
-  await userEvent.click(within(dialog).getByRole('combobox', { name: /Identity document checked/ }));
+  await userEvent.click(
+    within(dialog).getByRole('combobox', { name: /Identity document checked/ }),
+  );
   await userEvent.click(await screen.findByRole('option', { name: 'National ID card' }));
   await userEvent.click(within(dialog).getByRole('checkbox', { name: /I checked this document/ }));
   await userEvent.click(within(dialog).getByRole('button', { name: 'Link account' }));
@@ -119,7 +121,9 @@ describe('Hospital Admin: patient account linking', () => {
     expect(subject).toHaveTextContent('****4417');
 
     await fillAndSubmit(dialog, 'ABCD-EFGH');
-    await waitFor(() => expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Account linked' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Account linked' }),
+    );
 
     const post = api.requests.find((request) => request.method === 'POST');
     expect(post?.path).toBe('/patients/PT-1001/account-link');
@@ -156,8 +160,7 @@ describe('Hospital Admin: patient account linking', () => {
   it('keeps the code and the selected record out of the URL and browser storage', async () => {
     stubApi({
       'GET /patients': () => directory([AMIRA]),
-      'POST /patients/PT-1001/account-link': () =>
-        json({ code: 'link_code_invalid' }, 422),
+      'POST /patients/PT-1001/account-link': () => json({ code: 'link_code_invalid' }, 422),
     });
     renderPage();
     const dialog = await openLinkDialog('A**** H*****');
@@ -165,8 +168,94 @@ describe('Hospital Admin: patient account linking', () => {
     await within(dialog).findByText('Nothing was linked');
 
     expect(screen.getByTestId('where')).toHaveTextContent(/^\/hospital-admin\/patients$/);
-    const stored = JSON.stringify({ ...window.localStorage }) + JSON.stringify({ ...window.sessionStorage });
+    const stored =
+      JSON.stringify({ ...window.localStorage }) + JSON.stringify({ ...window.sessionStorage });
     expect(stored).not.toMatch(/WXYZ|KMNP|PT-1001/);
+  });
+
+  it('sends the code only in the link body: never logged, never in a URL, never stored', async () => {
+    const logged = (['log', 'info', 'warn', 'error', 'debug'] as const).map((level) =>
+      vi.spyOn(console, level).mockImplementation(() => undefined),
+    );
+    const api = stubApi({
+      'GET /patients': () => directory([AMIRA]),
+      'POST /patients/PT-1001/account-link': () =>
+        envelope({ patient: { id: 'PT-1001' }, linkedAt: '2026-12-06T10:00:00.000Z' }),
+    });
+    renderPage();
+    await fillAndSubmit(await openLinkDialog('A**** H*****'), 'wxyz-kmnp');
+    expect(await screen.findByText('App account linked')).toBeInTheDocument();
+
+    const carrying = api.requests.filter((request) =>
+      /WXYZ|KMNP/i.test(
+        JSON.stringify(request.body ?? null) + request.path + request.query.toString(),
+      ),
+    );
+    expect(carrying.map((request) => `${request.method} ${request.path}`)).toEqual([
+      'POST /patients/PT-1001/account-link',
+    ]);
+    expect(carrying[0]?.body).toEqual({
+      code: 'WXYZKMNP',
+      verification: { method: 'in_person_id_document', documentType: 'national_id' },
+    });
+    const printed = logged.flatMap((spy) => spy.mock.calls).map((call) => JSON.stringify(call));
+    expect(printed.join(' ')).not.toMatch(/WXYZ|KMNP/i);
+    expect(toast.mock.calls.map((call) => JSON.stringify(call)).join(' ')).not.toMatch(
+      /WXYZ|KMNP/i,
+    );
+    const stored =
+      JSON.stringify({ ...window.localStorage }) + JSON.stringify({ ...window.sessionStorage });
+    expect(stored).not.toMatch(/WXYZ|KMNP/i);
+    logged.forEach((spy) => spy.mockRestore());
+  });
+
+  it('unlinks over HTTP after the confirmation that names the record', async () => {
+    const api = stubApi({
+      'GET /patients': () => directory([AMIRA]),
+      'DELETE /patients/PT-1001/account-link': () =>
+        envelope({
+          patient: { id: 'PT-1001' },
+          unlinkedAt: '2026-12-06T10:00:00.000Z',
+          sessionsRevoked: 3,
+        }),
+    });
+    renderPage();
+    await userEvent.click(await screen.findByText('A**** H*****'));
+    const drawer = await screen.findByRole('dialog', { name: 'Link patient account' });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Unlink app account' }));
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Unlink the patient app account?',
+    });
+    expect(api.requests.some((request) => request.method === 'DELETE')).toBe(false);
+
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Unlink and sign out' }));
+    expect(await within(drawer).findByText(/3 sessions were signed out/)).toBeInTheDocument();
+    expect(api.requests.filter((request) => request.method === 'DELETE')).toHaveLength(1);
+  });
+
+  it('answers a refused unlink (403) as a failure, never a success', async () => {
+    stubApi({
+      'GET /patients': () => directory([AMIRA]),
+      'DELETE /patients/PT-1001/account-link': () =>
+        json({ code: 'forbidden', message: 'Refused' }, 403),
+    });
+    renderPage();
+    await userEvent.click(await screen.findByText('A**** H*****'));
+    const drawer = await screen.findByRole('dialog', { name: 'Link patient account' });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Unlink app account' }));
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Unlink the patient app account?',
+    });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Unlink and sign out' }));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        variant: 'error',
+        title: 'Nothing was unlinked',
+        description: 'Your account is not allowed to manage patient accounts.',
+      }),
+    );
+    expect(screen.queryByText(/sessions were signed out/)).toBeNull();
   });
 
   it('starts fresh for the next patient: one record’s outcome never shows on another', async () => {
@@ -197,7 +286,9 @@ describe('Hospital Admin: patient account linking', () => {
     await userEvent.click(await screen.findByText('A**** H*****'));
     const drawer = await screen.findByRole('dialog', { name: 'Link patient account' });
     await userEvent.click(within(drawer).getByRole('button', { name: 'Unlink app account' }));
-    const confirm = await screen.findByRole('alertdialog', { name: 'Unlink the patient app account?' });
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Unlink the patient app account?',
+    });
     expect(within(confirm).getByTestId('account-link-subject')).toHaveTextContent('PT-1001');
   });
 
@@ -234,10 +325,13 @@ describe('Hospital Admin: patient account linking', () => {
       'GET /patients': () => directory([AMIRA]),
       'POST /patients/PT-1001/account-link': () => {
         posts += 1;
-        return new Response(JSON.stringify({ code: 'rate_limited', message: 'Too many requests' }), {
-          status: 429,
-          headers: { 'Content-Type': 'application/json', 'Retry-After': '30' },
-        });
+        return new Response(
+          JSON.stringify({ code: 'rate_limited', message: 'Too many requests' }),
+          {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '30' },
+          },
+        );
       },
     });
     renderPage();
