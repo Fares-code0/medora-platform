@@ -12,6 +12,7 @@ import {
   type BookabilityRequest,
   SlotConflictChecker,
 } from '../src/modules/appointments/services/slot-conflict.checker';
+import { runAsSystem } from '../src/shared/database';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -604,8 +605,11 @@ async function deadlockAcross(
   const gate = createGate();
   const raised: unknown[] = [];
 
+  // Called outside a request, so under an explicit system scope: `doctors`
+  // has Row-Level Security (ADR-053) and a statement with no tenant context
+  // sees — and so locks — no doctor row at all.
   const holdThenReach = (own: Doctor, other: Doctor): Promise<unknown> =>
-    checker.underScheduleLock([own.id], async (tx) => {
+    runAsSystem(() => checker.underScheduleLock([own.id], async (tx) => {
       await gate.arrive();
       try {
         return await reach(tx, other.id);
@@ -613,7 +617,7 @@ async function deadlockAcross(
         raised.push(error);
         throw error;
       }
-    });
+    }));
 
   const inFlight = [holdThenReach(a, b), holdThenReach(b, a)];
   await waitUntil(

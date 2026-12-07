@@ -456,6 +456,18 @@ describe.runIf(runtimeRoleRequired())('the restricted runtime role', () => {
     });
     const rls = await a.prisma.$queryRaw<{ enabled: boolean }[]>`
       SELECT relrowsecurity AS enabled FROM pg_class WHERE oid = 'public.job_schedule_leases'::regclass`;
-    expect(rls[0]?.enabled).toBe(false);
+    // Owner decision D9 (ADR-053, migration 20261206101000_remaining_rls): the
+    // table is under Row-Level Security, reachable only in the signed `system`
+    // scope the store runs in (the privileges above are unchanged). FORCE is
+    // not used: the owner role bypasses RLS by design (RLS_DESIGN.md).
+    expect(rls[0]?.enabled).toBe(true);
+    const policies = await a.prisma.$queryRaw<{ policyname: string; permissive: string; qual: string | null }[]>`
+      SELECT policyname, permissive, qual FROM pg_policies
+       WHERE schemaname = 'public' AND tablename = 'job_schedule_leases' ORDER BY policyname`;
+    expect(policies.map((p) => `${p.policyname}:${p.permissive}`)).toEqual([
+      'job_schedule_leases_system:PERMISSIVE',
+      'signed_tenant_context:RESTRICTIVE',
+    ]);
+    expect(policies[0]?.qual).toContain("'system'");
   });
 });

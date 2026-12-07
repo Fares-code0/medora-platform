@@ -65,6 +65,23 @@ describe('RLS coverage inventory (Appendix A)', () => {
     }
   });
 
+  it('says "Yes" in the Policy column exactly when the table has RLS and a permissive policy (ADR-053)', async () => {
+    const catalog = new Map(
+      (
+        await client.query<{ relname: string; policed: boolean }>(
+          `SELECT c.relname,
+                  c.relrowsecurity AND EXISTS (SELECT 1 FROM pg_policy p WHERE p.polrelid = c.oid AND p.polpermissive) AS policed
+             FROM pg_class c
+            WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p')
+              AND c.oid NOT IN (SELECT inhrelid FROM pg_inherits) AND c.relname <> '_prisma_migrations'`,
+        )
+      ).rows.map((row) => [row.relname, row.policed]),
+    );
+    for (const row of inventory()) {
+      expect(row.policy, row.table).toBe(catalog.get(row.table) === true ? 'Yes' : 'No');
+    }
+  });
+
   it('classifies every table that has a hospital_id column as Direct or Internal/system', async () => {
     const owned = (
       await client.query<{ table_name: string }>(

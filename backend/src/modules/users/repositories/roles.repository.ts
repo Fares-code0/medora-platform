@@ -33,6 +33,7 @@
 
 import { Injectable } from '@nestjs/common';
 
+import { categoryOf, ceilingFor } from '../../../shared/authz';
 import { PrismaService } from '../../../shared/database';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -325,6 +326,8 @@ export class RolesRepository {
     readonly code: string;
     readonly label: string;
     readonly baseRoleId: string;
+    /** The template's code: the category whose ceiling caps the copy. */
+    readonly baseRoleCode: string;
     readonly hospitalId: string;
     readonly actorId: string;
   }): Promise<RoleRow> {
@@ -349,10 +352,17 @@ export class RolesRepository {
         },
       });
 
-      const template = await tx.rolePermission.findMany({
-        where: { roleId: input.baseRoleId },
-        select: { permissionId: true },
-      });
+      // Only what the base category may ever hold is copied (global hospital
+      // policy, ADR-053): the platform matrix can store a grant outside a
+      // category's ceiling — it is inert there — but a custom role may not
+      // carry one, and the database refuses it (20261206100000).
+      const ceiling = ceilingFor(categoryOf(input.baseRoleCode, null));
+      const template = (
+        await tx.rolePermission.findMany({
+          where: { roleId: input.baseRoleId },
+          select: { permissionId: true, permission: { select: { code: true } } },
+        })
+      ).filter((row) => (ceiling as ReadonlySet<string>).has(row.permission.code));
 
       if (template.length > 0) {
         await tx.rolePermission.createMany({
