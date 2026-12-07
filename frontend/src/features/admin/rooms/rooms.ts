@@ -1,0 +1,119 @@
+import { apiClient } from '@/api/client';
+import {
+  asRecord,
+  malformedResponse,
+  readData,
+  readEnum,
+  readNumber,
+  readOptionalString,
+  readString,
+} from '@/api/http';
+import type { MessageKey } from '@/i18n';
+
+/**
+ * Rooms over HTTP: API section 18 (M23.2),
+ * `backend/src/modules/administration/controllers/administration.controller.ts`
+ * (class `@Roles('admin')`, no `@HospitalScope`; one platform table).
+ *
+ * | Port method | Endpoint                                   |
+ * | ----------- | ------------------------------------------ |
+ * | `list`      | `GET /administration/rooms` (bare array)   |
+ * | `create`    | `POST /administration/rooms` (201)         |
+ * | `update`    | `PATCH /administration/rooms/:id`          |
+ * | `remove`    | `DELETE /administration/rooms/:id` (204)   |
+ *
+ * `departmentId` is required and must name a live department (else 422).
+ * `capacity` is a positive integer up to 500.
+ */
+
+export const ROOM_KINDS = ['consultation', 'lab', 'procedure', 'pharmacy', 'waiting'] as const;
+export type LiveRoomKind = (typeof ROOM_KINDS)[number];
+
+export const ROOM_STATUSES = ['available', 'occupied', 'cleaning', 'maintenance'] as const;
+export type LiveRoomStatus = (typeof ROOM_STATUSES)[number];
+
+export const ROOM_KIND_KEY: Record<LiveRoomKind, MessageKey> = {
+  consultation: 'admin.rooms.kind.consultation',
+  lab: 'admin.rooms.kind.lab',
+  procedure: 'admin.rooms.kind.procedure',
+  pharmacy: 'admin.rooms.kind.pharmacy',
+  waiting: 'admin.rooms.kind.waiting',
+};
+
+export const ROOM_STATUS_KEY: Record<LiveRoomStatus, MessageKey> = {
+  available: 'admin.rooms.status.available',
+  occupied: 'admin.rooms.status.occupied',
+  cleaning: 'admin.rooms.status.cleaning',
+  maintenance: 'admin.rooms.status.maintenance',
+};
+
+export const ROOM_LIMITS = { name: 80, note: 300, capacityMax: 500 } as const;
+
+export interface LiveRoom {
+  readonly id: string;
+  readonly name: string;
+  readonly kind: LiveRoomKind;
+  readonly status: LiveRoomStatus;
+  readonly capacity: number;
+  readonly note: string;
+  readonly departmentId: string;
+}
+
+export interface NewRoom {
+  readonly name: string;
+  readonly kind: LiveRoomKind;
+  readonly status: LiveRoomStatus;
+  readonly capacity: number;
+  readonly note: string;
+  readonly departmentId: string;
+}
+
+/** Only the fields to change; `PATCH` leaves the rest alone. */
+export type RoomChanges = Partial<NewRoom>;
+
+export interface RoomsService {
+  list(): Promise<readonly LiveRoom[]>;
+  create(draft: NewRoom): Promise<LiveRoom>;
+  update(id: string, changes: RoomChanges): Promise<LiveRoom>;
+  remove(id: string): Promise<void>;
+}
+
+function toRoom(value: unknown): LiveRoom {
+  const what = 'rooms[]';
+  const record = asRecord(value, what);
+  return {
+    id: readString(record, 'id', what),
+    name: readString(record, 'name', what),
+    kind: readEnum(record, 'kind', ROOM_KINDS, what),
+    status: readEnum(record, 'status', ROOM_STATUSES, what),
+    capacity: readNumber(record, 'capacity', what),
+    note: readOptionalString(record, 'note', what) ?? '',
+    departmentId: readString(record, 'departmentId', what),
+  };
+}
+
+export function toRooms(body: unknown): readonly LiveRoom[] {
+  const data = readData(body, 'rooms');
+  if (!Array.isArray(data)) throw malformedResponse('rooms');
+  return (data as readonly unknown[]).map(toRoom);
+}
+
+export function toRoomRow(body: unknown): LiveRoom {
+  return toRoom(readData(body, 'room'));
+}
+
+const PATH = '/administration/rooms';
+
+export const httpRoomsService: RoomsService = {
+  list: async () => toRooms(await apiClient.get(PATH)),
+  create: async (draft) => toRoomRow(await apiClient.post(PATH, draft)),
+  update: async (id, changes) =>
+    toRoomRow(await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes)),
+  remove: async (id) => {
+    await apiClient.delete<unknown>(`${PATH}/${encodeURIComponent(id)}`);
+  },
+};
+
+export const roomKeys = {
+  list: ['admin', 'rooms', 'live'] as const,
+};

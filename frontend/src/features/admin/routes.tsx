@@ -194,18 +194,51 @@ export const adminRoutes: readonly RouteObject[] = [
   }),
   section('queue', 'admin.section.queue', loadQueue),
   section('waiting-room', 'admin.section.waitingRoom', loadWaitingRoom),
-  section('staff', 'admin.section.staff', async () => {
-    const { StaffSection } = await import('./sections/StaffSection');
-    return { Component: StaffSection };
-  }),
-  section('departments', 'admin.section.departments', async () => {
-    const { DepartmentsSection } = await import('./sections/DepartmentsSection');
-    return { Component: DepartmentsSection };
-  }),
-  section('shifts', 'admin.section.shifts', async () => {
-    const { ShiftsSection } = await import('./sections/ShiftsSection');
-    return { Component: ShiftsSection };
-  }),
+  // Live: `/administration/staff` (paged) and its writes.
+  {
+    path: 'staff',
+    handle: { titleKey: 'admin.section.staff' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { StaffSection } = await import('./sections/StaffSection');
+        return { Component: StaffSection };
+      },
+      http: async () => {
+        const { LiveStaffSection } = await import('./staff/LiveStaffSection');
+        return { Component: LiveStaffSection };
+      },
+    }),
+  },
+  // Live: `/administration/departments`.
+  {
+    path: 'departments',
+    handle: { titleKey: 'admin.section.departments' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { DepartmentsSection } = await import('./sections/DepartmentsSection');
+        return { Component: DepartmentsSection };
+      },
+      http: async () => {
+        const { LiveDepartmentsSection } = await import('./departments/LiveDepartmentsSection');
+        return { Component: LiveDepartmentsSection };
+      },
+    }),
+  },
+  // Live: `/administration/shifts` (no PATCH, so planner cells are read-only).
+  {
+    path: 'shifts',
+    handle: { titleKey: 'admin.section.shifts' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { ShiftsSection } = await import('./sections/ShiftsSection');
+        return { Component: ShiftsSection };
+      },
+      http: async () => {
+        const { LiveShiftsSection } = await import('./shifts/LiveShiftsSection');
+        return { Component: LiveShiftsSection };
+      },
+    }),
+  },
   /*
    * Working schedule: live over `/administration/working-days`. A literal
    * seam call (not `demoOnly`) for the same reason as Announcements below.
@@ -239,14 +272,36 @@ export const adminRoutes: readonly RouteObject[] = [
       },
     }),
   },
-  section('rooms', 'admin.section.rooms', async () => {
-    const { RoomsSection } = await import('./sections/RoomsSection');
-    return { Component: RoomsSection };
-  }),
-  section('resources', 'admin.section.resources', async () => {
-    const { ResourcesSection } = await import('./sections/ResourcesSection');
-    return { Component: ResourcesSection };
-  }),
+  // Live: `/administration/rooms`.
+  {
+    path: 'rooms',
+    handle: { titleKey: 'admin.section.rooms' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { RoomsSection } = await import('./sections/RoomsSection');
+        return { Component: RoomsSection };
+      },
+      http: async () => {
+        const { LiveRoomsSection } = await import('./rooms/LiveRoomsSection');
+        return { Component: LiveRoomsSection };
+      },
+    }),
+  },
+  // Live: `/administration/resources`.
+  {
+    path: 'resources',
+    handle: { titleKey: 'admin.section.resources' } satisfies RouteHandle,
+    lazy: selectService<SectionLoader>({
+      mock: async () => {
+        const { ResourcesSection } = await import('./sections/ResourcesSection');
+        return { Component: ResourcesSection };
+      },
+      http: async () => {
+        const { LiveResourcesSection } = await import('./resources/LiveResourcesSection');
+        return { Component: LiveResourcesSection };
+      },
+    }),
+  },
   /*
    * Announcements: live over `/administration/announcements`. A literal seam
    * call (not `demoOnly`) so the demo build keeps the seeded screen and the
