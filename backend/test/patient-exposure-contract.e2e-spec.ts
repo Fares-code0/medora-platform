@@ -292,8 +292,9 @@ describe('non-clinical staff responses carry no clinical field', () => {
   it('the reception queue and waiting-room selects', () => {
     expect(clinicalKeysIn(Object.keys(QUEUE_SELECT))).toEqual([]);
     expect(clinicalKeysIn(Object.keys(WAITING_SELECT))).toEqual([]);
-    // `reason` (the visit reason) is present today — ADR-054 flags it NEEDS OWNER
-    // CONFIRMATION (matrix Q9). This pins it so it cannot silently change either way.
-    expect(Object.keys(QUEUE_SELECT)).toContain('reason');
+    // ADR-054: the visit reason is withheld from queue readers (reception, hospital
+    // admin). It is not even selected, so it cannot reach a mapper by accident.
+    expect(Object.keys(QUEUE_SELECT)).not.toContain('reason');
+    expect(Object.keys(WAITING_SELECT)).not.toContain('reason');
   });
 });

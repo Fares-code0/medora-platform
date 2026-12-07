@@ -1,6 +1,6 @@
 # ADR-054 — Clinical exposure boundaries: the patient-visible projection contract
 
-**Status:** Accepted in principle (owner decision 2, Clinical Exposure Matrix: *approved in principle; field-level details require validation*). Everything this ADR adds is a **guard**: no field is newly exposed to any role, and none is removed. Every field whose visibility no accepted decision establishes is listed in §3 as `NEEDS OWNER CONFIRMATION` and keeps today's behaviour.
+**Status:** Accepted in principle (owner decision 2, Clinical Exposure Matrix: *approved in principle; field-level details require validation*). Everything this ADR adds is a **guard**: no field is newly exposed to any role. Two **restrictions** were added in the second iteration (§8): the queue visit reason and the blood-type fallback. Every field whose visibility no accepted decision establishes is listed in §3 as `NEEDS OWNER CONFIRMATION` and keeps today's behaviour.
 **Date:** 2026-12-05 · **Branch:** `claude/clinical-exposure-boundaries` · **Migration:** none (see §5).
 **Reads:** ADR-031 (proposed), ADR-033 (proposed; Q1/Q2 answered by ADR-049), ADR-049, ADR-050, `backend/docs/PATIENT_MOBILE_API_CONTRACT.md` (§2 P2.1, §4 P4.1/P4.2), `audit-reports/2026-11-29-database-completion/CLINICAL_EXPOSURE_MATRIX.md`.
 **Scope split:** database-level role gating (reception/admin versus clinical tables) belongs to ADR-053 (workstream `ghp`). This ADR owns the **API/projection layer** and the field-level publication boundary only.
@@ -57,11 +57,11 @@ Client reach: the doctor web SPA calls the clinical routes; reception/admin web 
 | 16 | Allergies, medications, clinical history, vitals | Patient | No route; RLS deny | **RESTRICTIVE-PRESERVED** | Same |
 | 17 | Treatment plan, discharge instructions, any "patient instructions" | Patient | **No such data** | **RESTRICTIVE-PRESERVED** (nothing to expose) | ADR-050 "no patient-instruction field exists… so none is exposed". §5 designs the publication gate |
 | 18 | Insurance (`providerName`, `plan`, last 4, `validUntil`, `isActive`) | Patient | Returned | **ESTABLISHED** | ADR-050 |
-| 19 | Visit `reason` in the reception queue | Reception | Returned (`QUEUE_SELECT.reason`) | **NEEDS OWNER CONFIRMATION** (matrix Q9) | Not ruled on; pinned by test so it cannot change silently |
+| 19 | Visit `reason` in the reception queue | Reception / HA | **Withheld** (no longer selected; response key `reason` is `''`) — owner-approved rule "visit reasons hidden by default" (§8) | **RESTRICTED** (was NEEDS OWNER CONFIRMATION, matrix Q9) | `operations.repository.ts` `QUEUE_SELECT`; pinned by test |
 | 20 | Masked identity (name, MRN, email, phone, DOB) | Rc / HA | Masked until audited reveal | **ESTABLISHED** (API §0.4, ADR-016 masking) | `shared/phi/masked-identity.ts` |
 | 21 | Any clinical field (notes, diagnoses, lab details, prescriptions) | Rc / HA / PA | Not returned by any non-clinical route; chart routes answer 404/403 | **RESTRICTIVE-PRESERVED** | Matrix §3.3–3.5; `PatientScopeService` answers *no* to every non-doctor |
 | 22 | Hospital/Platform Admin reading clinical summaries under an approved EXCEPTIONAL grant | HA / PA | API allows after a second HA approves | **NEEDS OWNER CONFIRMATION** (matrix Q5) | Existing behaviour of `controlled-access.service.ts`; unchanged |
-| 23 | Doctor reach is hospital-wide, not care-relationship-based | Dr | Any doctor at the hospital reaches any registered patient | **NEEDS OWNER CONFIRMATION** (matrix Q7/Q8) | Owner principle requires "a valid care relationship"; the shipped rule is hospital-wide. **Not changed here** (it would remove shipped doctor access) |
+| 23 | Doctor reach is hospital-wide, not care-relationship-based | Dr | A doctor employed at hospital H reaches any patient holding a record at H (`hospital_medical_records`); another hospital's doctor gets 404 | **NEEDS OWNER CONFIRMATION** (matrix Q7/Q8) | Owner principle requires "a valid care relationship"; the shipped rule is hospital-wide. **Not changed here** (it would remove shipped doctor access). See §10 and `docs/multi-hospital/CLINICAL_EXPOSURE_MATRIX.md` §2 |
 
 ## 4. What this ADR implements
 
@@ -116,3 +116,58 @@ API: GET /me/instructions -> allowlist [id, appointmentId, body, publishedAt, ho
 - Adding any patient-visible field is a visible, reviewed change to the contract file, and requires a §3 status.
 - The contract documents **shipped** behaviour; it does not authorise it. `NEEDS OWNER CONFIRMATION` rows are the owner's queue.
 - Database-level gating remains ADR-053's; until it lands, reception and admin separation from clinical tables is API-only (matrix D1).
+
+## 8. Decision addendum — the governing rule and the restrictions it required (2026-12-06)
+
+**Rule (owner-approved):** working for a hospital never by itself grants clinical access. Access requires an authorised role, the correct hospital context, a valid resource/care relationship, and the minimum necessary data. Per-role detail, evidence and status: `docs/multi-hospital/CLINICAL_EXPOSURE_MATRIX.md` (role × data class). Summary:
+
+- **Patient** — own, allowlisted data only; no internal notes; no other patient (tested).
+- **Doctor** — hospital-scoped; another hospital's doctor is refused (tested). Same-hospital reach is not yet relationship-based (OPEN O5).
+- **Nurse, Laboratory, Pharmacy, Reception, Hospital Admin, Platform Admin** — refused every chart, record, lab-order and prescription route (403/404) and receive only the masked directory row (tested per role). Laboratory and pharmacy therefore see no orders/prescriptions at all today (restrictive; OPEN O7/O8).
+- **Reception** — queue visit reason withheld; no appointment-book route, so no appointment event reasons or `appointments.notes`.
+- **Blood type** — never assumed: no schema default (asserted), the one backend fallback to `O+` removed.
+
+## 9. Implementation status (this iteration)
+
+| Item | State |
+|---|---|
+| Matrix document, role × data class | Done (`CLINICAL_EXPOSURE_MATRIX.md`) |
+| Queue visit reason withheld from reception / hospital admin | Done — `QUEUE_SELECT` no longer selects `reason`; `toQueueView` returns `reason: ''` |
+| Blood-type fallback `?? 'O_POSITIVE'` removed | Done — `documentedBloodType` throws a 422; request schema unchanged |
+| Migration | **None.** `patients.blood_type` is `NOT NULL` with no default; nothing to remove at the database |
+| Tests | `test/clinical-role-boundaries.e2e-spec.ts` (new, 13 tests, restricted runtime role); `patient-exposure-contract.e2e-spec.ts` queue assertion tightened (`reason` must not be selected) |
+| Publication workflow for instructions / blood type / lab results | **Not built.** No flag exists; everything stays hidden or as shipped (§5) |
+| Doctor care-relationship enforcement | **Not changed** (OPEN O5); existing relationships documented in matrix §2 |
+
+## 10. Care relationship — what exists
+
+Reuse only, no new model: `doctor_employments` (hospital context), `hospital_medical_records` (the current reach rule), `patient_doctor_assignments` with `revoked_at` (list scopes; history is retained, access ends from lists on revocation), `appointments.doctor_id` (own book), order authorship. Approved referrals, nurse tasks and a care-team table **do not exist**. Historical access after a relationship ends exists only as the dual-control EXCEPTIONAL grant (`controlled-access`).
+
+## 11. Security implications
+
+- Restrictions only; no response gained a field, no route was opened, no guard was weakened.
+- `GET /patients/:id` for a non-doctor remains a 200 masked directory row for a patient with a record at the caller's hospital (F-08, OD-07). The new test asserts the body carries no clinical key and no blood type for each staff role.
+- Residual exposure (OPEN O5): any doctor employed at the patient's hospital can open any registered patient's chart, whether or not a relationship exists. This is the largest gap against the governing rule.
+- The queue visit reason column itself remains stored in `queue_entries`; only the API stops returning it. DB-level gating is ADR-053's.
+
+## 12. Outstanding owner decisions
+
+| ID | Decision needed |
+|---|---|
+| O1 | Patient instructions: authoring, publication/approval, retraction (§5) |
+| O2 | Lab-result release policy (ADR-031); whether `testName` is visible before release (Q3) |
+| O3 | Blood type: may it be "unknown" (nullable column + client changes), is it publishable to the patient, patient edit (Q2). Today a doctor must select a group at registration and it is shown to the patient |
+| O4 | `appointments.notes` and staff-typed `appointment_events.reason` visible to the patient (Q1) |
+| O5 | Definition of a valid doctor care relationship (assignment / appointment / order / referral) to replace hospital-wide reach, and whether past clinicians keep read access |
+| O6 | Nurse: a task/assignment model, then the assigned-patient rule |
+| O7 | Laboratory: which orders a lab user may process and which patient fields they may see |
+| O8 | Pharmacy: dispensing data model and which prescriptions are in scope |
+| O9 | Hospital/Platform Admin clinical summaries under the EXCEPTIONAL grant (Q5) |
+| O10 | Queue visit reason: whether a non-clinical, front-desk-safe category should replace the free text |
+
+## 13. Production rollout pending
+
+- Deploy the API change; no migration, no data change, no flag. Rollback is a revert.
+- Web admin queue now shows a blank where the visit reason was (`QueueSection.tsx`); decide whether to hide the field in the UI (not edited here).
+- Not run here: the `medora_test`-only RLS specs and the Windows-path `runtime-role-coverage` spec (lead runs them).
+- Owner decisions O1–O10 gate everything marked OPEN; none is implemented.

@@ -806,7 +806,7 @@ export class PatientService {
           fullName: input.input.fullName,
           dateOfBirth: new Date(`${input.input.dateOfBirth}T00:00:00Z`),
           gender: input.input.gender === 'male' ? 'MALE' : 'FEMALE',
-          bloodType: BLOOD_TYPE_FROM_WIRE[input.input.bloodType] ?? 'O_POSITIVE',
+          bloodType: documentedBloodType(input.input.bloodType),
           phone: input.input.phone,
           email: input.input.email,
           address: input.input.address,
@@ -992,6 +992,17 @@ function toAlertView(row: AlertRow): PatientAlertView {
     resolutionReason: row.resolutionReason,
     createdAt: row.createdAt.toISOString(),
   };
+}
+
+/**
+ * ADR-054: a blood type is only ever the one the clinician documented. An
+ * unrecognised value is refused, never replaced by an assumed group (the
+ * request schema already rejects it; this is the backstop).
+ */
+function documentedBloodType(wire: string): PatientRow['bloodType'] {
+  const member = BLOOD_TYPE_FROM_WIRE[wire];
+  if (member === undefined) throw AppException.validation({ bloodType: ['Blood type is not a recognised value'] });
+  return member;
 }
 
 /** Wire value → Prisma member. `O+` is `O_POSITIVE`; nothing mechanical works. */
