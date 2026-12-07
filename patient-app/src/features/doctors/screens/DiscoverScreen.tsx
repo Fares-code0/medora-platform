@@ -187,6 +187,25 @@ export function DiscoverScreen({ navigation, route }: Props) {
             </View>
           </Card>
 
+          <Card
+            tone="sunken"
+            testID="discover-compare-card"
+            onPress={() => navigation.navigate('CompareHospitals')}
+            accessibilityLabel={t('discover.compareCard.title')}
+            accessibilityHint={t('discover.compareCard.hint')}
+          >
+            <View style={[styles.row, { columnGap: theme.space[3] }]}>
+              <Icon name="list" size={20} color="primary" />
+              <View style={styles.grow}>
+                <Text variant="bodyStrong">{t('discover.compareCard.title')}</Text>
+                <Text variant="caption" color="textTertiary">
+                  {t('discover.compareCard.subtitle')}
+                </Text>
+              </View>
+              <Icon name="forward" size={18} color="textTertiary" />
+            </View>
+          </Card>
+
           {recent.length === 0 || !isBrowsing ? null : (
             <Section title={t('discover.recent')}>
               <Card padded={false} testID="discover-recent">

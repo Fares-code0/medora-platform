@@ -40,7 +40,6 @@ audit with its triage.
 | `expo-screen-capture` | Its one useful call, `preventScreenCaptureAsync`, sets Android's `FLAG_SECURE` — a native module, so a development build. What it adds over `privacy/PhiPrivacyShield.tsx` (§7) is blocking a *deliberate* screenshot, not the switcher snapshot T-09 asks for. Install it with the first development build |
 | `expo-notifications` | There is no push endpoint and no provider (BE-12). Installing it would let the app request a permission it cannot use |
 | `i18next` | **Still not installed, and now deliberately so rather than by default.** C-09 landed the typed-catalogue pattern from `frontend/src/i18n/` in `src/i18n/`: two locales, one bundle, no async load, and catalogues that are total by type — so the fallback chain, loader and detector i18next would bring are unused, and its plural rules would need their own decision when a message needs one. **One message did need one** — the background-timeout notice names a number of minutes, and Arabic has a singular, a dual, a paucal for 3–10 and the numeral form above that. That decision is `src/i18n/duration.ts`: one formatter, two languages, tested at all six cases, and no general plural machinery for the catalogue to grow around. Revisit if a locale arrives that cannot be expressed this way |
-| `expo-location` | Nothing in v1 needs coordinates. There are no geo columns anywhere in the schema (audit §8), and the maps hand-off works from an address string with no permission at all |
 
 ---
 
@@ -204,6 +203,7 @@ The eleven modules and what backs each:
 | `doctors.ts` | `patient-doctor.controller.ts` | G-01…G-08 |
 | `appointments.ts` | `patient-appointment.controller.ts` (reads, booking, cancel, reschedule requests, slots, visit types) | I-01…I-06 |
 | `hospitals.ts` | the patient hospital-discovery controller (`/patient/hospitals`) | — |
+| `discovery.ts` | `discovery.controller.ts` (`GET /patient/discovery/search`, Compare Hospitals) | OD-10, H-06…H-08 |
 | `notifications.ts` | `notification.controller.ts` | O-01, O-02 |
 | `patient-link.ts` | the patient-link controller (ADR-048: `GET /me/patient-link`, `POST /me/patient-link/code`) | C-11, RA-030.1 |
 | `profile.ts` | `self-profile.controller.ts` | P-01, P-02 |

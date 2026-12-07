@@ -42,30 +42,59 @@ collection and transmission, which is what is described here.
 | Is any of it shared with third parties? | **No.** The app talks to one host, the clinic's API | `configs/env.ts` — one base URL, no second host |
 | Analytics? | **None collected.** The W-05 allow-list exists, but no sink is registered and no provider SDK is installed, so no event leaves the device. Nothing in the catalogue carries an identifier or free text | `utils/analytics.ts`, `package.json` |
 | Crash reports? | **None collected.** The W-04 pipeline exists, but no sink is registered and no provider SDK is installed, so no report leaves the device | `utils/monitoring.ts`, `package.json` |
-| Does the app ask for OS permissions? | **One prompt, and only on iOS**: the Face ID consent alert, the first time a patient who opted in to biometric app-unlock returns to a locked app (D-15). Android's `USE_BIOMETRIC` raises no dialog. The manifests declare four things — see §1.1 | `app.json`, `features/auth/biometrics.ts`, `features/emergency/dial.ts` |
+| Does the app ask for OS permissions? | **Two prompts, both opt-in.** The Face ID consent alert, the first time a patient who opted in to biometric app-unlock returns to a locked app (D-15) — Android's `USE_BIOMETRIC` raises no dialog. And **foreground, approximate location**, only when the patient taps *Nearby hospitals* in Compare Hospitals and then *Continue* on the app's own explanation. See §1.1 | `app.json`, `features/auth/biometrics.ts`, `features/emergency/dial.ts`, `features/hospitals/compare/location.ts` |
 
-One library that can raise a runtime dialog is installed, and it is the
-narrowest of them: `expo-local-authentication`, for biometric app-unlock
+Two libraries that can raise a runtime dialog are installed. The first is
+`expo-local-authentication`, for biometric app-unlock
 (D-15). It returns a yes or a no. It reads no biometric data, stores none, and
 cannot: the template never leaves the phone's secure enclave, and this app
 never sees it.
 
-Every other one is absent — `expo-location`, `expo-notifications`,
-`expo-camera`, `expo-image-picker`, `expo-contacts` — and the first two are
-listed under *deliberately absent* in `docs/ARCHITECTURE.md`: nothing in v1
-needs coordinates, and a notifications library would let the app request a
-permission it cannot use while BE-12 has no provider.
+The second is `expo-location`, for Compare Hospitals → *Nearby hospitals*
+(OD-10: distance is in scope for signed-in comparison). Its terms are in
+`features/hospitals/compare/location.ts`:
+
+- **Foreground only, approximate only.** Android declares
+  `ACCESS_COARSE_LOCATION`; `ACCESS_FINE_LOCATION` and
+  `ACCESS_BACKGROUND_LOCATION` are in `blockedPermissions`, so the merged
+  manifest cannot carry them. iOS declares only
+  `NSLocationWhenInUseUsageDescription`, with
+  `NSLocationDefaultAccuracyReduced` so the system dialog offers approximate
+  location by default (the patient can still choose precise; the app
+  rounds either way). The `expo-location` config plugin is set to add no
+  Always, motion or full-accuracy keys and no background mode, and compiles
+  the motion API out (`expo.location.motionActivityEnabled=false`).
+- **Asked only from the patient's tap**, after the app's own explanation —
+  never on launch, on Discover, or on opening Compare Hospitals. A denial is
+  not re-prompted; the patient can retry, or open Settings once the OS has
+  stopped asking.
+- **One low-accuracy reading, rounded to two decimal places (≈1 km)** before
+  anything else sees it. No watch, no history, nothing written to storage;
+  it lives in the screen's memory and in the in-memory query cache, which
+  the sign-out sweep clears (`discovery` is a PHI query domain).
+- **Sent to one place:** the coarse `near=lat,lng` on
+  `GET /patient/discovery/search`, which computes the distances. The backend
+  states it does not store or log it (`discovery.controller.ts`); no backend
+  test asserts that yet. Never sent to analytics, never logged.
+
+Every other one is absent — `expo-notifications`, `expo-camera`,
+`expo-image-picker`, `expo-contacts` — and a notifications library is listed
+under *deliberately absent* in `docs/ARCHITECTURE.md`: it would let the app
+request a permission it cannot use while BE-12 has no provider.
 
 ### 1.1 What the manifests declare anyway — and why it is a review finding
 
 "No runtime prompt" is not the same as "no permission in the manifest", and a
-store reviewer reads the manifest. `app.json` declares three things:
+store reviewer reads the manifest. `app.json` declares these:
 
 | Declared | Why it is there | Is it used? |
 |---|---|---|
 | `android.permission.CALL_PHONE` | Emergency dialling | **No.** `features/emergency/dial.ts` opens `tel:`, which starts the dialler with the number entered and does **not** place the call — the patient presses the dialler's own button. That is `ACTION_DIAL`, which needs no permission at all. The file's own docblock says the permission is "declared but never used to auto-dial" |
 | `NSFaceIDUsageDescription` | Biometric app-unlock | **Yes**, since D-15. `features/auth/biometrics.ts` invokes it, but only for a patient who turned the setting on — it is opt-in and off by default, so a patient who never opens Security never sees the alert |
 | `android.permission.USE_BIOMETRIC` | The same feature on Android | **Yes**, on the same terms. It is a *normal* permission: it is listed on the Play listing and raises no dialog of its own |
+| `android.permission.ACCESS_COARSE_LOCATION` | Compare Hospitals → Nearby hospitals | **Yes**, opt-in, foreground only. `ACCESS_FINE_LOCATION` and `ACCESS_BACKGROUND_LOCATION` are blocked in the same file |
+| `NSLocationWhenInUseUsageDescription` (en, and ar in `locales/ar.json`) | The same feature on iOS | **Yes**, on the same terms. No `Always` key is declared |
+| `NSLocationDefaultAccuracyReduced` | Makes iOS offer approximate location by default | Not a permission; it narrows the one above |
 | `LSApplicationQueriesSchemes` (`tel`, `maps`, `geo`, `comgooglemaps`) | Checking whether a dialler or a map app exists before offering the button | **Yes.** This is not a permission — it is the iOS allow-list for `canOpenURL`, and it grants no access to data |
 
 **`CALL_PHONE` is still worth a decision before submission, and this document
@@ -98,7 +127,7 @@ advertising or measurement, and this app has no third party.
 | **Identifiers — user ID** | Yes | Yes | App functionality | The account id in the access token |
 | **Sensitive info** | See §6 | — | — | An open question, named rather than answered |
 | Financial info | No | — | — | No billing (ADR-018 §2, `billing: false`) |
-| Location | **No** | — | — | No location library; nothing requests coordinates |
+| Location — coarse | **See §6** | — | App functionality | Only with Nearby on: an approximate position (≈1 km) is sent with one search request so the server can compute distances, and the backend states it is not stored. If that holds, Apple's definition ("collect" means retained beyond servicing the request) suggests **No**; this is a privacy-review decision, recorded in §6 |
 | Contacts | No | — | — | Not read |
 | User content — photos | No | — | — | P-04 is blocked on BE-15; no picker is installed |
 | Search history | No | — | — | The doctor query is sent to the server for that request and stored nowhere |
@@ -129,6 +158,7 @@ not: whether data is **encrypted in transit**, and whether the user can
 | Personal info — Phone number | Yes | No | No | Required |
 | Personal info — User IDs | Yes | No | No | Required |
 | Health and fitness — Health info | Yes | No | **Processed ephemerally on the device** | Required for the clinical screens |
+| Location — Approximate location | **Yes** (see §6) | No | **Processed ephemerally** — sent with one search request, not stored by the server | Optional — only with Nearby hospitals |
 | App activity | No | — | — | — |
 | App info and performance | No | — | — | — |
 | Device or other IDs | No | — | — | — |
@@ -238,7 +268,9 @@ grep.
    shipping without deciding means a reviewer asks first.
    `NSFaceIDUsageDescription` left this list when D-15 landed.
 
-**None of the four is a reason to delay the parts that are answerable**, which
+**Approximate location for Nearby hospitals — a privacy-review decision.** The app sends a coarse position (two decimal places) with `GET /patient/discovery/search` only after the patient chose Nearby and allowed location. Whether the store forms answer "collected" depends on the backend not retaining it, which `discovery.controller.ts` states but no backend test asserts. A privacy reviewer should confirm the backend behaviour and choose the §2 and §3 answers before submission.
+
+**None of these is a reason to delay the parts that are answerable**, which
 is why the tables above are complete and these are listed separately.
 
 ---
@@ -255,7 +287,7 @@ Any of these changes the declaration, and each is a row that is currently open:
 | Profile photo upload | **P-04**, BE-15 | User content — photos, plus a camera or library permission |
 | Health records, labs, prescriptions | **J-\***, ADR-031 | No new category — the *Health* row already covers it — but it widens what is read |
 | A durable preference store (MMKV) | C-04 note | Moves three values out of "ephemeral" |
-| Location, ever | Q-05, **AD-3** | A Location row, and a permission |
+| Location, ever | Q-05, **AD-3** | A Location row, and a permission — **done for Compare Hospitals → Nearby (approximate, foreground)**; precise or background location would need this document again |
 | A device passcode fallback on the biometric prompt | D-15 | Nothing on the form, but it would undo the control: the OS passcode unlocks a phone that is already unlocked. `biometrics.ts` sets `disableDeviceFallback` for that reason |
 
 ---

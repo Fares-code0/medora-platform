@@ -94,7 +94,7 @@ names the dependency — it does not invent a plausible path.
 | Departments list | `doctorService.listDepartments` | `GET /patient/hospitals/:id` departments (proposed, §5; supersedes `GET /public/departments`) | administration (M23) | `departments` | 🟡 **BE-11** |
 | `DepartmentScreen` | `doctorService.search({ departmentId })` | `GET /patient/doctors?departmentId=` | doctors (M12) | `doctors`, `departments` | ✅ **LIVE** — BE-04's projection serves the list itself (H-05). The row above is why the screen is still 🟨 on the checklist: the way IN is the department list, which is not |
 | `tel:` + maps hand-off | `features/emergency/dial.ts` | — | — | — | ✅ frontend only |
-| Multi-hospital search, distance | — | `GET /patient/discovery/search`, `GET /patient/hospitals` (proposed, `docs/multi-hospital/API_CONTRACT_CHANGES.md` §5; supersedes the public `GET /public/organizations`, API-P01) | — | — | ⬜ **H-06, H-07, H-08, Q-05** — signed-in hospital search and comparison, **including distance**, are in scope (DR-09, OD-10, 2026-10-07 Multi-Hospital FINAL). Never signed out |
+| Multi-hospital search, distance | `CompareHospitalsScreen` → `discoveryService.search` | `GET /patient/discovery/search` (`discovery.controller.ts`, contract §5) | discovery | `discovery` | 🟨 **H-06, H-07, Q-05** — Compare Hospitals (Discover → Compare hospitals): search, hospital filter, next free slot, coverage under the patient's own policy, and opt-in **distance** from a coarse, foreground position sent as `near` (STORE_PRIVACY §1). **H-08 ratings/reviews** wait on DSC-03 (`rating` is always null on the server). Never signed out |
 
 ---
 
