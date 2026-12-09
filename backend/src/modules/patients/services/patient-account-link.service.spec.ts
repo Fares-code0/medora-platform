@@ -62,11 +62,40 @@ describe('issueCode digest collision (#87)', () => {
     expect(record).toHaveBeenCalledTimes(1);
   });
 
-  it('is bounded: persistent collisions end the loop with the original error', async () => {
+  it('is bounded: persistent collisions end in a 503 service_unavailable, not a 500', async () => {
     const replaceCode = vi.fn().mockRejectedValue(codeCollision());
     const { service } = build(replaceCode);
 
-    await expect(service.issueCode(user)).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+    await expect(service.issueCode(user)).rejects.toMatchObject({
+      status: 503,
+      code: 'service_unavailable',
+    });
     expect(replaceCode).toHaveBeenCalledTimes(3);
+  });
+
+  it('retries a one_live_per_user violation (a concurrent issue for the same account) and then succeeds', async () => {
+    const replaceCode = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'test',
+          meta: { modelName: 'PatientAccountLinkCode', target: ['user_id'] },
+        }),
+      )
+      .mockResolvedValue(undefined);
+    const { service } = build(replaceCode);
+
+    const view = await service.issueCode(user);
+    expect(view.code).toMatch(/^[A-Z2-9]{8}$/);
+    expect(replaceCode).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry an error that is not a unique violation', async () => {
+    const replaceCode = vi.fn().mockRejectedValue(new Error('connection lost'));
+    const { service } = build(replaceCode);
+
+    await expect(service.issueCode(user)).rejects.toThrow('connection lost');
+    expect(replaceCode).toHaveBeenCalledTimes(1);
   });
 });
