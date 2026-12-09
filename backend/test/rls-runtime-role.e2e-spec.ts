@@ -265,7 +265,9 @@ describe('platform, patient and system scopes', () => {
 
   it('lets a patient see themselves and nobody else', async () => {
     expect(await visiblePatients({ scope: 'patient', patientId: ids.patientB })).toEqual([ids.patientB]);
-    expect(await visibleRecords({ scope: 'patient', patientId: ids.patientB })).toEqual([ids.recordB]);
+    // #84 (pending owner confirmation): no patient-scope reader of hospital_medical_records exists, so a
+    // patient reads none, not even their own (migration 20261208100000).
+    expect(await visibleRecords({ scope: 'patient', patientId: ids.patientB })).toEqual([]);
   });
 
   it('gives an explicit system scope (background jobs) every row', async () => {
