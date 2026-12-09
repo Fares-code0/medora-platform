@@ -171,3 +171,21 @@ Reuse only, no new model: `doctor_employments` (hospital context), `hospital_med
 - Web admin queue now shows a blank where the visit reason was (`QueueSection.tsx`); decide whether to hide the field in the UI (not edited here).
 - Not run here: the `medora_test`-only RLS specs and the Windows-path `runtime-role-coverage` spec (lead runs them).
 - Owner decisions O1–O10 gate everything marked OPEN; none is implemented.
+
+
+## 14. Owner decision addendum — remaining exposure questions (2026-12-09)
+
+The owner has now selected the following policy directions. They supersede the corresponding OPEN question as a product direction, but do not by themselves authorize new routes, broader database policies, migrations, or deployment.
+
+| Item | Owner decision | Implementation boundary / unresolved detail |
+|---|---|---|
+| O5 — Doctor care relationship | **A: only patients with a valid therapeutic relationship** | Hospital employment alone is insufficient. The authoritative qualifying relationships (e.g. active assignment, current appointment, active order/referral), termination/revocation semantics, and historical access rule must be specified and tested before replacing current reach. Do not invent a relationship from mere hospital membership. |
+| O6 — Nurse | **A: assigned patients and assigned tasks only** | No department-wide or hospital-wide chart access. The task/assignment source of truth, assignment lifecycle, and minimum field set must be defined; no nurse access is widened until then. |
+| O7 — Laboratory | **A: assigned lab orders only** | Limit access to assigned orders and the minimum lab-processing fields. The assignment model, permitted write transitions, and exact field projection remain implementation requirements; no general chart access. |
+| O8 — Pharmacy | **A: assigned prescriptions only, plus dispensing status** | No general patient-chart access. Define prescription assignment, dispensing-state transitions, and the minimum fields required for dispensing before implementation. |
+| O9 — Hospital/Platform Admin exceptional clinical access | **B: two-admin approval with audit** | This conflicts with the current ADR-047/ADR-053/ADR-059 Exceptional Access path, which uses an independent approval by the target hospital's admin. Treat the owner's two-admin direction as the intended future rule, but keep the current restrictive implementation unchanged until a separate reviewed design defines two distinct eligible approvers, requester/approver separation, platform-admin participation, failure/timeout behavior, audit events, and the database/API enforcement. Emergency Override (EMERGENCY) is a separate mechanism and is not changed by this decision. |
+| O10 — Reception queue reason | **B: general category only** | Do not expose free-text visit reasons. A controlled, front-desk-safe category vocabulary and mapping must be designed; do not infer categories from existing free text. |
+| Patient instructions | **A: separate section published by a doctor** | Use a new patient-instruction resource, not appointments.notes or prescriptions.instructions. Patient visibility requires explicit publication metadata (published_at, published_by) and withdrawal support as already sketched in §5. A doctor publication action and care-relationship check must be specified; nothing is built or exposed by this decision. |
+| Allergies and medications | **D: decide separately by data type; keep both denied for now** | No patient route, RLS allowance, backfill, or UI exposure is authorized. Each category needs its own owner/clinical decision and field-level contract. |
+
+**Status:** policy direction recorded. O5–O8 and O10 require detailed relationship/assignment/category contracts before implementation. O9 requires reconciliation with the existing single-approver Exceptional Access design before any change. Patient instructions remain a future separate publication workflow. Allergies and medications remain denied to patient scope.
