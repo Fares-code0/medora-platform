@@ -150,27 +150,34 @@ Reuse only, no new model: `doctor_employments` (hospital context), `hospital_med
 - Residual exposure (OPEN O5): any doctor employed at the patient's hospital can open any registered patient's chart, whether or not a relationship exists. This is the largest gap against the governing rule.
 - The queue visit reason column itself remains stored in `queue_entries`; only the API stops returning it. DB-level gating is ADR-053's.
 
-## 12. Outstanding owner decisions
+## 12. Resolved policy directions and pending implementation contracts
 
-| ID | Decision needed |
-|---|---|
-| O1 | Patient instructions: authoring, publication/approval, retraction (§5) |
-| O2 | Lab-result release policy (ADR-031); whether `testName` is visible before release (Q3) |
-| O3 | Blood type: may it be "unknown" (nullable column + client changes), is it publishable to the patient, patient edit (Q2). Today a doctor must select a group at registration and it is shown to the patient |
-| O4 | `appointments.notes` and staff-typed `appointment_events.reason` visible to the patient (Q1) |
-| O5 | Definition of a valid doctor care relationship (assignment / appointment / order / referral) to replace hospital-wide reach, and whether past clinicians keep read access |
-| O6 | Nurse: a task/assignment model, then the assigned-patient rule |
-| O7 | Laboratory: which orders a lab user may process and which patient fields they may see |
-| O8 | Pharmacy: dispensing data model and which prescriptions are in scope |
-| O9 | Hospital/Platform Admin clinical summaries under the EXCEPTIONAL grant (Q5) |
-| O10 | Queue visit reason: whether a non-clinical, front-desk-safe category should replace the free text |
+The owner decisions recorded on 2026-12-09 resolve the policy direction for O1, O2 and O5–O10. They do **not** authorize implementation or relax any existing access control. O3 and O4 remain open owner decisions.
 
-## 13. Production rollout pending
+| ID | Policy direction / remaining work | Status |
+|---|---|---|
+| O1 — Patient instructions | A separate section published by a doctor; publication provenance and withdrawal semantics remain to be specified. | Policy resolved; implementation contract pending |
+| O2 — Lab-result release | Governed by ADR-031's 2026-12-09 owner decisions; ADR-031 remains PROPOSED pending clinical/product approval. | Policy direction recorded; clinical approval pending |
+| O3 — Blood type | Whether unknown/null is supported, whether patient publication is permitted, and whether patients may edit it. | Owner decision still open |
+| O4 — Appointment notes/reasons | Whether `appointments.notes` and staff-entered `appointment_events.reason` may be patient-visible. | Owner decision still open |
+| O5 — Doctor care relationship | Only patients with a valid therapeutic relationship; qualifying relationship sources, termination/revocation and historical access remain to be specified. | Policy resolved; implementation contract pending |
+| O6 — Nurse | Assigned patients and assigned tasks only; assignment source of truth, lifecycle and minimum field set remain to be specified. | Policy resolved; implementation contract pending |
+| O7 — Laboratory | Assigned lab orders only, with the minimum patient/order fields needed for lab processing; exact allowlist, assignment source and permitted write transitions remain to be specified. | Policy resolved (A+C); implementation contract pending |
+| O8 — Pharmacy | Assigned prescriptions only, with the minimum prescription fields needed for dispensing and dispensing-status handling; exact allowlist, assignment source and state transitions remain to be specified. | Policy resolved (A+C); implementation contract pending |
+| O9 — Exceptional clinical summaries | Two distinct admin approvals with audit are the required future policy direction; current single-admin behavior remains unchanged pending a reviewed replacement design. | Policy resolved; implementation contract pending |
+| O10 — Reception queue reason | General front-desk-safe category only; vocabulary and safe mapping remain to be designed. | Policy resolved; implementation contract pending |
 
-- Deploy the API change; no migration, no data change, no flag. Rollback is a revert.
-- Web admin queue now shows a blank where the visit reason was (`QueueSection.tsx`); decide whether to hide the field in the UI (not edited here).
-- Not run here: the `medora_test`-only RLS specs and the Windows-path `runtime-role-coverage` spec (lead runs them).
-- Owner decisions O1–O10 gate everything marked OPEN; none is implemented.
+The 2026-12-09 owner record also keeps allergies and medications denied to patient scope pending separate decisions by data type. No patient route, RLS allowance, backfill, or UI exposure is authorized. See the owner-decision register below and ADR-054 §14.
+
+## 13. Implementation and rollout status
+
+Owner policy directions are recorded, but implementation is not thereby approved. Track each item in one of three states:
+
+- **Policy Resolved:** the owner has selected the policy direction.
+- **Implementation Pending:** the technical/clinical contract, field allowlist, assignment model, lifecycle, API/database enforcement, and tests still require design and review.
+- **Not Yet Decided:** the owner has not selected a policy direction (currently O3 and O4 in this section).
+
+No new patient/staff route, field exposure, RLS allowance, migration, backfill, API behavior change, UI exposure, or deployment is authorized by this decision record. Existing restrictive behavior remains in force. Deployment and restricted-runtime verification are separate gates; no deployment is implied here.
 
 
 ## 14. Owner decision addendum — remaining exposure questions (2026-12-09)
@@ -181,11 +188,11 @@ The owner has now selected the following policy directions. They supersede the c
 |---|---|---|
 | O5 — Doctor care relationship | **A: only patients with a valid therapeutic relationship** | Hospital employment alone is insufficient. The authoritative qualifying relationships (e.g. active assignment, current appointment, active order/referral), termination/revocation semantics, and historical access rule must be specified and tested before replacing current reach. Do not invent a relationship from mere hospital membership. |
 | O6 — Nurse | **A: assigned patients and assigned tasks only** | No department-wide or hospital-wide chart access. The task/assignment source of truth, assignment lifecycle, and minimum field set must be defined; no nurse access is widened until then. |
-| O7 — Laboratory | **A: assigned lab orders only** | Limit access to assigned orders and the minimum lab-processing fields. The assignment model, permitted write transitions, and exact field projection remain implementation requirements; no general chart access. |
-| O8 — Pharmacy | **A: assigned prescriptions only, plus dispensing status** | No general patient-chart access. Define prescription assignment, dispensing-state transitions, and the minimum fields required for dispensing before implementation. |
+| O7 — Laboratory | **A + C: assigned lab orders only, with the minimum data needed for lab processing** | No general patient-chart access. The exact patient/order field allowlist, assignment source of truth and lifecycle, and permitted write transitions remain implementation requirements; no broader access is implied. |
+| O8 — Pharmacy | **A + C: assigned prescriptions only, with the minimum data needed for dispensing and dispensing-status handling** | No general patient-chart access. The exact prescription field allowlist, assignment source of truth and lifecycle, and dispensing-state transitions remain implementation requirements; no broader access is implied. |
 | O9 — Hospital/Platform Admin exceptional clinical access | **B: two-admin approval with audit** | This conflicts with the current ADR-047/ADR-053/ADR-059 Exceptional Access path, which uses an independent approval by the target hospital's admin. Treat the owner's two-admin direction as the intended future rule, but keep the current restrictive implementation unchanged until a separate reviewed design defines two distinct eligible approvers, requester/approver separation, platform-admin participation, failure/timeout behavior, audit events, and the database/API enforcement. Emergency Override (EMERGENCY) is a separate mechanism and is not changed by this decision. |
 | O10 — Reception queue reason | **B: general category only** | Do not expose free-text visit reasons. A controlled, front-desk-safe category vocabulary and mapping must be designed; do not infer categories from existing free text. |
 | Patient instructions | **A: separate section published by a doctor** | Use a new patient-instruction resource, not appointments.notes or prescriptions.instructions. Patient visibility requires explicit publication metadata (published_at, published_by) and withdrawal support as already sketched in §5. A doctor publication action and care-relationship check must be specified; nothing is built or exposed by this decision. |
 | Allergies and medications | **D: decide separately by data type; keep both denied for now** | No patient route, RLS allowance, backfill, or UI exposure is authorized. Each category needs its own owner/clinical decision and field-level contract. |
 
-**Status:** policy direction recorded. O5–O8 and O10 require detailed relationship/assignment/category contracts before implementation. O9 requires reconciliation with the existing single-approver Exceptional Access design before any change. Patient instructions remain a future separate publication workflow. Allergies and medications remain denied to patient scope.
+**Status:** policy directions recorded. O5–O8 and O10 require detailed relationship/assignment/category contracts before implementation. O9's two-admin requirement is a future implementation requirement; it conflicts with the current single-admin Exceptional Access path, which remains unchanged until a separately reviewed design is approved. Patient instructions remain a future separate publication workflow. Allergies and medications remain denied to patient scope. No implementation, route, field exposure, RLS change, migration, backfill, or deployment is authorized by this addendum.
