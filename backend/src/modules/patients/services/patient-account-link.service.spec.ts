@@ -62,11 +62,28 @@ describe('issueCode digest collision (#87)', () => {
     expect(record).toHaveBeenCalledTimes(1);
   });
 
-  it('is bounded: persistent collisions end the loop with the original error', async () => {
+  it('is bounded: persistent collisions end in a 503 service_unavailable, not a 500', async () => {
     const replaceCode = vi.fn().mockRejectedValue(codeCollision());
     const { service } = build(replaceCode);
 
-    await expect(service.issueCode(user)).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+    await expect(service.issueCode(user)).rejects.toMatchObject({
+      status: 503,
+      code: 'service_unavailable',
+    });
     expect(replaceCode).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not retry a one_live_per_user violation', async () => {
+    const replaceCode = vi.fn().mockRejectedValue(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { modelName: 'PatientAccountLinkCode', target: ['user_id'] },
+      }),
+    );
+    const { service } = build(replaceCode);
+
+    await expect(service.issueCode(user)).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+    expect(replaceCode).toHaveBeenCalledTimes(1);
   });
 });

@@ -42,6 +42,13 @@ import { deriveLinkCodeKey, hashLinkCode } from '../src/modules/patients/service
 import { runAsSystem, runWithTenantContext } from '../src/shared/database';
 import { JobRegistry } from '../src/shared/jobs';
 
+// Test seam for #87: the real generator unless a test queues forced codes.
+const forcedCodes = vi.hoisted(() => ({ queue: [] as string[] }));
+vi.mock('../src/modules/patients/services/link-code', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/modules/patients/services/link-code')>();
+  return { ...actual, generateLinkCode: () => forcedCodes.queue.shift() ?? actual.generateLinkCode() };
+});
+
 const PREFIX = '/api/v1';
 const PASSWORD = 'Medora123!';
 const TAG = 'lnk';
@@ -332,6 +339,38 @@ describe('POST /me/patient-link/code', () => {
 
     const fresh = await link(adminA, records[0]!.publicId, second.code);
     expect(fresh.status).toBe(200);
+  });
+
+  it('draws a fresh code when the first one collides with a spent row (#87)', async () => {
+    await unlinkAll();
+    const spentOwner = await patientAccount('collide-spent');
+    const pat = await patientAccount('collide-issue');
+    // The first generated code is forced to 'AAAAAAAA' (vi.mock seam above); a spent row (kept by
+    // design) already holds its digest, so the first insert trips the global
+    // unique code_hash index.
+    const collidingHash = sha256('AAAAAAAA');
+    await harness.prisma.patientAccountLinkCode.create({
+      data: {
+        userId: spentOwner.userId,
+        codeHash: collidingHash,
+        expiresAt: new Date(Date.now() + 60_000),
+        usedAt: new Date(Date.now() + 5_000),
+      },
+    });
+    forcedCodes.queue.push('AAAAAAAA');
+    try {
+      const { code } = await issue(pat.token);
+      expect(forcedCodes.queue).toHaveLength(0);
+      expect(code).not.toBe('AAAAAAAA');
+      expect(code).toMatch(CODE_RE);
+      const rows = await harness.prisma.patientAccountLinkCode.findMany({
+        where: { userId: pat.userId },
+      });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.codeHash).toBe(sha256(code));
+    } finally {
+      forcedCodes.queue.length = 0;
+    }
   });
 });
 

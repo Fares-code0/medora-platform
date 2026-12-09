@@ -32,7 +32,7 @@
  * document number is accepted by the schema, so none can be stored.
  */
 
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
@@ -153,10 +153,21 @@ export class PatientAccountLinkService {
       try {
         await this.links.replaceCode(user.id, hashLinkCode(code, this.codeKey), expiresAt);
       } catch (error) {
-        // Another account's live code shares this digest (or a concurrent
-        // issue for this account won the one-live-code index). Draw again.
-        if (isUniqueViolation(error) && attempt < ISSUE_ATTEMPTS) continue;
-        throw error;
+        // Only a digest collision is retried (the global unique `code_hash`
+        // index also holds spent rows, so it can trip on a code no live row
+        // has). Each attempt is a fresh transaction in `replaceCode`. A
+        // `one_live_per_user` violation (a concurrent issue for this account)
+        // is a different race and is not retried. Nothing here logs the
+        // code or its digest.
+        if (!isUniqueViolation(error, 'code_hash')) throw error;
+        if (attempt >= ISSUE_ATTEMPTS) {
+          throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+            message: 'Service unavailable',
+            code: 'service_unavailable',
+            detail: 'A link code could not be generated. Try again.',
+          });
+        }
+        continue;
       }
 
       // Never the code, never its digest: the ledger records that one was
