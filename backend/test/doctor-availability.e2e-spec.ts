@@ -551,13 +551,18 @@ describe('PUT /me/availability — stranded appointments (BR-DEC-005)', () => {
 describe('/me/time-off (§3.9)', () => {
   it('books a block and lists it', async () => {
     const token = await seedDoctor('timeoff');
+    // Relative to now: `GET /me/time-off` lists only blocks that have not
+    // ended (`endsAt >= now`), so a fixed calendar window stops being listed
+    // once it is in the past (this test failed from 2026-12-08 on).
+    const day = 24 * 60 * 60 * 1000;
+    const start = new Date(Math.floor(Date.now() / day) * day + 30 * day);
 
     const created = await request(harness.server)
       .post(TIME_OFF)
       .set('Authorization', `Bearer ${token}`)
       .send({
-        from: '2026-12-01T00:00:00.000Z',
-        to: '2026-12-08T00:00:00.000Z',
+        from: start.toISOString(),
+        to: new Date(start.getTime() + 7 * day).toISOString(),
         kind: 'vacation',
         mode: 'block-new',
       });
