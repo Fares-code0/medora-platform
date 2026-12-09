@@ -2710,6 +2710,24 @@ Two more are decision-independent and **not** built, because they belong to the 
 
 ---
 
+
+### Owner decision record — 2026-12-09 (release direction; not clinical approval)
+
+The project owner selected the following direction:
+
+| Topic | Owner decision | Contract / safety interpretation |
+|---|---|---|
+| Release gate | **Explicit doctor approval** (R-C-style hold-all direction) | Every patient-visible result requires an explicit, attributable release decision. A lab review/read receipt, result completion, result availability, notification, or non-null result is not a release decision. |
+| Accountable clinician | **The patient's responsible/treating physician** | The responsible physician is accountable for the release decision; this is not automatically the ordering clinician unless that clinician is also the responsible physician. The exact authoritative relationship and reassignment/fallback rules must be defined before implementation. |
+| No approval | **Keep hidden** | No automatic release after a timeout and no implicit approval. The result remains absent from patient-readable routes until a valid release decision exists. |
+| Critical results | **Separate urgent protocol** | Critical results must follow a dedicated clinically approved urgent protocol. This selection does not itself authorize immediate patient release. Recipients, escalation timing, coverage when the responsible physician is unavailable, patient communication, and the release gate within the protocol remain to be specified and clinically approved. |
+| Correction of a released result | **Temporarily withdraw/hide pending approval of the correction** | A corrected result must not remain visible as if current while the correction is awaiting approval. Preserve audit history; do not overwrite or erase the original clinical record. The corrected version requires an explicit approval before patient visibility resumes. |
+| Patient-visible result fields | **Value, unit, reference range** | Do not expose interpretation, clinical indication, flags, critical markers, reviewer identity/notes, or other clinical columns under this decision. Any patient-facing explanation is a separate approved field/workflow. |
+| Patient notification | **In-app + push** | A notification announces availability only after the release gate is satisfied. Notification delivery or a deep-link ID never grants access; the destination route and RLS must independently authorize the released row. |
+| Historical results | **No backfill** | Existing results are not automatically released or bulk-backfilled. They remain hidden unless a separately approved, attributable per-result process is defined. |
+
+**Status and boundary:** ADR-031 remains **PROPOSED — PENDING CLINICAL/PRODUCT APPROVAL**. These owner selections establish the intended product direction, not clinical sign-off, regulatory approval, implementation authorization, a release-state migration, RLS widening, API route creation, or patient release. Patient clinical-result rows remain denied. Before ADR-031 can be accepted, the clinical lead must approve the urgent critical-result protocol, define the responsible-physician relationship and coverage/escalation rules, confirm the correction workflow and notification timing, and resolve the remaining RA-031.1 scope (allergies, medications, immunisations, visit notes). No historical result backfill is authorized.
+
 ## ADR-032 — `patient-app` Is the Fifth Integration Branch
 
 **Status:** Accepted · **Origin:** `patient-app/PATIENT_APP_AUDIT.md` §17 (AD-6), checklist A-06
