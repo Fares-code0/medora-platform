@@ -22,6 +22,7 @@ import { createGate, waitUntil } from './support/barrier';
 import { orderTest, post as labPost, specimenBody } from './support/lab-fixture';
 import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
 import { body as mailBody } from './support/smtp-sink';
+import { FUTURE_MONDAY } from './support/future-dates';
 
 /**
  * ADR-055 — ETag on reads, If-Match on writes (owner decision 8).
@@ -42,7 +43,6 @@ const AVAILABILITY = '/api/v1/me/availability';
 const RECORDS = '/api/v1/medical-records';
 const PASSWORD = 'Medora123!';
 
-const FUTURE_MONDAY = '2027-03-01';
 const slot = (time: string): string => `${FUTURE_MONDAY}T${time}:00.000Z`;
 
 interface Doctor {

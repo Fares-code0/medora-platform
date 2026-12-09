@@ -19,6 +19,7 @@ import {
   testEmail,
   deleteWithDependents,
 } from './support/auth-app';
+import { FUTURE_MONDAY, addDays } from './support/future-dates';
 
 /**
  * The doctor's appointment book (RM M11.1–M11.4, M11.11 — API §5).
@@ -95,9 +96,8 @@ interface Page<T> {
 
 /**
  * A Monday well clear of "today", so the slot-date gate is unambiguous
- * whatever day the suite runs on. 2027-03-01 is a Monday.
+ * whatever day the suite runs on. FUTURE_MONDAY (test/support/future-dates.ts) is a Monday.
  */
-const FUTURE_MONDAY = '2027-03-01';
 const slot = (day: string, time: string): string => `${day}T${time}:00.000Z`;
 
 /** Nine to five, Monday to Friday, with an hour of lunch. */
@@ -280,9 +280,9 @@ describe('POST /appointments (§5.3) — booking and the conflict rules', () => 
     const doctor = await seedDoctor('closed');
     const patientId = await seedPatient(doctor.token);
 
-    // 2027-03-06 is the Saturday of that week.
+    // FUTURE_MONDAY + 5 days is the Saturday of that week.
     const response = await book(doctor.token, patientId, {
-      dateTime: slot('2027-03-06', '10:00'),
+      dateTime: slot(addDays(FUTURE_MONDAY, 5), '10:00'),
     });
 
     expect(response.status).toBe(409);
@@ -451,7 +451,7 @@ describe('GET /appointments (§5.1) — the book', () => {
     );
     const nextDay = dataOf<Page<AppointmentView>>(
       await request(harness.server)
-        .get(`${APPOINTMENTS}?view=day&date=2027-03-02`)
+        .get(`${APPOINTMENTS}?view=day&date=${addDays(FUTURE_MONDAY, 1)}`)
         .set('Authorization', `Bearer ${doctor.token}`),
     );
 

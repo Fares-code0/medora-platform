@@ -26,6 +26,7 @@ import {
   fixtureHospital,
 } from './support/auth-app';
 import { createGate, scheduleLockWaiters, waitUntil } from './support/barrier';
+import { FUTURE_MONDAY } from './support/future-dates';
 
 /**
  * BE-1 — booking is atomic per doctor.
@@ -59,8 +60,7 @@ const APPOINTMENTS = '/api/v1/appointments';
 const AVAILABILITY = '/api/v1/me/availability';
 const PASSWORD = 'Medora123!';
 
-/** 2027-03-01 is a Monday, well clear of "today". */
-const FUTURE_MONDAY = '2027-03-01';
+/** FUTURE_MONDAY (test/support/future-dates.ts) is a Monday, well clear of "today". */
 const slot = (time: string): string => `${FUTURE_MONDAY}T${time}:00.000Z`;
 
 function week(): unknown[] {
