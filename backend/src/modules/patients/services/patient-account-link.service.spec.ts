@@ -73,17 +73,29 @@ describe('issueCode digest collision (#87)', () => {
     expect(replaceCode).toHaveBeenCalledTimes(3);
   });
 
-  it('does not retry a one_live_per_user violation', async () => {
-    const replaceCode = vi.fn().mockRejectedValue(
-      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
-        code: 'P2002',
-        clientVersion: 'test',
-        meta: { modelName: 'PatientAccountLinkCode', target: ['user_id'] },
-      }),
-    );
+  it('retries a one_live_per_user violation (a concurrent issue for the same account) and then succeeds', async () => {
+    const replaceCode = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+          code: 'P2002',
+          clientVersion: 'test',
+          meta: { modelName: 'PatientAccountLinkCode', target: ['user_id'] },
+        }),
+      )
+      .mockResolvedValue(undefined);
     const { service } = build(replaceCode);
 
-    await expect(service.issueCode(user)).rejects.toBeInstanceOf(Prisma.PrismaClientKnownRequestError);
+    const view = await service.issueCode(user);
+    expect(view.code).toMatch(/^[A-Z2-9]{8}$/);
+    expect(replaceCode).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not retry an error that is not a unique violation', async () => {
+    const replaceCode = vi.fn().mockRejectedValue(new Error('connection lost'));
+    const { service } = build(replaceCode);
+
+    await expect(service.issueCode(user)).rejects.toThrow('connection lost');
     expect(replaceCode).toHaveBeenCalledTimes(1);
   });
 });

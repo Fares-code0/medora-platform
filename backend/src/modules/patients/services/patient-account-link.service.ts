@@ -153,13 +153,13 @@ export class PatientAccountLinkService {
       try {
         await this.links.replaceCode(user.id, hashLinkCode(code, this.codeKey), expiresAt);
       } catch (error) {
-        // Only a digest collision is retried (the global unique `code_hash`
-        // index also holds spent rows, so it can trip on a code no live row
-        // has). Each attempt is a fresh transaction in `replaceCode`. A
-        // `one_live_per_user` violation (a concurrent issue for this account)
-        // is a different race and is not retried. Nothing here logs the
-        // code or its digest.
-        if (!isUniqueViolation(error, 'code_hash')) throw error;
+        // Another code (live or spent: the global unique `code_hash` index
+        // keeps spent rows) shares this digest, or a concurrent issue for
+        // this account won the one-live-code index. Draw again; each attempt
+        // is a fresh transaction in `replaceCode`. Once the attempts are
+        // spent, a retryable 503 instead of the raw unique violation (#87).
+        // Nothing here logs the code or its digest.
+        if (!isUniqueViolation(error)) throw error;
         if (attempt >= ISSUE_ATTEMPTS) {
           throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
             message: 'Service unavailable',
