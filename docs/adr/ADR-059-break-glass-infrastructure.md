@@ -262,3 +262,16 @@ regardless.
   the record's child tables (notes, diagnoses, medications on the record). Narrowing those further is a
   category-taxonomy decision.
 - No API contract change; no client change needed.
+
+
+## Owner decision addendum — Exceptional Access approval direction (2026-12-09)
+
+The owner selected **two-admin approval with audit** for exceptional access to clinical summaries (ADR-054 O9). This is a future policy direction and conflicts with the currently implemented Exceptional Access path, which requires an independent approval by the target hospital's admin. The current API/database behavior must therefore remain unchanged until a separate reviewed implementation design resolves:
+
+- two distinct, eligible approvers and whether both must be active Hospital Admins of the target hospital;
+- requester/approver separation and whether a Platform Admin may participate;
+- whether the two approvals are sequential or independent, and the pending/declined/timeout/revocation state machine;
+- audit events for each approval and every subsequent read;
+- matching API guards and database lifecycle/RLS enforcement.
+
+This decision applies to **EXCEPTIONAL access only**. It does not alter the Emergency Override (EMERGENCY) path, including its doctor eligibility, 30-minute cap, or post-event review rules. No access is widened by this addendum. The existing single-admin path remains in force until the replacement is reviewed, implemented, tested under the restricted runtime role, and separately approved for deployment.
