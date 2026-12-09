@@ -989,7 +989,13 @@ describe('patient scope (#69): no write to the clinical tree', () => {
     expect(row?.user_id).toBeNull();
   });
 
-  it.each(TABLES.filter((t) => t.kind === 'identity').map((t) => [t.name, t] as const))(
+  // #84: patient_chronic_conditions is clinical history, denied to patient scope on read
+  // (test/rls-patient-scope-read-deny.e2e-spec.ts).
+  it.each(
+    TABLES.filter((t) => t.kind === 'identity' && t.name !== 'patient_chronic_conditions').map(
+      (t) => [t.name, t] as const,
+    ),
+  )(
     '%s: the patient still reads its own rows',
     async (_name, table) => {
       expect(await attempt(patientCtx, select(table).sql, select(table).params)).toEqual(ONE_ROW);
