@@ -176,12 +176,25 @@ describe('D-07 — nothing can act while the period is unset', () => {
 
   it('deletes no application row', async () => {
     const tables = ['hospital_medical_records', 'patients', 'job_dead_letters', 'job_schedule_leases', 'idempotency_records', 'domain_events', 'notifications'];
-    const count = async () =>
-      Promise.all(tables.map(async (t) => Number((await db.owner.query<{ n: string }>(`SELECT count(*) AS n FROM ${t}`)).rows[0]?.n)));
-    const before = await count();
-    for (const category of ['clinical_records', 'job_dead_letters', 'domain_events', 'notifications', 'idempotency_records']) {
-      await dryRun({ scope: 'system' }, category, `nd-${randomUUID()}`, FUTURE);
-    }
-    expect(await count()).toEqual(before);
+    // Measured on the dry runs' own transaction, not by counting whole tables:
+    // the other spec files share this database and insert into these tables
+    // concurrently, so a before/after count drifts (CI on #240: 2 -> 3).
+    // `pg_stat_xact_user_tables` reports what THIS transaction deleted and
+    // updated, including inside the SECURITY DEFINER dry-run function, and
+    // nothing done by any other session.
+    const touched = await db.as({ scope: 'system' }, async (client) => {
+      for (const category of ['clinical_records', 'job_dead_letters', 'domain_events', 'notifications', 'idempotency_records']) {
+        await client.query('SELECT public.retention_dry_run($1, $2, $3)', [category, `nd-${randomUUID()}`, FUTURE]);
+      }
+      const { rows } = await client.query<{ relname: string; deleted: string; updated: string }>(
+        `SELECT relname, n_tup_del AS deleted, n_tup_upd AS updated
+           FROM pg_stat_xact_user_tables
+          WHERE schemaname = 'public' AND relname = ANY($1::text[])`,
+        [tables],
+      );
+      return rows.map((row) => ({ table: row.relname, deleted: Number(row.deleted), updated: Number(row.updated) }));
+    });
+    expect(touched.map((row) => row.table).sort()).toEqual([...tables].sort());
+    expect(touched.filter((row) => row.deleted !== 0 || row.updated !== 0)).toEqual([]);
   });
 });
