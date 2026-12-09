@@ -22,6 +22,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { contextStatement, installContextKey } from './support/context-key';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { RESCHEDULE_REQUEST_EXPIRED_REASON } from '../src/modules/appointments/services/patient-appointment.policy';
 import type { TenantScope } from '../src/shared/database';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
@@ -419,13 +420,51 @@ describe('the all-scope terminal-state guard (#86)', () => {
 
   it('admits an updated_at touch and the ON DELETE SET NULL of its users', async () => {
     expect(await attempt(system, `UPDATE appointment_reschedule_requests SET updated_at = now() WHERE id = $1`, [id.approved])).toEqual(OK1);
-    // The referential action itself, run by the owner on a disposable user, proves the guard lets it through.
+    // The referential action itself, run by the owner on a disposable user, proves the guard lets it through
+    // on a decided row that names the user as requester and decider.
     const spare = randomUUID();
     await seedUser(spare, 'spr');
-    await owner.query('UPDATE appointment_reschedule_requests SET requested_by = $2 WHERE id = $1', [id.pending, spare]);
+    await owner.query('ALTER TABLE appointment_reschedule_requests DISABLE TRIGGER appointment_reschedule_requests_b_transition_guard');
+    try {
+      await owner.query('UPDATE appointment_reschedule_requests SET requested_by = $2, decided_by = $2 WHERE id = $1', [id.approved, spare]);
+    } finally {
+      await owner.query('ALTER TABLE appointment_reschedule_requests ENABLE TRIGGER appointment_reschedule_requests_b_transition_guard');
+    }
     await owner.query('DELETE FROM users WHERE id = $1', [spare]);
-    const row = (await owner.query<{ requested_by: string | null }>('SELECT requested_by FROM appointment_reschedule_requests WHERE id = $1', [id.pending])).rows[0];
+    const row = (await owner.query<{ requested_by: string | null; decided_by: string | null }>('SELECT requested_by, decided_by FROM appointment_reschedule_requests WHERE id = $1', [id.approved])).rows[0];
     expect(row?.requested_by).toBeNull();
+    expect(row?.decided_by).toBeNull();
+  });
+});
+
+describe('referential SET NULL under patient scope (#86)', () => {
+  it('lets a user deletion null requested_by on a pending row, while a direct patient statement still cannot', async () => {
+    const spare = randomUUID();
+    await seedUser(spare, 'sp2');
+    await owner.query('UPDATE appointment_reschedule_requests SET requested_by = $2 WHERE id = $1', [id.pending, spare]);
+    try {
+      expect((await patientUpdate(`requested_by = NULL`)).code).toBe('42501');
+      await owner.query('BEGIN');
+      try {
+        const signed = contextStatement({ scope: 'patient', userId: id.patientUser, patientId: id.patient });
+        await owner.query(signed.text, signed.values);
+        await owner.query('DELETE FROM users WHERE id = $1', [spare]);
+        await owner.query('COMMIT');
+      } catch (error) {
+        await owner.query('ROLLBACK');
+        throw error;
+      }
+      const row = (await owner.query<{ requested_by: string | null }>('SELECT requested_by FROM appointment_reschedule_requests WHERE id = $1', [id.pending])).rows[0];
+      expect(row?.requested_by).toBeNull();
+    } finally {
+      await owner.query('DELETE FROM users WHERE id = $1', [spare]);
+    }
+  });
+});
+
+describe('the application constant behind the patient guard', () => {
+  it('RESCHEDULE_REQUEST_EXPIRED_REASON is the literal the trigger admits', () => {
+    expect(RESCHEDULE_REQUEST_EXPIRED_REASON).toBe('expired');
   });
 });
 

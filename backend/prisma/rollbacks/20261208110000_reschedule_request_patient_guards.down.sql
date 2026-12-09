@@ -7,7 +7,7 @@
 --
 -- Restores `appointment_reschedule_requests_insert` to its InitPlan form from
 -- 20261205191000 (no patient-scope term) and drops both guard triggers and
--- their functions. It reopens the looser patient INSERT / UPDATE and the
+-- their functions (the PUBLIC revokes go with them). It reopens the looser patient INSERT / UPDATE and the
 -- unguarded terminal-state updates.
 
 BEGIN;

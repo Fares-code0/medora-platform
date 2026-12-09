@@ -19,7 +19,7 @@
 --    status withdrawn or superseded, decided_at set (the decision CHECK already
 --    couples it), decided_by NULL, decision_reason NULL — or exactly 'expired'
 --    on a superseded row, which is the reason the lazy expiry writes as the
---    patient (RESCHEDULE_REQUEST_EXPIRED_REASON, patient-appointment.policy.ts;
+--    patient (RESCHEDULE_REQUEST_EXPIRED_REASON in src/modules/appointments/services/patient-appointment.policy.ts, pinned to 'expired' by test/rls-reschedule-request-guards.e2e-spec.ts;
 --    the issue's text says "NULL", but the application's expiry path under
 --    patient scope sets this fixed value). Every other column — appointment_id,
 --    requested_slot_id, requested_by, note, ... — must be unchanged, except
@@ -67,6 +67,15 @@ CREATE FUNCTION app_rls.appointment_reschedule_requests_patient_guard() RETURNS 
 LANGUAGE plpgsql SET search_path = pg_catalog AS $fn$
 BEGIN
   IF app_rls.scope() IS NOT DISTINCT FROM 'patient' THEN
+    -- The ON DELETE SET NULL action of a deleted user (requested_by / decided_by only, to NULL) runs nested
+    -- inside the referential trigger (pg_trigger_depth() > 1); a direct patient statement never reaches it.
+    IF pg_trigger_depth() > 1
+       AND (to_jsonb(NEW) - ARRAY['updated_at', 'requested_by', 'decided_by'])
+           IS NOT DISTINCT FROM (to_jsonb(OLD) - ARRAY['updated_at', 'requested_by', 'decided_by'])
+       AND (NEW.requested_by IS NULL OR NEW.requested_by IS NOT DISTINCT FROM OLD.requested_by)
+       AND (NEW.decided_by IS NULL OR NEW.decided_by IS NOT DISTINCT FROM OLD.decided_by) THEN
+      RETURN NEW;
+    END IF;
     IF OLD.status IS DISTINCT FROM 'pending'
        OR NEW.status NOT IN ('withdrawn', 'superseded')
        OR NEW.decided_at IS NULL
@@ -81,6 +90,7 @@ BEGIN
   RETURN NEW;
 END
 $fn$;
+REVOKE ALL ON FUNCTION app_rls.appointment_reschedule_requests_patient_guard() FROM PUBLIC;
 CREATE TRIGGER appointment_reschedule_requests_a_patient_guard BEFORE UPDATE ON public.appointment_reschedule_requests
   FOR EACH ROW EXECUTE FUNCTION app_rls.appointment_reschedule_requests_patient_guard();
 
@@ -98,6 +108,7 @@ BEGIN
   RETURN NEW;
 END
 $fn$;
+REVOKE ALL ON FUNCTION app_rls.appointment_reschedule_requests_transition_guard() FROM PUBLIC;
 CREATE TRIGGER appointment_reschedule_requests_b_transition_guard BEFORE UPDATE ON public.appointment_reschedule_requests
   FOR EACH ROW EXECUTE FUNCTION app_rls.appointment_reschedule_requests_transition_guard();
 
