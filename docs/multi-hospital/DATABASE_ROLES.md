@@ -105,21 +105,150 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    on `files`, and PUBLIC not; the owner owning `files`, `users`, `roles` and the three clinical link tables,
    none with FORCE RLS. The migration grants its helper to the runtime role itself, so no template re-run
    is needed for it. Design: `docs/audits/PR-68-R02-PATIENT-FILE-ACCESS-DESIGN.md` §11–§12.
-7. **A failed migration: `prisma migrate resolve` before any retry.** Prisma does **not** wrap a
-   PostgreSQL migration in a transaction (verified in the R-02 design, §11.5). Migrations that change a
-   policy carry their own `BEGIN;` … `COMMIT;`, so a failure inside them leaves the database unchanged.
-   Prisma still records the migration as failed (`P3009`/`P3018`, `finished_at` NULL), and every later
-   `db:deploy` refuses to run until it is resolved:
+   **6a. The PR-68 order (#70).** The four migrations `20261126100000_patient_appointment_actions`,
+   `20261126110000_patient_account_link_codes`, `20261126120000_patient_ai` and
+   `20261127120000_r02_patient_clinical_files_deny` are applied by one `db:deploy`. In each environment,
+   as the owner role, in this order, keeping each output (template: `audit-reports/TEMPLATE-pr68-deploy-run.md`):
+   1. `npx prisma migrate status` — which of the four are pending, and no failed row (`finished_at IS NULL`).
+   2. The R-14 duplicate preflight, whenever `20261126100000` is pending. It raises if any published slot
+      has more than one live appointment (every status except `cancelled`, `completed`, `no-show`, so a
+      `rescheduled` row counts):
+
+      ```bash
+      psql "<owner connection>" -v ON_ERROR_STOP=1 -f backend/prisma/roles/pr68-preapply-check.sql
+      ```
+
+      It prints `PR-68 R-14 pre-apply check passed`. A failure means **stop**; resolve the duplicates with
+      the clinical owner, never edit the check.
+   3. `r02-preapply-check.sql` (step 6) whenever **any** of the four is pending, because one `db:deploy`
+      applies them all and reaches R-02 last.
+   4. A maintenance window for `20261126100000`: it builds two unique indexes on `appointments` without
+      `CONCURRENTLY`, which blocks writes to `appointments` for the duration of the build.
+   5. `db:deploy` as the owner.
+   6. The R-02 post-apply check (read-only, tokens replaced):
+
+      ```bash
+      sed -e 's/__RUNTIME_ROLE__/medora_app/g' backend/prisma/roles/r02-postapply-check.sql         | psql "<owner connection>" -v ON_ERROR_STOP=1
+      ```
+
+      It prints `R-02 post-apply checks passed`: `files_read` calls `file_denied_to_patient` (or its
+      statement-stable twin `file_denied_to_patient_ctx`) and no longer `file_of_current_patient`; each
+      helper exists, is SECURITY DEFINER, is not executable by PUBLIC, and the runtime role holds EXECUTE. If
+      the twin lacks EXECUTE, re-run `provision-runtime-role.sql`.
+   7. A smoke test as the runtime role: `GET /me/appointments`, `GET /me/lab-orders`, and a staff file
+      download.
+
+   Nothing in the repository applies these; each environment's run is a separate, approved operation.
+
+7. **A failed migration: `prisma migrate resolve` before any retry.** Prisma does **not** add a
+   `BEGIN;` … `COMMIT;` of its own to a PostgreSQL migration. Only the migrations whose files contain a
+   top-level `BEGIN;` … `COMMIT;` are guaranteed to leave the database unchanged on failure. Counted from
+   the migration files: **46 carry their own transaction, 64 do not.**
+
+   Every other migration (the remaining 46, including R-02 `20261127120000`, `20261204130000`,
+   `20261204140000`, `20261204150000` and all `20261205110000`+ ones except `20261205160000`) carries its own
+   top-level `BEGIN;` … `COMMIT;`. **The 64 migrations without one** (checked per file for a top-level
+   `BEGIN;`):
+
+   ```text
+   20260814120000_enable_extensions
+   20260814124013_conventions_reference
+   20260825162641_m5_1_enums_lookups_files
+   20260825163417_m5_2_identity
+   20260825164010_m5_3_people_clinic
+   20260825164448_m5_4_patients_availability
+   20260825165251_m5_5_catalogues
+   20260825165807_m5_6_scheduling
+   20260826122635_m5_7_medical_records
+   20260826123104_m5_8_labs_pharmacy
+   20260826123621_m5_9_communication_settings
+   20260826124528_m5_10_platform_audit_triggers
+   20260826125022_m5_11_adr010_tables
+   20260826190000_m6_3_session_rotation
+   20260901041917_fix_scheduled_report_recipients_text
+   20260902190000_adr030_patient_user_link
+   20260906120000_adr035_admin_invitations
+   20260911090000_m7_4_permission_matrix_state
+   20260911100000_m10_patient_identity_sequence
+   20260913120000_m11_appointment_reference_sequence
+   20260913140000_m12_record_versions
+   20260913160000_m13_prescription_reference_sequence
+   20260915090000_m14_lab_order_reference_sequence
+   20260918120000_m19_1_domain_events_outbox
+   20260918130000_m19_5_delivery_sending_state
+   20261024090000_br_dec_004_record_version_reason
+   20261024150000_br_dec_003_removal_reasons
+   20261030090000_admin_bootstrap_invitation
+   20261030140000_trusted_device_push_token
+   20261105100000_idempotency_records
+   20261113090000_index_review
+   20261113100000_appointment_no_overlap
+   20261121090000_session_refresh_grace
+   20261122150000_hospital_core
+   20261123100000_fix_scoped_clinical_link_trigger
+   20261123120000_drop_audit_events_hospital_fkey
+   20261124100000_multi_hospital_enforcement
+   20261124110000_platform_admin_grants
+   20261124110100_platform_admin_grants_erasure
+   20261124130000_rls_enforcement
+   20261124140000_rls_patient_registration
+   20261124141000_rls_patient_registration_marker
+   20261125090000_audit_partition_hardening
+   20261125091000_audit_append_attribution
+   20261125092000_platform_admin_invariant
+   20261125093000_appointment_same_hospital_reassignment
+   20261125094000_exceptional_access_requires_approver
+   20261125095000_rls_files_conversations
+   20261125096000_rls_notifications_self_scope
+   20261125097000_rls_message_flags_oversight
+   20261125098000_rls_ai_conversations_owner
+   20261125100000_audit_retention_maintenance_role
+   20261125101000_rls_idempotency_records_owner
+   20261125102000_legacy_ownership_requires_evidence
+   20261125103000_authz_version_database_enforcement
+   20261125104000_revoke_public_tenant_scope_guard
+   20261126100000_patient_appointment_actions
+   20261126110000_patient_account_link_codes
+   20261126120000_patient_ai
+   20261204100000_job_dead_letters
+   20261204120000_audit_partition_secure_idempotent
+   20261204160000_job_schedule_leases
+   20261205100000_rls_write_guards
+   20261205160000_appointments_hospital_starts_idx
+   ```
+
+   Of those, the ones that create or change RLS policies are: `20261124130000`, `20261124140000`, `20261124141000`, `20261125090000`, `20261125091000`, `20261125095000`, `20261125096000`, `20261125097000`, `20261125098000`, `20261125101000`, `20261126100000`, `20261204120000`, `20261205100000`.
+   The list is reproducible with `grep -LiE '^\s*BEGIN\s*;' backend/prisma/migrations/*/migration.sql`.
+
+   Observed with Prisma 7.10.1 on PostgreSQL 19: `prisma migrate deploy` sends a file as one multi-statement
+   query, which PostgreSQL runs as a single implicit transaction, so a failure of `20261126100000` on a
+   duplicate slot left **no** table or index behind, only the failed `_prisma_migrations` row. Do not rely on
+   that: a file applied by hand with `psql -f`, or by any client that sends statements one at a time,
+   commits each statement on its own (this is what `test/pr68-deploy-checks.e2e-spec.ts` reproduces).
+
+   Prisma records the failed migration (`P3009`/`P3018`, `finished_at` NULL), and every later `db:deploy`
+   refuses to run until it is resolved:
    1. Read the error, and find the failed row in `_prisma_migrations` (`finished_at IS NULL`).
-   2. Confirm the database is unchanged. For R-02: `files_read` still exists and still references
-      `file_of_current_patient`, and `app_rls.file_denied_to_patient` does not exist.
+   2. Confirm the state. For a migration with its own transaction it is unchanged (for R-02: `files_read`
+      still references `file_of_current_patient`, and `app_rls.file_denied_to_patient` does not exist). For
+      one without, check what exists and repair it by hand to the before-state first.
+      **Repair of `20261126100000`** (read from its file; run as the owner, in this order, all `IF EXISTS`):
+
+      ```sql
+      DROP TABLE IF EXISTS public.appointment_reschedule_requests;   -- its 4 indexes, 3 CHECKs, trigger, 4 policies go with it
+      DROP INDEX IF EXISTS public.appointments_one_live_booking_per_slot;
+      DROP INDEX IF EXISTS public.appointments_id_hospital_key;
+      ```
+
+      The table goes first because its foreign key uses `appointments_id_hospital_key`. The indexes on the
+      table are `appointment_reschedule_requests_appointment_idx`, `…_hospital_status_idx`, `…_slot_idx` and
+      `…_one_pending`.
    3. Mark it rolled back: `npx prisma migrate resolve --rolled-back <migration_name>` (as the owner role,
       `DATABASE_URL` pointing at the owner).
-   4. Fix the cause (for R-02, re-run the pre-apply checks of step 6), then `db:deploy` again.
+   4. Fix the cause (duplicate slots: step 6a.2; R-02: the pre-apply checks of step 6), then `db:deploy` again.
 
    Use `--applied` **only** if the migration's changes are verifiably all present. Never use it to skip
-   a migration that did not complete. A migration *without* its own transaction that fails mid-way can
-   leave a partial state; repair it by hand to either the before or the after state first, then resolve.
+   a migration that did not complete.
 8. **Rolling back R-02.** `backend/prisma/rollbacks/20261127120000_r02_patient_clinical_files_deny.down.sql`
    restores the previous `files_read` policy exactly and drops the helper. That reopens the database-level
    patient read path, so it needs the same approval as the migration. Ship it as a **new** migration (a
