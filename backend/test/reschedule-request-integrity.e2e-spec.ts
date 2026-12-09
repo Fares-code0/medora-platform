@@ -313,10 +313,20 @@ function appointmentRow(reference: string) {
 
 /** Puts a superseded request back to `pending` — the state a race (or older code) could leave. */
 async function resurrect(id: string): Promise<void> {
-  await harness.prisma.appointmentRescheduleRequest.update({
-    where: { id },
-    data: { status: 'pending', decidedAt: null },
-  });
+  // A decided request never changes again (#86, `appointment_reschedule_requests_b_transition_guard`), so
+  // this fixture switches that guard off for its one statement, as the owner.
+  await harness.prisma.$transaction([
+    harness.prisma.$executeRawUnsafe(
+      'ALTER TABLE appointment_reschedule_requests DISABLE TRIGGER appointment_reschedule_requests_b_transition_guard',
+    ),
+    harness.prisma.appointmentRescheduleRequest.update({
+      where: { id },
+      data: { status: 'pending', decidedAt: null },
+    }),
+    harness.prisma.$executeRawUnsafe(
+      'ALTER TABLE appointment_reschedule_requests ENABLE TRIGGER appointment_reschedule_requests_b_transition_guard',
+    ),
+  ]);
 }
 
 async function offered(session: Session, doctor: Doctor, from: Date, to: Date): Promise<string[]> {
