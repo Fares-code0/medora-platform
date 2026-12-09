@@ -72,11 +72,38 @@
 -- appointments / lab_orders (column GRANTs cannot differ by scope: one runtime
 -- role serves every scope).
 --
+-- Locking: ALTER POLICY takes ACCESS EXCLUSIVE on its table, and this migration
+-- alters 21 hot tables in one transaction. `lock_timeout = 5s` makes it fail
+-- (and roll back, nothing changed) rather than queue behind a long query and
+-- stall every request behind it. All 21 locks are taken up front, in one
+-- fixed order, so lock acquisition cannot interleave with the policy edits:
+-- `lab_orders` first, then its children (the patient app's read path:
+-- lab_orders, lab_*), then the denied parents alphabetically.
+--
+-- Behavioural change to a policy this migration does NOT edit
+-- (`domain_events_publish`, 20261205124000): its patient arm admits
+-- `hospital_id IS NULL OR EXISTS (SELECT 1 FROM hospital_medical_records ...)`.
+-- With `hospital_medical_records` unreadable under patient scope, that arm is
+-- NULL-hospital-only. Nothing breaks today (PrismaOutbox never sets
+-- hospitalId); a future patient-scope publisher that sets hospital_id is
+-- refused, fail-closed. The policy is left as is.
+--
+-- `patient_emergency_contacts` stays readable by the patient (own rows),
+-- pending the owner's decision; #84 does not name it.
+--
 -- Own transaction (Prisma does not wrap). Pre-apply check:
 -- prisma/roles/patient-read-deny-preapply-check.sql. Rollback:
 -- prisma/rollbacks/20261208100000_patient_scope_clinical_read_deny.down.sql.
 -- Idempotent: a policy already rewritten is left alone.
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.lab_orders, public.lab_results, public.lab_specimens, public.lab_attachments,
+  public.lab_timeline_events, public.patient_chronic_conditions,
+  public.hospital_medical_records, public.hospital_medical_record_conditions, public.medical_records,
+  public.patient_allergies, public.patient_clinical_alerts, public.patient_doctor_assignments,
+  public.patient_documents, public.patient_medical_history, public.patient_medications,
+  public.patient_notes, public.patient_studies, public.patient_vital_signs, public.prescriptions,
+  public.queue_entries, public.waiting_room_entries IN ACCESS EXCLUSIVE MODE;
 
 -- ── 1. Patient arm removed from the 15 denied parents ───────────────────
 DO $deny_parents$

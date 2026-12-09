@@ -18,6 +18,14 @@
 -- patient_chronic_conditions to a patient's own rows again.
 
 BEGIN;
+SET LOCAL lock_timeout = '5s';
+LOCK TABLE public.lab_orders, public.lab_results, public.lab_specimens, public.lab_attachments,
+  public.lab_timeline_events, public.patient_chronic_conditions,
+  public.hospital_medical_records, public.hospital_medical_record_conditions, public.medical_records,
+  public.patient_allergies, public.patient_clinical_alerts, public.patient_doctor_assignments,
+  public.patient_documents, public.patient_medical_history, public.patient_medications,
+  public.patient_notes, public.patient_studies, public.patient_vital_signs, public.prescriptions,
+  public.queue_entries, public.waiting_room_entries IN ACCESS EXCLUSIVE MODE;
 
 -- 1. Patient arm back on the 15 parents (before ELSE false END).
 DO $restore_parents$

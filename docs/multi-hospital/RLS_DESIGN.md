@@ -214,6 +214,9 @@ Under `app.scope = 'patient'` the database admits only what the approved patient
 - `app_rls.clinical_visible` is not redefined and `conversations_read` is unchanged. The policies inline their `CASE scope` (`20261205191000`), so no scope-specific function was needed: the patient `WHEN` arm is deleted.
 - **NULL-hospital rows (#17), decision:** `lab_orders` denies a patient's own `hospital_id IS NULL` rows (the application never served them); `appointments` keeps admitting them because `GET /me/appointments`, the detail, cancel and the personal AI context return them today.
 - **Pending owner confirmation (restrictive defaults):** `hospital_medical_records` denied (no patient-scope reader exists); `patient_allergies` / `patient_medications` denied (ADR-031 RA-031.1); the NULL-hospital choice above. `patient_emergency_contacts` is not named by #84 and is unchanged.
+- **Side effect on `domain_events_publish` (`20261205124000`, unchanged):** its patient arm admits `hospital_id IS NULL OR EXISTS (hospital_medical_records ...)`; with the HMR unreadable under patient scope it is now NULL-hospital-only. Nothing breaks today (`PrismaOutbox` never sets `hospitalId`); a future patient-scope publisher that sets `hospital_id` is refused (fail-closed).
+- `patient_emergency_contacts` stays readable by the patient (own rows) pending the owner's decision.
+- The migration sets `lock_timeout = 5s` and locks its 21 tables up front in a fixed order (`lab_orders`, its children, then the parents), so it fails cleanly instead of queueing behind a long query.
 - Not done, for review: a column restriction for patient reads of `appointments` / `lab_orders` (column GRANTs cannot differ by scope, one runtime role serves every scope).
 
 Pre-apply check `prisma/roles/patient-read-deny-preapply-check.sql`; rollback `prisma/rollbacks/20261208100000_patient_scope_clinical_read_deny.down.sql`; tests `test/rls-patient-scope-read-deny.e2e-spec.ts`.
