@@ -16,6 +16,7 @@ import {
   purgeHospitalRecords,
   clinicalStampFor,
 } from './support/auth-app';
+import { FUTURE_MONDAY } from './support/future-dates';
 
 /**
  * Appointment oversight and the time-off resolution (RM M11.5, M11.6 —
@@ -86,8 +87,7 @@ interface ResolutionResult {
   notified: number;
 }
 
-/** 2027-03-01 is a Monday. */
-const FUTURE_MONDAY = '2027-03-01';
+/** FUTURE_MONDAY (test/support/future-dates.ts) is a Monday. */
 
 const slot = (time: string): string => `${FUTURE_MONDAY}T${time}:00.000Z`;
 

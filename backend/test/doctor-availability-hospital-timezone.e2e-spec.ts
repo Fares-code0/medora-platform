@@ -3,6 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { type AuthHarness, createAuthHarness, dataOf, purgeHospitalRecords } from './support/auth-app';
 import { bookingDoctor, type DoctorSession, useServer } from './support/booking-fixture';
+import { FUTURE_MONDAY } from './support/future-dates';
 
 /**
  * D8 — the weekly grid is the wall clock of the hospital the doctor is
@@ -15,7 +16,7 @@ let doctor: DoctorSession;
 let chart: string;
 const AVAILABILITY = '/api/v1/me/availability';
 /** A Monday. 02:00Z is 11:00 in Tokyo (UTC+9), and 02:00 in UTC. */
-const MONDAY_0200Z = '2027-03-01T02:00:00.000Z';
+const MONDAY_0200Z = `${FUTURE_MONDAY}T02:00:00.000Z`;
 
 const week = (open: Record<string, { start: string; end: string }>): unknown[] =>
   ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((weekday) => ({

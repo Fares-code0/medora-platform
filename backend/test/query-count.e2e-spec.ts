@@ -19,6 +19,7 @@ import {
   seedDoctor,
   seedPatient,
 } from './support/lab-fixture';
+import { FUTURE_MONDAY } from './support/future-dates';
 
 /**
  * RM M32.3 — "no N+1 on the top-10 endpoints (query-count assertions)".
@@ -51,7 +52,6 @@ let harness: AuthHarness;
 
 const PREFIX = '/api/v1';
 const PER_KIND = 5;
-const FUTURE_MONDAY = '2027-03-01';
 const SLOTS = ['09:00', '09:30', '10:00', '10:30', '11:00'];
 
 let statements = 0;

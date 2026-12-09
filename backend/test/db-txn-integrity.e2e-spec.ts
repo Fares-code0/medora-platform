@@ -28,6 +28,7 @@ import {
   testEmail,
 } from './support/auth-app';
 import { createGate, waitUntil } from './support/barrier';
+import { FUTURE_MONDAY } from './support/future-dates';
 
 /**
  * WS-C — transaction integrity (D-04, D-05, D-06, WS4-L2/L3/L4).
@@ -49,7 +50,6 @@ const RECORDS = '/api/v1/medical-records';
 const PRESCRIPTIONS = '/api/v1/prescriptions';
 const PASSWORD = 'Medora123!';
 
-const FUTURE_MONDAY = '2027-03-01';
 const slot = (time: string): string => `${FUTURE_MONDAY}T${time}:00.000Z`;
 
 interface Doctor {

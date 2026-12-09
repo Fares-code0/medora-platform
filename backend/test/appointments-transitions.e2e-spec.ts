@@ -15,6 +15,7 @@ import {
   testEmail,
   clinicalStampFor,
 } from './support/auth-app';
+import { FUTURE_MONDAY } from './support/future-dates';
 
 /**
  * The ADR-001 transition matrix through the API (RM M11.3, M11.4).
@@ -66,8 +67,7 @@ interface AppointmentDetailView extends AppointmentView {
   proposals: { id: string; status: string; slots: string[]; chosenSlot: number | null }[];
 }
 
-/** 2027-03-01 is a Monday; 2024-03-04 is a Monday in the past. */
-const FUTURE_MONDAY = '2027-03-01';
+/** FUTURE_MONDAY (test/support/future-dates.ts) is a Monday; 2024-03-04 is a Monday in the past. */
 const PAST_MONDAY = '2024-03-04';
 
 const slot = (day: string, time: string): string => `${day}T${time}:00.000Z`;
