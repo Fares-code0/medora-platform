@@ -542,9 +542,12 @@ describe('M23.4 verify — the waiting-room machine and derived minutes', () => 
     return row.id;
   }
 
+  // Scoped to this suite's hospital: the routes under test are hospital-scoped,
+  // and an unscoped wipe deleted rows other e2e files seed in parallel
+  // (administration-cross-hospital, #56).
   beforeEach(async () => {
-    await harness.prisma.db.waitingRoomEntry.deleteMany({});
-    await harness.prisma.db.queueEntry.deleteMany({});
+    await harness.prisma.db.waitingRoomEntry.deleteMany({ where: { hospitalId } });
+    await harness.prisma.db.queueEntry.deleteMany({ where: { hospitalId } });
   });
 
   it('moves waiting → called → in-room', async () => {
