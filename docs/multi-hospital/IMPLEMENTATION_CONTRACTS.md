@@ -28,6 +28,17 @@ custom-role creation (`GET /roles`, `GET /permissions`, `POST /roles`), and the 
 detail (scoped to the hospital). `@PlatformScope()` marks routes that must never open to a Hospital
 Admin.
 
+
+### Owner policy refinement — cross-hospital operational visibility (2026-12-10; not yet implemented)
+
+The Product Owner has approved Platform Admin read access to cross-hospital operational data and platform-wide audit logs for platform administration, monitoring and incident investigation. This is a **policy direction**, not a change to the current runtime contract above.
+
+- Reads must be auditable and least-privilege. Read does not imply write; operational writes require separate permissions.
+- No automatic access to patient medical records, diagnoses or other clinical content.
+- The existing route and data-access contract remains in force until a separately reviewed implementation defines the permitted non-clinical operational projections, platform-wide audit query scope, permissions, audit events, and tests.
+- Do not widen current hospital-scoped endpoints, reuse clinical endpoints, or infer access from the legacy `admin` role to implement this policy.
+- Legacy account reconciliation follows M-13: exactly one active hospital-admin assignment maps to that hospital; zero/unclear or multiple active assignments remain unresolved; Platform Admin requires an explicit authorized grant.
+
 ## 3. Clinical access (DR-05)
 
 - A doctor reaches a patient iff the patient has a Hospital Medical Record at the doctor's clinical
