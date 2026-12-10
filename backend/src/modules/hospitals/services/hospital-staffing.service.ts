@@ -26,6 +26,8 @@ import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '..
 import { AdminScopeService, PermissionResolver } from '../../../shared/authz';
 import { isLastPlatformAdminViolation, isUniqueViolation } from '../../../shared/database';
 import type {
+  ListAdminsQuery,
+  ListStaffingQuery,
   EndAccessInput,
   GrantAdminInput,
   StartAffiliationInput,
@@ -54,6 +56,65 @@ export interface EmploymentView {
   /** `endedAt === null`: the one employment that yields clinical context (DR-02). */
   readonly active: boolean;
 }
+
+/** API §0.2's `Paginated<T>`. */
+export interface StaffingPage<T> {
+  readonly items: readonly T[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalItems: number;
+  readonly totalPages: number;
+}
+
+/** One row of `GET /hospitals/{hospitalId}/doctor-employments`; `id` is the `employmentId` of the end route. */
+export interface HospitalEmploymentItem {
+  readonly id: string;
+  readonly doctorId: string;
+  readonly displayName: string;
+  readonly role: 'doctor';
+  readonly department: { readonly id: string; readonly name: string } | null;
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+  readonly active: boolean;
+}
+
+/** One row of `GET /hospitals/{hospitalId}/staff-affiliations`; `id` is the `affiliationId` of the end route. */
+export interface HospitalAffiliationItem {
+  readonly id: string;
+  readonly staffId: string;
+  readonly displayName: string;
+  readonly role: string;
+  readonly department: { readonly id: string; readonly name: string } | null;
+  readonly startedAt: string;
+  readonly endedAt: string | null;
+  readonly active: boolean;
+}
+
+/** One row of `GET /hospitals/{hospitalId}/admins`; `userId` is the `usr_…` id of the revoke route. */
+export interface HospitalAdminItem {
+  readonly userId: string;
+  readonly displayName: string;
+  readonly role: 'admin';
+  readonly startedAt: string;
+  readonly revokedAt: string | null;
+  readonly active: boolean;
+}
+
+function pageOf<T>(
+  items: readonly T[],
+  totalItems: number,
+  query: { page: number; pageSize: number },
+): StaffingPage<T> {
+  return {
+    items,
+    page: query.page,
+    pageSize: query.pageSize,
+    totalItems,
+    totalPages: Math.ceil(totalItems / query.pageSize),
+  };
+}
+
+const iso = (date: Date | null): string | null => (date === null ? null : date.toISOString());
 
 @Injectable()
 export class HospitalStaffingService {
@@ -126,6 +187,74 @@ export class HospitalStaffingService {
       endedAt: row.endedAt === null ? null : row.endedAt.toISOString(),
       active: row.endedAt === null,
     }));
+  }
+
+  /** A hospital's doctor employments (#200); a Hospital Admin only its own hospital's (403 otherwise). */
+  async listHospitalEmployments(
+    actor: AuthenticatedUser,
+    hospitalId: string,
+    query: ListStaffingQuery,
+  ): Promise<StaffingPage<HospitalEmploymentItem>> {
+    await this.scopes.requireHospital(actor, hospitalId);
+    const { items, totalItems } = await this.staffing.employmentsAt(hospitalId, query);
+    return pageOf(
+      items.map((row) => ({
+        id: row.id,
+        doctorId: row.doctorId,
+        displayName: row.doctorName,
+        role: 'doctor' as const,
+        department: row.department,
+        startedAt: row.startedAt.toISOString(),
+        endedAt: iso(row.endedAt),
+        active: row.endedAt === null,
+      })),
+      totalItems,
+      query,
+    );
+  }
+
+  /** A hospital's staff affiliations (#200); same scope rule as the employments. */
+  async listHospitalAffiliations(
+    actor: AuthenticatedUser,
+    hospitalId: string,
+    query: ListStaffingQuery,
+  ): Promise<StaffingPage<HospitalAffiliationItem>> {
+    await this.scopes.requireHospital(actor, hospitalId);
+    const { items, totalItems } = await this.staffing.affiliationsAt(hospitalId, query);
+    return pageOf(
+      items.map((row) => ({
+        id: row.id,
+        staffId: row.staffId,
+        displayName: row.staffName,
+        role: row.staffRole.toLowerCase(),
+        department: row.department,
+        startedAt: row.startedAt.toISOString(),
+        endedAt: iso(row.endedAt),
+        active: row.endedAt === null,
+      })),
+      totalItems,
+      query,
+    );
+  }
+
+  /** A hospital's administrators (#200); platform tier is enforced by `@PlatformScope()`. */
+  async listHospitalAdmins(
+    hospitalId: string,
+    query: ListAdminsQuery,
+  ): Promise<StaffingPage<HospitalAdminItem>> {
+    const { items, totalItems } = await this.staffing.adminsAt(hospitalId, query);
+    return pageOf(
+      items.map((row) => ({
+        userId: row.userPublicId,
+        displayName: row.displayName,
+        role: 'admin' as const,
+        startedAt: row.grantedAt.toISOString(),
+        revokedAt: iso(row.revokedAt),
+        active: row.revokedAt === null,
+      })),
+      totalItems,
+      query,
+    );
   }
 
   async endEmployment(

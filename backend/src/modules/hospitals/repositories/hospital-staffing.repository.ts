@@ -19,6 +19,7 @@ import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService, runAsSystemWithin } from '../../../shared/database';
+import type { ListAdminsQuery, ListStaffingQuery } from '../dto/hospital-staffing.schema';
 
 type Tx = Prisma.TransactionClient;
 
@@ -76,9 +77,177 @@ export interface AdminUserRow {
   readonly status: string;
 }
 
+/** One row of a hospital's employment list (#200). */
+export interface HospitalEmploymentListRow {
+  readonly id: string;
+  readonly doctorId: string;
+  readonly doctorName: string;
+  readonly department: { readonly id: string; readonly name: string } | null;
+  readonly startedAt: Date;
+  readonly endedAt: Date | null;
+}
+
+/** One row of a hospital's staff-affiliation list (#200). */
+export interface HospitalAffiliationListRow {
+  readonly id: string;
+  readonly staffId: string;
+  readonly staffName: string;
+  readonly staffRole: string;
+  readonly department: { readonly id: string; readonly name: string } | null;
+  readonly startedAt: Date;
+  readonly endedAt: Date | null;
+}
+
+/** One row of a hospital's administrator list (#200). */
+export interface HospitalAdminListRow {
+  readonly userPublicId: string;
+  readonly displayName: string;
+  readonly grantedAt: Date;
+  readonly revokedAt: Date | null;
+}
+
+/** `active` → no end date; `ended` → has one; `all` → no filter. */
+function endedFilter(status: 'active' | 'ended' | 'all'): { endedAt?: null | { not: null } } {
+  if (status === 'active') return { endedAt: null };
+  if (status === 'ended') return { endedAt: { not: null } };
+  return {};
+}
+
 @Injectable()
 export class HospitalStaffingRepository {
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * A hospital's doctor employments, newest first (`startedAt` desc, `id`
+   * asc as the tiebreak so pages never overlap). Explicit `select`: the
+   * doctor's display name and department only.
+   */
+  async employmentsAt(
+    hospitalId: string,
+    query: ListStaffingQuery,
+  ): Promise<{ items: HospitalEmploymentListRow[]; totalItems: number }> {
+    const where: Prisma.DoctorEmploymentWhereInput = {
+      hospitalId,
+      ...endedFilter(query.status),
+      ...(query.q === undefined
+        ? {}
+        : { doctor: { is: { fullName: { contains: query.q, mode: 'insensitive' } } } }),
+    };
+    const [rows, totalItems] = await Promise.all([
+      this.prisma.db.doctorEmployment.findMany({
+        where,
+        select: {
+          id: true,
+          doctorId: true,
+          startedAt: true,
+          endedAt: true,
+          doctor: { select: { fullName: true } },
+          department: { select: { id: true, name: true } },
+        },
+        orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.prisma.db.doctorEmployment.count({ where }),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        doctorId: row.doctorId,
+        doctorName: row.doctor.fullName,
+        department: row.department,
+        startedAt: row.startedAt,
+        endedAt: row.endedAt,
+      })),
+      totalItems,
+    };
+  }
+
+  /** A hospital's staff affiliations; same order and paging as `employmentsAt`. */
+  async affiliationsAt(
+    hospitalId: string,
+    query: ListStaffingQuery,
+  ): Promise<{ items: HospitalAffiliationListRow[]; totalItems: number }> {
+    const where: Prisma.HospitalStaffAffiliationWhereInput = {
+      hospitalId,
+      ...endedFilter(query.status),
+      ...(query.q === undefined
+        ? {}
+        : { staff: { is: { name: { contains: query.q, mode: 'insensitive' } } } }),
+    };
+    const [rows, totalItems] = await Promise.all([
+      this.prisma.db.hospitalStaffAffiliation.findMany({
+        where,
+        select: {
+          id: true,
+          staffId: true,
+          startedAt: true,
+          endedAt: true,
+          staff: { select: { name: true, role: true } },
+          department: { select: { id: true, name: true } },
+        },
+        orderBy: [{ startedAt: 'desc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.prisma.db.hospitalStaffAffiliation.count({ where }),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        id: row.id,
+        staffId: row.staffId,
+        staffName: row.staff.name,
+        staffRole: row.staff.role,
+        department: row.department,
+        startedAt: row.startedAt,
+        endedAt: row.endedAt,
+      })),
+      totalItems,
+    };
+  }
+
+  /**
+   * A hospital's Hospital Admin assignments (role `admin`), newest grant
+   * first (`grantedAt` desc, `id` asc).
+   */
+  async adminsAt(
+    hospitalId: string,
+    query: ListAdminsQuery,
+  ): Promise<{ items: HospitalAdminListRow[]; totalItems: number }> {
+    const where: Prisma.HospitalRoleAssignmentWhereInput = {
+      hospitalId,
+      role: { is: { code: 'admin' } },
+      ...(query.status === 'active' ? { revokedAt: null } : {}),
+      ...(query.status === 'revoked' ? { revokedAt: { not: null } } : {}),
+      ...(query.q === undefined
+        ? {}
+        : { user: { is: { displayName: { contains: query.q, mode: 'insensitive' } } } }),
+    };
+    const [rows, totalItems] = await Promise.all([
+      this.prisma.db.hospitalRoleAssignment.findMany({
+        where,
+        select: {
+          id: true,
+          grantedAt: true,
+          revokedAt: true,
+          user: { select: { publicId: true, displayName: true } },
+        },
+        orderBy: [{ grantedAt: 'desc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.prisma.db.hospitalRoleAssignment.count({ where }),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        userPublicId: row.user.publicId,
+        displayName: row.user.displayName,
+        grantedAt: row.grantedAt,
+        revokedAt: row.revokedAt,
+      })),
+      totalItems,
+    };
+  }
 
   /** The hospital, only when ACTIVE and not deleted. */
   async activeHospital(hospitalId: string): Promise<{ id: string; name: string } | null> {
