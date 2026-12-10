@@ -282,7 +282,7 @@ describe('#83 — the staff queue GET writes nothing', () => {
     return { rows, events, notifications };
   };
 
-  it('repeated GETs leave rows, outbox and notifications unchanged, and list stale rows as the sweep will store them', { retry: 2 }, async () => {
+  it('repeated GETs leave rows, outbox and notifications unchanged, and list stale rows as the sweep will store them', async () => {
     const live = await filed();
     const lapsed = await filed();
     const slotGone = await filed();
@@ -340,7 +340,7 @@ describe('#83 — the staff queue GET writes nothing', () => {
 });
 
 describe('#83 — the patient reschedule-request GETs write nothing', () => {
-  it('repeated reads leave rows, outbox and notifications unchanged and show the derived state', { retry: 2 }, async () => {
+  it('repeated reads leave rows, outbox and notifications unchanged and show the derived state', async () => {
     const live = await filed();
     const lapsed = await filed();
     const slotGone = await filed();

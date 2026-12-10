@@ -351,14 +351,17 @@ describe('D7 — the 48-hour expiry', () => {
     await age(old.requestId, 48, 1);
     const sweeper = asJob(harness.app.get(PatientBookingRepository));
 
-    const first = await sweeper.sweepRequests();
-    expect(first.expired).toBeGreaterThanOrEqual(1);
+    // Scoped to this case's own requests: other e2e files file and age
+    // requests in parallel, and a global sweep would count (and retire) theirs.
+    const mine = [young.requestId, old.requestId];
+    const first = await sweeper.sweepRequests(500, mine);
+    expect(first.expired).toBe(1);
     const retired = await row(old.requestId);
     expect(retired.status).toBe('superseded');
     expect(retired.decisionReason).toBe('expired');
     expect((await row(young.requestId)).status).toBe('pending');
 
-    const second = await sweeper.sweepRequests();
+    const second = await sweeper.sweepRequests(500, mine);
     expect(second.expired).toBe(0);
     const after = await row(old.requestId);
     expect(after.decidedAt?.getTime()).toBe(retired.decidedAt?.getTime());
@@ -373,10 +376,10 @@ describe('D7 — the 48-hour expiry', () => {
     const sweeper = asJob(harness.app.get(PatientBookingRepository));
 
     // Batch of 1, several live rows older than the stale one: the candidates are
-    // the stale rows themselves, not "the oldest pending", so it is retired.
-    for (let run = 0; run < 25 && (await row(stale.requestId)).status === 'pending'; run += 1) {
-      await sweeper.sweepRequests(1);
-    }
+    // the stale rows themselves, not "the oldest pending", so one run retires it.
+    // Scoped to this case's three requests, so no other file's stale rows compete
+    // for the single slot.
+    await sweeper.sweepRequests(1, [...live.map((one) => one.requestId), stale.requestId]);
     const retired = await row(stale.requestId);
     expect(retired.status).toBe('superseded');
     for (const one of live) expect((await row(one.requestId)).status).toBe('pending');
@@ -385,7 +388,7 @@ describe('D7 — the 48-hour expiry', () => {
   it('shows an expired request as superseded to the patient and the staff, and refuses to withdraw it', async () => {
     const one = await filed();
     await age(one.requestId, 49);
-    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests();
+    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests(500, [one.requestId]);
 
     const patientView = await request(harness.server)
       .get(`${ME}/${one.reference}/reschedule-requests`)
