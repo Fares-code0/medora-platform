@@ -251,6 +251,42 @@ function expiredData(now: Date): Prisma.AppointmentRescheduleRequestUpdateManyMu
   return { status: 'superseded', decisionReason: RESCHEDULE_REQUEST_EXPIRED_REASON, decidedAt: now };
 }
 
+interface DeadSlot {
+  readonly startsAt: Date;
+  readonly withdrawnAt: Date | null;
+}
+
+/**
+ * #83: what the sweep WOULD store for a pending request, derived at read
+ * time so no GET writes. `null` when the request is still answerable.
+ * `decidedAt` is the instant it became unanswerable, not the time of the read.
+ */
+export function staleOutcome(
+  row: { readonly status: string; readonly createdAt: Date },
+  appointment: { readonly startsAt: Date; readonly status: AppointmentStatus; readonly updatedAt: Date },
+  slot: DeadSlot | undefined,
+  now: Date,
+): { readonly decisionReason: string | null; readonly decidedAt: Date } | null {
+  if (row.status !== 'pending') return null;
+  const lapsed = row.createdAt.getTime() <= rescheduleRequestCutoff(now).getTime();
+  const started = appointment.startsAt.getTime() <= now.getTime();
+  const movable = PATIENT_RESCHEDULABLE.includes(appointment.status);
+  if (!lapsed && slot === undefined && !started && movable) return null;
+  if (lapsed) {
+    return {
+      decisionReason: RESCHEDULE_REQUEST_EXPIRED_REASON,
+      decidedAt: new Date(row.createdAt.getTime() + RESCHEDULE_REQUEST_TTL_HOURS * 3_600_000),
+    };
+  }
+  const instants = [
+    slot?.withdrawnAt ?? null,
+    slot === undefined ? null : slot.startsAt,
+    started ? appointment.startsAt : null,
+    movable ? null : appointment.updatedAt,
+  ].filter((at): at is Date => at !== null);
+  return { decisionReason: null, decidedAt: new Date(Math.min(...instants.map((at) => at.getTime()))) };
+}
+
 /** The sweep's per-run bound on each of its two passes. */
 const SWEEP_BATCH = 500;
 
@@ -968,7 +1004,7 @@ export class PatientBookingRepository {
   private async deadSlots(
     slotIds: readonly string[],
     now: Date,
-  ): Promise<ReadonlyMap<string, { readonly startsAt: Date; readonly withdrawnAt: Date | null }>> {
+  ): Promise<ReadonlyMap<string, DeadSlot>> {
     const ids = [...new Set(slotIds)];
     if (ids.length === 0) return new Map();
     const rows = await runAsSystem(
@@ -998,13 +1034,47 @@ export class PatientBookingRepository {
     return count > 0;
   }
 
+  /**
+   * #83: the appointment's requests as the sweep will store them — a pure
+   * read. A stale pending row is presented `superseded` (see `staleOutcome`).
+   */
   async requestsFor(appointmentId: string): Promise<readonly RequestRow[]> {
     const rows = await this.prisma.db.appointmentRescheduleRequest.findMany({
       where: { appointmentId },
       select: REQUEST_SELECT,
       orderBy: { createdAt: 'desc' },
     });
-    return rows.map(toRequestRow);
+    return this.presentStale(rows.map(toRequestRow));
+  }
+
+  /** Applies `staleOutcome` to the pending rows among `rows` (reads only). */
+  private async presentStale(rows: readonly RequestRow[]): Promise<RequestRow[]> {
+    const pending = rows.filter((row) => row.status === 'pending');
+    if (pending.length === 0) return [...rows];
+    const now = new Date();
+    const appointments = await this.prisma.db.appointment.findMany({
+      where: { id: { in: [...new Set(pending.map((row) => row.appointmentId))] } },
+      select: { id: true, startsAt: true, status: true, updatedAt: true },
+    });
+    const byId = new Map(appointments.map((appointment) => [appointment.id, appointment]));
+    const dead = await this.deadSlots(
+      pending.map((row) => row.requestedSlotId),
+      now,
+    );
+    return rows.map((row) => {
+      const appointment = byId.get(row.appointmentId);
+      const stale =
+        appointment === undefined ? null : staleOutcome(row, appointment, dead.get(row.requestedSlotId), now);
+      return stale === null ? row : { ...row, status: 'superseded' as const, ...stale };
+    });
+  }
+
+  /** The answerable pending request of an appointment: `null` when none, or when it is stale. A pure read. */
+  async openRequestFor(appointmentId: string): Promise<RequestRow | null> {
+    const row = await this.pendingRequestFor(appointmentId);
+    if (row === null) return null;
+    const [presented] = await this.presentStale([row]);
+    return presented?.status === 'pending' ? presented : null;
   }
 
   async pendingRequestFor(appointmentId: string): Promise<RequestRow | null> {
@@ -1065,7 +1135,7 @@ export class PatientBookingRepository {
     // `retire` applies; the slot facts come from a `system` lookup because a
     // desk cannot read every doctor's slots.
     let where: Prisma.AppointmentRescheduleRequestWhereInput = { status, ...scoped };
-    let deadSlots: ReadonlyMap<string, { readonly startsAt: Date; readonly withdrawnAt: Date | null }> = new Map();
+    let deadSlots: ReadonlyMap<string, DeadSlot> = new Map();
     if (status === 'pending' || status === 'superseded') {
       const pending = await this.prisma.db.appointmentRescheduleRequest.findMany({
         where: { status: 'pending', ...scoped },
@@ -1100,33 +1170,9 @@ export class PatientBookingRepository {
     return {
       rows: rows.map((row) => {
         const base = toRequestRow(row);
-        const lapsed = row.status === 'pending' && row.createdAt.getTime() <= rescheduleRequestCutoff(now).getTime();
-        const slot = deadSlots.get(row.requestedSlotId);
-        const appointmentGone =
-          row.appointment.startsAt.getTime() <= now.getTime() ||
-          !PATIENT_RESCHEDULABLE.includes(row.appointment.status);
-        const retired = row.status === 'pending' && (lapsed || slot !== undefined || appointmentGone);
-        // The presented `decidedAt` is the instant the request became
-        // unanswerable (what the sweep's write approximates), not the read.
-        const since = (): Date => {
-          if (lapsed) return new Date(row.createdAt.getTime() + RESCHEDULE_REQUEST_TTL_HOURS * 3_600_000);
-          const instants = [
-            slot?.withdrawnAt ?? null,
-            slot === undefined ? null : slot.startsAt,
-            row.appointment.startsAt.getTime() <= now.getTime() ? row.appointment.startsAt : null,
-            PATIENT_RESCHEDULABLE.includes(row.appointment.status) ? null : row.appointment.updatedAt,
-          ].filter((at): at is Date => at !== null);
-          return new Date(Math.min(...instants.map((at) => at.getTime())));
-        };
+        const stale = staleOutcome(row, row.appointment, deadSlots.get(row.requestedSlotId), now);
         return {
-          ...(retired
-            ? {
-                ...base,
-                status: 'superseded' as const,
-                decisionReason: lapsed ? RESCHEDULE_REQUEST_EXPIRED_REASON : null,
-                decidedAt: since(),
-              }
-            : base),
+          ...(stale === null ? base : { ...base, status: 'superseded' as const, ...stale }),
           appointment: {
             startsAt: row.appointment.startsAt,
             durationMin: row.appointment.durationMin,
@@ -1431,9 +1477,11 @@ export class PatientBookingRepository {
     if (appointmentIds.length === 0) return new Set();
     const rows = await this.prisma.db.appointmentRescheduleRequest.findMany({
       where: { appointmentId: { in: [...appointmentIds] }, status: 'pending' },
-      select: { appointmentId: true },
+      select: REQUEST_SELECT,
     });
-    return new Set(rows.map((row) => row.appointmentId));
+    // A pure read (#83): a stale pending row does not count.
+    const open = (await this.presentStale(rows.map(toRequestRow))).filter((row) => row.status === 'pending');
+    return new Set(open.map((row) => row.appointmentId));
   }
 
   /** The doctor (`doctors.id`) behind a staff account, or null. */

@@ -77,11 +77,10 @@ function serviceWith(rows: DetailRow[], options: { signingFails?: boolean } = {}
     timezone,
     new ProfilePhotoUrls({ file: { findMany } } as unknown as PrismaService, storage),
     {
-      supersedeStale: vi.fn().mockResolvedValue(undefined),
       hospitalViews: vi.fn().mockResolvedValue(new Map()),
       pendingAmong: vi.fn().mockResolvedValue(new Set()),
       currentEmployments: vi.fn().mockResolvedValue(new Set()),
-      pendingRequestFor: vi.fn().mockResolvedValue(null),
+      openRequestFor: vi.fn().mockResolvedValue(null),
       slotTimings: vi.fn().mockResolvedValue(new Map()),
     } as unknown as PatientBookingRepository,
   );

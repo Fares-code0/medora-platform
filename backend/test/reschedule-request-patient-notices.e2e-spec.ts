@@ -132,7 +132,7 @@ beforeAll(async () => {
   harness = await createAuthHarness('reschedule-request-patient-notices');
   useServer(harness);
   doctorA = await bookingDoctor(harness, 'rpn-a', 'a');
-  records = await createPatientRecords(harness.prisma, TAG, 12);
+  records = await createPatientRecords(harness.prisma, TAG, 20);
   const email = testEmail('rpn-rec-a');
   await request(harness.server).post('/api/v1/auth/register').send(registrationBody({ email }));
   await markVerified(harness.prisma, email);
@@ -330,5 +330,52 @@ describe('#83 — the staff queue GET writes nothing', () => {
       decisionReason: null,
     });
     expect(dataOf<{ id: string }[]>(await queue(doctorA, 'pending')).map((i) => i.id)).toContain(live.requestId);
+  });
+});
+
+describe('#83 — the patient reschedule-request GETs write nothing', () => {
+  it('repeated reads leave rows, outbox and notifications unchanged and show the derived state', async () => {
+    const live = await filed();
+    const lapsed = await filed();
+    const slotGone = await filed();
+    await age(lapsed.requestId, 49);
+    await harness.prisma.publishedSlot.update({ where: { id: slotGone.requestedSlot }, data: { withdrawnAt: new Date() } });
+    const cases = [live, lapsed, slotGone];
+    const state = async () => ({
+      rows: await harness.prisma.appointmentRescheduleRequest.findMany({
+        where: { id: { in: cases.map((c) => c.requestId) } },
+        orderBy: { id: 'asc' },
+        select: { id: true, status: true, decisionReason: true, decidedAt: true, updatedAt: true },
+      }),
+      events: await harness.prisma.domainEvent.count({
+        where: { OR: cases.map((c) => ({ dedupeKey: { endsWith: `:${c.requestId}` } })) },
+      }),
+      notifications: await harness.prisma.notification.count({
+        where: { appointmentId: { in: cases.map((c) => c.appointmentId) }, title: { in: [EXPIRED, CLOSED] } },
+      }),
+    });
+    const before = await state();
+
+    for (let i = 0; i < 2; i += 1) {
+      for (const one of [lapsed, slotGone, live]) {
+        const list = dataOf<{ id: string; status: string; decisionReason: string | null; decidedAt: string | null }[]>(
+          await request(harness.server).get(`${ME}/${one.reference}/reschedule-requests`).set(as(one.patient)),
+        );
+        const seen = list.find((item) => item.id === one.requestId);
+        if (one === live) expect(seen?.status).toBe('pending');
+        else {
+          expect(seen?.status).toBe('superseded');
+          expect(seen?.decisionReason).toBe(one === lapsed ? 'expired' : null);
+          expect(seen?.decidedAt).not.toBeNull();
+        }
+        const detail = dataOf<{ pendingRescheduleRequest: { id: string } | null }>(
+          await request(harness.server).get(`${ME}/${one.reference}`).set(as(one.patient)),
+        );
+        expect(detail.pendingRescheduleRequest?.id ?? null).toBe(one === live ? live.requestId : null);
+        await request(harness.server).get(ME).set(as(one.patient)).expect(200);
+      }
+    }
+    expect(await state()).toEqual(before);
+    expect(before.rows.every((r) => r.status === 'pending')).toBe(true);
   });
 });

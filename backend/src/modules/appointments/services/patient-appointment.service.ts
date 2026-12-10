@@ -114,7 +114,6 @@ export class PatientAppointmentService {
     // as a `files.id`; the wire gets a signed, scan-gated URL or null.
     const photo = await this.photos.lookup(rows.map((row) => row.doctor.photoUrl));
     const ids = rows.map((row) => row.id);
-    await this.bookings.supersedeStale({ appointmentIds: ids });
     const [hospitals, pending, employments] = await Promise.all([
       this.bookings.hospitalViews(rows.map((row) => row.hospitalId)),
       this.bookings.pendingAmong(ids),
@@ -146,10 +145,9 @@ export class PatientAppointmentService {
     if (row === null) throw AppException.notFound('Appointment not found');
 
     const photo = await this.photos.lookup([row.doctor.photoUrl]);
-    await this.bookings.supersedeStale({ appointmentIds: [row.id] });
     const [hospitals, request, employments] = await Promise.all([
       this.bookings.hospitalViews([row.hospitalId]),
-      this.bookings.pendingRequestFor(row.id),
+      this.bookings.openRequestFor(row.id),
       this.bookings.currentEmployments([row.doctorEmploymentId]),
     ]);
     const pendingRescheduleRequest =
