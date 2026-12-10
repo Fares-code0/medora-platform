@@ -5414,7 +5414,7 @@ See ADR-031 (lab-result release), ADR-054 §§12–14 (clinical exposure boundar
 | # | Decision | Owner selection | Recorded meaning / boundary |
 |---:|---|:---:|---|
 | 1 | Patient multi-hospital | B | A patient may use multiple hospitals; hospital data and authorization remain isolated. |
-| 2 | Hospital Admin vs Platform Admin | C | Platform administration does not imply clinical-data visibility; exceptional access remains a separate controlled path. |
+| 2 | Hospital Admin vs Platform Admin | B (refines initial C) | Platform Admin may read cross-hospital operational data and platform-wide audit logs with auditable access; read does not imply write; no automatic clinical access. Hospital Admin remains single-hospital. Legacy admin mapping is fail-closed. |
 | 3a | Slot publishing | B | Doctor or reception acting under doctor-authorized delegation may publish slots. |
 | 3b | Slot duration | D | Doctor selects duration by visit type; supported values and validation remain to be specified. |
 | 3c | Publishing horizon | C | Maximum horizon: 90 days. |
@@ -5498,3 +5498,39 @@ Check-in creates a queue entry linked to the appointment. Queue/arrival state is
 A patient may initiate a conversation with their care team, and an authorized care-team member may initiate a conversation with that patient, subject to care relationship, participant membership, hospital context and effective permissions. No default messaging access is granted to unrelated staff or Platform Admins. #203 defines the REST and participant contract; real-time delivery remains #133.
 
 **Boundary:** Product Owner decisions only. No code, schema, migration, RLS, API, route, UI, merge or deployment is authorized.
+
+## Owner decision refinement — administration scope, legacy mapping and admin workspaces (2026-12-10)
+
+This section refines decision 2 above and records the explicit owner answers in [#16](https://github.com/Fares-code0/medora-platform/issues/16), [#33](https://github.com/Fares-code0/medora-platform/issues/33), and [#38](https://github.com/Fares-code0/medora-platform/issues/38). It is also recorded in [ADR-061](adr/ADR-061-owner-product-and-operational-decisions.md) and the canonical [Multi-Hospital Owner Decisions](multi-hospital/OWNER_DECISIONS.md).
+
+### Platform Admin and Hospital Admin
+
+- Platform Admin may manage platform settings, accounts and global permissions, and read cross-hospital operational data and platform-wide audit logs for administration, monitoring and incident investigation.
+- Platform operational reads must be auditable. Read does not imply write; operational writes remain separately permissioned under least privilege.
+- Platform Admin receives no automatic access to patient medical records, diagnoses or other clinical content.
+- Hospital Admin is restricted to exactly one assigned hospital and its data. It has no platform-wide or cross-hospital administrative scope.
+
+### Legacy `admin` mapping — A: Fail-Closed Mapping
+
+- Exactly one active hospital-admin assignment maps the legacy account to Hospital Admin for that hospital only.
+- No clear active hospital assignment leaves the account `unresolved`.
+- Multiple active hospital assignments require explicit reconciliation; no automatic selection or multi-hospital scope.
+- Platform Admin requires an explicit grant by an authorized Platform Owner and is never inferred from the legacy `admin` role.
+- No clinical permissions are implied.
+
+### #33 — Role-based UI and permissions
+
+- Separate Platform Admin and Hospital Admin workspaces/route trees.
+- Use server-issued scope (including backend-defined `adminScope`) and effective backend permissions; do not infer scope from legacy role values or create frontend-only roles.
+- Render navigation/actions from effective permissions. Hospital Admin cannot access platform routes/data, including direct URLs.
+- Platform Admin UI shows only the approved operational/audit read scope; no clinical access or implied write access.
+- Frontend checks are UX only; backend remains authoritative. Refresh effective authorization state and invalidate permission-dependent caches after role/permission changes.
+
+### #38 — Hospital Admin workspace
+
+- One-hospital scope only. Core hospital identity and platform-controlled lifecycle fields are view-only.
+- Manage clinics, locations, departments, staff/doctor affiliations, and hospital-scoped operational/audit views only where authorized backend APIs and effective permissions explicitly support them.
+- No platform settings, cross-hospital administration or automatic clinical/medical-record access.
+- Do not represent unsupported or unmerged API operations as functional UI.
+
+**Non-authorization:** These decisions do not alter the current backend enforcement contract or authorize implementation, role grants, backfill, schema/RLS, APIs, routes, UI implementation, merge or deployment. Current runtime behavior remains fail-closed until separately approved implementation work lands.
