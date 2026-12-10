@@ -694,15 +694,22 @@ describe('M23.4 verify — the waiting-room machine and derived minutes', () => 
 });
 
 describe('M23.5 verify — announcements, policies and templates', () => {
-  beforeEach(async () => {
-    await harness.prisma.db.announcement.deleteMany({});
-    await harness.prisma.db.policy.deleteMany({});
-    await harness.prisma.db.documentTemplate.deleteMany({});
-  });
+  // Only this suite's rows, by a run-unique title prefix: the tables are
+  // shared with other e2e files running in parallel (messaging,
+  // schema-communication), and an unscoped wipe deleted their rows.
+  const M235 = `M23.5 ${randomUUID().slice(0, 8)} `;
+  const wipe = async () => {
+    await harness.prisma.db.announcement.deleteMany({ where: { title: { startsWith: M235 } } });
+    await harness.prisma.db.policy.deleteMany({ where: { title: { startsWith: M235 } } });
+    await harness.prisma.db.documentTemplate.deleteMany({ where: { name: { startsWith: M235 } } });
+  };
+
+  beforeEach(wipe);
+  afterAll(wipe);
 
   it('drops an expired announcement out of the active list', async () => {
     const live = dataOf<{ id: string }>(
-      await post('/announcements', { title: 'Live', body: 'Still current' }).expect(201),
+      await post('/announcements', { title: `${M235}Live`, body: 'Still current' }).expect(201),
     ).id;
     // `announcements_expires_after_creation` CHECKs
     // `expires_at > created_at` — DB §K10: "an announcement that expires
@@ -712,7 +719,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
     const expired = (
       await harness.prisma.db.announcement.create({
         data: {
-          title: 'Old',
+          title: `${M235}Old`,
           body: 'Gone',
           createdAt: new Date(Date.now() - 2 * 86_400_000),
           expiresAt: new Date(Date.now() - 86_400_000),
@@ -737,7 +744,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
 
   it('refuses an announcement that would expire in the past', async () => {
     const response = await post('/announcements', {
-      title: 'Doomed',
+      title: `${M235}Doomed`,
       body: 'x',
       expiresAt: new Date(Date.now() - 60_000).toISOString(),
     });
@@ -747,20 +754,27 @@ describe('M23.5 verify — announcements, policies and templates', () => {
   });
 
   it('sorts pinned announcements first', async () => {
-    await post('/announcements', { title: 'Ordinary', body: 'x' }).expect(201);
+    const ordinary = dataOf<{ id: string }>(
+      await post('/announcements', { title: `${M235}Ordinary`, body: 'x' }).expect(201),
+    ).id;
     const pinned = dataOf<{ id: string }>(
-      await post('/announcements', { title: 'Pinned', body: 'y', pinned: true }).expect(201),
+      await post('/announcements', { title: `${M235}Pinned`, body: 'y', pinned: true }).expect(201),
     ).id;
 
-    const rows = dataOf<{ id: string }[]>(await get('/announcements').expect(200));
-    expect(rows[0]?.id).toBe(pinned);
+    // Asserted on this suite's own rows: other files may hold announcements.
+    const rows = dataOf<{ id: string; pinned: boolean }[]>(await get('/announcements').expect(200));
+    const mine = rows.filter((row) => row.id === ordinary || row.id === pinned).map((row) => row.id);
+    expect(mine).toEqual([pinned, ordinary]);
+    // ...and every pinned row precedes every unpinned one.
+    const firstUnpinned = rows.findIndex((row) => !row.pinned);
+    expect(firstUnpinned === -1 || rows.slice(firstUnpinned).every((row) => !row.pinned)).toBe(true);
   });
 
   /** The verify step: version increments and `updatedAt` is the server's. */
   it('increments a policy’s version on every edit', async () => {
     const created = dataOf<{ id: string; version: string; updatedAt: string }>(
       await post('/policies', {
-        title: 'Infection control',
+        title: `${M235}Infection control`,
         category: 'Clinical',
         summary: 'Hand hygiene and PPE.',
       }).expect(201),
@@ -783,7 +797,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
   it('ignores a version a client tries to set', async () => {
     const id = dataOf<{ id: string }>(
       await post('/policies', {
-        title: 'Safety',
+        title: `${M235}Safety`,
         category: 'Clinical',
         summary: 'x',
         version: '99',
@@ -797,7 +811,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
   it('creates a template with a server-owned usage count', async () => {
     const created = dataOf<{ id: string; usageCount: number }>(
       await post('/document-templates', {
-        name: 'Sick note',
+        name: `${M235}Sick note`,
         kind: 'certificate',
         description: 'Standard certificate.',
       }).expect(201),
@@ -814,7 +828,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
   });
 
   it('refuses a template kind outside the six', async () => {
-    await post('/document-templates', { name: 'Odd', kind: 'invoice' }).expect(422);
+    await post('/document-templates', { name: `${M235}Odd`, kind: 'invoice' }).expect(422);
   });
 });
 
