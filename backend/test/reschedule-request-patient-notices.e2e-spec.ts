@@ -17,6 +17,11 @@ import {
   testEmail,
 } from './support/auth-app';
 import {
+  acquireDeliveryWorkerLock,
+  DELIVERY_WORKER_LOCK_TIMEOUT_MS,
+  type DeliveryWorkerLock,
+} from './support/delivery-worker-lock';
+import {
   bookingDoctor,
   bookingPatient,
   bookSlot,
@@ -129,6 +134,21 @@ const noticesFor = (userId: string, appointmentId: string) =>
 
 const eventCount = (topic: string, requestId: string) =>
   harness.prisma.domainEvent.count({ where: { dedupeKey: `${topic}:${requestId}` } });
+
+// This file calls NotificationDispatchService.drain(), which claims every
+// pending outbox row: it holds the delivery-worker lock like every other
+// draining spec (test/support/delivery-worker-lock.ts), so its drains cannot
+// claim another file's events mid-assertion (#257).
+let deliveryLock: DeliveryWorkerLock | undefined;
+
+// Registered first: acquired before setup, and (after-hooks run in reverse)
+// released last, after this file's cleanup.
+beforeAll(async () => {
+  deliveryLock = await acquireDeliveryWorkerLock();
+}, DELIVERY_WORKER_LOCK_TIMEOUT_MS + 10_000);
+afterAll(async () => {
+  await deliveryLock?.release();
+});
 
 beforeAll(async () => {
   harness = await createAuthHarness('reschedule-request-patient-notices');
