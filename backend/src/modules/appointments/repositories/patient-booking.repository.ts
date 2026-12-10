@@ -913,10 +913,16 @@ export class PatientBookingRepository {
   async supersedeStale(
     where:
       | { readonly appointmentIds: readonly string[] }
-      | { readonly all: true; readonly limit?: number },
+      | { readonly all: true; readonly limit?: number; readonly requestIds?: readonly string[] },
   ): Promise<{ readonly expired: number; readonly superseded: number }> {
     if ('all' in where) {
-      return runAsSystem(async () => await this.retire({ status: 'pending' }, where.limit ?? SWEEP_BATCH));
+      return runAsSystem(
+        async () =>
+          await this.retire(
+            { status: 'pending', ...(where.requestIds === undefined ? {} : { id: { in: [...where.requestIds] } }) },
+            where.limit ?? SWEEP_BATCH,
+          ),
+      );
     }
     if (where.appointmentIds.length === 0) return { expired: 0, superseded: 0 };
     return this.retire({ status: 'pending', appointmentId: { in: [...where.appointmentIds] } }, null);
@@ -963,8 +969,10 @@ export class PatientBookingRepository {
 
     // #75: each pass is one transaction that locks the rows it retires and
     // writes the patient's notice with them, so a row is announced once.
-    const expired = await this.prisma.$transaction((tx) =>
-      this.retirePending(tx, { AND: [bound, { createdAt: { lte: rescheduleRequestCutoff(now) } }] }, 'expired', now),
+    const expired = await this.prisma.$transaction(
+      (tx) =>
+        this.retirePending(tx, { AND: [bound, { createdAt: { lte: rescheduleRequestCutoff(now) } }] }, 'expired', now),
+      { maxWait: 5_000, timeout: 15_000 },
     );
 
     const pending = await requests.findMany({ where: { AND: [bound, { status: 'pending' }] }, select: { requestedSlotId: true } });
@@ -975,7 +983,8 @@ export class PatientBookingRepository {
       now,
     );
 
-    const superseded = await this.prisma.$transaction((tx) =>
+    const superseded = await this.prisma.$transaction(
+      (tx) =>
       this.retirePending(
         tx,
         {
@@ -996,6 +1005,7 @@ export class PatientBookingRepository {
         'superseded',
         now,
       ),
+  { maxWait: 5_000, timeout: 15_000 },
     );
     return { expired, superseded };
   }
@@ -1022,14 +1032,19 @@ export class PatientBookingRepository {
    * longer move, across hospitals, in a bounded batch. Idempotent; a second
    * run finds nothing the first retired.
    */
-  sweepRequests(limit: number = SWEEP_BATCH): Promise<{ readonly expired: number; readonly superseded: number }> {
-    return this.supersedeStale({ all: true, limit });
+  sweepRequests(
+    limit: number = SWEEP_BATCH,
+    /** Restricts the sweep to these requests; the job never passes it (tests that share a database do). */
+    only?: readonly string[],
+  ): Promise<{ readonly expired: number; readonly superseded: number }> {
+    return this.supersedeStale({ all: true, limit, ...(only === undefined ? {} : { requestIds: only }) });
   }
 
   /** pending → superseded (`expired`), only if it has lapsed; whether it did. */
   async expireIfLapsed(requestId: string, now: Date = new Date()): Promise<boolean> {
-    const count = await this.prisma.$transaction((tx) =>
-      this.retirePending(tx, { id: requestId, createdAt: { lte: rescheduleRequestCutoff(now) } }, 'expired', now),
+    const count = await this.prisma.$transaction(
+      (tx) => this.retirePending(tx, { id: requestId, createdAt: { lte: rescheduleRequestCutoff(now) } }, 'expired', now),
+      { maxWait: 5_000, timeout: 15_000 },
     );
     return count > 0;
   }
@@ -1346,7 +1361,7 @@ export class PatientBookingRepository {
 
   /** pending → superseded (the appointment can no longer move). */
   async supersede(requestId: string): Promise<void> {
-    await this.prisma.$transaction((tx) => this.retirePending(tx, { id: requestId }, 'superseded', new Date()));
+    await this.prisma.$transaction((tx) => this.retirePending(tx, { id: requestId }, 'superseded', new Date()), { maxWait: 5_000, timeout: 15_000 });
   }
 
   /**

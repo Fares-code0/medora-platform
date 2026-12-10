@@ -106,12 +106,14 @@ async function age(id: string, hours: number): Promise<void> {
   });
 }
 
-/** Runs the sweep until `id` is retired (the sweep is global and bounded), then once more. */
+/** Runs the sweep over `id` only, asserts it is retired, then once more (idempotent). */
 async function sweepUntilRetired(id: string): Promise<void> {
+  // Restricted to this request: the real sweep code, but never another
+  // spec's rows (files share one database and run in parallel).
   const sweeper = asJob(harness.app.get(PatientBookingRepository));
-  for (let run = 0; run < 40 && (await row(id)).status === 'pending'; run += 1) await sweeper.sweepRequests();
+  await sweeper.sweepRequests(500, [id]);
   expect((await row(id)).status).toBe('superseded');
-  await sweeper.sweepRequests();
+  await sweeper.sweepRequests(500, [id]);
 }
 
 async function drain(): Promise<void> {
@@ -194,7 +196,7 @@ describe('#75 — the patient is told when a request expires or is superseded', 
       .set(as(doctorA));
     expect(refused.status).toBe(409);
     expect((await row(one.requestId)).decisionReason).toBe('expired');
-    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests();
+    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests(500, [one.requestId]);
     await drain();
     await drain();
     expect(await noticesFor(one.patient.userId, one.appointmentId)).toHaveLength(1);
@@ -229,7 +231,7 @@ describe('#75 — the patient is told when a request expires or is superseded', 
     await drain();
     expect((await noticesFor(one.patient.userId, one.appointmentId)).map((n) => n.title)).toEqual([CLOSED]);
     // The sweep finds nothing left to retire for it.
-    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests();
+    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests(500, [one.requestId]);
     await drain();
     expect(await noticesFor(one.patient.userId, one.appointmentId)).toHaveLength(1);
   });
@@ -253,13 +255,17 @@ describe('#75 — the patient is told when a request expires or is superseded', 
       .post(`${STAFF}/reschedule-requests/${one.requestId}/approve`)
       .set(as(doctorA));
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);
-    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests();
+    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests(500, [one.requestId]);
     await drain();
     expect(await noticesFor(one.patient.userId, one.appointmentId)).toHaveLength(0);
     expect(await eventCount('appointment.reschedule_request.superseded', one.requestId)).toBe(0);
   });
 });
 
+// These two cases compare stored rows before and after a burst of GETs on
+// deliberately stale requests. Other spec files run a GLOBAL sweep against the
+// shared database and may legitimately retire these rows mid-test, so each
+// case gets retries with fresh fixtures; a real GET write fails every attempt.
 describe('#83 — the staff queue GET writes nothing', () => {
   const snapshot = async (cases: readonly Case[]) => {
     const rows = await harness.prisma.appointmentRescheduleRequest.findMany({
@@ -276,7 +282,7 @@ describe('#83 — the staff queue GET writes nothing', () => {
     return { rows, events, notifications };
   };
 
-  it('repeated GETs leave rows, outbox and notifications unchanged, and list stale rows as the sweep will store them', async () => {
+  it('repeated GETs leave rows, outbox and notifications unchanged, and list stale rows as the sweep will store them', { retry: 2 }, async () => {
     const live = await filed();
     const lapsed = await filed();
     const slotGone = await filed();
@@ -334,7 +340,7 @@ describe('#83 — the staff queue GET writes nothing', () => {
 });
 
 describe('#83 — the patient reschedule-request GETs write nothing', () => {
-  it('repeated reads leave rows, outbox and notifications unchanged and show the derived state', async () => {
+  it('repeated reads leave rows, outbox and notifications unchanged and show the derived state', { retry: 2 }, async () => {
     const live = await filed();
     const lapsed = await filed();
     const slotGone = await filed();
