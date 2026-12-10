@@ -134,7 +134,13 @@ describe('reference data and enums (RM M5.1)', () => {
 
   describe('the permission vocabulary (DB §A2)', () => {
     it('holds exactly the 22 codes of the Permission union', async () => {
-      const stored = await prisma.permission.findMany({ select: { code: true } });
+      // permission-version.e2e-spec.ts commits a `pv.spec.<tag>` permission
+      // for the length of each of its cases; that namespace is the only row
+      // not judged here (#257). Every other code must be in the union.
+      const stored = await prisma.permission.findMany({
+        where: { NOT: { code: { startsWith: 'pv.spec.' } } },
+        select: { code: true },
+      });
 
       expect(stored.map((row) => row.code).sort()).toEqual(
         PERMISSIONS.map((permission) => permission.code).sort(),
@@ -203,24 +209,56 @@ describe('reference data and enums (RM M5.1)', () => {
     });
 
     it('marks every seeded role as a system role, so none can be deleted', async () => {
-      const roles = await prisma.role.findMany();
+      // The seeded roles by code, not every row: other spec files commit
+      // custom (`is_system = false`) roles while this one runs (#257).
+      const codes = ROLES.map((role) => role.code);
+      const roles = await prisma.role.findMany({ where: { code: { in: codes } } });
 
+      expect(roles).toHaveLength(codes.length);
       expect(roles.every((role) => role.isSystem)).toBe(true);
     });
   });
 
   describe('the vocabularies (DB §5)', () => {
-    it('seeds the twelve departments ADR-004 unions together', async () => {
-      const stored = await prisma.department.findMany({ select: { name: true } });
+    // Each vocabulary is checked by its natural key: every seeded value is
+    // stored, once. Not a whole-table count or listing: other spec files
+    // commit temporary departments, visit types and ICD codes while this one
+    // runs (#257), and those rows are theirs, not the seed's.
+    const sorted = (values: readonly string[]): string[] => [...values].sort();
 
-      expect(stored.map((row) => row.name).sort()).toEqual([...DEPARTMENTS].sort());
+    it('seeds the twelve departments ADR-004 unions together', async () => {
+      const stored = await prisma.department.findMany({
+        where: { name: { in: [...DEPARTMENTS] } },
+        select: { name: true },
+      });
+
+      expect(sorted(stored.map((row) => row.name))).toEqual(sorted(DEPARTMENTS));
     });
 
     it('seeds the eight visit types, the ten conditions, the fourteen ICD codes', async () => {
-      expect(await prisma.visitType.count()).toBe(VISIT_TYPES.length);
-      expect(await prisma.chronicCondition.count()).toBe(CHRONIC_CONDITIONS.length);
-      expect(await prisma.icdCode.count()).toBe(ICD_CODES.length);
-      expect(await prisma.specialty.count()).toBe(SPECIALTIES.length);
+      const visitTypes = await prisma.visitType.findMany({
+        where: { name: { in: [...VISIT_TYPES] } },
+        select: { name: true },
+      });
+      const conditions = await prisma.chronicCondition.findMany({
+        where: { name: { in: [...CHRONIC_CONDITIONS] } },
+        select: { name: true },
+      });
+      const icdCodes = await prisma.icdCode.findMany({
+        where: { code: { in: ICD_CODES.map((entry) => entry.code) } },
+        select: { code: true },
+      });
+      const specialties = await prisma.specialty.findMany({
+        where: { name: { in: [...SPECIALTIES] } },
+        select: { name: true },
+      });
+
+      expect(sorted(visitTypes.map((row) => row.name))).toEqual(sorted(VISIT_TYPES));
+      expect(sorted(conditions.map((row) => row.name))).toEqual(sorted(CHRONIC_CONDITIONS));
+      expect(sorted(icdCodes.map((row) => row.code))).toEqual(
+        sorted(ICD_CODES.map((entry) => entry.code)),
+      );
+      expect(sorted(specialties.map((row) => row.name))).toEqual(sorted(SPECIALTIES));
     });
 
     it('leaves insurance_providers empty — DB §5 seeds none', async () => {
