@@ -104,12 +104,8 @@ jobs:
       # boot rule (https origins, ClamAV, an authenticated SMTP relay,
       # non-loopback S3), which a throwaway runner cannot meet (#246). The
       # request path is the same: rate limits are forced only in production.
-      # Not `development` either: it routes every log line through the
-      # pino-pretty transport, which with the tenant context on more than
-      # tripled read p95 (#246, diagnostic run A vs #254). `test` keeps
-      # production's plain JSON logger. The log level and the per-request
-      # RLS tenant context are pinned to what staging runs, so the budgets
-      # measure what production pays.
+      # The log level and the per-request RLS tenant context are pinned to
+      # what staging runs, so the budgets measure what production pays.
       APP_ENV: test
       LOG_LEVEL: info
       DATABASE_TENANT_CONTEXT: "true"
