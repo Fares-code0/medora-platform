@@ -3,7 +3,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ConfigModule } from '../src/config';
 import { DatabaseModule, PrismaService } from '../src/shared/database';
+import { seedCatalogues } from '../prisma/seed/catalogue-data';
 import { PERMISSIONS, ROLES } from '../prisma/seed/permissions';
+import { seedReferenceData } from '../prisma/seed/reference-data';
 import {
   CHRONIC_CONDITIONS,
   DEPARTMENTS,
@@ -264,7 +266,30 @@ describe('reference data and enums (RM M5.1)', () => {
     it('leaves insurance_providers empty — DB §5 seeds none', async () => {
       // The table exists because `patient_insurance.provider_id`
       // references it; the rows arrive with real clinic data.
-      expect(await prisma.insuranceProvider.count()).toBe(0);
+      //
+      // Asserted on what the seed itself writes, not on the whole table:
+      // other e2e files create providers for a moment while this one runs
+      // (#257). The non-demo seed steps run in a transaction that is rolled
+      // back, and only rows that transaction wrote are counted (`xmin` is
+      // the writing transaction), so a concurrent file's rows can neither
+      // fail nor satisfy this.
+      class Rollback extends Error {}
+      let written = -1;
+      await expect(
+        prisma.$transaction(
+          async (tx) => {
+            await seedReferenceData(tx);
+            await seedCatalogues(tx as never);
+            const rows = await tx.$queryRaw<{ n: number }[]>`
+              SELECT count(*)::int AS n FROM public.insurance_providers
+              WHERE xmin = pg_current_xact_id()::xid`;
+            written = rows[0]?.n ?? -1;
+            throw new Rollback();
+          },
+          { timeout: 30_000 },
+        ),
+      ).rejects.toBeInstanceOf(Rollback);
+      expect(written).toBe(0);
     });
   });
 
