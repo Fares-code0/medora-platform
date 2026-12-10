@@ -580,3 +580,18 @@ This owner refinement supersedes any earlier OD-07 wording that limited Platform
 - Unsupported or unmerged API operations must not be presented as working UI.
 
 **Implementation boundary:** these are owner policy and UI-scope decisions only. They do not change backend authorization, database/RLS, APIs, routes, data backfill, role grants, merge or deployment. The existing technical contract remains authoritative until separately revised through reviewed implementation work. Tracking: #16, #33, #38, #120, #121, #243.
+
+### OD-07 refinement — hospital operational data ownership (Issue #56; 2026-12-10)
+
+The Product Owner explicitly resolved the remaining scope question in #56:
+
+- Hospital-specific operational records and resources are owned by exactly one hospital. This includes departments, clinics, rooms, shifts/schedules, and other hospital-managed operational resources.
+- Staff identity/account remains platform-level. Employment and hospital affiliations, department memberships, role assignments, and effective permissions are scoped independently per hospital. A staff identity may have affiliations at multiple hospitals, without cross-hospital permission inheritance.
+- Hospital Admin is limited to one assigned hospital and may manage only that hospital's resources through explicitly authorized backend capabilities and effective permissions.
+- Platform Admin may read permitted cross-hospital operational information, aggregate operational metrics, and platform-wide audit information for administration, monitoring, and investigation where access is explicitly authorized and audited. Read does not imply write. Platform Admin does not gain the right to modify hospital operational resources solely by holding the Platform Admin role and receives no automatic clinical access.
+- Platform settings and centrally managed definitions remain platform-level; this decision scopes hospital-specific operational records/resources to their owning hospital.
+- Hospital scope must be derived from trusted server-side authorization context; client-supplied hospital identifiers cannot grant or widen access.
+
+**Status:** the owner decision is answered. #56 remains open for the remaining technical isolation work and verification.
+
+**Implementation boundary:** this policy record does not authorize code, schema, migrations, RLS, grants, backfill, API, routes, UI, merge, or deployment.
