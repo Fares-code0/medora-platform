@@ -5534,3 +5534,17 @@ This section refines decision 2 above and records the explicit owner answers in 
 - Do not represent unsupported or unmerged API operations as functional UI.
 
 **Non-authorization:** These decisions do not alter the current backend enforcement contract or authorize implementation, role grants, backfill, schema/RLS, APIs, routes, UI implementation, merge or deployment. Current runtime behavior remains fail-closed until separately approved implementation work lands.
+
+## Owner decision refinement — hospital operational data scope (D-02 / #56, 2026-12-10)
+
+**Source:** Product Owner's explicit approval in the current conversation, 2026-12-10. The authoritative decision is recorded in [ADR-061 §10](adr/ADR-061-owner-product-and-operational-decisions.md#10-hospital-operational-data-scope--d-02--issue-56-2026-12-10).
+
+- Hospital-specific operational records and resources are scoped to exactly one hospital, including departments, clinics, rooms, shifts/schedules, and other hospital-managed operational resources.
+- Staff identity/account is platform-level. Employment and hospital affiliations, department memberships, role assignments, and effective permissions are scoped independently per hospital. A staff member may have multiple hospital affiliations, with no cross-hospital permission inheritance.
+- Hospital Admin is restricted to one assigned hospital and manages only its resources through explicitly authorized backend capabilities and permissions.
+- Platform Admin may read explicitly permitted cross-hospital operational information, aggregate operational metrics, and platform-wide audit information for administration/monitoring/investigation with auditable access. Read does not imply write; Platform Admin does not gain operational-resource write rights merely from the role and receives no automatic clinical access.
+- Platform settings and centrally managed definitions remain platform-level; hospital-specific operational records remain hospital-owned. Scope is derived from trusted server-side authorization context.
+
+**Tracking:** #56 (policy question answered; technical isolation work remains), with related admin/API work in #120, #121 and #129 as applicable.
+
+**Boundary:** Product Owner policy decision only. No code, schema, migration, RLS, grants, backfill, API, route, UI, merge or deployment is authorized.
