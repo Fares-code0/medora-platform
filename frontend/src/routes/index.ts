@@ -294,6 +294,7 @@ export type AdminSectionSlug =
   | 'communications'
   | 'logs'
   | 'jobs'
+  | 'hospitals'
   | 'reports'
   | 'settings'
   | 'preferences'

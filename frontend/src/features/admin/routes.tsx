@@ -247,6 +247,15 @@ export const adminRoutes: readonly RouteObject[] = [
     const { JobsSection } = await import('./jobs/JobsSection');
     return { Component: JobsSection };
   }),
+  /*
+   * Hospitals (#121): the platform's hospital inventory, read-only. Served
+   * by the API (`GET /hospitals`, `GET /hospitals/:id`), so live; the demo
+   * build's service says "Not connected yet" rather than inventing hospitals.
+   */
+  liveSection('hospitals', 'admin.section.hospitals', async () => {
+    const { HospitalsSection } = await import('./hospitals/HospitalsSection');
+    return { Component: HospitalsSection };
+  }),
   platformUnavailable('queue', 'admin.section.queue', loadQueue),
   platformUnavailable('waiting-room', 'admin.section.waitingRoom', loadWaitingRoom),
   // Live: `/administration/staff` (paged) and its writes.

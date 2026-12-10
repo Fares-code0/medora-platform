@@ -304,6 +304,7 @@ describe('Queue and Waiting Room ownership', () => {
       'shifts',
       'schedule',
       'holidays',
+      'hospitals',
       'rooms',
       'resources',
       'communications',

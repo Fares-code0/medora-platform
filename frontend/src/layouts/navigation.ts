@@ -13,6 +13,7 @@ import {
   DoorOpen,
   FileSearch,
   FileText,
+  Hospital,
   FlaskConical,
   FolderHeart,
   Layers,
@@ -417,6 +418,18 @@ export const adminNavigation: NavigationConfig = {
     {
       labelKey: 'nav.section.facility',
       items: [
+        /*
+         * The hospital inventory (#121), read-only. The API reads it under
+         * `settings.manageSystem`; the entry mirrors that, and the server
+         * stays the boundary.
+         */
+        {
+          id: 'hospitals',
+          labelKey: 'nav.hospitals',
+          icon: Hospital,
+          path: routes.admin.section('hospitals'),
+          requiredPermission: 'settings.manageSystem',
+        },
         { id: 'rooms', labelKey: 'nav.rooms', icon: DoorOpen, path: routes.admin.section('rooms') },
         {
           id: 'resources',

@@ -17,6 +17,7 @@ import {
   DoorOpen,
   FileSearch,
   FileText,
+  Hospital,
   LayoutDashboard,
   ListOrdered,
   Megaphone,
@@ -181,6 +182,11 @@ export const SECTION_META: Record<
     labelKey: 'admin.section.jobs',
     descriptionKey: 'admin.section.jobs.description',
     icon: ServerCog,
+  },
+  hospitals: {
+    labelKey: 'admin.section.hospitals',
+    descriptionKey: 'admin.section.hospitals.description',
+    icon: Hospital,
   },
   reports: {
     labelKey: 'admin.section.reports',
