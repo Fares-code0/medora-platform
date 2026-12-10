@@ -12,13 +12,20 @@ import { HospitalsSection } from './HospitalsSection';
 /**
  * The hospital inventory (#121), against the live adapter with `fetch`
  * stubbed: what the screen asks the server for, and how it shows each
- * answer. Read-only — the screen has no write action to test.
+ * answer. These run as an account with neither write capability, so the
+ * screen is read-only; the writes are in `HospitalGovernance.test.tsx`.
  */
 
 vi.mock('@/configs/env', async (importOriginal) => {
   const actual: typeof Env = await importOriginal();
   return { ...actual, env: { ...actual.env, enableMocks: false } };
 });
+
+vi.mock('@/app/providers', () => ({
+  useAuth: () => ({ user: null }),
+  useCan: () => () => false,
+  useToast: () => ({ toast: () => undefined }),
+}));
 
 beforeAll(() => {
   const proto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>;
@@ -222,6 +229,9 @@ describe('HospitalsSection (#121)', () => {
     // Null legal name, phone and email are said to be unrecorded, not blank.
     expect(within(detail).getAllByText('Not recorded')).toHaveLength(3);
     expect(api.requests.some((request) => request.path === `/hospitals/${DELTA.id}`)).toBe(true);
+    // Without the capabilities, no write control and no administrator roster.
+    expect(within(drawer).queryByRole('button', { name: /edit|change status|assign/i })).toBeNull();
+    expect(api.requests.some((request) => request.path.endsWith('/admins'))).toBe(false);
   });
 
   it('reports a detail that failed to load inside the panel, with Retry', async () => {

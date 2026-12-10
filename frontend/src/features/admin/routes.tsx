@@ -248,9 +248,10 @@ export const adminRoutes: readonly RouteObject[] = [
     return { Component: JobsSection };
   }),
   /*
-   * Hospitals (#121): the platform's hospital inventory, read-only. Served
-   * by the API (`GET /hospitals`, `GET /hospitals/:id`), so live; the demo
-   * build's service says "Not connected yet" rather than inventing hospitals.
+   * Hospitals (#121): the platform's hospital inventory and its governance
+   * (add, edit, status, hospital administrators). Served by the API, so
+   * live; the demo build's service says "Not connected yet" rather than
+   * inventing hospitals, and offers no write.
    */
   liveSection('hospitals', 'admin.section.hospitals', async () => {
     const { HospitalsSection } = await import('./hospitals/HospitalsSection');
