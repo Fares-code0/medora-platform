@@ -528,3 +528,54 @@ describe('#56 D-02 — rooms and resources are hospital-owned', () => {
     expect((await stored('room', own)).hospitalId).toBe(hospitalA);
   });
 });
+
+describe('#56 D-02 — every Platform Admin cross-hospital read is audited', () => {
+  const API = '/api/v1';
+
+  async function operationsViews(actorId: string, since: Date) {
+    return harness.prisma.auditEvent.findMany({
+      where: { actorId, eventType: 'hospital.operations_view', occurredAt: { gte: new Date(since.getTime() - 5_000) } },
+      select: { hospitalId: true, target: true, payload: true },
+    });
+  }
+
+  it('audits a Platform Admin reading a hospital’s staffing rosters, and not its own Hospital Admin', async () => {
+    const since = new Date();
+    for (const path of ['doctor-employments', 'staff-affiliations', 'admins']) {
+      const read = await request(harness.server).get(`${API}/hospitals/${hospitalA}/${path}`).set(as(platform));
+      expect(read.status, path).toBe(200);
+    }
+    // Only the staffing events: the look-back window also holds this platform
+    // user's earlier reads in this file (e.g. unfiltered room lists).
+    const entities = ['doctor_employment', 'hospital_staff_affiliation', 'hospital_admin_assignment'];
+    const staffing = (await operationsViews(platformUserId, since)).filter((event) =>
+      entities.some((entity) => JSON.stringify(event).includes(entity)),
+    );
+    for (const entity of entities) {
+      expect(JSON.stringify(staffing), entity).toContain(entity);
+    }
+    expect(staffing.every((event) => event.hospitalId === hospitalA)).toBe(true);
+
+    const ownSince = new Date();
+    for (const path of ['doctor-employments', 'staff-affiliations']) {
+      expect((await request(harness.server).get(`${API}/hospitals/${hospitalA}/${path}`).set(as(adminA))).status).toBe(200);
+    }
+    expect(await operationsViews(adminAUserId, ownSince)).toHaveLength(0);
+  });
+
+  it('audits a Platform Admin’s administration search across hospitals without recording the term', async () => {
+    const since = new Date();
+    const term = 'xh56-search-term';
+    const response = await request(harness.server).get(`${API}/search?q=${term}&scope=admin`).set(as(platform));
+    expect(response.status).toBe(200);
+    const events = await operationsViews(platformUserId, since);
+    const search = events.filter((event) => JSON.stringify(event).includes('admin_search'));
+    expect(search).toHaveLength(1);
+    expect(search[0]?.hospitalId).toBeNull();
+    expect(JSON.stringify(search)).not.toContain(term);
+
+    const ownSince = new Date();
+    expect((await request(harness.server).get(`${API}/search?q=${term}&scope=admin`).set(as(adminA))).status).toBe(200);
+    expect(await operationsViews(adminAUserId, ownSince)).toHaveLength(0);
+  });
+});

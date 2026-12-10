@@ -29,10 +29,11 @@
  * matches" about the whole query rather than about a group.
  */
 
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
+import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import {
   ADMIN_DESTINATIONS,
   DOCTOR_DESTINATIONS,
@@ -57,6 +58,7 @@ export class SearchService {
     private readonly patientScope: PatientScopeService,
     private readonly adminScopes: AdminScopeService,
     private readonly permissions: PermissionResolver,
+    @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
   async run(user: AuthenticatedUser, query: SearchQuery): Promise<SearchResponse> {
@@ -200,6 +202,19 @@ export class SearchService {
       return [group('destinations', 'Go to', matchDestinations(ADMIN_DESTINATIONS, term, limit))];
     }
     const hospitalId = scope.kind === 'hospital' ? scope.hospitalId : null;
+    if (scope.kind === 'platform') {
+      // A Platform Admin's search reads every hospital's staff, departments,
+      // rooms and resources: a cross-hospital read, audited metadata-only
+      // (D-02, ADR-061 §10 item 40). The search term is not recorded.
+      await this.audit.record({
+        action: 'hospital.operations_view',
+        actor: { userId: user.id, role: user.role, sessionId: user.sessionId },
+        entityType: 'admin_search',
+        entityId: 'all',
+        hospitalId: null,
+        metadata: { resource: 'admin_search', scope: 'all_hospitals' },
+      });
+    }
     const [staff, departments, rooms, resources, announcements, policies, templates] =
       await Promise.all([
         this.search.staff(term, limit, hospitalId),
