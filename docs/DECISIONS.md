@@ -2710,6 +2710,24 @@ Two more are decision-independent and **not** built, because they belong to the 
 
 ---
 
+
+### Owner decision record — 2026-12-09 (release direction; not clinical approval)
+
+The project owner selected the following direction:
+
+| Topic | Owner decision | Contract / safety interpretation |
+|---|---|---|
+| Release gate | **Explicit doctor approval** (R-C-style hold-all direction) | Every patient-visible result requires an explicit, attributable release decision. A lab review/read receipt, result completion, result availability, notification, or non-null result is not a release decision. |
+| Accountable clinician | **The patient's responsible/treating physician** | The responsible physician is accountable for the release decision; this is not automatically the ordering clinician unless that clinician is also the responsible physician. The exact authoritative relationship and reassignment/fallback rules must be defined before implementation. |
+| No approval | **Keep hidden** | No automatic release after a timeout and no implicit approval. The result remains absent from patient-readable routes until a valid release decision exists. |
+| Critical results | **Separate urgent protocol** | Critical results must follow a dedicated clinically approved urgent protocol. This selection does not itself authorize immediate patient release. Recipients, escalation timing, coverage when the responsible physician is unavailable, patient communication, and the release gate within the protocol remain to be specified and clinically approved. |
+| Correction of a released result | **Temporarily withdraw/hide pending approval of the correction** | A corrected result must not remain visible as if current while the correction is awaiting approval. Preserve audit history; do not overwrite or erase the original clinical record. The corrected version requires an explicit approval before patient visibility resumes. |
+| Patient-visible result fields | **Value, unit, reference range** | Do not expose interpretation, clinical indication, flags, critical markers, reviewer identity/notes, or other clinical columns under this decision. Any patient-facing explanation is a separate approved field/workflow. |
+| Patient notification | **In-app + push** | A notification announces availability only after the release gate is satisfied. Notification delivery or a deep-link ID never grants access; the destination route and RLS must independently authorize the released row. |
+| Historical results | **No backfill** | Existing results are not automatically released or bulk-backfilled. They remain hidden unless a separately approved, attributable per-result process is defined. |
+
+**Status and boundary:** ADR-031 remains **PROPOSED — PENDING CLINICAL/PRODUCT APPROVAL**. These owner selections establish the intended product direction, not clinical sign-off, regulatory approval, implementation authorization, a release-state migration, RLS widening, API route creation, or patient release. Patient clinical-result rows remain denied. Before ADR-031 can be accepted, the clinical lead must approve the urgent critical-result protocol, define the responsible-physician relationship and coverage/escalation rules, confirm the correction workflow and notification timing, and resolve the remaining RA-031.1 scope (allergies, medications, immunisations, visit notes). No historical result backfill is authorized.
+
 ## ADR-032 — `patient-app` Is the Fifth Integration Branch
 
 **Status:** Accepted · **Origin:** `patient-app/PATIENT_APP_AUDIT.md` §17 (AD-6), checklist A-06
@@ -5348,4 +5366,35 @@ The inline driver's timers are process-local. Every replica with `JOBS_ENABLED=t
 
 ---
 
-*End of decision register. Backend implementation is under way: M0–M8 complete, plus M7 (authorization, ADR-027) and M9 bar its exit gate. ADR-030 (patient identity) was accepted and implemented on 2026-09-02, and ADR-034 corrected the mobile refresh variant with it. The patient mobile client's Phase 1 foundation landed in PR #88; its branch model is ADR-032. **ADR-035 (2026-09-06) closed public administrator self-registration, enforced `users.status` and administrator MFA at login, made a doctor's professional block required so that verification is reachable, and wired patient registration end to end — closing RA-025.1.** **ADR-036 (2026-09-11) made `/me/profile` one route owned by the users module, which unblocked M9.1–M9.2.** **ADR-037 (2026-09-16) kept billing deferred, recorded the `invoices`/`invoice_lines`/`payments` sketch M17.1 asked for, and fixed the flag-off revenue alternate — leaving RA-037.1 open on the two new enums.** **ADR-038 (2026-09-16) kept payments deferred and shipped no code for them, because unlike the revenue slot there is no contract surface to reserve; it declines to sketch payment *processing* at all and records the six decisions that must precede it as RA-038.1.** **ADR-039 (2026-09-18, owner decision) closed RA-037.1: `invoice_status` is `draft|issued|paid|cancelled` and `payment_method` is `cash|card|insurance`; `partially-paid`, `void`, `disputed` and `transfer` are rejected, and overdue is a derived predicate rather than a stored status. It supersedes ADR-037 §2's proposed values, ships no code, and carries the fifteen decisions that remain before a billing migration as RA-039.1.** **ADR-031 (results release) and ADR-033 (patient appointment actions) remain proposed and awaiting a product/clinical owner.** No patient-readable clinical route may ship until ADR-031 is decided, and no patient appointment *write* route until ADR-033 is.* *Update 2026-11-26: ADR-049 answers ADR-033 Q1/Q2 (patient booking, cancellation until start, reschedule requests); ADR-048 decides the RA-030.1 linking method (staff-mediated); ADR-050 adds a status-only patient information layer and the patient assistant. ADR-031 remains proposed: no result, record, note or prescription is readable by a patient.*
+## Owner decision record — clinical exposure and lab-result release (2026-12-09)
+
+This summary records the owner's 14 selections. Detailed policy and implementation boundaries remain governed by ADR-031, ADR-054 and ADR-059. A selected policy direction is not an implementation, clinical sign-off, access grant, or deployment authorization.
+
+| # | Area | Owner selection | Recorded boundary |
+|---:|---|---|---|
+| 1 | Lab results — release authority | Responsible/treating physician approval | The responsible physician, not automatically the ordering physician, is the release authority; the authoritative care relationship and reassignment rules still require definition. |
+| 2 | Lab results — no approval | No automatic release | If the responsible physician does not approve, the result remains hidden; no time-based automatic release. |
+| 3 | Critical results | Urgent dedicated protocol | Critical results require an urgent protocol; this does not authorize automatic patient release. Recipients, escalation, coverage and patient communication remain to be designed. |
+| 4 | Corrected published results | Temporary concealment pending approval | A corrected result is hidden while the correction is reviewed/approved; preserve the audit/history and do not overwrite or erase the prior record. |
+| 5 | Patient-visible result fields | Value, unit and reference range only | No interpretation, clinical indication, flags, critical markers or reviewer data. |
+| 6 | Release notification | In-app and push | Notification does not grant access; the read route and database authorization must independently enforce the release decision. |
+| 7 | Doctor access | Valid therapeutic relationship only | Hospital employment alone is insufficient; qualifying relationship, revocation and historical-access rules remain to be specified. |
+| 8 | Nurse access | Assigned patients and tasks only | No department-wide or hospital-wide chart access; assignment source, lifecycle and minimum fields remain to be specified. |
+| 9 | Laboratory access | A + C: assigned lab orders and minimum processing data | No general chart access; exact field allowlist, assignment model and permitted write transitions remain pending. |
+| 10 | Pharmacy access | A + C: assigned prescriptions and minimum dispensing data/status | No general chart access; exact field allowlist, assignment model and dispensing state transitions remain pending. |
+| 11 | Exceptional administrative access | Two-admin approval with audit | Required future policy for Exceptional Access to clinical summaries; current single-admin implementation remains unchanged until a separately reviewed design is approved. Emergency Override is separate and unchanged. |
+| 12 | Reception | General category only | No free-text visit reason; safe category vocabulary and mapping must be designed, with no inference from legacy free text. |
+| 13 | Patient instructions | Separate doctor-published section | Do not repurpose `appointments.notes` or `prescriptions.instructions`; publication provenance and withdrawal are required. |
+| 14 | Allergies and medications | Decide separately; keep denied for now | No patient route, RLS allowance, backfill or UI exposure until separate field-level decisions are approved. |
+
+### Status and non-authorization
+
+- ADR-031 remains **PROPOSED** pending clinical/product approval. The owner selections record policy direction only; they do not constitute clinical sign-off.
+- Patient clinical-result rows remain denied. No automatic release, historical backfill, or patient result route is authorized.
+- O5–O8 and O10 in ADR-054 require detailed implementation contracts. O9 requires a reviewed two-admin design before any change to Exceptional Access.
+- Existing Exceptional Access and Emergency Override behavior remains unchanged. The two-admin direction applies to Exceptional Access only.
+- No code, schema, migration, RLS policy, API route, patient/staff UI, data backfill, or deployment change is authorized by this record.
+
+See ADR-031 (lab-result release), ADR-054 §§12–14 (clinical exposure boundaries), and ADR-059 (Exceptional Access / Emergency Override separation).
+
+*End of decision register. Backend implementation is under way: M0–M8 complete, plus M7 (authorization, ADR-027) and M9 bar its exit gate. ADR-030 (patient identity) was accepted and implemented on 2026-09-02, and ADR-034 corrected the mobile refresh variant with it. The patient mobile client's Phase 1 foundation landed in PR #88; its branch model is ADR-032. **ADR-035 (2026-09-06) closed public administrator self-registration, enforced `users.status` and administrator MFA at login, made a doctor's professional block required so that verification is reachable, and wired patient registration end to end — closing RA-025.1.** **ADR-036 (2026-09-11) made `/me/profile` one route owned by the users module, which unblocked M9.1–M9.2.** **ADR-037 (2026-09-16) kept billing deferred, recorded the `invoices`/`invoice_lines`/`payments` sketch M17.1 asked for, and fixed the flag-off revenue alternate — leaving RA-037.1 open on the two new enums.** **ADR-038 (2026-09-16) kept payments deferred and shipped no code for them, because unlike the revenue slot there is no contract surface to reserve; it declines to sketch payment *processing* at all and records the six decisions that must precede it as RA-038.1.** **ADR-039 (2026-09-18, owner decision) closed RA-037.1: `invoice_status` is `draft|issued|paid|cancelled` and `payment_method` is `cash|card|insurance`; `partially-paid`, `void`, `disputed` and `transfer` are rejected, and overdue is a derived predicate rather than a stored status. It supersedes ADR-037 §2's proposed values, ships no code, and carries the fifteen decisions that remain before a billing migration as RA-039.1.** **ADR-031 (results release) remains PROPOSED pending clinical/product approval.** The 2026-12-09 owner decision record captures policy direction but does not constitute clinical sign-off or authorize a patient-readable clinical route. ADR-033's patient appointment actions are addressed by ADR-049 (booking, cancellation until start, reschedule requests). No patient result route is authorized; no result, record, note or prescription is readable by a patient.*
