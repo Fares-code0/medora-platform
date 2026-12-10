@@ -248,11 +248,18 @@ describe('the registry holds every schedule M30 names (M30.2)', () => {
   });
 
   it('gives every runnable job a next firing, a retry policy and a readable cadence', async () => {
+    // "Future" is relative to when the screen was asked, so the instant is
+    // taken BEFORE the request. The server computes each firing strictly
+    // after its own clock reading, which is never earlier than `askedAt`,
+    // so `> askedAt` holds exactly. Comparing with `Date.now()` after the
+    // response instead failed whenever the request crossed a cadence
+    // boundary: the next firing then equalled "now" (#257).
+    const askedAt = Date.now();
     const view = await overview();
 
     for (const job of view.jobs.filter((entry) => entry.state === 'runnable')) {
       expect(job.nextRunAt, job.name).not.toBeNull();
-      expect(new Date(job.nextRunAt ?? '').getTime(), job.name).toBeGreaterThan(Date.now());
+      expect(new Date(job.nextRunAt ?? '').getTime(), job.name).toBeGreaterThan(askedAt);
       expect(job.retry?.attempts, job.name).toBeGreaterThanOrEqual(1);
       expect(job.schedule, job.name).toMatch(/^(every \d+ (min|h)|daily at \d{2}:\d{2} UTC)$/);
       expect(job.summary.length, job.name).toBeGreaterThan(20);
