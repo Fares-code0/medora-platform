@@ -5479,6 +5479,26 @@ See ADR-031 (lab-result release), ADR-054 §§12–14 (clinical exposure boundar
 - **Existing restrictive behavior remains in force.** No clinical result rows, allergies, medications, immunisations or visit notes become patient-readable through this record. The current single-admin Exceptional Access and separate Emergency Override behavior remain unchanged.
 - **No implementation authorization:** no code, schema, migration, RLS, API, route, UI, export activation, backfill, merge or deployment is authorized. The record is a decision baseline for subsequent design and approval, not a work-start signal.
 
+## Additional owner decisions — Admin Patients, Admin Reports, Check-in and Messaging (2026-12-10)
+
+**Source:** Product Owner approval in the current conversation, 2026-12-10; detailed policy recorded in [ADR-061 §9](adr/ADR-061-owner-product-and-operational-decisions.md#9-additional-owner-decisions--2026-12-10). These decisions supplement the 35 selections recorded above. They do not authorize implementation.
+
+### D8 — Admin Patients
+- Platform Admin: aggregate patient-operational counts only at platform scope; no patient-level cross-hospital directory, clinical content, diagnoses, results, or identity reveal.
+- Hospital Admin: limited, masked patient directory for the assigned hospital only; exclude clinical/medical content. No identity reveal is implied; exceptional reveal remains under its separate explicit authorization and audit policy.
+- Read-only unless a separate permission explicitly authorizes an action. Backend scope and permissions remain authoritative. Related: #16, #33, #38, #120, #121.
+
+### D9 — Admin Reports
+Approved non-clinical operational MVP metrics: total patients; new registrations; total, completed and cancelled appointments; no-show rate; appointment trends; doctor workload; department performance; and hospital activity trends. Platform Admin receives platform-wide aggregates only; Hospital Admin receives assigned-hospital reports only. No patient-level report rows, clinical metrics, diagnoses, results, or cross-hospital drill-down are authorized. Metric definitions, source contracts and privacy safeguards remain implementation specifications. Related: #38, #120, #121.
+
+### Issue #201 — Reception check-in
+Check-in creates a queue entry linked to the appointment. Queue/arrival state is separate from AppointmentStatus; do not add or mutate appointment status solely to represent physical arrival. Hospital scope, duplicate handling, eligibility and queue/waiting-room transitions remain specified by #201.
+
+### Issue #203 — Patient and care-team messaging initiation
+A patient may initiate a conversation with their care team, and an authorized care-team member may initiate a conversation with that patient, subject to care relationship, participant membership, hospital context and effective permissions. No default messaging access is granted to unrelated staff or Platform Admins. #203 defines the REST and participant contract; real-time delivery remains #133.
+
+**Boundary:** Product Owner decisions only. No code, schema, migration, RLS, API, route, UI, merge or deployment is authorized.
+
 ## Owner decision refinement — administration scope, legacy mapping and admin workspaces (2026-12-10)
 
 This section refines decision 2 above and records the explicit owner answers in [#16](https://github.com/Fares-code0/medora-platform/issues/16), [#33](https://github.com/Fares-code0/medora-platform/issues/33), and [#38](https://github.com/Fares-code0/medora-platform/issues/38). It is also recorded in [ADR-061](adr/ADR-061-owner-product-and-operational-decisions.md) and the canonical [Multi-Hospital Owner Decisions](multi-hospital/OWNER_DECISIONS.md).
