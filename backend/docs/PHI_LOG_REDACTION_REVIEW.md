@@ -109,7 +109,19 @@ Limits:
 - Nothing deeper than one level is touched.
 - Nothing that is not a plain object or array is touched. `Error`, `req` and
   `res` keep their own serialisers.
-- The caller's objects are copied, never mutated.
+- The caller's objects are copied, never mutated, and only the branch that
+  changed is copied.
+- **Fast path.** `maskLoggedText` returns its input untouched, with no regex
+  replacement, unless the text contains `@` or `pt` in some case.
+  `maskLogArguments` returns the caller's own argument array when nothing
+  changed. It still walks the arguments one level deep, so there is a small
+  per-call cost.
+- **Measured cost** (`tsx`, 1,000,000 calls after warm-up, on the session
+  container):
+  - a typical clean job-log call (5-field object plus a message): about
+    0.58 µs per call, returning the same array;
+  - a call carrying a handle: about 0.93 µs.
+  - This is indicative only, not a production benchmark.
 - The hook never throws. On any failure it passes the arguments through
   unchanged.
 
@@ -206,13 +218,14 @@ Status values:
 
 ### 3.6 Outside the application log
 
-These are not log sinks, but they came up during the audit. They are
-reported and not fixed, because they are outside the logging scope:
+These are not log sinks, but they came up during the audit. G1 and G2 were
+fixed in a follow-up commit at the coordinator's request; the others are
+reported only.
 
 | Site | Observation |
 | --- | --- |
-| `shared/jobs/job-runner.service.ts:145` → `job-metrics.service.ts:79` `lastError` → `administration/services/jobs.service.ts:265` | A failed job's **raw** error message is held in memory and returned by the admin jobs API. It is not masked. A job error whose message carried a handle would reach an administrator's screen. This is **gap G1**, owned by the administration/jobs owners. |
-| `notifications/repositories/domain-event.repository.ts:82` | The outbox `lastError` column stores an error string, truncated to 2000 characters. It is a database column, not a log. **Gap G2**, owned by notifications. |
+| `shared/jobs/job-runner.service.ts:145` → `job-metrics.service.ts:79` `lastError` → `administration/services/jobs.service.ts:265` | **G1, fixed.** A failed job's error text (`messageOf`) is held in memory and returned by the admin jobs API. **Correction to the first version of this pack**, which called it "raw": `messageOf` already ran `describeFailure` → `sanitizeDeadLetterError` (`shared/jobs/dead-letter-redaction.ts:63-90`), which replaces `PT-`/`APT-` handles with `[redacted-id]`, emails with `[redacted-email]`, and Postgres row text (`DETAIL:`, `Failing row contains`, `invocation:`) with `[redacted]`. The one form it missed was the encoded `PT%2D…`. `messageOf` now also runs `maskLoggedText` (`job-runner.service.ts:341`), which closes that form. Nothing in `modules/administration/**` changed. |
+| `notifications/repositories/domain-event.repository.ts:85` | **G2, fixed.** The outbox `lastError` column stored the raw fan-out error message, truncated to 2000 characters. It now stores `maskLoggedText(sanitizeDeadLetterError(error))`, the same redaction as a dead letter plus the encoded-handle mask. This changes the cap from 2000 to 1000 characters (`DEAD_LETTER_ERROR_MAX_CHARS`) and collapses whitespace. It is a database column, not a log; no schema change. |
 | `src/cli/bootstrap-admin.command.ts:55,57` | Prints the invited **staff** administrator's email to the operator's terminal. This is operator-invoked, not a patient, and not the log store. |
 | `main.ts:103` | `console.error(error.message)` for boot environment validation only. Not PHI. |
 
@@ -231,6 +244,8 @@ All of the following were run locally on this branch against PostgreSQL
 | `src/common/http/all-exceptions.filter.spec.ts` (pre-existing) | 5xx logged with cause; Prisma message withheld; 4xx not logged; path drops the query |
 | `test/request-log-patient-id-masking.e2e-spec.ts` (#255) | clinical routes (chart, profile, notes, vitals, allergies, lower-case, `%2D`, 404) write only `PT-****xx` to the access log |
 | `test/error-log-phi-masking.e2e-spec.ts` (new) | With the production nestjs-pino logger installed and capture taken at pino's destination, a 5xx on `GET /patients/:id/profile` writes no clear handle or email. Three cases: (a) an `Error` whose message carries a handle and an email (the requesting doctor's, i.e. staff: the patient fixture has no email; the mask is shape-based, so this proves the mechanism); (b) a 503 `AppException` interpolating the handle, whose **response body stays verbatim**; (c) a **real** Prisma P2002 on `patients.public_id` carrying another chart's handle. Class, `errorCode`, frames, the masked path and the method remain. The spec also asserts that the patient's name and phone are absent, but those values are never injected into an error, so that is an **incidental-leak check only, not masking evidence**: name and phone are not masked in free text (R1, Q5) |
+| `src/shared/jobs/job-runner-phi.spec.ts` (new, G1) | `messageOf` keeps no handle (plain, lower-case, `PT%2D`) or email; a job that throws an `Error` carrying `PT-7K2M9Q45` and an email leaves a metrics `lastError` (what the admin jobs API returns) with neither |
+| `test/outbox-last-error-masking.e2e-spec.ts` (new, G2; no database) | `DomainEventRepository.recordFailure` writes a `lastError` with no handle, encoded handle, email, name or phone (the last two only inside a `Failing row contains` driver line); clean text is kept readable |
 
 **Negative control.** `error-description.ts` and `logger.config.ts` were
 reverted to `main` and the new e2e was run. Cases (a) and (b) **fail** and
@@ -264,7 +279,7 @@ evidence about the `Logger` path.
 | R4 | Two characters of the handle are kept | With sequential handles (`PT-<sequence>`), the last two characters plus the time and route narrow the candidates to roughly 1 in 100 of the charts touched in that window. This is an owner/security trade-off (Q1). |
 | R5 | Over-masking | Any `pt-…`/`PT-…` token not preceded by a word character is masked, including non-patient text such as a path segment `/pt-tools/`. This is accepted as harmless, but it can hide diagnostic text. |
 | R6 | The audit-write failure line now logs a **masked** `entityId` | `prisma-audit.writer.ts` states that its failure line exists so that a lost audit row is "reconstructible from the log". With masking, the row is not reconstructible from the log alone; the action, correlation id and time remain. |
-| R7 | `lastError` paths outside logs (G1, G2 in §3.6) | Not masked. |
+| R7 | Two masking vocabularies | Job and outbox error text use the dead-letter redactor (`[redacted-id]`: the handle is removed whole, `APT-` too), while logs keep `PT-****45`. Both withhold the handle, but the forms differ (see Q10). |
 | R8 | Log retention, access control and shipping | These are not defined in this repository's code. Masking reduces content but does not govern who reads the log store, or for how long. |
 
 ---
@@ -285,7 +300,7 @@ where marked):
 7. **Audit-loss line.** Is a masked `entityId` acceptable on the audit-write failure line (R6)? Or should that one line keep the clear handle, on the grounds that the line is the only record of a lost audit row, under stricter log access?
 8. **Depth of the backstop.** Is masking one level into logged objects sufficient (R2)? Or should it be a full deep walk, with the performance cost on every line?
 9. **Retention and access (DPO).** What is the retention period of the application log store, and who may read it? Does this masking policy change the answer?
-10. **Out-of-log surfaces.** Should the job `lastError` (admin API) and the outbox `lastError` column (G1, G2) follow the same rule? Their owners need a decision.
+10. **Out-of-log surfaces.** The job `lastError` (admin API) and the outbox `lastError` column (G1, G2) now remove handles whole (`[redacted-id]`) instead of using `PT-****45`. Is the stricter form right there, and should the two vocabularies be unified?
 11. **Acceptance test.** Is the combination of the two log-capture e2e suites in §4 sufficient evidence for issue #55's criterion "no `PT-` identifiers in logs"? Or is a production-log sample review also required?
 
 | Field | Value |

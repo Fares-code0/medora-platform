@@ -27,6 +27,8 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../../../shared/database';
+import { maskLoggedText } from '../../../common/logging/redaction';
+import { sanitizeDeadLetterError } from '../../../shared/jobs';
 
 export interface ClaimedEvent {
   readonly id: string;
@@ -79,7 +81,8 @@ export class DomainEventRepository {
   async recordFailure(eventId: string, error: string): Promise<void> {
     await this.prisma.db.domainEvent.update({
       where: { id: eventId },
-      data: { status: 'failed', lastError: error.slice(0, 2000) },
+      // #55: redacted like a dead letter (handles, emails, row text), capped.
+      data: { status: 'failed', lastError: maskLoggedText(sanitizeDeadLetterError(error)) },
     });
   }
 
