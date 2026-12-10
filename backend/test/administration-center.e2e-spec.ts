@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import request from 'supertest';
 import { Secret, TOTP } from 'otpauth';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -155,11 +157,19 @@ beforeAll(async () => {
   harness = await createAuthHarness('admin-m23');
   adminToken = await signUpAdmin('admin-center');
   // The queue and the waiting room are a hospital's own (F-01, OD-07).
-  hospitalId = await fixtureHospital(harness.prisma);
+  // Its own fixture hospital, not the shared `a`: the queue/waiting-room
+  // wipe below must not reach rows other e2e files seed at `a` in parallel.
+  hospitalId = await fixtureHospital(harness.prisma, 'admctr');
   hospitalAdminToken = await signUpAdmin('admin-center-hospital', hospitalId);
   doctorToken = await signUpDoctor('admin-doctor');
 
-  const department = await harness.prisma.db.department.findFirstOrThrow({ select: { id: true } });
+  // Its own catalogue department, not the first shared one: the staff-count
+  // and delete-guard tests count every staff member in it, and other e2e
+  // files running in parallel put staff into shared departments.
+  const department = await harness.prisma.db.department.create({
+    data: { name: `E2E Admin Center ${randomUUID().slice(0, 8)}` },
+    select: { id: true },
+  });
   departmentId = department.id;
 }, 90_000);
 
@@ -169,6 +179,11 @@ afterAll(async () => {
   // Any department a failed test left behind, removed for real — see the
   // header. `Empty ` is this suite's own prefix.
   await harness.prisma.department.deleteMany({ where: { name: { startsWith: 'Empty ' } } });
+  if (departmentId !== '') {
+    await harness.prisma.staffMember.deleteMany({ where: { departmentId } });
+    await harness.prisma.room.deleteMany({ where: { departmentId } });
+    await harness.prisma.department.deleteMany({ where: { id: departmentId } });
+  }
   await harness.reset();
   await harness.close();
 });
@@ -236,7 +251,10 @@ describe('M23.1 — the clinic overview', () => {
 describe('M23.2 verify — derived fields, capacity and the department guard', () => {
   beforeEach(async () => {
     await harness.prisma.db.resource.deleteMany({});
-    await harness.prisma.db.staffMember.deleteMany({});
+    // Only this suite's staff, in its own department: an unscoped wipe threw a
+    // foreign-key error whenever another e2e file running in parallel held an
+    // affiliated staff row (hospital-staffing-lists #200, clinical-role-boundaries).
+    await harness.prisma.db.staffMember.deleteMany({ where: { departmentId } });
   });
 
   it('derives a resource’s status from quantity against the reorder level', async () => {
@@ -542,9 +560,9 @@ describe('M23.4 verify — the waiting-room machine and derived minutes', () => 
     return row.id;
   }
 
-  // Scoped to this suite's hospital: the routes under test are hospital-scoped,
-  // and an unscoped wipe deleted rows other e2e files seed in parallel
-  // (administration-cross-hospital, #56).
+  // Scoped to this suite's own hospital (`admctr`): the routes under test are
+  // hospital-scoped, and an unscoped wipe deleted rows other e2e files seed in
+  // parallel (administration-cross-hospital #56, clinical-role-boundaries).
   beforeEach(async () => {
     await harness.prisma.db.waitingRoomEntry.deleteMany({ where: { hospitalId } });
     await harness.prisma.db.queueEntry.deleteMany({ where: { hospitalId } });
