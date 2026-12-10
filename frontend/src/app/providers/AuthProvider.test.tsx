@@ -5,6 +5,7 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { apiClient } from '@/api/client';
+import { activeHospitalKeys } from '@/api/endpoints/session';
 import { sessionPolicy } from '@/configs/session';
 import { authService } from '@/features/auth/service';
 import { readConversations } from '@/features/doctor/ai/mock/conversation-store';
@@ -514,6 +515,46 @@ describe('AuthProvider — an account switched in another tab', () => {
     expect(result.current.status).toBe('authenticated');
     expect(result.current.user?.id).toBe(user.id);
     expect(client.getQueryData(CACHED)).toBeDefined();
+  });
+
+  /**
+   * #35 — the active hospital is session context the refresh body does not
+   * carry, and starting an employment does not revoke the session. An
+   * adopted refresh therefore marks it stale so it is re-read, while the
+   * rest of the cache is kept as before.
+   */
+  it('re-syncs the active hospital when the refresh answers for the same account (#35)', async () => {
+    const { client, user, refresh } = await signedInWithClientAndHandler();
+    const hospitalKey = activeHospitalKeys.forUser(user.id);
+    client.setQueryData(hospitalKey, null);
+    expect(client.getQueryState(hospitalKey)?.isInvalidated).toBe(false);
+    vi.spyOn(authService, 'restore').mockResolvedValue({
+      user,
+      accessToken: 'rotated-token',
+      expiresIn: 900,
+    });
+
+    await settle(() => refresh());
+
+    expect(client.getQueryState(hospitalKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(CACHED)?.isInvalidated).toBe(false);
+    expect(client.getQueryData(CACHED)).toBeDefined();
+  });
+
+  it('leaves the active hospital alone when the refresh fails on the network (#35)', async () => {
+    const { result, client, user, refresh } = await signedInWithClientAndHandler();
+    const hospitalKey = activeHospitalKeys.forUser(user.id);
+    client.setQueryData(hospitalKey, { id: 'H-1', name: 'City Hospital' });
+    vi.spyOn(authService, 'restore').mockRejectedValue(
+      Object.assign(new Error('API error: network'), { kind: 'network' as const }),
+    );
+
+    const token = await settle(() => refresh());
+
+    expect(token).toBeNull();
+    expect(result.current.status).toBe('authenticated');
+    expect(client.getQueryState(hospitalKey)?.isInvalidated).toBe(false);
+    expect(client.getQueryData(hospitalKey)).toEqual({ id: 'H-1', name: 'City Hospital' });
   });
 
   it('drops a laboratory read still in flight when the session ends — it never lands afterwards', async () => {

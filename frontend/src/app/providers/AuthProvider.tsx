@@ -12,6 +12,7 @@ import type { ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 
 import { apiClient } from '@/api/client';
+import { activeHospitalKeys } from '@/api/endpoints/session';
 import { clearSessionMemory } from '@/api/session-memory';
 import { sessionPolicy } from '@/configs/session';
 import { authService } from '@/features/auth/service';
@@ -285,6 +286,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       authService.persist(session, rememberRef.current);
       setUser(session.user);
+      // The active hospital is session context the refresh body does not
+      // carry. Starting an employment does not revoke the session, so a
+      // hospital gained mid-session would otherwise show only when the
+      // sidebar's stale time ran out; re-read it now (#35). Ending or
+      // transferring an employment revokes the session, so that path never
+      // reaches here — it ends above with the cache.
+      void queryClient.invalidateQueries({ queryKey: activeHospitalKeys.all });
       return session.accessToken;
     });
     return () => {
