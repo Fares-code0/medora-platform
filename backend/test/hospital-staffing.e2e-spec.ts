@@ -12,6 +12,8 @@ import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { PERMISSION_CACHE, type PermissionCache } from '../src/shared/authz';
+
 import {
   type AuthHarness,
   createAuthHarness,
@@ -232,6 +234,58 @@ describe('doctor standing (§2.6): login vs clinical access', () => {
     });
     expect(history.endedAt).not.toBeNull();
     expect(history.hospitalId).toBe(h);
+  });
+
+  it('terminates: the pre-termination refresh cookie is refused and the permission cache entry is gone', async () => {
+    const admin = await seedAdmin('platformtermrefresh', { platform: true });
+    const h = await hospital('TerminateRefresh');
+    const doctor = await seedDoctor('termrefresh');
+    const hired = await hire(admin.token, h, doctor.doctorId);
+    const employmentId = dataOf<{ id: string }>(hired).id;
+
+    // Capture the refresh credential the way a browser holds it: the
+    // `medora_rt` cookie set by login (see auth-refresh.e2e-spec.ts).
+    const login = await request(harness.server)
+      .post(LOGIN)
+      .send({ email: doctor.email, password: PASSWORD, rememberMe: false });
+    expect(login.status).toBe(200);
+    const raw: unknown = login.headers['set-cookie'];
+    const cookie = (Array.isArray(raw) ? raw : [raw]).find(
+      (value): value is string => typeof value === 'string' && value.startsWith('medora_rt='),
+    );
+    const refreshCookie = /(medora_rt=[^;]+)/.exec(cookie ?? '')?.[1] ?? '';
+    expect(refreshCookie).not.toBe('');
+    const token = dataOf<{ accessToken: string }>(login).accessToken;
+
+    // A clinical request reads through the permission cache and fills it.
+    // Entries are keyed `user|role|v<authz_version>` (cacheKeyFor); capture
+    // the key as it is BEFORE termination, so the assertion below targets
+    // exactly the entry the terminated user's live token would have read.
+    expect((await request(harness.server).get(CLINICAL).set(as(token))).status).toBe(200);
+    const before = await harness.prisma.user.findUniqueOrThrow({
+      where: { id: doctor.userId },
+      select: { authzVersion: true, role: { select: { code: true } } },
+    });
+    const oldKey = `${doctor.userId}|${before.role.code}|v${before.authzVersion}`;
+    const cache = harness.app.get<PermissionCache>(PERMISSION_CACHE);
+    await expect(cache.get(oldKey)).resolves.toContain('ai.use');
+
+    const ended = await request(harness.server)
+      .post(`/api/v1/hospitals/${h}/doctor-employments/${employmentId}/end`)
+      .set(as(admin.token))
+      .send({ reason: REASON });
+    expect(ended.status, JSON.stringify(ended.body)).toBe(200);
+
+    // Replaying the pre-termination refresh cookie is refused with the one
+    // body every refresh refusal carries (revoked session).
+    const replay = await request(harness.server)
+      .post('/api/v1/auth/refresh')
+      .set('Cookie', refreshCookie);
+    expect(replay.status).toBe(401);
+    expect(errorBody(replay)).toMatchObject({ code: 'unauthorized', message: 'Session expired' });
+
+    // The permission cache no longer holds the user's entry for the old key.
+    await expect(cache.get(oldKey)).resolves.toBeUndefined();
   });
 
   it('transfers between hospitals atomically, revoking sessions (Platform Admin only)', async () => {
