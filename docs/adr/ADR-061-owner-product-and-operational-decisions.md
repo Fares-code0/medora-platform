@@ -148,3 +148,19 @@ The Product Owner explicitly approved the following additional decisions on 2026
 39. **Patient and care-team messaging initiation — Issue #203.** A patient may initiate a conversation with their care team, and an authorized care-team member may initiate a conversation with that patient, subject to the applicable care relationship, participant membership, hospital context, and effective permissions. This does not grant messaging access to unrelated staff or Platform Admins by default. #203 remains responsible for defining the REST contract, participant rules, pagination, read state, idempotency, and other technical details; real-time delivery remains #133.
 
 These are Product Owner decisions only. They do not authorize code, schema, migration, RLS, API, route, UI, merge, or deployment. Existing least-privilege and clinical/privacy restrictions remain in force.
+
+## 10. Hospital operational data scope — D-02 / Issue #56 (2026-12-10)
+
+The Product Owner explicitly approved the following refinement to the hospital/platform administration boundary on 2026-12-10.
+
+40. **Hospital operational data ownership — D-02 / Issue #56.**
+    - **Hospital-scoped operational data:** operational records and hospital-managed resources belong to exactly one hospital. This includes departments, clinics, rooms, shifts/schedules, and other hospital-specific operational resources. Hospital-specific instances must not become platform-wide merely because the managing role is named `admin`.
+    - **Staff identity vs. employment:** a staff member's identity/account is platform-level. Employment and hospital affiliation, department membership, role assignments, and effective permissions are scoped independently to each hospital. A person may have affiliations at more than one hospital, but permissions do not transfer or inherit across those hospitals.
+    - **Hospital Admin:** is restricted to exactly one assigned hospital and may manage that hospital's operational resources only through explicitly authorized backend capabilities and effective permissions. No cross-hospital access is implied.
+    - **Platform Admin:** retains platform-level administrative scope and may read permitted cross-hospital operational information, aggregate operational metrics, and platform-wide audit information for administration, monitoring, and investigation where access is explicitly authorized and audited. Read does not imply write. Platform Admin receives no right to create, update, or delete a hospital's operational resources merely by holding the Platform Admin role, and receives no automatic clinical/medical-record access.
+    - **Boundary between global and hospital-owned data:** platform settings and centrally managed platform definitions remain platform-level; this decision scopes hospital-specific operational records and resources to their owning hospital and does not silently convert global definitions into hospital-owned records.
+    - **Enforcement principle:** hospital scope must be derived from trusted server-side authorization context. Client-supplied hospital identifiers must not grant or widen access. Preserve the existing endpoint-specific authorization and foreign-resource response contracts; do not apply blanket query rewriting.
+    
+This resolves the Product Owner policy question in #56 about whether staff, departments, rooms, shifts, and related hospital operational resources are hospital-scoped. It does not complete the technical isolation work in #56 or its related implementation issues.
+
+**Implementation boundary:** this is an owner decision, not implementation authorization. It does not authorize code, schema, migration, RLS, grants, backfill, APIs, routes, UI, merge, or deployment. Technical work must be separately scoped, tested, and reviewed under the existing ownership boundaries.
