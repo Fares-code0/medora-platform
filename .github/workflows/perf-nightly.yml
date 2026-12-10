@@ -100,7 +100,15 @@ jobs:
       # anything that outlives the job.
       DATABASE_URL: postgresql://perf:perf@localhost:5432/medora_perf_ci?schema=public
       REDIS_URL: redis://localhost:6379
-      APP_ENV: staging
+      # Not `staging`: since ADR-056 (#191) staging inherits every production
+      # boot rule (https origins, ClamAV, an authenticated SMTP relay,
+      # non-loopback S3), which a throwaway runner cannot meet (#246). The
+      # request path is the same: rate limits are forced only in production.
+      # The log level and the per-request RLS tenant context are pinned to
+      # what staging runs, so the budgets measure what production pays.
+      APP_ENV: development
+      LOG_LEVEL: info
+      DATABASE_TENANT_CONTEXT: "true"
       PORT: "3200"
       CORS_ORIGINS: http://localhost:5173
       APP_PUBLIC_URL: http://localhost:5173
