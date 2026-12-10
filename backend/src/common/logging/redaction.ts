@@ -111,13 +111,77 @@ export const REDACTION_CENSOR = '[redacted]';
 export const REDACTED_KEYS: readonly string[] = SENSITIVE_KEYS;
 
 /**
- * A request URL as it may be logged: the path, never the query string.
+ * The public patient handle as it can appear in a URL: `PT-` (any case, or
+ * its percent-encoded `PT%2D` — Express decodes route params, so that form
+ * reaches the same chart), then the handle's own characters.
+ *
+ * The generator issues `PT-<sequence>` (`patient.service.ts`), but the
+ * database only checks the prefix (`patients_public_id_prefix`), so the body
+ * is any run of letters, digits, `_` and `-` rather than digits alone — test
+ * and imported records use `PT-T…` and similar.
+ *
+ * The lookbehind is the load-bearing part: `APT-…` (appointment handles)
+ * contains `PT-` as a substring and must not be touched, so `PT` only
+ * matches where it does not continue a word. A hyphen before it is allowed
+ * on purpose (`MR-PT-…` is masked): over-masking a log line costs nothing,
+ * under-masking leaks.
+ */
+const PATIENT_ID = /(?<![A-Za-z0-9_])(pt)(-|%2d)([A-Za-z0-9_-]+)/gi;
+
+/** What replaces the hidden part of a handle — ADR-061 §3 item 11. */
+export const PATIENT_ID_MASK = '****';
+
+/**
+ * Masks every public patient handle in `text` (ADR-061 §3 item 11, owner,
+ * 2026-12-10: "Mask identifiers in logs (example: PT-****45)").
+ *
+ * `PT-7K2M9Q45` → `PT-****45`: the prefix and the last two characters stay,
+ * so a support engineer can still tell two requests about different charts
+ * apart, and nothing else does. A handle of three characters or fewer after
+ * the prefix is masked whole (`PT-12` → `PT-****`): keeping two of them
+ * would keep most of it. The prefix is written as `PT-` whatever case or
+ * encoding the client sent.
+ */
+export function maskPatientIds(text: string): string {
+  return text.replace(PATIENT_ID, (_match, _pt: string, _dash: string, body: string) => {
+    const kept = body.length >= 4 ? body.slice(-2) : '';
+    return `PT-${PATIENT_ID_MASK}${kept}`;
+  });
+}
+
+/**
+ * A request URL as it may be logged: the path, never the query string, and
+ * no public patient handle in the clear.
  *
  * MG §11.6 forbids PHI in URLs, but a client that puts a patient's name in
  * `?q=` must not turn that into a permanent record in the log store. The
  * access log and the exception filter both log a URL, so the rule lives here
  * once rather than in each — the filter used to log `request.url` whole.
+ *
+ * Patient handles are masked on **every** route, not only clinical ones
+ * (#55, ADR-061 §3 item 11). The logger sees a raw URL before routing has
+ * decided anything, so it cannot reliably tell a clinical route from any
+ * other — and a `PT-…` handle in an admin, AI or notification path names a
+ * patient just as well. Masking everywhere is the reading that cannot leak.
  */
 export function loggableUrl(url: string | undefined): string | undefined {
-  return url?.split('?')[0];
+  const path = url?.split('?')[0];
+  return path === undefined ? undefined : maskPatientIds(decodedForLog(path));
+}
+
+/**
+ * The path as the router will see it, so an encoded handle cannot slip past
+ * the mask: Express decodes route params, which makes `PT-%37K2M9Q45`,
+ * `%50T-7K2M9Q45` and `…%2CPT-7K2M9Q45` reach the same chart as the plain
+ * form, but the pattern above only reads plain characters. A malformed
+ * escape (`%E0%A4%A`) cannot be decoded, so the path is masked as it came:
+ * still safe for every plain or `PT%2D` handle, and never a throw on the
+ * logging path. The decoded text is only logged, never routed.
+ */
+function decodedForLog(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }

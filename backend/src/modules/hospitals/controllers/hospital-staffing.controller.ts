@@ -7,26 +7,35 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
-import { zodBody } from '../../../common/validation/zod-validation.pipe';
+import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, HospitalScope, NotPhi, PlatformScope } from '../../../shared/authz';
 import {
   endAccessSchema,
   grantAdminSchema,
+  listAdminsQuerySchema,
+  listStaffingQuerySchema,
   startAffiliationSchema,
   startEmploymentSchema,
   transferSchema,
   type EndAccessInput,
   type GrantAdminInput,
+  type ListAdminsQuery,
+  type ListStaffingQuery,
   type StartAffiliationInput,
   type StartEmploymentInput,
   type TransferInput,
 } from '../dto/hospital-staffing.schema';
 import {
   type EmploymentView,
+  type HospitalAdminItem,
+  type HospitalAffiliationItem,
+  type HospitalEmploymentItem,
+  type StaffingPage,
   HospitalStaffingService,
   type StaffingResult,
 } from '../services/hospital-staffing.service';
@@ -44,6 +53,57 @@ const uuidParam = new ParseUUIDPipe({ errorHttpStatusCode: HttpStatus.NOT_FOUND 
 @Controller()
 export class HospitalStaffingController {
   constructor(private readonly staffing: HospitalStaffingService) {}
+
+  /**
+   * A hospital's doctor employments (#200), `startedAt` desc then `id` asc.
+   * `status` = `active` (default) | `ended` | `all`; `q` searches the
+   * doctor's name. Hospital tier, like the write routes: a Hospital Admin
+   * reads only its own hospital (403 otherwise), a Platform Admin any.
+   */
+  @Can('doctors.manage')
+  @HospitalScope()
+  @NotPhi('employment roster: doctor name, department and dates, no clinical content')
+  @Get('hospitals/:hospitalId/doctor-employments')
+  listHospitalEmployments(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('hospitalId', uuidParam) hospitalId: string,
+    @Query(zodQuery(listStaffingQuerySchema)) query: ListStaffingQuery,
+  ): Promise<StaffingPage<HospitalEmploymentItem>> {
+    return this.staffing.listHospitalEmployments(actor, hospitalId, query);
+  }
+
+  /**
+   * A hospital's staff affiliations (#200); same contract as the employment
+   * list, hospital tier (`roles.manage`).
+   */
+  @Can('roles.manage')
+  @HospitalScope()
+  @NotPhi('affiliation roster: staff name, role, department and dates, no clinical content')
+  @Get('hospitals/:hospitalId/staff-affiliations')
+  listHospitalAffiliations(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Param('hospitalId', uuidParam) hospitalId: string,
+    @Query(zodQuery(listStaffingQuerySchema)) query: ListStaffingQuery,
+  ): Promise<StaffingPage<HospitalAffiliationItem>> {
+    return this.staffing.listHospitalAffiliations(actor, hospitalId, query);
+  }
+
+  /**
+   * A hospital's administrators (#200), `grantedAt` desc then `id` asc.
+   * `status` = `active` (default) | `revoked` | `all`. **Platform tier**
+   * (`@PlatformScope()`), consistent with the assign/revoke routes: a
+   * Hospital Admin is refused, even for its own hospital.
+   */
+  @Can('roles.manage')
+  @PlatformScope()
+  @NotPhi('administrator roster: display name, id and dates, no clinical content')
+  @Get('hospitals/:hospitalId/admins')
+  listHospitalAdmins(
+    @Param('hospitalId', uuidParam) hospitalId: string,
+    @Query(zodQuery(listAdminsQuerySchema)) query: ListAdminsQuery,
+  ): Promise<StaffingPage<HospitalAdminItem>> {
+    return this.staffing.listHospitalAdmins(hospitalId, query);
+  }
 
   @Can('doctors.manage')
   @HospitalScope()

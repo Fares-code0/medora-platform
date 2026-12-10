@@ -89,14 +89,17 @@ GET /api/v1/files/:fileId/download                                        ADRLPT
 GET /api/v1/health                                                        ADRLPTN  public
 GET /api/v1/hospitals                                                     A......  can:settings.manageSystem
 GET /api/v1/hospitals/:hospitalId                                         A......  can:settings.manageSystem
+GET /api/v1/hospitals/:hospitalId/admins                                  A......  can:roles.manage
 GET /api/v1/hospitals/:hospitalId/clinics                                 A......  can:settings.manageSystem
 GET /api/v1/hospitals/:hospitalId/clinics/:clinicId                       A......  can:settings.manageSystem
 GET /api/v1/hospitals/:hospitalId/departments                             A......  can:settings.manageSystem
 GET /api/v1/hospitals/:hospitalId/departments/:departmentId               A......  can:settings.manageSystem
+GET /api/v1/hospitals/:hospitalId/doctor-employments                      A......  can:doctors.manage
 GET /api/v1/hospitals/:hospitalId/insurance-coverage                      A......  can:settings.manageSystem
 GET /api/v1/hospitals/:hospitalId/insurance-coverage/:coverageId          A......  can:settings.manageSystem
 GET /api/v1/hospitals/:hospitalId/locations                               A......  can:settings.manageSystem
 GET /api/v1/hospitals/:hospitalId/locations/:locationId                   A......  can:settings.manageSystem
+GET /api/v1/hospitals/:hospitalId/staff-affiliations                      A......  can:roles.manage
 GET /api/v1/information-requests/:requestId/shared                        ADRLPTN  authenticated
 GET /api/v1/information-requests/mine                                     ADRLPTN  authenticated
 GET /api/v1/information-requests/queue                                    A......  roles:admin

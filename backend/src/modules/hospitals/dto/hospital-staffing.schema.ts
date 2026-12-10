@@ -34,3 +34,29 @@ export const grantAdminSchema = z.object({
   reason,
 });
 export type GrantAdminInput = z.infer<typeof grantAdminSchema>;
+
+/* ── List queries (#200) ──────────────────────────────────────── */
+
+/** API §0.2's `ListParams`: `page` 1-based, `pageSize` default 20, max 100. */
+const listPage = {
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+};
+/** `?q=` — a name search, bounded so a pathological string cannot reach the database. */
+const nameSearch = z.string().trim().min(1).max(120).optional();
+
+/** Employments and affiliations: `active` (default) hides ended records. */
+export const listStaffingQuerySchema = z.object({
+  ...listPage,
+  status: z.enum(['active', 'ended', 'all']).default('active'),
+  q: nameSearch,
+});
+export type ListStaffingQuery = z.infer<typeof listStaffingQuerySchema>;
+
+/** Hospital administrators: `active` (default) hides revoked assignments. */
+export const listAdminsQuerySchema = z.object({
+  ...listPage,
+  status: z.enum(['active', 'revoked', 'all']).default('active'),
+  q: nameSearch,
+});
+export type ListAdminsQuery = z.infer<typeof listAdminsQuerySchema>;

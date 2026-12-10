@@ -8791,6 +8791,89 @@
       }
     },
     "/api/v1/hospitals/{hospitalId}/admins": {
+      "get": {
+        "operationId": "HospitalStaffing_listHospitalAdmins",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hospitalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "active",
+              "enum": [
+                "active",
+                "revoked",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+          },
+          "default": {
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "HospitalStaffing"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "roles.manage"
+          ],
+          "public": false,
+          "roles": []
+        }
+      },
       "post": {
         "operationId": "HospitalStaffing_assignHospitalAdmin",
         "parameters": [
@@ -9481,6 +9564,89 @@
       }
     },
     "/api/v1/hospitals/{hospitalId}/doctor-employments": {
+      "get": {
+        "operationId": "HospitalStaffing_listHospitalEmployments",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hospitalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "active",
+              "enum": [
+                "active",
+                "ended",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+          },
+          "default": {
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "HospitalStaffing"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "doctors.manage"
+          ],
+          "public": false,
+          "roles": []
+        }
+      },
       "post": {
         "operationId": "HospitalStaffing_startEmployment",
         "parameters": [
@@ -10416,6 +10582,89 @@
       }
     },
     "/api/v1/hospitals/{hospitalId}/staff-affiliations": {
+      "get": {
+        "operationId": "HospitalStaffing_listHospitalAffiliations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "hospitalId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "active",
+              "enum": [
+                "active",
+                "ended",
+                "all"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "maxLength": 120,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
+          },
+          "default": {
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b)."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "HospitalStaffing"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "roles.manage"
+          ],
+          "public": false,
+          "roles": []
+        }
+      },
       "post": {
         "operationId": "HospitalStaffing_startAffiliation",
         "parameters": [
@@ -23819,11 +24068,11 @@
     }
   ],
   "x-medora-coverage": {
-    "operations": 383,
-    "withAnyRequestSchema": 221,
+    "operations": 386,
+    "withAnyRequestSchema": 224,
     "withoutRequestSchema": 162,
-    "withQuery": 62,
-    "withQuerySchema": 58,
+    "withQuery": 65,
+    "withQuerySchema": 61,
     "withQueryWithoutSchema": 4,
     "withRequestBody": 163,
     "withRequestBodySchema": 163,
