@@ -209,6 +209,63 @@ describe('#56 item 1 — queue and waiting room are confined to the caller’s h
   });
 });
 
+describe('#56 D-02 — assign-room takes only a room of the caller’s own hospital', () => {
+  const makeRoom = async (hospitalId: string | null, label: string): Promise<string> => {
+    const row = await harness.prisma.room.create({
+      data: {
+        name: `${PREFIX}assign ${label} ${randomUUID().slice(0, 8)}`,
+        kind: 'CONSULTATION',
+        capacity: 1,
+        departmentId: catalogue,
+        ...(hospitalId === null ? {} : { hospitalId }),
+      },
+      select: { id: true },
+    });
+    return row.id;
+  };
+  const assign = (entry: string, roomId: string) =>
+    request(harness.server).post(`${ADMIN}/queue/${entry}/assign-room`).set(as(adminA)).send({ roomId });
+
+  it('refuses another hospital’s room and a legacy room exactly as an unknown room, and writes nothing', async () => {
+    const entry = await seedQueue(hospitalA, 'assign-a');
+    const foreignRoom = await makeRoom(hospitalB, 'b');
+    const legacyRoom = await makeRoom(null, 'legacy');
+
+    const unknown = await assign(entry, MISSING);
+    const foreign = await assign(entry, foreignRoom);
+    const legacy = await assign(entry, legacyRoom);
+
+    expect(unknown.status, JSON.stringify(unknown.body)).toBe(422);
+    expect(errorBody(unknown).fieldErrors).toHaveProperty('roomId');
+    expect(foreign.status).toBe(422);
+    expect(errorBody(foreign)).toEqual(errorBody(unknown));
+    expect(legacy.status).toBe(422);
+    expect(errorBody(legacy)).toEqual(errorBody(unknown));
+
+    const row = await harness.prisma.db.queueEntry.findUniqueOrThrow({ where: { id: entry } });
+    expect(row.roomId).toBeNull();
+  });
+
+  it('assigns a room of the caller’s own hospital', async () => {
+    const entry = await seedQueue(hospitalA, 'assign-own');
+    const ownRoom = await makeRoom(hospitalA, 'a');
+
+    const response = await assign(entry, ownRoom);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const row = await harness.prisma.db.queueEntry.findUniqueOrThrow({ where: { id: entry } });
+    expect(row.roomId).toBe(ownRoom);
+  });
+
+  it('still answers another hospital’s queue entry 404, whatever the room', async () => {
+    const entry = await seedQueue(hospitalB, 'assign-b-entry');
+    const ownRoom = await makeRoom(hospitalA, 'a2');
+    const response = await assign(entry, ownRoom);
+    expect(response.status).toBe(404);
+    const row = await harness.prisma.db.queueEntry.findUniqueOrThrow({ where: { id: entry } });
+    expect(row.roomId).toBeNull();
+  });
+});
+
 describe('#56 item 2 — a Hospital Admin is refused the platform-tier /administration CRUD', () => {
   // Rooms and resources left this list with D-02 (ADR-061 §10 item 40): they
   // are hospital-owned now and covered below. The groups still here have no
