@@ -72,6 +72,23 @@ describe('maskLogArguments', () => {
     expect(object).toMatchObject({ a: { b: { c: HANDLE } } });
   });
 
+  it('returns the caller’s own arguments, uncopied, when nothing needs masking (fast path)', () => {
+    const merge = { job: 'audit.retention-sweep', durationMs: 12, nested: { attempt: 2 } };
+    const args = [merge, 'Job attempt succeeded'];
+
+    const out = maskLogArguments(args);
+
+    expect(out).toBe(args);
+    expect(out[0]).toBe(merge);
+  });
+
+  it('copies only the branch that changed', () => {
+    const untouched = { attempt: 2 };
+    const [object] = maskLogArguments([{ entityId: HANDLE, untouched }]);
+
+    expect((object as { untouched: unknown }).untouched).toBe(untouched);
+  });
+
   it('never throws, whatever it is handed', () => {
     const hostile = {
       get boom(): string {

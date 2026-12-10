@@ -211,6 +211,9 @@ function decodedForLog(path: string): string {
  */
 const EMAIL_ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
 
+/** A cheap pre-check: every handle `PATIENT_ID` matches contains this. */
+const MAY_HOLD_HANDLE = /pt/i;
+
 /** What replaces an email address in free text. */
 export const EMAIL_MASK = '[email]';
 
@@ -232,6 +235,10 @@ export const EMAIL_MASK = '[email]';
  * (`backend/docs/PHI_LOG_REDACTION_REVIEW.md`).
  */
 export function maskLoggedText(text: string): string {
+  // Fast path, run on every string of every log line: an address needs an
+  // `@`, a handle needs a `pt` in some case. Text with neither is returned
+  // as the same string, with no regex replacement run.
+  if (!text.includes('@') && !MAY_HOLD_HANDLE.test(text)) return text;
   return maskPatientIds(text.replace(EMAIL_ADDRESS, EMAIL_MASK));
 }
 
@@ -244,23 +251,42 @@ export function maskLoggedText(text: string): string {
  * The caller's objects are copied, never mutated. Never throws: a logging
  * path that throws loses the line it was writing.
  */
-export function maskLogArguments(args: readonly unknown[]): unknown[] {
+export function maskLogArguments(args: readonly unknown[]): readonly unknown[] {
   try {
-    return args.map((arg) => maskValue(arg, 1));
+    // Copy-on-write: when nothing needed masking — the common case — the
+    // caller's own argument list is returned, and nothing is allocated.
+    let out: unknown[] | undefined;
+    args.forEach((arg, index) => {
+      const masked = maskValue(arg, 1);
+      if (masked !== arg) (out ??= [...args])[index] = masked;
+    });
+    return out ?? args;
   } catch {
-    return [...args];
+    return args;
   }
 }
 
+/** The value masked, or the very same value when nothing in it changed. */
 function maskValue(value: unknown, depth: number): unknown {
   if (typeof value === 'string') return maskLoggedText(value);
   if (depth < 0) return value;
-  if (Array.isArray(value)) return value.map((entry: unknown) => maskValue(entry, depth - 1));
+
+  if (Array.isArray(value)) {
+    let copy: unknown[] | undefined;
+    value.forEach((entry: unknown, index) => {
+      const masked = maskValue(entry, depth - 1);
+      if (masked !== entry) (copy ??= [...(value as unknown[])])[index] = masked;
+    });
+    return copy ?? value;
+  }
   if (!isPlainObject(value)) return value;
 
-  const copy: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) copy[key] = maskValue(entry, depth - 1);
-  return copy;
+  let copy: Record<string, unknown> | undefined;
+  for (const [key, entry] of Object.entries(value)) {
+    const masked = maskValue(entry, depth - 1);
+    if (masked !== entry) (copy ??= { ...value })[key] = masked;
+  }
+  return copy ?? value;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
