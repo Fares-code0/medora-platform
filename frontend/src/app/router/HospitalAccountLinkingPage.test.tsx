@@ -90,13 +90,17 @@ async function openLinkDialog(row: string) {
   return screen.findByRole('dialog', { name: 'Link a patient app account' });
 }
 
-async function fillAndSubmit(dialog: HTMLElement, code: string) {
+async function fill(dialog: HTMLElement, code: string) {
   await userEvent.type(within(dialog).getByRole('textbox', { name: /Linking code/ }), code);
   await userEvent.click(
     within(dialog).getByRole('combobox', { name: /Identity document checked/ }),
   );
   await userEvent.click(await screen.findByRole('option', { name: 'National ID card' }));
   await userEvent.click(within(dialog).getByRole('checkbox', { name: /I checked this document/ }));
+}
+
+async function fillAndSubmit(dialog: HTMLElement, code: string) {
+  await fill(dialog, code);
   await userEvent.click(within(dialog).getByRole('button', { name: 'Link account' }));
 }
 
@@ -290,6 +294,84 @@ describe('Hospital Admin: patient account linking', () => {
       name: 'Unlink the patient app account?',
     });
     expect(within(confirm).getByTestId('account-link-subject')).toHaveTextContent('PT-1001');
+  });
+
+  it('sends nothing when the desk cancels the final link confirmation, and forgets what was typed', async () => {
+    const api = stubApi({ 'GET /patients': () => directory([AMIRA]) });
+    renderPage();
+
+    const dialog = await openLinkDialog('A**** H*****');
+    await fill(dialog, 'ABCD-EFGH');
+    // Everything the server needs is in place; the desk still backs out.
+    expect(within(dialog).getByRole('button', { name: 'Link account' })).toBeEnabled();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Link a patient app account' })).toBeNull(),
+    );
+    expect(api.requests.some((request) => request.method === 'POST')).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+
+    // Reopened for the same record: no code, no document, no attestation carried over.
+    const drawer = screen.getByRole('dialog', { name: 'Link patient account' });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Link app account' }));
+    const again = await screen.findByRole('dialog', { name: 'Link a patient app account' });
+    expect(within(again).getByRole('textbox', { name: /Linking code/ })).toHaveValue('');
+    expect(
+      within(again).getByRole('checkbox', { name: /I checked this document/ }),
+    ).not.toBeChecked();
+    expect(within(again).getByRole('button', { name: 'Link account' })).toBeDisabled();
+  });
+
+  it('sends nothing when the desk keeps the account linked', async () => {
+    const api = stubApi({ 'GET /patients': () => directory([AMIRA]) });
+    renderPage();
+
+    await userEvent.click(await screen.findByText('A**** H*****'));
+    const drawer = await screen.findByRole('dialog', { name: 'Link patient account' });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Unlink app account' }));
+    const confirm = await screen.findByRole('alertdialog', {
+      name: 'Unlink the patient app account?',
+    });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Keep linked' }));
+
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('alertdialog', { name: 'Unlink the patient app account?' }),
+      ).toBeNull(),
+    );
+    expect(api.requests.some((request) => request.method === 'DELETE')).toBe(false);
+    expect(toast).not.toHaveBeenCalled();
+    expect(screen.queryByText(/sessions were signed out/)).toBeNull();
+  });
+
+  it('links only the record finally confirmed when the desk first opened the wrong one', async () => {
+    const api = stubApi({
+      'GET /patients': () => directory([AMIRA, OMAR]),
+      'POST /patients/PT-1001/account-link': () =>
+        envelope({ patient: { id: 'PT-1001' }, linkedAt: '2026-12-06T10:00:00.000Z' }),
+    });
+    renderPage();
+
+    // Wrong row: the confirmation names it, so the desk sees the slip and cancels.
+    const wrong = await openLinkDialog('O*** N*****');
+    expect(within(wrong).getByTestId('account-link-subject')).toHaveTextContent('PT-2002');
+    await fill(wrong, 'ABCD-EFGH');
+    await userEvent.click(within(wrong).getByRole('button', { name: 'Cancel' }));
+    const drawer = screen.getByRole('dialog', { name: 'Link patient account' });
+    await userEvent.click(within(drawer).getByRole('button', { name: /close/i }));
+
+    const right = await openLinkDialog('A**** H*****');
+    expect(within(right).getByTestId('account-link-subject')).toHaveTextContent('PT-1001');
+    expect(within(right).getByRole('textbox', { name: /Linking code/ })).toHaveValue('');
+    await fillAndSubmit(right, 'ABCD-EFGH');
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Account linked' }),
+    );
+
+    const posts = api.requests.filter((request) => request.method === 'POST');
+    expect(posts.map((request) => request.path)).toEqual(['/patients/PT-1001/account-link']);
+    expect(api.unmatched).toEqual([]);
   });
 
   it('opens a record from the keyboard', async () => {
