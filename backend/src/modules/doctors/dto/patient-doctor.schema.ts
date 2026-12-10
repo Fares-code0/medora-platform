@@ -21,9 +21,19 @@ const searchTerm = z.string().trim().min(1).max(120);
 export const doctorSearchSchema = z.object({
   q: searchTerm.optional(),
   specialtyId: z.string().uuid().optional(),
+  /** A **catalogue** department (`GET /patient/departments`): the doctor's own `departmentId`. */
   departmentId: z.string().uuid().optional(),
   /** Doctors holding an active employment at this hospital (contract §2). */
   hospitalId: z.string().uuid().optional(),
+  /**
+   * A **hospital's own** department (`GET /patient/hospitals/:id` →
+   * `departments[].id`), not a catalogue id (#199): doctors whose active
+   * employment is in that department, and the department is active. With
+   * `hospitalId`, both must match the same employment, so a department of
+   * another hospital, or an unknown or inactive one, yields an empty page
+   * rather than an error that would confirm whether the id exists.
+   */
+  hospitalDepartmentId: z.string().uuid().optional(),
   // Whitelisted rather than free-form (`ListParams`: "whitelisted per
   // endpoint"). An open `sort` is an invitation to order by a column the
   // projection deliberately does not return.
