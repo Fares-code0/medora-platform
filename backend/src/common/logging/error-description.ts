@@ -1,3 +1,5 @@
+import { maskLoggedText } from './redaction';
+
 /**
  * What a log line says about an error (MG §11.6, RM M37.3).
  *
@@ -64,12 +66,15 @@ export function describeError(exception: unknown): DescribedError | { readonly t
   // database kernel (lint zone 4).
   const isPrismaError = exception.name.startsWith('Prisma');
 
-  const stack = isPrismaError ? framesOf(exception.stack) : exception.stack;
+  const rawStack = isPrismaError ? framesOf(exception.stack) : exception.stack;
+  // #55: the message, and the stack whose first line repeats it, are free
+  // text — a message we wrote can still interpolate a handle or an address.
+  const stack = rawStack === undefined ? undefined : maskLoggedText(rawStack);
 
   return {
     type: exception.name,
     ...(typeof code === 'string' ? { errorCode: code } : {}),
-    ...(isPrismaError ? {} : { message: exception.message }),
+    ...(isPrismaError ? {} : { message: maskLoggedText(exception.message) }),
     ...(stack === undefined ? {} : { stack }),
   };
 }
@@ -90,7 +95,10 @@ export function serializeLoggedError(value: unknown): unknown {
   const original =
     typeof value === 'object' && value !== null && 'raw' in value ? value.raw : value;
 
-  return original instanceof Error ? describeError(original) : original;
+  if (original instanceof Error) return describeError(original);
+  // A call site that reduced the error to its message (`{ err: messageOf(e) }`,
+  // the job runner and the broker) hands over free text: masked the same way.
+  return typeof original === 'string' ? maskLoggedText(original) : original;
 }
 
 /**

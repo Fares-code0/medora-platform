@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 
 import { describeError } from '../../common/logging/error-description';
+import { maskPatientIds } from '../../common/logging/redaction';
 
 import { PrismaService } from '../database';
 
@@ -83,7 +84,8 @@ export class PrismaAuditWriter implements AuditDispatcher {
       // reconstructible from the log, which is the only mitigation a
       // best-effort writer can offer.
       this.logger.error(
-        { err: describeError(error), action: event.action, entityId: event.entityId },
+        // #55: the target is logged masked (`PT-****45`), as every handle is.
+        { err: describeError(error), action: event.action, entityId: maskPatientIds(event.entityId) },
         'Audit event could not be written',
       );
     }
