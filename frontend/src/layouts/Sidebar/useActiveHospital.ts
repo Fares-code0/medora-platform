@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { fetchActiveHospital, type ActiveHospital } from '@/api/endpoints/session';
+import { activeHospitalKeys, fetchActiveHospital, type ActiveHospital } from '@/api/endpoints/session';
 import { selectService } from '@/api/seam';
 import { useAuth } from '@/app/providers';
 
@@ -21,12 +21,14 @@ import { useAuth } from '@/app/providers';
  * The data is read from this user's own key only, so it is never another
  * account's; a first load that fails has no data and shows nothing, and a
  * successful refetch answering no hospital (`null`) hides it.
+ *
+ * Every adopted token refresh invalidates it (`AuthProvider`, #35), so a
+ * hospital gained mid-session (starting an employment does not revoke the
+ * session) is picked up at the next refresh rather than only when the
+ * five-minute stale time runs out.
  */
 
-export const activeHospitalKeys = {
-  all: ['session', 'active-hospital'] as const,
-  forUser: (userId: string) => ['session', 'active-hospital', userId] as const,
-};
+export { activeHospitalKeys };
 
 interface ActiveHospitalSource {
   readonly live: boolean;

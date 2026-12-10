@@ -27,6 +27,16 @@ export interface ActiveHospital {
   readonly name: string;
 }
 
+/**
+ * Query keys for the active hospital. They live here, beside the read, so
+ * `AuthProvider` can re-sync the answer after a token refresh (#35) without
+ * importing the sidebar hook that reads `useAuth`, which would be a cycle.
+ */
+export const activeHospitalKeys = {
+  all: ['session', 'active-hospital'] as const,
+  forUser: (userId: string) => ['session', 'active-hospital', userId] as const,
+};
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
