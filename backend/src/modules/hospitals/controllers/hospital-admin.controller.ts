@@ -64,9 +64,12 @@ const NOT_PHI = 'hospital organisation configuration: names, addresses and statu
  * policy), then tier. Hospital creation, edit and status are
  * `@PlatformScope()`: they act across hospitals. Reads and the clinic,
  * location and department routes are `@HospitalScope()`: a Hospital Admin
- * is confined to its own hospital in the service (403 for another's), a
- * Platform Admin reaches any. Nothing is deleted; a row is deactivated by
- * its `status`.
+ * is confined to its own hospital in the service (403 for another's). A
+ * Platform Admin may read any hospital's clinics, locations and departments
+ * (audited), but their writes are the owning hospital's alone: a Platform
+ * Admin's create or update answers 403 (D-02, ADR-061 §10 item 40 — read
+ * does not imply write). Nothing is deleted; a row is deactivated by its
+ * `status`.
  */
 @Controller()
 export class HospitalAdminController {

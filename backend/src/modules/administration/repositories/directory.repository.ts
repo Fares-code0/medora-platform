@@ -163,79 +163,87 @@ export class DirectoryRepository {
 
   /* ── Rooms ─────────────────────────────────────────────────── */
 
-  listRooms() {
-    return this.prisma.db.room.findMany({ select: ROOM_SELECT, orderBy: { name: 'asc' } });
+  /*
+   * Rooms and resources are hospital-owned (D-02, #56). Every read and write
+   * here names the hospital it is confined to; `null` (a Platform Admin's
+   * unfiltered read) is the one way to see every hospital's rows, legacy
+   * unassigned ones included, and it is a read-only path. A row of another
+   * hospital — or a legacy row with no hospital — matches nothing, so the
+   * caller answers it exactly as it answers an unknown id.
+   */
+
+  listRooms(hospitalId: string | null) {
+    return this.prisma.db.room.findMany({
+      ...(hospitalId === null ? {} : { where: { hospitalId } }),
+      select: ROOM_SELECT,
+      orderBy: { name: 'asc' },
+    });
   }
 
-  createRoom(data: Prisma.RoomUncheckedCreateInput) {
+  createRoom(data: Prisma.RoomUncheckedCreateInput & { hospitalId: string }) {
     return this.prisma.db.room.create({ data, select: ROOM_SELECT });
   }
 
-  async updateRoom(id: string, data: Prisma.RoomUncheckedUpdateInput) {
+  async updateRoom(id: string, hospitalId: string, data: Prisma.RoomUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.room.updateMany({ where: { id }, data });
+    const moved = await this.prisma.db.room.updateMany({ where: { id, hospitalId }, data });
 
     return moved.count === 0
       ? null
-      : this.prisma.db.room.findUnique({ where: { id }, select: ROOM_SELECT });
+      : this.prisma.db.room.findFirst({ where: { id, hospitalId }, select: ROOM_SELECT });
   }
 
-  async softDeleteRoom(id: string): Promise<number> {
+  async softDeleteRoom(id: string, hospitalId: string): Promise<number> {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.room.updateMany({
-      where: { id },
+      where: { id, hospitalId },
       data: { deletedAt: new Date() },
     });
 
     return result.count;
   }
 
-  roomById(id: string) {
-    if (!UUID.test(id)) return Promise.resolve(null);
-
-    return this.prisma.db.room.findUnique({ where: { id }, select: ROOM_SELECT });
-  }
-
   /* ── Resources ─────────────────────────────────────────────── */
 
-  listResources() {
+  listResources(hospitalId: string | null) {
     return this.prisma.db.resource.findMany({
+      ...(hospitalId === null ? {} : { where: { hospitalId } }),
       select: RESOURCE_SELECT,
       orderBy: { name: 'asc' },
     });
   }
 
-  createResource(data: Prisma.ResourceUncheckedCreateInput) {
+  createResource(data: Prisma.ResourceUncheckedCreateInput & { hospitalId: string }) {
     return this.prisma.db.resource.create({ data, select: RESOURCE_SELECT });
   }
 
-  async updateResource(id: string, data: Prisma.ResourceUncheckedUpdateInput) {
+  async updateResource(id: string, hospitalId: string, data: Prisma.ResourceUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.resource.updateMany({ where: { id }, data });
+    const moved = await this.prisma.db.resource.updateMany({ where: { id, hospitalId }, data });
 
     return moved.count === 0
       ? null
-      : this.prisma.db.resource.findUnique({ where: { id }, select: RESOURCE_SELECT });
+      : this.prisma.db.resource.findFirst({ where: { id, hospitalId }, select: RESOURCE_SELECT });
   }
 
-  async softDeleteResource(id: string): Promise<number> {
+  async softDeleteResource(id: string, hospitalId: string): Promise<number> {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.resource.updateMany({
-      where: { id },
+      where: { id, hospitalId },
       data: { deletedAt: new Date() },
     });
 
     return result.count;
   }
 
-  resourceById(id: string) {
+  resourceById(id: string, hospitalId: string) {
     if (!UUID.test(id)) return Promise.resolve(null);
 
-    return this.prisma.db.resource.findUnique({ where: { id }, select: RESOURCE_SELECT });
+    return this.prisma.db.resource.findFirst({ where: { id, hospitalId }, select: RESOURCE_SELECT });
   }
 }
 

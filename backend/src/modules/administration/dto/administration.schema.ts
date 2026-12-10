@@ -248,3 +248,15 @@ export const pageQuerySchema = z.object({
 });
 
 export type PageQuery = z.infer<typeof pageQuerySchema>;
+
+/**
+ * `GET rooms` / `GET resources` (D-02, #56). `hospitalId` only narrows a
+ * read the caller may already make: a Platform Admin picks one hospital
+ * out of all of them; for a Hospital Admin, naming any hospital but its own
+ * selects nothing. It never grants or widens access.
+ */
+export const operationalListQuerySchema = z.object({
+  hospitalId: z.string().uuid().optional(),
+});
+
+export type OperationalListQuery = z.infer<typeof operationalListQuerySchema>;

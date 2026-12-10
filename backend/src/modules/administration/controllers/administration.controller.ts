@@ -24,6 +24,7 @@ import {
   departmentPatchSchema,
   departmentSchema,
   holidaySchema,
+  operationalListQuerySchema,
   pageQuerySchema,
   policyPatchSchema,
   policySchema,
@@ -43,6 +44,7 @@ import {
   type DepartmentBody,
   type DepartmentPatchBody,
   type HolidayBody,
+  type OperationalListQuery,
   type PageQuery,
   type PolicyBody,
   type PolicyPatchBody,
@@ -158,59 +160,85 @@ export class AdministrationController {
     return this.directory.deleteDepartment(id);
   }
 
-  /* ── M23.2 — rooms ─────────────────────────────────────────── */
+  /* ── M23.2 — rooms and resources (hospital-owned, D-02 / #56) ── */
 
+  /*
+   * Rooms and resources belong to exactly one hospital (ADR-061 §10 item 40).
+   * `@HospitalScope()` admits a Hospital Admin, and `DirectoryService`
+   * confines it to its own hospital, taken from its server-side assignment.
+   * A Platform Admin may list (audited, optionally narrowed by
+   * `?hospitalId=`) but every write answers 403 — read does not imply write.
+   */
+
+  @HospitalScope()
   @NotPhi('hospital configuration')
-
   @Get('rooms')
-  listRooms() {
-    return this.directory.listRooms();
+  listRooms(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(operationalListQuerySchema)) query: OperationalListQuery,
+  ) {
+    return this.directory.listRooms(user, query);
   }
 
+  @HospitalScope()
   @Post('rooms')
   @HttpCode(HttpStatus.CREATED)
-  createRoom(@Body(zodBody(roomSchema)) body: RoomBody) {
-    return this.directory.createRoom(body);
+  createRoom(@CurrentUser() user: AuthenticatedUser, @Body(zodBody(roomSchema)) body: RoomBody) {
+    return this.directory.createRoom(user, body);
   }
 
+  @HospitalScope()
   @Patch('rooms/:id')
-  updateRoom(@Param('id') id: string, @Body(zodBody(roomPatchSchema)) body: RoomPatchBody) {
-    return this.directory.updateRoom(id, body);
+  updateRoom(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(zodBody(roomPatchSchema)) body: RoomPatchBody,
+  ) {
+    return this.directory.updateRoom(user, id, body);
   }
 
+  @HospitalScope()
   @Delete('rooms/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  deleteRoom(@Param('id') id: string): Promise<void> {
-    return this.directory.deleteRoom(id);
+  deleteRoom(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<void> {
+    return this.directory.deleteRoom(user, id);
   }
 
-  /* ── M23.2 — resources ─────────────────────────────────────── */
-
+  @HospitalScope()
   @NotPhi('hospital configuration')
-
   @Get('resources')
-  listResources() {
-    return this.directory.listResources();
+  listResources(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(operationalListQuerySchema)) query: OperationalListQuery,
+  ) {
+    return this.directory.listResources(user, query);
   }
 
+  @HospitalScope()
   @Post('resources')
   @HttpCode(HttpStatus.CREATED)
-  createResource(@Body(zodBody(resourceSchema)) body: ResourceBody) {
-    return this.directory.createResource(body);
+  createResource(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(zodBody(resourceSchema)) body: ResourceBody,
+  ) {
+    return this.directory.createResource(user, body);
   }
 
+  @HospitalScope()
   @Patch('resources/:id')
   updateResource(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body(zodBody(resourcePatchSchema)) body: ResourcePatchBody,
   ) {
-    return this.directory.updateResource(id, body);
+    return this.directory.updateResource(user, id, body);
   }
 
+  @HospitalScope()
   @Delete('resources/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  deleteResource(@Param('id') id: string): Promise<void> {
-    return this.directory.deleteResource(id);
+  deleteResource(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<void> {
+    return this.directory.deleteResource(user, id);
   }
 
   /* ── M23.3 — schedule ──────────────────────────────────────── */
