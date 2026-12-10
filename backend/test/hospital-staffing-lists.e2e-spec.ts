@@ -63,6 +63,7 @@ let harness: AuthHarness;
 let hospitalA = '';
 let hospitalB = '';
 let departmentId = '';
+let catalogueDepartmentId = '';
 let platform: { token: string };
 let adminA: { token: string };
 let doctorToken = '';
@@ -92,7 +93,7 @@ async function seedStaff(name: string): Promise<string> {
       name,
       role: 'NURSE',
       title: 'Fixture staff',
-      departmentId: (await harness.prisma.department.findFirstOrThrow({ select: { id: true } })).id,
+      departmentId: catalogueDepartmentId,
       phone: '+10000000000',
       email: `staff-lists-${randomUUID()}@m6.test`,
       workingHours: '09:00-17:00',
@@ -118,6 +119,14 @@ beforeAll(async () => {
   harness = await createAuthHarness('hospital-staffing-lists');
   hospitalA = await fixtureHospital(harness.prisma, 'staff-lists-a');
   hospitalB = await fixtureHospital(harness.prisma, 'staff-lists-b');
+  // Its own catalogue department for seeded staff: other e2e files count the
+  // staff in shared departments.
+  catalogueDepartmentId = (
+    await harness.prisma.department.create({
+      data: { name: `E2E Staff Lists ${randomUUID().slice(0, 8)}` },
+      select: { id: true },
+    })
+  ).id;
 }, 90_000);
 
 beforeEach(async () => {
@@ -138,6 +147,9 @@ afterAll(async () => {
   await cleanup();
   await harness.reset();
   await harness.prisma.hospital.deleteMany({ where: { id: { in: [hospitalA, hospitalB] } } });
+  if (catalogueDepartmentId !== '') {
+    await harness.prisma.department.deleteMany({ where: { id: catalogueDepartmentId } });
+  }
   await harness.close();
 });
 
@@ -310,6 +322,20 @@ describe('GET hospitals/:id/staff-affiliations', () => {
     expect((await list('')).items.map((item) => item.id)).toEqual([ids[1]]);
     expect((await list('?status=ended')).items.map((item) => item.id)).toEqual([ids[0]]);
     expect((await list('?status=all')).totalItems).toBe(2);
+  });
+
+  it('omits a soft-deleted staff member, whose affiliation the end route would refuse', async () => {
+    const kept = await seedStaff('Nurse Onyx Kept');
+    const gone = await seedStaff('Nurse Onyx Gone');
+    for (const staffId of [kept, gone]) {
+      expect((await post(platform.token, hospitalA, 'staff-affiliations', { staffId, reason: REASON })).status).toBe(201);
+    }
+    await harness.prisma.staffMember.update({ where: { id: gone }, data: { deletedAt: new Date() } });
+
+    const list = async (query: string) =>
+      dataOf<Page<AffiliationItem>>(await get(adminA.token, hospitalA, 'staff-affiliations', query));
+    expect((await list('?q=onyx')).items.map((item) => item.staffId)).toEqual([kept]);
+    expect((await list('?q=onyx&status=all')).items.map((item) => item.staffId)).toEqual([kept]);
   });
 
   it('answers a malformed query with 422', async () => {

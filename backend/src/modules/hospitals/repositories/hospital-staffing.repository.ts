@@ -129,9 +129,13 @@ export class HospitalStaffingRepository {
     const where: Prisma.DoctorEmploymentWhereInput = {
       hospitalId,
       ...endedFilter(query.status),
-      ...(query.q === undefined
-        ? {}
-        : { doctor: { is: { fullName: { contains: query.q, mode: 'insensitive' } } } }),
+      // A soft-deleted doctor is gone from the roster, as from the write routes.
+      doctor: {
+        is: {
+          deletedAt: null,
+          ...(query.q === undefined ? {} : { fullName: { contains: query.q, mode: 'insensitive' } }),
+        },
+      },
     };
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.doctorEmployment.findMany({
@@ -171,9 +175,13 @@ export class HospitalStaffingRepository {
     const where: Prisma.HospitalStaffAffiliationWhereInput = {
       hospitalId,
       ...endedFilter(query.status),
-      ...(query.q === undefined
-        ? {}
-        : { staff: { is: { name: { contains: query.q, mode: 'insensitive' } } } }),
+      // `staff()` refuses a soft-deleted member, so the list never offers one.
+      staff: {
+        is: {
+          deletedAt: null,
+          ...(query.q === undefined ? {} : { name: { contains: query.q, mode: 'insensitive' } }),
+        },
+      },
     };
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.hospitalStaffAffiliation.findMany({
@@ -219,9 +227,13 @@ export class HospitalStaffingRepository {
       role: { is: { code: 'admin' } },
       ...(query.status === 'active' ? { revokedAt: null } : {}),
       ...(query.status === 'revoked' ? { revokedAt: { not: null } } : {}),
-      ...(query.q === undefined
-        ? {}
-        : { user: { is: { displayName: { contains: query.q, mode: 'insensitive' } } } }),
+      // The revoke route resolves the user with `deletedAt: null`; match it.
+      user: {
+        is: {
+          deletedAt: null,
+          ...(query.q === undefined ? {} : { displayName: { contains: query.q, mode: 'insensitive' } }),
+        },
+      },
     };
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.hospitalRoleAssignment.findMany({
