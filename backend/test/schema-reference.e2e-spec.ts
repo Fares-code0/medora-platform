@@ -1,11 +1,12 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { Test } from '@nestjs/testing';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { ConfigModule } from '../src/config';
 import { DatabaseModule, PrismaService } from '../src/shared/database';
-import { seedCatalogues } from '../prisma/seed/catalogue-data';
 import { PERMISSIONS, ROLES } from '../prisma/seed/permissions';
-import { seedReferenceData } from '../prisma/seed/reference-data';
 import {
   CHRONIC_CONDITIONS,
   DEPARTMENTS,
@@ -263,33 +264,27 @@ describe('reference data and enums (RM M5.1)', () => {
       expect(sorted(specialties.map((row) => row.name))).toEqual(sorted(SPECIALTIES));
     });
 
-    it('leaves insurance_providers empty — DB §5 seeds none', async () => {
+    it('leaves insurance_providers empty — DB §5 seeds none', () => {
       // The table exists because `patient_insurance.provider_id`
       // references it; the rows arrive with real clinic data.
       //
-      // Asserted on what the seed itself writes, not on the whole table:
-      // other e2e files create providers for a moment while this one runs
-      // (#257). The non-demo seed steps run in a transaction that is rolled
-      // back, and only rows that transaction wrote are counted (`xmin` is
-      // the writing transaction), so a concurrent file's rows can neither
-      // fail nor satisfy this.
-      class Rollback extends Error {}
-      let written = -1;
-      await expect(
-        prisma.$transaction(
-          async (tx) => {
-            await seedReferenceData(tx);
-            await seedCatalogues(tx as never);
-            const rows = await tx.$queryRaw<{ n: number }[]>`
-              SELECT count(*)::int AS n FROM public.insurance_providers
-              WHERE xmin = pg_current_xact_id()::xid`;
-            written = rows[0]?.n ?? -1;
-            throw new Rollback();
-          },
-          { timeout: 30_000 },
-        ),
-      ).rejects.toBeInstanceOf(Rollback);
-      expect(written).toBe(0);
+      // Asserted on the seed's source, not on the table: other e2e files
+      // create providers for a moment while this one runs (#257), so a table
+      // count races them, and running the seed in a rolled-back transaction
+      // would itself read shared vocabularies and hold their row locks. Every
+      // seed step writes through the Prisma client, so a seed that creates a
+      // provider must name the model; none does.
+      const seedRoot = join(__dirname, '..', 'prisma');
+      const sources = [
+        join(seedRoot, 'seed.ts'),
+        ...readdirSync(join(seedRoot, 'seed'))
+          .filter((name) => name.endsWith('.ts'))
+          .map((name) => join(seedRoot, 'seed', name)),
+      ];
+      expect(sources.length).toBeGreaterThan(5);
+      for (const file of sources) {
+        expect(readFileSync(file, 'utf8'), file).not.toMatch(/insuranceProvider|insurance_providers/i);
+      }
     });
   });
 
