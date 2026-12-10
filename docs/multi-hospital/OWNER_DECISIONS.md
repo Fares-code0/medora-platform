@@ -2,7 +2,8 @@
 
 **Owner:** Fares Al-Almashharawi
 **Decision dates:** 2026-10-06 (multi-hospital direction) · 2026-10-07 (DR-01…DR-13 clarification) ·
-2026-10-07 (final OD-01…OD-14) · 2026-10-07 (**OQ-01 = A**, **OD-04 correction: Break-Glass exists**;
+2026-10-07 (final OD-01…OD-14) · 2026-10-07 (**OQ-01 = A**, **OD-04 correction: Break-Glass exists**) ·
+2026-12-10 (OD-07 Platform/Hospital Admin scope and fail-closed legacy mapping; #33/#38 admin UI boundaries;
 this revision)
 **Status of this document:** **FINAL and authoritative.** When any other document, checklist, ADR draft,
 phase file or code comment disagrees with an owner decision, this file governs. ADR-042 was accepted on 2026-11-22 and formalizes the architecture with its implementation safeguards.
@@ -62,7 +63,7 @@ record claiming remains blocked until that method is explicitly decided.
 | OD-04 | **Break-Glass Emergency Access EXISTS:** emergency reason, minimum necessary, time-limited, fully audited, attributable, revocable, never permanent, never bypassing employment, OD-05 AI rules | FINAL (A) |
 | OD-05 | AI may use cross-hospital data under a valid grant or Break-Glass, within scope and lifetime; raw data not retained afterwards | FINAL (B + retention rule) |
 | OD-06 | Clinic is a separate entity inside a Hospital; a Hospital may have multiple Locations in v1 | RESOLVED (Clinic = B, Locations = A) |
-| OD-07 | Platform Admin + Hospital Admin; Platform Admin has no automatic clinical access; existing admin accounts are mapped deliberately | RESOLVED (B) |
+| OD-07 | Platform Admin may read cross-hospital operational data and platform-wide audit logs with auditable access; no automatic clinical access; Hospital Admin remains single-hospital; legacy admin mapping is fail-closed | RESOLVED (B + 2026-12-10 refinement) |
 | OD-08 | Each Published Slot: one doctor, at most one patient; atomic, concurrency-safe booking | RESOLVED (A) |
 | OD-09 | Medical Record created on the first real interaction with a hospital; one global patient identity | RESOLVED (A + global identity) |
 | OD-10 | After login, search and compare hospitals and doctors by specialty, location, distance, slots, ratings/reviews | RESOLVED (B) |
@@ -315,16 +316,24 @@ Platform Admin
 └── Hospital C ── Hospital Admins, Staff
 ```
 
-- **Platform Admin:** hospital lifecycle/configuration, hospital administration, Hospital Admin
-  management, platform-level configuration. **Does not automatically receive access to clinical or
-  medical records** because of the platform role; clinical access stays explicitly permissioned and
-  audited.
-- **Hospital Admin:** scoped to one hospital. Manages its hospital and its staff per permissions. Handles
-  cross-hospital access requests targeting its hospital (DR-06). Cannot automatically access another
-  hospital's clinical data.
-- **Existing admin accounts** must be deliberately mapped to Platform Admin or Hospital Admin during
-  migration/account reconciliation. **Do not assume** all existing admins are Platform Admins. This is
-  an explicit migration task (`MIGRATION_AND_COMPATIBILITY.md` M-13).
+- **Platform Admin:** manages platform settings, accounts and global permissions. May read
+  cross-hospital operational data and platform-wide audit logs when required for platform
+  administration, monitoring and incident investigation. These operational reads must be auditable.
+  Read access does not imply write permission; operational writes remain separately permissioned
+  under least privilege. Platform Admin receives **no automatic access to patient medical records,
+  diagnoses or other clinical content**.
+- **Hospital Admin:** scoped to exactly one assigned hospital. Manages only that hospital's
+  administration and operational data under effective permissions. It cannot access platform
+  settings, other hospitals' data or clinical content merely by virtue of the admin role.
+- **Legacy `admin` mapping (M-13; owner decision 2026-12-10):** exactly one active hospital-admin
+  assignment maps to Hospital Admin for that hospital only. No clear active assignment, or multiple
+  active assignments, leaves the account `unresolved` and fail-closed pending explicit reconciliation.
+  Platform Admin is never inferred from the legacy `admin` role; it requires an explicit grant by an
+  authorized Platform Owner. No clinical permission is implied.
+- The 2026-12-10 operational-read policy is a product decision, not evidence that cross-hospital
+  operational read endpoints or platform-wide audit views are implemented. The current backend
+  authorization contract remains in force until a separately scoped and approved implementation
+  changes it.
 
 ### OD-08 — Booking — RESOLVED: A
 - Each Published Slot belongs to exactly one doctor and can have exactly one patient (capacity 1).
@@ -451,14 +460,14 @@ How the #16 questions are settled by this and by OD-07:
 
 | # | Question | Resolution |
 |---|---|---|
-| 1 | Platform Admin access to patient data | No unrestricted PHI (P6, this decision). Nothing beyond today's masked, audited directory and reveal is granted |
-| 2 | Temporary, audited exceptional access | Explicit authorization and audit required (P6); no admin PHI path is added |
+| 1 | Platform Admin access to patient clinical data | No automatic access to patient medical records, diagnoses or other clinical content; any separate clinical access requires its own explicit, audited authorization |
+| 2 | Temporary, audited exceptional access | Explicit authorization and audit required; this does not create a standing admin clinical-access path |
 | 3 | Impersonation | Not provided (no approved path) |
-| 4 | Permitted operations | OD-07 P1: hospital lifecycle, Hospital Admin management, platform configuration |
-| 5 | Step-up | Unchanged; no new privileged path is added that would need it |
+| 4 | Permitted operations | Platform settings, accounts and global permissions; cross-hospital operational reads and platform-wide audit-log reads under auditable, least-privilege permissions; writes remain separate |
+| 5 | Step-up | Existing step-up policy remains; no new privileged path is implied |
 | 6 | Several hospitals for one Hospital Admin | **No**: exactly one, no switching |
-| 7 | Audit-ledger reads | Hospital Admin: own hospital only. Platform Admin: metadata-only ledger (unchanged contract) |
-| 8 | Mapping existing `admin` accounts (M-13) | Still an **explicit** mapping step (OD-07): an account is a Platform Admin only when deliberately marked; it is never inferred from the `admin` role alone |
+| 7 | Audit-ledger reads | Hospital Admin: own hospital only. Platform Admin: platform-wide audit-log read for operational administration/investigation, auditable and non-clinical |
+| 8 | Mapping existing `admin` accounts (M-13) | Exactly one active hospital-admin assignment → Hospital Admin for that hospital; zero/unclear or multiple active assignments → unresolved/fail-closed; Platform Admin only by explicit authorized Platform Owner grant; never inferred from legacy `admin` role |
 
 ### Legacy hospital ownership (#17)
 
@@ -536,3 +545,38 @@ implementation can be read side by side. Nothing in this note changes a decision
 - review moderation (OD-10);
 - provider selection and its data-processing agreement (OD-11);
 - the provenance format for documented cross-hospital content (OQ-01).
+
+### OD-07 owner refinement — Platform operational visibility, legacy mapping and admin UI (#16, #33, #38; 2026-12-10)
+
+This owner refinement supersedes any earlier OD-07 wording that limited Platform Admin audit visibility to metadata-only or described the legacy mapping without the explicit fail-closed rule below. It does not supersede hospital isolation, the prohibition on automatic clinical access, or the backend's current enforcement contract.
+
+**Platform Admin operational scope**
+- May manage platform settings, accounts and global permissions.
+- May read cross-hospital operational data and platform-wide audit logs when required for platform administration, monitoring and incident investigation.
+- Operational reads must be auditable. Read does not imply write; operational writes require separate least-privilege permissions.
+- No automatic access to patient medical records, diagnoses or other clinical content.
+
+**Legacy administrator mapping — A: Fail-Closed Mapping**
+- A legacy `admin` account with exactly one active hospital-admin assignment maps to Hospital Admin for that hospital only.
+- No clear active hospital assignment leaves the account `unresolved`.
+- Multiple active hospital assignments do not produce an automatic choice or multi-hospital scope; explicit reconciliation is required.
+- Platform Admin is never inferred from the legacy `admin` role. It requires an explicit grant by an authorized Platform Owner.
+- Neither mapping implies clinical privileges.
+
+**#33 — Role-based UI and permissions**
+- Platform Admin and Hospital Admin have separate workspaces and route trees.
+- The UI consumes server-issued scope (for example, backend-defined `adminScope`) and effective backend permissions. It must not infer scope from the legacy `admin` role or invent frontend-only roles.
+- Navigation and actions render from effective permissions. Hospital Admin cannot access platform routes or data, including by direct URL.
+- Platform Admin UI reflects only the operational/audit read scope above; it must not imply clinical access or write permission.
+- Frontend checks are UX controls only; backend authorization remains authoritative. Refresh effective authorization state and invalidate permission-dependent client caches after role/permission changes.
+
+**#38 — Hospital Admin workspace**
+- Dedicated workspace scoped to the one assigned hospital.
+- Core hospital identity and platform-controlled lifecycle fields are view-only.
+- Clinics, locations and departments may be managed within the hospital only where authorized APIs support them.
+- Staff/doctor affiliations may be managed only where backend contracts and effective permissions allow.
+- Appointment/operational status and audit/report views are hospital-scoped and available only where explicitly exposed by backend permissions.
+- No platform settings, cross-hospital administration, or automatic clinical/medical-record access.
+- Unsupported or unmerged API operations must not be presented as working UI.
+
+**Implementation boundary:** these are owner policy and UI-scope decisions only. They do not change backend authorization, database/RLS, APIs, routes, data backfill, role grants, merge or deployment. The existing technical contract remains authoritative until separately revised through reviewed implementation work. Tracking: #16, #33, #38, #120, #121, #243.
