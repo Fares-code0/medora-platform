@@ -1,0 +1,100 @@
+# ADR-061 — Owner product and operational decisions
+
+**Status:** Owner-selected policy direction recorded; not a blanket implementation approval.  
+**Date:** 2026-12-10  
+**Owner source:** Product Owner's explicit answer set in [Issue #243](https://github.com/Fares-code0/medora-platform/issues/243).  
+**Decision register:** [docs/DECISIONS.md](../DECISIONS.md#owner-decision-record--product-platform-privacy-and-clinical-policy-2026-12-10).  
+**Scope:** Product behavior, platform boundaries, privacy/security governance, AI integration contracts, operations, clinical policy direction, and patient-facing field visibility.
+
+## 1. Context and decision semantics
+
+The Product Owner supplied explicit selections for 35 numbered decision areas on 2026-12-10. This ADR records those selections without converting recommendations into approvals by clinical, legal, privacy, or security authorities.
+
+The option letters refer to the option sets presented in the decision-gathering conversation. The full normalized selections and field-by-field meanings are in docs/DECISIONS.md.
+
+Three approval classes are distinguished:
+
+1. **Owner decision:** product direction selected by the Product Owner.
+2. **Specialist approval:** clinical, privacy/legal, security, or operational authority must approve the relevant contract before it is treated as final.
+3. **Implementation authorization:** separately granted; this ADR does not grant it.
+
+## 2. Owner-selected product and platform policy
+
+1. **Multi-hospital patient account — B.** A patient may interact with multiple hospitals. Hospital context, records, sessions and authorization must remain explicitly scoped; no cross-hospital data blending is implied.
+2. **Administration boundary — C.** Platform Admin manages platform-level operations but does not gain ordinary clinical-data visibility. Exceptional access remains a separate controlled and audited path.
+3. **Appointment-slot publication — B / D / C.** A doctor or reception acting under doctor-authorized delegation may publish slots. The doctor chooses slot duration by visit type. The maximum publishing horizon is 90 days. Delegation, audit and validation details remain to be specified.
+4. **Reschedule expiry/supersession — A.** Notify the patient both in-app and by push when the request expires or is superseded.
+5. **AI provider and data policy — B / D / A.** Use a primary provider and fallback. Define patient-thread retention per data category under an approved retention schedule. Patient data must not be used by the provider for model training. Provider selection, DPA, processing region, security review, output validation and budget remain separate gates.
+6. **Push notifications — C / B.** Use a provider-neutral multi-provider abstraction. Ask for OS permission contextually when the user elects to enable notifications, not at first launch.
+7. **Patient data export — C / C.** Supported formats are PDF, CSV and JSON. Export scope is all data the patient is entitled to access under the approved access/release policy. This does not override ADR-031; clinical result data remains excluded until approved and released. Export remains disabled until retention, delivery, security and legal controls are approved.
+8. **Custom roles — B.** Permit roles composed from predefined permissions. No arbitrary permission creation, privilege escalation, or inferred clinical authority.
+9. **AI appointment intent — B.** AI may create a pending booking request/intent; the patient confirms it. The model may not independently confirm or write a booking.
+10. **Appointment cancellation events — B.** Preserve the patient-side event constraint while allowing staff-side additional events only under explicit actor and metadata rules.
+
+## 3. Owner-selected privacy, security, architecture and operations policy
+
+11. **Patient identifiers in logs — B.** Mask identifiers in logs (example: PT-****45); the exact redaction policy and tests require security review.
+12. **Spent account-link digests — D.** Retention is determined by an approved privacy/legal schedule; no duration is selected here.
+13. **Audit-ledger retention — D.** Retention, archive and deletion requirements require compliance/DPO approval; no duration is selected here.
+14. **Database timeouts and pool budget — C.** Tune by environment with secure role-specific limits and an approved connection budget.
+15. **Database artifact authority — B.** Prisma is canonical. database/ exports/manifests may remain documentation artifacts, not competing schema authorities.
+16. **Data Dictionary ownership — D.** Domain owners define business meaning and sensitivity with cross-functional review. Unknown meanings must remain flagged rather than inferred.
+17. **Clinical knowledge corpus — D.** A clinical committee owns source approval, licensing, review and maintenance before medical content is indexed.
+18. **AI tool identity — B.** Use a least-privilege AI service identity. User, patient and hospital authority must be derived and checked server-side, never supplied by the model.
+19. **AI evaluation and SLOs — D.** Define measurable quality, safety, hallucination, latency, cost and workload gates, with independent clinical review where applicable.
+20. **Badge count performance — A.** Retain the 50 ms p95 acceptance budget. Do not weaken CI thresholds without measured evidence and explicit review.
+21. **Production jobs/workers — C.** Target distributed workers with scheduler, queue, leases, retries and defined outage/missed-slot behavior. Operational topology and parameters need design review.
+22. **Independent security assessment — C.** Require independent assessment before release and periodically thereafter; approve scope and environment before testing.
+23. **Privacy governance — C.** Name a qualified privacy/legal owner and DPO where applicable for data inventory, DPIA, retention, DPAs and international transfers.
+
+## 4. Clinical policy direction — specialist approval required
+
+24. **ADR-031 posture — C.** Progressively approve policy components only after the relevant clinical/product approval. ADR-031 remains PROPOSED until required clinical sign-off is complete. This selection is not itself clinical approval.
+25. **Responsible physician — C.**
+   - **Walk-in:** reception performs intake and identity matching first. Responsibility attaches when the patient is transferred/assigned to and seen by the physician under the care workflow.
+   - **In-app booking:** the physician becomes responsible after accepting the booking.
+   - The qualifying relationship lifecycle, reassignment, historical access, coverage and release authority must be defined and clinically approved. A booking request that has not been accepted does not establish the relationship.
+26. **Critical results — C.** Use multi-level escalation: responsible physician, designated covering/on-call clinician, then the defined clinical escalation team. Recipients, timing, out-of-hours coverage, documentation and patient communication require clinical approval. Critical status alone does not authorize patient release.
+27. **Corrected published result — A.** Hide while the correction is reviewed; require explicit approval before republishing; preserve immutable history and audit.
+28. **Patient clinical categories — A.** Allergies, medications, immunisations and visit notes remain unavailable to patient scope until each category has its own approved field-level policy.
+29. **Lab/pharmacy access — B / B.** Laboratory staff access assigned orders with minimum processing fields only. Pharmacy staff access assigned prescriptions with minimum dispensing fields and dispensing status only. Neither role receives general chart access.
+30. **Patient instructions — A.** Use a separate doctor-published resource with publication provenance and withdrawal. Do not repurpose appointment notes or prescription instructions.
+31. **Nurse assignment — A.** Nurses access assigned patients/tasks only. Assignment source of truth, lifecycle and minimum field set remain open contracts.
+32. **Emergency/red-flag wording — C.** Qualified clinical governance approves categories and English/Arabic escalation wording before release.
+
+## 5. Patient-facing field matrix — #79
+
+33. appointments.reason — **A:** expose patient-entered reason only; do not expose staff-authored free text.
+34. cancelledReason — **A:** expose only the closed patient cancellation code; hide staff free text.
+35. pendingRescheduleRequest.decisionReason — **A:** expose only an approved closed reason/category; do not expose staff free text.
+
+These are field-visibility decisions, not permission to change the API or app. Backend projections, client schemas/screens and tests must be handled later under a separately authorized implementation issue. #79 remains open until its acceptance criteria are implemented and verified; #236 remains blocked until the complete matrix/provenance contract is ready.
+
+## 6. Required specialist approvals
+
+| Domain | Decisions requiring review | Required authority |
+|---|---|---|
+| Clinical safety | 24–32; ADR-031 release authority, physician relationship, critical-result escalation, corrections, clinical categories, lab/pharmacy/nurse fields, instructions, emergency wording | Qualified Clinical Owner / clinical committee |
+| Privacy and legal | 5, 7, 12, 13, 23; provider DPA/region, retention, export scope/delivery, audit and international transfers | Qualified privacy/legal owner; DPO where applicable |
+| Security | 11, 18, 19, 22; log redaction, AI tool identity, safety gates and independent assessment | Security Lead and independent assessor |
+| Architecture/operations | 14, 15, 20, 21; timeouts, canonical artifacts, performance budget and production job topology | Backend, Database and Infrastructure leads |
+
+No specialist approval is implied by the Product Owner's selection.
+
+## 7. Consequences and non-goals
+
+- These decisions establish a policy baseline for future design and issue refinement.
+- Existing restrictive patient-scope behavior remains in force. No clinical result rows, allergies, medications, immunisations or visit notes become patient-readable through this ADR.
+- ADR-031 remains PROPOSED pending clinical/product approval.
+- Existing single-admin Exceptional Access and separate Emergency Override behavior remain unchanged; the 2026-12-09 two-admin direction for Exceptional Access is not changed or activated here.
+- No code, schema, migration, RLS, API, route, UI, export activation, backfill, merge or deployment is authorized.
+- Implementation issues must be separately scoped with acceptance criteria, dependencies, owners and specialist approvals before work starts.
+
+## 8. Related tracking
+
+- [#243 — Owner Decision Register](https://github.com/Fares-code0/medora-platform/issues/243)
+- [#79 — Patient-facing field matrix](https://github.com/Fares-code0/medora-platform/issues/79)
+- [#88 — ADR-031 clinical results release](https://github.com/Fares-code0/medora-platform/issues/88)
+- [#235 — Database deployment verification](https://github.com/Fares-code0/medora-platform/issues/235)
+- [#236 — Patient column-level read allowlist](https://github.com/Fares-code0/medora-platform/issues/236)
+
