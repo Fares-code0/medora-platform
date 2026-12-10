@@ -81,6 +81,7 @@ Applied whenever two documents disagree. Derived from the roadmap header, `PROJE
 | [ADR-057](adr/ADR-057-connection-management-and-pgbouncer.md) | Connection Management and PgBouncer | **Accepted for design and testing** — owner decision, 2026-12-05 · implemented (#190, merged) · production pool values pending |
 | [ADR-058](adr/ADR-058-retention-framework.md) | Retention Framework, Legal Holds and Audit-Log Protection | **Accepted** — owner decision, 2026-12-05/06 (dry run only; no periods; audit partition dropping paused) · implementation in #193 (not yet on `main`) |
 | [ADR-059](adr/ADR-059-break-glass-infrastructure.md) | Break-Glass Infrastructure | **Accepted in principle** — owner decision, 2026-12-05/06 (30-minute cap, post-event review within 24 h) · implementation in #197 (not yet on `main`) · not activated in production |
+| [ADR-061](adr/ADR-061-owner-product-and-operational-decisions.md) | Owner Product and Operational Decisions | **Owner-selected policy direction** — 2026-12-10 · clinical/legal/security approvals and implementation contracts remain explicitly gated |
 
 **Numbering notes (swept 2026-11-22).** ADR-042 is registered below. ADR-040 and ADR-041 remain
 Accepted with their full text in [`backend/docs/PENDING_ADRS.md`](../backend/docs/PENDING_ADRS.md).
@@ -88,7 +89,7 @@ ADR-043 remains reserved by Phase 20 for a possible split of cross-hospital acce
 ADR-053 to ADR-059 are registered in the table above (2026-12-06); their texts are the files in `docs/adr/`, and those whose pull request has not merged are not yet on `main`. ADR-060 (legacy import) was not needed: the legacy import validation and dry run (#192, merged) is documented in `docs/multi-hospital/LEGACY_IMPORT_VALIDATION.md`; the number stays reserved.
 ADR-044 to ADR-052 are registered (ADR-048, ADR-049 and ADR-050 allocated 2026-11-26 by the Patient App end-to-end work after the `CLAUDE.md` sweep found them free on every remote branch).
 
-The next unallocated number is **ADR-061**. (ADR-053 to ADR-060 were reserved 2026-12-05 for the owner-approved decisions implemented in the PRs stacked on #181: ADR-053 Global Hospital Policy, ADR-054 Clinical exposure boundaries, ADR-055 If-Match/ETag, ADR-056 UTC and staging boot checks, ADR-057 Connection pooling and PgBouncer, ADR-058 Retention framework, ADR-059 Break-glass infrastructure, ADR-060 legacy import tooling if needed; each ADR text lives in `docs/adr/ADR-0NN-*.md` in its PR.) (ADR-052 was allocated 2026-12-04 to inline schedule slot leases, #138, after the sweep found it free on every remote branch. ADR-051 was allocated 2026-12-04 to durable dead letters, #137.) Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
+The next unallocated number is **ADR-062**. (ADR-053 to ADR-060 were reserved 2026-12-05 for the owner-approved decisions implemented in the PRs stacked on #181: ADR-053 Global Hospital Policy, ADR-054 Clinical exposure boundaries, ADR-055 If-Match/ETag, ADR-056 UTC and staging boot checks, ADR-057 Connection pooling and PgBouncer, ADR-058 Retention framework, ADR-059 Break-glass infrastructure, ADR-060 legacy import tooling if needed; each ADR text lives in `docs/adr/ADR-0NN-*.md` in its PR.) (ADR-052 was allocated 2026-12-04 to inline schedule slot leases, #138, after the sweep found it free on every remote branch. ADR-051 was allocated 2026-12-04 to durable dead letters, #137.) Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
 authorization enforcement after the sweep below found it free on every remote branch; ADR-046 was allocated 2026-11-23 to the stale role
 claim, audit F3, after the sweep below found it free on every remote branch; ADR-045 was allocated
 2026-11-21 to the refresh grace window the same way; ADR-044 was allocated 2026-10-24 to BR-DEC-002
@@ -5398,3 +5399,82 @@ This summary records the owner's 14 selections. Detailed policy and implementati
 See ADR-031 (lab-result release), ADR-054 §§12–14 (clinical exposure boundaries), and ADR-059 (Exceptional Access / Emergency Override separation).
 
 *End of decision register. Backend implementation is under way: M0–M8 complete, plus M7 (authorization, ADR-027) and M9 bar its exit gate. ADR-030 (patient identity) was accepted and implemented on 2026-09-02, and ADR-034 corrected the mobile refresh variant with it. The patient mobile client's Phase 1 foundation landed in PR #88; its branch model is ADR-032. **ADR-035 (2026-09-06) closed public administrator self-registration, enforced `users.status` and administrator MFA at login, made a doctor's professional block required so that verification is reachable, and wired patient registration end to end — closing RA-025.1.** **ADR-036 (2026-09-11) made `/me/profile` one route owned by the users module, which unblocked M9.1–M9.2.** **ADR-037 (2026-09-16) kept billing deferred, recorded the `invoices`/`invoice_lines`/`payments` sketch M17.1 asked for, and fixed the flag-off revenue alternate — leaving RA-037.1 open on the two new enums.** **ADR-038 (2026-09-16) kept payments deferred and shipped no code for them, because unlike the revenue slot there is no contract surface to reserve; it declines to sketch payment *processing* at all and records the six decisions that must precede it as RA-038.1.** **ADR-039 (2026-09-18, owner decision) closed RA-037.1: `invoice_status` is `draft|issued|paid|cancelled` and `payment_method` is `cash|card|insurance`; `partially-paid`, `void`, `disputed` and `transfer` are rejected, and overdue is a derived predicate rather than a stored status. It supersedes ADR-037 §2's proposed values, ships no code, and carries the fifteen decisions that remain before a billing migration as RA-039.1.** **ADR-031 (results release) remains PROPOSED pending clinical/product approval.** The 2026-12-09 owner decision record captures policy direction but does not constitute clinical sign-off or authorize a patient-readable clinical route. ADR-033's patient appointment actions are addressed by ADR-049 (booking, cancellation until start, reschedule requests). No patient result route is authorized; no result, record, note or prescription is readable by a patient.*
+
+
+---
+
+## Owner decision record — product, platform, privacy and clinical policy (2026-12-10)
+
+**Source:** the Product Owner's explicit answer set submitted on 2026-12-10 and recorded in [Issue #243](https://github.com/Fares-code0/medora-platform/issues/243). The complete rationale, status, dependencies and non-goals are in [ADR-061](adr/ADR-061-owner-product-and-operational-decisions.md).
+
+**Interpretation rule:** the letters below record the owner's selected options, not implementation status. Where a decision requires clinical, privacy/legal, or independent security approval, it remains a policy direction pending that approval. No choice below authorizes code, schema, migration, RLS, API, UI, data export activation, access widening, merge or deployment.
+
+### Product and platform selections
+
+| # | Decision | Owner selection | Recorded meaning / boundary |
+|---:|---|:---:|---|
+| 1 | Patient multi-hospital | B | A patient may use multiple hospitals; hospital data and authorization remain isolated. |
+| 2 | Hospital Admin vs Platform Admin | C | Platform administration does not imply clinical-data visibility; exceptional access remains a separate controlled path. |
+| 3a | Slot publishing | B | Doctor or reception acting under doctor-authorized delegation may publish slots. |
+| 3b | Slot duration | D | Doctor selects duration by visit type; supported values and validation remain to be specified. |
+| 3c | Publishing horizon | C | Maximum horizon: 90 days. |
+| 4 | Expired/superseded reschedule request | A | Notify the patient in-app and by push. |
+| 5a | AI provider topology | B | Primary provider plus fallback provider. Provider selection, DPA, processing region and vendor review remain gated. |
+| 5b | Patient-thread retention | D | Retention is defined by data category under an approved retention schedule; no duration is invented here. |
+| 5c | Provider model training | A | Patient data must not be used by the provider for model training. |
+| 6a | Push provider | C | Use a provider-neutral layer capable of supporting multiple push providers. |
+| 6b | OS permission prompt | B | Request permission contextually when the user chooses to enable notifications, not at first launch. |
+| 7a | Export formats | C | PDF, CSV and JSON. |
+| 7b | Exportable content | C | All data the patient is entitled to access under the approved access/release policy. This does not bypass ADR-031; clinical result data remains excluded until separately approved and released. Export stays disabled pending retention, delivery, security and legal review. |
+| 8 | Custom roles | B | Support custom roles composed from predefined permissions; no arbitrary privilege escalation or implied clinical permissions. |
+| 9 | AI appointment intent | B | AI may create a pending booking intent/request; the patient must confirm. The model cannot confirm or write a booking autonomously. |
+| 10 | Appointment CANCEL events | B | Keep the patient-side event constraint; allow staff-side additional events only under explicit actor and metadata constraints. |
+
+### Privacy, security, architecture and operations selections
+
+| # | Decision | Owner selection | Recorded meaning / boundary |
+|---:|---|:---:|---|
+| 11 | Patient ID in logs | B | Mask identifiers (for example, PT-****45) under the logging policy. |
+| 12 | Spent account-link digest retention | D | Set retention through the approved privacy/legal schedule; no duration selected. |
+| 13 | Audit-ledger retention | D | Set retention through compliance/DPO approval, including archival and deletion requirements; no duration selected. |
+| 14 | Database timeouts and pool limits | C | Tune by environment with secure role-specific limits and an approved connection budget. |
+| 15 | Canonical database artifacts | B | Prisma remains canonical; database/ exports/manifests may remain as documentation artifacts, not competing authorities. |
+| 16 | Data Dictionary ownership | D | Domain owners define business meaning and sensitivity, with cross-functional review; unknowns stay explicitly unknown. |
+| 17 | Clinical knowledge corpus | D | A clinical committee is accountable for source approval, licensing, review and maintenance before indexing. |
+| 18 | AI tool identity | B | Use a least-privilege AI service identity; user, patient and hospital authority are derived and checked server-side, never model-supplied. |
+| 19 | AI evaluation and SLOs | D | Define measurable quality, safety, hallucination, latency, cost and workload gates, with independent clinical review where applicable. |
+| 20 | Badge count p95 | A | Retain the 50 ms p95 acceptance budget; do not weaken CI without measured evidence and explicit review. |
+| 21 | Production jobs/workers | C | Distributed workers with scheduler, queue, leases, retries and explicit outage/missed-slot behavior. Topology and operational parameters require design review. |
+| 22 | Independent security assessment | C | Independent assessment before release and periodically thereafter; scope and environment must be approved. |
+| 23 | Privacy governance | C | Appoint a qualified privacy/legal owner and a DPO where applicable for DPIA, retention, DPAs and international transfers. |
+
+### Clinical and patient-exposure selections
+
+| # | Decision | Owner selection | Recorded meaning / boundary |
+|---:|---|:---:|---|
+| 24 | ADR-031 approval posture | C | Approve policy components progressively only after the relevant clinical/product approval; ADR-031 remains PROPOSED until required clinical sign-off is complete. |
+| 25 | Responsible physician relationship | C | For a walk-in, reception performs intake/identity matching first; responsibility attaches when the patient is transferred/assigned to and seen by the physician under the care workflow. For an in-app booking, the physician becomes responsible after accepting the booking. Relationship lifecycle, reassignment, historical access and coverage require clinical/workflow definition. |
+| 26 | Critical-result protocol | C | Use multi-level escalation: responsible physician, designated covering/on-call clinician, then the defined clinical escalation team. Recipients, timing, out-of-hours coverage, documentation and patient communication require clinical approval. Critical status alone never releases a result to the patient. |
+| 27 | Corrected published result | A | Hide the result while correction is reviewed; require explicit approval before republishing; preserve immutable history/audit. |
+| 28 | Patient clinical categories | A | Allergies, medications, immunisations and visit notes remain unavailable to patient scope until each category has a separate approved field-level policy. |
+| 29a | Laboratory access | B | Assigned orders only, with minimum processing fields; no general chart access. |
+| 29b | Pharmacy access | B | Assigned prescriptions only, with minimum dispensing fields and dispensing status; no general chart access. |
+| 30 | Patient instructions | A | Separate doctor-published resource with publication provenance and withdrawal; do not repurpose appointment notes or prescription instructions. |
+| 31 | Nurse assignment | A | Assigned patients/tasks only. Assignment source of truth, lifecycle and minimum field set remain to be defined. |
+| 32 | Emergency/red-flag wording | C | Qualified clinical governance approves categories and English/Arabic escalation wording before release. |
+
+### Patient-facing field matrix selections for #79
+
+| Field | Owner selection | Recorded rule |
+|---|:---:|---|
+| appointments.reason | A | Patient-entered reason only; staff-authored free text is not exposed. |
+| cancelledReason | A | Show only the closed patient cancellation code; hide staff free text. |
+| pendingRescheduleRequest.decisionReason | A | Show only an approved closed reason/category; do not expose staff free text. |
+
+### Approval gates and non-authorization
+
+- **Clinical approval required:** ADR-031 status and release protocol; responsible-physician relationship/coverage; critical-result escalation; correction workflow; clinical-category access; lab/pharmacy/nurse field contracts; patient instructions; emergency/red-flag categories and wording.
+- **Privacy/legal approval required:** provider DPA/processing region and retention terms; patient-thread and spent-code retention; audit retention; exportable data, delivery and retention; privacy governance and international transfers.
+- **Security/architecture approval required:** log masking implementation; AI service identity and tool allowlist; role composition; production worker topology; independent assessment scope; database timeout/pool budgets.
+- **Existing restrictive behavior remains in force.** No clinical result rows, allergies, medications, immunisations or visit notes become patient-readable through this record. The current single-admin Exceptional Access and separate Emergency Override behavior remain unchanged.
+- **No implementation authorization:** no code, schema, migration, RLS, API, route, UI, export activation, backfill, merge or deployment is authorized. The record is a decision baseline for subsequent design and approval, not a work-start signal.
