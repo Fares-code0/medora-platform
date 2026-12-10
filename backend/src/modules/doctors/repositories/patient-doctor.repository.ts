@@ -43,6 +43,7 @@ export interface DoctorSearchCriteria {
   readonly specialtyId?: string | undefined;
   readonly departmentId?: string | undefined;
   readonly hospitalId?: string | undefined;
+  readonly hospitalDepartmentId?: string | undefined;
   readonly sort: 'name:asc' | 'name:desc' | 'rating:desc';
   readonly page: number;
   readonly pageSize: number;
@@ -100,21 +101,9 @@ export class PatientDoctorRepository {
         : { specialties: { some: { specialtyId: criteria.specialtyId } } }),
       ...(criteria.departmentId === undefined ? {} : { departmentId: criteria.departmentId }),
       // ANDed with PATIENT_VISIBLE's own employment clause, never replacing it.
-      ...(criteria.hospitalId === undefined
+      ...(criteria.hospitalId === undefined && criteria.hospitalDepartmentId === undefined
         ? {}
-        : {
-            AND: [
-              {
-                employments: {
-                  some: {
-                    hospitalId: criteria.hospitalId,
-                    endedAt: null,
-                    hospital: { is: { status: 'ACTIVE', deletedAt: null } },
-                  },
-                },
-              },
-            ],
-          }),
+        : { AND: [{ employments: { some: scopedEmployment(criteria) } }] }),
     };
 
     const [rows, totalItems] = await runAsSystem(
@@ -189,6 +178,32 @@ export class PatientDoctorRepository {
       orderBy: { name: 'asc' },
     });
   }
+}
+
+/**
+ * One active employment matching every hospital-side filter at once.
+ *
+ * `hospitalId` and `hospitalDepartmentId` sit in the **same** `some` clause,
+ * so they must hold on one employment row. `doctor_employments` references
+ * its department by `(hospital_department_id, hospital_id)`, so that row's
+ * department is always one of that hospital's own: a department of another
+ * hospital can never match alongside `hospitalId`, and the page is empty
+ * (#199). The department must also be active and not soft-deleted — the
+ * client extension does not reach into a nested relation filter, so
+ * `deletedAt` is spelled out here.
+ */
+function scopedEmployment(criteria: DoctorSearchCriteria) {
+  return {
+    endedAt: null,
+    hospital: { is: { status: 'ACTIVE' as const, deletedAt: null } },
+    ...(criteria.hospitalId === undefined ? {} : { hospitalId: criteria.hospitalId }),
+    ...(criteria.hospitalDepartmentId === undefined
+      ? {}
+      : {
+          hospitalDepartmentId: criteria.hospitalDepartmentId,
+          department: { is: { status: 'ACTIVE' as const, deletedAt: null } },
+        }),
+  };
 }
 
 /** The row shape `SUMMARY_SELECT` produces. */

@@ -241,7 +241,14 @@ Writing this endpoint means choosing a data-ownership policy, which is ADR-030 *
 
 ### P3.1 — `GET /patient/doctors`
 
-**Query params** (all optional): `q` (case-insensitive name match) · `specialtyId` (uuid) · `departmentId` (uuid) · `sort` ∈ `name:asc|name:desc|rating:desc` · `page` (1-based, default 1) · `pageSize` (default 20, **max 100**).
+**Query params** (all optional): `q` (case-insensitive name match) · `specialtyId` (uuid) · `departmentId` (uuid) · `hospitalId` (uuid) · `hospitalDepartmentId` (uuid) · `sort` ∈ `name:asc|name:desc|rating:desc` · `page` (1-based, default 1) · `pageSize` (default 20, **max 100**).
+
+**Two department filters, two id spaces (#199).** `departmentId` is a **catalogue** department (`GET /patient/departments`) and matches the doctor's own department. `hospitalDepartmentId` is a **hospital's own** department (`GET /patient/hospitals/{id}` → `departments[].id`) and matches doctors whose **active** employment (not ended, at an active hospital) is in that department, the department itself being active. A hospital department's id is never a valid `departmentId`, and the reverse is also true.
+
+- With `hospitalId`, both must hold on the same employment. A department belonging to another hospital therefore returns **200 with an empty page**, never that hospital's doctors.
+- An unknown, inactive or soft-deleted department, or one whose hospital is inactive, also returns **200 with an empty page**. It is not a 404 or 422, so the answer never confirms whether an id exists.
+- A malformed uuid is **422** with `fieldErrors`.
+- The filter combines (AND) with `q`, `specialtyId`, `departmentId` and `hospitalId`.
 
 ⚠ **`doctors` has no public `doc_…` handle.** Unlike `patients` (`PT-…`), `users` (`usr_…`) and `appointments` (`APT-…`), the `doctors` table carries no `public_id` column — so `id` here is the raw uuid, and that is what `GET /patient/doctors/{doctorId}` expects. A malformed id answers **404**, not 500.
 
