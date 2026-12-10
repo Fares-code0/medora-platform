@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
+import { Prisma } from '../../../generated/prisma/client';
 import type { AuditDispatcher, AuditEvent } from '../../../shared/audit';
 import type { AdminScope, AdminScopeService } from '../../../shared/authz';
 import type { DirectoryRepository } from '../repositories/directory.repository';
@@ -146,6 +147,21 @@ describe('DirectoryService — room and resource writes', () => {
     repo.softDeleteRoom.mockResolvedValue(0);
     expect(await statusOf(service.deleteRoom(actor, ROOM_ID))).toBe(404);
     expect(await statusOf(service.updateResource(actor, ROOM_ID, { quantity: 1 }))).toBe(404);
+  });
+
+  it('maps a duplicate room name within the hospital to 409, and rethrows anything else', async () => {
+    const { service, repo } = setup({ kind: 'hospital', hospitalId: HOSPITAL_A });
+    const room = { name: 'x', kind: 'consultation', status: 'available', capacity: 1, departmentId: DEPARTMENT_ID } as const;
+    repo.createRoom.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Unique constraint failed', {
+        code: 'P2002',
+        clientVersion: 'test',
+        meta: { target: ['hospital_id', 'name'] },
+      }),
+    );
+    expect(await statusOf(service.createRoom(actor, room))).toBe(409);
+    repo.updateRoom.mockRejectedValueOnce(new Error('boom'));
+    await expect(service.updateRoom(actor, ROOM_ID, { name: 'x' })).rejects.toThrow('boom');
   });
 
   it('refuses every Platform Admin write with 403 before any repository call', async () => {

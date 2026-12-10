@@ -477,6 +477,26 @@ describe('#56 D-02 — rooms and resources are hospital-owned', () => {
     expect(after.updatedAt).toEqual(before.updatedAt);
   });
 
+  it('answers a duplicate room name within one hospital 409 (create and rename), and frees it at another', async () => {
+    const body = roomBody();
+    await create(adminA, '/rooms', body);
+    // The same name at the other hospital is free.
+    await create(adminB, '/rooms', body);
+
+    const duplicate = await request(harness.server).post(`${ADMIN}/rooms`).set(as(adminA)).send(body);
+    expect(duplicate.status, JSON.stringify(duplicate.body)).toBe(409);
+    expect(errorBody(duplicate).code).toBe('conflict');
+
+    const other = await create(adminA, '/rooms', roomBody());
+    const renamed = await request(harness.server).patch(`${ADMIN}/rooms/${other}`).set(as(adminA)).send({ name: body.name });
+    expect(renamed.status, JSON.stringify(renamed.body)).toBe(409);
+    expect(errorBody(renamed).code).toBe('conflict');
+    expect((await stored('room', other)).name).not.toBe(body.name);
+
+    expect(await harness.prisma.room.count({ where: { name: body.name, hospitalId: hospitalA } })).toBe(1);
+    expect(await harness.prisma.room.count({ where: { name: body.name, hospitalId: hospitalB } })).toBe(1);
+  });
+
   it('does not let a staff affiliation at another hospital carry an admin assignment there', async () => {
     // Admin A also has a staff-member identity affiliated with hospital B
     // (OD-07 refinement: employment is per hospital, permissions do not

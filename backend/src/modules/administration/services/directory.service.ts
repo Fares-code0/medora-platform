@@ -18,6 +18,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { AdminScopeService } from '../../../shared/authz';
+import { isUniqueViolation } from '../../../shared/database';
 import {
   ACTIVE_STATUS_FROM_WIRE,
   ACTIVE_STATUS_TO_WIRE,
@@ -200,15 +201,17 @@ export class DirectoryService {
     await this.requireDepartment(body.departmentId);
 
     return toRoomView(
-      await this.directory.createRoom({
-        hospitalId,
-        name: body.name,
-        kind: ROOM_KIND_FROM_WIRE[body.kind]!,
-        status: ROOM_STATUS_FROM_WIRE[body.status]!,
-        capacity: body.capacity,
-        ...(body.note === undefined ? {} : { note: body.note }),
-        departmentId: body.departmentId,
-      }),
+      await roomNameConflict(() =>
+        this.directory.createRoom({
+          hospitalId,
+          name: body.name,
+          kind: ROOM_KIND_FROM_WIRE[body.kind]!,
+          status: ROOM_STATUS_FROM_WIRE[body.status]!,
+          capacity: body.capacity,
+          ...(body.note === undefined ? {} : { note: body.note }),
+          departmentId: body.departmentId,
+        }),
+      ),
     );
   }
 
@@ -216,14 +219,16 @@ export class DirectoryService {
     const hospitalId = await this.scopes.requireHospitalAdmin(actor);
     if (body.departmentId !== undefined) await this.requireDepartment(body.departmentId);
 
-    const row = await this.directory.updateRoom(id, hospitalId, {
-      ...(body.name === undefined ? {} : { name: body.name }),
-      ...(body.kind === undefined ? {} : { kind: ROOM_KIND_FROM_WIRE[body.kind]! }),
-      ...(body.status === undefined ? {} : { status: ROOM_STATUS_FROM_WIRE[body.status]! }),
-      ...(body.capacity === undefined ? {} : { capacity: body.capacity }),
-      ...(body.note === undefined ? {} : { note: body.note }),
-      ...(body.departmentId === undefined ? {} : { departmentId: body.departmentId }),
-    });
+    const row = await roomNameConflict(() =>
+      this.directory.updateRoom(id, hospitalId, {
+        ...(body.name === undefined ? {} : { name: body.name }),
+        ...(body.kind === undefined ? {} : { kind: ROOM_KIND_FROM_WIRE[body.kind]! }),
+        ...(body.status === undefined ? {} : { status: ROOM_STATUS_FROM_WIRE[body.status]! }),
+        ...(body.capacity === undefined ? {} : { capacity: body.capacity }),
+        ...(body.note === undefined ? {} : { note: body.note }),
+        ...(body.departmentId === undefined ? {} : { departmentId: body.departmentId }),
+      }),
+    );
 
     if (row === null) throw AppException.notFound('Room not found');
 
@@ -343,6 +348,23 @@ export class DirectoryService {
         'No such department',
       );
     }
+  }
+}
+
+/**
+ * A room name is unique within its hospital (`rooms_hospital_name_key`): a
+ * duplicate is a 409, never a 500 — the same mapping the hospital
+ * organisation routes use (`orConflict`). The same name at another hospital
+ * is free.
+ */
+async function roomNameConflict<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw AppException.conflict('A room with that name already exists at this hospital');
+    }
+    throw error;
   }
 }
 
