@@ -86,7 +86,10 @@ beforeAll(async () => {
   } as typeof originalQuery;
 
   harness = await createAuthHarness('request-overhead');
-  token = await seedDoctor(harness, 'ro-doctor');
+  // A fixture hospital of this file's own: the standing case below suspends
+  // and soft-deletes the doctor's hospital, which at the shared hospital `a`
+  // took clinical standing from every other suite's doctor there (#257).
+  token = await seedDoctor(harness, 'ro-doctor', 'reqoverhead');
 
   const user = await harness.app.get(AccessTokenService).verify(token);
   if (user === null) throw new Error('The fixture token did not verify');
