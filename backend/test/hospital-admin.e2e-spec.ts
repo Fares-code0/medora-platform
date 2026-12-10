@@ -1,7 +1,9 @@
 /**
  * Hospital, clinic, location and department administration over HTTP with
  * real tokens (ADM-01): platform-tier writes, hospital-tier confinement,
- * 404 for foreign children, validation, conflicts and audit.
+ * 404 for foreign children, validation, conflicts and audit. Clinics,
+ * locations and departments are hospital-owned (D-02, ADR-061 §10 item 40):
+ * a Platform Admin reads them (audited) but cannot create or update them.
  */
 
 import request from 'supertest';
@@ -268,8 +270,9 @@ describe('clinics, locations and departments', () => {
 
     // The same name is a conflict at this hospital, free at another.
     expect((await request(harness.server).post(base(a)).set(as(adminA.token)).send(body)).status).toBe(409);
+    const adminB = await seedAdminToken(harness, `adminb${kind.path}`, { hospitalId: b });
     const platform = await seedAdminToken(harness, `platform${kind.path}`, { platform: true });
-    const elsewhere = await request(harness.server).post(base(b)).set(as(platform.token)).send(body);
+    const elsewhere = await request(harness.server).post(base(b)).set(as(adminB.token)).send(body);
     expect(elsewhere.status, JSON.stringify(elsewhere.body)).toBe(201);
     const foreign = dataOf<Row>(elsewhere);
 
@@ -293,8 +296,30 @@ describe('clinics, locations and departments', () => {
     // ...and B's row is untouched.
     expect((await request(harness.server).get(`${base(b)}/${foreign.id}`).set(as(platform.token))).status).toBe(200);
 
-    // Platform Admin reaches any hospital.
-    expect((await request(harness.server).patch(`${base(b)}/${foreign.id}`).set(as(platform.token)).send(kind.patch)).status).toBe(200);
+    // Platform Admin reads any hospital (audited) but writes none (D-02).
+    expect((await request(harness.server).get(base(b)).set(as(platform.token))).status).toBe(200);
+    const readEvents = await harness.prisma.auditEvent.count({
+      where: { hospitalId: b, actorId: platform.userId, eventType: 'hospital.operations_view' },
+    });
+    expect(readEvents).toBeGreaterThan(0);
+    const platformCreate = await request(harness.server).post(base(b)).set(as(platform.token)).send(kind.create());
+    const platformPatch = await request(harness.server)
+      .patch(`${base(b)}/${foreign.id}`)
+      .set(as(platform.token))
+      .send(kind.patch);
+    const platformOwnPatch = await request(harness.server)
+      .patch(`${base(a)}/${row.id}`)
+      .set(as(platform.token))
+      .send(kind.patch);
+    for (const response of [platformCreate, platformPatch, platformOwnPatch]) {
+      expect(response.status, JSON.stringify(response.body)).toBe(403);
+      expect(errorBody(response).code).toBe('forbidden');
+    }
+    const untouched = await request(harness.server).get(`${base(b)}/${foreign.id}`).set(as(adminB.token));
+    expect(dataOf<Row>(untouched)).toEqual(foreign);
+    expect(dataOf<Page<Row>>(await request(harness.server).get(base(b)).set(as(adminB.token))).totalItems).toBe(1);
+    // ...while B's own Hospital Admin updates it.
+    expect((await request(harness.server).patch(`${base(b)}/${foreign.id}`).set(as(adminB.token)).send(kind.patch)).status).toBe(200);
 
     // Validation.
     expect((await request(harness.server).post(base(a)).set(as(adminA.token)).send(kind.invalid)).status).toBe(422);

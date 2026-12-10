@@ -200,3 +200,51 @@ describe('AdministrationController authorization', () => {
     expect(Reflect.getMetadata(IS_PUBLIC_KEY, AdministrationController)).toBeUndefined();
   });
 });
+
+/**
+ * The administrative tier per route (§2.2–§2.3, D-02). A Hospital Admin
+ * reaches exactly the hospital-tier routes, whose services confine it to its
+ * own hospital; every other route stays platform-tier (fail-closed) until its
+ * data is hospital-owned. Rooms and resources joined with D-02 (#56).
+ */
+describe('AdministrationController hospital tier', () => {
+  const HOSPITAL_TIER = [
+    'GET queue',
+    'POST queue/:id/advance',
+    'POST queue/:id/assign-room',
+    'POST queue/:id/remove',
+    'GET waiting-room',
+    'POST waiting-room/:id/call',
+    'POST waiting-room/:id/seat',
+    'GET rooms',
+    'POST rooms',
+    'PATCH rooms/:id',
+    'DELETE rooms/:id',
+    'GET resources',
+    'POST resources',
+    'PATCH resources/:id',
+    'DELETE resources/:id',
+  ];
+
+  it('admits a Hospital Admin to exactly the hospital-tier routes', async () => {
+    const scopes = {
+      scopeOf: () => Promise.resolve({ kind: 'hospital', hospitalId: 'h-1' }),
+    } as unknown as AdminScopeService;
+    const guard = new AuthorizationGuard(
+      new Reflector(),
+      new PermissionResolver(SEEDED_ROLES, NO_CACHE),
+      scopes,
+    );
+    const admitted: string[] = [];
+    for (const route of ROUTES) {
+      try {
+        await guard.canActivate(contextFor(route.handler, 'admin'));
+        admitted.push(label(route));
+      } catch (error) {
+        if (!(error instanceof AppException)) throw error;
+        expect(error.getStatus()).toBe(HttpStatus.FORBIDDEN);
+      }
+    }
+    expect(admitted.sort()).toEqual([...HOSPITAL_TIER].sort());
+  });
+});
