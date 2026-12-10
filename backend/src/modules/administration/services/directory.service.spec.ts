@@ -44,6 +44,7 @@ function setup(scope: AdminScope) {
     softDeleteResource: vi.fn().mockResolvedValue(1),
     resourceById: vi.fn().mockResolvedValue(null),
     departmentExists: vi.fn().mockResolvedValue(1),
+    hospitalExists: vi.fn().mockResolvedValue(1),
   };
   const scopes = {
     scopeOf: vi.fn().mockResolvedValue(scope),
@@ -112,6 +113,21 @@ describe('DirectoryService — room and resource lists', () => {
     expect(events[1]).toMatchObject({ entityType: 'resource', hospitalId: HOSPITAL_B, metadata: { scope: 'one_hospital' } });
     // Nothing a row carries reaches the ledger.
     expect(JSON.stringify(events)).not.toContain('secret name');
+  });
+
+  it('gives a Platform Admin naming an unknown hospital an empty list, still audited without the foreign key', async () => {
+    const { service, repo, events } = setup({ kind: 'platform' });
+    repo.hospitalExists.mockResolvedValue(0);
+    expect(await service.listRooms(actor, { hospitalId: HOSPITAL_B })).toEqual([]);
+    expect(repo.listRooms).not.toHaveBeenCalled();
+    expect(events).toHaveLength(1);
+    // `hospitalId` references `hospitals`: an unknown id there would void
+    // the audit write, so it is kept only as the entity id.
+    expect(events[0]).toMatchObject({
+      entityId: HOSPITAL_B,
+      hospitalId: null,
+      metadata: { scope: 'unknown_hospital' },
+    });
   });
 
   it('refuses an administrator without a resolved scope', async () => {

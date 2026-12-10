@@ -155,6 +155,17 @@ export class DirectoryRepository {
     return result.count;
   }
 
+  /**
+   * Whether a hospital row exists (any status). Used before a Platform
+   * Admin's audited read names it, since `audit_events.hospital_id`
+   * references `hospitals` and an unknown id would void the audit row.
+   */
+  hospitalExists(id: string): Promise<number> {
+    if (!UUID.test(id)) return Promise.resolve(0);
+
+    return this.prisma.db.hospital.count({ where: { id } });
+  }
+
   departmentExists(id: string): Promise<number> {
     if (!UUID.test(id)) return Promise.resolve(0);
 

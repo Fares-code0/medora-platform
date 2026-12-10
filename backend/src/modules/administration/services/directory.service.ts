@@ -329,16 +329,23 @@ export class DirectoryService {
     if (scope.kind !== 'platform') throw AppException.forbidden();
 
     const hospitalId = query.hospitalId ?? null;
+    // An unknown hospital lists nothing, and is still audited: the audit row
+    // keeps the requested id as `entityId` but not as `hospitalId`, which
+    // references `hospitals` (an unknown id would void the audit write).
+    const known = hospitalId === null || (await this.directory.hospitalExists(hospitalId)) > 0;
     await this.audit.record({
       action: 'hospital.operations_view',
       actor: { userId: actor.id, role: actor.role, sessionId: actor.sessionId },
       entityType,
       entityId: hospitalId ?? 'all',
-      hospitalId,
-      metadata: { resource: entityType, scope: hospitalId === null ? 'all_hospitals' : 'one_hospital' },
+      hospitalId: known ? hospitalId : null,
+      metadata: {
+        resource: entityType,
+        scope: hospitalId === null ? 'all_hospitals' : known ? 'one_hospital' : 'unknown_hospital',
+      },
     });
 
-    return hospitalId;
+    return known ? hospitalId : EMPTY;
   }
 
   private async requireDepartment(id: string): Promise<void> {
