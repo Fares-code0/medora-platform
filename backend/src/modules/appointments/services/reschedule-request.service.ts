@@ -108,10 +108,9 @@ export class RescheduleRequestService {
     query: StaffRescheduleRequestListQuery,
   ): Promise<StaffRescheduleRequestPage | readonly StaffRescheduleRequestView[]> {
     const scope = await this.resolveQueueActor(user);
-    // A convenience only (D7): the sweep job and the transactional checks in
-    // approve / reject / create are the source of truth. Scoped to the
-    // caller's own queue and idempotent, so it is harmless to repeat.
-    await this.requests.supersedeStale({ scope });
+    // #83: a pure read. A request the sweep (D7) has not retired yet is listed
+    // as the sweep will store it; the state change is the sweep's, and the
+    // transactional checks in approve / reject / create.
     const paged = query.page !== undefined || query.pageSize !== undefined;
     const page = query.page ?? 1;
     const pageSize = paged

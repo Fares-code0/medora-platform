@@ -209,6 +209,32 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
     source: 'ADR-049 + Patient App contract §5',
   },
 
+  /**
+   * ADR-061 §2 item 4 (#75): the patient is told when their reschedule
+   * request lapses (D7, 48 hours) or is superseded (the appointment moved or
+   * ended, or the requested slot went). In-app; the push channel follows the
+   * ordinary channel selection once an adapter exists (#82). Category-level
+   * text: the body is the appointment reference alone, never the request's
+   * note or any decision text.
+   */
+  'appointment.reschedule_request.expired': {
+    category: APPOINTMENTS,
+    priority: NORMAL,
+    kind: UPDATE,
+    audiences: ['patient'],
+    title: 'Reschedule request expired',
+    source: 'ADR-061 §2 item 4 (owner decision A) + ADR-049 D7 — the patient is told it was not answered in time',
+  },
+
+  'appointment.reschedule_request.superseded': {
+    category: APPOINTMENTS,
+    priority: NORMAL,
+    kind: UPDATE,
+    audiences: ['patient'],
+    title: 'Reschedule request closed',
+    source: 'ADR-061 §2 item 4 (owner decision A) + ADR-049 — the request can no longer be answered',
+  },
+
   'appointment.rescheduled': {
     category: APPOINTMENTS,
     priority: NORMAL,

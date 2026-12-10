@@ -30,23 +30,26 @@
  * sees the holder after the lock or loses on the unique index.
  */
 
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../generated/prisma/client';
 import type { AppointmentStatus, Gender } from '../../../generated/prisma/enums';
 import { PrismaService, runAsSystem, runWithTenantContext } from '../../../shared/database';
+import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 
 import { HospitalTimezoneResolver, type ResolvedTimezone } from '../services/hospital-timezone';
 import {
   MAX_OPEN_FUTURE_APPOINTMENTS,
   PATIENT_RESCHEDULABLE,
   RESCHEDULE_REQUEST_EXPIRED_REASON,
+  RESCHEDULE_REQUEST_TTL_HOURS,
   rescheduleRequestCutoff,
   type RescheduleRequestStatus,
 } from '../services/patient-appointment.policy';
 import { findOccupancyConflict } from '../services/slot-conflict';
 
 import { assertUnderOpenAppointmentCap, LIVE_STATUSES } from './appointment.repository';
+import { transitionPendingRequests } from './reschedule-request-transition';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -181,6 +184,7 @@ const STAFF_REQUEST_SELECT = {
       startsAt: true,
       durationMin: true,
       status: true,
+      updatedAt: true,
       patient: {
         select: {
           publicId: true,
@@ -255,7 +259,27 @@ export class PatientBookingRepository {
   constructor(
     private readonly prisma: PrismaService,
     private readonly zones: HospitalTimezoneResolver,
+    @Inject(OUTBOX) private readonly outbox: OutboxPort,
   ) {}
+
+  /**
+   * #75 / ADR-061 §2 item 4: pending → expired / superseded, with the
+   * patient's in-app notice in the same transaction, once per request.
+   */
+  private retirePending(
+    tx: Tx,
+    where: Prisma.AppointmentRescheduleRequestWhereInput,
+    kind: 'expired' | 'superseded',
+    now: Date,
+  ): Promise<number> {
+    return transitionPendingRequests(
+      tx,
+      this.outbox,
+      where,
+      kind === 'expired' ? expiredData(now) : { status: 'superseded', decidedAt: now },
+      `appointment.reschedule_request.${kind}`,
+    );
+  }
 
   // ── Lookups that decide, under `system` (see header) ─────────────────
 
@@ -770,10 +794,7 @@ export class PatientBookingRepository {
         },
       });
 
-      await tx.appointmentRescheduleRequest.updateMany({
-        where: { appointmentId: appointment.id, status: 'pending' },
-        data: { status: 'superseded', decidedAt: new Date() },
-      });
+      await this.retirePending(tx, { appointmentId: appointment.id }, 'superseded', new Date());
       // The clinic's outstanding proposal, if any, is moot as well.
       await tx.appointmentRescheduleProposal.updateMany({
         where: { appointmentId: appointment.id, status: 'pending' },
@@ -812,10 +833,12 @@ export class PatientBookingRepository {
       // D7: a lapsed pending row for this appointment is expired first, in
       // the same transaction, so the one-pending index never blocks a new
       // request behind a request nobody can answer any more.
-      await tx.appointmentRescheduleRequest.updateMany({
-        where: { appointmentId: input.appointmentId, status: 'pending', createdAt: { lte: rescheduleRequestCutoff(now) } },
-        data: expiredData(now),
-      });
+      await this.retirePending(
+        tx,
+        { appointmentId: input.appointmentId, createdAt: { lte: rescheduleRequestCutoff(now) } },
+        'expired',
+        now,
+      );
       const row = toRequestRow(
         await tx.appointmentRescheduleRequest.create({
           data: {
@@ -842,8 +865,11 @@ export class PatientBookingRepository {
    *  - their appointment has started or left the reschedulable statuses, or
    *    (#74) their requested slot has started or been withdrawn → `superseded`.
    *
-   * Always scoped: the caller's own appointments, a staff scope's book, or —
-   * for the schedule only — everything under `system`, in a bounded batch.
+   * Always scoped: the caller's own appointments or — for the schedule only —
+   * everything under `system`, in a bounded batch. The staff queue's GET
+   * never calls this (#83): it reads staleness (`staffRequestsPage`) and the
+   * sweep does the write. Every row it retires is announced to the patient
+   * once, in the same transaction (#75).
    * Idempotent (compare-and-set on `status = 'pending'`). Returns how many
    * rows it retired. Correctness never depends on this being called: the
    * approve / reject / create paths check the same facts transactionally.
@@ -851,17 +877,13 @@ export class PatientBookingRepository {
   async supersedeStale(
     where:
       | { readonly appointmentIds: readonly string[] }
-      | { readonly scope: StaffScope }
       | { readonly all: true; readonly limit?: number },
   ): Promise<{ readonly expired: number; readonly superseded: number }> {
     if ('all' in where) {
       return runAsSystem(async () => await this.retire({ status: 'pending' }, where.limit ?? SWEEP_BATCH));
     }
-    if ('appointmentIds' in where) {
-      if (where.appointmentIds.length === 0) return { expired: 0, superseded: 0 };
-      return this.retire({ status: 'pending', appointmentId: { in: [...where.appointmentIds] } }, null);
-    }
-    return this.retire({ status: 'pending', ...staffRequestWhere(where.scope) }, null);
+    if (where.appointmentIds.length === 0) return { expired: 0, superseded: 0 };
+    return this.retire({ status: 'pending', appointmentId: { in: [...where.appointmentIds] } }, null);
   }
 
   /** `supersedeStale` over one scope; `limit` bounds the rows touched (the sweep). */
@@ -903,44 +925,60 @@ export class PatientBookingRepository {
       bound = { id: { in: ids.map((row) => row.id) }, status: 'pending' };
     }
 
-    const expired = await requests.updateMany({
-      where: { AND: [bound, { status: 'pending', createdAt: { lte: rescheduleRequestCutoff(now) } }] },
-      data: expiredData(now),
-    });
-
-    const pending = await requests.findMany({ where: bound, select: { requestedSlotId: true } });
-    if (pending.length === 0) return { expired: expired.count, superseded: 0 };
-
-    const deadSlots = await runAsSystem(
-      async () =>
-        await this.prisma.publishedSlot.findMany({
-          where: {
-            id: { in: [...new Set(pending.map((row) => row.requestedSlotId))] },
-            OR: [{ startsAt: { lte: now } }, { withdrawnAt: { not: null } }],
-          },
-          select: { id: true },
-        }),
+    // #75: each pass is one transaction that locks the rows it retires and
+    // writes the patient's notice with them, so a row is announced once.
+    const expired = await this.prisma.$transaction((tx) =>
+      this.retirePending(tx, { AND: [bound, { createdAt: { lte: rescheduleRequestCutoff(now) } }] }, 'expired', now),
     );
 
-    const superseded = await requests.updateMany({
-      where: {
-        AND: [
-          bound,
-          {
-            OR: [
-              ...(deadSlots.length === 0 ? [] : [{ requestedSlotId: { in: deadSlots.map((row) => row.id) } }]),
-              {
-                appointment: {
-                  OR: [{ startsAt: { lte: now } }, { status: { notIn: [...PATIENT_RESCHEDULABLE] } }],
+    const pending = await requests.findMany({ where: { AND: [bound, { status: 'pending' }] }, select: { requestedSlotId: true } });
+    if (pending.length === 0) return { expired, superseded: 0 };
+
+    const deadSlots = await this.deadSlots(
+      pending.map((row) => row.requestedSlotId),
+      now,
+    );
+
+    const superseded = await this.prisma.$transaction((tx) =>
+      this.retirePending(
+        tx,
+        {
+          AND: [
+            bound,
+            {
+              OR: [
+                ...(deadSlots.size === 0 ? [] : [{ requestedSlotId: { in: [...deadSlots.keys()] } }]),
+                {
+                  appointment: {
+                    OR: [{ startsAt: { lte: now } }, { status: { notIn: [...PATIENT_RESCHEDULABLE] } }],
+                  },
                 },
-              },
-            ],
-          },
-        ],
-      },
-      data: { status: 'superseded', decidedAt: now },
-    });
-    return { expired: expired.count, superseded: superseded.count };
+              ],
+            },
+          ],
+        },
+        'superseded',
+        now,
+      ),
+    );
+    return { expired, superseded };
+  }
+
+  /** Among `slotIds`, the slots that started or were withdrawn (a `system` lookup: staff and patients cannot all read slots). */
+  private async deadSlots(
+    slotIds: readonly string[],
+    now: Date,
+  ): Promise<ReadonlyMap<string, { readonly startsAt: Date; readonly withdrawnAt: Date | null }>> {
+    const ids = [...new Set(slotIds)];
+    if (ids.length === 0) return new Map();
+    const rows = await runAsSystem(
+      async () =>
+        await this.prisma.publishedSlot.findMany({
+          where: { id: { in: ids }, OR: [{ startsAt: { lte: now } }, { withdrawnAt: { not: null } }] },
+          select: { id: true, startsAt: true, withdrawnAt: true },
+        }),
+    );
+    return new Map(rows.map((row) => [row.id, { startsAt: row.startsAt, withdrawnAt: row.withdrawnAt }]));
   }
 
   /**
@@ -954,11 +992,10 @@ export class PatientBookingRepository {
 
   /** pending → superseded (`expired`), only if it has lapsed; whether it did. */
   async expireIfLapsed(requestId: string, now: Date = new Date()): Promise<boolean> {
-    const updated = await this.prisma.db.appointmentRescheduleRequest.updateMany({
-      where: { id: requestId, status: 'pending', createdAt: { lte: rescheduleRequestCutoff(now) } },
-      data: expiredData(now),
-    });
-    return updated.count > 0;
+    const count = await this.prisma.$transaction((tx) =>
+      this.retirePending(tx, { id: requestId, createdAt: { lte: rescheduleRequestCutoff(now) } }, 'expired', now),
+    );
+    return count > 0;
   }
 
   async requestsFor(appointmentId: string): Promise<readonly RequestRow[]> {
@@ -1020,7 +1057,36 @@ export class PatientBookingRepository {
     pageSize: number,
     countTotal = true,
   ): Promise<{ readonly rows: readonly StaffRequestRow[]; readonly totalItems: number }> {
-    const where: Prisma.AppointmentRescheduleRequestWhereInput = { status, ...staffRequestWhere(scope) };
+    const now = new Date();
+    const scoped = staffRequestWhere(scope);
+    // #83: a pure read. A pending request the sweep has not retired yet is
+    // listed as the sweep will store it (`superseded`; reason `expired` once
+    // 48 hours old), never written here. Staleness is the same predicate
+    // `retire` applies; the slot facts come from a `system` lookup because a
+    // desk cannot read every doctor's slots.
+    let where: Prisma.AppointmentRescheduleRequestWhereInput = { status, ...scoped };
+    let deadSlots: ReadonlyMap<string, { readonly startsAt: Date; readonly withdrawnAt: Date | null }> = new Map();
+    if (status === 'pending' || status === 'superseded') {
+      const pending = await this.prisma.db.appointmentRescheduleRequest.findMany({
+        where: { status: 'pending', ...scoped },
+        select: { requestedSlotId: true },
+      });
+      deadSlots = await this.deadSlots(
+        pending.map((row) => row.requestedSlotId),
+        now,
+      );
+      const stale: Prisma.AppointmentRescheduleRequestWhereInput = {
+        OR: [
+          { createdAt: { lte: rescheduleRequestCutoff(now) } },
+          ...(deadSlots.size === 0 ? [] : [{ requestedSlotId: { in: [...deadSlots.keys()] } }]),
+          { appointment: { OR: [{ startsAt: { lte: now } }, { status: { notIn: [...PATIENT_RESCHEDULABLE] } }] } },
+        ],
+      };
+      where =
+        status === 'pending'
+          ? { status: 'pending', ...scoped, NOT: stale }
+          : { ...scoped, OR: [{ status: 'superseded' }, { AND: [{ status: 'pending' }, stale] }] };
+    }
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.appointmentRescheduleRequest.findMany({
         where,
@@ -1032,16 +1098,44 @@ export class PatientBookingRepository {
       countTotal ? this.prisma.db.appointmentRescheduleRequest.count({ where }) : Promise.resolve(0),
     ]);
     return {
-      rows: rows.map((row) => ({
-        ...toRequestRow(row),
-        appointment: {
-          startsAt: row.appointment.startsAt,
-          durationMin: row.appointment.durationMin,
-          status: row.appointment.status,
-          patient: row.appointment.patient,
-          doctor: row.appointment.doctor,
-        },
-      })),
+      rows: rows.map((row) => {
+        const base = toRequestRow(row);
+        const lapsed = row.status === 'pending' && row.createdAt.getTime() <= rescheduleRequestCutoff(now).getTime();
+        const slot = deadSlots.get(row.requestedSlotId);
+        const appointmentGone =
+          row.appointment.startsAt.getTime() <= now.getTime() ||
+          !PATIENT_RESCHEDULABLE.includes(row.appointment.status);
+        const retired = row.status === 'pending' && (lapsed || slot !== undefined || appointmentGone);
+        // The presented `decidedAt` is the instant the request became
+        // unanswerable (what the sweep's write approximates), not the read.
+        const since = (): Date => {
+          if (lapsed) return new Date(row.createdAt.getTime() + RESCHEDULE_REQUEST_TTL_HOURS * 3_600_000);
+          const instants = [
+            slot?.withdrawnAt ?? null,
+            slot === undefined ? null : slot.startsAt,
+            row.appointment.startsAt.getTime() <= now.getTime() ? row.appointment.startsAt : null,
+            PATIENT_RESCHEDULABLE.includes(row.appointment.status) ? null : row.appointment.updatedAt,
+          ].filter((at): at is Date => at !== null);
+          return new Date(Math.min(...instants.map((at) => at.getTime())));
+        };
+        return {
+          ...(retired
+            ? {
+                ...base,
+                status: 'superseded' as const,
+                decisionReason: lapsed ? RESCHEDULE_REQUEST_EXPIRED_REASON : null,
+                decidedAt: since(),
+              }
+            : base),
+          appointment: {
+            startsAt: row.appointment.startsAt,
+            durationMin: row.appointment.durationMin,
+            status: row.appointment.status,
+            patient: row.appointment.patient,
+            doctor: row.appointment.doctor,
+          },
+        };
+      }),
       totalItems,
     };
   }
@@ -1116,10 +1210,7 @@ export class PatientBookingRepository {
         // D7: past its 48 hours the request is expired — recorded as such
         // (the row is locked; this commits) and never approved.
         if (request.lapsed) {
-          await tx.appointmentRescheduleRequest.update({
-            where: { id: input.requestId },
-            data: expiredData(now),
-          });
+          await this.retirePending(tx, { id: input.requestId }, 'expired', now);
           return { kind: 'expired' as const };
         }
         if (input.hospitalId !== undefined && request.hospital_id !== input.hospitalId) {
@@ -1209,10 +1300,7 @@ export class PatientBookingRepository {
 
   /** pending → superseded (the appointment can no longer move). */
   async supersede(requestId: string): Promise<void> {
-    await this.prisma.db.appointmentRescheduleRequest.updateMany({
-      where: { id: requestId, status: 'pending' },
-      data: { status: 'superseded', decidedAt: new Date() },
-    });
+    await this.prisma.$transaction((tx) => this.retirePending(tx, { id: requestId }, 'superseded', new Date()));
   }
 
   /**

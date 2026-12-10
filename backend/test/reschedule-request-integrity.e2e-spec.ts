@@ -683,7 +683,10 @@ describe('#74 — requests that can no longer resolve', () => {
       .set('Authorization', `Bearer ${doctorA.token}`)
       .expect(200);
     expect(dataOf<RequestView[]>(queue).map((r) => r.id)).not.toContain(withdrawnReq);
-    expect(await requestStatus(withdrawnReq)).toBe('superseded');
+    // #83: the staff GET is a pure read — it hides the stale row from
+    // `pending` but stores nothing; the sweep (and the explicit actions) own
+    // the transition. See reschedule-request-patient-notices.e2e-spec.ts.
+    expect(await requestStatus(withdrawnReq)).toBe('pending');
   });
 
   it("the staff list's stale write touches only the caller's own book", async () => {

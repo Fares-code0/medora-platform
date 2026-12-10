@@ -1,0 +1,334 @@
+import { randomUUID } from 'node:crypto';
+
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { PatientBookingRepository } from '../src/modules/appointments/repositories/patient-booking.repository';
+import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
+
+import {
+  asJob,
+  type AuthHarness,
+  createAuthHarness,
+  dataOf,
+  makeClinicalStaff,
+  markVerified,
+  registrationBody,
+  testEmail,
+} from './support/auth-app';
+import {
+  bookingDoctor,
+  bookingPatient,
+  bookSlot,
+  type DoctorSession,
+  futureAt,
+  type PatientSession,
+  publishOne,
+  useServer,
+} from './support/booking-fixture';
+import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
+
+/**
+ * #75 (ADR-061 §2 item 4, owner decision A): the patient gets an in-app
+ * notice when a reschedule request expires or is superseded — once per
+ * request per transition — and #83: the staff queue GET writes nothing.
+ *
+ * Push has no adapter yet (#82); only the in-app notice is asserted.
+ * Every assertion is keyed to this file's own requests and users: the sweep
+ * and the outbox drain are global.
+ */
+vi.setConfig({ testTimeout: 120_000 });
+
+const STAFF = '/api/v1/appointments';
+const ME = '/api/v1/me/appointments';
+const HOUR = 3_600_000;
+const TAG = 'rpn';
+const NOTE = 'secret-free-text-note';
+const EXPIRED = 'Reschedule request expired';
+const CLOSED = 'Reschedule request closed';
+
+let harness: AuthHarness;
+let doctorA: DoctorSession;
+let receptionA: { token: string; userId: string };
+let records: PatientRecord[];
+let nextRecord = 0;
+let day = 120;
+
+const as = (session: { token: string }) => ({ Authorization: `Bearer ${session.token}` });
+
+interface Case {
+  readonly patient: PatientSession;
+  readonly reference: string;
+  readonly requestId: string;
+  readonly appointmentId: string;
+  readonly requestedSlot: string;
+}
+
+async function filed(): Promise<Case> {
+  const record = records[nextRecord]!;
+  nextRecord += 1;
+  const patient = await bookingPatient(harness, `rpn-p${String(nextRecord)}`, record.id);
+  day += 1;
+  const slot = await publishOne(doctorA, futureAt(day, '09:00'));
+  const booked = await bookSlot(patient, { slotId: slot, reason: 'Check-up' });
+  expect(booked.status, JSON.stringify(booked.body)).toBe(201);
+  const reference = dataOf<{ id: string }>(booked).id;
+  const confirmed = await request(harness.server).post(`${STAFF}/${reference}/approve`).set(as(doctorA));
+  expect(confirmed.status, JSON.stringify(confirmed.body)).toBe(200);
+  const requestedSlot = await publishOne(doctorA, futureAt(day, '11:00'));
+  const response = await request(harness.server)
+    .post(`${ME}/${reference}/reschedule-requests`)
+    .set(as(patient))
+    .set('Idempotency-Key', randomUUID())
+    .send({ slotId: requestedSlot, note: NOTE });
+  expect(response.status, JSON.stringify(response.body)).toBe(201);
+  const appointment = await harness.prisma.appointment.findUniqueOrThrow({
+    where: { publicId: reference },
+    select: { id: true },
+  });
+  return {
+    patient,
+    reference,
+    requestId: dataOf<{ id: string }>(response).id,
+    appointmentId: appointment.id,
+    requestedSlot,
+  };
+}
+
+const row = (id: string) => harness.prisma.appointmentRescheduleRequest.findUniqueOrThrow({ where: { id } });
+const queue = (who: { token: string }, status = 'pending') =>
+  request(harness.server).get(`${STAFF}/reschedule-requests?status=${status}`).set(as(who));
+
+async function age(id: string, hours: number): Promise<void> {
+  await harness.prisma.appointmentRescheduleRequest.update({
+    where: { id },
+    data: { createdAt: new Date(Date.now() - hours * HOUR - 60_000) },
+  });
+}
+
+/** Runs the sweep until `id` is retired (the sweep is global and bounded), then once more. */
+async function sweepUntilRetired(id: string): Promise<void> {
+  const sweeper = asJob(harness.app.get(PatientBookingRepository));
+  for (let run = 0; run < 40 && (await row(id)).status === 'pending'; run += 1) await sweeper.sweepRequests();
+  expect((await row(id)).status).toBe('superseded');
+  await sweeper.sweepRequests();
+}
+
+async function drain(): Promise<void> {
+  const dispatch = asJob(harness.app.get(NotificationDispatchService));
+  for (let round = 0; round < 60; round += 1) if ((await dispatch.drain()).claimed === 0) break;
+  await dispatch.drain();
+}
+
+const noticesFor = (userId: string, appointmentId: string) =>
+  harness.prisma.notification.findMany({
+    where: { recipientId: userId, appointmentId, title: { in: [EXPIRED, CLOSED] } },
+  });
+
+const eventCount = (topic: string, requestId: string) =>
+  harness.prisma.domainEvent.count({ where: { dedupeKey: `${topic}:${requestId}` } });
+
+beforeAll(async () => {
+  harness = await createAuthHarness('reschedule-request-patient-notices');
+  useServer(harness);
+  doctorA = await bookingDoctor(harness, 'rpn-a', 'a');
+  records = await createPatientRecords(harness.prisma, TAG, 12);
+  const email = testEmail('rpn-rec-a');
+  await request(harness.server).post('/api/v1/auth/register').send(registrationBody({ email }));
+  await markVerified(harness.prisma, email);
+  const role = await harness.prisma.role.findUniqueOrThrow({ where: { code: 'reception' } });
+  await harness.prisma.user.update({ where: { email }, data: { roleId: role.id } });
+  await makeClinicalStaff(harness.prisma, email, doctorA.hospitalId);
+  const login = await request(harness.server)
+    .post('/api/v1/auth/login')
+    .send({ email, password: 'Medora123!', rememberMe: false });
+  const user = await harness.prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
+  receptionA = { token: dataOf<{ accessToken: string }>(login).accessToken, userId: user.id };
+}, 180_000);
+
+afterAll(async () => {
+  if (harness === undefined) return;
+  await destroyPatientRecords(harness.prisma, TAG);
+  await harness.reset();
+  await harness.prisma.staffMember.deleteMany({
+    where: { email: { endsWith: `@${harness.domain}` }, userId: null },
+  });
+  await harness.close();
+}, 180_000);
+
+describe('#75 — the patient is told when a request expires or is superseded', () => {
+  it('an expired request: exactly one in-app notice, however often the sweep and the drain run', async () => {
+    const one = await filed();
+    const bystander = await filed();
+    await age(one.requestId, 48);
+
+    await sweepUntilRetired(one.requestId);
+    await drain();
+    await drain();
+
+    expect((await row(one.requestId)).decisionReason).toBe('expired');
+    const notices = await noticesFor(one.patient.userId, one.appointmentId);
+    expect(notices).toHaveLength(1);
+    expect(notices[0]!.title).toBe(EXPIRED);
+    expect(notices[0]!.body).toContain(one.reference);
+    expect(notices[0]!.body).not.toContain(NOTE);
+    expect(await eventCount('appointment.reschedule_request.expired', one.requestId)).toBe(1);
+
+    // Nobody else hears it: not the other patient (whose request is live), not the clinic.
+    expect(await noticesFor(bystander.patient.userId, bystander.appointmentId)).toHaveLength(0);
+    expect(await noticesFor(bystander.patient.userId, one.appointmentId)).toHaveLength(0);
+    expect(await noticesFor(receptionA.userId, one.appointmentId)).toHaveLength(0);
+    const doctorUser = await harness.prisma.doctor.findUniqueOrThrow({
+      where: { id: doctorA.doctorId },
+      select: { userId: true },
+    });
+    expect(await noticesFor(doctorUser.userId, one.appointmentId)).toHaveLength(0);
+    expect((await row(bystander.requestId)).status).toBe('pending');
+  });
+
+  it('an expiry found by an explicit action (approve) is announced once too', async () => {
+    const one = await filed();
+    await age(one.requestId, 49);
+    const refused = await request(harness.server)
+      .post(`${STAFF}/reschedule-requests/${one.requestId}/approve`)
+      .set(as(doctorA));
+    expect(refused.status).toBe(409);
+    expect((await row(one.requestId)).decisionReason).toBe('expired');
+    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests();
+    await drain();
+    await drain();
+    expect(await noticesFor(one.patient.userId, one.appointmentId)).toHaveLength(1);
+    expect(await eventCount('appointment.reschedule_request.expired', one.requestId)).toBe(1);
+  });
+
+  it('a request superseded by the sweep (requested slot withdrawn): one notice', async () => {
+    const one = await filed();
+    await harness.prisma.publishedSlot.update({ where: { id: one.requestedSlot }, data: { withdrawnAt: new Date() } });
+
+    await sweepUntilRetired(one.requestId);
+    await drain();
+    await drain();
+
+    expect((await row(one.requestId)).decisionReason).toBeNull();
+    const notices = await noticesFor(one.patient.userId, one.appointmentId);
+    expect(notices.map((n) => n.title)).toEqual([CLOSED]);
+    expect(notices[0]!.body).toContain(one.reference);
+    expect(notices[0]!.body).not.toContain(NOTE);
+    expect(await eventCount('appointment.reschedule_request.superseded', one.requestId)).toBe(1);
+    expect(await eventCount('appointment.reschedule_request.expired', one.requestId)).toBe(0);
+  });
+
+  it('a request superseded in the doctor’s slot withdrawal: one notice, written in that transaction', async () => {
+    const one = await filed();
+    const withdrawn = await request(harness.server)
+      .delete(`/api/v1/me/published-slots/${one.requestedSlot}`)
+      .set(as(doctorA));
+    expect(withdrawn.status, JSON.stringify(withdrawn.body)).toBe(200);
+    expect(await eventCount('appointment.reschedule_request.superseded', one.requestId)).toBe(1);
+    await drain();
+    await drain();
+    expect((await noticesFor(one.patient.userId, one.appointmentId)).map((n) => n.title)).toEqual([CLOSED]);
+    // The sweep finds nothing left to retire for it.
+    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests();
+    await drain();
+    expect(await noticesFor(one.patient.userId, one.appointmentId)).toHaveLength(1);
+  });
+
+  it('a request superseded by the clinic cancelling the appointment: one notice', async () => {
+    const one = await filed();
+    const cancelled = await request(harness.server)
+      .post(`${STAFF}/${one.reference}/cancel`)
+      .set(as(doctorA))
+      .send({ reason: 'Clinic closed' });
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+    await drain();
+    await drain();
+    expect((await noticesFor(one.patient.userId, one.appointmentId)).map((n) => n.title)).toEqual([CLOSED]);
+    expect(await eventCount('appointment.reschedule_request.superseded', one.requestId)).toBe(1);
+  });
+
+  it('an approved request is never announced as expired or closed', async () => {
+    const one = await filed();
+    const approved = await request(harness.server)
+      .post(`${STAFF}/reschedule-requests/${one.requestId}/approve`)
+      .set(as(doctorA));
+    expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests();
+    await drain();
+    expect(await noticesFor(one.patient.userId, one.appointmentId)).toHaveLength(0);
+    expect(await eventCount('appointment.reschedule_request.superseded', one.requestId)).toBe(0);
+  });
+});
+
+describe('#83 — the staff queue GET writes nothing', () => {
+  const snapshot = async (cases: readonly Case[]) => {
+    const rows = await harness.prisma.appointmentRescheduleRequest.findMany({
+      where: { id: { in: cases.map((c) => c.requestId) } },
+      orderBy: { id: 'asc' },
+      select: { id: true, status: true, decisionReason: true, decidedAt: true, updatedAt: true },
+    });
+    const events = await harness.prisma.domainEvent.count({
+      where: { OR: cases.map((c) => ({ dedupeKey: { endsWith: `:${c.requestId}` } })) },
+    });
+    const notifications = await harness.prisma.notification.count({
+      where: { appointmentId: { in: cases.map((c) => c.appointmentId) }, title: { in: [EXPIRED, CLOSED] } },
+    });
+    return { rows, events, notifications };
+  };
+
+  it('repeated GETs leave rows, outbox and notifications unchanged, and list stale rows as the sweep will store them', async () => {
+    const live = await filed();
+    const lapsed = await filed();
+    const slotGone = await filed();
+    await age(lapsed.requestId, 49);
+    await harness.prisma.publishedSlot.update({ where: { id: slotGone.requestedSlot }, data: { withdrawnAt: new Date() } });
+    const before = await snapshot([live, lapsed, slotGone]);
+    expect(before.rows.every((r) => r.status === 'pending')).toBe(true);
+
+    for (const who of [doctorA, receptionA]) {
+      for (let i = 0; i < 2; i += 1) {
+        const pending = dataOf<{ id: string }[]>(await queue(who, 'pending')).map((item) => item.id);
+        expect(pending).toContain(live.requestId);
+        expect(pending).not.toContain(lapsed.requestId);
+        expect(pending).not.toContain(slotGone.requestId);
+
+        const paged = dataOf<{ items: { id: string }[]; totalItems: number }>(
+          await request(harness.server)
+            .get(`${STAFF}/reschedule-requests?status=pending&page=1&pageSize=100`)
+            .set(as(who)),
+        );
+        expect(paged.items.map((item) => item.id)).not.toContain(lapsed.requestId);
+        expect(paged.items.map((item) => item.id)).toContain(live.requestId);
+
+        const superseded = dataOf<
+          { id: string; status: string; decisionReason: string | null; decidedAt: string | null }[]
+        >(await queue(who, 'superseded'));
+        const expired = superseded.find((item) => item.id === lapsed.requestId);
+        expect(expired).toMatchObject({ status: 'superseded', decisionReason: 'expired' });
+        expect(expired?.decidedAt).not.toBeNull();
+        expect(superseded.find((item) => item.id === slotGone.requestId)).toMatchObject({
+          status: 'superseded',
+          decisionReason: null,
+        });
+        expect(superseded.map((item) => item.id)).not.toContain(live.requestId);
+      }
+    }
+    expect(await snapshot([live, lapsed, slotGone])).toEqual(before);
+
+    // Once the sweep has stored the transition, the listing says the same.
+    await sweepUntilRetired(lapsed.requestId);
+    await sweepUntilRetired(slotGone.requestId);
+    const after = dataOf<{ id: string; status: string; decisionReason: string | null }[]>(
+      await queue(doctorA, 'superseded'),
+    );
+    expect(after.find((item) => item.id === lapsed.requestId)).toMatchObject({
+      status: 'superseded',
+      decisionReason: 'expired',
+    });
+    expect(after.find((item) => item.id === slotGone.requestId)).toMatchObject({
+      status: 'superseded',
+      decisionReason: null,
+    });
+    expect(dataOf<{ id: string }[]>(await queue(doctorA, 'pending')).map((i) => i.id)).toContain(live.requestId);
+  });
+});
