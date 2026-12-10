@@ -15,6 +15,28 @@ describe('loggableUrl', () => {
     expect(loggableUrl(url)).toBe(expected);
   });
 
+  it.each([
+    ['an encoded character in the handle', '/api/v1/patients/PT-%37K2M9Q45'],
+    ['an encoded prefix letter', '/api/v1/patients/%50T-7K2M9Q45'],
+    ['an encoded second prefix letter', '/api/v1/patients/P%54-7K2M9Q45'],
+    ['an encoded delimiter before the handle', '/api/v1/patients/x%2CPT-7K2M9Q45'],
+    ['an encoded hyphen', '/api/v1/patients/PT%2D7K2M9Q45'],
+  ])('masks a handle hidden by %s (the router decodes it to the same chart)', (_case, url) => {
+    const logged = loggableUrl(url) ?? '';
+    expect(logged).toContain('PT-****45');
+    expect(logged).not.toMatch(/7K2M9Q/);
+  });
+
+  it('masks a plain handle when the path carries a malformed escape it cannot decode', () => {
+    expect(loggableUrl('/api/v1/patients/PT-7K2M9Q45/files/%E0%A4%A')).toBe(
+      '/api/v1/patients/PT-****45/files/%E0%A4%A',
+    );
+  });
+
+  it('leaves an encoded appointment handle alone', () => {
+    expect(loggableUrl('/api/v1/appointments/A%50T-123456')).toBe('/api/v1/appointments/APT-123456');
+  });
+
   it('passes an absent URL through as absent', () => {
     expect(loggableUrl(undefined)).toBeUndefined();
   });

@@ -166,5 +166,22 @@ export function maskPatientIds(text: string): string {
  */
 export function loggableUrl(url: string | undefined): string | undefined {
   const path = url?.split('?')[0];
-  return path === undefined ? undefined : maskPatientIds(path);
+  return path === undefined ? undefined : maskPatientIds(decodedForLog(path));
+}
+
+/**
+ * The path as the router will see it, so an encoded handle cannot slip past
+ * the mask: Express decodes route params, which makes `PT-%37K2M9Q45`,
+ * `%50T-7K2M9Q45` and `…%2CPT-7K2M9Q45` reach the same chart as the plain
+ * form, but the pattern above only reads plain characters. A malformed
+ * escape (`%E0%A4%A`) cannot be decoded, so the path is masked as it came:
+ * still safe for every plain or `PT%2D` handle, and never a throw on the
+ * logging path. The decoded text is only logged, never routed.
+ */
+function decodedForLog(path: string): string {
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
