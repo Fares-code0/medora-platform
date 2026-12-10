@@ -98,3 +98,26 @@ No specialist approval is implied by the Product Owner's selection.
 - [#235 — Database deployment verification](https://github.com/Fares-code0/medora-platform/issues/235)
 - [#236 — Patient column-level read allowlist](https://github.com/Fares-code0/medora-platform/issues/236)
 
+## 9. Additional owner decisions — 2026-12-10
+
+The Product Owner explicitly approved the following additional decisions on 2026-12-10 after checking the existing decisions and implementation issues. These decisions supplement (and do not reopen) the selections in §§2–5.
+
+36. **Admin Patients — D8.**
+    - **Platform Admin:** may view aggregate patient-operational counts only at platform scope. This does not authorize a cross-hospital patient-level directory, clinical content, diagnoses, results, or identity reveal.
+    - **Hospital Admin:** may view a limited, masked patient directory for the assigned hospital only. The directory must exclude clinical/medical content and must not imply permission to reveal identity. Any exceptional identity reveal remains governed by its separate explicit authorization and audit policy.
+    - Access remains read-only unless a separate permission explicitly authorizes a particular action. Backend scope and permissions are authoritative.
+
+37. **Admin Reports — D9.** Approve the following non-clinical operational MVP metrics:
+    - total patients and new patient registrations;
+    - total appointments, completed appointments, cancelled appointments, and no-show rate;
+    - appointment trends over time;
+    - doctor workload;
+    - department performance;
+    - hospital activity trends.
+    Platform Admin receives platform-wide aggregate reporting only. Hospital Admin receives reports scoped to the assigned hospital only. This decision does not authorize patient-level report rows, clinical metrics, diagnoses, results, or cross-hospital drill-down. Metric definitions, source contracts, aggregation correctness, and privacy safeguards must be specified in implementation work.
+
+38. **Reception check-in — Issue #201.** Checking in an appointment creates a queue entry linked to that appointment. Queue/arrival state is separate from AppointmentStatus; check-in must not add or mutate an appointment status solely to represent physical arrival. Hospital scope, duplicate handling, valid appointment eligibility, and queue/waiting-room transitions remain enforced and specified by #201.
+
+39. **Patient and care-team messaging initiation — Issue #203.** A patient may initiate a conversation with their care team, and an authorized care-team member may initiate a conversation with that patient, subject to the applicable care relationship, participant membership, hospital context, and effective permissions. This does not grant messaging access to unrelated staff or Platform Admins by default. #203 remains responsible for defining the REST contract, participant rules, pagination, read state, idempotency, and other technical details; real-time delivery remains #133.
+
+These are Product Owner decisions only. They do not authorize code, schema, migration, RLS, API, route, UI, merge, or deployment. Existing least-privilege and clinical/privacy restrictions remain in force.
