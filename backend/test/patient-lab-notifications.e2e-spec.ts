@@ -42,6 +42,20 @@ let harness: AuthHarness;
 let dispatch: NotificationDispatchService;
 let lock: DeliveryWorkerLock | undefined;
 
+/**
+ * Drains until a pass claims nothing. One `drain()` takes the oldest 100
+ * pending events, and other files publish (and never drain) appointment
+ * events in parallel, so under a full run this file's event can sit behind
+ * more than one batch of older rows (#257). This file holds the
+ * delivery-worker lock, so no other spec is draining meanwhile; the bound
+ * only guards against a producer that never stops.
+ */
+async function drainAll(): Promise<void> {
+  for (let round = 0; round < 50; round += 1) {
+    if ((await dispatch.drain()).claimed === 0) return;
+  }
+}
+
 const REGISTER = '/api/v1/auth/register';
 const charts: string[] = [];
 
@@ -155,7 +169,7 @@ afterAll(async () => {
 describe('ADR-050 — a linked patient is told a test completed, and nothing more', () => {
   it('notifies the patient of a normal completion with a lock-screen-safe title and no values', async () => {
     await complete(linkedPatient, '4.2');
-    await dispatch.drain();
+    await drainAll();
 
     const mine = await forUser(patientUserId);
     expect(mine).toHaveLength(1);
@@ -175,7 +189,7 @@ describe('ADR-050 — a linked patient is told a test completed, and nothing mor
   it('makes a critical completion indistinguishable from a normal one', async () => {
     await complete(linkedPatient, '4.2');
     await complete(linkedPatient, '7.2');
-    await dispatch.drain();
+    await drainAll();
 
     const mine = await forUser(patientUserId);
     expect(mine).toHaveLength(2);
@@ -194,7 +208,7 @@ describe('ADR-050 — a linked patient is told a test completed, and nothing mor
 
   it('still pages the ordering doctor once for a critical value', async () => {
     await complete(linkedPatient, '7.2');
-    await dispatch.drain();
+    await drainAll();
 
     const doctors = await forUser(doctorUserId);
     expect(doctors).toHaveLength(1);
@@ -203,7 +217,7 @@ describe('ADR-050 — a linked patient is told a test completed, and nothing mor
 
   it('notifies nobody for an unlinked record', async () => {
     await complete(unlinkedPatient, '4.2');
-    await dispatch.drain();
+    await drainAll();
 
     expect(await forUser(patientUserId)).toHaveLength(0);
     expect(await forUser(doctorUserId)).toHaveLength(0);
