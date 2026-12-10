@@ -21,7 +21,7 @@ Three approval classes are distinguished:
 ## 2. Owner-selected product and platform policy
 
 1. **Multi-hospital patient account — B.** A patient may interact with multiple hospitals. Hospital context, records, sessions and authorization must remain explicitly scoped; no cross-hospital data blending is implied.
-2. **Administration boundary — C.** Platform Admin manages platform-level operations but does not gain ordinary clinical-data visibility. Exceptional access remains a separate controlled and audited path.
+2. **Administration boundary — B (2026-12-10 refinement of the initial high-level C direction).** Platform Admin manages platform settings, accounts and global permissions, and may read cross-hospital operational data and platform-wide audit logs for administration, monitoring and incident investigation. These operational reads must be auditable. Read does not imply write; operational writes require separate least-privilege permissions. Platform Admin receives no automatic access to patient medical records, diagnoses or other clinical content. Hospital Admin remains scoped to exactly one assigned hospital. Exceptional clinical access remains a separate controlled and audited path.
 3. **Appointment-slot publication — B / D / C.** A doctor or reception acting under doctor-authorized delegation may publish slots. The doctor chooses slot duration by visit type. The maximum publishing horizon is 90 days. Delegation, audit and validation details remain to be specified.
 4. **Reschedule expiry/supersession — A.** Notify the patient both in-app and by push when the request expires or is superseded.
 5. **AI provider and data policy — B / D / A.** Use a primary provider and fallback. Define patient-thread retention per data category under an approved retention schedule. Patient data must not be used by the provider for model training. Provider selection, DPA, processing region, security review, output validation and budget remain separate gates.
@@ -30,6 +30,33 @@ Three approval classes are distinguished:
 8. **Custom roles — B.** Permit roles composed from predefined permissions. No arbitrary permission creation, privilege escalation, or inferred clinical authority.
 9. **AI appointment intent — B.** AI may create a pending booking request/intent; the patient confirms it. The model may not independently confirm or write a booking.
 10. **Appointment cancellation events — B.** Preserve the patient-side event constraint while allowing staff-side additional events only under explicit actor and metadata rules.
+
+
+### 2.1 Legacy administrator account mapping — A: Fail-Closed Mapping
+
+- A legacy `admin` account with exactly one active hospital-admin assignment maps to Hospital Admin for that hospital only.
+- No clear active hospital assignment leaves the account `unresolved` and fail-closed.
+- Multiple active hospital assignments do not produce an automatic choice or multi-hospital scope; explicit reconciliation is required.
+- Platform Admin is never inferred from the legacy `admin` role. It requires an explicit grant by an authorized Platform Owner.
+- Neither mapping implies clinical permissions or access to patient medical records, diagnoses or other clinical content.
+
+### 2.2 Admin workspace and permission UI decisions (#33 and #38)
+
+**#33 — Role-based UI**
+- Use separate Platform Admin and Hospital Admin workspaces/route trees.
+- Consume server-issued scope (including backend-defined `adminScope`) and effective backend permissions; never infer scope from the legacy `admin` role or invent frontend-only roles.
+- Render navigation/actions from effective permissions. Hospital Admin must not access platform routes/data, including by direct URL.
+- Platform Admin UI reflects the approved operational/audit read scope only; no automatic clinical access or implied write access.
+- Frontend checks are UX only; backend authorization remains authoritative. Refresh effective authorization state and invalidate permission-dependent client caches after role/permission changes.
+
+**#38 — Hospital Admin workspace**
+- Scope the workspace to the single assigned hospital. Core hospital identity and platform-controlled lifecycle fields are view-only.
+- Clinics, locations and departments may be managed only where authorized APIs support the operation.
+- Staff/doctor affiliations may be managed only where backend contracts and effective permissions allow.
+- Appointment/operational status and audit/report views remain hospital-scoped and are available only where explicitly exposed by backend permissions.
+- No platform settings, cross-hospital administration or automatic clinical/medical-record access. Unsupported or unmerged API operations must not be shown as functional.
+
+These are product/UI decisions, not implementation authorization. The current backend contract remains in force until separately reviewed and implemented. Tracking: [#16](https://github.com/Fares-code0/medora-platform/issues/16), [#33](https://github.com/Fares-code0/medora-platform/issues/33), [#38](https://github.com/Fares-code0/medora-platform/issues/38), [#120](https://github.com/Fares-code0/medora-platform/issues/120), [#121](https://github.com/Fares-code0/medora-platform/issues/121), [#243](https://github.com/Fares-code0/medora-platform/issues/243).
 
 ## 3. Owner-selected privacy, security, architecture and operations policy
 
