@@ -2,6 +2,7 @@ import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 
 import { AppException } from '../../common/errors/app.exception';
 import { describeError } from '../../common/logging/error-description';
+import { maskPatientIds } from '../../common/logging/redaction';
 import type { Prisma } from '../../generated/prisma/client';
 
 import { auditRowOf } from './audit-row';
@@ -58,7 +59,8 @@ export class TransactionalAuditWriter {
       await tx.auditEvent.createMany({ data: [auditRowOf(event)] });
     } catch (error) {
       this.logger.error(
-        { err: describeError(error), action: event.action, entityId: event.entityId },
+        // #55: the target is logged masked (`PT-****45`), as every handle is.
+        { err: describeError(error), action: event.action, entityId: maskPatientIds(event.entityId) },
         'Audit event could not be written; the disclosure it covers was refused',
       );
 

@@ -4,7 +4,7 @@ import type { Params } from 'nestjs-pino';
 
 import { getCorrelationId } from './correlation';
 import { serializeLoggedError } from './error-description';
-import { loggableUrl, REDACTION_CENSOR, REDACTION_PATHS } from './redaction';
+import { loggableUrl, maskLogArguments, REDACTION_CENSOR, REDACTION_PATHS } from './redaction';
 
 /**
  * pino JSON logging bound to the correlation id (RM M1.3).
@@ -43,6 +43,18 @@ export function buildLoggerOptions({ appEnv, logLevel }: LoggerOptionsInput): Pa
       redact: {
         paths: [...REDACTION_PATHS],
         censor: REDACTION_CENSOR,
+      },
+
+      // #55, ADR-061 §3 item 11: the backstop for free text. `redact`
+      // matches keys, so a handle or an address inside a message string a
+      // call site built (`Using the platform timezone: ${reason}`) or in a
+      // field like `entityId` passes it. Every string argument, and the
+      // string values one level into the merge object, are masked here,
+      // once, for every logger in the process — see `maskLogArguments`.
+      hooks: {
+        logMethod(args, method) {
+          method.apply(this, maskLogArguments(args) as Parameters<typeof method>);
+        },
       },
 
       serializers: {

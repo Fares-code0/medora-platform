@@ -8,6 +8,8 @@
 
 import { Inject, Injectable, Logger } from '@nestjs/common';
 
+import { describeError } from '../../common/logging/error-description';
+
 import { runAsSystem } from '../database';
 
 import { applyServerPolicy, categoryOf, standingKindOf } from './authz-policy';
@@ -221,7 +223,12 @@ export class PermissionResolver {
 }
 
 function asMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
+  // #55: through `describeError`, so a Prisma error's message — which can
+  // echo the row it refused — is withheld (its class and code stand in),
+  // and any other message is masked like every logged error.
+  const described = describeError(error);
+  if ('thrown' in described) return String(error);
+  return described.message ?? [described.type, described.errorCode].filter(Boolean).join(' ');
 }
 
 /** `user|role|vVERSION`, or `null` when the principal carries no version. */

@@ -57,6 +57,14 @@ const IDENTIFIER_PATHS = [
   'name',
   'photoUrl',
   'policyNumber',
+  // #55: patient-identifying DTO fields that had no entry. Bodies are never
+  // serialised (layer 1 above); these cover an object that strays in anyway.
+  'patientName',
+  'emergencyContacts',
+  'relationship',
+  'insurance',
+  'ipAddress',
+  'pushToken',
 ];
 
 /** Clinical content — DB §10 "PHI (HIPAA-sensitive)". */
@@ -79,6 +87,17 @@ const CLINICAL_PATHS = [
   'vitals',
   'clinicalIndication',
   'reason',
+  // #55: clinical DTO fields that had no entry. `message`, `content` and
+  // `title` are deliberately absent: `*.message` would censor `err.message`,
+  // the collision `error-description.ts` describes for `name` and `code`.
+  'chronicConditions',
+  'medicalNotes',
+  'allergen',
+  'reaction',
+  'condition',
+  'dosage',
+  'prompt',
+  'completion',
 ];
 
 const SENSITIVE_KEYS = [...SECRET_PATHS, ...IDENTIFIER_PATHS, ...CLINICAL_PATHS];
@@ -184,4 +203,94 @@ function decodedForLog(path: string): string {
   } catch {
     return path;
   }
+}
+
+/**
+ * An email address, for free text. The TLD must be letters, so a versioned
+ * path in a stack (`.pnpm/pino@9.1.0/…`) is not mistaken for one.
+ */
+const EMAIL_ADDRESS = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+
+/** A cheap pre-check: every handle `PATIENT_ID` matches contains this. */
+const MAY_HOLD_HANDLE = /pt/i;
+
+/** What replaces an email address in free text. */
+export const EMAIL_MASK = '[email]';
+
+/**
+ * Free text as it may be logged: an error message, a stack, a message
+ * string a call site built (#55, ADR-061 §3 item 11).
+ *
+ * Key-based redaction (`REDACTION_PATHS`) cannot reach a value inside a
+ * sentence — `Key (public_id)=(PT-1002) already exists`, `550 <a@b.example>
+ * rejected` — so free text gets its own pass: every email address is
+ * replaced whole, then every public patient handle is masked as
+ * `maskPatientIds` does. Emails go first so a handle-shaped local part
+ * (`pt-1@…`) cannot leave the domain behind.
+ *
+ * Phone numbers, names and record handles (`MR-…`, `LAB-…`, `RX-…`) are NOT
+ * masked here: a digit pattern loose enough to catch a phone also eats
+ * durations, ports and line numbers, and a name has no shape. Those are
+ * open questions for the security review
+ * (`backend/docs/PHI_LOG_REDACTION_REVIEW.md`).
+ */
+export function maskLoggedText(text: string): string {
+  // Fast path, run on every string of every log line: an address needs an
+  // `@`, a handle needs a `pt` in some case. Text with neither is returned
+  // as the same string, with no regex replacement run.
+  if (!text.includes('@') && !MAY_HOLD_HANDLE.test(text)) return text;
+  return maskPatientIds(text.replace(EMAIL_ADDRESS, EMAIL_MASK));
+}
+
+/**
+ * The same pass over a log call's arguments, as pino's `logMethod` hook
+ * applies it (`logger.config.ts`): every string argument, and every string
+ * value of the merge object and of the plain objects and arrays directly
+ * inside it. Nothing deeper, and nothing that is not a plain object or an
+ * array — an `Error`, a request or a response keeps its own serialiser.
+ * The caller's objects are copied, never mutated. Never throws: a logging
+ * path that throws loses the line it was writing.
+ */
+export function maskLogArguments(args: readonly unknown[]): readonly unknown[] {
+  try {
+    // Copy-on-write: when nothing needed masking — the common case — the
+    // caller's own argument list is returned, and nothing is allocated.
+    let out: unknown[] | undefined;
+    args.forEach((arg, index) => {
+      const masked = maskValue(arg, 1);
+      if (masked !== arg) (out ??= [...args])[index] = masked;
+    });
+    return out ?? args;
+  } catch {
+    return args;
+  }
+}
+
+/** The value masked, or the very same value when nothing in it changed. */
+function maskValue(value: unknown, depth: number): unknown {
+  if (typeof value === 'string') return maskLoggedText(value);
+  if (depth < 0) return value;
+
+  if (Array.isArray(value)) {
+    let copy: unknown[] | undefined;
+    value.forEach((entry: unknown, index) => {
+      const masked = maskValue(entry, depth - 1);
+      if (masked !== entry) (copy ??= [...(value as unknown[])])[index] = masked;
+    });
+    return copy ?? value;
+  }
+  if (!isPlainObject(value)) return value;
+
+  let copy: Record<string, unknown> | undefined;
+  for (const [key, entry] of Object.entries(value)) {
+    const masked = maskValue(entry, depth - 1);
+    if (masked !== entry) (copy ??= { ...value })[key] = masked;
+  }
+  return copy ?? value;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== 'object' || value === null) return false;
+  const proto: unknown = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
 }
