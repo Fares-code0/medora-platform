@@ -284,6 +284,7 @@ export class PrescriptionRepository {
       where: {
         id: input.prescriptionId,
         status: 'DRAFT',
+        deletedAt: null,
         ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
       },
       data: {
@@ -516,6 +517,7 @@ export class PrescriptionRepository {
         where: {
           id: input.prescriptionId,
           status: input.from,
+          deletedAt: null,
           ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
         },
         data: {
@@ -546,7 +548,7 @@ export class PrescriptionRepository {
       // must say so — in the same transaction, for the same reason
       // signing writes its row in one.
       await tx.patientMedication.updateMany({
-        where: { prescriptionId: input.prescriptionId, status: 'ACTIVE' },
+        where: { prescriptionId: input.prescriptionId, status: 'ACTIVE', deletedAt: null },
         data: { status: 'DISCONTINUED' },
       });
 
@@ -559,7 +561,7 @@ export class PrescriptionRepository {
       // screened by §7.5 — is untouched, exactly as M13.6 leaves an
       // externally reported drug alone.
       await tx.recordMedication.updateMany({
-        where: { prescriptionId: input.prescriptionId, status: 'ACTIVE' },
+        where: { prescriptionId: input.prescriptionId, status: 'ACTIVE', deletedAt: null },
         data: { status: 'DISCONTINUED' },
       });
 
@@ -711,7 +713,7 @@ export class PrescriptionRepository {
           // Compare-and-set on the status this pass read: a prescription
           // a clinician discontinued while the sweep was running is
           // theirs, not the sweep's.
-          where: { id: candidate.id, status: candidate.status },
+          where: { id: candidate.id, status: candidate.status, deletedAt: null },
           data: {
             status: 'EXPIRED',
             // Nothing is refillable on a finished course.
@@ -738,14 +740,14 @@ export class PrescriptionRepository {
         // same act as someone deciding to stop it — the distinction
         // `discontinue` writes.
         await tx.patientMedication.updateMany({
-          where: { prescriptionId: candidate.id, status: 'ACTIVE' },
+          where: { prescriptionId: candidate.id, status: 'ACTIVE', deletedAt: null },
           data: { status: 'COMPLETED' },
         });
 
         // M15.2 — the encounter's entry keeps step, and keeps the same
         // distinction: `completed`, because the course ran its length.
         await tx.recordMedication.updateMany({
-          where: { prescriptionId: candidate.id, status: 'ACTIVE' },
+          where: { prescriptionId: candidate.id, status: 'ACTIVE', deletedAt: null },
           data: { status: 'COMPLETED' },
         });
 
@@ -786,7 +788,7 @@ export class PrescriptionRepository {
     if (candidates.length === 0) return [];
 
     await this.prisma.db.prescription.updateMany({
-      where: { id: { in: candidates.map((row) => row.id) }, refillStatus: 'AVAILABLE' },
+      where: { id: { in: candidates.map((row) => row.id) }, refillStatus: 'AVAILABLE', deletedAt: null },
       data: { refillStatus: 'DUE' },
     });
 

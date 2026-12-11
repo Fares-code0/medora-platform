@@ -211,6 +211,7 @@ export class AdminBootstrapService {
       // A hard delete, of an account that never authenticated: it has no
       // session, no clinical row and no audit trail of its own to keep,
       // and a soft-deleted row would still hold the address's unique index.
+      // eslint-disable-next-line local/soft-delete-write-where -- purge of abandoned, never-authenticated admin shells; targets inactive rows by design and users.deleted_at is never written by the application
       this.prisma.user.deleteMany({
         where: { id: { in: userIds }, status: UserStatus.INACTIVE, roleId: adminRoleId },
       }),

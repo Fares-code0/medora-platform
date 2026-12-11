@@ -205,6 +205,7 @@ export class FileRepository {
    * Returns whether this call was the one that wrote.
    */
   async markScanned(id: string, verdict: string, at: Date): Promise<boolean> {
+    // eslint-disable-next-line local/soft-delete-write-where -- system job; it records the scan of a stored object whatever its row state, and a removed row still has an object to classify
     const written = await this.prisma.db.file.updateMany({
       where: { id, scanResult: null },
       data: { scanResult: verdict, scannedAt: at },
@@ -243,6 +244,7 @@ export class FileRepository {
    * still there" from "soft-deleted, object collected".
    */
   async markObjectRemoved(id: string): Promise<void> {
+    // eslint-disable-next-line local/soft-delete-write-where -- the orphan sweep marks the object of an already-removed file as collected: it targets removed rows by design (M25.5)
     await this.prisma.file.updateMany({ where: { id }, data: { storageKey: '' } });
   }
 }

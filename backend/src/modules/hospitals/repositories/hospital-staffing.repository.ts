@@ -693,6 +693,7 @@ async function revokeControlledAccess(
 }
 
 async function bump(tx: Tx, userId: string): Promise<void> {
+  // eslint-disable-next-line local/soft-delete-write-where -- authzVersion bump after a role change; it must reach the account whatever its row state
   await tx.user.update({ where: { id: userId }, data: { authzVersion: { increment: 1 } } });
 }
 
