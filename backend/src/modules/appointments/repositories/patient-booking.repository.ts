@@ -1132,15 +1132,13 @@ export class PatientBookingRepository {
    * book, or a hospital desk — by status, newest first, one page. Carries the
    * appointment, its patient and doctor so the queue needs no second lookup
    * per row. The scope is the same WHERE as `requestForScope`, so a request
-   * outside it is simply absent. `countTotal: false` (the legacy bare-array
-   * response) skips the count it never reads.
+   * outside it is simply absent.
    */
   async staffRequestsPage(
     scope: StaffScope,
     status: RescheduleRequestStatus,
     page: number,
     pageSize: number,
-    countTotal = true,
   ): Promise<{ readonly rows: readonly StaffRequestRow[]; readonly totalItems: number }> {
     const now = new Date();
     const scoped = staffRequestWhere(scope);
@@ -1152,8 +1150,14 @@ export class PatientBookingRepository {
     let where: Prisma.AppointmentRescheduleRequestWhereInput = { status, ...scoped };
     let deadSlots: ReadonlyMap<string, DeadSlot> = new Map();
     if (status === 'pending' || status === 'superseded') {
+      // Only requests younger than the 48h cutoff need the slot lookup: a
+      // lapsed one is stale by age alone (`createdAt <= cutoff` is the first
+      // branch of `stale` below) and `staleOutcome` reports `expired` before
+      // it ever reads the slot. Excluding them (`createdAt > cutoff`, the
+      // exact complement) changes no result and bounds the read to the
+      // live, un-swept window instead of every pending row in scope.
       const pending = await this.prisma.db.appointmentRescheduleRequest.findMany({
-        where: { status: 'pending', ...scoped },
+        where: { status: 'pending', ...scoped, createdAt: { gt: rescheduleRequestCutoff(now) } },
         select: { requestedSlotId: true },
       });
       deadSlots = await this.deadSlots(
@@ -1180,7 +1184,7 @@ export class PatientBookingRepository {
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
-      countTotal ? this.prisma.db.appointmentRescheduleRequest.count({ where }) : Promise.resolve(0),
+      this.prisma.db.appointmentRescheduleRequest.count({ where }),
     ]);
     return {
       rows: rows.map((row) => {

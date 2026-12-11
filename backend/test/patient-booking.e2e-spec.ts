@@ -480,12 +480,10 @@ describe('reschedule requests', () => {
     expect(pendingDetail.availableActions).toEqual(['cancel']);
 
     const queue = await request(harness.server)
-      .get(`${STAFF}/reschedule-requests?status=pending`)
+      .get(`${STAFF}/reschedule-requests?status=pending&pageSize=100`)
       .set('Authorization', `Bearer ${doctorA.token}`)
       .expect(200);
-    // No page params: the original bare-array contract the PR #92 web queue reads.
-    expect(Array.isArray(dataOf<unknown>(queue))).toBe(true);
-    expect(dataOf<StaffQueue['items']>(queue).map((r) => r.id)).toContain(view.id);
+    expect(dataOf<StaffQueue>(queue).items.map((r) => r.id)).toContain(view.id);
 
     const approved = await request(harness.server)
       .post(`${STAFF}/reschedule-requests/${view.id}/approve`)

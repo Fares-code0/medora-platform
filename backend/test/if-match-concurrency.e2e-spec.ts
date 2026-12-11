@@ -847,9 +847,9 @@ describe('true concurrency — reschedule requests', () => {
   it('the queue item carries updatedAt, from which the tag is derived', async () => {
     const doctor = await seedDoctor('ifm-rr-list');
     const { id, tag } = await pendingRequest(doctor, 0);
-    const list = await request(harness.server).get(QUEUE).set(authed(doctor));
+    const list = await request(harness.server).get(`${QUEUE}?pageSize=100`).set(authed(doctor));
     expect(list.status).toBe(200);
-    const item = dataOf<{ id: string; updatedAt: string }[]>(list).find((entry) => entry.id === id);
+    const item = dataOf<{ items: { id: string; updatedAt: string }[] }>(list).items.find((entry) => entry.id === id);
     expect(`W/"${String(Date.parse(item?.updatedAt ?? ''))}"`).toBe(tag);
   });
 

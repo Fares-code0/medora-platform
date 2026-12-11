@@ -10,11 +10,9 @@ export const MAX_QUEUE_PAGE = 10_000;
  * `page` / `pageSize` are the bounds every other list uses (1-based,
  * default 20, at most 100).
  *
- * Pagination is opt-in during the client migration (#83): with neither
- * `page` nor `pageSize` the route keeps its original contract — a bare
- * array, newest first, at most `LEGACY_QUEUE_LIMIT` rows — so the web
- * queue page shipped in PR #92 keeps working. Sending either parameter
- * returns the standard page envelope.
+ * Pagination is always on: the response is the standard page envelope
+ * (`{ items, page, pageSize, totalItems, totalPages }`), and a request with
+ * neither parameter is page 1 of `STAFF_QUEUE_DEFAULT_PAGE_SIZE`.
  */
 export const staffRescheduleRequestListSchema = z.object({
   status: z.enum(RESCHEDULE_REQUEST_STATUSES).default('pending'),
@@ -24,8 +22,5 @@ export const staffRescheduleRequestListSchema = z.object({
 
 /** Default page size when only `page` is sent. */
 export const STAFF_QUEUE_DEFAULT_PAGE_SIZE = 20;
-
-/** Row cap of the legacy, unpaginated array response (the original `take: 200`). */
-export const LEGACY_QUEUE_LIMIT = 200;
 
 export type StaffRescheduleRequestListQuery = z.infer<typeof staffRescheduleRequestListSchema>;

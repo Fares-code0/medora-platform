@@ -202,7 +202,9 @@ const reject = (who: { token: string }, id: string) =>
     .set(as(who))
     .send({ reason: 'Not possible that day' });
 const queue = (who: { token: string }, status = 'pending') =>
-  request(harness.server).get(`${STAFF}/reschedule-requests?status=${status}`).set(as(who));
+  request(harness.server).get(`${STAFF}/reschedule-requests?status=${status}&pageSize=100`).set(as(who));
+const queueItems = (response: { body: unknown }): RequestView[] =>
+  dataOf<{ items: RequestView[] }>(response).items;
 
 async function row(id: string) {
   return harness.prisma.appointmentRescheduleRequest.findUniqueOrThrow({ where: { id } });
@@ -220,7 +222,7 @@ describe('D6 — who may answer', () => {
     const one = await filed();
     const listed = await queue(doctorA);
     expect(listed.status).toBe(200);
-    const items = dataOf<RequestView[]>(listed);
+    const items = queueItems(listed);
     expect(items.map((item) => item.id)).toContain(one.requestId);
     expect(items.find((item) => item.id === one.requestId)?.hospital?.timezone).toEqual(expect.any(String));
 
@@ -235,7 +237,7 @@ describe('D6 — who may answer', () => {
 
     const listed = await queue(receptionA);
     expect(listed.status, JSON.stringify(listed.body)).toBe(200);
-    const ids = dataOf<RequestView[]>(listed).map((item) => item.id);
+    const ids = queueItems(listed).map((item) => item.id);
     expect(ids).toEqual(expect.arrayContaining([first.requestId, second.requestId]));
 
     const approved = await approve(receptionA, first.requestId);
@@ -272,7 +274,7 @@ describe('D6 — who may answer', () => {
     const one = await filed();
     const listed = await queue(receptionB);
     expect(listed.status).toBe(200);
-    expect(dataOf<RequestView[]>(listed).map((item) => item.id)).not.toContain(one.requestId);
+    expect(queueItems(listed).map((item) => item.id)).not.toContain(one.requestId);
     expect((await approve(receptionB, one.requestId)).status).toBe(404);
     expect((await reject(receptionB, one.requestId)).status).toBe(404);
     expect((await row(one.requestId)).status).toBe('pending');
@@ -282,7 +284,7 @@ describe('D6 — who may answer', () => {
     const one = await filed();
     expect((await approve(doctorC, one.requestId)).status).toBe(404);
     expect((await reject(doctorC, one.requestId)).status).toBe(404);
-    expect(dataOf<RequestView[]>(await queue(doctorC)).map((item) => item.id)).not.toContain(one.requestId);
+    expect(queueItems(await queue(doctorC)).map((item) => item.id)).not.toContain(one.requestId);
   });
 
   it('another doctor of the same hospital gets 404 (the doctor scope is unchanged)', async () => {
@@ -322,12 +324,21 @@ describe('D6 — who may answer', () => {
     expect((await row(one.requestId)).status).toBe('pending');
   });
 
-  it('the legacy list answers a bare array; the page envelope bounds page', async () => {
-    const legacy = await queue(doctorA);
-    expect(Array.isArray(dataOf<unknown>(legacy))).toBe(true);
+  it('a bare GET answers the page envelope (page 1, size 20); page is bounded', async () => {
+    const bare = await request(harness.server).get(`${STAFF}/reschedule-requests`).set(as(doctorA));
+    expect(bare.status).toBe(200);
+    const body = dataOf<{ items: unknown[]; page: number; pageSize: number; totalItems: number; totalPages: number }>(bare);
+    expect(Array.isArray(body)).toBe(false);
+    expect(Object.keys(body).sort()).toEqual(['items', 'page', 'pageSize', 'totalItems', 'totalPages']);
+    expect(body.items).toBeInstanceOf(Array);
+    expect(body.page).toBe(1);
+    expect(body.pageSize).toBe(20);
+    expect(body.items.length).toBeLessThanOrEqual(20);
+    expect(body.totalPages).toBe(Math.ceil(body.totalItems / 20));
     const paged = await request(harness.server).get(`${STAFF}/reschedule-requests?page=1`).set(as(doctorA));
-    expect(dataOf<{ items: unknown[]; totalItems: number }>(paged).items).toBeInstanceOf(Array);
+    expect(dataOf<{ items: unknown[]; pageSize: number }>(paged).pageSize).toBe(20);
     expect((await request(harness.server).get(`${STAFF}/reschedule-requests?page=10001`).set(as(doctorA))).status).toBe(422);
+    expect((await request(harness.server).get(`${STAFF}/reschedule-requests?pageSize=101`).set(as(doctorA))).status).toBe(422);
   });
 });
 
@@ -335,7 +346,7 @@ describe('D7 — the 48-hour expiry', () => {
   it('47h59 is still answerable; 48h01 is expired (approve and reject → 409 request_expired)', async () => {
     const fresh = await filed();
     await age(fresh.requestId, 47, 59);
-    expect(dataOf<RequestView[]>(await queue(doctorA)).map((item) => item.id)).toContain(fresh.requestId);
+    expect(queueItems(await queue(doctorA)).map((item) => item.id)).toContain(fresh.requestId);
     const ok = await approve(doctorA, fresh.requestId);
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
 
@@ -417,7 +428,7 @@ describe('D7 — the 48-hour expiry', () => {
     expect(seen?.status).toBe('superseded');
     expect(seen?.decisionReason).toBe('expired');
 
-    const staff = dataOf<RequestView[]>(await queue(receptionA, 'superseded'));
+    const staff = queueItems(await queue(receptionA, 'superseded'));
     expect(staff.find((item) => item.id === one.requestId)?.decisionReason).toBe('expired');
 
     const withdrawn = await request(harness.server)
