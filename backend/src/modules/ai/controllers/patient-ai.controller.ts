@@ -63,6 +63,7 @@ export class PatientAiController {
     return this.assistant.detail(user, conversationId);
   }
 
+  @RateLimited('patient_ai_thread')
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(
@@ -72,6 +73,7 @@ export class PatientAiController {
     return this.assistant.create(user, body);
   }
 
+  @RateLimited('patient_ai_thread')
   @Delete(':conversationId')
   @HttpCode(HttpStatus.NO_CONTENT)
   remove(

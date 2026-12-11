@@ -14,11 +14,22 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
  * credential routes so a chat cannot spend a login allowance. Same
  * max / window as `auth` (RATE_LIMIT_AUTH_*), off unless RATE_LIMIT_ENABLED.
  *
+ * `patient_ai_thread` (#269): the patient assistant's thread create and delete
+ * (`POST /me/ai/conversations`, `DELETE /me/ai/conversations/:id`), per
+ * account (RATE_LIMIT_PATIENT_AI_THREAD_*), so creating threads cannot spend
+ * the send allowance. Protected, like `patient_booking`.
+ *
  * `ai_doctor` (M-8): the clinician assistant's send route, per account
  * (RATE_LIMIT_AI_DOCTOR_*), off unless RATE_LIMIT_ENABLED. Every send can
  * reach a paid provider; see `PRINCIPAL_KEYED_BUCKETS`.
  */
-export type RateLimitBucket = 'auth' | 'patient_ai' | 'patient_booking' | 'account_link' | 'ai_doctor';
+export type RateLimitBucket =
+  | 'auth'
+  | 'patient_ai'
+  | 'patient_booking'
+  | 'account_link'
+  | 'ai_doctor'
+  | 'patient_ai_thread';
 
 /**
  * Buckets counted per **authenticated user**, not per client address (#78).
@@ -36,7 +47,12 @@ export type RateLimitBucket = 'auth' | 'patient_ai' | 'patient_booking' | 'accou
  * also take the assistant down (the concurrency guard and the gateway's
  * circuit breaker still bound it).
  */
-export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = ['patient_booking', 'account_link', 'ai_doctor'];
+export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = [
+  'patient_booking',
+  'account_link',
+  'ai_doctor',
+  'patient_ai_thread',
+];
 
 /**
  * Buckets that are never allowed to run unlimited (owner decision D2). A
@@ -47,7 +63,7 @@ export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = ['patient_boo
  * address-keyed `auth` routes, `patient_ai`) fails open on a *total* outage
  * only, so sign-in stays available (see `rate-limit.guard.ts`).
  */
-export const PROTECTED_BUCKETS: readonly RateLimitBucket[] = ['patient_booking', 'account_link'];
+export const PROTECTED_BUCKETS: readonly RateLimitBucket[] = ['patient_booking', 'account_link', 'patient_ai_thread'];
 
 export interface RateLimitHit {
   /** Requests counted in the current window, this one included. */

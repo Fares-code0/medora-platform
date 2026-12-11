@@ -494,6 +494,29 @@ describe('the per-user rate limits (#78)', () => {
   });
 });
 
+describe('the patient_ai_thread limit (#269)', () => {
+  it('defaults to 10 per 60 s without any variable set', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_PATIENT_AI_THREAD_MAX).toBe(10);
+    expect(env.RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS).toBe(60);
+  });
+
+  it('reads the two variables and refuses a non-positive max', () => {
+    setEnv({ RATE_LIMIT_PATIENT_AI_THREAD_MAX: '4', RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS: '120' });
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_PATIENT_AI_THREAD_MAX).toBe(4);
+    expect(env.RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS).toBe(120);
+    setEnv({ RATE_LIMIT_PATIENT_AI_THREAD_MAX: '0' });
+    expect(captureError().message).toContain('RATE_LIMIT_PATIENT_AI_THREAD_MAX');
+  });
+
+  it('RATE_LIMIT_ENABLED unset is false: the boot contract needs no new variable', () => {
+    setEnv({});
+    expect(loadEnv().RATE_LIMIT_ENABLED).toBe(false);
+  });
+});
+
 describe('the protected fallback partition (#100)', () => {
   const productionEnv = {
     APP_ENV: 'production',
@@ -547,7 +570,11 @@ describe('the protected fallback partition (#100)', () => {
     expect(captureError().message).toContain('RATE_LIMIT_PROTECTED_FALLBACK');
   });
 
-  it.each(['RATE_LIMIT_PATIENT_BOOKING_MAX', 'RATE_LIMIT_ACCOUNT_LINK_MAX'])(
+  it.each([
+    'RATE_LIMIT_PATIENT_BOOKING_MAX',
+    'RATE_LIMIT_ACCOUNT_LINK_MAX',
+    'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
+  ])(
     'refuses more instances than %s',
     (variable) => {
       setEnv({ RATE_LIMIT_MAX_INSTANCES: '6', [variable]: '5' });

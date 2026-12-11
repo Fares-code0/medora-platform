@@ -5,6 +5,7 @@ import { ConfigService } from '../../config';
 import { MetricsKernelModule, RateLimitMetrics } from '../metrics';
 
 import { MemoryRateLimiter } from './memory-rate-limiter';
+import { rateLimitBootNotices } from './rate-limit-boot';
 import { RateLimitGuard, fallbackMax } from './rate-limit.guard';
 import { RATE_LIMITER, type RateLimiter } from './rate-limit.types';
 import { RedisRateLimiter } from './redis-rate-limiter';
@@ -39,6 +40,7 @@ import { ResilientRateLimiter } from './resilient-rate-limiter';
             budgets: {
               patient_booking: fallbackMax(config.env.RATE_LIMIT_PATIENT_BOOKING_MAX, maxInstances),
               account_link: fallbackMax(config.env.RATE_LIMIT_ACCOUNT_LINK_MAX, maxInstances),
+              patient_ai_thread: fallbackMax(config.env.RATE_LIMIT_PATIENT_AI_THREAD_MAX, maxInstances),
             },
           },
         );
@@ -56,28 +58,9 @@ export class RateLimitKernelModule implements OnModuleInit {
 
   onModuleInit(): void {
     this.logFallbackPartition();
-    const { enabled, max, windowSeconds } = this.config.rateLimit;
-
-    if (!enabled) {
-      this.logger.log(
-        this.config.env.APP_ENV === 'production'
-          ? 'RATE_LIMIT_ENABLED is off — the public credential routes are limited per account only; the per-user protected buckets (patient_booking, account_link) are still enforced in production.'
-          : 'RATE_LIMIT_ENABLED is off — the public credential routes are limited per account only.',
-      );
-      return;
-    }
-
-    this.logger.log(
-      `Credential routes limited to ${String(max)} requests per ${String(windowSeconds)} s per client address.`,
-    );
-
-    // Stated at boot rather than refused: with no proxy in front, trusting
-    // none is correct. Behind one it is the misconfiguration that throttles
-    // everyone together, and the operator is the one who knows which.
-    if (this.config.trustProxy === false) {
-      this.logger.warn(
-        'TRUST_PROXY is unset: the limit keys on the TCP peer. Behind a load balancer every client shares its address — set TRUST_PROXY (docs/RATE_LIMITING.md).',
-      );
+    for (const { level, message } of rateLimitBootNotices(this.config)) {
+      if (level === 'warn') this.logger.warn(message);
+      else this.logger.log(message);
     }
   }
 
@@ -87,16 +70,16 @@ export class RateLimitKernelModule implements OnModuleInit {
     const { env } = this.config;
     if (mode === 'refuse') {
       this.logger.log(
-        'RATE_LIMIT_PROTECTED_FALLBACK=refuse: while Redis is down the protected buckets (patient_booking, account_link) answer 503 rate_limit_unavailable.',
+        'RATE_LIMIT_PROTECTED_FALLBACK=refuse: while Redis is down the protected buckets (patient_booking, account_link, patient_ai_thread) answer 503 rate_limit_unavailable.',
       );
     } else {
       this.logger.log(
-        `Protected-bucket fallback while Redis is down: RATE_LIMIT_MAX_INSTANCES=${String(maxInstances)}, mode=partition, per-instance budget patient_booking=${String(fallbackMax(env.RATE_LIMIT_PATIENT_BOOKING_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS)}s, account_link=${String(fallbackMax(env.RATE_LIMIT_ACCOUNT_LINK_MAX, maxInstances))}/${String(env.RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS)}s.`,
+        `Protected-bucket fallback while Redis is down: RATE_LIMIT_MAX_INSTANCES=${String(maxInstances)}, mode=partition, per-instance budget patient_booking=${String(fallbackMax(env.RATE_LIMIT_PATIENT_BOOKING_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS)}s, account_link=${String(fallbackMax(env.RATE_LIMIT_ACCOUNT_LINK_MAX, maxInstances))}/${String(env.RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS)}s, patient_ai_thread=${String(fallbackMax(env.RATE_LIMIT_PATIENT_AI_THREAD_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS)}s.`,
       );
     }
     if (env.APP_ENV === 'production' && maxInstances === 1 && !explicit && mode === 'partition') {
       this.logger.warn(
-        'RATE_LIMIT_MAX_INSTANCES is not set: the Redis-outage fallback limits for patient_booking and account_link are per instance, so N running instances allow up to N x the limit. The global bound holds only if RATE_LIMIT_MAX_INSTANCES is an upper bound on the processes that can serve one user within a window, including rolling-deploy surge and restarts.',
+        'RATE_LIMIT_MAX_INSTANCES is not set: the Redis-outage fallback limits for patient_booking, account_link and patient_ai_thread are per instance, so N running instances allow up to N x the limit. The global bound holds only if RATE_LIMIT_MAX_INSTANCES is an upper bound on the processes that can serve one user within a window, including rolling-deploy surge and restarts.',
       );
     }
   }

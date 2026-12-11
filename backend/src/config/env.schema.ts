@@ -502,6 +502,16 @@ export const envSchema = z.object({
    */
   RATE_LIMIT_AI_DOCTOR_MAX: positiveInt.default(20),
   RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS: positiveInt.default(60),
+  /**
+   * Per-**user** limit on the patient assistant's thread create and delete
+   * (`patient_ai_thread`, #269), a bucket of its own so creating threads does
+   * not spend the send allowance. Protected like `patient_booking`: counted
+   * always in `APP_ENV=production`, 503 `rate_limit_unavailable` when no
+   * counter can answer. An engineering guardrail, **pending Security/owner
+   * confirmation** of the values.
+   */
+  RATE_LIMIT_PATIENT_AI_THREAD_MAX: positiveInt.default(10),
+  RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS: positiveInt.default(60),
 
   /**
    * Issue #100, option C: a per-instance budget partition for the protected
@@ -946,7 +956,11 @@ export function stagingRules(env: Env, ctx: z.RefinementCtx): void {
  */
 export function crossRules(env: Env, ctx: z.RefinementCtx): void {
   const instances = env.RATE_LIMIT_MAX_INSTANCES ?? 1;
-  for (const variable of ['RATE_LIMIT_PATIENT_BOOKING_MAX', 'RATE_LIMIT_ACCOUNT_LINK_MAX'] as const) {
+  for (const variable of [
+    'RATE_LIMIT_PATIENT_BOOKING_MAX',
+    'RATE_LIMIT_ACCOUNT_LINK_MAX',
+    'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
+  ] as const) {
     if (instances > env[variable]) {
       ctx.addIssue({
         code: 'custom',

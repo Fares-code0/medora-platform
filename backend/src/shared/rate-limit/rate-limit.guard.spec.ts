@@ -47,6 +47,7 @@ const BASE_ENV: Readonly<Record<string, string>> = {
 const BOOKING_MAX = 2;
 const LINK_MAX = 2;
 const AI_DOCTOR_MAX = 4;
+const AI_THREAD_MAX = 3;
 
 function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): ConfigService {
   return new ConfigService({
@@ -60,6 +61,8 @@ function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): Conf
     RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: 30,
     RATE_LIMIT_AI_DOCTOR_MAX: AI_DOCTOR_MAX,
     RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS: 45,
+    RATE_LIMIT_PATIENT_AI_THREAD_MAX: AI_THREAD_MAX,
+    RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS: 20,
   } as Env);
 }
 
@@ -309,6 +312,82 @@ describe('the ai_doctor bucket (M-8)', () => {
     });
     await expect(production.guard.canActivate(contextFor('doc-1'))).resolves.toBe(true);
     expect(production.calls).toEqual([]);
+  });
+});
+
+describe('the patient_ai_thread bucket (#269)', () => {
+  it('is per-user with its own max and window, counted by the principal guard only', async () => {
+    const principal = guardWith({ enabled: true, bucket: 'patient_ai_thread', answer: redisHit(1), principal: true });
+    await expect(principal.guard.canActivate(contextFor('pat-1'))).resolves.toBe(true);
+    expect(principal.calls).toEqual(['patient_ai_thread:u:pat-1']);
+    expect(principal.windows).toEqual([20]);
+
+    const address = guardWith({ enabled: true, bucket: 'patient_ai_thread', answer: redisHit(1) });
+    await expect(address.guard.canActivate(context)).resolves.toBe(true);
+    expect(address.calls).toEqual([]);
+  });
+
+  it('answers 429 + Retry-After past RATE_LIMIT_PATIENT_AI_THREAD_MAX', async () => {
+    const atLimit = guardWith({
+      enabled: true,
+      bucket: 'patient_ai_thread',
+      answer: redisHit(AI_THREAD_MAX),
+      principal: true,
+    });
+    await expect(atLimit.guard.canActivate(contextFor('pat-1'))).resolves.toBe(true);
+
+    const over = guardWith({
+      enabled: true,
+      bucket: 'patient_ai_thread',
+      answer: redisHit(AI_THREAD_MAX + 1, 7),
+      principal: true,
+    });
+    const refusal = await refusalOf(over.guard.canActivate(contextFor('pat-1')));
+    expect(refusal.getStatus()).toBe(429);
+    expect(refusal.code).toBe('rate_limited');
+    expect(refusal.retryAfterSeconds).toBe(7);
+  });
+
+  it('is protected: counted in production with the flag off, and 503 when no store can count', async () => {
+    const production = guardWith({
+      enabled: false,
+      appEnv: 'production',
+      bucket: 'patient_ai_thread',
+      answer: redisHit(1),
+      principal: true,
+    });
+    await expect(production.guard.canActivate(contextFor('pat-1'))).resolves.toBe(true);
+    expect(production.calls).toEqual(['patient_ai_thread:u:pat-1']);
+
+    const unavailable = guardWith({
+      enabled: true,
+      bucket: 'patient_ai_thread',
+      answer: { source: 'unavailable' },
+      principal: true,
+    });
+    const refusal = await refusalOf(unavailable.guard.canActivate(contextFor('pat-1')));
+    expect(refusal.getStatus()).toBe(503);
+    expect(refusal.code).toBe('rate_limit_unavailable');
+  });
+
+  it('is not counted outside production with the flag off', async () => {
+    const off = guardWith({ enabled: false, bucket: 'patient_ai_thread', answer: redisHit(99), principal: true });
+    await expect(off.guard.canActivate(contextFor('pat-1'))).resolves.toBe(true);
+    expect(off.calls).toEqual([]);
+  });
+
+  it('does not spend the patient_ai send allowance (a different counter key)', async () => {
+    const thread = guardWith({ enabled: true, bucket: 'patient_ai_thread', answer: redisHit(1), principal: true });
+    await thread.guard.canActivate(contextFor('pat-1'));
+    const send = guardWith({ enabled: true, bucket: 'patient_ai', answer: redisHit(1) });
+    await send.guard.canActivate(context);
+    expect(thread.calls[0]).not.toBe(send.calls[0]);
+    expect(send.calls).toEqual(['patient_ai:203.0.113.7']);
+  });
+
+  it('the send buckets stay as they were: patient_ai and ai_doctor are not protected (existing contract)', async () => {
+    const { PROTECTED_BUCKETS } = await import('./rate-limit.types');
+    expect(PROTECTED_BUCKETS).toEqual(['patient_booking', 'account_link', 'patient_ai_thread']);
   });
 });
 
