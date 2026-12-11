@@ -1,5 +1,6 @@
 import { Writable } from 'node:stream';
 
+import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import pinoHttp, { type Options } from 'pino-http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -7,6 +8,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildLoggerOptions } from '../src/common/logging/logger.config';
 import { ConfigModule } from '../src/config';
 import { DatabaseModule, PrismaService } from '../src/shared/database';
+
+import { proveRuntimeRole, withRuntimeRole } from './support/runtime-role';
 
 /**
  * Real Prisma errors that quote a value, through the production logger
@@ -34,18 +37,23 @@ const HANDLE = 'PT-7K2M9Q45';
 const EMAIL = 'synthetic.probe@example.test';
 const NAME = 'Synthetic Probe Name';
 
+let app: INestApplication;
 let prisma: PrismaService;
 
 beforeAll(async () => {
-  const moduleRef = await Test.createTestingModule({
-    imports: [ConfigModule, DatabaseModule],
-  }).compile();
-  prisma = moduleRef.get(PrismaService);
-  await prisma.$connect();
+  // #136: under `test:e2e:runtime-role` this connects as the restricted role.
+  const moduleRef = await withRuntimeRole(
+    Test.createTestingModule({ imports: [ConfigModule, DatabaseModule] }),
+    'phi-log prisma errors',
+  ).compile();
+  app = moduleRef.createNestApplication();
+  await app.init();
+  await proveRuntimeRole(app, 'phi-log prisma errors');
+  prisma = app.get(PrismaService);
 });
 
 afterAll(async () => {
-  await prisma.$disconnect();
+  await app.close();
 });
 
 async function thrownBy(operation: () => Promise<unknown>): Promise<Error> {
