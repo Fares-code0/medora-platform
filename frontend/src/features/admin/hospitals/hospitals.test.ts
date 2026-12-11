@@ -167,14 +167,23 @@ describe('writeOutcomeUnknown (#121 post-merge)', () => {
     ).toBe(true);
     expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-502' }))).toBe(true);
     expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-504' }))).toBe(true);
+    // A bare status is a proxy's or the platform's answer, never the API's own.
+    expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-500' }))).toBe(true);
+    expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-503' }))).toBe(true);
+    // A body read that broke mid-way escapes as a plain error.
+    expect(writeOutcomeUnknown(new TypeError('network error'))).toBe(true);
   });
 
-  it('is known for a refusal or the API\'s own failure', () => {
+  it('is known for a refusal or a failure the API itself answered', () => {
+    // The API's own 5xx carries its correlation ref.
     expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'ERR-7F3A' }))).toBe(false);
-    expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-500' }))).toBe(false);
-    expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-503' }))).toBe(false);
-    expect(writeOutcomeUnknown(api({ kind: 'conflict', detail: 'x' }))).toBe(false);
-    expect(writeOutcomeUnknown(api({ kind: 'validation', fieldErrors: {} }))).toBe(false);
-    expect(writeOutcomeUnknown(new Error('not an API error'))).toBe(false);
+    expect(
+      writeOutcomeUnknown(api({ kind: 'server', code: 'not_connected', ref: 'hospitals' })),
+    ).toBe(false);
+    for (const kind of ['validation', 'auth', 'forbidden', 'not_found', 'conflict', 'rate_limited']) {
+      expect(writeOutcomeUnknown(api({ kind, detail: 'x', fieldErrors: {}, retryAfterSeconds: 0 }))).toBe(
+        false,
+      );
+    }
   });
 });

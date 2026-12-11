@@ -77,7 +77,8 @@ export function HospitalAdminsPanel({ hospital }: { hospital: Hospital }) {
       setAssigning(false);
       toast({ variant: 'success', title: t('admin.hospitals.admins.toast.assigned') });
     },
-    onError: refresh,
+    // Not awaited: the refusal shows at once; the roster catches up.
+    onError: () => void refresh(),
   });
 
   const revoke = useMutation({
@@ -90,7 +91,8 @@ export function HospitalAdminsPanel({ hospital }: { hospital: Hospital }) {
       setRevoking(null);
       toast({ variant: 'success', title: t('admin.hospitals.admins.toast.revoked') });
     },
-    onError: refresh,
+    // Not awaited: the refusal shows at once; the roster catches up.
+    onError: () => void refresh(),
   });
 
   // A revocation can empty the last page (21 → 20 admins on page 2), and the
@@ -297,6 +299,13 @@ function AssignAdminDialog({
       <SearchInput
         value={search}
         onChange={(event) => setSearch(event.target.value)}
+        // The search sits inside the reason form, and is its one text field:
+        // Enter would submit it and assign the account still selected from
+        // the previous search. Enter here only searches (the list follows
+        // the typing), never assigns.
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.preventDefault();
+        }}
         onClear={() => setSearch('')}
         maxLength={HOSPITAL_SEARCH_MAX}
         placeholder={t('admin.hospitals.admins.searchPlaceholder')}

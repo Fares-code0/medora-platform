@@ -112,8 +112,9 @@ export function HospitalsSection() {
       setSelectedId(hospital.id);
     },
     // A failed create may still have been applied (see `writeOutcomeUnknown`):
-    // re-read, so the list shows the truth before anyone tries again.
-    onError: () => queryClient.invalidateQueries({ queryKey: hospitalsKeys.root }),
+    // re-read, so the list shows the truth before anyone tries again. Not
+    // awaited: the refusal shows at once, not after the re-read settles.
+    onError: () => void queryClient.invalidateQueries({ queryKey: hospitalsKeys.root }),
   });
 
   const filtering = q.length > 0 || status !== 'all';
@@ -308,12 +309,15 @@ function HospitalDetail({
     await queryClient.invalidateQueries({ queryKey: [...hospitalsKeys.root, 'list'] });
   };
 
-  /** A failed write may still have been applied: re-read this hospital and the lists. */
-  const reread = () =>
-    Promise.all([
-      queryClient.invalidateQueries({ queryKey: hospitalsKeys.detail(hospitalId) }),
-      queryClient.invalidateQueries({ queryKey: [...hospitalsKeys.root, 'list'] }),
-    ]);
+  /**
+   * A failed write may still have been applied: re-read this hospital and the
+   * lists. Not awaited, so the refusal shows at once rather than after the
+   * re-read settles (up to the client's 30-second timeout).
+   */
+  const reread = () => {
+    void queryClient.invalidateQueries({ queryKey: hospitalsKeys.detail(hospitalId) });
+    void queryClient.invalidateQueries({ queryKey: [...hospitalsKeys.root, 'list'] });
+  };
 
   const update = useMutation({
     mutationFn: (changes: HospitalChanges) => service.update(hospitalId, changes),
@@ -352,6 +356,12 @@ function HospitalDetail({
     >
       {detail.data ? (
         <div className="flex flex-col gap-6" data-testid="hospital-detail">
+          {detail.isError ? (
+            // Kept on screen after a failed re-read: say it may be out of date.
+            <p role="status" className="text-caption text-text-secondary">
+              {t('admin.hospitals.detail.stale')}
+            </p>
+          ) : null}
           <div className="min-w-0">
             <div className="text-h5 font-semibold text-text-primary">{detail.data.name}</div>
             <div className="mt-1.5">

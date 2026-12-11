@@ -1,5 +1,4 @@
 import { apiClient } from '@/api/client';
-import { NETWORK_WRITE_OUTCOME_UNKNOWN } from '@/api/errors';
 import {
   asRecord,
   notConnected,
@@ -137,22 +136,35 @@ export const REASON_MAX = 500;
 
 /**
  * Whether a failed write may still have been applied, so the dialog must not
- * say "nothing was changed":
- * - `network`: the answer was lost; the server may have committed first.
- * - `malformed_response`: a 2xx came back, so the server did commit, but its
- *   body could not be read.
- * - a gateway's 502 or 504 (no Medora envelope, so the ref is the bare
- *   status): the proxy gave up, possibly after the API committed.
- * Retrying any of these blind can repeat the change (a second hospital: names
- * are not unique), so they are worded as unknown and the lists are re-read.
+ * say "nothing was changed". The outcome is known only for an answer the
+ * Medora API itself gave:
+ * - a refusal (4xx kinds: validation, auth, forbidden, not found, conflict,
+ *   rate limited), which the API answers before it writes;
+ * - a `server` error carrying the API's own correlation ref. Every 5xx the
+ *   API sends carries one (`all-exceptions.filter.ts`), so a bare
+ *   `HTTP-<status>` ref means the answer came from a proxy or the platform,
+ *   possibly after the API committed.
+ * Everything else is unknown: a lost connection (`network`), a 2xx whose body
+ * could not be read (`malformed_response`: the server did commit), a bare
+ * gateway status, and any non-API failure (a body read that broke mid-way).
+ * Retrying any of these blind can repeat the change (a second hospital:
+ * names are not unique), so they are worded as unknown and re-read.
  */
 export function writeOutcomeUnknown(error: unknown): boolean {
-  if (!isApiError(error)) return false;
-  if (error.kind === 'network') return true;
-  return (
-    error.kind === 'server' &&
-    (error.code === 'malformed_response' || error.ref === 'HTTP-502' || error.ref === 'HTTP-504')
-  );
+  if (!isApiError(error)) return true;
+  switch (error.kind) {
+    case 'validation':
+    case 'auth':
+    case 'forbidden':
+    case 'not_found':
+    case 'conflict':
+    case 'rate_limited':
+      return false;
+    case 'server':
+      return error.code === 'malformed_response' || error.ref.startsWith('HTTP-');
+    case 'network':
+      return true;
+  }
 }
 
 /** The title over a failed write. */
@@ -166,9 +178,12 @@ export function failureTitle(error: unknown): MessageKey {
  */
 export function failureMessage(error: unknown): string {
   if (!writeOutcomeUnknown(error)) return adminRefusal(error);
-  return isApiError(error) && error.kind === 'network'
-    ? NETWORK_WRITE_OUTCOME_UNKNOWN
-    : translate(formatLocale(), 'admin.hospitals.outcomeUnknownBody');
+  return translate(
+    formatLocale(),
+    isApiError(error) && error.kind === 'network'
+      ? 'admin.hospitals.outcomeUnknownNetwork'
+      : 'admin.hospitals.outcomeUnknownBody',
+  );
 }
 
 export function reasonError(reason: string): MessageKey | undefined {

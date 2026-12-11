@@ -1,5 +1,5 @@
 import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -550,7 +550,7 @@ describe('Hospital governance write safety (#121)', () => {
     return dialog;
   }
 
-  it('sends one assignment when Enter is pressed in the search while the first is pending', async () => {
+  it('never assigns on Enter in the search, and sends one write per pending submit', async () => {
     granted.add('roles.manage');
     stubApi({
       'GET /hospitals': () => page([NILE]),
@@ -581,17 +581,20 @@ describe('Hospital governance write safety (#121)', () => {
     await choose('Administrator account', 'Omar Nassar · omar@medora.test');
     await userEvent.type(within(dialog).getByLabelText(/Reason/), 'New operations lead for Nile');
 
-    // Enter in the search field submits the form in a browser: it is the form's
-    // only text field (HTML implicit submission; the Select's hidden input does
-    // not count). user-event's heuristic counts the hidden input and does not
-    // submit, so the browser's submit is dispatched directly.
-    const form = within(dialog).getByRole('searchbox').closest('form');
+    // Enter in the search field would submit the form in a browser (it is the
+    // form's one text field; the Select's hidden input does not count), so the
+    // field cancels it: searching never assigns the account still selected.
+    const searchbox = within(dialog).getByRole('searchbox');
+    expect(fireEvent.keyDown(searchbox, { key: 'Enter' })).toBe(false);
+    expect(held.attempts).toEqual([]);
+    // Any other submit of the form (user-event cannot model the browser's
+    // implicit submission here, so it is dispatched directly) sends one write.
+    const form = searchbox.closest('form');
     if (form === null) throw new Error('the search field is not inside the form');
     fireEvent.submit(form);
     await waitFor(() => expect(held.attempts).toHaveLength(1));
-    // Submitted again, and the button clicked, while the first is pending: nothing more.
+    // Submitted again while the first is pending: nothing more.
     fireEvent.submit(form);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Assign administrator' }));
     expect(held.attempts).toHaveLength(1);
 
     held.release();
@@ -615,11 +618,36 @@ describe('Hospital governance write safety (#121)', () => {
 
     expect(await within(dialog).findByText('The outcome is not known', {}, LOAD)).toBeInTheDocument();
     expect(within(dialog).getByText(/could not be read, so it is not known whether this was saved/)).toBeInTheDocument();
-    expect(within(dialog).queryByText('Nothing was changed')).toBeNull();
-    expect(within(dialog).queryByText(/Nothing was changed\./)).toBeNull();
+    expect(within(dialog).queryByText(/Nothing was changed/)).toBeNull();
     // The list is re-read so the hospital, if it was created, shows before a retry.
     await waitFor(() => expect(listReads().length).toBeGreaterThan(before));
     expect(toasts).toEqual([]);
+  });
+
+  it('treats a 2xx whose body is not JSON as unknown', async () => {
+    granted.add('settings.manageSystem');
+    stubApi({
+      'GET /hospitals': () => page([NILE]),
+      'POST /hospitals': () => new Response('<html>Created</html>', { status: 201 }),
+    });
+    renderSection();
+    const dialog = await openCreate();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add hospital' }));
+    expect(await within(dialog).findByText('The outcome is not known', {}, LOAD)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Nothing was changed/)).toBeNull();
+  });
+
+  it('treats a proxy\'s bare 500 page as unknown, not as the API refusing', async () => {
+    granted.add('settings.manageSystem');
+    stubApi({
+      'GET /hospitals': () => page([NILE]),
+      'POST /hospitals': () => new Response('<html>Internal Server Error</html>', { status: 500 }),
+    });
+    renderSection();
+    const dialog = await openCreate();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add hospital' }));
+    expect(await within(dialog).findByText('The outcome is not known', {}, LOAD)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/Nothing was changed/)).toBeNull();
   });
 
   it('treats a gateway timeout on a status change as unknown, and re-reads the hospital', async () => {
@@ -648,7 +676,7 @@ describe('Hospital governance write safety (#121)', () => {
     expect(within(dialog).getByLabelText(/Reason/)).toHaveValue('Licence is under review now');
   });
 
-  it('still says nothing changed for the API\'s own 500, which rolls the write back', async () => {
+  it('still says nothing changed for a 500 the API itself answered (its correlation ref)', async () => {
     granted.add('settings.manageSystem');
     stubApi({
       'GET /hospitals': () => page([NILE]),
@@ -681,12 +709,17 @@ describe('Hospital governance write safety (#121)', () => {
     await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Typed before the tab switch');
 
     failing = true;
-    focusManager.setFocused(false);
-    focusManager.setFocused(true);
-    focusManager.setFocused(undefined);
+    try {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    } finally {
+      focusManager.setFocused(undefined);
+    }
     await waitFor(() => expect(failedReads).toBeGreaterThan(0), LOAD);
-    // Let the failed read settle into the query's error state before looking.
-    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    // The failed re-read settles into a note, not an error state.
+    expect(
+      await within(drawer).findByText('This may be out of date: it could not be refreshed.', {}, LOAD),
+    ).toBeInTheDocument();
 
     expect(screen.getByRole('dialog', { name: 'Hospital status change' })).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/Reason/)).toHaveValue('Typed before the tab switch');

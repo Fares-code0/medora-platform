@@ -4,7 +4,6 @@ import { Alert } from '@/components/feedback';
 import { Button, Modal, Textarea } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 
-
 import { REASON_MAX, REASON_MIN, failureMessage, failureTitle, reasonError } from './hospitals';
 
 /**
@@ -55,9 +54,8 @@ export function HospitalReasonDialog({
   }, [open]);
 
   const confirm = () => {
-    // Enter in the assign dialog's search field submits this form (its one
-    // text input), and the button's `loading` does not reach that path: one
-    // write at a time.
+    // A form submit does not pass through the busy button's `loading`: one
+    // write at a time, however the form is submitted.
     if (submitting) return;
     const found = reasonError(reason);
     setInvalid(found);
