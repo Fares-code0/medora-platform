@@ -3,6 +3,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  asJob,
   type AuthHarness,
   createAuthHarness,
   dataOf,
@@ -792,8 +793,10 @@ describe('allergy re-recording after removal (#271)', () => {
       .set('Authorization', `Bearer ${token}`);
     expect(dataOf<PatientView>(detail).hasSevereAllergy).toBe(true);
 
-    // The read the prescribing safety screen makes.
-    const safety = harness.app.get(SafetyRepository, { strict: false });
+    // The read the prescribing safety screen makes. Called directly, so under
+    // `system` scope (`asJob`): outside a request the runtime role sees no row
+    // at all. The screen's own filter (`deletedAt: null`) is what is tested.
+    const safety = asJob(harness.app.get(SafetyRepository, { strict: false }));
     const screened = await safety.allergiesFor(
       await internalId(patient.id),
       await fixtureHospital(harness.prisma),
