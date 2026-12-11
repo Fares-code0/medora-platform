@@ -193,6 +193,8 @@ export const ar: Messages = {
   'nav.assistant': 'Medora AI',
   'nav.section.clinical': 'العمل السريري',
   'nav.myClinic': 'عيادتي',
+  'doctor.myClinic.unavailableTitle': 'لوحة عيادتك غير متاحة بعد',
+  'doctor.myClinic.unavailableBody': 'لا يستطيع Medora بعد عرض طابور مستشفاك وغرفة انتظاره للأطباء: اليوم يمكن للمسؤولين والاستقبال فقط قراءتهما. مواعيدك موجودة في قسم المواعيد.',
   'nav.labs': 'المختبر',
   'nav.labsNew': 'طلب جديد',
   'nav.pharmacy': 'الصيدلية',
