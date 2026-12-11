@@ -349,7 +349,11 @@ export const adminRoutes: readonly RouteObject[] = [
       http: async () => {
         const { LiveRoomsSection } = await import('./rooms/LiveRoomsSection');
         // Read-only on the platform tier: hospital-owned since #260 (D-02).
-        return { Component: () => <LiveRoomsSection scope="platform" /> };
+        return {
+          Component: function PlatformRoomsSection() {
+            return <LiveRoomsSection scope="platform" />;
+          },
+        };
       },
     }),
   },
@@ -365,7 +369,11 @@ export const adminRoutes: readonly RouteObject[] = [
       http: async () => {
         const { LiveResourcesSection } = await import('./resources/LiveResourcesSection');
         // Read-only on the platform tier: hospital-owned since #260 (D-02).
-        return { Component: () => <LiveResourcesSection scope="platform" /> };
+        return {
+          Component: function PlatformResourcesSection() {
+            return <LiveResourcesSection scope="platform" />;
+          },
+        };
       },
     }),
   },

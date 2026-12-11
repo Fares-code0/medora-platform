@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactElement } from 'react';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
@@ -139,9 +139,22 @@ describe('sections connected to the API', () => {
       'LiveStaffSection',
       'LiveDepartmentsSection',
       'LiveShiftsSection',
-      'LiveRoomsSection',
-      'LiveResourcesSection',
+      // Hospital-owned since #260: the platform mounts them read-only.
+      'PlatformRoomsSection',
+      'PlatformResourcesSection',
     ]);
+  });
+
+  it('mounts Rooms and Resources in the read-only platform scope', async () => {
+    for (const [path, live] of [
+      ['rooms', 'LiveRoomsSection'],
+      ['resources', 'LiveResourcesSection'],
+    ] as const) {
+      const Wrapper = (await componentOf(findRoute(path))) as () => ReactElement;
+      const element = Wrapper();
+      expect((element.type as { name?: string }).name).toBe(live);
+      expect((element.props as { scope?: string }).scope).toBe('platform');
+    }
   });
 
   it('loads the live audit-ledger screen for System Logs', async () => {
