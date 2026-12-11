@@ -328,6 +328,10 @@ export const ar: Messages = {
   'ui.loadErrorNamed': 'تعذّر تحميل {name}',
   'ui.notConnected': 'غير متصل بعد',
   'ui.notConnectedBody': 'هذا القسم غير متاح من خادم ميدورا في هذا النشر.',
+  'ui.refusal.hospitalScope.title': 'يتطلب هذا مساحة عمل مستشفى',
+  'ui.refusal.hospitalScope.body': 'تخص هذه المعلومات مستشفى واحدًا، وجلستك لا تعمل ضمن مستشفى واحد، لذلك لم يُرجعها الخادم.',
+  'ui.refusal.clinicalStanding.title': 'الوصول السريري غير متاح',
+  'ui.refusal.clinicalStanding.body': 'لم يُرجع الخادم هذا لأن حسابك لا يملك حاليًا وصولًا سريريًا. إذا كنت تتوقع أن يكون لديك وصول، فتواصل مع مسؤول المستشفى.',
   'ui.showingRange': 'عرض {from}–{to} من {total}',
   'ui.pageNumber': 'الصفحة {page}',
   'ui.resultCount': {
