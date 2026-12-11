@@ -15,6 +15,7 @@ import {
   type AuthHarness,
   createAuthHarness,
   dataOf,
+  errorBody,
   fixtureHospital,
   markVerified,
   registrationBody,
@@ -64,8 +65,8 @@ let hospitalA = '';
 let hospitalB = '';
 let departmentId = '';
 let catalogueDepartmentId = '';
-let platform: { token: string };
-let adminA: { token: string };
+let platform: { token: string; userId: string };
+let adminA: { token: string; userId: string };
 let doctorToken = '';
 const staffIds: string[] = [];
 
@@ -394,5 +395,84 @@ describe('GET hospitals/:id/admins (platform tier, as the write routes)', () => 
   it('answers a malformed query with 422', async () => {
     expect((await get(platform.token, hospitalA, 'admins', '?status=ended')).status).toBe(422);
     expect((await get(platform.token, hospitalA, 'admins', '?page=-1')).status).toBe(422);
+  });
+});
+
+/**
+ * Characterization of the D-02 access pattern for the staffing rosters (#283),
+ * recorded before the pattern is consolidated: every permission combination,
+ * with the audit row asserted in full.
+ */
+describe('#283 D-02 characterization — staffing roster access matrix', () => {
+  const MISSING = '00000000-0000-4000-8000-000000000000';
+  const rosters = [
+    { path: 'doctor-employments', entity: 'doctor_employment' },
+    { path: 'staff-affiliations', entity: 'hospital_staff_affiliation' },
+  ] as const;
+
+  const viewsBy = (actorId: string) =>
+    harness.prisma.auditEvent.findMany({
+      where: { actorId, eventType: 'hospital.operations_view' },
+      orderBy: { occurredAt: 'asc' },
+      select: { actorRole: true, hospitalId: true, target: true, payload: true },
+    });
+
+  it.each(rosters)('audits a Platform Admin $path read of a known hospital, and an unknown hospital FK-safe (200 empty)', async (roster) => {
+    const known = await get(platform.token, hospitalB, roster.path);
+    expect(known.status).toBe(200);
+    const unknown = await get(platform.token, MISSING, roster.path);
+    expect(unknown.status, JSON.stringify(unknown.body)).toBe(200);
+    expect(dataOf<Page<unknown>>(unknown)).toMatchObject({ items: [], totalItems: 0 });
+
+    expect(await viewsBy(platform.userId)).toEqual([
+      {
+        actorRole: 'admin',
+        hospitalId: hospitalB,
+        target: `${roster.entity}:${hospitalB}`,
+        payload: { resource: roster.entity, scope: 'one_hospital' },
+      },
+      {
+        actorRole: 'admin',
+        hospitalId: null,
+        target: `${roster.entity}:${MISSING}`,
+        payload: { resource: roster.entity, scope: 'unknown_hospital' },
+      },
+    ]);
+  });
+
+  it.each(rosters)('does not audit a Hospital Admin $path read of its own hospital; another or a nonexistent hospital is 403 forbidden', async (roster) => {
+    expect((await get(adminA.token, hospitalA, roster.path)).status).toBe(200);
+    for (const other of [hospitalB, MISSING]) {
+      const response = await get(adminA.token, other, roster.path);
+      expect(response.status, JSON.stringify(response.body)).toBe(403);
+      expect(errorBody(response).code).toBe('forbidden');
+    }
+    expect(await viewsBy(adminA.userId)).toEqual([]);
+  });
+
+  it('audits a Platform Admin admins-roster read of a known and an unknown hospital; refuses the rest', async () => {
+    expect((await get(platform.token, hospitalA, 'admins')).status).toBe(200);
+    expect((await get(platform.token, MISSING, 'admins')).status).toBe(200);
+    expect(await viewsBy(platform.userId)).toEqual([
+      {
+        actorRole: 'admin',
+        hospitalId: hospitalA,
+        target: `hospital_admin_assignment:${hospitalA}`,
+        payload: { resource: 'hospital_admin_assignment', scope: 'one_hospital' },
+      },
+      {
+        actorRole: 'admin',
+        hospitalId: null,
+        target: `hospital_admin_assignment:${MISSING}`,
+        payload: { resource: 'hospital_admin_assignment', scope: 'unknown_hospital' },
+      },
+    ]);
+    const none = await seedAdminToken(harness, 'listnone', 'none');
+    for (const path of ['admins', 'doctor-employments', 'staff-affiliations']) {
+      const response = await get(none.token, hospitalA, path);
+      expect(response.status, path).toBe(403);
+      expect(errorBody(response).code).toBe('forbidden');
+    }
+    expect(await viewsBy(none.userId)).toEqual([]);
   });
 });

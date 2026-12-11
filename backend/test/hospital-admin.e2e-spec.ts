@@ -390,3 +390,101 @@ describe('clinics, locations and departments', () => {
     }
   });
 });
+
+/**
+ * Characterization of the D-02 access pattern for clinics, locations and
+ * departments (#283), recorded before the pattern is consolidated: every
+ * permission combination, with the audit row asserted in full.
+ */
+describe('#283 D-02 characterization — clinics, locations and departments access matrix', () => {
+  const MISSING = '00000000-0000-4000-8000-000000000000';
+  const kinds = [
+    { path: 'clinics', entity: 'clinic', create: () => ({ name: `Clinic ${tag()}` }), patch: { status: 'INACTIVE' } },
+    {
+      path: 'locations',
+      entity: 'hospital_location',
+      create: () => ({ name: `Site ${tag()}`, addressLine1: '1 Corniche Road', city: 'Alexandria', countryCode: 'eg' }),
+      patch: { city: 'Cairo' },
+    },
+    { path: 'departments', entity: 'hospital_department', create: () => ({ name: `Dept ${tag()}`, description: 'Cardiology' }), patch: { description: 'Refit' } },
+  ] as const;
+
+  const viewsBy = (actorId: string) =>
+    harness.prisma.auditEvent.findMany({
+      where: { actorId, eventType: 'hospital.operations_view' },
+      orderBy: { occurredAt: 'asc' },
+      select: { actorRole: true, hospitalId: true, target: true, payload: true },
+    });
+
+  it.each(kinds)('audits a Platform Admin $path list and get of one hospital, metadata only, and 404s an unknown hospital without an audit row', async (kind) => {
+    const a = await hospital(`A ${kind.path}`);
+    const adminA = await seedAdminToken(harness, `c283a${kind.path}`, { hospitalId: a });
+    const platform = await seedAdminToken(harness, `c283p${kind.path}`, { platform: true });
+    const base = `${API}/hospitals/${a}/${kind.path}`;
+    const row = dataOf<Row>(await request(harness.server).post(base).set(as(adminA.token)).send(kind.create()));
+
+    expect((await request(harness.server).get(base).set(as(platform.token))).status).toBe(200);
+    expect((await request(harness.server).get(`${base}/${row.id}`).set(as(platform.token))).status).toBe(200);
+    const expected = {
+      actorRole: 'admin',
+      hospitalId: a,
+      target: `${kind.entity}:${a}`,
+      payload: { resource: kind.entity, scope: 'one_hospital' },
+    };
+    expect(await viewsBy(platform.userId)).toEqual([expected, expected]);
+
+    // A nonexistent hospital is 404 for a Platform Admin (the 403 scope check passes
+    // for it), and nothing is audited: unlike the staffing rosters and the
+    // room/resource lists, which audit an unknown hospital as `unknown_hospital`.
+    const missing = await request(harness.server).get(`${API}/hospitals/${MISSING}/${kind.path}`).set(as(platform.token));
+    const missingGet = await request(harness.server).get(`${API}/hospitals/${MISSING}/${kind.path}/${MISSING}`).set(as(platform.token));
+    for (const response of [missing, missingGet]) {
+      expect(response.status, JSON.stringify(response.body)).toBe(404);
+      expect(errorBody(response)).toMatchObject({ code: 'not_found', message: 'Hospital not found' });
+    }
+    expect(await viewsBy(platform.userId)).toHaveLength(2);
+  });
+
+  it.each(kinds)('does not audit a Hospital Admin $path read of its own hospital; another hospital is 403, a nonexistent one 403, none audited', async (kind) => {
+    const a = await hospital(`OA ${kind.path}`);
+    const b = await hospital(`OB ${kind.path}`);
+    const adminA = await seedAdminToken(harness, `c283oa${kind.path}`, { hospitalId: a });
+    expect((await request(harness.server).get(`${API}/hospitals/${a}/${kind.path}`).set(as(adminA.token))).status).toBe(200);
+    for (const other of [b, MISSING]) {
+      const response = await request(harness.server).get(`${API}/hospitals/${other}/${kind.path}`).set(as(adminA.token));
+      expect(response.status, JSON.stringify(response.body)).toBe(403);
+      expect(errorBody(response).code).toBe('forbidden');
+    }
+    expect(await viewsBy(adminA.userId)).toEqual([]);
+  });
+
+  it.each(kinds)('refuses every write on $path to a Platform Admin, another hospital’s admin and an unscoped admin with 403 forbidden, before any hospital lookup', async (kind) => {
+    const a = await hospital(`W ${kind.path}`);
+    const b = await hospital(`WB ${kind.path}`);
+    const adminA = await seedAdminToken(harness, `c283wa${kind.path}`, { hospitalId: a });
+    const adminB = await seedAdminToken(harness, `c283wb${kind.path}`, { hospitalId: b });
+    const platform = await seedAdminToken(harness, `c283wp${kind.path}`, { platform: true });
+    const none = await seedAdminToken(harness, `c283wn${kind.path}`, 'none');
+    const row = dataOf<Row>(await request(harness.server).post(`${API}/hospitals/${a}/${kind.path}`).set(as(adminA.token)).send(kind.create()));
+
+    for (const who of [platform, adminB, none]) {
+      for (const hospitalId of [a, MISSING]) {
+        const base = `${API}/hospitals/${hospitalId}/${kind.path}`;
+        const created = await request(harness.server).post(base).set(as(who.token)).send(kind.create());
+        const patched = await request(harness.server).patch(`${base}/${row.id}`).set(as(who.token)).send(kind.patch);
+        for (const response of [created, patched]) {
+          expect(response.status, JSON.stringify(response.body)).toBe(403);
+          expect(errorBody(response).code).toBe('forbidden');
+        }
+      }
+    }
+    // Reads by the unscoped admin, a doctor and a patient are refused too.
+    const doctor = await seedDoctorToken(harness, `c283wd${kind.path}`);
+    for (const token of [none.token, doctor]) {
+      expect((await request(harness.server).get(`${API}/hospitals/${a}/${kind.path}`).set(as(token))).status).toBe(403);
+    }
+    // The own Hospital Admin writes; a nonexistent hospital is never reachable for a write (403, not 404).
+    expect((await request(harness.server).patch(`${API}/hospitals/${a}/${kind.path}/${row.id}`).set(as(adminA.token)).send(kind.patch)).status).toBe(200);
+    expect(await viewsBy(platform.userId)).toEqual([]);
+  });
+});

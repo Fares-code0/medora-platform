@@ -34,7 +34,7 @@ import {
   errorBody,
   fixtureHospital,
 } from './support/auth-app';
-import { as, cleanupAdmins, seedAdminToken } from './support/hospital-admin-fixture';
+import { as, cleanupAdmins, seedAdminToken, seedDoctorToken } from './support/hospital-admin-fixture';
 
 const ADMIN = '/api/v1/administration';
 const PREFIX = 'XH56 ';
@@ -577,5 +577,105 @@ describe('#56 D-02 — every Platform Admin cross-hospital read is audited', () 
     const ownSince = new Date();
     expect((await request(harness.server).get(`${API}/search?q=${term}&scope=admin`).set(as(adminA))).status).toBe(200);
     expect(await operationsViews(adminAUserId, ownSince)).toHaveLength(0);
+  });
+});
+
+/**
+ * Characterization of the D-02 access pattern for rooms and resources (#283),
+ * recorded before the pattern is consolidated into one helper: every
+ * permission combination, with the audit row asserted in full.
+ */
+describe('#283 D-02 characterization — rooms and resources access matrix', () => {
+  const unique = () => randomUUID().slice(0, 8);
+  const kinds = [
+    { path: '/rooms', entity: 'room', body: () => ({ name: `${PREFIX}room ${unique()}`, kind: 'consultation', capacity: 2, departmentId: catalogue }) },
+    {
+      path: '/resources',
+      entity: 'resource',
+      body: () => ({ name: `${PREFIX}resource ${unique()}`, category: 'Consumables', location: 'Store', quantity: 10, reorderLevel: 2 }),
+    },
+  ] as const;
+
+  const viewIds = async (actorId: string, target: string): Promise<Set<string>> =>
+    new Set(
+      (
+        await harness.prisma.auditEvent.findMany({
+          where: { actorId, eventType: 'hospital.operations_view', target },
+          select: { id: true },
+        })
+      ).map((row) => row.id),
+    );
+  /** The `operations_view` rows for `target` that `act` wrote, nothing else. */
+  const newViews = async (actorId: string, target: string, act: () => Promise<void>) => {
+    const before = await viewIds(actorId, target);
+    await act();
+    const rows = await harness.prisma.auditEvent.findMany({
+      where: { actorId, eventType: 'hospital.operations_view', target },
+      select: { id: true, actorRole: true, hospitalId: true, target: true, payload: true },
+    });
+    return rows.filter((row) => !before.has(row.id)).map(({ id: _id, ...row }) => row);
+  };
+  const get = (token: string, path: string, query = '') => request(harness.server).get(`${ADMIN}${path}${query}`).set(as(token));
+
+  it.each(kinds)('audits a Platform Admin $path read of one known hospital: hospitalId, target, resource and one_hospital', async (kind) => {
+    const rows = await newViews(platformUserId, `${kind.entity}:${hospitalB}`, async () => {
+      expect((await get(platform, kind.path, `?hospitalId=${hospitalB}`)).status).toBe(200);
+    });
+    expect(rows).toEqual([
+      { actorRole: 'admin', hospitalId: hospitalB, target: `${kind.entity}:${hospitalB}`, payload: { resource: kind.entity, scope: 'one_hospital' } },
+    ]);
+  });
+
+  it.each(kinds)('audits a Platform Admin $path read without hospitalId as all_hospitals, with no hospital on the row', async (kind) => {
+    const rows = await newViews(platformUserId, `${kind.entity}:all`, async () => {
+      expect((await get(platform, kind.path)).status).toBe(200);
+    });
+    expect(rows).toEqual([
+      { actorRole: 'admin', hospitalId: null, target: `${kind.entity}:all`, payload: { resource: kind.entity, scope: 'all_hospitals' } },
+    ]);
+  });
+
+  it.each(kinds)('answers a Platform Admin $path read of a nonexistent hospital 200 empty, audited FK-safe as unknown_hospital', async (kind) => {
+    const rows = await newViews(platformUserId, `${kind.entity}:${MISSING}`, async () => {
+      const response = await get(platform, kind.path, `?hospitalId=${MISSING}`);
+      expect(response.status).toBe(200);
+      expect(dataOf<unknown[]>(response)).toEqual([]);
+    });
+    expect(rows).toEqual([
+      { actorRole: 'admin', hospitalId: null, target: `${kind.entity}:${MISSING}`, payload: { resource: kind.entity, scope: 'unknown_hospital' } },
+    ]);
+  });
+
+  it.each(kinds)('does not audit a Hospital Admin $path read: own hospital, or a filter naming another hospital (empty, not 403)', async (kind) => {
+    const since = new Date();
+    const own = await get(adminA, kind.path);
+    const narrowed = await get(adminA, kind.path, `?hospitalId=${hospitalA}`);
+    const other = await get(adminA, kind.path, `?hospitalId=${hospitalB}`);
+    expect([own.status, narrowed.status, other.status]).toEqual([200, 200, 200]);
+    expect(dataOf<unknown[]>(other)).toEqual([]);
+    const events = await harness.prisma.auditEvent.count({
+      where: { actorId: adminAUserId, eventType: 'hospital.operations_view', occurredAt: { gte: new Date(since.getTime() - 5_000) } },
+    });
+    expect(events).toBe(0);
+  });
+
+  it.each(kinds)('refuses an administrator with no scope and a doctor on $path, read and write, with 403 forbidden and no audit row', async (kind) => {
+    const none = await seedAdminToken(harness, `xh283-none-${kind.entity}`, 'none');
+    const doctor = await seedDoctorToken(harness, `xh283-doctor-${kind.entity}`);
+    const since = new Date();
+    for (const token of [none.token, doctor]) {
+      const read = await get(token, kind.path);
+      const write = await request(harness.server).post(`${ADMIN}${kind.path}`).set(as(token)).send(kind.body());
+      for (const response of [read, write]) {
+        expect(response.status, JSON.stringify(response.body)).toBe(403);
+        // An unscoped administrator is refused by the route's scope check; a
+        // doctor without clinical standing by the standing gate before it.
+        expect(errorBody(response).code).toBe(token === doctor ? 'clinical_standing_required' : 'forbidden');
+      }
+    }
+    const events = await harness.prisma.auditEvent.count({
+      where: { actorId: none.userId, eventType: 'hospital.operations_view', occurredAt: { gte: new Date(since.getTime() - 5_000) } },
+    });
+    expect(events).toBe(0);
   });
 });

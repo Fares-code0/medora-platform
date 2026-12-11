@@ -538,3 +538,45 @@ describe('F-08 — the masked patient directory is the administrator’s scope',
     expect([0, -403]).toContain(await directory(unscoped));
   });
 });
+
+/**
+ * Characterization of the D-02 access pattern for the administration search
+ * (#283), recorded before the pattern is consolidated: who is audited, with the
+ * row asserted in full, and who is not.
+ */
+describe('#283 D-02 characterization — the administration search audit', () => {
+  const operationsViews = async (email: string) => {
+    const user = await harness.prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } });
+    return harness.prisma.auditEvent.findMany({
+      where: { actorId: user.id, eventType: 'hospital.operations_view' },
+      select: { actorRole: true, hospitalId: true, target: true, payload: true },
+    });
+  };
+  const adminSearch = (token: string) => request(harness.server).get(`${SEARCH}?q=Room ${UNIQUE}&scope=admin`).set(as(token));
+
+  it('audits each Platform Admin search once: all hospitals, no hospital on the row, no search term', async () => {
+    const email = testEmail('search-audit-platform');
+    const token = await signUpAdmin('search-audit-platform');
+    expect((await adminSearch(token)).status).toBe(200);
+    expect((await adminSearch(token)).status).toBe(200);
+    const rows = await operationsViews(email);
+    const expected = {
+      actorRole: 'admin',
+      hospitalId: null,
+      target: 'admin_search:all',
+      payload: { resource: 'admin_search', scope: 'all_hospitals' },
+    };
+    expect(rows).toEqual([expected, expected]);
+    expect(JSON.stringify(rows)).not.toContain(UNIQUE);
+  });
+
+  it('does not audit a Hospital Admin search, nor one by an administrator with no scope', async () => {
+    const hospitalAdmin = await signUpAdmin('search-audit-hospital', { hospitalId: mineHospital });
+    const unscoped = await signUpAdmin('search-audit-unscoped', 'none');
+    expect((await adminSearch(hospitalAdmin)).status).toBe(200);
+    const refusedOrEmpty = await adminSearch(unscoped);
+    expect([200, 403]).toContain(refusedOrEmpty.status);
+    expect(await operationsViews(testEmail('search-audit-hospital'))).toEqual([]);
+    expect(await operationsViews(testEmail('search-audit-unscoped'))).toEqual([]);
+  });
+});
