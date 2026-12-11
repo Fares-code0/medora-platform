@@ -1,4 +1,5 @@
 import request from 'supertest';
+import type { Prisma } from '../src/generated/prisma/client';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { MAX_OPEN_FUTURE_APPOINTMENTS } from '../src/modules/appointments/services/patient-appointment.policy';
@@ -26,6 +27,27 @@ import { createPatientRecords, destroyPatientRecords, type PatientRecord } from 
  * DIFFERENT doctors at the boundary cannot both pass.
  */
 vi.setConfig({ testTimeout: 120_000 });
+
+/**
+ * Fixture-only (call after `SET LOCAL session_replication_role = replica`):
+ * moves an appointment to a past instant that cannot overlap any other row of
+ * its doctor (`appointments_no_overlap`). The instant is derived, not random:
+ * one hour before the doctor's earliest appointment, and never later than
+ * 3000 minutes ago. Movers of the same doctor take turns on a transaction-level
+ * advisory lock, so each sees the previous mover's committed row.
+ */
+async function movePastCollisionFree(tx: Prisma.TransactionClient, appointmentId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('open-cap-past:' || doctor_id::text, 0)) FROM appointments WHERE id = ${appointmentId}::uuid`;
+  await tx.$executeRaw`
+    UPDATE appointments a
+       SET starts_at = p.t, ends_at = p.t + interval '30 minutes'
+      FROM (
+        SELECT least(now() - interval '3000 minutes', min(o.starts_at)) - interval '60 minutes' AS t
+          FROM appointments o
+         WHERE o.doctor_id = (SELECT doctor_id FROM appointments WHERE id = ${appointmentId}::uuid)
+      ) p
+     WHERE a.id = ${appointmentId}::uuid`;
+}
 
 let harness: AuthHarness;
 let doctorA: DoctorSession; // hospital a
@@ -157,8 +179,7 @@ describe('patient self-booking', () => {
     await harness.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
       await tx.$executeRaw`UPDATE appointments SET status = 'completed' WHERE id = ${rows[0]!.id}::uuid`;
-      const past = new Date(Date.now() - (3_000 + Math.floor(Math.random() * 200_000)) * 60_000);
-      await tx.$executeRaw`UPDATE appointments SET starts_at = ${past}::timestamptz, ends_at = ${past}::timestamptz + interval '30 minutes' WHERE id = ${rows[1]!.id}::uuid`;
+      await movePastCollisionFree(tx, rows[1]!.id);
     });
     const open = await openCount(me);
     expect(open).toBeLessThan(MAX);
@@ -281,8 +302,7 @@ describe("the doctor's reschedule of a past, never-closed appointment", () => {
     });
     await harness.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET LOCAL session_replication_role = replica`;
-      const past = new Date(Date.now() - (3_000 + Math.floor(Math.random() * 200_000)) * 60_000);
-      await tx.$executeRaw`UPDATE appointments SET starts_at = ${past}::timestamptz, ends_at = ${past}::timestamptz + interval '30 minutes' WHERE id = ${row.id}::uuid`;
+      await movePastCollisionFree(tx, row.id);
     });
     return id;
   }
