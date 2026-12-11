@@ -66,6 +66,7 @@ import {
 } from '../../../shared/audit';
 import { PatientScopeService, principalOf, TenantContextResolver } from '../../../shared/authz';
 import { isUniqueViolation, runAsSystem } from '../../../shared/database';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { maskPatientIdentity, type MaskedIdentity } from '../../../shared/phi';
 import { bloodTypeToWire, genderToWire } from '../dto/clinical-enums';
 import {
@@ -434,8 +435,13 @@ export class PatientService {
       // audit row is that ownership's evidence, so it is written in the same
       // transaction, through the throwing writer: no chart without its row,
       // no row without its chart.
-      (tx) =>
-        this.disclosures.recordIn(tx, {
+      //
+      // D-06: the Idempotency-Key, when one was sent, is marked applied in
+      // the same commit, so a retry after that commit can never register a
+      // second identity. No body: the view is built after the commit, and
+      // the interceptor stores it then.
+      async (tx) => {
+        await this.disclosures.recordIn(tx, {
           action: 'patient.create',
           actor: { userId: user.id, role: user.role },
           entityType: 'patient',
@@ -451,7 +457,9 @@ export class PatientService {
             medicalRecordOpened: true,
             careAssignment: 'primary',
           },
-        }),
+        });
+        await commitIdempotencyWithin(tx);
+      },
     );
 
     await this.activity.record({

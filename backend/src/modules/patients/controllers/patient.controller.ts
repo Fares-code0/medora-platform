@@ -23,6 +23,7 @@ import {
 } from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, HospitalScope, PhiRead } from '../../../shared/authz';
+import { Idempotent } from '../../../shared/idempotency';
 import type { MaskedIdentity } from '../../../shared/phi';
 import type {
   PatientAlertView,
@@ -118,7 +119,14 @@ export class PatientController {
     sendCsv(response, await this.patients.export(user, query));
   }
 
-  /** API §4.2 — register a patient, and assign them to the registering doctor. */
+  /**
+   * API §4.2 — register a patient, and assign them to the registering doctor.
+   *
+   * `Idempotency-Key` (optional, ADR-014): each call mints a new `PT-…`
+   * handle and MRN, so a retried registration would otherwise be a second
+   * identity for the same person.
+   */
+  @Idempotent()
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(
@@ -257,6 +265,7 @@ export class PatientController {
     return this.patients.alerts(user, patientId, includeResolved !== 'true');
   }
 
+  @Idempotent()
   @Post(':patientId/alerts')
   @HttpCode(HttpStatus.CREATED)
   addAlert(
