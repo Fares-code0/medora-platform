@@ -670,6 +670,22 @@ export const hospitalAdminNavigation: NavigationConfig = {
         },
         {
           /*
+           * Rooms and resources (#120): hospital-owned since backend #260.
+           * The API asks only for the admin role, so no capability gates them.
+           */
+          id: 'rooms',
+          labelKey: 'nav.rooms',
+          icon: DoorOpen,
+          path: routes.hospitalAdmin.rooms,
+        },
+        {
+          id: 'resources',
+          labelKey: 'nav.resources',
+          icon: Package,
+          path: routes.hospitalAdmin.resources,
+        },
+        {
+          /*
            * Staffing (#120 Part B): doctor employments (`doctors.manage`) and
            * staff affiliations (`roles.manage`). No single capability gates
            * the page; it shows each part for its own and explains a missing one.

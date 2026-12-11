@@ -9,14 +9,21 @@ import {
 } from '@/api/http';
 import type { MessageKey } from '@/i18n';
 
+import type { OperationalListQuery } from '../rooms/rooms';
+
 /**
  * Resources over HTTP: API section 18 (M23.2),
- * `backend/src/modules/administration/controllers/administration.controller.ts`
- * (class `@Roles('admin')`, no `@HospitalScope`; one platform table).
+ * `backend/src/modules/administration/controllers/administration.controller.ts`.
+ *
+ * Resources are hospital-owned (D-02, ADR-061 §10 item 40; backend #260),
+ * with the same rule as rooms (`../rooms/rooms.ts`): a Hospital Admin manages
+ * its own hospital's; a Platform Admin only lists, across hospitals or
+ * narrowed by `?hospitalId=`, and every write answers 403. Rows carry no
+ * hospital id.
  *
  * | Port method | Endpoint                                       |
  * | ----------- | ---------------------------------------------- |
- * | `list`      | `GET /administration/resources` (bare array)   |
+ * | `list`      | `GET /administration/resources[?hospitalId=]`  |
  * | `create`    | `POST /administration/resources` (201)         |
  * | `update`    | `PATCH /administration/resources/:id`          |
  * | `remove`    | `DELETE /administration/resources/:id` (204)   |
@@ -35,7 +42,12 @@ export const RESOURCE_STATUS_KEY: Record<LiveResourceStatus, MessageKey> = {
   out: 'admin.resources.status.out',
 };
 
-export const RESOURCE_LIMITS = { name: 120, category: 80, location: 120, count: 2_147_483_647 } as const;
+export const RESOURCE_LIMITS = {
+  name: 120,
+  category: 80,
+  location: 120,
+  count: 2_147_483_647,
+} as const;
 
 export interface LiveResource {
   readonly id: string;
@@ -59,7 +71,7 @@ export interface NewResource {
 export type ResourceChanges = Partial<NewResource>;
 
 export interface ResourcesService {
-  list(): Promise<readonly LiveResource[]>;
+  list(query?: OperationalListQuery): Promise<readonly LiveResource[]>;
   create(draft: NewResource): Promise<LiveResource>;
   update(id: string, changes: ResourceChanges): Promise<LiveResource>;
   remove(id: string): Promise<void>;
@@ -97,7 +109,13 @@ export function isCount(value: number): boolean {
 const PATH = '/administration/resources';
 
 export const httpResourcesService: ResourcesService = {
-  list: async () => toResources(await apiClient.get(PATH)),
+  list: async (query = {}) =>
+    toResources(
+      await apiClient.get(
+        PATH,
+        query.hospitalId === undefined ? undefined : { hospitalId: query.hospitalId },
+      ),
+    ),
   create: async (draft) => toResourceRow(await apiClient.post(PATH, draft)),
   update: async (id, changes) =>
     toResourceRow(await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes)),
@@ -107,5 +125,8 @@ export const httpResourcesService: ResourcesService = {
 };
 
 export const resourceKeys = {
+  /** Prefix of every resources list; invalidating it refreshes each filter. */
   list: ['admin', 'resources', 'live'] as const,
+  filtered: (hospitalId: string | null) =>
+    ['admin', 'resources', 'live', hospitalId ?? 'all'] as const,
 };

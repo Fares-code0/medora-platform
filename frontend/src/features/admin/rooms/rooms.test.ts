@@ -24,6 +24,13 @@ function view(overrides: Record<string, unknown> = {}) {
 }
 
 describe('httpRoomsService', () => {
+  it('sends ?hospitalId= only when a hospital is asked for (#260)', async () => {
+    const api = stubApi({ 'GET /administration/rooms': () => envelope([]) });
+    await httpRoomsService.list();
+    await httpRoomsService.list({ hospitalId: 'h-1' });
+    expect(api.requests.map((request) => request.query.get('hospitalId'))).toEqual([null, 'h-1']);
+  });
+
   it('lists and reads a null note as empty', async () => {
     stubApi({ 'GET /administration/rooms': () => envelope([view()]) });
     expect((await httpRoomsService.list())[0]).toEqual({ ...view(), note: '' });

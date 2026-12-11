@@ -272,7 +272,9 @@ const hospitalAdminWorkspace: RouteObject = {
                   children: [
                     {
                       path: 'patients',
-                      handle: { titleKey: 'hospitalAdmin.nav.accountLinking' } satisfies RouteHandle,
+                      handle: {
+                        titleKey: 'hospitalAdmin.nav.accountLinking',
+                      } satisfies RouteHandle,
                       lazy: async () => {
                         const { HospitalAccountLinkingPage } =
                           await import('./HospitalAccountLinkingPage');
@@ -282,6 +284,30 @@ const hospitalAdminWorkspace: RouteObject = {
                   ],
                 },
               ],
+            },
+            // Rooms and resources (#120): hospital-owned since backend #260
+            // (D-02). The same live boards the platform tier shows read-only,
+            // mounted in the scope that manages them. The routes are
+            // `@Roles('admin')` + `@HospitalScope()` and ask for no capability,
+            // so no guard beyond the admin role; the server confines every
+            // read and write to this administrator's own hospital.
+            {
+              path: 'rooms',
+              handle: { titleKey: 'admin.section.rooms' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveRoomsSection } =
+                  await import('@/features/admin/rooms/LiveRoomsSection');
+                return { Component: () => <LiveRoomsSection scope="hospital" /> };
+              },
+            },
+            {
+              path: 'resources',
+              handle: { titleKey: 'admin.section.resources' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveResourcesSection } =
+                  await import('@/features/admin/resources/LiveResourcesSection');
+                return { Component: () => <LiveResourcesSection scope="hospital" /> };
+              },
             },
             // Staffing (#120 Part B): employments and affiliations at this hospital.
             hospitalAdminStaffingRoute,
@@ -395,9 +421,8 @@ const receptionWorkspace = staffWorkspace(
           path: 'appointments',
           handle: { titleKey: 'nav.appointments' } satisfies RouteHandle,
           lazy: async () => {
-            const { AppointmentOversightSection } = await import(
-              '@/features/admin/appointments/AppointmentOversightSection'
-            );
+            const { AppointmentOversightSection } =
+              await import('@/features/admin/appointments/AppointmentOversightSection');
             return { Component: AppointmentOversightSection };
           },
         },

@@ -36,8 +36,8 @@ authorization boundary; the route guard only shapes the screen.
 | `/admin/shifts` | Shifts | Live | `GET`/`POST`/`DELETE /administration/shifts`. No PATCH, so the planner's day cells are read-only; to change one, remove and assign again. |
 | `/admin/schedule` | Schedule | Live | `GET`/`PUT /administration/working-days`. The PUT replaces all seven days, so each save re-reads the week and changes one day. The table is global (no `hospital_id`); last write wins. |
 | `/admin/holidays` | Holidays | Live | `GET`/`POST`/`DELETE /administration/holidays` (no PATCH, so there is no Edit live). |
-| `/admin/rooms` | Rooms | Live | `/administration/rooms` (list, create, patch, delete). Needs a department (`departmentId` is required). |
-| `/admin/resources` | Resources | Live | `/administration/resources` (list, create, patch, delete). Stock status is derived by the server and never sent. |
+| `/admin/rooms` | Rooms | Live (read-only) | `GET /administration/rooms`, every hospital's rooms (audited), filterable by `?hospitalId=` from `GET /hospitals`. Rooms belong to one hospital since backend #260 (D-02): a Platform Admin's create, patch and delete answer 403, so the platform tier offers none. They are managed at `/hospital-admin/rooms` (list, create, patch, delete; needs a department). Rows carry no `hospitalId`. |
+| `/admin/resources` | Resources | Live (read-only) | `GET /administration/resources`, every hospital's stock (audited), filterable by `?hospitalId=`. Hospital-owned since backend #260 (D-02); managed at `/hospital-admin/resources` (list, create, patch, delete). Stock status is derived by the server and never sent. Rows carry no `hospitalId`. |
 | `/admin/announcements` | Announcements | Live | `/administration/announcements`. |
 | `/admin/policies` | Policies | Live | `/administration/policies`; the server owns `version`. |
 | `/admin/templates` | Templates | Live | `/administration/document-templates`. The API has no template body or updated-at, so neither is shown. |

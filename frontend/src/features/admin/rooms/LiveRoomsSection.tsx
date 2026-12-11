@@ -22,6 +22,7 @@ import { ROOM_STATUS_KIND } from '../administration.meta';
 import { AsyncSection, Overline } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 import { departmentKeys, httpDepartmentsService } from '../departments/departments';
+import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
 
 import {
@@ -36,17 +37,25 @@ import {
   type LiveRoomKind,
   type LiveRoomStatus,
   type NewRoom,
+  type OperationalScope,
   type RoomChanges,
 } from './rooms';
 
 /**
  * Rooms, live: `GET/POST/PATCH/DELETE /administration/rooms`.
  *
- * The list is the whole collection, so search and the kind and status
- * filters are honest client-side. A room belongs to a department, which the
- * server requires and checks (422 "No such department"). The status is
- * editable on the card itself, because turning a room over is the action
- * this board exists for.
+ * Rooms are hospital-owned (D-02; backend #260), so the board has two scopes:
+ * - `hospital` (the Hospital Admin workspace): the hospital's own rooms, with
+ *   add, edit, the status set on the card, and delete. The server assigns the
+ *   hospital; nothing here sends one.
+ * - `platform` (`/admin`): read-only. A Platform Admin may read every
+ *   hospital's rooms (audited) but every write answers 403, so no write
+ *   control is offered. The rows carry no hospital id; a hospital filter
+ *   (`?hospitalId=`) is how the list is narrowed to one.
+ *
+ * The list is the whole collection for its scope, so search and the kind and
+ * status filters are honest client-side. A room belongs to a department,
+ * which the server requires and checks (422 "No such department").
  */
 
 interface FormState {
@@ -69,12 +78,17 @@ const EMPTY_FORM: FormState = {
 
 type FieldErrors = Partial<Record<'name' | 'capacity' | 'note' | 'departmentId', string>>;
 
-export function LiveRoomsSection() {
+export function LiveRoomsSection({ scope = 'platform' }: { scope?: OperationalScope }) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const canWrite = scope === 'hospital';
+  const [hospitalId, setHospitalId] = useState<string | null>(null);
 
-  const query = useQuery({ queryKey: roomKeys.list, queryFn: () => service.list() });
+  const query = useQuery({
+    queryKey: roomKeys.filtered(hospitalId),
+    queryFn: () => service.list(hospitalId === null ? {} : { hospitalId }),
+  });
   const departments = useQuery({
     queryKey: departmentKeys.list,
     queryFn: () => httpDepartmentsService.list(),
@@ -260,12 +274,15 @@ export function LiveRoomsSection() {
     <SectionShell
       slug="rooms"
       actions={
-        <Button leadingIcon={Plus} onClick={openCreate}>
-          {t('admin.rooms.new')}
-        </Button>
+        canWrite ? (
+          <Button leadingIcon={Plus} onClick={openCreate}>
+            {t('admin.rooms.new')}
+          </Button>
+        ) : undefined
       }
       toolbar={
         <>
+          {canWrite ? null : <PlatformHospitalFilter value={hospitalId} onChange={setHospitalId} />}
           <ToolbarGrow>
             <SearchInput
               value={search}
@@ -305,6 +322,9 @@ export function LiveRoomsSection() {
         onRetry={() => void query.refetch()}
       >
         <div className="flex flex-col gap-4">
+          {canWrite ? null : (
+            <p className="text-caption text-text-secondary">{t('admin.rooms.platformReadOnly')}</p>
+          )}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {ROOM_STATUSES.map((key) => (
               <div
@@ -362,32 +382,34 @@ export function LiveRoomsSection() {
                   {room.note === '' ? null : (
                     <p className="text-caption text-text-secondary">{room.note}</p>
                   )}
-                  <div className="flex items-center gap-1">
-                    <Select
-                      options={ROOM_STATUSES.map((value) => ({
-                        value,
-                        label: t(ROOM_STATUS_KEY[value]),
-                      }))}
-                      value={room.status}
-                      onChange={(next) => setRoomStatus(room, next as LiveRoomStatus)}
-                      aria-label={t('admin.rooms.status.set.aria', { name: room.name })}
-                      containerClassName="flex-1"
-                    />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      leadingIcon={Pencil}
-                      aria-label={t('admin.rooms.edit.aria', { name: room.name })}
-                      onClick={() => openEdit(room)}
-                    />
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      leadingIcon={Trash2}
-                      aria-label={t('admin.rooms.remove.aria', { name: room.name })}
-                      onClick={() => setPendingDelete(room)}
-                    />
-                  </div>
+                  {canWrite ? (
+                    <div className="flex items-center gap-1">
+                      <Select
+                        options={ROOM_STATUSES.map((value) => ({
+                          value,
+                          label: t(ROOM_STATUS_KEY[value]),
+                        }))}
+                        value={room.status}
+                        onChange={(next) => setRoomStatus(room, next as LiveRoomStatus)}
+                        aria-label={t('admin.rooms.status.set.aria', { name: room.name })}
+                        containerClassName="flex-1"
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        leadingIcon={Pencil}
+                        aria-label={t('admin.rooms.edit.aria', { name: room.name })}
+                        onClick={() => openEdit(room)}
+                      />
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        leadingIcon={Trash2}
+                        aria-label={t('admin.rooms.remove.aria', { name: room.name })}
+                        onClick={() => setPendingDelete(room)}
+                      />
+                    </div>
+                  ) : null}
                 </article>
               ))}
             </div>

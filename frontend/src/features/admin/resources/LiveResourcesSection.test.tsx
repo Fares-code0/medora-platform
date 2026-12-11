@@ -4,7 +4,9 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { envelope, json, stubApi } from '@/test/api-stub';
+import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
+
+import type { OperationalScope } from '../rooms/rooms';
 
 import { LiveResourcesSection } from './LiveResourcesSection';
 
@@ -34,12 +36,13 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderSection() {
+/** Writes belong to the hospital tier since #260; the CRUD cases mount it there. */
+function renderSection(scope: OperationalScope = 'hospital') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveResourcesSection />
+        <LiveResourcesSection scope={scope} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -214,5 +217,63 @@ describe('LiveResourcesSection', () => {
     await waitFor(() =>
       expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Resource deleted' }),
     );
+  });
+});
+
+/**
+ * Backend #260 (D-02): a Platform Admin reads every hospital's resources
+ * (audited) and may filter by `?hospitalId=`, but every write answers 403.
+ * The platform tier offers no write it cannot make.
+ */
+describe('LiveResourcesSection on the platform tier', () => {
+const NILE = {
+  id: '6f1c1f0e-1d0a-4b1e-9a51-0c1f3c0a0001',
+  publicId: 'hsp_nile',
+  name: 'Nile General',
+  legalName: null,
+  status: 'ACTIVE',
+  timezone: 'Africa/Cairo',
+  phone: null,
+  email: null,
+  createdAt: '2026-11-01T08:00:00.000Z',
+  updatedAt: '2026-12-01T08:00:00.000Z',
+};
+
+  it('is read-only: no add, edit, status or delete control, and says why', async () => {
+    stubApi({ 'GET /administration/resources': () => envelope([row()]) });
+    renderSection('platform');
+    await screen.findByText('Gauze', {}, LOAD);
+    expect(screen.getByText(/Resources belong to a hospital/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add resource' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit Gauze' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete Gauze' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Increase Gauze' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Decrease Gauze' })).not.toBeInTheDocument();
+  });
+
+  it('narrows the list to one hospital with ?hospitalId=', async () => {
+    const api = stubApi({
+      'GET /administration/resources': () => envelope([row()]),
+      'GET /hospitals': () => pageOf([NILE]),
+    });
+    renderSection('platform');
+    await screen.findByText('Gauze', {}, LOAD);
+    const reads = () => api.requests.filter((request) => request.path === '/administration/resources');
+    expect(reads()[0]?.query.get('hospitalId')).toBeNull();
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Filter by hospital' }, LOAD));
+    await userEvent.click(await screen.findByRole('option', { name: 'Nile General' }));
+    await waitFor(() =>
+      expect(reads().some((request) => request.query.get('hospitalId') === NILE.id)).toBe(true),
+    );
+  });
+
+  it('offers no filter when the hospitals cannot be read, and still lists', async () => {
+    stubApi({
+      'GET /administration/resources': () => envelope([row()]),
+      'GET /hospitals': () => json({ code: 'forbidden' }, 403),
+    });
+    renderSection('platform');
+    await screen.findByText('Gauze', {}, LOAD);
+    expect(screen.queryByRole('combobox', { name: 'Filter by hospital' })).not.toBeInTheDocument();
   });
 });
