@@ -102,6 +102,67 @@ export function serializeLoggedError(value: unknown): unknown {
 }
 
 /**
+ * Every `Error` in a log call's arguments, replaced by its description —
+ * the same reach as `maskLogArguments` (`redaction.ts`): an argument, and a
+ * value of the merge object or of a plain object or array directly inside
+ * it. Runs in pino's `logMethod` hook, before pino reads the arguments.
+ *
+ * Two ways an error bypassed `describeError` while only the `err`
+ * serialiser applied it (#55, ADR-061 §3 item 11, engineering review
+ * 2026-12-11):
+ *
+ *  - **The line's `msg`.** Given `logger.error(error)` or
+ *    `logger.error({ err: error })` with no message, pino writes the raw
+ *    `error.message` as the line's `msg` — after the hook, past the
+ *    serialiser — so a handle in it reached the log in clear, and a Prisma
+ *    error's message (withheld from `err`) was written there in full. An
+ *    argument that is an `Error` becomes `{ err: <description> }`, so the
+ *    `msg` pino derives is the masked message, or none for Prisma.
+ *  - **Any other key.** Only `err` has a serialiser. An error logged as
+ *    `{ error }`, `{ cause }` or `{ data: { err } }` was written with every
+ *    enumerable property — a Prisma error's `meta.driverAdapterError.cause`,
+ *    which quotes the value Postgres refused.
+ *
+ * The caller's objects are copied, never mutated, and when no error is
+ * present the caller's own argument list is returned. Never throws.
+ */
+export function describeLoggedErrors(args: readonly unknown[]): readonly unknown[] {
+  try {
+    let out: unknown[] | undefined;
+    args.forEach((arg, index) => {
+      const described = arg instanceof Error ? { err: describeError(arg) } : describeNested(arg, 1);
+      if (described !== arg) (out ??= [...args])[index] = described;
+    });
+    return out ?? args;
+  } catch {
+    return args;
+  }
+}
+
+function describeNested(value: unknown, depth: number): unknown {
+  if (value instanceof Error) return describeError(value);
+  if (depth < 0 || typeof value !== 'object' || value === null) return value;
+
+  if (Array.isArray(value)) {
+    let copy: unknown[] | undefined;
+    value.forEach((entry: unknown, index) => {
+      const described = describeNested(entry, depth - 1);
+      if (described !== entry) (copy ??= [...(value as unknown[])])[index] = described;
+    });
+    return copy ?? value;
+  }
+  const proto: unknown = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return value;
+
+  let copy: Record<string, unknown> | undefined;
+  for (const [key, entry] of Object.entries(value)) {
+    const described = describeNested(entry, depth - 1);
+    if (described !== entry) (copy ??= { ...(value as Record<string, unknown>) })[key] = described;
+  }
+  return copy ?? value;
+}
+
+/**
  * The frames of a stack, without its first line.
  *
  * `Error.prototype.stack` **begins with `Name: message`**, so withholding
