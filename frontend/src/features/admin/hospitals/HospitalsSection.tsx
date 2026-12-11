@@ -111,6 +111,9 @@ export function HospitalsSection() {
       await queryClient.invalidateQueries({ queryKey: hospitalsKeys.root });
       setSelectedId(hospital.id);
     },
+    // A failed create may still have been applied (see `writeOutcomeUnknown`):
+    // re-read, so the list shows the truth before anyone tries again.
+    onError: () => queryClient.invalidateQueries({ queryKey: hospitalsKeys.root }),
   });
 
   const filtering = q.length > 0 || status !== 'all';
@@ -253,6 +256,10 @@ export function HospitalsSection() {
       >
         {selectedId === null ? null : (
           <HospitalDetail
+            // Keyed by hospital: an edit or status dialog opened for one
+            // hospital must never survive a switch to another (after a
+            // create opens the new one) and save to it.
+            key={selectedId}
             hospitalId={selectedId}
             canManage={canManage}
             canManageAdmins={service.writable && can('roles.manage')}
@@ -301,12 +308,20 @@ function HospitalDetail({
     await queryClient.invalidateQueries({ queryKey: [...hospitalsKeys.root, 'list'] });
   };
 
+  /** A failed write may still have been applied: re-read this hospital and the lists. */
+  const reread = () =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: hospitalsKeys.detail(hospitalId) }),
+      queryClient.invalidateQueries({ queryKey: [...hospitalsKeys.root, 'list'] }),
+    ]);
+
   const update = useMutation({
     mutationFn: (changes: HospitalChanges) => service.update(hospitalId, changes),
     onSuccess: async (hospital) => {
       setEditing(null);
       await saved(hospital, 'admin.hospitals.toast.updated');
     },
+    onError: reread,
   });
 
   const statusChange = useMutation({
@@ -316,6 +331,7 @@ function HospitalDetail({
       setChangingStatus(false);
       await saved(hospital, 'admin.hospitals.toast.statusChanged');
     },
+    onError: reread,
   });
 
   const current = detail.data;
@@ -327,7 +343,10 @@ function HospitalDetail({
   return (
     <AsyncSection
       isLoading={detail.isLoading}
-      isError={detail.isError}
+      // Only a hospital never read is an error state. A failed background
+      // re-read keeps what was shown, so an open dialog (and the reason typed
+      // into it) is not torn down mid-write.
+      isError={detail.isError && detail.data === undefined}
       error={detail.error}
       onRetry={() => void detail.refetch()}
     >

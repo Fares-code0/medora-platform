@@ -10,6 +10,7 @@ import {
   hospitalToForm,
   hospitalUpdateBody,
   reasonError,
+  writeOutcomeUnknown,
   toHospital,
   toHospitalAdmin,
   validateHospitalForm,
@@ -152,5 +153,28 @@ describe('toHospitalAdmin (#121)', () => {
       revokedAt: null,
       active: true,
     });
+  });
+});
+
+describe('writeOutcomeUnknown (#121 post-merge)', () => {
+  const api = (fields: Record<string, unknown>) =>
+    Object.assign(new Error('API error'), fields);
+
+  it('is unknown when the write may have been applied', () => {
+    expect(writeOutcomeUnknown(api({ kind: 'network' }))).toBe(true);
+    expect(
+      writeOutcomeUnknown(api({ kind: 'server', code: 'malformed_response', ref: 'hospital' })),
+    ).toBe(true);
+    expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-502' }))).toBe(true);
+    expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-504' }))).toBe(true);
+  });
+
+  it('is known for a refusal or the API\'s own failure', () => {
+    expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'ERR-7F3A' }))).toBe(false);
+    expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-500' }))).toBe(false);
+    expect(writeOutcomeUnknown(api({ kind: 'server', ref: 'HTTP-503' }))).toBe(false);
+    expect(writeOutcomeUnknown(api({ kind: 'conflict', detail: 'x' }))).toBe(false);
+    expect(writeOutcomeUnknown(api({ kind: 'validation', fieldErrors: {} }))).toBe(false);
+    expect(writeOutcomeUnknown(new Error('not an API error'))).toBe(false);
   });
 });

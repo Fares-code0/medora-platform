@@ -4,9 +4,8 @@ import { Alert } from '@/components/feedback';
 import { Button, Modal, Textarea } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 
-import { adminRefusal } from '../refusal';
 
-import { REASON_MAX, REASON_MIN, failureTitle, reasonError } from './hospitals';
+import { REASON_MAX, REASON_MIN, failureMessage, failureTitle, reasonError } from './hospitals';
 
 /**
  * The "say why" step of every consequential platform change on this screen
@@ -56,6 +55,10 @@ export function HospitalReasonDialog({
   }, [open]);
 
   const confirm = () => {
+    // Enter in the assign dialog's search field submits this form (its one
+    // text input), and the button's `loading` does not reach that path: one
+    // write at a time.
+    if (submitting) return;
     const found = reasonError(reason);
     setInvalid(found);
     if (found === undefined && ready) onConfirm(reason.trim());
@@ -95,7 +98,7 @@ export function HospitalReasonDialog({
       >
         {error === null || error === undefined ? null : (
           <Alert variant="error" title={t(failureTitle(error))}>
-            {adminRefusal(error)}
+            {failureMessage(error)}
           </Alert>
         )}
         {children}

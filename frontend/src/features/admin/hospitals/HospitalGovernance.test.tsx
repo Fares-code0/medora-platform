@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -86,6 +86,27 @@ function writes(requests: readonly StubbedRequest[]) {
   return requests.filter((request) => request.method !== 'GET');
 }
 
+/**
+ * Hold every request `matches` picks until `release()`, counting attempts as
+ * they leave the page: `api.requests` only records a request once it reaches
+ * the stub, so it cannot show what was sent while an answer is held.
+ */
+function hold(matches: (url: string, method: string) => boolean) {
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const attempts: string[] = [];
+  const recorded = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: URL | string, init: RequestInit = {}) => {
+    const method = (init.method ?? 'GET').toUpperCase();
+    if (!matches(String(input), method)) return recorded(input, init);
+    attempts.push(`${method} ${String(input)}`);
+    return gate.then(() => recorded(input, init));
+  });
+  return { attempts, release: () => release() };
+}
+
 function renderSection() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -155,7 +176,13 @@ describe('Hospital profile and status (#121, settings.manageSystem)', () => {
     stubApi({
       'GET /hospitals': () => page([NILE]),
       'POST /hospitals': () =>
-        json({ code: 'validation', fieldErrors: { name: ['A hospital with this name exists'] } }, 422),
+        json(
+          {
+            code: 'validation',
+            fieldErrors: { name: ['name must be shorter than or equal to 200 characters'] },
+          },
+          422,
+        ),
     });
     renderSection();
     await screen.findByText('Nile General', {}, LOAD);
@@ -166,8 +193,11 @@ describe('Hospital profile and status (#121, settings.manageSystem)', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add hospital' }));
 
     expect(await within(dialog).findByText('Nothing was changed', {}, LOAD)).toBeInTheDocument();
-    expect(within(dialog).getAllByText('A hospital with this name exists').length).toBeGreaterThan(0);
-    expect(within(dialog).getByLabelText(/Hospital name/)).toHaveValue('Nile General');
+    // The server's message is on the field itself, not only in the alert.
+    const name = within(dialog).getByLabelText(/Hospital name/);
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(name).toHaveAccessibleDescription(/name must be shorter than or equal to 200 characters/);
+    expect(name).toHaveValue('Nile General');
     expect(toasts).toEqual([]);
   });
 
@@ -210,14 +240,7 @@ describe('Hospital profile and status (#121, settings.manageSystem)', () => {
       [`POST /hospitals/${NILE.id}/status`]: () => envelope({ ...NILE, status: 'SUSPENDED' }),
     });
     // Hold the status write until the test releases it, to see the pending state.
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const recorded = globalThis.fetch;
-    vi.stubGlobal('fetch', (input: URL | string, init: RequestInit = {}) =>
-      String(input).endsWith('/status') ? gate.then(() => recorded(input, init)) : recorded(input, init),
-    );
+    const held = hold((url) => url.endsWith('/status'));
     renderSection();
     const drawer = await openNile();
 
@@ -231,7 +254,7 @@ describe('Hospital profile and status (#121, settings.manageSystem)', () => {
     await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Too short');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Change status' }));
     expect(await within(dialog).findByText('Enter at least 12 characters.')).toBeInTheDocument();
-    expect(writes(api.requests)).toEqual([]);
+    expect(held.attempts).toEqual([]);
 
     await userEvent.type(within(dialog).getByLabelText(/Reason/), ' — licence under review');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Change status' }));
@@ -244,8 +267,11 @@ describe('Hospital profile and status (#121, settings.manageSystem)', () => {
     );
     expect(toasts).toEqual([]);
     expect(within(drawer).getByTestId('hospital-detail')).toHaveTextContent('Active');
+    // A second press while the first is pending sends nothing more.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Change status' }));
+    expect(held.attempts).toHaveLength(1);
 
-    release();
+    held.release();
     await waitFor(() => expect(writes(api.requests)).toHaveLength(1), LOAD);
     expect(writes(api.requests)[0]?.body).toEqual({
       status: 'SUSPENDED',
@@ -509,3 +535,243 @@ describe('Hospital administrators (#121, roles.manage)', () => {
     expect(toasts).toContainEqual({ variant: 'success', title: 'Administrator revoked' });
   });
 });
+
+/**
+ * Post-merge fixes (#121): a write is sent once, a write that may have been
+ * applied is never reported as "nothing was changed", and the dialogs and
+ * roster cannot act on stale state.
+ */
+describe('Hospital governance write safety (#121)', () => {
+  async function openCreate() {
+    await screen.findByText('Nile General', {}, LOAD);
+    await userEvent.click(screen.getByRole('button', { name: 'Add hospital' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add a hospital' });
+    await userEvent.type(within(dialog).getByLabelText(/Hospital name/), 'Sinai Hospital');
+    return dialog;
+  }
+
+  it('sends one assignment when Enter is pressed in the search while the first is pending', async () => {
+    granted.add('roles.manage');
+    stubApi({
+      'GET /hospitals': () => page([NILE]),
+      [`GET /hospitals/${NILE.id}`]: () => envelope(NILE),
+      [`GET /hospitals/${NILE.id}/admins`]: () => page([]),
+      'GET /admin/users': () =>
+        page([
+          {
+            id: 'usr_omar',
+            name: 'Omar Nassar',
+            email: 'omar@medora.test',
+            role: 'admin',
+            active: true,
+            lastActiveAt: null,
+            createdAt: '2026-11-01T08:00:00.000Z',
+          },
+        ]),
+      [`POST /hospitals/${NILE.id}/admins`]: () =>
+        json(envelope({ id: 'x', hospitalId: NILE.id, sessionsRevoked: 0 }), 201),
+    });
+    const held = hold((url, method) => method === 'POST' && url.endsWith('/admins'));
+    renderSection();
+    const drawer = await openNile();
+    await within(drawer).findByText('This hospital has no administrator', {}, LOAD);
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Assign administrator' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Assign a hospital administrator' });
+    await screen.findByRole('combobox', { name: 'Administrator account' }, LOAD);
+    await choose('Administrator account', 'Omar Nassar · omar@medora.test');
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), 'New operations lead for Nile');
+
+    // Enter in the search field submits the form in a browser: it is the form's
+    // only text field (HTML implicit submission; the Select's hidden input does
+    // not count). user-event's heuristic counts the hidden input and does not
+    // submit, so the browser's submit is dispatched directly.
+    const form = within(dialog).getByRole('searchbox').closest('form');
+    if (form === null) throw new Error('the search field is not inside the form');
+    fireEvent.submit(form);
+    await waitFor(() => expect(held.attempts).toHaveLength(1));
+    // Submitted again, and the button clicked, while the first is pending: nothing more.
+    fireEvent.submit(form);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Assign administrator' }));
+    expect(held.attempts).toHaveLength(1);
+
+    held.release();
+    await waitFor(() =>
+      expect(toasts).toContainEqual({ variant: 'success', title: 'Administrator assigned' }),
+    );
+    expect(held.attempts).toHaveLength(1);
+  });
+
+  it('does not say nothing changed when the create answered 2xx with an unreadable body, and re-reads', async () => {
+    granted.add('settings.manageSystem');
+    const api = stubApi({
+      'GET /hospitals': () => page([NILE]),
+      'POST /hospitals': () => json(envelope({ unexpected: true }), 201),
+    });
+    renderSection();
+    const dialog = await openCreate();
+    const listReads = () => api.requests.filter((r) => r.method === 'GET' && r.path === '/hospitals');
+    const before = listReads().length;
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add hospital' }));
+
+    expect(await within(dialog).findByText('The outcome is not known', {}, LOAD)).toBeInTheDocument();
+    expect(within(dialog).getByText(/could not be read, so it is not known whether this was saved/)).toBeInTheDocument();
+    expect(within(dialog).queryByText('Nothing was changed')).toBeNull();
+    expect(within(dialog).queryByText(/Nothing was changed\./)).toBeNull();
+    // The list is re-read so the hospital, if it was created, shows before a retry.
+    await waitFor(() => expect(listReads().length).toBeGreaterThan(before));
+    expect(toasts).toEqual([]);
+  });
+
+  it('treats a gateway timeout on a status change as unknown, and re-reads the hospital', async () => {
+    granted.add('settings.manageSystem');
+    const api = stubApi({
+      'GET /hospitals': () => page([NILE]),
+      [`GET /hospitals/${NILE.id}`]: () => envelope(NILE),
+      [`POST /hospitals/${NILE.id}/status`]: () =>
+        new Response('<html>504 Gateway Time-out</html>', { status: 504 }),
+    });
+    renderSection();
+    const drawer = await openNile();
+    const detailReads = () => api.requests.filter((r) => r.path === `/hospitals/${NILE.id}`).length;
+    const before = detailReads();
+
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Change status' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Hospital status change' });
+    await choose('New status', 'Suspended');
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Licence is under review now');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Change status' }));
+
+    expect(await within(dialog).findByText('The outcome is not known', {}, LOAD)).toBeInTheDocument();
+    expect(within(dialog).queryByText('Nothing was changed')).toBeNull();
+    await waitFor(() => expect(detailReads()).toBeGreaterThan(before));
+    // The dialog, and the reason typed into it, survive the re-read.
+    expect(within(dialog).getByLabelText(/Reason/)).toHaveValue('Licence is under review now');
+  });
+
+  it('still says nothing changed for the API\'s own 500, which rolls the write back', async () => {
+    granted.add('settings.manageSystem');
+    stubApi({
+      'GET /hospitals': () => page([NILE]),
+      'POST /hospitals': () => json({ code: 'internal_error', ref: 'ERR-7F3A' }, 500),
+    });
+    renderSection();
+    const dialog = await openCreate();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add hospital' }));
+
+    expect(await within(dialog).findByText('Nothing was changed', {}, LOAD)).toBeInTheDocument();
+    expect(within(dialog).getByText(/ERR-7F3A/)).toBeInTheDocument();
+  });
+
+  it('keeps an open dialog when a background re-read of the hospital fails', async () => {
+    granted.add('settings.manageSystem');
+    let failing = false;
+    let failedReads = 0;
+    stubApi({
+      'GET /hospitals': () => page([NILE]),
+      [`GET /hospitals/${NILE.id}`]: () => {
+        if (!failing) return envelope(NILE);
+        failedReads += 1;
+        return json({ code: 'internal_error', ref: 'ERR-1' }, 500);
+      },
+    });
+    renderSection();
+    const drawer = await openNile();
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Change status' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Hospital status change' });
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Typed before the tab switch');
+
+    failing = true;
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    focusManager.setFocused(undefined);
+    await waitFor(() => expect(failedReads).toBeGreaterThan(0), LOAD);
+    // Let the failed read settle into the query's error state before looking.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+
+    expect(screen.getByRole('dialog', { name: 'Hospital status change' })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Reason/)).toHaveValue('Typed before the tab switch');
+    expect(within(drawer).getByTestId('hospital-detail')).toHaveTextContent('Nile General');
+  });
+
+  it('keeps the revoke dialog busy until the roster no longer lists the admin', async () => {
+    granted.add('roles.manage');
+    let revoked = false;
+    stubApi({
+      'GET /hospitals': () => page([NILE]),
+      [`GET /hospitals/${NILE.id}`]: () => envelope(NILE),
+      [`GET /hospitals/${NILE.id}/admins`]: () => page(revoked ? [] : [SARA]),
+      [`POST /hospitals/${NILE.id}/admins/usr_sara/revoke`]: () => {
+        revoked = true;
+        return envelope({ id: 'x', hospitalId: NILE.id, sessionsRevoked: 1 });
+      },
+    });
+    renderSection();
+    const drawer = await openNile();
+    await within(drawer).findByText('Sara Haddad', {}, LOAD);
+
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Revoke Sara Haddad' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revoke hospital administrator' });
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Left the organisation in December');
+    // Hold the roster re-read that follows the revoke.
+    const held = hold((url, method) => method === 'GET' && url.includes('/admins'));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+
+    await waitFor(() => expect(held.attempts.length).toBeGreaterThan(0), LOAD);
+    expect(screen.getByRole('alertdialog', { name: 'Revoke hospital administrator' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Revoke' })).toHaveAttribute('aria-busy', 'true');
+    expect(toasts).toEqual([]);
+
+    held.release();
+    await waitFor(() =>
+      expect(screen.queryByRole('alertdialog', { name: 'Revoke hospital administrator' })).toBeNull(),
+    );
+    expect(within(drawer).getByText('This hospital has no administrator')).toBeInTheDocument();
+    expect(toasts).toContainEqual({ variant: 'success', title: 'Administrator revoked' });
+  });
+
+  it('steps back a page when a revocation empties the last one', async () => {
+    granted.add('roles.manage');
+    const others = Array.from({ length: 20 }, (_, index) => ({
+      ...SARA,
+      userId: `usr_a${index}`,
+      displayName: `Admin ${index + 1}`,
+    }));
+    const omar = { ...SARA, userId: 'usr_omar', displayName: 'Omar Nassar' };
+    let revoked = false;
+    const roster = (request: StubbedRequest) => {
+      const all = revoked ? others : [...others, omar];
+      const pageNumber = Number(request.query.get('page') ?? '1');
+      const items = all.slice((pageNumber - 1) * 20, pageNumber * 20);
+      return envelope({
+        items,
+        page: pageNumber,
+        pageSize: 20,
+        totalItems: all.length,
+        totalPages: Math.ceil(all.length / 20),
+      });
+    };
+    stubApi({
+      'GET /hospitals': () => page([NILE]),
+      [`GET /hospitals/${NILE.id}`]: () => envelope(NILE),
+      [`GET /hospitals/${NILE.id}/admins`]: roster,
+      [`POST /hospitals/${NILE.id}/admins/usr_omar/revoke`]: () => {
+        revoked = true;
+        return envelope({ id: 'x', hospitalId: NILE.id, sessionsRevoked: 0 });
+      },
+    });
+    renderSection();
+    const drawer = await openNile();
+    await within(drawer).findByText('Admin 1', {}, LOAD);
+    await userEvent.click(within(drawer).getByRole('button', { name: /next/i }));
+    await within(drawer).findByText('Omar Nassar', {}, LOAD);
+
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Revoke Omar Nassar' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Revoke hospital administrator' });
+    await userEvent.type(within(dialog).getByLabelText(/Reason/), 'Moved to another hospital');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Revoke' }));
+
+    expect(await within(drawer).findByText('Admin 1', {}, LOAD)).toBeInTheDocument();
+    expect(within(drawer).queryByText('This hospital has no administrator')).toBeNull();
+  });
+});
+

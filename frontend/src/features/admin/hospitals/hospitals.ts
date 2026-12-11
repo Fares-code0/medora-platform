@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client';
+import { NETWORK_WRITE_OUTCOME_UNKNOWN } from '@/api/errors';
 import {
   asRecord,
   notConnected,
@@ -9,8 +10,10 @@ import {
   readString,
 } from '@/api/http';
 import { selectService } from '@/api/seam';
-import { isUsableTimeZone, type MessageKey } from '@/i18n';
+import { formatLocale, isUsableTimeZone, translate, type MessageKey } from '@/i18n';
 import { isApiError } from '@/types/api';
+
+import { adminRefusal } from '../refusal';
 
 /**
  * Platform hospital governance over HTTP (#121).
@@ -133,14 +136,39 @@ export const REASON_MIN = 12;
 export const REASON_MAX = 500;
 
 /**
- * The title over a failed write. A network failure is not a refusal: the
- * server may have applied the change before the answer was lost, so the
- * dialog must not say "nothing was changed" (the body says to check first).
+ * Whether a failed write may still have been applied, so the dialog must not
+ * say "nothing was changed":
+ * - `network`: the answer was lost; the server may have committed first.
+ * - `malformed_response`: a 2xx came back, so the server did commit, but its
+ *   body could not be read.
+ * - a gateway's 502 or 504 (no Medora envelope, so the ref is the bare
+ *   status): the proxy gave up, possibly after the API committed.
+ * Retrying any of these blind can repeat the change (a second hospital: names
+ * are not unique), so they are worded as unknown and the lists are re-read.
  */
+export function writeOutcomeUnknown(error: unknown): boolean {
+  if (!isApiError(error)) return false;
+  if (error.kind === 'network') return true;
+  return (
+    error.kind === 'server' &&
+    (error.code === 'malformed_response' || error.ref === 'HTTP-502' || error.ref === 'HTTP-504')
+  );
+}
+
+/** The title over a failed write. */
 export function failureTitle(error: unknown): MessageKey {
+  return writeOutcomeUnknown(error) ? 'admin.hospitals.outcomeUnknown' : 'admin.hospitals.notSaved';
+}
+
+/**
+ * The body under a failed write: the refusal in words for a real refusal,
+ * and for an unknown outcome what is known — never "nothing was changed".
+ */
+export function failureMessage(error: unknown): string {
+  if (!writeOutcomeUnknown(error)) return adminRefusal(error);
   return isApiError(error) && error.kind === 'network'
-    ? 'admin.hospitals.outcomeUnknown'
-    : 'admin.hospitals.notSaved';
+    ? NETWORK_WRITE_OUTCOME_UNKNOWN
+    : translate(formatLocale(), 'admin.hospitals.outcomeUnknownBody');
 }
 
 export function reasonError(reason: string): MessageKey | undefined {

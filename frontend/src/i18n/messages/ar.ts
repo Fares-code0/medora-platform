@@ -1239,6 +1239,8 @@ export const ar: Messages = {
   'admin.hospitals.action.cancel': 'إلغاء',
   'admin.hospitals.notSaved': 'لم يتغيّر شيء',
   'admin.hospitals.outcomeUnknown': 'النتيجة غير معروفة',
+  'admin.hospitals.outcomeUnknownBody':
+    'تعذّرت قراءة ردّ الخادم، لذا لا يُعرف إن كان هذا قد حُفظ. أُعيدت قراءة القائمة: راجعها قبل المحاولة مرة أخرى.',
   'admin.hospitals.form.createTitle': 'إضافة مستشفى',
   'admin.hospitals.form.editTitle': 'تعديل بيانات المستشفى',
   'admin.hospitals.form.description': 'بيانات المؤسسة فقط. لا تُدخَل هنا أي معلومات عن المرضى.',

@@ -5,10 +5,9 @@ import { Button, Input, Modal } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 import { isApiError } from '@/types/api';
 
-import { adminRefusal } from '../refusal';
-
 import {
   EMPTY_HOSPITAL_FORM,
+  failureMessage,
   failureTitle,
   HOSPITAL_FIELDS,
   HOSPITAL_LIMITS,
@@ -116,7 +115,7 @@ export function HospitalFormDialog({
       >
         {error === null || error === undefined ? null : (
           <Alert variant="error" title={t(failureTitle(error))}>
-            {adminRefusal(error)}
+            {failureMessage(error)}
           </Alert>
         )}
         <Input
