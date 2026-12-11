@@ -2706,6 +2706,8 @@ export const en = {
   'admin.shifts.toast.removeFailed': 'Could not remove the shift',
   'admin.hospitalFilter.label': 'Filter by hospital',
   'admin.hospitalFilter.all': 'All hospitals',
+  'admin.rooms.departmentsUnavailable':
+    'Rooms cannot be added here yet. A room must belong to a department, and the department list is not open to hospital administrators. You can still edit, set the status of, or delete the existing rooms.',
   'admin.rooms.platformReadOnly': 'Read-only. Rooms belong to a hospital, and only that hospital’s administrator can change them. Rooms do not show their hospital; filter by hospital to see one hospital’s rooms.',
   'admin.rooms.new': 'Add room',
   'admin.rooms.search.placeholder': 'Search rooms…',

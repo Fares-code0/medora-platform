@@ -42,12 +42,7 @@ export const RESOURCE_STATUS_KEY: Record<LiveResourceStatus, MessageKey> = {
   out: 'admin.resources.status.out',
 };
 
-export const RESOURCE_LIMITS = {
-  name: 120,
-  category: 80,
-  location: 120,
-  count: 2_147_483_647,
-} as const;
+export const RESOURCE_LIMITS = { name: 120, category: 80, location: 120, count: 2_147_483_647 } as const;
 
 export interface LiveResource {
   readonly id: string;

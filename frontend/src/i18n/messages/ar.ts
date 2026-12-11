@@ -2859,6 +2859,8 @@ export const ar: Messages = {
   'admin.shifts.toast.removeFailed': 'تعذّرت إزالة المناوبة',
   'admin.hospitalFilter.label': 'التصفية حسب المستشفى',
   'admin.hospitalFilter.all': 'كل المستشفيات',
+  'admin.rooms.departmentsUnavailable':
+    'لا يمكن إضافة غرف هنا بعد. يجب أن تتبع الغرفة قسمًا، وقائمة الأقسام غير متاحة لمسؤولي المستشفيات. لا يزال بإمكانك تعديل الغرف الحالية أو تغيير حالتها أو حذفها.',
   'admin.rooms.platformReadOnly': 'للعرض فقط. الغرف تابعة لمستشفى، ولا يغيّرها إلا مسؤول ذلك المستشفى. لا تُظهر الغرف مستشفاها؛ صفِّ حسب المستشفى لعرض غرف مستشفى واحد.',
   'admin.rooms.new': 'إضافة غرفة',
   'admin.rooms.search.placeholder': 'ابحث في الغرف…',

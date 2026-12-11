@@ -272,9 +272,7 @@ const hospitalAdminWorkspace: RouteObject = {
                   children: [
                     {
                       path: 'patients',
-                      handle: {
-                        titleKey: 'hospitalAdmin.nav.accountLinking',
-                      } satisfies RouteHandle,
+                      handle: { titleKey: 'hospitalAdmin.nav.accountLinking' } satisfies RouteHandle,
                       lazy: async () => {
                         const { HospitalAccountLinkingPage } =
                           await import('./HospitalAccountLinkingPage');
@@ -421,8 +419,9 @@ const receptionWorkspace = staffWorkspace(
           path: 'appointments',
           handle: { titleKey: 'nav.appointments' } satisfies RouteHandle,
           lazy: async () => {
-            const { AppointmentOversightSection } =
-              await import('@/features/admin/appointments/AppointmentOversightSection');
+            const { AppointmentOversightSection } = await import(
+              '@/features/admin/appointments/AppointmentOversightSection'
+            );
             return { Component: AppointmentOversightSection };
           },
         },

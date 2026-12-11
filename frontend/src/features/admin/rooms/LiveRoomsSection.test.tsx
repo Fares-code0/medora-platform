@@ -246,6 +246,49 @@ describe('LiveRoomsSection', () => {
 });
 
 /**
+ * Today's server: `GET /administration/departments` is platform-tier, so a
+ * Hospital Admin is refused it (403). Rooms stay manageable, but none can be
+ * added (a new room must name a department) and none is named as "unknown".
+ */
+describe('LiveRoomsSection in the hospital scope without the department list', () => {
+  const REFUSED = {
+    'GET /administration/departments': () => json({ code: 'forbidden' }, 403),
+  };
+
+  it('offers no add, says why, and names no department', async () => {
+    stubApi({ ...REFUSED, 'GET /administration/rooms': () => envelope([row()]) });
+    renderSection('hospital');
+    await screen.findByText('Room 101', {}, LOAD);
+    expect(await screen.findByText(/Rooms cannot be added here yet/, {}, LOAD)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add room' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Unknown department')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Edit Room 101' })).toBeInTheDocument();
+  });
+
+  it('edits a room without a department field, leaving its department as it is', async () => {
+    const api = stubApi({
+      ...REFUSED,
+      'GET /administration/rooms': () => envelope([row()]),
+      'PATCH /administration/rooms/r1': () => envelope(row({ name: 'Room 102' })),
+    });
+    renderSection('hospital');
+    await screen.findByText(/Rooms cannot be added here yet/, {}, LOAD);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Room 101' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Edit room' });
+    expect(within(drawer).queryByRole('combobox', { name: /Department/ })).not.toBeInTheDocument();
+    const name = within(drawer).getByLabelText(/Room name/);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Room 102');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(api.requests.find((request) => request.method === 'PATCH')?.body).toEqual({
+        name: 'Room 102',
+      }),
+    );
+  });
+});
+
+/**
  * Backend #260 (D-02): a Platform Admin reads every hospital's rooms
  * (audited) and may filter by `?hospitalId=`, but every write answers 403.
  * The platform tier offers no write it cannot make.

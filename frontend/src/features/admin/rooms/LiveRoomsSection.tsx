@@ -56,6 +56,13 @@ import {
  * The list is the whole collection for its scope, so search and the kind and
  * status filters are honest client-side. A room belongs to a department,
  * which the server requires and checks (422 "No such department").
+ *
+ * The departments come from `GET /administration/departments`, a platform
+ * route a Hospital Admin is refused (403: it is not `@HospitalScope()`). While
+ * they cannot be read, no room can be added (a new room must name one), the
+ * cards name no department rather than "unknown", and an edit leaves the
+ * department as it is. Existing rooms can still be edited, re-statused and
+ * deleted.
  */
 
 interface FormState {
@@ -78,7 +85,7 @@ const EMPTY_FORM: FormState = {
 
 type FieldErrors = Partial<Record<'name' | 'capacity' | 'note' | 'departmentId', string>>;
 
-export function LiveRoomsSection({ scope = 'platform' }: { scope?: OperationalScope }) {
+export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -93,6 +100,11 @@ export function LiveRoomsSection({ scope = 'platform' }: { scope?: OperationalSc
     queryKey: departmentKeys.list,
     queryFn: () => httpDepartmentsService.list(),
   });
+
+  /** The department list, once read; `undefined` while loading or refused. */
+  const knownDepartments = departments.data;
+  /** A new room must name a department: none can be added without the list. */
+  const canAdd = canWrite && !departments.isError;
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: roomKeys.list });
 
@@ -274,7 +286,7 @@ export function LiveRoomsSection({ scope = 'platform' }: { scope?: OperationalSc
     <SectionShell
       slug="rooms"
       actions={
-        canWrite ? (
+        canAdd ? (
           <Button leadingIcon={Plus} onClick={openCreate}>
             {t('admin.rooms.new')}
           </Button>
@@ -325,6 +337,11 @@ export function LiveRoomsSection({ scope = 'platform' }: { scope?: OperationalSc
           {canWrite ? null : (
             <p className="text-caption text-text-secondary">{t('admin.rooms.platformReadOnly')}</p>
           )}
+          {canWrite && departments.isError ? (
+            <p className="text-caption text-text-secondary">
+              {t('admin.rooms.departmentsUnavailable')}
+            </p>
+          ) : null}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {ROOM_STATUSES.map((key) => (
               <div
@@ -376,9 +393,11 @@ export function LiveRoomsSection({ scope = 'platform' }: { scope?: OperationalSc
                       {t('admin.rooms.capacity', { count: room.capacity })}
                     </span>
                   </div>
-                  <div className="text-caption text-text-secondary">
-                    {departmentName(room.departmentId)}
-                  </div>
+                  {knownDepartments === undefined ? null : (
+                    <div className="text-caption text-text-secondary">
+                      {departmentName(room.departmentId)}
+                    </div>
+                  )}
                   {room.note === '' ? null : (
                     <p className="text-caption text-text-secondary">{room.note}</p>
                   )}
@@ -459,16 +478,18 @@ export function LiveRoomsSection({ scope = 'platform' }: { scope?: OperationalSc
             />
           </Grid>
           <Grid columns={{ base: 1, md: 2 }} gap={4}>
-            <Select
-              label={t('admin.rooms.field.department')}
-              options={(departments.data ?? []).map((department) => ({
-                value: department.id,
-                label: department.name,
-              }))}
-              value={form.departmentId}
-              onChange={(value) => setForm((f) => ({ ...f, departmentId: value }))}
-              error={errors.departmentId}
-            />
+            {knownDepartments === undefined ? null : (
+              <Select
+                label={t('admin.rooms.field.department')}
+                options={knownDepartments.map((department) => ({
+                  value: department.id,
+                  label: department.name,
+                }))}
+                value={form.departmentId}
+                onChange={(value) => setForm((f) => ({ ...f, departmentId: value }))}
+                error={errors.departmentId}
+              />
+            )}
             <Input
               label={t('admin.rooms.field.capacity')}
               type="number"

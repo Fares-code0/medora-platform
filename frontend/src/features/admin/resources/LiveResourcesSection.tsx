@@ -73,7 +73,7 @@ type FieldErrors = Partial<
   Record<'name' | 'category' | 'location' | 'quantity' | 'reorderLevel', string>
 >;
 
-export function LiveResourcesSection({ scope = 'platform' }: { scope?: OperationalScope }) {
+export function LiveResourcesSection({ scope }: { scope: OperationalScope }) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -155,8 +155,7 @@ export function LiveResourcesSection({ scope = 'platform' }: { scope?: Operation
     const reorderLevel = Number(form.reorderLevel);
     const found: FieldErrors = {};
     if (name.length === 0) found.name = t('admin.resources.error.nameRequired');
-    else if (name.length > RESOURCE_LIMITS.name)
-      found.name = t('admin.resources.error.nameTooLong');
+    else if (name.length > RESOURCE_LIMITS.name) found.name = t('admin.resources.error.nameTooLong');
     if (categoryValue.length === 0) found.category = t('admin.resources.error.categoryRequired');
     else if (categoryValue.length > RESOURCE_LIMITS.category) {
       found.category = t('admin.resources.error.categoryTooLong');

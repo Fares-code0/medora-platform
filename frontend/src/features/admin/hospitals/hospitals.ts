@@ -358,8 +358,7 @@ export const httpHospitalsService: HospitalsService = {
   },
   get: async (hospitalId) =>
     toHospital(readData(await apiClient.get(hospitalPath(hospitalId)), 'hospital')),
-  create: async (body) =>
-    toHospital(readData(await apiClient.post('/hospitals', body), 'hospital')),
+  create: async (body) => toHospital(readData(await apiClient.post('/hospitals', body), 'hospital')),
   update: async (hospitalId, changes) =>
     toHospital(readData(await apiClient.patch(hospitalPath(hospitalId), changes), 'hospital')),
   changeStatus: async (hospitalId, status, reason) =>
