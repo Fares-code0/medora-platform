@@ -327,6 +327,25 @@ export class AppointmentRepository {
   }
 
   /**
+   * One `system`-scoped read of the conflict check's occupancy (time off,
+   * live appointments: times only, keyed to one doctor and window).
+   *
+   * #281: with `tx`, on the CALLER'S transaction (`withSystemScopeStatement`,
+   * as D1's count): the caller holds the doctor's schedule lock, and the
+   * bookings queued on that lock each hold a pooled connection. A read on a
+   * second pooled connection then waits for one of them to give up
+   * (`lock_timeout`) or fails with pool exhaustion — the lock holder starved
+   * by its own waiters, so a burst could end with no booking. On the
+   * transaction's own connection the holder needs nothing from the pool.
+   *
+   * Without `tx`, `runAsSystem` on a pooled connection, as before.
+   */
+  private systemRead<T>(tx: ScheduleTx | undefined, read: (client: ScheduleTx) => Promise<T>): Promise<T> {
+    if (tx !== undefined) return withSystemScopeStatement(tx, () => read(tx));
+    return runAsSystem(async () => await read(this.prisma));
+  }
+
+  /**
    * One transaction for a service-level unit of work (D-05, WS4-L3): the
    * transition, the proposal rows it settles and the outbox event that
    * announces it commit together or not at all.
@@ -382,23 +401,25 @@ export class AppointmentRepository {
    * Time off belongs to the doctor, not to one hospital, so it is read
    * under `system`, keyed to this doctor and interval, times only — the
    * caller's hospital scope would hide a block recorded at the doctor's
-   * other hospital (review MEDIUM 1). Read on its own connection: every
-   * writer of the doctor's schedule holds the doctor lock the caller holds,
-   * so the committed rows are the whole picture. `_tx` is kept for the
-   * call shape.
+   * other hospital (review MEDIUM 1). Every writer of the doctor's
+   * schedule holds the doctor lock the caller holds, so the committed rows
+   * are the whole picture.
+   *
+   * With `tx` (the caller holds the doctor's lock) it is read on that
+   * transaction's own connection (`systemRead`, #281); without one, on a
+   * pooled connection as before.
    */
   timeOffOverlapping(
     doctorId: string,
     from: Date,
     to: Date,
-    _tx?: ScheduleTx,
+    tx?: ScheduleTx,
   ): Promise<readonly { startsAt: Date; endsAt: Date }[]> {
-    return runAsSystem(
-      async () =>
-        await this.prisma.doctorTimeOff.findMany({
-          where: { doctorId, startsAt: { lt: to }, endsAt: { gt: from } },
-          select: { startsAt: true, endsAt: true },
-        }),
+    return this.systemRead(tx, (client) =>
+      client.doctorTimeOff.findMany({
+        where: { doctorId, startsAt: { lt: to }, endsAt: { gt: from } },
+        select: { startsAt: true, endsAt: true },
+      }),
     );
   }
 
@@ -441,13 +462,12 @@ export class AppointmentRepository {
       where,
       select: { id: true, publicId: true },
     });
-    const all = await runAsSystem(
-      async () =>
-        await this.prisma.appointment.findMany({
-          where,
-          select: { id: true, startsAt: true, durationMin: true },
-          orderBy: { startsAt: 'asc' },
-        }),
+    const all = await this.systemRead(tx, (client) =>
+      client.appointment.findMany({
+        where,
+        select: { id: true, startsAt: true, durationMin: true },
+        orderBy: { startsAt: 'asc' },
+      }),
     );
     const references = new Map(visible.map((row) => [row.id, row.publicId]));
 

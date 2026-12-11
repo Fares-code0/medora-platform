@@ -188,9 +188,9 @@ export class SlotConflictChecker {
     const start = request.candidate.startsAt.getTime();
     const end = start + Math.max(0, request.candidate.durationMin) * 60_000;
 
-    // One after the other: each reads on a pooled connection of its own
-    // while the caller's transaction holds the doctor lock, so at most one
-    // extra connection is in use at a time (pool starvation under a burst).
+    // One after the other. With `tx` both read on the caller's own
+    // transaction, so the doctor-lock holder needs no second pooled
+    // connection (#281); without one, each takes a pooled connection.
     const timeOff = await this.appointments.timeOffOverlapping(
       request.doctorId,
       new Date(start - bufferMs),

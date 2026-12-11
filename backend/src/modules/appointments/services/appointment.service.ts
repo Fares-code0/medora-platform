@@ -298,7 +298,7 @@ export class AppointmentService {
 
       // D-05 / D-06: the event and the Idempotency-Key result commit with
       // the booking, under the same lock.
-      await this.publishWithin(tx, 'appointment.created', row);
+      await this.publishWithin(tx, 'appointment.created', row, zone);
       await commitIdempotencyWithin(tx, toView(row, zone, new Date()));
 
       return row;
@@ -840,8 +840,23 @@ export class AppointmentService {
   /**
    * D-05 — the event, recorded inside the transaction whose write it
    * announces, so the two commit or roll back together.
+   *
+   * `known` (#281): a zone the caller resolved BEFORE taking the schedule
+   * lock, used when it is the row's own hospital — so the lock holder does
+   * not wait for a second pooled connection (held by the bookings queued on
+   * its lock) to read a value it already has. Any other hospital is read
+   * as before.
    */
-  private async publishWithin(tx: ScheduleTx, topic: string, row: BookRow): Promise<void> {
+  private async publishWithin(
+    tx: ScheduleTx,
+    topic: string,
+    row: BookRow,
+    known?: { readonly hospitalId: string | null; readonly timeZone: string },
+  ): Promise<void> {
+    const timezone =
+      known !== undefined && known.hospitalId !== null && known.hospitalId === row.hospitalId
+        ? known.timeZone
+        : await this.bookings.notificationTimezone(row.hospitalId);
     await this.outbox.publishWithin(tx, {
       topic,
       payload: {
@@ -852,7 +867,7 @@ export class AppointmentService {
         // #77: the hospital's IANA zone, so the notice reads in local time.
         // From the row itself, not re-read by id: inside the transaction a
         // fresh read on another connection cannot see an uncommitted row.
-        timezone: await this.bookings.notificationTimezone(row.hospitalId),
+        timezone,
         status: appointmentStatusToWire(row.status),
       },
       dedupeKey: `${topic}:${row.publicId}:${row.updatedAt.toISOString()}`,
