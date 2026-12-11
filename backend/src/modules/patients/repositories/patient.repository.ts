@@ -494,6 +494,35 @@ export class PatientRepository {
     };
   }
 
+  /**
+   * Records an allergy, or restores the same allergen's withdrawn row.
+   *
+   * ## Why a restore and not always an insert
+   *
+   * `patient_allergies_hospital_unique (hospital_medical_record_id,
+   * allergen)` does not exclude soft-deleted rows, so once an allergy has
+   * been removed an insert of the same allergen on the same record fails
+   * the index — and the row it collides with is invisible to the chart and
+   * to the prescribing safety screen (both read `deletedAt: null`). Without
+   * this path a mistakenly removed allergy could never be put back, and
+   * prescribing would go on without it. The proper fix is the Database
+   * team's partial unique index on `deleted_at IS NULL` (#271); this is the
+   * backend mitigation until it lands, and it stays correct after.
+   *
+   * The key is the one that index uses. `ChartScope` always carries the
+   * Hospital Medical Record, so this route only ever writes the hospital
+   * index — never the legacy `(patient_id, allergen)` one, and a legacy
+   * (unattributed) row is never pulled into a hospital's chart here. The
+   * patient and hospital are matched too, as a second fence.
+   *
+   * One transaction, lookup first: Postgres aborts a transaction on a
+   * unique violation, so "insert, catch, restore" cannot share one. `tx` is
+   * the raw client (no soft-delete extension), so `deletedAt` is stated.
+   * The restore is conditional on the row still being deleted: a
+   * concurrent restore that won leaves this one moving nothing, and it
+   * falls through to the insert, whose unique violation the service
+   * answers as the ordinary 409.
+   */
   async createAllergy(input: {
     readonly scope: ChartScope;
     readonly actorId: string;
@@ -501,24 +530,67 @@ export class PatientRepository {
     readonly severity: AllergySeverity;
     readonly reaction: string;
     readonly notes?: string | null | undefined;
-  }): Promise<AllergyRow> {
-    // Recorded at the acting clinician's hospital, against the patient's
-    // record there (§2.7, F-06) — the reach the service resolved, which is
-    // also what makes the hospital-scoped duplicate index see it.
-    return this.prisma.db.patientAllergy.create({
-      data: {
-        patientId: input.scope.patientId,
-        hospitalId: input.scope.hospitalId,
-        hospitalMedicalRecordId: input.scope.hospitalMedicalRecordId,
-        allergen: input.allergen,
-        severity: input.severity,
-        reaction: input.reaction,
-        ...(input.notes === undefined ? {} : { notes: input.notes }),
-        ...(UUID.test(input.actorId)
-          ? { recordedBy: input.actorId, createdBy: input.actorId }
-          : {}),
-      },
-      select: ALLERGY_SELECT,
+  }): Promise<{ readonly row: AllergyRow; readonly restored: boolean }> {
+    return this.prisma.$transaction(async (tx) => {
+      const withdrawn = await tx.patientAllergy.findFirst({
+        where: {
+          hospitalMedicalRecordId: input.scope.hospitalMedicalRecordId,
+          patientId: input.scope.patientId,
+          hospitalId: input.scope.hospitalId,
+          allergen: input.allergen,
+          deletedAt: { not: null },
+        },
+        select: { id: true },
+      });
+
+      if (withdrawn !== null) {
+        // The new request's fields, as a fresh record would carry them —
+        // `notes` included, so a withdrawn row's notes do not come back
+        // unasked. `recordedAt`/`recordedBy` name this recording; the
+        // original `createdBy` stays as provenance. The tenant columns are
+        // not touched (their trigger refuses a reassignment).
+        const moved = await tx.patientAllergy.updateMany({
+          where: { id: withdrawn.id, deletedAt: { not: null } },
+          data: {
+            deletedAt: null,
+            severity: input.severity,
+            reaction: input.reaction,
+            notes: input.notes ?? null,
+            recordedAt: new Date(),
+            ...(UUID.test(input.actorId)
+              ? { recordedBy: input.actorId, updatedBy: input.actorId }
+              : { recordedBy: null }),
+          },
+        });
+
+        if (moved.count === 1) {
+          const row = await tx.patientAllergy.findUniqueOrThrow({
+            where: { id: withdrawn.id },
+            select: ALLERGY_SELECT,
+          });
+          return { row, restored: true };
+        }
+      }
+
+      // Recorded at the acting clinician's hospital, against the patient's
+      // record there (§2.7, F-06) — the reach the service resolved, which is
+      // also what makes the hospital-scoped duplicate index see it.
+      const row = await tx.patientAllergy.create({
+        data: {
+          patientId: input.scope.patientId,
+          hospitalId: input.scope.hospitalId,
+          hospitalMedicalRecordId: input.scope.hospitalMedicalRecordId,
+          allergen: input.allergen,
+          severity: input.severity,
+          reaction: input.reaction,
+          ...(input.notes === undefined ? {} : { notes: input.notes }),
+          ...(UUID.test(input.actorId)
+            ? { recordedBy: input.actorId, createdBy: input.actorId }
+            : {}),
+        },
+        select: ALLERGY_SELECT,
+      });
+      return { row, restored: false };
     });
   }
 
@@ -537,7 +609,10 @@ export class PatientRepository {
     if (!UUID.test(allergyId)) return null;
 
     const moved = await this.prisma.db.patientAllergy.updateMany({
-      where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId },
+      // `deletedAt: null`: the soft-delete extension does not filter
+      // `updateMany`, so without it a removed allergy was still edited (200)
+      // and removed again (204). A removed row answers 404, like an unknown id.
+      where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId, deletedAt: null },
       data: {
         ...(data.allergen === undefined ? {} : { allergen: data.allergen }),
         ...(data.severity === undefined ? {} : { severity: data.severity }),
@@ -566,7 +641,10 @@ export class PatientRepository {
     if (!UUID.test(allergyId)) return 0;
 
     const result = await this.prisma.db.patientAllergy.updateMany({
-      where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId },
+      // `deletedAt: null`: the soft-delete extension does not filter
+      // `updateMany`, so without it a removed allergy was still edited (200)
+      // and removed again (204). A removed row answers 404, like an unknown id.
+      where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId, deletedAt: null },
       data: { deletedAt: new Date(), ...(UUID.test(actorId) ? { updatedBy: actorId } : {}) },
     });
 

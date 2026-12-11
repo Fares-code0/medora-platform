@@ -66,6 +66,7 @@ import {
 } from '../../../shared/audit';
 import { PatientScopeService, principalOf, TenantContextResolver } from '../../../shared/authz';
 import { isUniqueViolation, runAsSystem } from '../../../shared/database';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { maskPatientIdentity, type MaskedIdentity } from '../../../shared/phi';
 import { bloodTypeToWire, genderToWire } from '../dto/clinical-enums';
 import {
@@ -434,8 +435,13 @@ export class PatientService {
       // audit row is that ownership's evidence, so it is written in the same
       // transaction, through the throwing writer: no chart without its row,
       // no row without its chart.
-      (tx) =>
-        this.disclosures.recordIn(tx, {
+      //
+      // D-06: the Idempotency-Key, when one was sent, is marked applied in
+      // the same commit, so a retry after that commit can never register a
+      // second identity. No body: the view is built after the commit, and
+      // the interceptor stores it then.
+      async (tx) => {
+        await this.disclosures.recordIn(tx, {
           action: 'patient.create',
           actor: { userId: user.id, role: user.role },
           entityType: 'patient',
@@ -451,7 +457,9 @@ export class PatientService {
             medicalRecordOpened: true,
             careAssignment: 'primary',
           },
-        }),
+        });
+        await commitIdempotencyWithin(tx);
+      },
     );
 
     await this.activity.record({
@@ -545,8 +553,11 @@ export class PatientService {
   ): Promise<PatientAllergyView> {
     const row = await this.requireReachable(user, publicId);
 
-    let created: AllergyRow;
+    let created: { readonly row: AllergyRow; readonly restored: boolean };
     try {
+      // Restores the same allergen's withdrawn row on this record when there
+      // is one (see `createAllergy`, #271) — through this same reach check,
+      // so a restore is exactly as authorized as a create.
       created = await this.patients.createAllergy({
         scope: row.chart,
         actorId: user.id,
@@ -559,7 +570,8 @@ export class PatientService {
       // `@@unique([patientId, allergen])`. Two rows for one allergen
       // would let a chart say both "severe" and "mild" about the same
       // substance, which is the worst possible answer for the safety
-      // screen to have to choose between.
+      // screen to have to choose between. Only an *active* row reaches
+      // here: a withdrawn one is restored above, not collided with.
       if (isUniqueViolation(error)) {
         throw AppException.conflict(
           'That allergen is already recorded for this patient',
@@ -577,10 +589,13 @@ export class PatientService {
       // The severity is what makes this safety-critical and is a
       // category rather than content; the allergen itself is clinical
       // data and stays out of the ledger.
-      metadata: { severity: input.severity },
+      // `restored` says the allergen's withdrawn row was brought back
+      // rather than a new one inserted — the removal it reverses is on the
+      // ledger as `patient.allergy_remove`.
+      metadata: { severity: input.severity, restored: created.restored },
     });
 
-    return toAllergyView(created);
+    return toAllergyView(created.row);
   }
 
   async updateAllergy(
@@ -591,13 +606,30 @@ export class PatientService {
   ): Promise<PatientAllergyView> {
     const row = await this.requireReachable(user, publicId);
 
-    const updated = await this.patients.updateAllergy(row.chart, allergyId, user.id, {
-      allergen: input.allergen,
-      severity:
-        input.severity === undefined ? undefined : ALLERGY_SEVERITY_FROM_WIRE[input.severity],
-      reaction: input.reaction,
-      notes: input.notes,
-    });
+    let updated: AllergyRow | null;
+    try {
+      updated = await this.patients.updateAllergy(row.chart, allergyId, user.id, {
+        allergen: input.allergen,
+        severity:
+          input.severity === undefined ? undefined : ALLERGY_SEVERITY_FROM_WIRE[input.severity],
+        reaction: input.reaction,
+        notes: input.notes,
+      });
+    } catch (error) {
+      // Renaming onto an allergen this record already holds — the same 409
+      // `addAllergy` answers, not a 500. A rename onto a *withdrawn* row's
+      // allergen is refused here too, because the unique index still counts
+      // soft-deleted rows; the proper fix is the Database team's partial
+      // index on `deleted_at IS NULL` (#271). Hard-deleting the withdrawn
+      // clinical row to make room is deliberately not done.
+      if (isUniqueViolation(error)) {
+        throw AppException.conflict(
+          'That allergen is already recorded for this patient',
+          'conflict',
+        );
+      }
+      throw error;
+    }
 
     if (updated === null) throw AppException.notFound('Allergy not found');
 

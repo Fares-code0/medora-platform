@@ -56,6 +56,7 @@ import {
   FILE_STORAGE,
   type FileStoragePort,
 } from '../../../shared/files';
+import { commitIdempotencyWithin } from '../../../shared/idempotency';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type {
   AllergySeverity,
@@ -281,7 +282,7 @@ export class RecordService {
       children,
       actorId: user.id,
       actorName,
-    }, this.eventWithin(reference, 'medical_record.created'));
+    }, this.withIdempotency(this.eventWithin(reference, 'medical_record.created')));
 
     // Read back by the reference this request allocated, through the
     // same care-scoped path every other read uses. Asking for "the
@@ -455,7 +456,7 @@ export class RecordService {
         body: input.body,
         aiAssisted: input.aiAssisted,
         guard: assertEditable,
-      }, this.eventWithin(current.publicId, 'medical_record.note_added'));
+      }, this.withIdempotency(this.eventWithin(current.publicId, 'medical_record.note_added')));
     } catch (error) {
       if (error instanceof RecordGone) throw recordNotFound();
 
@@ -780,6 +781,21 @@ export class RecordService {
         payload: { ...payload, recordId: reference },
         dedupeKey: `${topic}:${reference}:${new Date().toISOString()}`,
       });
+  }
+
+  /**
+   * D-06: `within`, then the request's Idempotency-Key (when one was sent)
+   * marked applied in the same commit — so a retry after the commit never
+   * writes the record or note a second time. No body: the response is
+   * read back after the commit, and the interceptor stores it then.
+   */
+  private withIdempotency(
+    within: (tx: Prisma.TransactionClient) => Promise<void>,
+  ): (tx: Prisma.TransactionClient) => Promise<void> {
+    return async (tx) => {
+      await within(tx);
+      await commitIdempotencyWithin(tx);
+    };
   }
 
   /** Audit and activity, after the commit (RA-M28.2). */

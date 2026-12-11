@@ -15,6 +15,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, PhiRead } from '../../../shared/authz';
+import { Idempotent } from '../../../shared/idempotency';
 import type { EmergencyContactView, PatientMedicationView } from '../dto/patient.dto';
 import type {
   HistoryEventView,
@@ -91,6 +92,7 @@ export class PatientTabsController {
     return this.tabs.history(user, patientId, query);
   }
 
+  @Idempotent()
   @Post('history')
   @HttpCode(HttpStatus.CREATED)
   addHistory(
@@ -171,6 +173,7 @@ export class PatientTabsController {
     return this.tabs.notes(user, patientId, query);
   }
 
+  @Idempotent()
   @Post('notes')
   @HttpCode(HttpStatus.CREATED)
   addNote(
@@ -214,6 +217,7 @@ export class PatientTabsController {
     return this.tabs.vitals(user, patientId, query);
   }
 
+  @Idempotent()
   @Post('vitals')
   @HttpCode(HttpStatus.CREATED)
   addVitals(

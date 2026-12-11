@@ -35,6 +35,7 @@ const LOGIN = '/api/v1/auth/login';
 const PATIENTS = '/api/v1/patients';
 const PRESCRIPTIONS = '/api/v1/prescriptions';
 const CONVERSATIONS = '/api/v1/conversations';
+const RECORDS = '/api/v1/medical-records';
 const PASSWORD = 'Medora123!';
 
 interface Account {
@@ -138,6 +139,7 @@ afterAll(async () => {
 
   if (charts.length > 0) {
     const owned = { patient: { publicId: { in: charts } } };
+    await harness.prisma.medicalRecord.deleteMany({ where: owned });
     await harness.prisma.patientMedication.deleteMany({ where: owned });
     await harness.prisma.prescription.deleteMany({ where: owned });
     const rows = await harness.prisma.patient.findMany({
@@ -356,5 +358,223 @@ describe('failures, concurrency and expiry', () => {
       })
     ).map((row) => row.key);
     expect(keys).toEqual([live]);
+  });
+});
+
+/**
+ * The create routes that could duplicate clinical data on a retry:
+ * registration (each call mints a new `PT-…` handle and MRN), the medical
+ * record and its notes, and the chart's notes, vitals, history and alerts.
+ * The key is optional on all of them — no header keeps the unkeyed path.
+ */
+describe('create routes that could duplicate a chart or a record', () => {
+  function registration(label: string): Record<string, unknown> {
+    return {
+      fullName: `Idem ${label}`,
+      dateOfBirth: '1985-03-02',
+      gender: 'male',
+      bloodType: 'O+',
+      phone: '+20 100 555 0101',
+      allergies: [],
+      chronicConditions: [],
+    };
+  }
+
+  function register(account: Account, key: string | undefined, body: Record<string, unknown>) {
+    const call = request(harness.server)
+      .post(PATIENTS)
+      .set('Authorization', `Bearer ${account.token}`);
+    return (key === undefined ? call : call.set('Idempotency-Key', key)).send(body);
+  }
+
+  async function registered(label: string): Promise<number> {
+    return harness.prisma.patient.count({ where: { fullName: `Idem ${label}` } });
+  }
+
+  function track(response: request.Response): string {
+    const id = dataOf<{ id: string }>(response).id;
+    if (!charts.includes(id)) charts.push(id);
+    return id;
+  }
+
+  it('POST /patients: one key, one chart, the identical response', async () => {
+    const label = uniqueKey('reg');
+    const key = uniqueKey('reg-key');
+
+    const first = await register(doctor, key, registration(label));
+    const second = await register(doctor, key, registration(label));
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.headers['idempotency-replayed']).toBe('true');
+    expect(second.body).toEqual(first.body);
+    expect(track(second)).toBe(track(first));
+    expect(await registered(label)).toBe(1);
+  });
+
+  it('POST /patients: two keys, or no key, register twice', async () => {
+    const keyed = uniqueKey('reg2');
+    track(await register(doctor, uniqueKey('k1'), registration(keyed)));
+    track(await register(doctor, uniqueKey('k2'), registration(keyed)));
+    expect(await registered(keyed)).toBe(2);
+
+    const unkeyed = uniqueKey('reg3');
+    const a = await register(doctor, undefined, registration(unkeyed));
+    const b = await register(doctor, undefined, registration(unkeyed));
+    expect([a.status, b.status]).toEqual([201, 201]);
+    expect(track(a)).not.toBe(track(b));
+    expect(await registered(unkeyed)).toBe(2);
+  });
+
+  it("POST /patients: another user's same key executes, never replays", async () => {
+    const label = uniqueKey('reg4');
+    const key = uniqueKey('reg-shared');
+
+    const mine = await register(doctor, key, registration(label));
+    const theirs = await register(colleague, key, registration(label));
+
+    expect(theirs.status).toBe(201);
+    expect(theirs.headers['idempotency-replayed']).toBeUndefined();
+    expect(track(theirs)).not.toBe(track(mine));
+    expect(await registered(label)).toBe(2);
+  });
+
+  function recordBody(complaint: string): Record<string, unknown> {
+    return {
+      patientId,
+      visitDate: '2026-09-10T09:00:00.000Z',
+      visitType: 'Consultation',
+      priority: 'normal',
+      chiefComplaint: complaint,
+      historyOfPresentIllness: 'Gradual onset.',
+      physicalExamination: 'Unremarkable.',
+    };
+  }
+
+  function postRecord(account: Account, key: string | undefined, body: Record<string, unknown>) {
+    const call = request(harness.server)
+      .post(RECORDS)
+      .set('Authorization', `Bearer ${account.token}`);
+    return (key === undefined ? call : call.set('Idempotency-Key', key)).send(body);
+  }
+
+  function recordsWith(complaint: string): Promise<number> {
+    return harness.prisma.medicalRecord.count({ where: { chiefComplaint: complaint } });
+  }
+
+  it('POST /medical-records: one key, one record, the identical response', async () => {
+    const complaint = uniqueKey('record');
+    const key = uniqueKey('record-key');
+
+    const first = await postRecord(doctor, key, recordBody(complaint));
+    const second = await postRecord(doctor, key, recordBody(complaint));
+
+    expect(first.status).toBe(201);
+    expect(second.status).toBe(201);
+    expect(second.headers['idempotency-replayed']).toBe('true');
+    expect(second.body).toEqual(first.body);
+    expect(await recordsWith(complaint)).toBe(1);
+  });
+
+  it('POST /medical-records: two keys, or no key, write twice', async () => {
+    const keyed = uniqueKey('record2');
+    expect((await postRecord(doctor, uniqueKey('r1'), recordBody(keyed))).status).toBe(201);
+    expect((await postRecord(doctor, uniqueKey('r2'), recordBody(keyed))).status).toBe(201);
+    expect(await recordsWith(keyed)).toBe(2);
+
+    const unkeyed = uniqueKey('record3');
+    expect((await postRecord(doctor, undefined, recordBody(unkeyed))).status).toBe(201);
+    expect((await postRecord(doctor, undefined, recordBody(unkeyed))).status).toBe(201);
+    expect(await recordsWith(unkeyed)).toBe(2);
+  });
+
+  it("POST /medical-records: another user's same key executes, never replays", async () => {
+    const complaint = uniqueKey('record4');
+    const key = uniqueKey('record-shared');
+
+    const mine = await postRecord(doctor, key, recordBody(complaint));
+    const theirs = await postRecord(colleague, key, recordBody(complaint));
+
+    expect(mine.status).toBe(201);
+    expect(theirs.status).toBe(201);
+    expect(theirs.headers['idempotency-replayed']).toBeUndefined();
+    expect(dataOf<{ id: string }>(theirs).id).not.toBe(dataOf<{ id: string }>(mine).id);
+    expect(await recordsWith(complaint)).toBe(2);
+  });
+
+  it('record notes and the chart tabs write once per key', async () => {
+    const record = await postRecord(doctor, undefined, recordBody(uniqueKey('record5')));
+    const reference = dataOf<{ id: string }>(record).id;
+    const internal = (
+      await harness.prisma.patient.findUniqueOrThrow({
+        where: { publicId: patientId },
+        select: { id: true },
+      })
+    ).id;
+    const title = uniqueKey('note');
+
+    const cases: readonly {
+      readonly path: string;
+      readonly body: Record<string, unknown>;
+      readonly count: () => Promise<number>;
+    }[] = [
+      {
+        path: `${RECORDS}/${reference}/notes`,
+        body: { title, body: 'Reviewed.', aiAssisted: false },
+        count: () => harness.prisma.recordNote.count({ where: { title } }),
+      },
+      {
+        path: `${PATIENTS}/${patientId}/notes`,
+        body: { title, body: 'Reviewed.' },
+        count: () => harness.prisma.patientNote.count({ where: { title } }),
+      },
+      {
+        path: `${PATIENTS}/${patientId}/history`,
+        body: { kind: 'diagnosis', title, occurredOn: '2020-01-01' },
+        count: () => harness.prisma.patientMedicalHistory.count({ where: { title } }),
+      },
+      {
+        path: `${PATIENTS}/${patientId}/alerts`,
+        body: { severity: 'warning', message: title },
+        count: () => harness.prisma.patientClinicalAlert.count({ where: { message: title } }),
+      },
+      {
+        path: `${PATIENTS}/${patientId}/vitals`,
+        body: {
+          systolic: 121,
+          diastolic: 79,
+          heartRate: 71,
+          temperatureC: 36.8,
+          respiratoryRate: 15,
+          oxygenSaturation: 98,
+          weightKg: 70,
+          heightCm: 175,
+          recordedAt: '2026-01-02T03:04:05.000Z',
+        },
+        count: () =>
+          harness.prisma.patientVitalSign.count({
+            where: { patientId: internal, recordedAt: new Date('2026-01-02T03:04:05.000Z') },
+          }),
+      },
+    ];
+
+    for (const route of cases) {
+      const key = uniqueKey('tab');
+      const send = () =>
+        request(harness.server)
+          .post(route.path)
+          .set('Authorization', `Bearer ${doctor.token}`)
+          .set('Idempotency-Key', key)
+          .send(route.body);
+
+      const first = await send();
+      const second = await send();
+
+      expect([route.path, first.status]).toEqual([route.path, 201]);
+      expect(second.status).toBe(201);
+      expect(second.headers['idempotency-replayed']).toBe('true');
+      expect(second.body).toEqual(first.body);
+      expect([route.path, await route.count()]).toEqual([route.path, 1]);
+    }
   });
 });

@@ -22,6 +22,7 @@ import {
 } from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, NotPhi, PhiRead } from '../../../shared/authz';
+import { Idempotent } from '../../../shared/idempotency';
 import type {
   MedicalRecordDetailView,
   MedicalRecordView,
@@ -149,6 +150,7 @@ export class RecordController {
 
   /** API §6.3 — create a draft, transactionally with its children. */
   @Can('records.edit')
+  @Idempotent()
   @Post()
   @HttpCode(HttpStatus.CREATED)
   create(
@@ -187,6 +189,7 @@ export class RecordController {
 
   /** API §6.6 — a clinical note, with its `aiAssisted` provenance. */
   @Can('records.edit')
+  @Idempotent()
   @Post(':recordId/notes')
   @HttpCode(HttpStatus.CREATED)
   addNote(
