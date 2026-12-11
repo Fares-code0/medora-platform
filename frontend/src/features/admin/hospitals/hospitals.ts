@@ -2,25 +2,43 @@ import { apiClient } from '@/api/client';
 import {
   asRecord,
   notConnected,
+  readBoolean,
   readData,
   readOptionalString,
   readPage,
   readString,
 } from '@/api/http';
 import { selectService } from '@/api/seam';
+import { isUsableTimeZone, type MessageKey } from '@/i18n';
+import { isApiError } from '@/types/api';
 
 /**
- * The hospital inventory over HTTP (#121), read-only: `GET /hospitals` and
- * `GET /hospitals/:hospitalId`
- * (`backend/src/modules/hospitals/controllers/hospital-admin.controller.ts`).
+ * Platform hospital governance over HTTP (#121).
  *
- * Both are `settings.manageSystem` and `@HospitalScope()`: a Platform Admin
- * reads every hospital, a Hospital Admin only its own. This screen is on the
- * platform tier. Creation, edits and status changes exist on the API
- * (`@PlatformScope()`) but are not offered here: this slice reads.
+ * | Port method    | Endpoint                                             | Capability · tier                     |
+ * | -------------- | ---------------------------------------------------- | ------------------------------------- |
+ * | `list`         | `GET /hospitals`                                     | `settings.manageSystem` · hospital    |
+ * | `get`          | `GET /hospitals/:hospitalId`                         | `settings.manageSystem` · hospital    |
+ * | `create`       | `POST /hospitals`                                    | `settings.manageSystem` · platform    |
+ * | `update`       | `PATCH /hospitals/:hospitalId`                       | `settings.manageSystem` · platform    |
+ * | `changeStatus` | `POST /hospitals/:hospitalId/status`                 | `settings.manageSystem` · platform    |
+ * | `listAdmins`   | `GET /hospitals/:hospitalId/admins`                  | `roles.manage` · platform             |
+ * | `assignAdmin`  | `POST /hospitals/:hospitalId/admins`                 | `roles.manage` · platform             |
+ * | `revokeAdmin`  | `POST /hospitals/:hospitalId/admins/:userId/revoke`  | `roles.manage` · platform             |
+ * | `adminAccounts`| `GET /admin/users?role=admin&active=true`            | `roles.manage`                        |
  *
- * Organisation configuration only — names, contact lines and status, no
- * patient data (the controller's `@NotPhi`).
+ * Sources: `backend/src/modules/hospitals/controllers/hospital-admin.controller.ts`,
+ * `hospital-staffing.controller.ts`, `dto/hospital-admin.schema.ts`,
+ * `dto/hospital-staffing.schema.ts`, and `users/controllers/platform-user.controller.ts`.
+ *
+ * This screen is on the platform tier only. The server is the boundary: a
+ * Hospital Admin is refused the platform-tier routes (403) whatever this
+ * client shows. Nothing is deleted — a hospital is deactivated by its status,
+ * an administrator's scope is revoked, and every such change states a reason
+ * (12–500 characters, trimmed). No change is shown before the server confirms.
+ *
+ * Organisation configuration and an administrator roster only — names,
+ * contact lines, status, dates — no patient data (the controllers' `@NotPhi`).
  */
 
 /** The statuses the API declares (`HOSPITAL_STATUSES`). */
@@ -98,12 +116,238 @@ export function hospitalListParams(query: HospitalListQuery): Record<string, unk
   };
 }
 
-export interface HospitalsService {
-  list(query: HospitalListQuery): Promise<HospitalPage>;
-  get(hospitalId: string): Promise<Hospital>;
+/* ── Writes: hospital profile and status ───────────────────────── */
+
+/** Field limits of `createHospitalSchema`. */
+export const HOSPITAL_LIMITS = {
+  nameMin: 2,
+  name: 160,
+  legalName: 200,
+  timezone: 64,
+  phone: 30,
+  email: 254,
+} as const;
+
+/** `reason` on every status change, assignment and revocation: trimmed, 12–500. */
+export const REASON_MIN = 12;
+export const REASON_MAX = 500;
+
+/**
+ * The title over a failed write. A network failure is not a refusal: the
+ * server may have applied the change before the answer was lost, so the
+ * dialog must not say "nothing was changed" (the body says to check first).
+ */
+export function failureTitle(error: unknown): MessageKey {
+  return isApiError(error) && error.kind === 'network'
+    ? 'admin.hospitals.outcomeUnknown'
+    : 'admin.hospitals.notSaved';
 }
 
+export function reasonError(reason: string): MessageKey | undefined {
+  const length = reason.trim().length;
+  if (length === 0) return 'admin.hospitals.reason.required';
+  if (length < REASON_MIN) return 'admin.hospitals.reason.tooShort';
+  if (length > REASON_MAX) return 'admin.hospitals.reason.tooLong';
+  return undefined;
+}
+
+/** The editable profile, as the form holds it: every field a string. */
+export interface HospitalForm {
+  readonly name: string;
+  readonly legalName: string;
+  readonly timezone: string;
+  readonly phone: string;
+  readonly email: string;
+}
+
+export type HospitalField = keyof HospitalForm;
+export const HOSPITAL_FIELDS: readonly HospitalField[] = [
+  'name',
+  'legalName',
+  'timezone',
+  'phone',
+  'email',
+];
+
+export const EMPTY_HOSPITAL_FORM: HospitalForm = {
+  name: '',
+  legalName: '',
+  timezone: '',
+  phone: '',
+  email: '',
+};
+
+export function hospitalToForm(hospital: Hospital): HospitalForm {
+  return {
+    name: hospital.name,
+    legalName: hospital.legalName ?? '',
+    timezone: hospital.timezone,
+    phone: hospital.phone ?? '',
+    email: hospital.email ?? '',
+  };
+}
+
+/** The request body `POST /hospitals` and `PATCH /hospitals/:id` accept. */
+export interface HospitalChanges {
+  readonly name?: string;
+  readonly legalName?: string | null;
+  readonly timezone?: string;
+  readonly phone?: string | null;
+  readonly email?: string | null;
+}
+
+/** A deliberately loose shape check; the server's `email()` is the authority. */
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/**
+ * The checks the API will make, made first so the common mistakes are named
+ * on the field. The server re-validates everything and its 422 still wins.
+ * `timezoneRequired`: an existing hospital always has a zone, and the API
+ * cannot clear it, so an edit may not blank it; a new one may leave it to
+ * the server's default.
+ */
+export function validateHospitalForm(
+  form: HospitalForm,
+  { timezoneRequired }: { timezoneRequired: boolean },
+): Partial<Record<HospitalField, MessageKey>> {
+  const errors: Partial<Record<HospitalField, MessageKey>> = {};
+  const name = form.name.trim();
+  if (name.length < HOSPITAL_LIMITS.nameMin) errors.name = 'admin.hospitals.form.error.nameShort';
+  else if (name.length > HOSPITAL_LIMITS.name) errors.name = 'admin.hospitals.form.error.tooLong';
+  if (form.legalName.trim().length > HOSPITAL_LIMITS.legalName) {
+    errors.legalName = 'admin.hospitals.form.error.tooLong';
+  }
+  const timezone = form.timezone.trim();
+  if (timezone.length === 0) {
+    if (timezoneRequired) errors.timezone = 'admin.hospitals.form.error.timezoneRequired';
+  } else if (timezone.length > HOSPITAL_LIMITS.timezone || !isUsableTimeZone(timezone)) {
+    errors.timezone = 'admin.hospitals.form.error.timezone';
+  }
+  if (form.phone.trim().length > HOSPITAL_LIMITS.phone) {
+    errors.phone = 'admin.hospitals.form.error.tooLong';
+  }
+  const email = form.email.trim();
+  if (email.length > HOSPITAL_LIMITS.email) errors.email = 'admin.hospitals.form.error.tooLong';
+  else if (email.length > 0 && !EMAIL_SHAPE.test(email)) {
+    errors.email = 'admin.hospitals.form.error.email';
+  }
+  return errors;
+}
+
+/** A blank optional field is left out of a create: the server stores no value. */
+export function hospitalCreateBody(form: HospitalForm): HospitalChanges {
+  const text = (value: string) => value.trim();
+  return {
+    name: text(form.name),
+    ...(text(form.legalName) ? { legalName: text(form.legalName) } : {}),
+    ...(text(form.timezone) ? { timezone: text(form.timezone) } : {}),
+    ...(text(form.phone) ? { phone: text(form.phone) } : {}),
+    ...(text(form.email) ? { email: text(form.email).toLowerCase() } : {}),
+  };
+}
+
+/**
+ * Only what changed, so an edit cannot overwrite a field someone else just
+ * set. A cleared optional field is sent as `null` — the API refuses `""`
+ * (`optionalText` has a minimum of 1). An empty object means "nothing to
+ * save": the API refuses `{}` with a 422, so the caller must not send it.
+ */
+export function hospitalUpdateBody(original: Hospital, form: HospitalForm): HospitalChanges {
+  const changes: { -readonly [K in keyof HospitalChanges]: HospitalChanges[K] } = {};
+  const name = form.name.trim();
+  if (name !== original.name) changes.name = name;
+  const timezone = form.timezone.trim();
+  if (timezone.length > 0 && timezone !== original.timezone) changes.timezone = timezone;
+  const optional = (value: string, current: string | null): string | null | undefined => {
+    const next = value.trim();
+    if (next.length === 0) return current === null ? undefined : null;
+    return next === current ? undefined : next;
+  };
+  const legalName = optional(form.legalName, original.legalName);
+  if (legalName !== undefined) changes.legalName = legalName;
+  const phone = optional(form.phone, original.phone);
+  if (phone !== undefined) changes.phone = phone;
+  const email = optional(form.email.toLowerCase(), original.email);
+  if (email !== undefined) changes.email = email;
+  return changes;
+}
+
+/* ── Hospital administrators (#200 roster, assign, revoke) ─────── */
+
+export const ADMIN_ROSTER_STATUSES = ['active', 'revoked', 'all'] as const;
+export type AdminRosterStatus = (typeof ADMIN_ROSTER_STATUSES)[number];
+
+export interface HospitalAdmin {
+  /** The `usr_…` handle the revoke route takes. */
+  readonly userId: string;
+  readonly displayName: string;
+  readonly startedAt: string;
+  readonly revokedAt: string | null;
+  readonly active: boolean;
+}
+
+export interface HospitalAdminPage {
+  readonly items: readonly HospitalAdmin[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalItems: number;
+  readonly totalPages: number;
+}
+
+export function toHospitalAdmin(value: unknown): HospitalAdmin {
+  const what = 'hospital admin';
+  const record = asRecord(value, what);
+  return {
+    userId: readString(record, 'userId', what),
+    displayName: readString(record, 'displayName', what),
+    startedAt: readString(record, 'startedAt', what),
+    revokedAt: readOptionalString(record, 'revokedAt', what),
+    active: readBoolean(record, 'active', what),
+  };
+}
+
+/** An administrator account that could be given a hospital's scope. */
+export interface AdminAccount {
+  /** The `usr_…` handle — the `userId` the assign route takes. */
+  readonly id: string;
+  readonly name: string;
+  readonly email: string;
+}
+
+export function toAdminAccount(value: unknown): AdminAccount {
+  const what = 'platform user';
+  const record = asRecord(value, what);
+  return {
+    id: readString(record, 'id', what),
+    name: readString(record, 'name', what),
+    email: readString(record, 'email', what),
+  };
+}
+
+/** How many candidate accounts one search shows; narrow by typing. */
+export const ADMIN_ACCOUNTS_PAGE_SIZE = 20;
+
+export interface HospitalsService {
+  /** False in the demo build: no control that writes is offered there. */
+  readonly writable: boolean;
+  list(query: HospitalListQuery): Promise<HospitalPage>;
+  get(hospitalId: string): Promise<Hospital>;
+  create(body: HospitalChanges): Promise<Hospital>;
+  update(hospitalId: string, changes: HospitalChanges): Promise<Hospital>;
+  changeStatus(hospitalId: string, status: HospitalStatus, reason: string): Promise<Hospital>;
+  listAdmins(
+    hospitalId: string,
+    query: { page: number; status: AdminRosterStatus },
+  ): Promise<HospitalAdminPage>;
+  assignAdmin(hospitalId: string, userId: string, reason: string): Promise<void>;
+  revokeAdmin(hospitalId: string, userId: string, reason: string): Promise<void>;
+  adminAccounts(search: string): Promise<readonly AdminAccount[]>;
+}
+
+const hospitalPath = (hospitalId: string) => `/hospitals/${encodeURIComponent(hospitalId)}`;
+
 export const httpHospitalsService: HospitalsService = {
+  writable: true,
   list: async (query) => {
     const page = readPage(
       await apiClient.get('/hospitals', hospitalListParams(query)),
@@ -112,9 +356,54 @@ export const httpHospitalsService: HospitalsService = {
     return { ...page, items: page.items.map(toHospital) };
   },
   get: async (hospitalId) =>
+    toHospital(readData(await apiClient.get(hospitalPath(hospitalId)), 'hospital')),
+  create: async (body) => toHospital(readData(await apiClient.post('/hospitals', body), 'hospital')),
+  update: async (hospitalId, changes) =>
+    toHospital(readData(await apiClient.patch(hospitalPath(hospitalId), changes), 'hospital')),
+  changeStatus: async (hospitalId, status, reason) =>
     toHospital(
-      readData(await apiClient.get(`/hospitals/${encodeURIComponent(hospitalId)}`), 'hospital'),
+      readData(
+        await apiClient.post(`${hospitalPath(hospitalId)}/status`, {
+          status,
+          reason: reason.trim(),
+        }),
+        'hospital',
+      ),
     ),
+  listAdmins: async (hospitalId, query) => {
+    const page = readPage(
+      await apiClient.get(`${hospitalPath(hospitalId)}/admins`, {
+        page: query.page,
+        pageSize: HOSPITALS_PAGE_SIZE,
+        status: query.status,
+      }),
+      'hospital admins',
+    );
+    return { ...page, items: page.items.map(toHospitalAdmin) };
+  },
+  assignAdmin: async (hospitalId, userId, reason) => {
+    await apiClient.post(`${hospitalPath(hospitalId)}/admins`, { userId, reason: reason.trim() });
+  },
+  revokeAdmin: async (hospitalId, userId, reason) => {
+    await apiClient.post(
+      `${hospitalPath(hospitalId)}/admins/${encodeURIComponent(userId)}/revoke`,
+      { reason: reason.trim() },
+    );
+  },
+  adminAccounts: async (search) => {
+    const q = search.trim().slice(0, HOSPITAL_SEARCH_MAX);
+    const page = readPage(
+      await apiClient.get('/admin/users', {
+        role: 'admin',
+        active: 'true',
+        page: 1,
+        pageSize: ADMIN_ACCOUNTS_PAGE_SIZE,
+        ...(q.length > 0 ? { q } : {}),
+      }),
+      'platform users',
+    );
+    return page.items.map(toAdminAccount);
+  },
 };
 
 /**
@@ -122,9 +411,19 @@ export const httpHospitalsService: HospitalsService = {
  * fictional organisations next to a real screen: it says "Not connected yet"
  * instead (FE-10 §18), as the background-jobs section does.
  */
+const notConnectedHospitals = () => Promise.reject(notConnected('hospitals'));
+
 export const demoHospitalsService: HospitalsService = {
-  list: () => Promise.reject(notConnected('hospitals')),
-  get: () => Promise.reject(notConnected('hospitals')),
+  writable: false,
+  list: notConnectedHospitals,
+  get: notConnectedHospitals,
+  create: notConnectedHospitals,
+  update: notConnectedHospitals,
+  changeStatus: notConnectedHospitals,
+  listAdmins: notConnectedHospitals,
+  assignAdmin: notConnectedHospitals,
+  revokeAdmin: notConnectedHospitals,
+  adminAccounts: notConnectedHospitals,
 };
 
 export const hospitalsKeys = {
@@ -132,6 +431,10 @@ export const hospitalsKeys = {
   list: (query: HospitalListQuery) =>
     ['admin', 'hospitals', 'list', query.page, query.q ?? '', query.status ?? 'all'] as const,
   detail: (hospitalId: string) => ['admin', 'hospitals', 'detail', hospitalId] as const,
+  admins: (hospitalId: string) => ['admin', 'hospitals', 'admins', hospitalId] as const,
+  adminRoster: (hospitalId: string, status: AdminRosterStatus, page: number) =>
+    ['admin', 'hospitals', 'admins', hospitalId, status, page] as const,
+  adminAccounts: (search: string) => ['admin', 'hospitals', 'admin-accounts', search] as const,
 };
 
 export const hospitalsService: HospitalsService = selectService({

@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import { isNotConnected } from '@/api/http';
 
-import { demoHospitalsService, hospitalListParams, toHospital } from './hospitals';
+import {
+  EMPTY_HOSPITAL_FORM,
+  demoHospitalsService,
+  hospitalCreateBody,
+  hospitalListParams,
+  hospitalToForm,
+  hospitalUpdateBody,
+  reasonError,
+  toHospital,
+  toHospitalAdmin,
+  validateHospitalForm,
+} from './hospitals';
 
 const ROW = {
   id: 'h-1',
@@ -50,8 +61,96 @@ describe('hospitalListParams (#121)', () => {
 });
 
 describe('demo build (#121)', () => {
-  it('says "not connected" instead of inventing hospitals', async () => {
+  it('says "not connected" instead of inventing hospitals, and offers no writes', async () => {
+    expect(demoHospitalsService.writable).toBe(false);
     await expect(demoHospitalsService.list({ page: 1 })).rejects.toSatisfy(isNotConnected);
     await expect(demoHospitalsService.get('h-1')).rejects.toSatisfy(isNotConnected);
+    await expect(demoHospitalsService.create({ name: 'X Hospital' })).rejects.toSatisfy(
+      isNotConnected,
+    );
+    await expect(demoHospitalsService.assignAdmin('h-1', 'usr_1', 'a reason long enough')).rejects.toSatisfy(
+      isNotConnected,
+    );
+  });
+});
+
+describe('hospital request bodies (#121)', () => {
+  const FULL = { ...ROW, legalName: 'Nile LLC', phone: '+20 1', email: 'desk@nile.test' };
+
+  it('leaves blank optional fields out of a create, trimmed, email lower-cased', () => {
+    expect(
+      hospitalCreateBody({ ...EMPTY_HOSPITAL_FORM, name: '  Sinai  ', email: ' A@B.test ' }),
+    ).toEqual({ name: 'Sinai', email: 'a@b.test' });
+  });
+
+  it('sends nothing when nothing changed: the API refuses {}', () => {
+    expect(hospitalUpdateBody(toHospital(FULL), hospitalToForm(toHospital(FULL)))).toEqual({});
+  });
+
+  it('sends only changed fields, and null to clear an optional one (never "")', () => {
+    const form = { ...hospitalToForm(toHospital(FULL)), name: 'Nile Central', phone: '  ' };
+    expect(hospitalUpdateBody(toHospital(FULL), form)).toEqual({ name: 'Nile Central', phone: null });
+  });
+
+  it('does not send a cleared field that was already empty', () => {
+    const hospital = toHospital(ROW);
+    expect(hospitalUpdateBody(hospital, { ...hospitalToForm(hospital), legalName: ' ' })).toEqual({});
+  });
+
+  it('never clears the time zone on an edit: the API cannot', () => {
+    const hospital = toHospital(ROW);
+    expect(hospitalUpdateBody(hospital, { ...hospitalToForm(hospital), timezone: '' })).toEqual({});
+    expect(
+      validateHospitalForm({ ...hospitalToForm(hospital), timezone: '' }, { timezoneRequired: true }),
+    ).toEqual({ timezone: 'admin.hospitals.form.error.timezoneRequired' });
+  });
+});
+
+describe('validateHospitalForm (#121)', () => {
+  it("applies the API's rules before sending", () => {
+    expect(
+      validateHospitalForm(
+        { name: 'N', legalName: '', timezone: 'Mars/Base', phone: '1'.repeat(31), email: 'no-at' },
+        { timezoneRequired: false },
+      ),
+    ).toEqual({
+      name: 'admin.hospitals.form.error.nameShort',
+      timezone: 'admin.hospitals.form.error.timezone',
+      phone: 'admin.hospitals.form.error.tooLong',
+      email: 'admin.hospitals.form.error.email',
+    });
+    expect(
+      validateHospitalForm({ ...EMPTY_HOSPITAL_FORM, name: 'Nile' }, { timezoneRequired: false }),
+    ).toEqual({});
+  });
+});
+
+describe('reasonError (#121)', () => {
+  it('requires 12–500 characters after trimming, as the API does', () => {
+    expect(reasonError('   ')).toBe('admin.hospitals.reason.required');
+    expect(reasonError('  eleven ch  ')).toBe('admin.hospitals.reason.tooShort');
+    expect(reasonError('exactly twelve')).toBeUndefined();
+    expect(reasonError('x'.repeat(501))).toBe('admin.hospitals.reason.tooLong');
+  });
+});
+
+describe('toHospitalAdmin (#121)', () => {
+  it('reads a roster row, keeping the usr_ handle the revoke route takes', () => {
+    expect(
+      toHospitalAdmin({
+        userId: 'usr_sara',
+        displayName: 'Sara Haddad',
+        role: 'admin',
+        startedAt: '2026-11-02T08:00:00.000Z',
+        revokedAt: null,
+        active: true,
+      }),
+    ).toEqual({
+      userId: 'usr_sara',
+      displayName: 'Sara Haddad',
+      startedAt: '2026-11-02T08:00:00.000Z',
+      revokedAt: null,
+      active: true,
+    });
   });
 });

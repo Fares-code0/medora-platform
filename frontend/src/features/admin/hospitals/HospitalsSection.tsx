@@ -1,9 +1,12 @@
 import { useState, type ReactNode } from 'react';
 
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Pencil, Plus, RefreshCcw } from 'lucide-react';
 
+import { useCan, useToast } from '@/app/providers';
 import { StatusBadge, type StatusKind } from '@/components/patterns';
 import {
+  Button,
   DataTable,
   type DataTableColumn,
   Drawer,
@@ -17,6 +20,9 @@ import { formatDateTime, useT, type MessageKey } from '@/i18n';
 import { AsyncSection, GridEmpty } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 
+import { HospitalAdminsPanel } from './HospitalAdminsPanel';
+import { HospitalFormDialog } from './HospitalFormDialog';
+import { HospitalReasonDialog } from './HospitalReasonDialog';
 import {
   HOSPITAL_SEARCH_MAX,
   HOSPITAL_STATUSES,
@@ -24,19 +30,28 @@ import {
   hospitalsKeys,
   hospitalsService as service,
   type Hospital,
+  type HospitalChanges,
   type HospitalListQuery,
   type HospitalStatus,
 } from './hospitals';
 
 /**
- * Hospitals, live and read-only (#121): the platform's hospital inventory
- * from `GET /hospitals`, and one hospital from `GET /hospitals/:hospitalId`.
+ * Hospitals (#121): the platform's hospital inventory and its governance.
  *
- * Search, the status filter and paging are the server's (`q`, `status`,
- * `page`), so a filter covers every hospital, not just the page in view.
- * A row opens a detail panel read from the detail route, not from the row.
- * Nothing on this screen writes: creating a hospital or changing its status
- * is a later slice of #121.
+ * Reads: `GET /hospitals` (server search, status filter and paging, so a
+ * filter covers every hospital, not just the page in view) and
+ * `GET /hospitals/:hospitalId` for the detail panel.
+ *
+ * Writes, each offered only to an account holding the capability its route
+ * requires, and only in the live build:
+ * - `settings.manageSystem`: add a hospital, edit its profile, change its
+ *   status with a reason;
+ * - `roles.manage`: the hospital's administrator roster, assign and revoke
+ *   (`HospitalAdminsPanel`).
+ *
+ * This section is mounted on the platform tier only (`RequireAdminScope
+ * tier="platform"`). Hiding a control is not the boundary: every write is
+ * `@PlatformScope()` on the server, which refuses anyone else.
  */
 
 const STATUS_KEY: Readonly<Record<HospitalStatus, MessageKey>> = {
@@ -66,6 +81,11 @@ function isStatusFilter(value: string): value is HospitalStatus {
 
 export function HospitalsSection() {
   const t = useT();
+  const can = useCan();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  const canManage = service.writable && can('settings.manageSystem');
+  const [creating, setCreating] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<HospitalStatus | 'all'>('all');
@@ -81,6 +101,16 @@ export function HospitalsSection() {
     queryKey: hospitalsKeys.list(listQuery),
     queryFn: () => service.list(listQuery),
     placeholderData: keepPreviousData,
+  });
+
+  const create = useMutation({
+    mutationFn: (body: HospitalChanges) => service.create(body),
+    onSuccess: async (hospital) => {
+      setCreating(false);
+      toast({ variant: 'success', title: t('admin.hospitals.toast.created') });
+      await queryClient.invalidateQueries({ queryKey: hospitalsKeys.root });
+      setSelectedId(hospital.id);
+    },
   });
 
   const filtering = q.length > 0 || status !== 'all';
@@ -129,6 +159,19 @@ export function HospitalsSection() {
   return (
     <SectionShell
       slug="hospitals"
+      actions={
+        canManage ? (
+          <Button
+            leadingIcon={Plus}
+            onClick={() => {
+              create.reset();
+              setCreating(true);
+            }}
+          >
+            {t('admin.hospitals.action.add')}
+          </Button>
+        ) : undefined
+      }
       toolbar={
         <>
           <ToolbarGrow>
@@ -170,7 +213,9 @@ export function HospitalsSection() {
         onRetry={() => void list.refetch()}
       >
         <div className="flex flex-col gap-3">
-          <p className="text-caption text-text-secondary">{t('admin.hospitals.readOnly')}</p>
+          {canManage ? null : (
+            <p className="text-caption text-text-secondary">{t('admin.hospitals.readOnly')}</p>
+          )}
           <div className="rounded-surface border border-border bg-surface p-2 sm:p-3">
             <DataTable
               bare
@@ -206,19 +251,78 @@ export function HospitalsSection() {
         title={t('admin.hospitals.detail.title')}
         size="md"
       >
-        {selectedId === null ? null : <HospitalDetail hospitalId={selectedId} />}
+        {selectedId === null ? null : (
+          <HospitalDetail
+            hospitalId={selectedId}
+            canManage={canManage}
+            canManageAdmins={service.writable && can('roles.manage')}
+          />
+        )}
       </Drawer>
+
+      <HospitalFormDialog
+        open={creating}
+        hospital={null}
+        submitting={create.isPending}
+        error={create.error}
+        onClose={() => setCreating(false)}
+        onSubmit={(body) => create.mutate(body)}
+      />
     </SectionShell>
   );
 }
 
-function HospitalDetail({ hospitalId }: { hospitalId: string }) {
+function HospitalDetail({
+  hospitalId,
+  canManage,
+  canManageAdmins,
+}: {
+  hospitalId: string;
+  canManage: boolean;
+  canManageAdmins: boolean;
+}) {
   const t = useT();
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  /** The hospital as it was when Edit was pressed: a background refetch never resets the form. */
+  const [editing, setEditing] = useState<Hospital | null>(null);
+  const [changingStatus, setChangingStatus] = useState(false);
+  const [nextStatus, setNextStatus] = useState<HospitalStatus | null>(null);
   const detail = useQuery({
     queryKey: hospitalsKeys.detail(hospitalId),
     queryFn: () => service.get(hospitalId),
   });
   const none = t('admin.hospitals.detail.none');
+
+  /** The server's answer replaces the cached hospital; the list is re-read. */
+  const saved = async (hospital: Hospital, title: MessageKey) => {
+    queryClient.setQueryData(hospitalsKeys.detail(hospitalId), hospital);
+    toast({ variant: 'success', title: t(title) });
+    await queryClient.invalidateQueries({ queryKey: [...hospitalsKeys.root, 'list'] });
+  };
+
+  const update = useMutation({
+    mutationFn: (changes: HospitalChanges) => service.update(hospitalId, changes),
+    onSuccess: async (hospital) => {
+      setEditing(null);
+      await saved(hospital, 'admin.hospitals.toast.updated');
+    },
+  });
+
+  const statusChange = useMutation({
+    mutationFn: (input: { status: HospitalStatus; reason: string }) =>
+      service.changeStatus(hospitalId, input.status, input.reason),
+    onSuccess: async (hospital) => {
+      setChangingStatus(false);
+      await saved(hospital, 'admin.hospitals.toast.statusChanged');
+    },
+  });
+
+  const current = detail.data;
+  /** The current status is never offered: the API answers it with a 409. */
+  const statusOptions = HOSPITAL_STATUSES.filter((value) => value !== current?.status).map(
+    (value) => ({ value, label: t(STATUS_KEY[value]) }),
+  );
 
   return (
     <AsyncSection
@@ -235,6 +339,33 @@ function HospitalDetail({ hospitalId }: { hospitalId: string }) {
               <HospitalStatusBadge status={detail.data.status} />
             </div>
           </div>
+          {canManage ? (
+            <div className="flex flex-wrap gap-2">
+              <Button
+                size="sm"
+                variant="secondary"
+                leadingIcon={Pencil}
+                onClick={() => {
+                  update.reset();
+                  setEditing(detail.data ?? null);
+                }}
+              >
+                {t('admin.hospitals.action.edit')}
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                leadingIcon={RefreshCcw}
+                onClick={() => {
+                  statusChange.reset();
+                  setNextStatus(null);
+                  setChangingStatus(true);
+                }}
+              >
+                {t('admin.hospitals.action.changeStatus')}
+              </Button>
+            </div>
+          ) : null}
           <dl className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <DetailField label={t('admin.hospitals.column.reference')} ltr>
               {detail.data.publicId}
@@ -258,8 +389,45 @@ function HospitalDetail({ hospitalId }: { hospitalId: string }) {
               {formatDateTime(detail.data.updatedAt)}
             </DetailField>
           </dl>
+          {canManageAdmins ? <HospitalAdminsPanel hospital={detail.data} /> : null}
         </div>
       ) : null}
+
+      {current === undefined ? null : (
+        <>
+          <HospitalFormDialog
+            open={editing !== null}
+            hospital={editing}
+            submitting={update.isPending}
+            error={update.error}
+            onClose={() => setEditing(null)}
+            onSubmit={(changes) => update.mutate(changes)}
+          />
+          <HospitalReasonDialog
+            open={changingStatus}
+            destructive={nextStatus !== null && nextStatus !== 'ACTIVE'}
+            title={t('admin.hospitals.status.dialogTitle')}
+            description={t('admin.hospitals.status.dialogBody', { hospital: current.name })}
+            confirmLabel={t('admin.hospitals.action.changeStatus')}
+            ready={nextStatus !== null}
+            submitting={statusChange.isPending}
+            error={statusChange.error}
+            onClose={() => setChangingStatus(false)}
+            onConfirm={(reason) => {
+              if (nextStatus !== null) statusChange.mutate({ status: nextStatus, reason });
+            }}
+          >
+            <Select
+              name="status"
+              label={t('admin.hospitals.status.newLabel')}
+              placeholder={t('admin.hospitals.status.newPlaceholder')}
+              options={statusOptions}
+              value={nextStatus}
+              onChange={(value) => setNextStatus(isStatusFilter(value) ? value : null)}
+            />
+          </HospitalReasonDialog>
+        </>
+      )}
     </AsyncSection>
   );
 }
