@@ -4,9 +4,7 @@ import { Alert } from '@/components/feedback';
 import { Button, Modal, Textarea } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 
-import { adminRefusal } from '../refusal';
-
-import { REASON_MAX, REASON_MIN, failureTitle, reasonError } from './hospitals';
+import { REASON_MAX, REASON_MIN, failureMessage, failureTitle, reasonError } from './hospitals';
 
 /**
  * The "say why" step of every consequential platform change on this screen
@@ -56,6 +54,9 @@ export function HospitalReasonDialog({
   }, [open]);
 
   const confirm = () => {
+    // A form submit does not pass through the busy button's `loading`: one
+    // write at a time, however the form is submitted.
+    if (submitting) return;
     const found = reasonError(reason);
     setInvalid(found);
     if (found === undefined && ready) onConfirm(reason.trim());
@@ -95,7 +96,7 @@ export function HospitalReasonDialog({
       >
         {error === null || error === undefined ? null : (
           <Alert variant="error" title={t(failureTitle(error))}>
-            {adminRefusal(error)}
+            {failureMessage(error)}
           </Alert>
         )}
         {children}

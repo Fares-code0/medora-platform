@@ -1169,6 +1169,11 @@ export const en = {
   'admin.hospitals.action.cancel': 'Cancel',
   'admin.hospitals.notSaved': 'Nothing was changed',
   'admin.hospitals.outcomeUnknown': 'The outcome is not known',
+  'admin.hospitals.outcomeUnknownNetwork':
+    'The server could not be reached, so it is not known whether this was saved. Check before trying again.',
+  'admin.hospitals.detail.stale': 'This may be out of date: it could not be refreshed.',
+  'admin.hospitals.outcomeUnknownBody':
+    "The server's answer could not be read, so it is not known whether this was saved. The list has been re-read: check it before trying again.",
   'admin.hospitals.form.createTitle': 'Add a hospital',
   'admin.hospitals.form.editTitle': 'Edit hospital details',
   'admin.hospitals.form.description': 'Organisation details only. No patient information is entered here.',

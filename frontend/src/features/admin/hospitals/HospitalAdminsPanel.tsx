@@ -70,22 +70,39 @@ export function HospitalAdminsPanel({ hospital }: { hospital: Hospital }) {
   const assign = useMutation({
     mutationFn: (input: { userId: string; reason: string }) =>
       service.assignAdmin(hospital.id, input.userId, input.reason),
+    // The roster is re-read before the dialog closes, so the write stays
+    // pending (and its button busy) until the list shows the change.
     onSuccess: async () => {
+      await refresh();
       setAssigning(false);
       toast({ variant: 'success', title: t('admin.hospitals.admins.toast.assigned') });
-      await refresh();
     },
+    // Not awaited: the refusal shows at once; the roster catches up.
+    onError: () => void refresh(),
   });
 
   const revoke = useMutation({
     mutationFn: (input: { userId: string; reason: string }) =>
       service.revokeAdmin(hospital.id, input.userId, input.reason),
+    // Re-read first: until the roster no longer lists the admin as active,
+    // their Revoke button must not be pressable a second time.
     onSuccess: async () => {
+      await refresh();
       setRevoking(null);
       toast({ variant: 'success', title: t('admin.hospitals.admins.toast.revoked') });
-      await refresh();
     },
+    // Not awaited: the refusal shows at once; the roster catches up.
+    onError: () => void refresh(),
   });
+
+  // A revocation can empty the last page (21 → 20 admins on page 2), and the
+  // pager hides itself at one page: step back to the last page that exists.
+  const totalItems = roster.data?.totalItems;
+  useEffect(() => {
+    if (totalItems === undefined) return;
+    const last = Math.max(1, Math.ceil(totalItems / HOSPITALS_PAGE_SIZE));
+    if (page > last) setPage(last);
+  }, [totalItems, page]);
 
   const rows = roster.data?.items ?? [];
   /** The API assigns to an ACTIVE hospital only (`requireActiveHospital`); elsewhere it answers 404. */
@@ -282,6 +299,13 @@ function AssignAdminDialog({
       <SearchInput
         value={search}
         onChange={(event) => setSearch(event.target.value)}
+        // The search sits inside the reason form, and is its one text field:
+        // Enter would submit it and assign the account still selected from
+        // the previous search. Enter here only searches (the list follows
+        // the typing), never assigns.
+        onKeyDown={(event) => {
+          if (event.key === 'Enter') event.preventDefault();
+        }}
         onClear={() => setSearch('')}
         maxLength={HOSPITAL_SEARCH_MAX}
         placeholder={t('admin.hospitals.admins.searchPlaceholder')}
