@@ -2549,6 +2549,18 @@
     "/api/v1/administration/resources": {
       "get": {
         "operationId": "Administration_listResources",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
@@ -2762,6 +2774,18 @@
     "/api/v1/administration/rooms": {
       "get": {
         "operationId": "Administration_listRooms",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Success status Nest answers with. The payload is the `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code."
@@ -24069,10 +24093,10 @@
   ],
   "x-medora-coverage": {
     "operations": 386,
-    "withAnyRequestSchema": 224,
-    "withoutRequestSchema": 162,
-    "withQuery": 65,
-    "withQuerySchema": 61,
+    "withAnyRequestSchema": 226,
+    "withoutRequestSchema": 160,
+    "withQuery": 67,
+    "withQuerySchema": 63,
     "withQueryWithoutSchema": 4,
     "withRequestBody": 163,
     "withRequestBodySchema": 163,

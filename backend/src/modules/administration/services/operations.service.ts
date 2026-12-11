@@ -235,8 +235,25 @@ export class OperationsService {
     await this.operations.removeFromQueue(id, hospitalId);
   }
 
+  /**
+   * The room must be one of the operator's own hospital (D-02, #56). The
+   * entry is checked first, so another hospital's entry stays a 404 whatever
+   * the room; then another hospital's room, a legacy room with no hospital
+   * and an unknown room id are refused alike with 422 `roomId`, and nothing
+   * is written. (An unknown room used to reach the foreign key and answer
+   * 500.)
+   */
   async assignRoom(user: AuthenticatedUser, id: string, roomId: string, now: Date = new Date()) {
-    const row = await this.operations.assignRoom(id, roomId, await this.hospitalOf(user));
+    const hospitalId = await this.hospitalOf(user);
+
+    if ((await this.operations.queueEntry(id, hospitalId)) === null) {
+      throw AppException.notFound('Queue entry not found');
+    }
+    if (!(await this.operations.roomInHospital(roomId, hospitalId))) {
+      throw AppException.validation({ roomId: ['No such room'] }, 'No such room');
+    }
+
+    const row = await this.operations.assignRoom(id, roomId, hospitalId);
 
     if (row === null) throw AppException.notFound('Queue entry not found');
 

@@ -250,17 +250,17 @@ export class HospitalAdminService {
     hospitalId: string,
     query: ListClinicsQuery,
   ): Promise<PageView<ClinicView>> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedRead(actor, hospitalId, 'clinic');
     return pageView(await this.repo.listClinics(hospitalId, query, query), query, toClinic);
   }
 
   async getClinic(actor: AuthenticatedUser, hospitalId: string, clinicId: string): Promise<ClinicView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedRead(actor, hospitalId, 'clinic');
     return toClinic(await this.requireClinic(hospitalId, clinicId));
   }
 
   async createClinic(actor: AuthenticatedUser, hospitalId: string, input: CreateClinicInput): Promise<ClinicView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedWrite(actor, hospitalId);
     const row = await orConflict(
       () =>
         this.repo.createClinic({
@@ -283,7 +283,7 @@ export class HospitalAdminService {
     clinicId: string,
     input: UpdateClinicInput,
   ): Promise<ClinicView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedWrite(actor, hospitalId);
     const current = await this.requireClinic(hospitalId, clinicId);
     const row = await orConflict(
       () => this.repo.updateClinic(clinicId, definedOnly(input)),
@@ -303,12 +303,12 @@ export class HospitalAdminService {
     hospitalId: string,
     query: ListLocationsQuery,
   ): Promise<PageView<LocationView>> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedRead(actor, hospitalId, 'hospital_location');
     return pageView(await this.repo.listLocations(hospitalId, query, query), query, toLocation);
   }
 
   async getLocation(actor: AuthenticatedUser, hospitalId: string, locationId: string): Promise<LocationView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedRead(actor, hospitalId, 'hospital_location');
     return toLocation(await this.requireLocation(hospitalId, locationId));
   }
 
@@ -317,7 +317,7 @@ export class HospitalAdminService {
     hospitalId: string,
     input: CreateLocationInput,
   ): Promise<LocationView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedWrite(actor, hospitalId);
     const row = await orConflict(
       () => this.repo.createLocation({ hospitalId, ...definedOnly(input) }),
       'A location with that name already exists at this hospital',
@@ -334,7 +334,7 @@ export class HospitalAdminService {
     locationId: string,
     input: UpdateLocationInput,
   ): Promise<LocationView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedWrite(actor, hospitalId);
     const current = await this.requireLocation(hospitalId, locationId);
     const row = await orConflict(
       () => this.repo.updateLocation(locationId, definedOnly(input)),
@@ -354,7 +354,7 @@ export class HospitalAdminService {
     hospitalId: string,
     query: ListDepartmentsQuery,
   ): Promise<PageView<DepartmentView>> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedRead(actor, hospitalId, 'hospital_department');
     return pageView(await this.repo.listDepartments(hospitalId, query, query), query, toDepartment);
   }
 
@@ -363,7 +363,7 @@ export class HospitalAdminService {
     hospitalId: string,
     departmentId: string,
   ): Promise<DepartmentView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedRead(actor, hospitalId, 'hospital_department');
     return toDepartment(await this.requireDepartment(hospitalId, departmentId));
   }
 
@@ -372,7 +372,7 @@ export class HospitalAdminService {
     hospitalId: string,
     input: CreateDepartmentInput,
   ): Promise<DepartmentView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedWrite(actor, hospitalId);
     await this.requireCatalogue(input.catalogueDepartmentId);
     const row = await orConflict(
       () => this.repo.createDepartment({ hospitalId, ...definedOnly(input) }),
@@ -390,7 +390,7 @@ export class HospitalAdminService {
     departmentId: string,
     input: UpdateDepartmentInput,
   ): Promise<DepartmentView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedWrite(actor, hospitalId);
     const current = await this.requireDepartment(hospitalId, departmentId);
     await this.requireCatalogue(input.catalogueDepartmentId);
     const row = await orConflict(
@@ -406,9 +406,50 @@ export class HospitalAdminService {
 
   /* ── shared ── */
 
-  /** Confines the caller to the hospital, then requires it to exist (404). */
-  private async scoped(actor: AuthenticatedUser, hospitalId: string): Promise<void> {
-    await this.scopes.requireHospital(actor, hospitalId);
+  /*
+   * Clinics, locations and hospital departments are hospital-owned
+   * operational records (D-02, ADR-061 §10 item 40, #56):
+   *
+   * | Caller | Read | Create / update |
+   * | --- | --- | --- |
+   * | its Hospital Admin | yes | yes |
+   * | another hospital's Hospital Admin | 403 | 403 |
+   * | Platform Admin | yes, audited | 403 — read does not imply write |
+   *
+   * The hospital in the path is checked against the caller's server-side
+   * scope before anything else; it never grants access by itself.
+   */
+
+  /**
+   * Confines a read to the hospital, then requires it to exist (404). A
+   * Platform Admin's cross-hospital read is recorded, metadata only.
+   */
+  private async scopedRead(
+    actor: AuthenticatedUser,
+    hospitalId: string,
+    entityType: 'clinic' | 'hospital_location' | 'hospital_department',
+  ): Promise<void> {
+    const scope = await this.scopes.requireHospital(actor, hospitalId);
+    await this.requireHospital(hospitalId);
+    if (scope.kind === 'platform') {
+      await this.audit.record({
+        action: 'hospital.operations_view',
+        actor: { userId: actor.id, role: actor.role, sessionId: actor.sessionId },
+        entityType,
+        entityId: hospitalId,
+        hospitalId,
+        metadata: { resource: entityType, scope: 'one_hospital' },
+      });
+    }
+  }
+
+  /**
+   * A write: only the hospital's own Hospital Admin (403 for a Platform
+   * Admin or another hospital's admin, before any lookup), then the
+   * hospital must exist (404).
+   */
+  private async scopedWrite(actor: AuthenticatedUser, hospitalId: string): Promise<void> {
+    await this.scopes.requireHospitalAdminOf(actor, hospitalId);
     await this.requireHospital(hospitalId);
   }
 

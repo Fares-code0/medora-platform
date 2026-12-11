@@ -184,6 +184,9 @@ afterAll(async () => {
     await harness.prisma.room.deleteMany({ where: { departmentId } });
     await harness.prisma.department.deleteMany({ where: { id: departmentId } });
   }
+  if (hospitalId !== '') {
+    await harness.prisma.resource.deleteMany({ where: { hospitalId } });
+  }
   await harness.reset();
   await harness.close();
 });
@@ -250,7 +253,10 @@ describe('M23.1 — the clinic overview', () => {
 
 describe('M23.2 verify — derived fields, capacity and the department guard', () => {
   beforeEach(async () => {
-    await harness.prisma.db.resource.deleteMany({});
+    // Only this suite's resources — its own hospital's (D-02: a resource
+    // belongs to the Hospital Admin's hospital). An unscoped wipe reached
+    // rows other e2e files create in parallel.
+    await harness.prisma.db.resource.deleteMany({ where: { hospitalId } });
     // Only this suite's staff, in its own department: an unscoped wipe threw a
     // foreign-key error whenever another e2e file running in parallel held an
     // affiliated staff row (hospital-staffing-lists #200, clinical-role-boundaries).
@@ -266,13 +272,17 @@ describe('M23.2 verify — derived fields, capacity and the department guard', (
 
     for (const scenario of cases) {
       const created = dataOf<{ status: string }>(
-        await post('/resources', {
-          name: 'Gloves',
-          category: 'Consumables',
-          location: 'Store A',
-          quantity: scenario.quantity,
-          reorderLevel: scenario.reorderLevel,
-        }).expect(201),
+        await post(
+          '/resources',
+          {
+            name: 'Gloves',
+            category: 'Consumables',
+            location: 'Store A',
+            quantity: scenario.quantity,
+            reorderLevel: scenario.reorderLevel,
+          },
+          hospitalAdminToken,
+        ).expect(201),
       );
 
       expect(created.status).toBe(scenario.expected);
@@ -285,32 +295,36 @@ describe('M23.2 verify — derived fields, capacity and the department guard', (
    */
   it('computes the status rather than reading the column', async () => {
     const id = dataOf<{ id: string }>(
-      await post('/resources', {
-        name: 'Syringes',
-        category: 'Consumables',
-        location: 'Store B',
-        quantity: 0,
-        reorderLevel: 5,
-      }).expect(201),
+      await post(
+        '/resources',
+        { name: 'Syringes', category: 'Consumables', location: 'Store B', quantity: 0, reorderLevel: 5 },
+        hospitalAdminToken,
+      ).expect(201),
     ).id;
 
     await harness.prisma.db.resource.update({ where: { id }, data: { status: 'IN_STOCK' } });
 
-    const listed = dataOf<{ id: string; status: string }[]>(await get('/resources').expect(200));
+    const listed = dataOf<{ id: string; status: string }[]>(
+      await get('/resources', hospitalAdminToken).expect(200),
+    );
 
     expect(listed.find((row) => row.id === id)?.status).toBe('out');
   });
 
   it('ignores a status a client tries to send', async () => {
     const created = dataOf<{ status: string }>(
-      await post('/resources', {
-        name: 'Masks',
-        category: 'Consumables',
-        location: 'Store C',
-        quantity: 0,
-        reorderLevel: 5,
-        status: 'in-stock',
-      }).expect(201),
+      await post(
+        '/resources',
+        {
+          name: 'Masks',
+          category: 'Consumables',
+          location: 'Store C',
+          quantity: 0,
+          reorderLevel: 5,
+          status: 'in-stock',
+        },
+        hospitalAdminToken,
+      ).expect(201),
     );
 
     expect(created.status).toBe('out');
@@ -333,10 +347,14 @@ describe('M23.2 verify — derived fields, capacity and the department guard', (
     // driver error, answered 500.
     const body = { name: 'Gauze', category: 'Consumables', location: 'Store D', reorderLevel: 1 };
 
-    await post('/resources', { ...body, quantity: 2_147_483_647 }).expect(201);
+    await post('/resources', { ...body, quantity: 2_147_483_647 }, hospitalAdminToken).expect(201);
 
     for (const field of ['quantity', 'reorderLevel'] as const) {
-      const response = await post('/resources', { ...body, quantity: 1, [field]: 2_147_483_648 });
+      const response = await post(
+        '/resources',
+        { ...body, quantity: 1, [field]: 2_147_483_648 },
+        hospitalAdminToken,
+      );
 
       expect(response.status).toBe(422);
       expect(errorBody(response).fieldErrors).toHaveProperty([field]);
@@ -346,9 +364,9 @@ describe('M23.2 verify — derived fields, capacity and the department guard', (
   it('refuses a room with capacity ≤ 0', async () => {
     const body = { name: `Room ${Date.now()}`, kind: 'consultation', capacity: 0, departmentId };
 
-    await post('/rooms', body).expect(422);
-    await post('/rooms', { ...body, capacity: -3 }).expect(422);
-    await post('/rooms', { ...body, capacity: 2 }).expect(201);
+    await post('/rooms', body, hospitalAdminToken).expect(422);
+    await post('/rooms', { ...body, capacity: -3 }, hospitalAdminToken).expect(422);
+    await post('/rooms', { ...body, capacity: 2 }, hospitalAdminToken).expect(201);
   });
 
   it('refuses to delete a department that still has staff, with 409', async () => {
@@ -408,8 +426,8 @@ describe('M23.2 verify — derived fields, capacity and the department guard', (
     const missing = '00000000-0000-4000-8000-000000000000';
 
     await patch(`/staff/${missing}`, { title: 'x' }).expect(404);
-    await del(`/rooms/${missing}`).expect(404);
-    await del(`/resources/${missing}`).expect(404);
+    await del(`/rooms/${missing}`, hospitalAdminToken).expect(404);
+    await del(`/resources/${missing}`, hospitalAdminToken).expect(404);
   });
 });
 
@@ -676,15 +694,22 @@ describe('M23.4 verify — the waiting-room machine and derived minutes', () => 
 });
 
 describe('M23.5 verify — announcements, policies and templates', () => {
-  beforeEach(async () => {
-    await harness.prisma.db.announcement.deleteMany({});
-    await harness.prisma.db.policy.deleteMany({});
-    await harness.prisma.db.documentTemplate.deleteMany({});
-  });
+  // Only this suite's rows, by a run-unique title prefix: the tables are
+  // shared with other e2e files running in parallel (messaging,
+  // schema-communication), and an unscoped wipe deleted their rows.
+  const M235 = `M23.5 ${randomUUID().slice(0, 8)} `;
+  const wipe = async () => {
+    await harness.prisma.db.announcement.deleteMany({ where: { title: { startsWith: M235 } } });
+    await harness.prisma.db.policy.deleteMany({ where: { title: { startsWith: M235 } } });
+    await harness.prisma.db.documentTemplate.deleteMany({ where: { name: { startsWith: M235 } } });
+  };
+
+  beforeEach(wipe);
+  afterAll(wipe);
 
   it('drops an expired announcement out of the active list', async () => {
     const live = dataOf<{ id: string }>(
-      await post('/announcements', { title: 'Live', body: 'Still current' }).expect(201),
+      await post('/announcements', { title: `${M235}Live`, body: 'Still current' }).expect(201),
     ).id;
     // `announcements_expires_after_creation` CHECKs
     // `expires_at > created_at` — DB §K10: "an announcement that expires
@@ -694,7 +719,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
     const expired = (
       await harness.prisma.db.announcement.create({
         data: {
-          title: 'Old',
+          title: `${M235}Old`,
           body: 'Gone',
           createdAt: new Date(Date.now() - 2 * 86_400_000),
           expiresAt: new Date(Date.now() - 86_400_000),
@@ -719,7 +744,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
 
   it('refuses an announcement that would expire in the past', async () => {
     const response = await post('/announcements', {
-      title: 'Doomed',
+      title: `${M235}Doomed`,
       body: 'x',
       expiresAt: new Date(Date.now() - 60_000).toISOString(),
     });
@@ -729,20 +754,27 @@ describe('M23.5 verify — announcements, policies and templates', () => {
   });
 
   it('sorts pinned announcements first', async () => {
-    await post('/announcements', { title: 'Ordinary', body: 'x' }).expect(201);
+    const ordinary = dataOf<{ id: string }>(
+      await post('/announcements', { title: `${M235}Ordinary`, body: 'x' }).expect(201),
+    ).id;
     const pinned = dataOf<{ id: string }>(
-      await post('/announcements', { title: 'Pinned', body: 'y', pinned: true }).expect(201),
+      await post('/announcements', { title: `${M235}Pinned`, body: 'y', pinned: true }).expect(201),
     ).id;
 
-    const rows = dataOf<{ id: string }[]>(await get('/announcements').expect(200));
-    expect(rows[0]?.id).toBe(pinned);
+    // Asserted on this suite's own rows: other files may hold announcements.
+    const rows = dataOf<{ id: string; pinned: boolean }[]>(await get('/announcements').expect(200));
+    const mine = rows.filter((row) => row.id === ordinary || row.id === pinned).map((row) => row.id);
+    expect(mine).toEqual([pinned, ordinary]);
+    // ...and every pinned row precedes every unpinned one.
+    const firstUnpinned = rows.findIndex((row) => !row.pinned);
+    expect(firstUnpinned === -1 || rows.slice(firstUnpinned).every((row) => !row.pinned)).toBe(true);
   });
 
   /** The verify step: version increments and `updatedAt` is the server's. */
   it('increments a policy’s version on every edit', async () => {
     const created = dataOf<{ id: string; version: string; updatedAt: string }>(
       await post('/policies', {
-        title: 'Infection control',
+        title: `${M235}Infection control`,
         category: 'Clinical',
         summary: 'Hand hygiene and PPE.',
       }).expect(201),
@@ -765,7 +797,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
   it('ignores a version a client tries to set', async () => {
     const id = dataOf<{ id: string }>(
       await post('/policies', {
-        title: 'Safety',
+        title: `${M235}Safety`,
         category: 'Clinical',
         summary: 'x',
         version: '99',
@@ -779,7 +811,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
   it('creates a template with a server-owned usage count', async () => {
     const created = dataOf<{ id: string; usageCount: number }>(
       await post('/document-templates', {
-        name: 'Sick note',
+        name: `${M235}Sick note`,
         kind: 'certificate',
         description: 'Standard certificate.',
       }).expect(201),
@@ -796,7 +828,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
   });
 
   it('refuses a template kind outside the six', async () => {
-    await post('/document-templates', { name: 'Odd', kind: 'invoice' }).expect(422);
+    await post('/document-templates', { name: `${M235}Odd`, kind: 'invoice' }).expect(422);
   });
 });
 

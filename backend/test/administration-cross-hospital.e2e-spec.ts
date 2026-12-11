@@ -1,5 +1,6 @@
 /**
- * #56 items 1 and 2 — cross-hospital isolation of the administration surface.
+ * #56 items 1 and 2, and D-02 — cross-hospital isolation of the administration
+ * surface.
  *
  * Gap analysis against `administration-center.e2e-spec.ts`: that suite proves
  * a doctor is refused every group, a Platform Admin is refused the queue and
@@ -15,7 +16,10 @@
  *  - an entry of another hospital is invisible to every mutation: 404, not 403
  *    (ADR-022 uniformity), and the row is left untouched;
  *  - administrative routes without `@HospitalScope()` are platform-tier: a
- *    Hospital Admin gets 403 `forbidden` before any body is read.
+ *    Hospital Admin gets 403 `forbidden` before any body is read;
+ *  - rooms and resources are hospital-owned (D-02, ADR-061 §10 item 40): a
+ *    Hospital Admin manages its own hospital's only, a Platform Admin reads
+ *    them (audited) but every write is refused with 403.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -42,6 +46,10 @@ let hospitalB = '';
 let adminA = '';
 let adminB = '';
 let platform = '';
+let platformUserId = '';
+let adminAUserId = '';
+let catalogue = '';
+const staffIds: string[] = [];
 const queueIds: string[] = [];
 const waitingIds: string[] = [];
 
@@ -76,15 +84,32 @@ beforeAll(async () => {
   harness = await createAuthHarness('admin-cross-hospital');
   hospitalA = await fixtureHospital(harness.prisma, 'xh56a');
   hospitalB = await fixtureHospital(harness.prisma, 'xh56b');
-  adminA = (await seedAdminToken(harness, 'xh56-admin-a', { hospitalId: hospitalA })).token;
+  const seededA = await seedAdminToken(harness, 'xh56-admin-a', { hospitalId: hospitalA });
+  adminA = seededA.token;
+  adminAUserId = seededA.userId;
   adminB = (await seedAdminToken(harness, 'xh56-admin-b', { hospitalId: hospitalB })).token;
-  platform = (await seedAdminToken(harness, 'xh56-platform', { platform: true })).token;
+  const seededPlatform = await seedAdminToken(harness, 'xh56-platform', { platform: true });
+  platform = seededPlatform.token;
+  platformUserId = seededPlatform.userId;
+  // Its own catalogue department for the rooms below (hard-deleted in afterAll).
+  catalogue = (
+    await harness.prisma.db.department.create({
+      data: { name: `${PREFIX}catalogue ${randomUUID().slice(0, 8)}` },
+      select: { id: true },
+    })
+  ).id;
 }, 120_000);
 
 afterAll(async () => {
   if (harness === undefined) return;
   await harness.prisma.db.queueEntry.deleteMany({ where: { id: { in: queueIds } } });
   await harness.prisma.db.waitingRoomEntry.deleteMany({ where: { id: { in: waitingIds } } });
+  // This suite's rooms and resources only: its two hospitals' and its legacy rows.
+  const mine = { OR: [{ hospitalId: { in: [hospitalA, hospitalB] } }, { name: { startsWith: PREFIX } }] };
+  await harness.prisma.room.deleteMany({ where: mine });
+  await harness.prisma.resource.deleteMany({ where: mine });
+  await harness.prisma.hospitalStaffAffiliation.deleteMany({ where: { staffId: { in: staffIds } } });
+  await harness.prisma.staffMember.deleteMany({ where: { id: { in: staffIds } } });
   await harness.prisma.department.deleteMany({ where: { name: { startsWith: PREFIX } } });
   await cleanupAdmins(harness);
   await harness.reset();
@@ -184,12 +209,71 @@ describe('#56 item 1 — queue and waiting room are confined to the caller’s h
   });
 });
 
+describe('#56 D-02 — assign-room takes only a room of the caller’s own hospital', () => {
+  const makeRoom = async (hospitalId: string | null, label: string): Promise<string> => {
+    const row = await harness.prisma.room.create({
+      data: {
+        name: `${PREFIX}assign ${label} ${randomUUID().slice(0, 8)}`,
+        kind: 'CONSULTATION',
+        capacity: 1,
+        departmentId: catalogue,
+        ...(hospitalId === null ? {} : { hospitalId }),
+      },
+      select: { id: true },
+    });
+    return row.id;
+  };
+  const assign = (entry: string, roomId: string) =>
+    request(harness.server).post(`${ADMIN}/queue/${entry}/assign-room`).set(as(adminA)).send({ roomId });
+
+  it('refuses another hospital’s room and a legacy room exactly as an unknown room, and writes nothing', async () => {
+    const entry = await seedQueue(hospitalA, 'assign-a');
+    const foreignRoom = await makeRoom(hospitalB, 'b');
+    const legacyRoom = await makeRoom(null, 'legacy');
+
+    const unknown = await assign(entry, MISSING);
+    const foreign = await assign(entry, foreignRoom);
+    const legacy = await assign(entry, legacyRoom);
+
+    expect(unknown.status, JSON.stringify(unknown.body)).toBe(422);
+    expect(errorBody(unknown).fieldErrors).toHaveProperty('roomId');
+    expect(foreign.status).toBe(422);
+    expect(errorBody(foreign)).toEqual(errorBody(unknown));
+    expect(legacy.status).toBe(422);
+    expect(errorBody(legacy)).toEqual(errorBody(unknown));
+
+    const row = await harness.prisma.db.queueEntry.findUniqueOrThrow({ where: { id: entry } });
+    expect(row.roomId).toBeNull();
+  });
+
+  it('assigns a room of the caller’s own hospital', async () => {
+    const entry = await seedQueue(hospitalA, 'assign-own');
+    const ownRoom = await makeRoom(hospitalA, 'a');
+
+    const response = await assign(entry, ownRoom);
+    expect(response.status, JSON.stringify(response.body)).toBe(200);
+    const row = await harness.prisma.db.queueEntry.findUniqueOrThrow({ where: { id: entry } });
+    expect(row.roomId).toBe(ownRoom);
+  });
+
+  it('still answers another hospital’s queue entry 404, whatever the room', async () => {
+    const entry = await seedQueue(hospitalB, 'assign-b-entry');
+    const ownRoom = await makeRoom(hospitalA, 'a2');
+    const response = await assign(entry, ownRoom);
+    expect(response.status).toBe(404);
+    const row = await harness.prisma.db.queueEntry.findUniqueOrThrow({ where: { id: entry } });
+    expect(row.roomId).toBeNull();
+  });
+});
+
 describe('#56 item 2 — a Hospital Admin is refused the platform-tier /administration CRUD', () => {
+  // Rooms and resources left this list with D-02 (ADR-061 §10 item 40): they
+  // are hospital-owned now and covered below. The groups still here have no
+  // hospital_id column yet, so they stay platform-tier (fail-closed) until the
+  // Database team gives them one.
   const creates: readonly [string, object][] = [
     ['/staff', {}],
     ['/departments', { name: `${PREFIX}denied` }],
-    ['/rooms', {}],
-    ['/resources', {}],
     ['/holidays', {}],
     ['/shifts', {}],
     ['/announcements', {}],
@@ -203,7 +287,7 @@ describe('#56 item 2 — a Hospital Admin is refused the platform-tier /administ
     expect(errorBody(response).code).toBe('forbidden');
   });
 
-  it.each(['/overview', '/staff', '/departments', '/rooms', '/resources', '/shifts', '/announcements', '/policies'])(
+  it.each(['/overview', '/staff', '/departments', '/shifts', '/announcements', '/policies'])(
     'refuses a Hospital Admin GET %s with 403 (platform-tier list)',
     async (path) => {
       expect((await request(harness.server).get(`${ADMIN}${path}`).set(as(adminA))).status).toBe(403);
@@ -226,5 +310,272 @@ describe('#56 item 2 — a Hospital Admin is refused the platform-tier /administ
     const id = dataOf<{ id: string }>(created).id;
     expect((await request(harness.server).get(`${ADMIN}/departments`).set(as(platform))).status).toBe(200);
     expect((await request(harness.server).delete(`${ADMIN}/departments/${id}`).set(as(platform))).status).toBe(204);
+  });
+});
+
+/*
+ * D-02 (ADR-061 §10 item 40) — rooms and resources belong to exactly one
+ * hospital. A Hospital Admin manages its own hospital's only, the hospital
+ * taken from its server-side assignment; a Platform Admin may read across
+ * hospitals (audited) but never writes; a foreign or legacy (NULL hospital)
+ * row is answered exactly as an unknown id.
+ */
+describe('#56 D-02 — rooms and resources are hospital-owned', () => {
+  const unique = () => randomUUID().slice(0, 8);
+  const roomBody = () => ({ name: `${PREFIX}room ${unique()}`, kind: 'consultation', capacity: 2, departmentId: catalogue });
+  const resourceBody = () => ({
+    name: `${PREFIX}resource ${unique()}`,
+    category: 'Consumables',
+    location: 'Store',
+    quantity: 10,
+    reorderLevel: 2,
+  });
+  const kinds = [
+    { path: '/rooms', body: roomBody, patch: { capacity: 4 }, model: 'room' },
+    { path: '/resources', body: resourceBody, patch: { quantity: 1 }, model: 'resource' },
+  ] as const;
+
+  const create = async (token: string, path: string, body: object): Promise<string> => {
+    const response = await request(harness.server).post(`${ADMIN}${path}`).set(as(token)).send(body);
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+    return dataOf<{ id: string }>(response).id;
+  };
+  const list = async (token: string, path: string, query = ''): Promise<string[]> =>
+    idsOf(await request(harness.server).get(`${ADMIN}${path}${query}`).set(as(token)).expect(200));
+  const stored = (model: 'room' | 'resource', id: string) =>
+    model === 'room'
+      ? harness.prisma.room.findUniqueOrThrow({ where: { id } })
+      : harness.prisma.resource.findUniqueOrThrow({ where: { id } });
+
+  it.each(kinds)('lets a Hospital Admin create, list, update and delete its own hospital’s $path', async (kind) => {
+    const id = await create(adminA, kind.path, kind.body());
+    expect((await stored(kind.model, id)).hospitalId).toBe(hospitalA);
+    expect(await list(adminA, kind.path)).toContain(id);
+
+    const patched = await request(harness.server).patch(`${ADMIN}${kind.path}/${id}`).set(as(adminA)).send(kind.patch);
+    expect(patched.status, JSON.stringify(patched.body)).toBe(200);
+    expect(dataOf<Record<string, unknown>>(patched)).toMatchObject(kind.patch);
+
+    expect((await request(harness.server).delete(`${ADMIN}${kind.path}/${id}`).set(as(adminA))).status).toBe(204);
+    expect(await list(adminA, kind.path)).not.toContain(id);
+  });
+
+  it.each(kinds)('hides another hospital’s $path: excluded from the list, 404 identical to an unknown id, row untouched', async (kind) => {
+    const id = await create(adminA, kind.path, kind.body());
+    const before = await stored(kind.model, id);
+
+    expect(await list(adminB, kind.path)).not.toContain(id);
+
+    const foreignPatch = await request(harness.server).patch(`${ADMIN}${kind.path}/${id}`).set(as(adminB)).send(kind.patch);
+    const unknownPatch = await request(harness.server).patch(`${ADMIN}${kind.path}/${MISSING}`).set(as(adminB)).send(kind.patch);
+    expect(foreignPatch.status).toBe(404);
+    expect(errorBody(foreignPatch)).toEqual(errorBody(unknownPatch));
+
+    const foreignDelete = await request(harness.server).delete(`${ADMIN}${kind.path}/${id}`).set(as(adminB));
+    const unknownDelete = await request(harness.server).delete(`${ADMIN}${kind.path}/${MISSING}`).set(as(adminB));
+    expect(foreignDelete.status).toBe(404);
+    expect(errorBody(foreignDelete)).toEqual(errorBody(unknownDelete));
+
+    const after = await stored(kind.model, id);
+    expect(after.deletedAt).toBeNull();
+    expect(after.updatedAt).toEqual(before.updatedAt);
+    expect(after.hospitalId).toBe(hospitalA);
+  });
+
+  it.each(kinds)('never lets a client-supplied hospital move a $path create, or widen a list', async (kind) => {
+    const spoofed = { ...kind.body(), hospitalId: hospitalA, hospital_id: hospitalA, hospital: hospitalA };
+    const response = await request(harness.server)
+      .post(`${ADMIN}${kind.path}?hospitalId=${hospitalA}`)
+      .set(as(adminB))
+      .set('X-Hospital-Id', hospitalA)
+      .send(spoofed);
+    expect(response.status, JSON.stringify(response.body)).toBe(201);
+    const id = dataOf<{ id: string }>(response).id;
+    expect((await stored(kind.model, id)).hospitalId).toBe(hospitalB);
+
+    const inA = await create(adminA, kind.path, kind.body());
+    // A filter naming another hospital only narrows: it selects nothing.
+    expect(await list(adminB, kind.path, `?hospitalId=${hospitalA}`)).toEqual([]);
+    const own = await list(adminB, kind.path, `?hospitalId=${hospitalB}`);
+    expect(own).toContain(id);
+    expect(own).not.toContain(inA);
+  });
+
+  it.each(kinds)('keeps a legacy $path with no hospital invisible to every Hospital Admin, readable by a Platform Admin', async (kind) => {
+    const legacy =
+      kind.model === 'room'
+        ? await harness.prisma.room.create({
+            data: { name: `${PREFIX}legacy ${unique()}`, kind: 'CONSULTATION', capacity: 1, departmentId: catalogue },
+            select: { id: true },
+          })
+        : await harness.prisma.resource.create({
+            data: { name: `${PREFIX}legacy ${unique()}`, category: 'Consumables', location: 'Store', quantity: 1, reorderLevel: 0 },
+            select: { id: true },
+          });
+
+    for (const token of [adminA, adminB]) {
+      expect(await list(token, kind.path)).not.toContain(legacy.id);
+      const patched = await request(harness.server).patch(`${ADMIN}${kind.path}/${legacy.id}`).set(as(token)).send(kind.patch);
+      const unknown = await request(harness.server).patch(`${ADMIN}${kind.path}/${MISSING}`).set(as(token)).send(kind.patch);
+      expect(patched.status).toBe(404);
+      expect(errorBody(patched)).toEqual(errorBody(unknown));
+      expect((await request(harness.server).delete(`${ADMIN}${kind.path}/${legacy.id}`).set(as(token))).status).toBe(404);
+    }
+    expect((await stored(kind.model, legacy.id)).deletedAt).toBeNull();
+    expect(await list(platform, kind.path)).toContain(legacy.id);
+  });
+
+  it.each(kinds)('lets a Platform Admin read every hospital’s $path, narrowed by ?hospitalId=, and audits the read', async (kind) => {
+    const inA = await create(adminA, kind.path, kind.body());
+    const inB = await create(adminB, kind.path, kind.body());
+    const since = new Date();
+
+    const all = await list(platform, kind.path);
+    expect(all).toEqual(expect.arrayContaining([inA, inB]));
+    const onlyA = await list(platform, kind.path, `?hospitalId=${hospitalA}`);
+    expect(onlyA).toContain(inA);
+    expect(onlyA).not.toContain(inB);
+    expect((await request(harness.server).get(`${ADMIN}${kind.path}?hospitalId=nope`).set(as(platform))).status).toBe(422);
+
+    const events = await harness.prisma.auditEvent.findMany({
+      where: { actorId: platformUserId, eventType: 'hospital.operations_view', occurredAt: { gte: new Date(since.getTime() - 5_000) } },
+      select: { hospitalId: true, target: true, payload: true },
+    });
+    const entity = kind.model;
+    expect(events.filter((event) => event.hospitalId === null)).not.toHaveLength(0);
+    expect(events.filter((event) => event.hospitalId === hospitalA)).not.toHaveLength(0);
+    // Metadata only: never a row's name or any value the list returned.
+    for (const event of events) {
+      expect(JSON.stringify(event)).not.toContain(PREFIX.trim());
+    }
+    expect(JSON.stringify(events)).toContain(entity);
+  });
+
+  it.each(kinds)('refuses every Platform Admin write on $path with 403 forbidden, and changes nothing', async (kind) => {
+    const inA = await create(adminA, kind.path, kind.body());
+    const before = await stored(kind.model, inA);
+    const body = kind.body();
+
+    const created = await request(harness.server)
+      .post(`${ADMIN}${kind.path}`)
+      .set(as(platform))
+      .send({ ...body, hospitalId: hospitalA });
+    const patched = await request(harness.server).patch(`${ADMIN}${kind.path}/${inA}`).set(as(platform)).send(kind.patch);
+    const deleted = await request(harness.server).delete(`${ADMIN}${kind.path}/${inA}`).set(as(platform));
+    for (const response of [created, patched, deleted]) {
+      expect(response.status, JSON.stringify(response.body)).toBe(403);
+      expect(errorBody(response).code).toBe('forbidden');
+    }
+
+    const count =
+      kind.model === 'room'
+        ? await harness.prisma.room.count({ where: { name: body.name } })
+        : await harness.prisma.resource.count({ where: { name: body.name } });
+    expect(count).toBe(0);
+    const after = await stored(kind.model, inA);
+    expect(after.deletedAt).toBeNull();
+    expect(after.updatedAt).toEqual(before.updatedAt);
+  });
+
+  it('answers a duplicate room name within one hospital 409 (create and rename), and frees it at another', async () => {
+    const body = roomBody();
+    await create(adminA, '/rooms', body);
+    // The same name at the other hospital is free.
+    await create(adminB, '/rooms', body);
+
+    const duplicate = await request(harness.server).post(`${ADMIN}/rooms`).set(as(adminA)).send(body);
+    expect(duplicate.status, JSON.stringify(duplicate.body)).toBe(409);
+    expect(errorBody(duplicate).code).toBe('conflict');
+
+    const other = await create(adminA, '/rooms', roomBody());
+    const renamed = await request(harness.server).patch(`${ADMIN}/rooms/${other}`).set(as(adminA)).send({ name: body.name });
+    expect(renamed.status, JSON.stringify(renamed.body)).toBe(409);
+    expect(errorBody(renamed).code).toBe('conflict');
+    expect((await stored('room', other)).name).not.toBe(body.name);
+
+    expect(await harness.prisma.room.count({ where: { name: body.name, hospitalId: hospitalA } })).toBe(1);
+    expect(await harness.prisma.room.count({ where: { name: body.name, hospitalId: hospitalB } })).toBe(1);
+  });
+
+  it('does not let a staff affiliation at another hospital carry an admin assignment there', async () => {
+    // Admin A also has a staff-member identity affiliated with hospital B
+    // (OD-07 refinement: employment is per hospital, permissions do not
+    // transfer). Its administrative scope is still the admin assignment at A.
+    const staff = await harness.prisma.staffMember.create({
+      data: {
+        userId: adminAUserId,
+        name: `${PREFIX}dual`,
+        role: 'NURSE',
+        title: 'Nurse',
+        departmentId: catalogue,
+        phone: '+20 100 000 0000',
+        email: `xh56.dual.${unique()}@medora.test`,
+        workingHours: '08:00-16:00',
+      },
+      select: { id: true },
+    });
+    staffIds.push(staff.id);
+    await harness.prisma.hospitalStaffAffiliation.create({ data: { staffId: staff.id, hospitalId: hospitalB } });
+
+    const inB = await create(adminB, '/rooms', roomBody());
+    expect(await list(adminA, '/rooms')).not.toContain(inB);
+    expect(await list(adminA, '/rooms', `?hospitalId=${hospitalB}`)).toEqual([]);
+    expect((await request(harness.server).patch(`${ADMIN}/rooms/${inB}`).set(as(adminA)).send({ capacity: 9 })).status).toBe(404);
+    expect((await request(harness.server).get(`/api/v1/hospitals/${hospitalB}/clinics`).set(as(adminA))).status).toBe(403);
+
+    // ...and its own hospital still works.
+    const own = await create(adminA, '/rooms', roomBody());
+    expect((await stored('room', own)).hospitalId).toBe(hospitalA);
+  });
+});
+
+describe('#56 D-02 — every Platform Admin cross-hospital read is audited', () => {
+  const API = '/api/v1';
+
+  async function operationsViews(actorId: string, since: Date) {
+    return harness.prisma.auditEvent.findMany({
+      where: { actorId, eventType: 'hospital.operations_view', occurredAt: { gte: new Date(since.getTime() - 5_000) } },
+      select: { hospitalId: true, target: true, payload: true },
+    });
+  }
+
+  it('audits a Platform Admin reading a hospital’s staffing rosters, and not its own Hospital Admin', async () => {
+    const since = new Date();
+    for (const path of ['doctor-employments', 'staff-affiliations', 'admins']) {
+      const read = await request(harness.server).get(`${API}/hospitals/${hospitalA}/${path}`).set(as(platform));
+      expect(read.status, path).toBe(200);
+    }
+    // Only the staffing events: the look-back window also holds this platform
+    // user's earlier reads in this file (e.g. unfiltered room lists).
+    const entities = ['doctor_employment', 'hospital_staff_affiliation', 'hospital_admin_assignment'];
+    const staffing = (await operationsViews(platformUserId, since)).filter((event) =>
+      entities.some((entity) => JSON.stringify(event).includes(entity)),
+    );
+    for (const entity of entities) {
+      expect(JSON.stringify(staffing), entity).toContain(entity);
+    }
+    expect(staffing.every((event) => event.hospitalId === hospitalA)).toBe(true);
+
+    const ownSince = new Date();
+    for (const path of ['doctor-employments', 'staff-affiliations']) {
+      expect((await request(harness.server).get(`${API}/hospitals/${hospitalA}/${path}`).set(as(adminA))).status).toBe(200);
+    }
+    expect(await operationsViews(adminAUserId, ownSince)).toHaveLength(0);
+  });
+
+  it('audits a Platform Admin’s administration search across hospitals without recording the term', async () => {
+    const since = new Date();
+    const term = 'xh56-search-term';
+    const response = await request(harness.server).get(`${API}/search?q=${term}&scope=admin`).set(as(platform));
+    expect(response.status).toBe(200);
+    const events = await operationsViews(platformUserId, since);
+    const search = events.filter((event) => JSON.stringify(event).includes('admin_search'));
+    expect(search).toHaveLength(1);
+    expect(search[0]?.hospitalId).toBeNull();
+    expect(JSON.stringify(search)).not.toContain(term);
+
+    const ownSince = new Date();
+    expect((await request(harness.server).get(`${API}/search?q=${term}&scope=admin`).set(as(adminA))).status).toBe(200);
+    expect(await operationsViews(adminAUserId, ownSince)).toHaveLength(0);
   });
 });

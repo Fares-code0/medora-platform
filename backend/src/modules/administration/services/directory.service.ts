@@ -12,9 +12,13 @@
  * the *world* refuses it.
  */
 
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
+import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
+import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
+import { AdminScopeService } from '../../../shared/authz';
+import { isUniqueViolation } from '../../../shared/database';
 import {
   ACTIVE_STATUS_FROM_WIRE,
   ACTIVE_STATUS_TO_WIRE,
@@ -31,6 +35,7 @@ import {
 import type {
   DepartmentBody,
   DepartmentPatchBody,
+  OperationalListQuery,
   ResourceBody,
   ResourcePatchBody,
   RoomBody,
@@ -46,9 +51,16 @@ import {
   type StaffRow,
 } from '../repositories/directory.repository';
 
+/** A list filter that excludes every row the caller may see. */
+const EMPTY = Symbol('empty');
+
 @Injectable()
 export class DirectoryService {
-  constructor(private readonly directory: DirectoryRepository) {}
+  constructor(
+    private readonly directory: DirectoryRepository,
+    private readonly scopes: AdminScopeService,
+    @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
+  ) {}
 
   /* ── Staff ─────────────────────────────────────────────────── */
 
@@ -162,57 +174,90 @@ export class DirectoryService {
 
   /* ── Rooms ─────────────────────────────────────────────────── */
 
-  async listRooms() {
-    return (await this.directory.listRooms()).map(toRoomView);
+  /*
+   * Rooms and resources are hospital-owned (D-02, ADR-061 §10 item 40, #56).
+   *
+   * | Caller | List | Create / update / delete |
+   * | --- | --- | --- |
+   * | Hospital Admin | its own hospital's rows only | its own hospital's rows only |
+   * | Platform Admin | every hospital's, or one by `?hospitalId=`; audited | 403 — read does not imply write |
+   *
+   * The hospital always comes from the caller's server-side assignment
+   * (`AdminScopeService`); no request field names it. A row of another
+   * hospital, or a legacy row with no hospital, is answered exactly as an
+   * unknown id is: the same 404 and the same body. The write refusal comes
+   * first, before any validation or query.
+   */
+
+  async listRooms(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
+    const hospitalId = await this.readScope(actor, query, 'room');
+    if (hospitalId === EMPTY) return [];
+
+    return (await this.directory.listRooms(hospitalId)).map(toRoomView);
   }
 
-  async createRoom(body: RoomBody) {
+  async createRoom(actor: AuthenticatedUser, body: RoomBody) {
+    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
     await this.requireDepartment(body.departmentId);
 
     return toRoomView(
-      await this.directory.createRoom({
-        name: body.name,
-        kind: ROOM_KIND_FROM_WIRE[body.kind]!,
-        status: ROOM_STATUS_FROM_WIRE[body.status]!,
-        capacity: body.capacity,
-        ...(body.note === undefined ? {} : { note: body.note }),
-        departmentId: body.departmentId,
-      }),
+      await roomNameConflict(() =>
+        this.directory.createRoom({
+          hospitalId,
+          name: body.name,
+          kind: ROOM_KIND_FROM_WIRE[body.kind]!,
+          status: ROOM_STATUS_FROM_WIRE[body.status]!,
+          capacity: body.capacity,
+          ...(body.note === undefined ? {} : { note: body.note }),
+          departmentId: body.departmentId,
+        }),
+      ),
     );
   }
 
-  async updateRoom(id: string, body: RoomPatchBody) {
+  async updateRoom(actor: AuthenticatedUser, id: string, body: RoomPatchBody) {
+    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
     if (body.departmentId !== undefined) await this.requireDepartment(body.departmentId);
 
-    const row = await this.directory.updateRoom(id, {
-      ...(body.name === undefined ? {} : { name: body.name }),
-      ...(body.kind === undefined ? {} : { kind: ROOM_KIND_FROM_WIRE[body.kind]! }),
-      ...(body.status === undefined ? {} : { status: ROOM_STATUS_FROM_WIRE[body.status]! }),
-      ...(body.capacity === undefined ? {} : { capacity: body.capacity }),
-      ...(body.note === undefined ? {} : { note: body.note }),
-      ...(body.departmentId === undefined ? {} : { departmentId: body.departmentId }),
-    });
+    const row = await roomNameConflict(() =>
+      this.directory.updateRoom(id, hospitalId, {
+        ...(body.name === undefined ? {} : { name: body.name }),
+        ...(body.kind === undefined ? {} : { kind: ROOM_KIND_FROM_WIRE[body.kind]! }),
+        ...(body.status === undefined ? {} : { status: ROOM_STATUS_FROM_WIRE[body.status]! }),
+        ...(body.capacity === undefined ? {} : { capacity: body.capacity }),
+        ...(body.note === undefined ? {} : { note: body.note }),
+        ...(body.departmentId === undefined ? {} : { departmentId: body.departmentId }),
+      }),
+    );
 
     if (row === null) throw AppException.notFound('Room not found');
 
     return toRoomView(row);
   }
 
-  async deleteRoom(id: string): Promise<void> {
-    if ((await this.directory.softDeleteRoom(id)) === 0) {
+  async deleteRoom(actor: AuthenticatedUser, id: string): Promise<void> {
+    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+
+    if ((await this.directory.softDeleteRoom(id, hospitalId)) === 0) {
       throw AppException.notFound('Room not found');
     }
   }
 
   /* ── Resources ─────────────────────────────────────────────── */
 
-  async listResources() {
-    return (await this.directory.listResources()).map(toResourceView);
+  async listResources(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
+    const hospitalId = await this.readScope(actor, query, 'resource');
+    if (hospitalId === EMPTY) return [];
+
+    return (await this.directory.listResources(hospitalId)).map(toResourceView);
   }
 
-  async createResource(body: ResourceBody) {
+  async createResource(actor: AuthenticatedUser, body: ResourceBody) {
+    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+
     return toResourceView(
       await this.directory.createResource({
+        hospitalId,
         name: body.name,
         category: body.category,
         location: body.location,
@@ -227,15 +272,16 @@ export class DirectoryService {
     );
   }
 
-  async updateResource(id: string, body: ResourcePatchBody) {
-    const existing = await this.directory.resourceById(id);
+  async updateResource(actor: AuthenticatedUser, id: string, body: ResourcePatchBody) {
+    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+    const existing = await this.directory.resourceById(id, hospitalId);
 
     if (existing === null) throw AppException.notFound('Resource not found');
 
     const quantity = body.quantity ?? existing.quantity;
     const reorderLevel = body.reorderLevel ?? existing.reorderLevel;
 
-    const row = await this.directory.updateResource(id, {
+    const row = await this.directory.updateResource(id, hospitalId, {
       ...(body.name === undefined ? {} : { name: body.name }),
       ...(body.category === undefined ? {} : { category: body.category }),
       ...(body.location === undefined ? {} : { location: body.location }),
@@ -249,10 +295,57 @@ export class DirectoryService {
     return toResourceView(row);
   }
 
-  async deleteResource(id: string): Promise<void> {
-    if ((await this.directory.softDeleteResource(id)) === 0) {
+  async deleteResource(actor: AuthenticatedUser, id: string): Promise<void> {
+    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+
+    if ((await this.directory.softDeleteResource(id, hospitalId)) === 0) {
       throw AppException.notFound('Resource not found');
     }
+  }
+
+  /**
+   * The hospital a room/resource list is confined to, from the caller's
+   * server-side scope:
+   *
+   * - Hospital Admin: its own hospital. A `hospitalId` filter only narrows,
+   *   so one naming another hospital selects nothing (`EMPTY`) — never that
+   *   hospital's rows.
+   * - Platform Admin: every hospital (`null`), or the one the filter names.
+   *   A cross-hospital read is permitted and audited (D-02), metadata only.
+   * - anyone else: 403 (the guard has already refused them).
+   */
+  private async readScope(
+    actor: AuthenticatedUser,
+    query: OperationalListQuery,
+    entityType: 'room' | 'resource',
+  ): Promise<string | null | typeof EMPTY> {
+    const scope = await this.scopes.scopeOf(actor);
+
+    if (scope.kind === 'hospital') {
+      return query.hospitalId === undefined || query.hospitalId === scope.hospitalId
+        ? scope.hospitalId
+        : EMPTY;
+    }
+    if (scope.kind !== 'platform') throw AppException.forbidden();
+
+    const hospitalId = query.hospitalId ?? null;
+    // An unknown hospital lists nothing, and is still audited: the audit row
+    // keeps the requested id as `entityId` but not as `hospitalId`, which
+    // references `hospitals` (an unknown id would void the audit write).
+    const known = hospitalId === null || (await this.directory.hospitalExists(hospitalId)) > 0;
+    await this.audit.record({
+      action: 'hospital.operations_view',
+      actor: { userId: actor.id, role: actor.role, sessionId: actor.sessionId },
+      entityType,
+      entityId: hospitalId ?? 'all',
+      hospitalId: known ? hospitalId : null,
+      metadata: {
+        resource: entityType,
+        scope: hospitalId === null ? 'all_hospitals' : known ? 'one_hospital' : 'unknown_hospital',
+      },
+    });
+
+    return known ? hospitalId : EMPTY;
   }
 
   private async requireDepartment(id: string): Promise<void> {
@@ -262,6 +355,23 @@ export class DirectoryService {
         'No such department',
       );
     }
+  }
+}
+
+/**
+ * A room name is unique within its hospital (`rooms_hospital_name_key`): a
+ * duplicate is a 409, never a 500 — the same mapping the hospital
+ * organisation routes use (`orConflict`). The same name at another hospital
+ * is free.
+ */
+async function roomNameConflict<T>(write: () => Promise<T>): Promise<T> {
+  try {
+    return await write();
+  } catch (error) {
+    if (isUniqueViolation(error)) {
+      throw AppException.conflict('A room with that name already exists at this hospital');
+    }
+    throw error;
   }
 }
 

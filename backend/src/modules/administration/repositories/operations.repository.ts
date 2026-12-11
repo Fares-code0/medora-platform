@@ -158,6 +158,17 @@ export class OperationsRepository {
     return this.prisma.db.queueEntry.findFirst({ where: { id, hospitalId }, select: QUEUE_SELECT });
   }
 
+  /**
+   * Whether `roomId` is a live room of `hospitalId` (D-02, #56). Another
+   * hospital's room, a legacy room with no hospital and an unknown id all
+   * answer `false` alike.
+   */
+  async roomInHospital(roomId: string, hospitalId: string): Promise<boolean> {
+    if (!UUID.test(roomId)) return false;
+
+    return (await this.prisma.db.room.count({ where: { id: roomId, hospitalId } })) > 0;
+  }
+
   async assignRoom(id: string, roomId: string, hospitalId: string) {
     if (!UUID.test(id)) return null;
     const moved = await this.prisma.db.queueEntry.updateMany({ where: { id, hospitalId }, data: { roomId } });

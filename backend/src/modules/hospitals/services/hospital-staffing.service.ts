@@ -195,7 +195,8 @@ export class HospitalStaffingService {
     hospitalId: string,
     query: ListStaffingQuery,
   ): Promise<StaffingPage<HospitalEmploymentItem>> {
-    await this.scopes.requireHospital(actor, hospitalId);
+    const scope = await this.scopes.requireHospital(actor, hospitalId);
+    if (scope.kind === 'platform') await this.auditPlatformRead(actor, hospitalId, 'doctor_employment');
     const { items, totalItems } = await this.staffing.employmentsAt(hospitalId, query);
     return pageOf(
       items.map((row) => ({
@@ -219,7 +220,8 @@ export class HospitalStaffingService {
     hospitalId: string,
     query: ListStaffingQuery,
   ): Promise<StaffingPage<HospitalAffiliationItem>> {
-    await this.scopes.requireHospital(actor, hospitalId);
+    const scope = await this.scopes.requireHospital(actor, hospitalId);
+    if (scope.kind === 'platform') await this.auditPlatformRead(actor, hospitalId, 'hospital_staff_affiliation');
     const { items, totalItems } = await this.staffing.affiliationsAt(hospitalId, query);
     return pageOf(
       items.map((row) => ({
@@ -239,9 +241,13 @@ export class HospitalStaffingService {
 
   /** A hospital's administrators (#200); platform tier is enforced by `@PlatformScope()`. */
   async listHospitalAdmins(
+    actor: AuthenticatedUser,
     hospitalId: string,
     query: ListAdminsQuery,
   ): Promise<StaffingPage<HospitalAdminItem>> {
+    // Platform tier only (the guard refuses anyone else): always a
+    // Platform Admin's cross-hospital read, so always audited (D-02).
+    await this.auditPlatformRead(actor, hospitalId, 'hospital_admin_assignment');
     const { items, totalItems } = await this.staffing.adminsAt(hospitalId, query);
     return pageOf(
       items.map((row) => ({
@@ -579,6 +585,21 @@ export class HospitalStaffingService {
         });
       }
     };
+  }
+
+  /**
+   * A Platform Admin's read of one hospital's staffing roster is a
+   * cross-hospital read: authorized, and audited metadata-only (D-02,
+   * ADR-061 §10 item 40; the same event rooms/resources/clinics emit). An
+   * unknown hospital is recorded without `hospitalId`, which references
+   * `hospitals` and would void the row.
+   */
+  private async auditPlatformRead(actor: AuthenticatedUser, hospitalId: string, entityType: string): Promise<void> {
+    const known = await this.staffing.hospitalExists(hospitalId);
+    await this.record(actor, 'hospital.operations_view', known ? hospitalId : null, entityType, hospitalId, {
+      resource: entityType,
+      scope: known ? 'one_hospital' : 'unknown_hospital',
+    });
   }
 
   private async record(

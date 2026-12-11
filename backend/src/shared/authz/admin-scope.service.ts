@@ -58,6 +58,31 @@ export class AdminScopeService {
   }
 
   /**
+   * The hospital a write to hospital-owned operational data acts on (D-02,
+   * ADR-061 §10 item 40): the caller's own, as its Hospital Admin. A
+   * Platform Admin is refused — read does not imply write — and so is an
+   * administrator without a resolved scope. Never takes a client-supplied
+   * hospital: the answer is the server-side assignment or a 403.
+   */
+  async requireHospitalAdmin(user: Pick<AuthenticatedUser, 'id' | 'role'>): Promise<string> {
+    const scope = await this.scopeOf(user);
+    if (scope.kind === 'hospital') return scope.hospitalId;
+    throw AppException.forbidden();
+  }
+
+  /**
+   * 403 unless the caller is the Hospital Admin of `hospitalId` (D-02): the
+   * write-side counterpart of `requireHospital`, which also admits a
+   * Platform Admin for reads.
+   */
+  async requireHospitalAdminOf(
+    user: Pick<AuthenticatedUser, 'id' | 'role'>,
+    hospitalId: string,
+  ): Promise<void> {
+    if ((await this.requireHospitalAdmin(user)) !== hospitalId) throw AppException.forbidden();
+  }
+
+  /**
    * The hospital an administrative query is confined to: `null` for a
    * Platform Admin (all hospitals), the hospital id for a Hospital Admin.
    * Throws for `none`.

@@ -99,10 +99,11 @@ export class HospitalStaffingController {
   @NotPhi('administrator roster: display name, id and dates, no clinical content')
   @Get('hospitals/:hospitalId/admins')
   listHospitalAdmins(
+    @CurrentUser() actor: AuthenticatedUser,
     @Param('hospitalId', uuidParam) hospitalId: string,
     @Query(zodQuery(listAdminsQuerySchema)) query: ListAdminsQuery,
   ): Promise<StaffingPage<HospitalAdminItem>> {
-    return this.staffing.listHospitalAdmins(hospitalId, query);
+    return this.staffing.listHospitalAdmins(actor, hospitalId, query);
   }
 
   @Can('doctors.manage')
