@@ -12,12 +12,11 @@
  * the *world* refuses it.
  */
 
-import { Inject, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
-import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
-import { AdminScopeService } from '../../../shared/authz';
+import { HospitalOperationalAccess } from '../../../shared/authz';
 import { isUniqueViolation } from '../../../shared/database';
 import {
   ACTIVE_STATUS_FROM_WIRE,
@@ -51,15 +50,11 @@ import {
   type StaffRow,
 } from '../repositories/directory.repository';
 
-/** A list filter that excludes every row the caller may see. */
-const EMPTY = Symbol('empty');
-
 @Injectable()
 export class DirectoryService {
   constructor(
     private readonly directory: DirectoryRepository,
-    private readonly scopes: AdminScopeService,
-    @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
+    private readonly access: HospitalOperationalAccess,
   ) {}
 
   /* ── Staff ─────────────────────────────────────────────────── */
@@ -190,14 +185,14 @@ export class DirectoryService {
    */
 
   async listRooms(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
-    const hospitalId = await this.readScope(actor, query, 'room');
-    if (hospitalId === EMPTY) return [];
+    const filter = await this.access.readFilter(actor, query.hospitalId, 'room');
+    if (filter.kind === 'empty') return [];
 
-    return (await this.directory.listRooms(hospitalId)).map(toRoomView);
+    return (await this.directory.listRooms(filter.hospitalId)).map(toRoomView);
   }
 
   async createRoom(actor: AuthenticatedUser, body: RoomBody) {
-    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+    const hospitalId = await this.access.writeHospital(actor);
     await this.requireDepartment(body.departmentId);
 
     return toRoomView(
@@ -216,7 +211,7 @@ export class DirectoryService {
   }
 
   async updateRoom(actor: AuthenticatedUser, id: string, body: RoomPatchBody) {
-    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+    const hospitalId = await this.access.writeHospital(actor);
     if (body.departmentId !== undefined) await this.requireDepartment(body.departmentId);
 
     const row = await roomNameConflict(() =>
@@ -236,7 +231,7 @@ export class DirectoryService {
   }
 
   async deleteRoom(actor: AuthenticatedUser, id: string): Promise<void> {
-    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+    const hospitalId = await this.access.writeHospital(actor);
 
     if ((await this.directory.softDeleteRoom(id, hospitalId)) === 0) {
       throw AppException.notFound('Room not found');
@@ -246,14 +241,14 @@ export class DirectoryService {
   /* ── Resources ─────────────────────────────────────────────── */
 
   async listResources(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
-    const hospitalId = await this.readScope(actor, query, 'resource');
-    if (hospitalId === EMPTY) return [];
+    const filter = await this.access.readFilter(actor, query.hospitalId, 'resource');
+    if (filter.kind === 'empty') return [];
 
-    return (await this.directory.listResources(hospitalId)).map(toResourceView);
+    return (await this.directory.listResources(filter.hospitalId)).map(toResourceView);
   }
 
   async createResource(actor: AuthenticatedUser, body: ResourceBody) {
-    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+    const hospitalId = await this.access.writeHospital(actor);
 
     return toResourceView(
       await this.directory.createResource({
@@ -273,7 +268,7 @@ export class DirectoryService {
   }
 
   async updateResource(actor: AuthenticatedUser, id: string, body: ResourcePatchBody) {
-    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+    const hospitalId = await this.access.writeHospital(actor);
     const existing = await this.directory.resourceById(id, hospitalId);
 
     if (existing === null) throw AppException.notFound('Resource not found');
@@ -296,56 +291,11 @@ export class DirectoryService {
   }
 
   async deleteResource(actor: AuthenticatedUser, id: string): Promise<void> {
-    const hospitalId = await this.scopes.requireHospitalAdmin(actor);
+    const hospitalId = await this.access.writeHospital(actor);
 
     if ((await this.directory.softDeleteResource(id, hospitalId)) === 0) {
       throw AppException.notFound('Resource not found');
     }
-  }
-
-  /**
-   * The hospital a room/resource list is confined to, from the caller's
-   * server-side scope:
-   *
-   * - Hospital Admin: its own hospital. A `hospitalId` filter only narrows,
-   *   so one naming another hospital selects nothing (`EMPTY`) — never that
-   *   hospital's rows.
-   * - Platform Admin: every hospital (`null`), or the one the filter names.
-   *   A cross-hospital read is permitted and audited (D-02), metadata only.
-   * - anyone else: 403 (the guard has already refused them).
-   */
-  private async readScope(
-    actor: AuthenticatedUser,
-    query: OperationalListQuery,
-    entityType: 'room' | 'resource',
-  ): Promise<string | null | typeof EMPTY> {
-    const scope = await this.scopes.scopeOf(actor);
-
-    if (scope.kind === 'hospital') {
-      return query.hospitalId === undefined || query.hospitalId === scope.hospitalId
-        ? scope.hospitalId
-        : EMPTY;
-    }
-    if (scope.kind !== 'platform') throw AppException.forbidden();
-
-    const hospitalId = query.hospitalId ?? null;
-    // An unknown hospital lists nothing, and is still audited: the audit row
-    // keeps the requested id as `entityId` but not as `hospitalId`, which
-    // references `hospitals` (an unknown id would void the audit write).
-    const known = hospitalId === null || (await this.directory.hospitalExists(hospitalId)) > 0;
-    await this.audit.record({
-      action: 'hospital.operations_view',
-      actor: { userId: actor.id, role: actor.role, sessionId: actor.sessionId },
-      entityType,
-      entityId: hospitalId ?? 'all',
-      hospitalId: known ? hospitalId : null,
-      metadata: {
-        resource: entityType,
-        scope: hospitalId === null ? 'all_hospitals' : known ? 'one_hospital' : 'unknown_hospital',
-      },
-    });
-
-    return known ? hospitalId : EMPTY;
   }
 
   private async requireDepartment(id: string): Promise<void> {

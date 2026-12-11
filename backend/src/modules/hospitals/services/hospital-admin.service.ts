@@ -21,7 +21,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
-import { AdminScopeService } from '../../../shared/authz';
+import { AdminScopeService, HospitalOperationalAccess } from '../../../shared/authz';
 import { isUniqueViolation } from '../../../shared/database';
 import type {
   CreateClinicInput,
@@ -170,6 +170,7 @@ export class HospitalAdminService {
   constructor(
     private readonly repo: HospitalAdminRepository,
     private readonly scopes: AdminScopeService,
+    private readonly access: HospitalOperationalAccess,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
   ) {}
 
@@ -429,18 +430,7 @@ export class HospitalAdminService {
     hospitalId: string,
     entityType: 'clinic' | 'hospital_location' | 'hospital_department',
   ): Promise<void> {
-    const scope = await this.scopes.requireHospital(actor, hospitalId);
-    await this.requireHospital(hospitalId);
-    if (scope.kind === 'platform') {
-      await this.audit.record({
-        action: 'hospital.operations_view',
-        actor: { userId: actor.id, role: actor.role, sessionId: actor.sessionId },
-        entityType,
-        entityId: hospitalId,
-        hospitalId,
-        metadata: { resource: entityType, scope: 'one_hospital' },
-      });
-    }
+    await this.access.readInHospital(actor, hospitalId, entityType, 'not_found');
   }
 
   /**
@@ -449,7 +439,7 @@ export class HospitalAdminService {
    * hospital must exist (404).
    */
   private async scopedWrite(actor: AuthenticatedUser, hospitalId: string): Promise<void> {
-    await this.scopes.requireHospitalAdminOf(actor, hospitalId);
+    await this.access.writeHospital(actor, hospitalId);
     await this.requireHospital(hospitalId);
   }
 
