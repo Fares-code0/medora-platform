@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -9,6 +9,16 @@ import { describe, expect, it } from 'vitest';
  */
 
 const SRC = join(__dirname, '..');
+
+/**
+ * A source file's path under `src/`, written with `/` on every platform.
+ * `relative()` answers in the OS separator (`api\client.ts` on Windows),
+ * while the expectations below are logical module paths. Splitting on `sep`
+ * (not on every backslash) keeps a POSIX filename that contains `\` intact.
+ */
+function srcPath(file: string): string {
+  return relative(SRC, file).split(sep).join('/');
+}
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -28,7 +38,7 @@ describe('mock transport isolation (source rules)', () => {
     const callers = sources(SRC).filter((file) =>
       /(?<![\w.])(?:(?:window|globalThis)\.)?fetch\(/.test(code(file)),
     );
-    expect(callers.map((f) => relative(SRC, f))).toStrictEqual(['api/client.ts']);
+    expect(callers.map(srcPath)).toStrictEqual(['api/client.ts']);
     expect(readFileSync(join(SRC, 'api/client.ts'), 'utf8')).toMatch(
       /assertMockTransportAllowed\(method\);[\s\S]*await fetch\(/,
     );
@@ -45,7 +55,7 @@ describe('mock transport isolation (source rules)', () => {
     const users = sources(SRC).filter((file) =>
       readFileSync(file, 'utf8').includes('mockTransportBypassForTests'),
     );
-    expect(users.map((f) => relative(SRC, f)).sort()).toStrictEqual([
+    expect(users.map(srcPath).sort()).toStrictEqual([
       'configs/demo-isolation.ts',
       'test/setup.ts',
     ]);
