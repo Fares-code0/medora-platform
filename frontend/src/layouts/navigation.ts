@@ -687,6 +687,22 @@ export const hospitalAdminNavigation: NavigationConfig = {
         },
         {
           /*
+           * Queue and waiting room (#120, #122): admin-only writes, all
+           * `@HospitalScope()`, so this workspace is where they are made.
+           */
+          id: 'queue',
+          labelKey: 'nav.queue',
+          icon: ListOrdered,
+          path: routes.hospitalAdmin.queue,
+        },
+        {
+          id: 'waiting-room',
+          labelKey: 'nav.waitingRoom',
+          icon: Armchair,
+          path: routes.hospitalAdmin.waitingRoom,
+        },
+        {
+          /*
            * Staffing (#120 Part B): doctor employments (`doctors.manage`) and
            * staff affiliations (`roles.manage`). No single capability gates
            * the page; it shows each part for its own and explains a missing one.

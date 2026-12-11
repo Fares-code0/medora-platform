@@ -307,6 +307,30 @@ const hospitalAdminWorkspace: RouteObject = {
                 return { Component: () => <LiveResourcesSection scope="hospital" /> };
               },
             },
+            // Queue and waiting room (#120, #122): a hospital's own (F-01,
+            // OD-07). The reads admit admin and reception, the writes (advance,
+            // remove, assign a room, call, seat) only admin, all
+            // `@HospitalScope()`: this is the one workspace that may make them.
+            // The boards show their writes by role, so the same components
+            // reception mounts read-only offer them here.
+            {
+              path: 'queue',
+              handle: { titleKey: 'nav.queue' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveQueueSection } =
+                  await import('@/features/admin/operations/LiveQueueSection');
+                return { Component: LiveQueueSection };
+              },
+            },
+            {
+              path: 'waiting-room',
+              handle: { titleKey: 'nav.waitingRoom' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveWaitingRoomSection } =
+                  await import('@/features/admin/operations/LiveWaitingRoomSection');
+                return { Component: LiveWaitingRoomSection };
+              },
+            },
             // Staffing (#120 Part B): employments and affiliations at this hospital.
             hospitalAdminStaffingRoute,
             {
