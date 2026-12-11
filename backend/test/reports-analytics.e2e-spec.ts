@@ -7,6 +7,7 @@ import {
   dataOf,
   errorBody,
   clinicalStampFor,
+  testEmail,
 } from './support/auth-app';
 import {
   destroyLabFixtures,
@@ -45,6 +46,15 @@ const SCHEDULED = '/api/v1/reports/scheduled';
 const EXPORT = '/api/v1/reports/export';
 
 const charts: string[] = [];
+
+/**
+ * Reports owned by this file's accounts. Clearing every row raced the
+ * suites that store reports of their own meanwhile (schema-communication
+ * reads its scheduled report back, #257).
+ */
+const ownReports = () => ({
+  owner: { is: { email: { endsWith: `@${testEmail('x').split('@')[1] ?? ''}` } } },
+});
 
 let busyToken = '';
 let idleToken = '';
@@ -388,7 +398,7 @@ describe('M21.3 — saved reports', () => {
   };
 
   beforeEach(async () => {
-    await harness.prisma.db.savedReport.deleteMany({});
+    await harness.prisma.db.savedReport.deleteMany({ where: ownReports() });
   });
 
   it('round-trips a filter snapshot identically', async () => {
@@ -459,7 +469,7 @@ describe('M21.4 — scheduled reports', () => {
   };
 
   beforeEach(async () => {
-    await harness.prisma.db.scheduledReport.deleteMany({});
+    await harness.prisma.db.scheduledReport.deleteMany({ where: ownReports() });
   });
 
   it('lower-cases recipients, as ADR-028 requires of the writing endpoint', async () => {

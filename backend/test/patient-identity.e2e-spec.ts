@@ -17,7 +17,6 @@ import {
   createPatientRecords,
   destroyPatientRecords,
   type PatientRecord,
-  TEST_PATIENT_PREFIX,
 } from './support/patient-fixture';
 import { body as mailBody } from './support/smtp-sink';
 
@@ -46,6 +45,9 @@ import { body as mailBody } from './support/smtp-sink';
  *     seeded records are untouched by the migration.
  */
 let harness: AuthHarness;
+
+/** The clinical records the seed creates (`prisma/seed/demo.ts`). */
+const SEEDED_PATIENT_IDS = ['PT-1001', 'PT-1002', 'PT-1003', 'PT-1004', 'PT-1005'];
 
 const REGISTER = '/api/v1/auth/register';
 const LOGIN = '/api/v1/auth/login';
@@ -361,10 +363,13 @@ describe('the users ↔ patients link (ADR-030 §§1–3)', () => {
     // table, including the fixtures the sibling patient specs create and
     // link — so it asserted a property of *other suites' test data* and
     // failed whenever one of them happened to hold a link at this
-    // instant. `PT-T` marks a row as a test's own; the seed's are
-    // `PT-1001`–`PT-1005`.
+    // instant. The seed's records are exactly `PT-1001`–`PT-1005`
+    // (`prisma/seed/demo.ts`). Excluding only the `PT-T` prefix was not
+    // enough (#257): specs that create charts through the API
+    // (patient-lab-notifications' `seedPatient`) get real `PT-<sequence>`
+    // ids and link one for a moment.
     const patients = await harness.prisma.db.patient.findMany({
-      where: { publicId: { not: { startsWith: TEST_PATIENT_PREFIX } } },
+      where: { publicId: { in: SEEDED_PATIENT_IDS } },
       select: { userId: true },
     });
 

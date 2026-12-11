@@ -206,8 +206,11 @@ beforeAll(async () => {
   const address = server.address();
   port = typeof address === 'object' && address !== null ? address.port : 0;
 
-  alice = await doctorToken('ai-limit-alice', 'a');
-  bob = await doctorToken('ai-limit-bob', 'a');
+  // This file's own fixture hospital rather than the shared `a`: a suite
+  // that changes its hospital's status takes standing (and every `@Can`)
+  // from all doctors employed there (#257).
+  alice = await doctorToken('ai-limit-alice', 'ailimits');
+  bob = await doctorToken('ai-limit-bob', 'ailimits');
 }, 90_000);
 
 afterAll(async () => {
