@@ -1,36 +1,44 @@
 import { useState } from 'react';
 
-import { Search, UserPlus, UserRoundX } from 'lucide-react';
+import { FileText, Search, UserPlus, UserRoundX } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 import { useCan, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
-import { Badge, Button, Card, Input } from '@/components/ui';
-import { isolate, useT, type MessageKey } from '@/i18n';
+import { Button, Card, Input, LinkButton } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 import { routes } from '@/routes';
 
 import { useStaffingMutations } from '../api/staffing-queries';
 import { EndAccessDialog } from '../components/EndAccessDialog';
+import { StaffingRoster } from '../components/StaffingRoster';
 import { StartAccessDialog } from '../components/StartAccessDialog';
-import { idError, startBody, type StaffingResult, type StartDraft } from '../model/staffing';
+import {
+  idError,
+  startBody,
+  type RosterEntry,
+  type StaffingResult,
+  type StartDraft,
+} from '../model/staffing';
 
 /**
  * Staffing at this hospital (#120 Part B).
  *
  * What the API lets a Hospital Admin do, and only that:
  *
- * - `doctors.manage`: start a doctor's employment here, open a doctor's
- *   employment record (`GET /doctors/{id}/employments`, confined by the
- *   server to this hospital) and end an employment from it.
- * - `roles.manage`: start a staff member's affiliation here, and end one
- *   whose id this screen received from the server when it was started.
+ * - `doctors.manage`: list this hospital's doctor employments
+ *   (`GET /hospitals/{id}/doctor-employments`, #200), start one, and open a
+ *   doctor's employment record (`GET /doctors/{id}/employments`, confined by
+ *   the server to this hospital) to end it there.
+ * - `roles.manage`: list this hospital's staff affiliations
+ *   (`GET /hospitals/{id}/staff-affiliations`, #200), start one, and end an
+ *   active one from the list by the id the server listed it under.
  *
- * What it does not: there is no hospital-tier list of this hospital's
- * doctors, employments, staff, affiliations or administrators (backend
- * #200), so nothing here pretends to be one — the gap is stated on the page.
- * Transfers between hospitals and administrator grants are `@PlatformScope()`
- * and are not offered at all.
+ * Every write invalidates the hospital's staffing queries, so the lists are
+ * re-read from the server rather than patched here. Listing this hospital's
+ * administrators, transfers between hospitals and administrator grants are
+ * `@PlatformScope()` and are not offered at all.
  */
 export function StaffingPage() {
   const t = useT();
@@ -56,11 +64,6 @@ export function StaffingPage() {
         {canDoctors ? <DoctorEmploymentsCard /> : null}
         {canStaff ? <StaffAffiliationsCard /> : null}
 
-        <div data-testid="staffing-lists-unavailable">
-          <Alert variant="info" title={t('hospitalAdmin.staffing.listsUnavailableTitle')}>
-            {t('hospitalAdmin.staffing.listsUnavailable')}
-          </Alert>
-        </div>
         <Alert variant="info" title={t('hospitalAdmin.staffing.platformOnlyTitle')}>
           {t('hospitalAdmin.staffing.platformOnly')}
         </Alert>
@@ -81,6 +84,26 @@ function sessionsToast(
       count: String(result.sessionsRevoked),
     }),
   };
+}
+
+/** An employment row opens the doctor's record, where it can be ended. */
+function openRecord(row: RosterEntry) {
+  return <OpenRecordLink row={row} />;
+}
+
+function OpenRecordLink({ row }: { row: RosterEntry }) {
+  const t = useT();
+  return (
+    <LinkButton
+      href={routes.hospitalAdmin.doctorEmployments(row.subjectId)}
+      aria-label={t('hospitalAdmin.staffing.roster.openRecordFor', { name: row.displayName })}
+      size="sm"
+      variant="secondary"
+      leadingIcon={FileText}
+    >
+      {t('hospitalAdmin.staffing.lookup')}
+    </LinkButton>
+  );
 }
 
 function DoctorEmploymentsCard() {
@@ -156,6 +179,10 @@ function DoctorEmploymentsCard() {
         </Button>
       </form>
 
+      <div className="mt-4">
+        <StaffingRoster kind="employments" action={openRecord} />
+      </div>
+
       <StartAccessDialog
         open={employing}
         subject="doctor"
@@ -169,20 +196,12 @@ function DoctorEmploymentsCard() {
   );
 }
 
-/** An affiliation this screen started, by the id the server returned for it. */
-interface StartedAffiliation {
-  readonly id: string;
-  readonly staffId: string;
-  readonly ended: boolean;
-}
-
 function StaffAffiliationsCard() {
   const t = useT();
   const { toast } = useToast();
   const { startAffiliation, endAffiliation } = useStaffingMutations();
   const [affiliating, setAffiliating] = useState(false);
-  const [started, setStarted] = useState<readonly StartedAffiliation[]>([]);
-  const [ending, setEnding] = useState<StartedAffiliation | null>(null);
+  const [ending, setEnding] = useState<RosterEntry | null>(null);
 
   const submit = (draft: StartDraft) => {
     const body = startBody(draft);
@@ -195,7 +214,6 @@ function StaffAffiliationsCard() {
       {
         onSuccess: (result) => {
           setAffiliating(false);
-          setStarted((rows) => [{ id: result.id, staffId: body.subjectId, ended: false }, ...rows]);
           toast(sessionsToast(t, 'hospitalAdmin.staffing.affiliate.done', result));
         },
       },
@@ -203,21 +221,33 @@ function StaffAffiliationsCard() {
   };
 
   const confirmEnd = (reason: string) => {
-    if (ending === null) return;
-    const target = ending;
+    if (ending === null || endAffiliation.isPending) return;
     endAffiliation.mutate(
-      { affiliationId: target.id, input: { reason } },
+      { affiliationId: ending.id, input: { reason } },
       {
         onSuccess: (result) => {
           setEnding(null);
-          setStarted((rows) =>
-            rows.map((row) => (row.id === target.id ? { ...row, ended: true } : row)),
-          );
           toast(sessionsToast(t, 'hospitalAdmin.staffing.affiliation.ended', result));
         },
       },
     );
   };
+
+  const endAction = (row: RosterEntry) =>
+    row.active ? (
+      <Button
+        size="sm"
+        variant="secondary"
+        leadingIcon={UserRoundX}
+        aria-label={t('hospitalAdmin.staffing.roster.endFor', { name: row.displayName })}
+        onClick={() => {
+          endAffiliation.reset();
+          setEnding(row);
+        }}
+      >
+        {t('hospitalAdmin.staffing.affiliation.end')}
+      </Button>
+    ) : null;
 
   return (
     <Card
@@ -235,58 +265,7 @@ function StaffAffiliationsCard() {
         </Button>
       }
     >
-      {started.length === 0 ? (
-        <p className="text-body-sm text-text-secondary">{t('hospitalAdmin.staffing.staff.none')}</p>
-      ) : (
-        <section aria-labelledby="hospital-admin-started-affiliations">
-          <h3
-            id="hospital-admin-started-affiliations"
-            className="mb-2 text-body-sm font-semibold text-text-primary"
-          >
-            {t('hospitalAdmin.staffing.staff.started')}
-          </h3>
-          <ul className="flex flex-col divide-y divide-border">
-            {started.map((row) => (
-              <li
-                key={row.id}
-                className="flex flex-wrap items-center justify-between gap-2 py-2"
-                data-testid="started-affiliation"
-              >
-                <div className="flex flex-col">
-                  <span className="text-body-sm text-text-primary">
-                    {t('hospitalAdmin.staffing.staff.member', { id: isolate(row.staffId) })}
-                  </span>
-                  <span className="text-caption text-text-secondary">
-                    {t('hospitalAdmin.staffing.reference', { id: isolate(row.id) })}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Badge variant={row.ended ? 'neutral' : 'success'}>
-                    {t(
-                      row.ended
-                        ? 'hospitalAdmin.staffing.status.ended'
-                        : 'hospitalAdmin.staffing.status.active',
-                    )}
-                  </Badge>
-                  {row.ended ? null : (
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      leadingIcon={UserRoundX}
-                      onClick={() => {
-                        endAffiliation.reset();
-                        setEnding(row);
-                      }}
-                    >
-                      {t('hospitalAdmin.staffing.affiliation.end')}
-                    </Button>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <StaffingRoster kind="affiliations" action={endAction} />
 
       <StartAccessDialog
         open={affiliating}

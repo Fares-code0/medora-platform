@@ -5,7 +5,9 @@ import type { MessageKey } from '@/i18n';
  * backend `hospitals/controllers/hospital-staffing.controller.ts`,
  * `dto/hospital-staffing.schema.ts`, `services/hospital-staffing.service.ts`).
  *
- * Only the hospital-tier routes are modelled here. A transfer between
+ * Only the hospital-tier routes are modelled here, including the hospital's
+ * rosters (#200): `GET /hospitals/{id}/doctor-employments` and
+ * `GET /hospitals/{id}/staff-affiliations`. A transfer between
  * hospitals and every administrator grant (`hospitals/:id/admins`,
  * `platform/admins`) are `@PlatformScope()` on the API: a Hospital Admin is
  * refused them, so this workspace offers none of them.
@@ -20,6 +22,40 @@ export interface Employment {
   readonly startedAt: string;
   readonly endedAt: string | null;
   /** `endedAt === null` on the server: the one employment that yields clinical context. */
+  readonly active: boolean;
+}
+
+/** Which records a roster lists; the server's default is `active`. */
+export type RosterStatus = 'active' | 'ended' | 'all';
+
+export const ROSTER_STATUSES: readonly RosterStatus[] = ['active', 'ended', 'all'];
+
+/** The two hospital rosters (#200), each behind its own capability. */
+export type RosterKind = 'employments' | 'affiliations';
+
+/** `page` is 1-based; `q` searches the person's name on the server (1 to 120 characters). */
+export interface RosterQuery {
+  readonly page: number;
+  readonly status: RosterStatus;
+  readonly q?: string;
+}
+
+/** The server's page size for a roster (its default, 20; at most 100). */
+export const ROSTER_PAGE_SIZE = 20;
+
+/**
+ * One roster row. `id` is the employment or affiliation id the end route
+ * takes; `subjectId` is the doctor's or staff member's id; `role` is the
+ * server's lower-case staff role (`doctor` on an employment).
+ */
+export interface RosterEntry {
+  readonly id: string;
+  readonly subjectId: string;
+  readonly displayName: string;
+  readonly role: string;
+  readonly department: { readonly id: string; readonly name: string } | null;
+  readonly startedAt: string;
+  readonly endedAt: string | null;
   readonly active: boolean;
 }
 

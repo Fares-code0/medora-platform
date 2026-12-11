@@ -6,15 +6,21 @@ import {
   readData,
   readNumber,
   readOptionalString,
+  readPage,
   readString,
 } from '@/api/http';
+import type { Paginated } from '@/types/api';
 
-import type {
-  EndAccessInput,
-  Employment,
-  StaffingResult,
-  StartAffiliationInput,
-  StartEmploymentInput,
+import {
+  ROSTER_PAGE_SIZE,
+  type EndAccessInput,
+  type Employment,
+  type RosterEntry,
+  type RosterKind,
+  type RosterQuery,
+  type StaffingResult,
+  type StartAffiliationInput,
+  type StartEmploymentInput,
 } from '../model/staffing';
 
 /**
@@ -60,6 +66,37 @@ export function parseEmployment(value: unknown): Employment {
   };
 }
 
+/** One row of either roster; the subject id is `doctorId` or `staffId`. */
+export function parseRosterEntry(value: unknown, kind: RosterKind): RosterEntry {
+  const what = kind === 'employments' ? 'doctor employment' : 'staff affiliation';
+  const r = asRecord(value, what);
+  const department =
+    r['department'] === null || r['department'] === undefined
+      ? null
+      : asRecord(r['department'], `${what}.department`);
+  return {
+    id: readString(r, 'id', what),
+    subjectId: readString(r, kind === 'employments' ? 'doctorId' : 'staffId', what),
+    displayName: readString(r, 'displayName', what),
+    role: readString(r, 'role', what),
+    department:
+      department === null
+        ? null
+        : {
+            id: readString(department, 'id', `${what}.department`),
+            name: readString(department, 'name', `${what}.department`),
+          },
+    startedAt: readString(r, 'startedAt', what),
+    endedAt: readOptionalString(r, 'endedAt', what),
+    active: readBoolean(r, 'active', what),
+  };
+}
+
+const ROSTER_PATH: Readonly<Record<RosterKind, string>> = {
+  employments: 'doctor-employments',
+  affiliations: 'staff-affiliations',
+};
+
 export function parseStaffingResult(value: unknown): StaffingResult {
   const what = 'staffing result';
   const r = asRecord(value, what);
@@ -77,6 +114,31 @@ function forHospital(result: StaffingResult, hospitalId: string): StaffingResult
 }
 
 export const hospitalStaffingService = {
+  /**
+   * This hospital's doctor employments (`doctors.manage`) or staff
+   * affiliations (`roles.manage`), newest first (#200). The hospital is the
+   * session's; the server answers 403 for any other.
+   */
+  async listRoster(
+    hospitalId: string,
+    kind: RosterKind,
+    query: RosterQuery,
+    signal?: AbortSignal,
+  ): Promise<Paginated<RosterEntry>> {
+    const body = await apiClient.get<unknown>(
+      `${hospitalPath(hospitalId)}/${ROSTER_PATH[kind]}`,
+      {
+        page: query.page,
+        pageSize: ROSTER_PAGE_SIZE,
+        status: query.status,
+        ...(query.q === undefined ? {} : { q: query.q }),
+      },
+      opts(signal),
+    );
+    const page = readPage(body, ROSTER_PATH[kind]);
+    return { ...page, items: page.items.map((item) => parseRosterEntry(item, kind)) };
+  },
+
   async listEmployments(doctorId: string, signal?: AbortSignal): Promise<readonly Employment[]> {
     const body = await apiClient.get<unknown>(
       `/doctors/${encodeURIComponent(doctorId)}/employments`,

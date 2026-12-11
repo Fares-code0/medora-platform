@@ -5,6 +5,8 @@ import { isApiError, type ApiError } from '@/types/api';
 
 import type {
   EndAccessInput,
+  RosterKind,
+  RosterQuery,
   StartAffiliationInput,
   StartEmploymentInput,
 } from '../model/staffing';
@@ -27,6 +29,16 @@ import { hospitalAdminKeys, useRecheckScopeOnForbidden, useScopedHospital } from
 export const staffingKeys = {
   employments: (hospitalId: string, doctorId: string) =>
     [...hospitalAdminKeys.hospital(hospitalId), 'staffing', 'employments', doctorId] as const,
+  roster: (hospitalId: string, kind: RosterKind, query: RosterQuery) =>
+    [
+      ...hospitalAdminKeys.hospital(hospitalId),
+      'staffing',
+      'roster',
+      kind,
+      query.status,
+      query.q ?? '',
+      query.page,
+    ] as const,
   departmentOptions: (hospitalId: string) =>
     [...hospitalAdminKeys.hospital(hospitalId), 'staffing', 'department-options'] as const,
 };
@@ -53,6 +65,34 @@ export function useDoctorEmployments(doctorId: string, enabled = true) {
   });
   useRecheckScopeOnForbidden(query.error);
   return query;
+}
+
+/**
+ * One page of this hospital's doctor employments or staff affiliations
+ * (#200). Under the `staffing` key, so every staffing write re-reads it.
+ */
+export function useStaffingRoster(kind: RosterKind, query: RosterQuery, enabled = true) {
+  const hospital = useScopedHospital();
+  const hospitalId = hospital?.id ?? '';
+  const queryKey = staffingKeys.roster(hospitalId, kind, query);
+  // Only `q` and `page` are the last two parts of the key.
+  const sameList = JSON.stringify(queryKey.slice(0, -2));
+  const roster = useQuery({
+    queryKey,
+    queryFn: ({ signal }) => hospitalStaffingService.listRoster(hospitalId, kind, query, signal),
+    enabled: enabled && hospitalId !== '',
+    // The previous rows stay in view only while the next page of the same
+    // hospital's same list loads: never across hospitals (a switched or lost
+    // scope), kinds or statuses.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery !== undefined &&
+      JSON.stringify(previousQuery.queryKey.slice(0, -2)) === sameList
+        ? previous
+        : undefined,
+    retry: false,
+  });
+  useRecheckScopeOnForbidden(roster.error);
+  return roster;
 }
 
 /**
