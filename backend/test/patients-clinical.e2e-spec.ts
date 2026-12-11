@@ -15,6 +15,7 @@ import {
   testEmail,
   clinicalStampFor,
 } from './support/auth-app';
+import { SafetyRepository } from '../src/modules/pharmacy/repositories/safety.repository';
 
 /**
  * The clinician's patient surface (RM M10 — API §4.1–4.6, §4.8).
@@ -720,6 +721,214 @@ describe('allergy CRUD (§4.6, M10.4)', () => {
     expect(
       await harness.prisma.patientAllergy.count({ where: { allergen: 'Injected' } }),
     ).toBe(0);
+  });
+});
+
+/**
+ * A removed allergy can be recorded again (#271 backend mitigation).
+ *
+ * `patient_allergies_hospital_unique` counts soft-deleted rows, so before
+ * this fix re-adding a removed allergen answered 409 "already recorded"
+ * while the row was invisible to the chart and to the prescribing safety
+ * screen — a mistakenly removed allergy could never be put back.
+ */
+describe('allergy re-recording after removal (#271)', () => {
+  async function internalId(publicId: string): Promise<string> {
+    const row = await harness.prisma.patient.findUniqueOrThrow({
+      where: { publicId },
+      select: { id: true },
+    });
+    return row.id;
+  }
+
+  async function addAllergy(token: string, patientId: string, body: Record<string, unknown>) {
+    return request(harness.server)
+      .post(`${PATIENTS}/${patientId}/allergies`)
+      .set('Authorization', `Bearer ${token}`)
+      .send(body);
+  }
+
+  it('restores a removed allergen as a 201, visible to the chart and the safety screen', async () => {
+    const token = await seedDoctor('readd');
+    const patient = await createPatient(token, {
+      allergies: [{ allergen: 'Sulfa', severity: 'mild', reaction: 'Rash', notes: 'Old note' }],
+    });
+    const originalId = patient.allergies[0]?.id ?? '';
+
+    const removed = await request(harness.server)
+      .delete(`${PATIENTS}/${patient.id}/allergies/${originalId}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(removed.status).toBe(204);
+
+    const readded = await addAllergy(token, patient.id, {
+      allergen: 'Sulfa',
+      severity: 'severe',
+      reaction: 'Stevens-Johnson syndrome',
+    });
+
+    expect(readded.status).toBe(201);
+    const view = dataOf<AllergyView>(readded);
+    // The same shape a create returns, carrying the new request's fields —
+    // and not the withdrawn row's notes.
+    expect(view).toMatchObject({
+      allergen: 'Sulfa',
+      severity: 'severe',
+      reaction: 'Stevens-Johnson syndrome',
+      notes: null,
+    });
+    expect(view.recordedBy).toMatch(/^usr_/);
+    // The withdrawn row is what comes back: one row per allergen, still.
+    expect(view.id).toBe(originalId);
+
+    const listed = await request(harness.server)
+      .get(`${PATIENTS}/${patient.id}/allergies`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(dataOf<AllergyView[]>(listed).map((row) => [row.allergen, row.severity])).toEqual([
+      ['Sulfa', 'severe'],
+    ]);
+
+    const detail = await request(harness.server)
+      .get(`${PATIENTS}/${patient.id}`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(dataOf<PatientView>(detail).hasSevereAllergy).toBe(true);
+
+    // The read the prescribing safety screen makes.
+    const safety = harness.app.get(SafetyRepository, { strict: false });
+    const screened = await safety.allergiesFor(
+      await internalId(patient.id),
+      await fixtureHospital(harness.prisma),
+    );
+    expect(screened).toEqual([{ allergen: 'Sulfa', severity: 'SEVERE' }]);
+
+    const rows = await harness.prisma.patientAllergy.findMany({
+      where: { patientId: await internalId(patient.id) },
+      select: { deletedAt: true },
+    });
+    expect(rows).toEqual([{ deletedAt: null }]);
+  });
+
+  it('still answers 409 when the allergen is active', async () => {
+    const token = await seedDoctor('readdactive');
+    const patient = await createPatient(token, {
+      allergies: [{ allergen: 'Codeine', severity: 'moderate', reaction: 'Nausea' }],
+    });
+
+    const response = await addAllergy(token, patient.id, {
+      allergen: 'Codeine',
+      severity: 'mild',
+      reaction: 'Itch',
+    });
+
+    expect(response.status).toBe(409);
+    expect(errorBody(response).code).toBe('conflict');
+  });
+
+  it('answers 409, not 500, when a rename lands on an allergen already recorded', async () => {
+    const token = await seedDoctor('renamedup');
+    const patient = await createPatient(token, {
+      allergies: [
+        { allergen: 'Aspirin', severity: 'mild', reaction: 'Rash' },
+        { allergen: 'Ibuprofen', severity: 'mild', reaction: 'Rash' },
+      ],
+    });
+    const ibuprofen = patient.allergies.find((row) => row.allergen === 'Ibuprofen')?.id ?? '';
+
+    const active = await request(harness.server)
+      .patch(`${PATIENTS}/${patient.id}/allergies/${ibuprofen}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ allergen: 'Aspirin' });
+    expect(active.status).toBe(409);
+    expect(errorBody(active).code).toBe('conflict');
+
+    // Onto a *withdrawn* row's allergen: still refused by the index until
+    // #271's partial index lands — but as the same 409, never a 500.
+    const aspirin = patient.allergies.find((row) => row.allergen === 'Aspirin')?.id ?? '';
+    await request(harness.server)
+      .delete(`${PATIENTS}/${patient.id}/allergies/${aspirin}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(204);
+
+    const withdrawn = await request(harness.server)
+      .patch(`${PATIENTS}/${patient.id}/allergies/${ibuprofen}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ allergen: 'Aspirin' });
+    expect(withdrawn.status).toBe(409);
+    expect(errorBody(withdrawn).code).toBe('conflict');
+  });
+
+  it("never restores another patient's withdrawn row", async () => {
+    const token = await seedDoctor('readdcross');
+    const first = await createPatient(token, {
+      fullName: 'First Chart',
+      allergies: [{ allergen: 'Morphine', severity: 'mild', reaction: 'Itch' }],
+    });
+    const second = await createPatient(token, { fullName: 'Second Chart' });
+    const firstAllergy = first.allergies[0]?.id ?? '';
+
+    await request(harness.server)
+      .delete(`${PATIENTS}/${first.id}/allergies/${firstAllergy}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(204);
+
+    const added = await addAllergy(token, second.id, {
+      allergen: 'Morphine',
+      severity: 'severe',
+      reaction: 'Respiratory depression',
+    });
+
+    expect(added.status).toBe(201);
+    expect(dataOf<AllergyView>(added).id).not.toBe(firstAllergy);
+
+    const original = await harness.prisma.patientAllergy.findUniqueOrThrow({
+      where: { id: firstAllergy },
+      select: { deletedAt: true, severity: true, patientId: true },
+    });
+    expect(original.deletedAt).not.toBeNull();
+    expect(original.severity).toBe('MILD');
+    expect(original.patientId).toBe(await internalId(first.id));
+  });
+
+  it("never restores the same patient's withdrawn row at another hospital", async () => {
+    const token = await seedDoctor('readdhospital');
+    const patient = await createPatient(token);
+    const patientId = await internalId(patient.id);
+
+    // The same patient's record at a second hospital, holding a withdrawn
+    // allergy of the same allergen. Written directly: no doctor here
+    // reaches hospital B.
+    const otherHospital = await fixtureHospital(harness.prisma, 'b');
+    const otherRecord = await harness.prisma.hospitalMedicalRecord.create({
+      data: { patientId, hospitalId: otherHospital },
+      select: { id: true },
+    });
+    const elsewhere = await harness.prisma.patientAllergy.create({
+      data: {
+        patientId,
+        hospitalId: otherHospital,
+        hospitalMedicalRecordId: otherRecord.id,
+        allergen: 'Contrast dye',
+        severity: 'MILD',
+        reaction: 'Flushing',
+        deletedAt: new Date(),
+      },
+      select: { id: true },
+    });
+
+    const added = await addAllergy(token, patient.id, {
+      allergen: 'Contrast dye',
+      severity: 'severe',
+      reaction: 'Anaphylaxis',
+    });
+
+    expect(added.status).toBe(201);
+    expect(dataOf<AllergyView>(added).id).not.toBe(elsewhere.id);
+
+    const untouched = await harness.prisma.patientAllergy.findUniqueOrThrow({
+      where: { id: elsewhere.id },
+      select: { deletedAt: true, severity: true, hospitalId: true },
+    });
+    expect(untouched).toMatchObject({ severity: 'MILD', hospitalId: otherHospital });
+    expect(untouched.deletedAt).not.toBeNull();
   });
 });
 
