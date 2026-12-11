@@ -1,40 +1,92 @@
 /**
- * Claiming domain events for fan-out (RM M19.2).
+ * The outbox's state machine on `domain_events` (RM M19.2, #270).
  *
- * ## Why `FOR UPDATE SKIP LOCKED` and not `findMany` + `updateMany`
+ * ## At-least-once, with the fan-out committed exactly once
  *
- * Correctness here must not depend on there being one backend process.
- * Two instances polling the same table with an ordinary `SELECT` would
- * both read the same pending rows and both build the same notifications
- * — a doctor paged twice for one critical result. `SKIP LOCKED` makes
- * the claim itself the mutual exclusion: each row is locked by exactly
- * one transaction, and the other instance walks past it instead of
- * blocking on it.
+ * An event is processed in three short steps, none of which needs a column
+ * the table does not already have (`status` is CHECK-closed to
+ * `pending | delivered | failed`; `attempts` and `last_error` exist):
  *
- * The claim flips `status` to `delivered` **in the same statement** that
- * selects the row, so a crash between select and update cannot leave a
- * row claimed-but-not-marked. The trade is at-most-once for the fan-out
- * of an individual event if the process dies mid-batch, which is why
- * `attempts` and `last_error` exist: M30.1 adds the retry policy that
- * turns this into at-least-once, and the notification writes are
- * idempotent on `dedupe_key` when it does.
+ * 1. **Claim an attempt** (`claimNext`, its own committed statement). The
+ *    oldest unlocked `pending` row is taken `FOR UPDATE SKIP LOCKED` and its
+ *    `attempts` incremented. The row **stays `pending`**: nothing is marked
+ *    delivered yet. Counting the attempt *before* the fan-out, in a commit of
+ *    its own, is what bounds an event that kills the process or overruns the
+ *    job timeout — a failure that never reaches a `catch` still spends one
+ *    attempt. A row that has already spent `OUTBOX_MAX_ATTEMPTS` is
+ *    dead-lettered here instead of being attempted again.
+ * 2. **Fan out and mark delivered in one transaction** (`lockPending` +
+ *    `markDelivered`, called by the dispatcher inside its transaction). The
+ *    row is locked again `FOR UPDATE SKIP LOCKED` *and* re-checked
+ *    `pending`; the notifications, their delivery rows and the `delivered`
+ *    flip commit together or not at all. A crash or timeout rolls the whole
+ *    fan-out back and the event is retried; two drains cannot both commit a
+ *    fan-out, because only the lock holder writes and the loser either skips
+ *    the locked row or finds it no longer `pending`.
+ * 3. **Record a failed attempt** (`recordAttemptFailure`, after the rollback).
+ *    The masked error is kept (#55); the row goes to the terminal `failed`
+ *    (dead letter) once the attempt that failed was the last one allowed,
+ *    and stays `pending` otherwise. Guarded on `status = 'pending'`, so it
+ *    never overwrites a row another drain delivered in the meantime.
  *
- * Raw SQL rather than the query builder because Prisma cannot express
- * `FOR UPDATE SKIP LOCKED` — ADR-023 §4's rule exactly: raw SQL is for
- * what Prisma cannot represent, and nothing else.
+ * Without a `next_attempt_at` column there is no stored backoff. The drain
+ * attempts an event at most once per run, and the run is scheduled every
+ * minute, so the retry spacing is the job interval; the claim orders by
+ * `attempts` first so a repeatedly failing event never runs ahead of fresh
+ * ones. See `backend/docs/NOTIFICATION_OUTBOX.md`.
+ *
+ * Raw SQL where Prisma cannot express it (`FOR UPDATE SKIP LOCKED`, the
+ * CASE on the row's own value) — ADR-023 §4's rule exactly.
  */
 
 import { Injectable } from '@nestjs/common';
 
+import type { Prisma } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 import { maskLoggedText } from '../../../common/logging/redaction';
 import { sanitizeDeadLetterError } from '../../../shared/jobs';
+
+/**
+ * Attempts an event gets before it is dead-lettered (`failed`). Mirrors
+ * `DELIVERY_MAX_ATTEMPTS`; at one drain a minute that is about five minutes
+ * of retrying a transient fault (a deploy, a lock timeout, a failover).
+ */
+export const OUTBOX_MAX_ATTEMPTS = 5;
+
+/**
+ * The `last_error` of a row dead-lettered because its attempts ran out
+ * without any of them recording an outcome — the process died, or the job
+ * was abandoned at its timeout, every time. Fixed text: nothing to mask.
+ */
+export const OUTBOX_EXHAUSTED_ERROR =
+  'Fan-out did not complete within the maximum attempts (process exit or job timeout on every attempt)';
 
 export interface ClaimedEvent {
   readonly id: string;
   readonly topic: string;
   readonly payload: Record<string, unknown>;
   readonly correlationId: string | null;
+  /** This attempt's number, 1-based (the value after the claim's increment). */
+  readonly attempts: number;
+  /** True when the claim dead-lettered the row instead of granting an attempt. */
+  readonly exhausted: boolean;
+}
+
+/** What `recordAttemptFailure` left the row as. */
+export type AttemptOutcome = 'retry' | 'dead-lettered' | 'superseded';
+
+/**
+ * Where a failed attempt leaves the event: still `pending` (retried by a
+ * later run) while attempts remain, terminal `failed` once the attempt that
+ * failed was the last one allowed.
+ */
+export function statusAfterFailure(attempt: number, max: number = OUTBOX_MAX_ATTEMPTS): 'pending' | 'failed' {
+  return attempt >= max ? 'failed' : 'pending';
+}
+
+/** #55: a stored error is redacted like a dead letter (handles, emails, row text) and capped. */
+export function maskOutboxError(error: string): string {
+  return maskLoggedText(sanitizeDeadLetterError(error));
 }
 
 @Injectable()
@@ -42,47 +94,120 @@ export class DomainEventRepository {
   constructor(private readonly prisma: PrismaService) {}
 
   /**
-   * Claims up to `limit` pending events, oldest first.
+   * Step 1: grants one attempt on the next pending event, or returns null
+   * when there is none left to try.
    *
-   * The CTE is one statement: the inner `SELECT … FOR UPDATE SKIP
-   * LOCKED` picks the rows this caller owns, and the `UPDATE` marks them
-   * before anyone else can see them as pending.
+   * One statement and its own commit: the inner `SELECT … FOR UPDATE SKIP
+   * LOCKED` skips a row whose fan-out transaction is running elsewhere (it
+   * holds the lock), and the `UPDATE` spends the attempt. The row stays
+   * `pending`. A row that has already spent `max` attempts is moved to
+   * `failed` with `OUTBOX_EXHAUSTED_ERROR` and returned with `exhausted`,
+   * so the caller can count and report it.
+   *
+   * `exclude` holds the events this drain run already attempted: an event is
+   * tried at most once per run, so the job interval is the retry spacing.
+   * Ordered by `attempts` first, so a failing event never runs ahead of a
+   * fresh one, then oldest first.
    */
-  async claim(limit: number): Promise<readonly ClaimedEvent[]> {
-    return this.prisma.$queryRaw<ClaimedEvent[]>`
-      WITH claimed AS (
+  async claimNext(exclude: readonly string[], max: number = OUTBOX_MAX_ATTEMPTS): Promise<ClaimedEvent | null> {
+    const rows = await this.prisma.$queryRaw<ClaimedEvent[]>`
+      WITH next AS (
         SELECT id
         FROM domain_events
         WHERE status = 'pending'
-        ORDER BY created_at
+          AND NOT (id = ANY(${[...exclude]}::uuid[]))
+        ORDER BY attempts, created_at
         FOR UPDATE SKIP LOCKED
-        LIMIT ${limit}
+        LIMIT 1
       )
       UPDATE domain_events AS e
-      SET status = 'delivered',
-          delivered_at = now(),
-          attempts = e.attempts + 1
-      FROM claimed
-      WHERE e.id = claimed.id
-      RETURNING e.id, e.topic, e.payload, e.correlation_id AS "correlationId"
+      SET attempts = CASE WHEN e.attempts >= ${max} THEN e.attempts ELSE e.attempts + 1 END,
+          status = CASE WHEN e.attempts >= ${max} THEN 'failed' ELSE 'pending' END,
+          last_error = CASE WHEN e.attempts >= ${max} THEN ${OUTBOX_EXHAUSTED_ERROR} ELSE e.last_error END
+      FROM next
+      WHERE e.id = next.id
+      RETURNING e.id, e.topic, e.payload, e.correlation_id AS "correlationId",
+                e.attempts, (e.status = 'failed') AS exhausted
     `;
+
+    return rows[0] ?? null;
   }
 
   /**
-   * Records that fan-out failed for an event that was already claimed.
+   * Step 2a, inside the fan-out transaction: locks the event and confirms it
+   * is still `pending`. False means another drain holds it or has already
+   * delivered it (or it was dead-lettered) — the caller writes nothing.
+   */
+  async lockPending(tx: Prisma.TransactionClient, eventId: string): Promise<boolean> {
+    const rows = await tx.$queryRaw<{ id: string }[]>`
+      SELECT id
+      FROM domain_events
+      WHERE id = ${eventId}::uuid AND status = 'pending'
+      FOR UPDATE SKIP LOCKED
+    `;
+
+    return rows.length === 1;
+  }
+
+  /**
+   * Step 2b, inside the same transaction as the fan-out: the `delivered`
+   * flip commits with the notifications or not at all.
+   */
+  async markDelivered(tx: Prisma.TransactionClient, eventId: string): Promise<void> {
+    await tx.domainEvent.updateMany({
+      where: { id: eventId, status: 'pending' },
+      data: { status: 'delivered', deliveredAt: new Date() },
+    });
+  }
+
+  /**
+   * An event with no rule is a true statement nobody asked to be told
+   * about: it is delivered with nothing to write (`UNSOURCED_TOPICS`).
+   */
+  async markDeliveredWithoutFanOut(eventId: string): Promise<void> {
+    await this.prisma.db.domainEvent.updateMany({
+      where: { id: eventId, status: 'pending' },
+      data: { status: 'delivered', deliveredAt: new Date() },
+    });
+  }
+
+  /**
+   * Step 3, after the fan-out transaction rolled back: keeps the masked
+   * error (#55) and either leaves the row `pending` for a later run or
+   * dead-letters it.
    *
-   * The row stays `delivered` rather than returning to `pending`: this
-   * milestone has no retry policy, and a row that flipped back would be
-   * re-claimed on the next pass and fail identically forever, producing
-   * a duplicate notification each time it half-succeeded. M30.1 owns the
-   * backoff and the dead-letter queue that make a retry safe; until then
-   * the error is recorded where an operator can find it.
+   * Guarded on `status = 'pending'`: if another drain delivered the event
+   * between this rollback and this write, nothing is changed
+   * (`superseded`), so a delivered event is never turned into a failed one.
+   */
+  async recordAttemptFailure(
+    eventId: string,
+    attempt: number,
+    error: string,
+    max: number = OUTBOX_MAX_ATTEMPTS,
+  ): Promise<AttemptOutcome> {
+    const status = statusAfterFailure(attempt, max);
+    const { count } = await this.prisma.db.domainEvent.updateMany({
+      where: { id: eventId, status: 'pending' },
+      data: { status, lastError: maskOutboxError(error) },
+    });
+
+    if (count === 0) return 'superseded';
+
+    return status === 'failed' ? 'dead-lettered' : 'retry';
+  }
+
+  /**
+   * Dead-letters an event unconditionally, whatever attempts remain.
+   *
+   * The drain no longer calls this (it uses `recordAttemptFailure`, which
+   * retries first). Kept for an operator or a test that must force a row
+   * to `failed`; the error is masked the same way (#55).
    */
   async recordFailure(eventId: string, error: string): Promise<void> {
     await this.prisma.db.domainEvent.update({
       where: { id: eventId },
-      // #55: redacted like a dead letter (handles, emails, row text), capped.
-      data: { status: 'failed', lastError: maskLoggedText(sanitizeDeadLetterError(error)) },
+      data: { status: 'failed', lastError: maskOutboxError(error) },
     });
   }
 

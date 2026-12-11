@@ -58,3 +58,52 @@ describe('outbox lastError masking (#55)', () => {
     );
   });
 });
+
+/**
+ * #270: the drain now records a failed attempt with `recordAttemptFailure`
+ * (retry, then dead letter) rather than `recordFailure`. The same masking
+ * applies to both, and is asserted on the value written.
+ */
+function recordingAttemptRepository(): { repository: DomainEventRepository; written: unknown[] } {
+  const written: unknown[] = [];
+  const prisma = {
+    db: {
+      domainEvent: {
+        updateMany: (args: unknown) => {
+          written.push(args);
+          return Promise.resolve({ count: 1 });
+        },
+      },
+    },
+  } as unknown as PrismaService;
+
+  return { repository: new DomainEventRepository(prisma), written };
+}
+
+describe('outbox lastError masking on a retried or dead-lettered attempt (#55, #270)', () => {
+  it.each([
+    ['a retried attempt', 1, 'pending', 'retry'],
+    ['the last attempt', 5, 'failed', 'dead-lettered'],
+  ])('masks %s and guards on pending', async (_case, attempt, status, outcome) => {
+    const { repository, written } = recordingAttemptRepository();
+
+    const result = await repository.recordAttemptFailure(
+      '6f1c1d7e-0000-4000-8000-000000000003',
+      attempt,
+      'Fan-out failed: Failing row contains (PT-7K2M9Q45, Mona Adel, +20 100 555 0142) mona.adel@example.com',
+    );
+
+    expect(result).toBe(outcome);
+    const { where, data } = written[0] as {
+      where: { status: string };
+      data: { status: string; lastError: string };
+    };
+    expect(where.status).toBe('pending');
+    expect(data.status).toBe(status);
+    expect(data.lastError).toMatch(/^Fan-out failed/);
+    expect(data.lastError).not.toMatch(/7K2M9Q/i);
+    expect(data.lastError).not.toContain('mona.adel@example.com');
+    expect(data.lastError).not.toContain('Mona Adel');
+    expect(data.lastError).not.toContain('555 0142');
+  });
+});

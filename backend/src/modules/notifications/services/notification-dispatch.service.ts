@@ -11,19 +11,33 @@
  * fan-out, which is M19's own goal line ("event fan-out + feed +
  * preferences").
  *
- * So `drain()` is invoked explicitly today — by a test, or by an
- * operator — and by M30's registry tomorrow. It is deliberately **not**
- * wired to a timer here: a `setInterval` in a request-serving process is
- * precisely the ad-hoc periodic behaviour M30's exit gate forbids
- * ("all periodic behavior runs from the registry, none ad hoc").
+ * `drain()` runs from the job registry (`notifications.event-drain`, every
+ * minute, `notification.jobs.ts`) — not from a timer here: a `setInterval`
+ * in a request-serving process is precisely the ad-hoc periodic behaviour
+ * M30's exit gate forbids ("all periodic behavior runs from the registry,
+ * none ad hoc").
  *
- * ## One event never becomes two notifications
+ * ## One event becomes one notification per recipient, at least once
  *
- * The claim is atomic (`FOR UPDATE SKIP LOCKED`, and the same statement
- * marks the row), so two instances draining concurrently cannot both see
- * the same event. That is the whole duplicate-suppression story and it
- * lives in the database, not in process-local memory — there is no
- * in-flight set here that a second replica would not share.
+ * (#270.) The fan-out of an event — every notification, every delivery row
+ * — and the event's `delivered` flip are **one transaction**, opened after
+ * the row is locked `FOR UPDATE SKIP LOCKED` and re-checked `pending`. So:
+ *
+ * · a crash, deploy or job timeout part-way through rolls everything back
+ *   and the event is retried by a later run (at-least-once);
+ * · because the notifications and the flip commit together, a retried
+ *   event never finds half its recipients already notified (no partial
+ *   fan-out, no duplicate per recipient);
+ * · two drains (two replicas) cannot both commit a fan-out: only the lock
+ *   holder writes, and the other skips the locked row or finds it no longer
+ *   `pending`. The guarantee is the database's, not process memory's.
+ *
+ * Attempts are counted before the fan-out (`DomainEventRepository.
+ * claimNext`), so even a failure that never reaches a `catch` is bounded;
+ * the last allowed failure dead-letters the event (`failed`, masked
+ * `last_error`, an error log). Recipients and preferences are read before
+ * the transaction opens, to keep it short; the badge cache is invalidated
+ * only after it commits. See `backend/docs/NOTIFICATION_OUTBOX.md`.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -32,18 +46,28 @@ import { Injectable, Logger } from '@nestjs/common';
 
 import { PermissionResolver } from '../../../shared/authz';
 import { BADGE_COUNTS, CacheService } from '../../../shared/cache';
+import type { Prisma } from '../../../generated/prisma/client';
+import { NotificationPriority } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 import { DomainEventRepository, type ClaimedEvent } from '../repositories/domain-event.repository';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
 import { DEFAULT_PREFERENCES, selectChannels, type ChannelPreferences } from './channel-selection';
 import { isPinned, NOTIFICATION_RULES, type NotificationRule } from './notification-rules';
 
-/** What one event produced, for the operator log and for tests. */
+/** What one drain run did, for the job outcome, the operator log and tests. */
 export interface DrainResult {
+  /** Attempts granted this run (dead-lettered-on-claim rows excluded). */
   readonly claimed: number;
   readonly notificationsCreated: number;
   readonly skippedNoRule: number;
+  /** Fan-outs that failed this run (retried later or dead-lettered). */
   readonly failed: number;
+  /** Failed and left `pending` for a later run. */
+  readonly retried: number;
+  /** Moved to `failed` this run: on a last failed attempt, or attempts exhausted. */
+  readonly deadLettered: number;
+  /** Of `deadLettered`, the critical ones (see `isCriticalEvent`). */
+  readonly criticalDeadLettered: number;
 }
 
 /** A resolved target: one account, plus the rows the feed deep-links to. */
@@ -54,7 +78,29 @@ interface Target {
   readonly appointmentId: string | null;
 }
 
+/** A target with the channel decisions taken for it, before the transaction. */
+interface PlannedWrite {
+  readonly target: Target;
+  readonly channels: ReturnType<typeof selectChannels>;
+}
+
 const BATCH = 100;
+
+/**
+ * One event's fan-out transaction. Generous for a handful of inserts; well
+ * inside the job's 60 s timeout, so a stuck event cannot hold its lock (and
+ * the run) for the whole window.
+ */
+const FAN_OUT_TX = { maxWait: 5_000, timeout: 20_000 } as const;
+
+/**
+ * Critical for alerting on a dead letter: a critical-priority rule (a
+ * clinician's critical lab result) or a topic that announces a critical
+ * release. Only the loudness of the log depends on it, never delivery.
+ */
+export function isCriticalEvent(topic: string, rule: NotificationRule | undefined): boolean {
+  return rule?.priority === NotificationPriority.CRITICAL || topic.includes('critical');
+}
 
 @Injectable()
 export class NotificationDispatchService {
@@ -68,135 +114,219 @@ export class NotificationDispatchService {
     private readonly permissions: PermissionResolver,
   ) {}
 
-  async drain(limit: number = BATCH): Promise<DrainResult> {
-    const claimed = await this.events.claim(limit);
-
+  /**
+   * Attempts up to `limit` pending events, each at most once in this run.
+   *
+   * Stops early, without failing anything, when `signal` is aborted (the job
+   * timed out): the event in hand rolls back and keeps its attempt count.
+   */
+  async drain(limit: number = BATCH, signal?: AbortSignal): Promise<DrainResult> {
+    const tried: string[] = [];
+    let claimed = 0;
     let created = 0;
     let noRule = 0;
     let failed = 0;
+    let retried = 0;
+    let deadLettered = 0;
+    let criticalDeadLettered = 0;
 
-    for (const event of claimed) {
+    while (tried.length < limit && !isAborted(signal)) {
+      const event = await this.events.claimNext(tried);
+      if (event === null) break;
+      tried.push(event.id);
+
       const rule = NOTIFICATION_RULES[event.topic];
+
+      if (event.exhausted) {
+        deadLettered += 1;
+        if (this.reportDeadLetter(event, rule, 'attempts-exhausted')) criticalDeadLettered += 1;
+        continue;
+      }
+      claimed += 1;
 
       // An event nobody asked to be notified about is not an error. The
       // publisher's decision to record it and the product's decision to
       // page someone are different decisions (see `UNSOURCED_TOPICS`).
       if (rule === undefined) {
         noRule += 1;
+        await this.events.markDeliveredWithoutFanOut(event.id);
         continue;
       }
 
       try {
         created += await this.fanOut(event, rule);
       } catch (error) {
+        // Re-raised rather than recorded once the run was abandoned: every
+        // statement is refused then (F-14), and the attempt is already
+        // counted, so the event is safely retried by the next run.
+        if (isAborted(signal)) throw error;
         failed += 1;
         const message = error instanceof Error ? error.message : String(error);
-        await this.events.recordFailure(event.id, message);
-        this.logger.error({ err: error, topic: event.topic, eventId: event.id }, 'Fan-out failed');
+        const outcome = await this.events.recordAttemptFailure(event.id, event.attempts, message);
+        if (outcome === 'retry') {
+          retried += 1;
+          this.logger.warn(
+            { topic: event.topic, eventId: event.id, attempt: event.attempts },
+            'Fan-out failed; the event stays pending and is retried by a later run',
+          );
+        } else if (outcome === 'dead-lettered') {
+          deadLettered += 1;
+          if (this.reportDeadLetter(event, rule, 'last-attempt-failed')) criticalDeadLettered += 1;
+        }
       }
     }
 
     return {
-      claimed: claimed.length,
+      claimed,
       notificationsCreated: created,
       skippedNoRule: noRule,
       failed,
+      retried,
+      deadLettered,
+      criticalDeadLettered,
     };
   }
 
-  private async fanOut(event: ClaimedEvent, rule: NotificationRule): Promise<number> {
-    const targets = await this.resolve(event, rule);
-    const now = new Date();
-    let created = 0;
+  /**
+   * The dead-letter signal: an error log carrying the topic, the event's
+   * row id and the attempt count — never the payload, whose identifiers are
+   * a patient's (#55). A critical event's line says so, for alert routing.
+   * Returns whether the event was critical.
+   */
+  private reportDeadLetter(
+    event: ClaimedEvent,
+    rule: NotificationRule | undefined,
+    reason: 'attempts-exhausted' | 'last-attempt-failed',
+  ): boolean {
+    const critical = isCriticalEvent(event.topic, rule);
+    this.logger.error(
+      {
+        topic: event.topic,
+        eventId: event.id,
+        attempts: event.attempts,
+        reason,
+        critical,
+        alert: critical ? 'notification-outbox-critical-dead-letter' : 'notification-outbox-dead-letter',
+      },
+      critical
+        ? 'CRITICAL notification event dead-lettered: a critical alert was NOT delivered'
+        : 'Notification event dead-lettered after its maximum attempts',
+    );
 
-    for (const target of targets) {
-      await this.write(target, event, rule, now);
-      created += 1;
-    }
-
-    return created;
+    return critical;
   }
 
   /**
-   * The notification and its five delivery rows land together.
+   * Resolves the audience and the channel decisions first — reads only, on
+   * any connection — then writes every notification and flips the event to
+   * `delivered` in one transaction that holds the event's row lock.
+   *
+   * Returns the notifications written; zero when the event turned out to be
+   * held or already delivered by another drain.
+   */
+  private async fanOut(event: ClaimedEvent, rule: NotificationRule): Promise<number> {
+    const targets = await this.resolve(event, rule);
+    const now = new Date();
+    const planned: PlannedWrite[] = [];
+
+    for (const target of targets) {
+      const prefs = await this.preferences(target.userId);
+      planned.push({
+        target,
+        channels: selectChannels({ prefs, category: rule.category, priority: rule.priority, now }),
+      });
+    }
+
+    const written = await this.prisma.$transaction(async (tx) => {
+      if (!(await this.events.lockPending(tx, event.id))) return null;
+
+      for (const write of planned) {
+        await this.write(tx, write, event, rule);
+      }
+      await this.events.markDelivered(tx, event.id);
+
+      return planned.length;
+    }, FAN_OUT_TX);
+
+    if (written === null) return 0;
+
+    // After the commit (RM M31.1): the recipients' next badge read counts
+    // the notifications just written. `invalidate` never throws; a failure
+    // leaves a badge stale for the cache's TTL, never an event undelivered.
+    await this.cache.invalidate(
+      BADGE_COUNTS,
+      planned.map((write) => write.target.userId),
+    );
+
+    return written;
+  }
+
+  /**
+   * One recipient's notification and its five delivery rows, inside the
+   * event's transaction.
    *
    * A notification with no delivery rows would read as "never
    * attempted" on every channel, which is the ambiguity the `skipped`
-   * status exists to remove — so the two writes are one transaction
-   * rather than two statements that can half-succeed.
+   * status exists to remove — so the two writes share the transaction.
    */
   private async write(
-    target: Target,
+    tx: Prisma.TransactionClient,
+    { target, channels }: PlannedWrite,
     event: ClaimedEvent,
     rule: NotificationRule,
-    now: Date,
   ): Promise<void> {
-    const prefs = await this.preferences(target.userId);
-    const channels = selectChannels({
-      prefs,
-      category: rule.category,
-      priority: rule.priority,
-      now,
-    });
-
-    await this.prisma.$transaction(async (tx) => {
-      // A notification about a lab order or an appointment inherits that
-      // row's hospital stamp (§2.7; a Phase 22 trigger requires the pointer
-      // and its target to share a scope).
-      const scope =
-        target.labOrderId !== null
-          ? await tx.labOrder.findUnique({
-              where: { id: target.labOrderId },
+    // A notification about a lab order or an appointment inherits that
+    // row's hospital stamp (§2.7; a Phase 22 trigger requires the pointer
+    // and its target to share a scope).
+    const scope =
+      target.labOrderId !== null
+        ? await tx.labOrder.findUnique({
+            where: { id: target.labOrderId },
+            select: { hospitalId: true, hospitalMedicalRecordId: true },
+          })
+        : target.appointmentId !== null
+          ? await tx.appointment.findUnique({
+              where: { id: target.appointmentId },
               select: { hospitalId: true, hospitalMedicalRecordId: true },
             })
-          : target.appointmentId !== null
-            ? await tx.appointment.findUnique({
-                where: { id: target.appointmentId },
-                select: { hospitalId: true, hospitalMedicalRecordId: true },
-              })
-            : null;
-      // Inserted without RETURNING, with the id chosen here: the request
-      // writing a notification for someone else may not read it back under
-      // Row-Level Security (the recipient alone reads it).
-      const notification = { id: randomUUID() };
-      await tx.notification.createMany({
-        data: {
-          id: notification.id,
-          ...(scope?.hospitalId == null ? {} : { hospitalId: scope.hospitalId }),
-          ...(scope?.hospitalMedicalRecordId == null
-            ? {}
-            : { hospitalMedicalRecordId: scope.hospitalMedicalRecordId }),
-          recipientId: target.userId,
-          title: rule.title,
-          // The body names the entity by its public id and nothing else.
-          // A notification is a pointer, not a record: the client follows
-          // the id to a route that enforces its own authorization, and
-          // ADR-031 (patient-readable clinical data) is not decided here.
-          body: bodyFor(event),
-          category: rule.category,
-          priority: rule.priority,
-          kind: rule.kind,
-          sender: 'Medora',
-          pinned: isPinned(rule),
-          ...(target.patientId === null ? {} : { patientId: target.patientId }),
-          ...(target.labOrderId === null ? {} : { labOrderId: target.labOrderId }),
-          ...(target.appointmentId === null ? {} : { appointmentId: target.appointmentId }),
-        },
-      });
-
-      await tx.notificationDelivery.createMany({
-        data: channels.map((decision) => ({
-          notificationId: notification.id,
-          channel: decision.channel,
-          status: decision.status,
-          ...(decision.reason === null ? {} : { error: decision.reason }),
-        })),
-      });
+          : null;
+    // Inserted without RETURNING, with the id chosen here: the request
+    // writing a notification for someone else may not read it back under
+    // Row-Level Security (the recipient alone reads it).
+    const notification = { id: randomUUID() };
+    await tx.notification.createMany({
+      data: {
+        id: notification.id,
+        ...(scope?.hospitalId == null ? {} : { hospitalId: scope.hospitalId }),
+        ...(scope?.hospitalMedicalRecordId == null
+          ? {}
+          : { hospitalMedicalRecordId: scope.hospitalMedicalRecordId }),
+        recipientId: target.userId,
+        title: rule.title,
+        // The body names the entity by its public id and nothing else.
+        // A notification is a pointer, not a record: the client follows
+        // the id to a route that enforces its own authorization, and
+        // ADR-031 (patient-readable clinical data) is not decided here.
+        body: bodyFor(event),
+        category: rule.category,
+        priority: rule.priority,
+        kind: rule.kind,
+        sender: 'Medora',
+        pinned: isPinned(rule),
+        ...(target.patientId === null ? {} : { patientId: target.patientId }),
+        ...(target.labOrderId === null ? {} : { labOrderId: target.labOrderId }),
+        ...(target.appointmentId === null ? {} : { appointmentId: target.appointmentId }),
+      },
     });
 
-    // After the commit (RM M31.1): the recipient's next badge read
-    // counts the notification just written.
-    await this.cache.invalidate(BADGE_COUNTS, [target.userId]);
+    await tx.notificationDelivery.createMany({
+      data: channels.map((decision) => ({
+        notificationId: notification.id,
+        channel: decision.channel,
+        status: decision.status,
+        ...(decision.reason === null ? {} : { error: decision.reason }),
+      })),
+    });
   }
 
   /** The row, or the column defaults for a user who never saved any. */
@@ -392,6 +522,11 @@ export function formatLocal(iso: string, timezone: string | null): string {
       .map((part) => [part.type, part.value]),
   );
   return `${p['year']}-${p['month']}-${p['day']} ${p['hour']}:${p['minute']} ${zone}`;
+}
+
+/** Read through a call so the compiler does not narrow it across awaits. */
+function isAborted(signal: AbortSignal | undefined): boolean {
+  return signal?.aborted === true;
 }
 
 function str(value: unknown): string | null {
