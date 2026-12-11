@@ -12,12 +12,20 @@ import type { MessageKey } from '@/i18n';
 
 /**
  * Rooms over HTTP: API section 18 (M23.2),
- * `backend/src/modules/administration/controllers/administration.controller.ts`
- * (class `@Roles('admin')`, no `@HospitalScope`; one platform table).
+ * `backend/src/modules/administration/controllers/administration.controller.ts`.
+ *
+ * Rooms are hospital-owned (D-02, ADR-061 §10 item 40; backend #260). Every
+ * route is `@Roles('admin')` + `@HospitalScope()`:
+ * - a Hospital Admin lists, creates, edits and deletes its own hospital's
+ *   rooms (the server assigns the hospital; another hospital's room is 404);
+ * - a Platform Admin may only list — across hospitals, audited, optionally
+ *   narrowed by `?hospitalId=` — and every write answers 403.
+ * The rows carry no hospital id, so a cross-hospital list cannot say which
+ * hospital a room belongs to; the filter is how a reader narrows it.
  *
  * | Port method | Endpoint                                   |
  * | ----------- | ------------------------------------------ |
- * | `list`      | `GET /administration/rooms` (bare array)   |
+ * | `list`      | `GET /administration/rooms[?hospitalId=]`  |
  * | `create`    | `POST /administration/rooms` (201)         |
  * | `update`    | `PATCH /administration/rooms/:id`          |
  * | `remove`    | `DELETE /administration/rooms/:id` (204)   |
@@ -71,8 +79,16 @@ export interface NewRoom {
 /** Only the fields to change; `PATCH` leaves the rest alone. */
 export type RoomChanges = Partial<NewRoom>;
 
+/** Which workspace shows the board: the platform reads, a hospital manages. */
+export type OperationalScope = 'platform' | 'hospital';
+
+/** Platform reads only: narrow the cross-hospital list to one hospital. */
+export interface OperationalListQuery {
+  readonly hospitalId?: string;
+}
+
 export interface RoomsService {
-  list(): Promise<readonly LiveRoom[]>;
+  list(query?: OperationalListQuery): Promise<readonly LiveRoom[]>;
   create(draft: NewRoom): Promise<LiveRoom>;
   update(id: string, changes: RoomChanges): Promise<LiveRoom>;
   remove(id: string): Promise<void>;
@@ -105,7 +121,13 @@ export function toRoomRow(body: unknown): LiveRoom {
 const PATH = '/administration/rooms';
 
 export const httpRoomsService: RoomsService = {
-  list: async () => toRooms(await apiClient.get(PATH)),
+  list: async (query = {}) =>
+    toRooms(
+      await apiClient.get(
+        PATH,
+        query.hospitalId === undefined ? undefined : { hospitalId: query.hospitalId },
+      ),
+    ),
   create: async (draft) => toRoomRow(await apiClient.post(PATH, draft)),
   update: async (id, changes) =>
     toRoomRow(await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes)),
@@ -115,5 +137,7 @@ export const httpRoomsService: RoomsService = {
 };
 
 export const roomKeys = {
+  /** Prefix of every rooms list; invalidating it refreshes each filter. */
   list: ['admin', 'rooms', 'live'] as const,
+  filtered: (hospitalId: string | null) => ['admin', 'rooms', 'live', hospitalId ?? 'all'] as const,
 };

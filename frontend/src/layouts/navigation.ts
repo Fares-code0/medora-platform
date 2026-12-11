@@ -630,10 +630,11 @@ export const pharmacyNavigation: NavigationConfig = {
  * that scope are listed; nothing here acts across hospitals.
  *
  * `role` is `admin` — there is no separate Hospital Admin role; the scope
- * comes from the session (`adminScope`). Every entry carries the capability
- * the API's hospital administration routes require
- * (`settings.manageSystem`), so a matrix change that withdraws it also
- * withdraws the entries; the server stays the boundary either way.
+ * comes from the session (`adminScope`). Entries carry the capability their
+ * API routes require (`settings.manageSystem` for hospital administration),
+ * so a matrix change that withdraws it also withdraws them. Rooms and
+ * resources carry none: their routes ask only for the admin role in the
+ * hospital scope (backend #260). The server stays the boundary either way.
  */
 export const hospitalAdminNavigation: NavigationConfig = {
   role: 'admin',
@@ -667,6 +668,22 @@ export const hospitalAdminNavigation: NavigationConfig = {
           icon: Layers,
           path: routes.hospitalAdmin.departments,
           requiredPermission: 'settings.manageSystem',
+        },
+        {
+          /*
+           * Rooms and resources (#120): hospital-owned since backend #260.
+           * The API asks only for the admin role, so no capability gates them.
+           */
+          id: 'rooms',
+          labelKey: 'nav.rooms',
+          icon: DoorOpen,
+          path: routes.hospitalAdmin.rooms,
+        },
+        {
+          id: 'resources',
+          labelKey: 'nav.resources',
+          icon: Package,
+          path: routes.hospitalAdmin.resources,
         },
         {
           /*

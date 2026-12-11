@@ -22,7 +22,9 @@ import { useT } from '@/i18n';
 import { RESOURCE_STATUS_VARIANT } from '../administration.meta';
 import { AsyncSection, GridEmpty } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
+import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
+import type { OperationalScope } from '../rooms/rooms';
 
 import {
   RESOURCE_LIMITS,
@@ -38,6 +40,11 @@ import {
 
 /**
  * Resources, live: `GET/POST/PATCH/DELETE /administration/resources`.
+ *
+ * Resources are hospital-owned (D-02; backend #260), with the same two scopes
+ * as rooms (`../rooms/LiveRoomsSection.tsx`): `hospital` manages its own
+ * hospital's stock; `platform` reads every hospital's, narrowed by a hospital
+ * filter, and offers no write, because every Platform Admin write answers 403.
  *
  * The list is the whole collection, so search and the category and status
  * filters are honest client-side. Stock status is the server's: it derives it
@@ -66,12 +73,17 @@ type FieldErrors = Partial<
   Record<'name' | 'category' | 'location' | 'quantity' | 'reorderLevel', string>
 >;
 
-export function LiveResourcesSection() {
+export function LiveResourcesSection({ scope }: { scope: OperationalScope }) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const canWrite = scope === 'hospital';
+  const [hospitalId, setHospitalId] = useState<string | null>(null);
 
-  const query = useQuery({ queryKey: resourceKeys.list, queryFn: () => service.list() });
+  const query = useQuery({
+    queryKey: resourceKeys.filtered(hospitalId),
+    queryFn: () => service.list(hospitalId === null ? {} : { hospitalId }),
+  });
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: resourceKeys.list });
 
@@ -230,6 +242,46 @@ export function LiveResourcesSection() {
   });
   const saving = create.isPending || update.isPending;
 
+  const actionsColumn: DataTableColumn<LiveResource> = {
+    id: 'actions',
+    header: t('admin.resources.column.actions'),
+    align: 'right',
+    cell: (resource) => (
+      <div className="flex items-center justify-end gap-0.5">
+        <Button
+          variant="ghost"
+          size="sm"
+          leadingIcon={Minus}
+          aria-label={t('admin.resources.decrease.aria', { name: resource.name })}
+          disabled={resource.quantity <= 0 || update.isPending}
+          onClick={() => adjust(resource, -1)}
+        />
+        <Button
+          variant="ghost"
+          size="sm"
+          leadingIcon={Plus}
+          aria-label={t('admin.resources.increase.aria', { name: resource.name })}
+          disabled={update.isPending}
+          onClick={() => adjust(resource, 1)}
+        />
+        <Button
+          variant="ghost"
+          size="sm"
+          leadingIcon={Pencil}
+          aria-label={t('admin.resources.edit.aria', { name: resource.name })}
+          onClick={() => openEdit(resource)}
+        />
+        <Button
+          variant="ghost"
+          size="sm"
+          leadingIcon={Trash2}
+          aria-label={t('admin.resources.remove.aria', { name: resource.name })}
+          onClick={() => setPendingDelete(resource)}
+        />
+      </div>
+    ),
+  };
+
   const columns: readonly DataTableColumn<LiveResource>[] = [
     {
       id: 'name',
@@ -273,57 +325,22 @@ export function LiveResourcesSection() {
         </Badge>
       ),
     },
-    {
-      id: 'actions',
-      header: t('admin.resources.column.actions'),
-      align: 'right',
-      cell: (resource) => (
-        <div className="flex items-center justify-end gap-0.5">
-          <Button
-            variant="ghost"
-            size="sm"
-            leadingIcon={Minus}
-            aria-label={t('admin.resources.decrease.aria', { name: resource.name })}
-            disabled={resource.quantity <= 0 || update.isPending}
-            onClick={() => adjust(resource, -1)}
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            leadingIcon={Plus}
-            aria-label={t('admin.resources.increase.aria', { name: resource.name })}
-            disabled={update.isPending}
-            onClick={() => adjust(resource, 1)}
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            leadingIcon={Pencil}
-            aria-label={t('admin.resources.edit.aria', { name: resource.name })}
-            onClick={() => openEdit(resource)}
-          />
-          <Button
-            variant="ghost"
-            size="sm"
-            leadingIcon={Trash2}
-            aria-label={t('admin.resources.remove.aria', { name: resource.name })}
-            onClick={() => setPendingDelete(resource)}
-          />
-        </div>
-      ),
-    },
   ];
+  const shownColumns = canWrite ? [...columns, actionsColumn] : columns;
 
   return (
     <SectionShell
       slug="resources"
       actions={
-        <Button leadingIcon={Plus} onClick={openCreate}>
-          {t('admin.resources.new')}
-        </Button>
+        canWrite ? (
+          <Button leadingIcon={Plus} onClick={openCreate}>
+            {t('admin.resources.new')}
+          </Button>
+        ) : undefined
       }
       toolbar={
         <>
+          {canWrite ? null : <PlatformHospitalFilter value={hospitalId} onChange={setHospitalId} />}
           <ToolbarGrow>
             <SearchInput
               value={search}
@@ -362,6 +379,11 @@ export function LiveResourcesSection() {
         error={query.error}
         onRetry={() => void query.refetch()}
       >
+        {canWrite ? null : (
+          <p className="mb-3 text-caption text-text-secondary">
+            {t('admin.resources.platformReadOnly')}
+          </p>
+        )}
         <div className="rounded-surface border border-border bg-surface p-2 sm:p-3">
           <DataTable
             bare
@@ -369,7 +391,7 @@ export function LiveResourcesSection() {
             density="admin"
             stickyHeader={false}
             headerVoice="overline"
-            columns={columns}
+            columns={shownColumns}
             rows={visible}
             getRowId={(resource) => resource.id}
             caption={t('admin.resources.caption')}

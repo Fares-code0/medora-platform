@@ -234,6 +234,9 @@ export const routes = {
     location: (id: string) => `/hospital-admin/locations/${id}`,
     departments: '/hospital-admin/departments',
     department: (id: string) => `/hospital-admin/departments/${id}`,
+    /** This hospital's rooms and resources (#120; hospital-owned since backend #260). */
+    rooms: '/hospital-admin/rooms',
+    resources: '/hospital-admin/resources',
     /**
      * Patient account linking at this hospital's desk (#125, ADR-048). The
      * selected patient is screen state only, never part of the path.

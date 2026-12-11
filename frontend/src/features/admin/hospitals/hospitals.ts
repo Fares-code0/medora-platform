@@ -1,6 +1,7 @@
 import { apiClient } from '@/api/client';
 import {
   asRecord,
+  fetchAllPages,
   notConnected,
   readBoolean,
   readData,
@@ -426,6 +427,28 @@ export const demoHospitalsService: HospitalsService = {
   adminAccounts: notConnectedHospitals,
 };
 
+/** A hospital as a filter offers it: id and name only. */
+export interface HospitalOption {
+  readonly id: string;
+  readonly name: string;
+}
+
+/**
+ * Every hospital, for a platform-tier filter (`GET /hospitals`, all pages,
+ * `settings.manageSystem`). Live only: the screens that use it are mounted in
+ * the live build.
+ */
+export async function listHospitalOptions(): Promise<readonly HospitalOption[]> {
+  const items = await fetchAllPages(
+    (page, pageSize) => apiClient.get('/hospitals', { page, pageSize }),
+    'hospitals',
+  );
+  return items.map((item) => {
+    const hospital = toHospital(item);
+    return { id: hospital.id, name: hospital.name };
+  });
+}
+
 export const hospitalsKeys = {
   root: ['admin', 'hospitals'] as const,
   list: (query: HospitalListQuery) =>
@@ -435,6 +458,7 @@ export const hospitalsKeys = {
   adminRoster: (hospitalId: string, status: AdminRosterStatus, page: number) =>
     ['admin', 'hospitals', 'admins', hospitalId, status, page] as const,
   adminAccounts: (search: string) => ['admin', 'hospitals', 'admin-accounts', search] as const,
+  options: ['admin', 'hospitals', 'options'] as const,
 };
 
 export const hospitalsService: HospitalsService = selectService({
