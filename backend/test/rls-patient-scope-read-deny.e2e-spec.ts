@@ -7,7 +7,7 @@
  * nothing) over a `pg` pool, with the signed tenant context set
  * transaction-locally exactly as `TenantContextAdapter` sets it. Fixtures are
  * written by the owner; every probe runs in a transaction that is always rolled
- * back. It runs on the DATABASE_URL database (no isolated database needed).
+ * back. It runs in its own throwaway database (test/support/isolated-database.ts).
  *
  *  - every denied table and child: a patient-scope SELECT returns zero rows,
  *    UPDATE/DELETE ... RETURNING reveals nothing, while the system scope still
@@ -31,10 +31,20 @@ import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { contextStatement, installContextKey } from './support/context-key';
+import { closeThenDrop, createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import type { TenantScope } from '../src/shared/database';
 
-const OWNER_URL = process.env['DATABASE_URL'] ?? '';
+const SHARED_URL = process.env['DATABASE_URL'] ?? '';
+// The suite runs in a throwaway database of its own (created in beforeAll):
+// the "every RESTRICTIVE deny policy dropped" case and the rollback case run
+// DDL (ACCESS EXCLUSIVE on 31+ tables) that, on the shared medora_test, can
+// deadlock with other spec files' multi-table writes. Locks never cross
+// databases. A deterministic up-front LOCK TABLE cannot fix that: LOCK takes
+// its tables one by one, so it can still hold one while waiting for another
+// that a concurrent writer holds and, in turn, waits to cross.
+let isolated: IsolatedDatabase | undefined;
+let OWNER_URL = SHARED_URL;
 const ROLE = 'medora_rls_pd_e2e';
 const PASSWORD = `rt_${randomUUID().replace(/-/g, '')}`;
 const TAG = randomUUID().replaceAll('-', '').slice(0, 10);
@@ -626,8 +636,14 @@ async function ownerInsert(table: Table, row: Row): Promise<Record<string, unkno
 }
 
 beforeAll(async () => {
+  isolated = await createIsolatedDatabase(SHARED_URL, 'rlsdeny');
+  OWNER_URL = isolated.url;
   owner = new Client({ connectionString: OWNER_URL });
   await owner.connect();
+  const identity = await owner.query<{ db: string }>('SELECT current_database() AS db');
+  if (identity.rows[0]?.db !== isolated.name) {
+    throw new Error('Refusing to run: not connected to the isolated database.');
+  }
 
   const ownerRole = (await owner.query<{ r: string }>('SELECT current_user AS r')).rows[0]?.r ?? '';
   const template = readFileSync(
@@ -800,7 +816,10 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await pool?.end();
-  if (owner === undefined) return;
+  if (owner === undefined) {
+    await closeThenDrop(undefined, isolated);
+    return;
+  }
   const patients = [id.patientA, id.patientA2, id.patientB, id.patientSpare];
   await owner.query('DELETE FROM exceptional_access_grants WHERE patient_id = ANY($1::uuid[])', [
     patients,
@@ -831,7 +850,7 @@ afterAll(async () => {
     await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
     await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
   });
-  await owner.end();
+  await closeThenDrop(owner, isolated);
 });
 
 // ── The suite ────────────────────────────────────────────────────────────
