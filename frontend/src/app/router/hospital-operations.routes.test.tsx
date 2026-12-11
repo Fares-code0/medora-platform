@@ -3,6 +3,8 @@ import { isValidElement, type ReactElement } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
+import { LiveQueueSection } from '@/features/admin/operations/LiveQueueSection';
+import { LiveWaitingRoomSection } from '@/features/admin/operations/LiveWaitingRoomSection';
 import { LiveResourcesSection } from '@/features/admin/resources/LiveResourcesSection';
 import { LiveRoomsSection } from '@/features/admin/rooms/LiveRoomsSection';
 import { adminNavigation, hospitalAdminNavigation } from '@/layouts';
@@ -19,6 +21,10 @@ import { appRoutes } from './index';
  * (the routes are `@Roles('admin')` + `@HospitalScope()`, no capability),
  * and the platform tier keeps them as a read-only, filterable view. The
  * guards are UX; the server is the boundary.
+ *
+ * The queue and waiting room (#120, #122) are a hospital's own too: their
+ * writes are `@Roles('admin')` + `@HospitalScope()`, so the Hospital Admin
+ * workspace is the one place they are offered.
  */
 
 interface Found {
@@ -107,5 +113,35 @@ describe.each(['rooms', 'resources'] as const)('platform %s after #260', (slug) 
   it('keeps its platform navigation entry', () => {
     const items = adminNavigation.sections.flatMap((section) => section.items);
     expect(items.some((entry) => entry.path === routes.admin.section(slug))).toBe(true);
+  });
+});
+
+describe.each([
+  ['queue', routes.hospitalAdmin.queue, LiveQueueSection],
+  ['waiting room', routes.hospitalAdmin.waitingRoom, LiveWaitingRoomSection],
+] as const)('Hospital Admin %s (#120, #122)', (_name, path, Section) => {
+  const found = find(appRoutes, path);
+
+  it('is mounted in the Hospital Admin workspace, behind the admin role and the hospital scope', () => {
+    expect(found?.path).toBe(path);
+    const role = (found?.guards ?? []).find((element) => element.type === RequireRole);
+    expect((role?.props as { role?: string } | undefined)?.role).toBe('admin');
+    expect(scopes(found)).toEqual(['hospital']);
+    expect((found?.guards ?? []).some((element) => element.type === RequirePermission)).toBe(false);
+  });
+
+  it('renders the live board, never a demo one', async () => {
+    const lazy = found?.route.lazy;
+    if (typeof lazy !== 'function') throw new Error('route is not lazy');
+    const loaded = (await lazy()) as { Component?: unknown };
+    expect(loaded.Component).toBe(Section);
+  });
+
+  it('has a navigation entry open to every Hospital Admin', () => {
+    const item = hospitalAdminNavigation.sections
+      .flatMap((section) => section.items)
+      .find((entry) => entry.path === path);
+    expect(item).toBeDefined();
+    expect(item?.requiredPermission).toBeUndefined();
   });
 });

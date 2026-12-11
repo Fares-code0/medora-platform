@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, CheckCheck, Flag, ListOrdered, Timer, X } from 'lucide-react';
+import { AlertTriangle, CheckCheck, DoorOpen, Flag, ListOrdered, Timer, X } from 'lucide-react';
 
 import { useAuth, useToast } from '@/app/providers';
 import { StatisticCard } from '@/components/patterns';
@@ -12,6 +12,7 @@ import { QUEUE_PRIORITY_VARIANT } from '../administration.meta';
 import { AsyncSection, Overline } from '../components/primitives';
 import { SectionShell } from '../components/SectionShell';
 import { adminRefusal } from '../refusal';
+import { ROOM_STATUS_KEY, httpRoomsService, roomKeys } from '../rooms/rooms';
 
 import { minutesLabel, waitingPhrase } from './format';
 import {
@@ -30,8 +31,15 @@ import {
  * Reception reads the board and is shown no control the server would refuse
  * (the writes are `@Roles('admin')`). Each write sits behind a confirmation and
  * is the server's call: a refusal is reported in its own words and the board is
- * re-read, so a second attempt is not a blind retry. There is no assign-room
- * here: it needs a room list this screen does not own.
+ * re-read, so a second attempt is not a blind retry.
+ *
+ * An admin session can also put a patient in a room
+ * (`POST …/queue/:id/assign-room`), chosen from this hospital's own rooms
+ * (`GET /administration/rooms`, which the server confines to the caller's
+ * hospital). The room list is read only by a session that may write: reception
+ * is refused it. While it cannot be read, no room is offered or named. The
+ * server checks the room is this hospital's (422 otherwise), and the row shows
+ * the entry the server answered.
  */
 
 const PRIORITY_KEY: Record<QueuePriority, MessageKey> = {
@@ -42,6 +50,7 @@ const PRIORITY_KEY: Record<QueuePriority, MessageKey> = {
 
 type Filter = 'all' | QueuePriority;
 type Pending = { readonly kind: 'advance' | 'remove'; readonly entry: LiveQueueEntry };
+type Assigning = { readonly entry: LiveQueueEntry; readonly roomId: string };
 
 export function LiveQueueSection() {
   const t = useT();
@@ -53,6 +62,28 @@ export function LiveQueueSection() {
   const query = useQuery({ queryKey: operationsKeys.queue, queryFn: () => service.queue() });
   const [filter, setFilter] = useState<Filter>('all');
   const [pending, setPending] = useState<Pending | null>(null);
+  const [assigning, setAssigning] = useState<Assigning | null>(null);
+  const [roomError, setRoomError] = useState(false);
+
+  // This hospital's rooms: only an operator may read them (the route is admin-only).
+  const rooms = useQuery({
+    queryKey: roomKeys.filtered(null),
+    queryFn: () => httpRoomsService.list(),
+    enabled: canOperate,
+  });
+  const roomName = useMemo(() => {
+    const names = new Map((rooms.data ?? []).map((room) => [room.id, room.name] as const));
+    return (id: string | null) => (id === null ? undefined : names.get(id));
+  }, [rooms.data]);
+  const canAssign = canOperate && rooms.data !== undefined && rooms.data.length > 0;
+
+  const assign = useMutation({
+    mutationFn: ({ entry, roomId }: Assigning) => service.assignRoom(entry.id, roomId),
+    onSuccess: (updated) =>
+      queryClient.setQueryData<readonly LiveQueueEntry[]>(operationsKeys.queue, (current) =>
+        (current ?? []).map((row) => (row.id === updated.id ? updated : row)),
+      ),
+  });
 
   const leave = useMutation({
     mutationFn: ({ kind, entry }: Pending) =>
@@ -98,6 +129,41 @@ export function LiveQueueSection() {
         });
         // A refusal can mean someone else already moved this ticket.
         void query.refetch();
+      },
+    });
+  };
+
+  const confirmAssign = () => {
+    const action = assigning;
+    if (action === null || assign.isPending) return;
+    if (action.roomId === '') {
+      setRoomError(true);
+      return;
+    }
+    // The room the operator chose, named as it was offered: the list may be
+    // re-read (and the room gone from it) before the answer arrives.
+    const chosen = (rooms.data ?? []).find((room) => room.id === action.roomId)?.name;
+    assign.mutate(action, {
+      onSuccess: (updated) => {
+        setAssigning(null);
+        toast({
+          variant: 'success',
+          title:
+            chosen === undefined
+              ? t('admin.queue.toast.assignedUnnamed', { ticket: updated.ticket })
+              : t('admin.queue.toast.assigned', { ticket: updated.ticket, room: chosen }),
+        });
+      },
+      onError: (error) => {
+        setAssigning(null);
+        toast({
+          variant: 'error',
+          title: t('admin.queue.toast.failed', { ticket: action.entry.ticket }),
+          description: adminRefusal(error),
+        });
+        // The room list or the ticket may have changed under us: read both again.
+        void query.refetch();
+        void rooms.refetch();
       },
     });
   };
@@ -193,6 +259,9 @@ export function LiveQueueSection() {
                           minutes: minutesLabel(t, entry.estimatedMinutes),
                         })}
                       </span>
+                      {roomName(entry.roomId) === undefined ? null : (
+                        <span>{t('admin.queue.room', { room: roomName(entry.roomId) ?? '' })}</span>
+                      )}
                     </div>
                   </div>
                   <div className="text-end">
@@ -208,6 +277,21 @@ export function LiveQueueSection() {
                   </Badge>
                   {canOperate ? (
                     <div className="flex items-center gap-1">
+                      {canAssign ? (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          leadingIcon={DoorOpen}
+                          aria-label={t('admin.queue.assign.aria', { ticket: entry.ticket })}
+                          onClick={() => {
+                            assign.reset();
+                            setRoomError(false);
+                            setAssigning({ entry, roomId: entry.roomId ?? '' });
+                          }}
+                        >
+                          {t('admin.queue.assign')}
+                        </Button>
+                      ) : null}
                       <Button
                         variant="secondary"
                         size="sm"
@@ -252,6 +336,32 @@ export function LiveQueueSection() {
         tone={pending?.kind === 'advance' ? 'primary' : 'destructive'}
         loading={leave.isPending}
       />
+
+      <ConfirmationDialog
+        open={assigning !== null}
+        onClose={() => setAssigning(null)}
+        onConfirm={confirmAssign}
+        title={t('admin.queue.assign.title', { ticket: assigning?.entry.ticket ?? '' })}
+        description={t('admin.queue.assign.description')}
+        confirmLabel={t('admin.queue.assign.confirm')}
+        tone="primary"
+        loading={assign.isPending}
+      >
+        <Select
+          label={t('admin.queue.assign.room')}
+          placeholder={t('admin.queue.assign.choose')}
+          options={(rooms.data ?? []).map((room) => ({
+            value: room.id,
+            label: `${room.name} · ${t(ROOM_STATUS_KEY[room.status])}`,
+          }))}
+          value={assigning?.roomId ?? ''}
+          onChange={(value) => {
+            setRoomError(false);
+            setAssigning((current) => (current === null ? null : { ...current, roomId: value }));
+          }}
+          error={roomError ? t('admin.queue.assign.required') : undefined}
+        />
+      </ConfirmationDialog>
     </SectionShell>
   );
 }

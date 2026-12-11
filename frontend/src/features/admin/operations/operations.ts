@@ -19,6 +19,7 @@ import {
  * | `queue`      | `GET  /administration/queue`                       | admin or reception |
  * | `advance`    | `POST /administration/queue/:id/advance` (204)     | admin              |
  * | `remove`     | `POST /administration/queue/:id/remove` (204)      | admin              |
+ * | `assignRoom` | `POST /administration/queue/:id/assign-room` (200) | admin              |
  * | `waiting`    | `GET  /administration/waiting-room`                | admin or reception |
  * | `call`       | `POST /administration/waiting-room/:id/call` (200) | admin              |
  * | `seat`       | `POST /administration/waiting-room/:id/seat` (200) | admin              |
@@ -71,6 +72,12 @@ export interface OperationsService {
   queue(): Promise<readonly LiveQueueEntry[]>;
   advance(id: string): Promise<void>;
   remove(id: string): Promise<void>;
+  /**
+   * Puts a queued patient in one of this hospital's rooms (`{ roomId }`). The
+   * server checks the room is the caller's hospital's own (422 otherwise) and
+   * answers the entry as it now stands.
+   */
+  assignRoom(id: string, roomId: string): Promise<LiveQueueEntry>;
   waiting(): Promise<readonly LiveWaitingEntry[]>;
   call(id: string): Promise<LiveWaitingEntry>;
   seat(id: string): Promise<LiveWaitingEntry>;
@@ -121,6 +128,10 @@ export function toWaitingRoom(body: unknown): readonly LiveWaitingEntry[] {
   return (data as readonly unknown[]).map(toWaitingEntry);
 }
 
+function toQueueEntryRow(body: unknown): LiveQueueEntry {
+  return toQueueEntry(readData(body, 'queue entry'));
+}
+
 function toWaitingEntryRow(body: unknown): LiveWaitingEntry {
   return toWaitingEntry(readData(body, 'waitingRoom entry'));
 }
@@ -136,6 +147,8 @@ export const httpOperationsService: OperationsService = {
   remove: async (id) => {
     await apiClient.post<unknown>(`${PATH}/queue/${enc(id)}/remove`);
   },
+  assignRoom: async (id, roomId) =>
+    toQueueEntryRow(await apiClient.post(`${PATH}/queue/${enc(id)}/assign-room`, { roomId })),
   waiting: async () => toWaitingRoom(await apiClient.get(`${PATH}/waiting-room`)),
   call: async (id) =>
     toWaitingEntryRow(await apiClient.post(`${PATH}/waiting-room/${enc(id)}/call`)),

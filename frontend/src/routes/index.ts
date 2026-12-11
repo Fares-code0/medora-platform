@@ -238,6 +238,12 @@ export const routes = {
     rooms: '/hospital-admin/rooms',
     resources: '/hospital-admin/resources',
     /**
+     * This hospital's queue and waiting room (#120, #122): the live boards
+     * reception reads, with the writes the API keeps for an administrator.
+     */
+    queue: '/hospital-admin/queue',
+    waitingRoom: '/hospital-admin/waiting-room',
+    /**
      * Patient account linking at this hospital's desk (#125, ADR-048). The
      * selected patient is screen state only, never part of the path.
      */
