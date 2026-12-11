@@ -432,7 +432,7 @@ export class PatientBookingService {
     const appointment = await this.bookings.ownAppointment(patientPublicId, appointmentId);
     if (appointment === null) throw appointmentNotFound();
 
-    await this.bookings.supersedeStale({ appointmentIds: [appointment.id] });
+    // #83: a pure read — stale rows are presented as the sweep will store them.
     const rows = await this.bookings.requestsFor(appointment.id);
     const slots = await this.bookings.slotTimings(rows.map((row) => row.requestedSlotId));
     return rows.map((row) => toRequestView(row, slots));

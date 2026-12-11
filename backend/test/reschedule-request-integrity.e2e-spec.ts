@@ -666,7 +666,7 @@ describe('#74 — requests that can no longer resolve', () => {
       data: { withdrawnAt: new Date() },
     });
 
-    // The patient's own read supersedes its own row (patient scope cannot
+    // The patient's own read hides the stale row (patient scope cannot
     // see published_slots: the slot facts come from a system lookup).
     const detail = await request(harness.server)
       .get(`${ME_APPOINTMENTS}/${startedRef}`)
@@ -675,7 +675,8 @@ describe('#74 — requests that can no longer resolve', () => {
     expect(
       dataOf<{ pendingRescheduleRequest: unknown }>(detail).pendingRescheduleRequest,
     ).toBeNull();
-    expect(await requestStatus(startedReq)).toBe('superseded');
+    // #83: the patient's read stores nothing either; the sweep owns the write.
+    expect(await requestStatus(startedReq)).toBe('pending');
     expect(await requestStatus(withdrawnReq)).toBe('pending');
 
     const queue = await request(harness.server)
@@ -683,7 +684,10 @@ describe('#74 — requests that can no longer resolve', () => {
       .set('Authorization', `Bearer ${doctorA.token}`)
       .expect(200);
     expect(dataOf<RequestView[]>(queue).map((r) => r.id)).not.toContain(withdrawnReq);
-    expect(await requestStatus(withdrawnReq)).toBe('superseded');
+    // #83: the staff GET is a pure read — it hides the stale row from
+    // `pending` but stores nothing; the sweep (and the explicit actions) own
+    // the transition. See reschedule-request-patient-notices.e2e-spec.ts.
+    expect(await requestStatus(withdrawnReq)).toBe('pending');
   });
 
   it("the staff list's stale write touches only the caller's own book", async () => {

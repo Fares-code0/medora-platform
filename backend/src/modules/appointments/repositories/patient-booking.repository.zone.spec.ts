@@ -31,7 +31,7 @@ function build() {
   };
   const platform = { current: () => Promise.resolve('Africa/Cairo') };
   const resolver = new HospitalTimezoneResolver(prisma as never, platform);
-  const repo = new PatientBookingRepository({ ...prisma, db: prisma } as never, resolver);
+  const repo = new PatientBookingRepository({ ...prisma, db: prisma } as never, resolver, {} as never);
   return { repo, resolver };
 }
 

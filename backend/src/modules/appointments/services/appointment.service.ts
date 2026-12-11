@@ -177,10 +177,10 @@ export class AppointmentService {
    * The open reschedule request on an appointment the caller has already
    * been shown by `findForDoctor` — the doctor scope is that lookup's, so
    * this adds no wider read. A read only: staleness is settled by the
-   * queue's `supersedeStale`, never from a detail GET.
+   * sweep, never from a detail GET.
    */
   private async pendingRequest(appointmentId: string): Promise<RescheduleRequestView | null> {
-    const request = await this.bookings.pendingRequestFor(appointmentId);
+    const request = await this.bookings.openRequestFor(appointmentId);
     if (request === null) return null;
 
     return toRequestView(request, await this.bookings.slotTimings([request.requestedSlotId]));

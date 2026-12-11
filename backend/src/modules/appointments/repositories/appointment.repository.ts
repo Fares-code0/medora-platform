@@ -44,7 +44,7 @@
  * what every other caller still gets.
  */
 
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../generated/prisma/client';
 
@@ -56,8 +56,11 @@ import type {
   Weekday,
 } from '../../../generated/prisma/enums';
 import { hospitalStampFor, PrismaService, runAsSystem, withSystemScopeStatement } from '../../../shared/database';
+import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import { isTransactionUnavailable, scheduleBusy } from '../services/booking-errors';
 import { MAX_OPEN_FUTURE_APPOINTMENTS } from '../services/patient-appointment.policy';
+
+import { transitionPendingRequests } from './reschedule-request-transition';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -259,7 +262,10 @@ export interface TransitionResult {
 
 @Injectable()
 export class AppointmentRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(OUTBOX) private readonly outbox: OutboxPort,
+  ) {}
 
   /**
    * D1: under the doctor's lock the caller holds, takes the patient's
@@ -874,16 +880,22 @@ export class AppointmentRepository {
     // extended and the transaction client exceeds tsc's comparison depth
     // under `nest build` (TS2321).
     const proposals = { where: { appointmentId, status: 'pending' as const }, data: { status: 'expired' as const } };
-    const requests = {
-      where: { appointmentId, status: 'pending' as const },
-      data: { status: 'superseded' as const, decidedAt: new Date() },
-    };
+    const supersede = (client: ScheduleTx): Promise<number> =>
+      transitionPendingRequests(
+        client,
+        this.outbox,
+        { appointmentId },
+        { status: 'superseded', decidedAt: new Date() },
+        'appointment.reschedule_request.superseded',
+      );
     if (tx === undefined) {
-      await this.prisma.db.appointmentRescheduleProposal.updateMany(proposals);
-      await this.prisma.db.appointmentRescheduleRequest.updateMany(requests);
+      await this.prisma.$transaction(async (own) => {
+        await own.appointmentRescheduleProposal.updateMany(proposals);
+        await supersede(own);
+      });
     } else {
       await tx.appointmentRescheduleProposal.updateMany(proposals);
-      await tx.appointmentRescheduleRequest.updateMany(requests);
+      await supersede(tx);
     }
   }
 

@@ -13,11 +13,13 @@
  * extension, so `deletedAt: null` / `deleted_at IS NULL` is spelled out.
  */
 
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../../../shared/database';
+import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 
 import { LIVE_STATUSES, type ScheduleTx } from './appointment.repository';
+import { transitionPendingRequests } from './reschedule-request-transition';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -33,7 +35,10 @@ export interface OwnSlotRow {
 
 @Injectable()
 export class PublishedSlotRepository {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(OUTBOX) private readonly outbox: OutboxPort,
+  ) {}
 
   // ── The doctor's own slots ────────────────────────────────────────────
 
@@ -187,10 +192,13 @@ export class PublishedSlotRepository {
 
     // #72 / ADR-049: a pending patient request naming this slot can never
     // be approved now; it is superseded in the withdrawal's transaction.
-    await tx.appointmentRescheduleRequest.updateMany({
-      where: { requestedSlotId: slotId, status: 'pending' },
-      data: { status: 'superseded', decidedAt: now },
-    });
+    await transitionPendingRequests(
+      tx,
+      this.outbox,
+      { requestedSlotId: slotId },
+      { status: 'superseded', decidedAt: now },
+      'appointment.reschedule_request.superseded',
+    );
 
     return { ...row, bookedBy: null };
   }

@@ -18,6 +18,11 @@ import {
   testEmail,
 } from './support/auth-app';
 import {
+  acquireDeliveryWorkerLock,
+  DELIVERY_WORKER_LOCK_TIMEOUT_MS,
+  type DeliveryWorkerLock,
+} from './support/delivery-worker-lock';
+import {
   bookingDoctor,
   bookingPatient,
   bookSlot,
@@ -100,6 +105,21 @@ async function manageOwn(userId: string, allowed: boolean): Promise<void> {
   });
   await harness.prisma.user.update({ where: { id: userId }, data: { authzVersion: { increment: 1 } } });
 }
+
+// This file calls NotificationDispatchService.drain(), which claims every
+// pending outbox row: it holds the delivery-worker lock like every other
+// draining spec (test/support/delivery-worker-lock.ts), so its drains cannot
+// claim another file's events mid-assertion (#257).
+let deliveryLock: DeliveryWorkerLock | undefined;
+
+// Registered first: acquired before setup, and (after-hooks run in reverse)
+// released last, after this file's cleanup.
+beforeAll(async () => {
+  deliveryLock = await acquireDeliveryWorkerLock();
+}, DELIVERY_WORKER_LOCK_TIMEOUT_MS + 10_000);
+afterAll(async () => {
+  await deliveryLock?.release();
+});
 
 beforeAll(async () => {
   harness = await createAuthHarness('reschedule-request-queue');
@@ -351,14 +371,17 @@ describe('D7 — the 48-hour expiry', () => {
     await age(old.requestId, 48, 1);
     const sweeper = asJob(harness.app.get(PatientBookingRepository));
 
-    const first = await sweeper.sweepRequests();
-    expect(first.expired).toBeGreaterThanOrEqual(1);
+    // Scoped to this case's own requests: other e2e files file and age
+    // requests in parallel, and a global sweep would count (and retire) theirs.
+    const mine = [young.requestId, old.requestId];
+    const first = await sweeper.sweepRequests(500, mine);
+    expect(first.expired).toBe(1);
     const retired = await row(old.requestId);
     expect(retired.status).toBe('superseded');
     expect(retired.decisionReason).toBe('expired');
     expect((await row(young.requestId)).status).toBe('pending');
 
-    const second = await sweeper.sweepRequests();
+    const second = await sweeper.sweepRequests(500, mine);
     expect(second.expired).toBe(0);
     const after = await row(old.requestId);
     expect(after.decidedAt?.getTime()).toBe(retired.decidedAt?.getTime());
@@ -373,10 +396,10 @@ describe('D7 — the 48-hour expiry', () => {
     const sweeper = asJob(harness.app.get(PatientBookingRepository));
 
     // Batch of 1, several live rows older than the stale one: the candidates are
-    // the stale rows themselves, not "the oldest pending", so it is retired.
-    for (let run = 0; run < 25 && (await row(stale.requestId)).status === 'pending'; run += 1) {
-      await sweeper.sweepRequests(1);
-    }
+    // the stale rows themselves, not "the oldest pending", so one run retires it.
+    // Scoped to this case's three requests, so no other file's stale rows compete
+    // for the single slot.
+    await sweeper.sweepRequests(1, [...live.map((one) => one.requestId), stale.requestId]);
     const retired = await row(stale.requestId);
     expect(retired.status).toBe('superseded');
     for (const one of live) expect((await row(one.requestId)).status).toBe('pending');
@@ -385,7 +408,7 @@ describe('D7 — the 48-hour expiry', () => {
   it('shows an expired request as superseded to the patient and the staff, and refuses to withdraw it', async () => {
     const one = await filed();
     await age(one.requestId, 49);
-    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests();
+    await asJob(harness.app.get(PatientBookingRepository)).sweepRequests(500, [one.requestId]);
 
     const patientView = await request(harness.server)
       .get(`${ME}/${one.reference}/reschedule-requests`)
