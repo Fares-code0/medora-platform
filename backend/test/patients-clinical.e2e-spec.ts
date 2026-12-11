@@ -749,6 +749,34 @@ describe('allergy re-recording after removal (#271)', () => {
       .send(body);
   }
 
+  it('answers 404 to an edit or a second removal of a removed allergy, and leaves the hidden row unchanged', async () => {
+    const token = await seedDoctor('removed-edit');
+    const patient = await createPatient(token, {
+      allergies: [{ allergen: 'Latex', severity: 'mild', reaction: 'Itch' }],
+    });
+    const allergyId = patient.allergies[0]?.id ?? '';
+    const remove = () =>
+      request(harness.server)
+        .delete(`${PATIENTS}/${patient.id}/allergies/${allergyId}`)
+        .set('Authorization', `Bearer ${token}`);
+
+    expect((await remove()).status).toBe(204);
+    expect((await remove()).status).toBe(404);
+
+    const edit = await request(harness.server)
+      .patch(`${PATIENTS}/${patient.id}/allergies/${allergyId}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ severity: 'severe' });
+    expect(edit.status).toBe(404);
+
+    const row = await harness.prisma.patientAllergy.findUniqueOrThrow({
+      where: { id: allergyId },
+      select: { severity: true, deletedAt: true },
+    });
+    expect(row.deletedAt).not.toBeNull();
+    expect(String(row.severity).toLowerCase()).toBe('mild');
+  });
+
   it('restores a removed allergen as a 201, visible to the chart and the safety screen', async () => {
     const token = await seedDoctor('readd');
     const patient = await createPatient(token, {

@@ -609,7 +609,10 @@ export class PatientRepository {
     if (!UUID.test(allergyId)) return null;
 
     const moved = await this.prisma.db.patientAllergy.updateMany({
-      where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId },
+      // `deletedAt: null`: the soft-delete extension does not filter
+      // `updateMany`, so without it a removed allergy was still edited (200)
+      // and removed again (204). A removed row answers 404, like an unknown id.
+      where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId, deletedAt: null },
       data: {
         ...(data.allergen === undefined ? {} : { allergen: data.allergen }),
         ...(data.severity === undefined ? {} : { severity: data.severity }),
@@ -638,7 +641,10 @@ export class PatientRepository {
     if (!UUID.test(allergyId)) return 0;
 
     const result = await this.prisma.db.patientAllergy.updateMany({
-      where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId },
+      // `deletedAt: null`: the soft-delete extension does not filter
+      // `updateMany`, so without it a removed allergy was still edited (200)
+      // and removed again (204). A removed row answers 404, like an unknown id.
+      where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId, deletedAt: null },
       data: { deletedAt: new Date(), ...(UUID.test(actorId) ? { updatedBy: actorId } : {}) },
     });
 
