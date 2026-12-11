@@ -97,7 +97,7 @@ export class OperationsRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.holiday.updateMany({
-      where: { id },
+      where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -124,7 +124,7 @@ export class OperationsRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.staffShiftAssignment.updateMany({
-      where: { id },
+      where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -171,7 +171,7 @@ export class OperationsRepository {
 
   async assignRoom(id: string, roomId: string, hospitalId: string) {
     if (!UUID.test(id)) return null;
-    const moved = await this.prisma.db.queueEntry.updateMany({ where: { id, hospitalId }, data: { roomId } });
+    const moved = await this.prisma.db.queueEntry.updateMany({ where: { id, hospitalId, deletedAt: null }, data: { roomId } });
 
     return moved.count === 0 ? null : this.queueEntry(id, hospitalId);
   }
@@ -180,7 +180,7 @@ export class OperationsRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.queueEntry.updateMany({
-      where: { id, hospitalId },
+      where: { id, hospitalId, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -215,7 +215,7 @@ export class OperationsRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.waitingRoomEntry.updateMany({
-      where: { id, hospitalId, status: from },
+      where: { id, hospitalId, status: from, deletedAt: null },
       data: { status: to },
     });
 
@@ -245,7 +245,7 @@ export class OperationsRepository {
   async updateAnnouncement(id: string, data: Prisma.AnnouncementUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.announcement.updateMany({ where: { id }, data });
+    const moved = await this.prisma.db.announcement.updateMany({ where: { id, deletedAt: null }, data });
 
     return moved.count === 0 ? null : this.prisma.db.announcement.findUnique({ where: { id } });
   }
@@ -254,7 +254,7 @@ export class OperationsRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.announcement.updateMany({
-      where: { id },
+      where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -278,7 +278,7 @@ export class OperationsRepository {
   async updatePolicy(id: string, data: Prisma.PolicyUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.policy.updateMany({ where: { id }, data });
+    const moved = await this.prisma.db.policy.updateMany({ where: { id, deletedAt: null }, data });
 
     return moved.count === 0 ? null : this.prisma.db.policy.findUnique({ where: { id } });
   }
@@ -287,7 +287,7 @@ export class OperationsRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.policy.updateMany({
-      where: { id },
+      where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -305,7 +305,7 @@ export class OperationsRepository {
   async updateTemplate(id: string, data: Prisma.DocumentTemplateUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.documentTemplate.updateMany({ where: { id }, data });
+    const moved = await this.prisma.db.documentTemplate.updateMany({ where: { id, deletedAt: null }, data });
 
     return moved.count === 0
       ? null
@@ -316,7 +316,7 @@ export class OperationsRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.documentTemplate.updateMany({
-      where: { id },
+      where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 

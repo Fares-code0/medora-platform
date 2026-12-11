@@ -322,6 +322,7 @@ export class PatientAccountLinkRepository {
         return { kind: 'account_already_linked' };
       }
 
+      // eslint-disable-next-line local/soft-delete-write-where -- the patient row was locked FOR UPDATE with deleted_at IS NULL earlier in this transaction
       await tx.patient.update({
         where: { id: input.patientId },
         data: { userId: code.user_id, updatedBy: input.actorId },
@@ -386,6 +387,7 @@ export class PatientAccountLinkRepository {
       if (patient.user_id === null) return { kind: 'not_linked' };
       const userId = patient.user_id;
 
+      // eslint-disable-next-line local/soft-delete-write-where -- the patient row was locked FOR UPDATE with deleted_at IS NULL earlier in this transaction
       await tx.patient.update({
         where: { id: input.patientId },
         data: { userId: null, updatedBy: input.actorId },
@@ -394,6 +396,7 @@ export class PatientAccountLinkRepository {
         where: { userId, revokedAt: null },
         data: { revokedAt: input.now, rotatedAt: null, successorTokenCt: null },
       });
+      // eslint-disable-next-line local/soft-delete-write-where -- authzVersion bump for the account unlinked in this transaction; it must take effect whatever the row state
       await tx.user.update({ where: { id: userId }, data: { authzVersion: { increment: 1 } } });
       await tx.patientAccountLinkCode.deleteMany({ where: { userId, usedAt: null } });
 
@@ -402,6 +405,7 @@ export class PatientAccountLinkRepository {
       // and the delete is subject to the same RLS as the parent.
       const personal = { ownerId: userId, patientMode: 'personal' } as const;
       await tx.aiMessage.deleteMany({ where: { conversation: personal } });
+      // eslint-disable-next-line local/soft-delete-write-where -- unlinking purges the account's personal AI threads, removed ones included, by design (R-04)
       const purged = await tx.aiConversation.deleteMany({ where: personal });
 
       await input.audit(tx, { personalAiThreadsDeleted: purged.count });
