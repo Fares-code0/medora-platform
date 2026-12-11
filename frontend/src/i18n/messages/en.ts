@@ -208,6 +208,8 @@ export const en = {
   'nav.assistant': 'Medora AI',
   'nav.section.clinical': 'Clinical',
   'nav.myClinic': 'My clinic',
+  'doctor.myClinic.unavailableTitle': 'Your clinic board is not available yet',
+  'doctor.myClinic.unavailableBody': 'Medora cannot show your hospital’s queue and waiting room to doctors yet: today only administrators and reception can read them. Your own appointments are under Appointments.',
   'nav.labs': 'Labs',
   'nav.labsNew': 'New Order',
   'nav.pharmacy': 'Pharmacy',
