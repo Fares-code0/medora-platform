@@ -43,12 +43,8 @@ import { isExclusionViolation, runAsSystem } from '../../../shared/database';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type { RejectRescheduleRequestInput } from '../dto/patient-appointment.schema';
-import type {
-  StaffRescheduleRequestPage,
-  StaffRescheduleRequestView,
-} from '../dto/staff-reschedule-request.dto';
+import type { StaffRescheduleRequestPage } from '../dto/staff-reschedule-request.dto';
 import {
-  LEGACY_QUEUE_LIMIT,
   STAFF_QUEUE_DEFAULT_PAGE_SIZE,
   type StaffRescheduleRequestListQuery,
 } from '../dto/staff-reschedule-request.schema';
@@ -106,22 +102,18 @@ export class RescheduleRequestService {
   async list(
     user: AuthenticatedUser,
     query: StaffRescheduleRequestListQuery,
-  ): Promise<StaffRescheduleRequestPage | readonly StaffRescheduleRequestView[]> {
+  ): Promise<StaffRescheduleRequestPage> {
     const scope = await this.resolveQueueActor(user);
     // #83: a pure read. A request the sweep (D7) has not retired yet is listed
     // as the sweep will store it; the state change is the sweep's, and the
     // transactional checks in approve / reject / create.
-    const paged = query.page !== undefined || query.pageSize !== undefined;
     const page = query.page ?? 1;
-    const pageSize = paged
-      ? (query.pageSize ?? STAFF_QUEUE_DEFAULT_PAGE_SIZE)
-      : LEGACY_QUEUE_LIMIT;
+    const pageSize = query.pageSize ?? STAFF_QUEUE_DEFAULT_PAGE_SIZE;
     const { rows, totalItems } = await this.requests.staffRequestsPage(
       scope,
       query.status,
       page,
       pageSize,
-      paged,
     );
     const [slots, hospitals] = await Promise.all([
       this.requests.slotTimings(rows.map((row) => row.requestedSlotId)),
@@ -131,9 +123,6 @@ export class RescheduleRequestService {
     const items = rows.map((row) =>
       toStaffRequestView(row, slots, hospitals.get(row.hospitalId) ?? { name: '', timezone: 'UTC' }, now),
     );
-    // Legacy contract (no page params): the bare array the PR #92 web
-    // queue reads. Items are a superset of the old shape, so it is additive.
-    if (!paged) return items;
     return {
       items,
       page,

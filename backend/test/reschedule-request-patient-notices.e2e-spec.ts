@@ -102,7 +102,8 @@ async function filed(): Promise<Case> {
 
 const row = (id: string) => harness.prisma.appointmentRescheduleRequest.findUniqueOrThrow({ where: { id } });
 const queue = (who: { token: string }, status = 'pending') =>
-  request(harness.server).get(`${STAFF}/reschedule-requests?status=${status}`).set(as(who));
+  request(harness.server).get(`${STAFF}/reschedule-requests?status=${status}&pageSize=100`).set(as(who));
+const queueItems = <T>(response: { body: unknown }): T[] => dataOf<{ items: T[] }>(response).items;
 
 async function age(id: string, hours: number): Promise<void> {
   await harness.prisma.appointmentRescheduleRequest.update({
@@ -313,7 +314,7 @@ describe('#83 — the staff queue GET writes nothing', () => {
 
     for (const who of [doctorA, receptionA]) {
       for (let i = 0; i < 2; i += 1) {
-        const pending = dataOf<{ id: string }[]>(await queue(who, 'pending')).map((item) => item.id);
+        const pending = queueItems<{ id: string }>(await queue(who, 'pending')).map((item) => item.id);
         expect(pending).toContain(live.requestId);
         expect(pending).not.toContain(lapsed.requestId);
         expect(pending).not.toContain(slotGone.requestId);
@@ -326,9 +327,12 @@ describe('#83 — the staff queue GET writes nothing', () => {
         expect(paged.items.map((item) => item.id)).not.toContain(lapsed.requestId);
         expect(paged.items.map((item) => item.id)).toContain(live.requestId);
 
-        const superseded = dataOf<
-          { id: string; status: string; decisionReason: string | null; decidedAt: string | null }[]
-        >(await queue(who, 'superseded'));
+        const superseded = queueItems<{
+          id: string;
+          status: string;
+          decisionReason: string | null;
+          decidedAt: string | null;
+        }>(await queue(who, 'superseded'));
         const expired = superseded.find((item) => item.id === lapsed.requestId);
         expect(expired).toMatchObject({ status: 'superseded', decisionReason: 'expired' });
         expect(expired?.decidedAt).not.toBeNull();
@@ -344,7 +348,7 @@ describe('#83 — the staff queue GET writes nothing', () => {
     // Once the sweep has stored the transition, the listing says the same.
     await sweepUntilRetired(lapsed.requestId);
     await sweepUntilRetired(slotGone.requestId);
-    const after = dataOf<{ id: string; status: string; decisionReason: string | null }[]>(
+    const after = queueItems<{ id: string; status: string; decisionReason: string | null }>(
       await queue(doctorA, 'superseded'),
     );
     expect(after.find((item) => item.id === lapsed.requestId)).toMatchObject({
@@ -355,7 +359,7 @@ describe('#83 — the staff queue GET writes nothing', () => {
       status: 'superseded',
       decisionReason: null,
     });
-    expect(dataOf<{ id: string }[]>(await queue(doctorA, 'pending')).map((i) => i.id)).toContain(live.requestId);
+    expect(queueItems<{ id: string }>(await queue(doctorA, 'pending')).map((i) => i.id)).toContain(live.requestId);
   });
 });
 

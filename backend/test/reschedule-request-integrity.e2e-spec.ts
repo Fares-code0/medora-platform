@@ -680,10 +680,10 @@ describe('#74 — requests that can no longer resolve', () => {
     expect(await requestStatus(withdrawnReq)).toBe('pending');
 
     const queue = await request(harness.server)
-      .get(`${STAFF}/reschedule-requests?status=pending`)
+      .get(`${STAFF}/reschedule-requests?status=pending&pageSize=100`)
       .set('Authorization', `Bearer ${doctorA.token}`)
       .expect(200);
-    expect(dataOf<RequestView[]>(queue).map((r) => r.id)).not.toContain(withdrawnReq);
+    expect(dataOf<{ items: RequestView[] }>(queue).items.map((r) => r.id)).not.toContain(withdrawnReq);
     // #83: the staff GET is a pure read — it hides the stale row from
     // `pending` but stores nothing; the sweep (and the explicit actions) own
     // the transition. See reschedule-request-patient-notices.e2e-spec.ts.

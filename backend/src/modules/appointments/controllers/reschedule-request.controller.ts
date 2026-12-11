@@ -14,10 +14,7 @@ import {
   rejectRescheduleRequestSchema,
   type RejectRescheduleRequestInput,
 } from '../dto/patient-appointment.schema';
-import type {
-  StaffRescheduleRequestPage,
-  StaffRescheduleRequestView,
-} from '../dto/staff-reschedule-request.dto';
+import type { StaffRescheduleRequestPage } from '../dto/staff-reschedule-request.dto';
 import {
   staffRescheduleRequestListSchema,
   type StaffRescheduleRequestListQuery,
@@ -40,11 +37,10 @@ export class RescheduleRequestController {
   constructor(private readonly requests: RescheduleRequestService) {}
 
   /**
-   * The caller's queue (the doctor's own, or the reception desk's), filtered by `?status=` (default `pending`). With
-   * `?page=` and/or `?pageSize=` it answers one page: `{ items, page,
-   * pageSize, totalItems, totalPages }`. With neither it keeps the original
-   * contract — a bare array, newest first, at most 200 rows — until the web
-   * client moves to the page envelope (#83). Each item is a
+   * The caller's queue (the doctor's own, or the reception desk's), filtered by `?status=` (default `pending`). Always
+   * one page, newest first: `{ items, page, pageSize, totalItems,
+   * totalPages }`; `?page=` / `?pageSize=` default to 1 and 20 (max 100).
+   * Each item is a
    * `StaffRescheduleRequestView` — the patient view plus patient, current
    * appointment, doctor and hospital.
    */
@@ -53,7 +49,7 @@ export class RescheduleRequestController {
   list(
     @CurrentUser() user: AuthenticatedUser,
     @Query(zodQuery(staffRescheduleRequestListSchema)) query: StaffRescheduleRequestListQuery,
-  ): Promise<StaffRescheduleRequestPage | readonly StaffRescheduleRequestView[]> {
+  ): Promise<StaffRescheduleRequestPage> {
     return this.requests.list(user, query);
   }
 
