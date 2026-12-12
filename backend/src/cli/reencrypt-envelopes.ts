@@ -2,12 +2,11 @@ import 'reflect-metadata';
 // #301: a crash is reported through the ADR-061 redaction, then exit 1.
 import '../common/logging/install-process-crash';
 
-import { NestFactory } from '@nestjs/core';
-
 import { AppModule } from '../app.module';
-import { EnvValidationError, loadDotenvFile, loadEnv } from '../config/env';
+import { loadDotenvFile, loadEnv } from '../config/env';
 import { EnvelopeReencryptionService } from '../shared/crypto';
 
+import { createCliContext, finishCli } from './cli-failure';
 import { type ReencryptApplication, runReencryptCommand } from './reencrypt-envelopes.command';
 import { installInterruptHandlers } from './reencrypt-signals';
 
@@ -33,9 +32,8 @@ async function open(): Promise<ReencryptApplication> {
   loadDotenvFile();
   loadEnv();
 
-  const app = await NestFactory.createApplicationContext(AppModule, {
-    logger: ['error', 'warn'],
-  });
+  // #301: a DI failure is rethrown to `finishCli`, reported redacted.
+  const app = await createCliContext(AppModule);
 
   return { service: app.get(EnvelopeReencryptionService), close: () => app.close() };
 }
@@ -55,26 +53,18 @@ installInterruptHandlers(
   },
 );
 
-runReencryptCommand(
-  process.argv.slice(2),
-  open,
-  {
-    log: (line) => {
-      console.log(line);
+void finishCli(
+  runReencryptCommand(
+    process.argv.slice(2),
+    open,
+    {
+      log: (line) => {
+        console.log(line);
+      },
+      error: (line) => {
+        console.error(line);
+      },
     },
-    error: (line) => {
-      console.error(line);
-    },
-  },
-  { signal: interrupt.signal },
-).then(
-  (code) => {
-    process.exit(code);
-  },
-  (error: unknown) => {
-    console.error(
-      error instanceof EnvValidationError || error instanceof Error ? error.message : error,
-    );
-    process.exit(1);
-  },
+    { signal: interrupt.signal },
+  ),
 );

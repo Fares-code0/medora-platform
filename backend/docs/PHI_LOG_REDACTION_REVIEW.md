@@ -471,3 +471,42 @@ precondition) and Redis.
 - `npx vitest run src/modules/auth/services/login-event.service.spec.ts src/modules/doctors/discovery/discovery.location-privacy.spec.ts`: 2 files, 40 passed.
 - `npx tsc --noEmit -p tsconfig.json`: clean. `eslint` on the changed files: clean.
 - The full backend suite was not run on this branch.
+
+## Engineering note (2026-12-12): the remaining raw output paths (#301, #55)
+
+An engineering record, not a decision. Nothing here answers a question in
+§6 or E.5; Q13, Q14 and the Security Lead / DPO sign-off stay open.
+
+### N.1 Closed in this change
+
+| Id | Writer | Change | Test (fails without the change — checked) |
+| --- | --- | --- | --- |
+| O1 | `bootstrap-admin`, `reencrypt-envelopes`, `retention-dry-run`: final `catch` printed `error.message` raw | `src/cli/cli-failure.ts` `finishCli` / `describeCliFailure`: class, driver code, message masked by `maskLoggedText` (withheld for Prisma); an invalid environment still lists its variables. Exit codes unchanged (1; a handled outcome keeps its own) | `test/cli-failure.e2e-spec.ts` (child processes, 5 cases) |
+| O2 | The same commands' `createApplicationContext(…, { logger: ['error','warn'] })`: a DI failure printed Nest's `ExceptionHandler` line (`message` + `stack`) raw | `createCliContext`: the masked boot logger (`createBootLogger`, `log` dropped as before) and `abortOnError: false`, so the failure reaches `finishCli` | `test/cli-failure.e2e-spec.ts` `di-failure` |
+| O3 | `BullmqJobQueue`: the producer `Queue` had no `error` listener, so BullMQ printed Redis errors with `console.error(err)` (`util.inspect`, every enumerable property) | The Worker's listener is shared with the Queue | `src/shared/jobs/bullmq-queue-error-listener.spec.ts` |
+
+### N.2 Verified, no change
+
+- **O4 — `main.ts` `validateEnvironmentOrExit`.** Every one of the 97 schema
+  variables was given eight invalid shapes carrying a marker; only
+  `TRUST_PROXY` quotes its value (the proxy entry it could not parse —
+  operator network configuration). No secret, URL or key is echoed. Guard:
+  `src/config/env-message-echo.spec.ts`.
+- **Correlation id.** `X-Correlation-Id` is already reduced to
+  `[A-Za-z0-9._:-]`, at most 128 characters, else a generated uuid
+  (`correlation.spec.ts`: newline stripped, length cap, fallback); no
+  `X-Request-Id` is read; a `PT-…` handle sent as the id is masked in the
+  request serialiser (`redaction-bypass.spec.ts`). Residual: the charset
+  admits digits, so a client can put a phone-number-shaped value in its own
+  id; phone masking is open question 5 (§6, R1), not changed here.
+
+### N.3 Still outside this change
+
+- `audit-retention` (`src/cli/audit-retention.ts` final `catch`,
+  `audit-retention.command.ts` `openAuditRetention` and the
+  "retention window could not be read" line): the same O1/O2 exposure.
+  Left for after PR #325, which edits those files; the change is
+  `finishCli(...)` / `createCliContext(...)` / `describeCliFailure(error)`.
+- `audit-retention.ts` and `retention-dry-run.ts` call `loadEnv()` at module
+  top level, so an invalid environment there goes to the crash handler
+  (redacted, exit 1) rather than the variable list — safe, less helpful.

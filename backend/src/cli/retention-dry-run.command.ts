@@ -1,6 +1,6 @@
-import { NestFactory } from '@nestjs/core';
 
 import { runAsSystem } from '../shared/database/tenant-context';
+import { createCliContext } from './cli-failure';
 import { RetentionService } from './retention-dry-run.service';
 
 import { RetentionDryRunCliModule } from './retention-dry-run.module';
@@ -50,9 +50,8 @@ export function parseArgs(argv: readonly string[]): DryRunArgs | null {
 }
 
 export async function openRetentionDryRun(): Promise<RetentionDryRunApplication> {
-  const app = await NestFactory.createApplicationContext(RetentionDryRunCliModule.forEnv(), {
-    logger: ['error', 'warn'],
-  });
+  // #301: a DI failure is rethrown to `finishCli`, reported redacted.
+  const app = await createCliContext(RetentionDryRunCliModule.forEnv());
   return { service: app.get(RetentionService), close: () => app.close() };
 }
 

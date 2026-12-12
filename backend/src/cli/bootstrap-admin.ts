@@ -2,13 +2,12 @@ import 'reflect-metadata';
 // #301: a crash is reported through the ADR-061 redaction, then exit 1.
 import '../common/logging/install-process-crash';
 
-import { NestFactory } from '@nestjs/core';
-
 import { AppModule } from '../app.module';
-import { EnvValidationError, loadDotenvFile, loadEnv } from '../config/env';
+import { loadDotenvFile, loadEnv } from '../config/env';
 import { AdminBootstrapService } from '../modules/auth/services/admin-bootstrap.service';
 
 import { type BootstrapApplication, runBootstrapCommand } from './bootstrap-admin.command';
+import { createCliContext, finishCli } from './cli-failure';
 
 /**
  * `npm run admin:bootstrap -- --email <address> --confirm` — the first
@@ -33,30 +32,21 @@ async function open(): Promise<BootstrapApplication> {
   loadDotenvFile();
   loadEnv();
 
-  const app = await NestFactory.createApplicationContext(AppModule, {
-    logger: ['error', 'warn'],
-  });
+  // #301: a DI failure is rethrown to `finishCli`, reported redacted.
+  const app = await createCliContext(AppModule);
 
   return { service: app.get(AdminBootstrapService), close: () => app.close() };
 }
 
-runBootstrapCommand(process.argv.slice(2), open, {
-  log: (line) => {
-    console.log(line);
-  },
-  error: (line) => {
-    console.error(line);
-  },
-}).then(
-  (code) => {
-    process.exit(code);
-  },
-  (error: unknown) => {
-    // An invalid environment names each variable; anything else is a
-    // failure the operator needs the message of, not a stack.
-    console.error(
-      error instanceof EnvValidationError || error instanceof Error ? error.message : error,
-    );
-    process.exit(1);
-  },
+// An invalid environment names each variable; anything else is reported by
+// class, code and masked message (#55) — never a Prisma error's text.
+void finishCli(
+  runBootstrapCommand(process.argv.slice(2), open, {
+    log: (line) => {
+      console.log(line);
+    },
+    error: (line) => {
+      console.error(line);
+    },
+  }),
 );

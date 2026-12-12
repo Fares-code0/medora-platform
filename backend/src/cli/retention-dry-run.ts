@@ -2,8 +2,9 @@ import 'reflect-metadata';
 // #301: a crash is reported through the ADR-061 redaction, then exit 1.
 import '../common/logging/install-process-crash';
 
-import { EnvValidationError, loadDotenvFile, loadEnv } from '../config/env';
+import { loadDotenvFile, loadEnv } from '../config/env';
 
+import { finishCli } from './cli-failure';
 import { openRetentionDryRun, runRetentionDryRunCommand } from './retention-dry-run.command';
 
 /**
@@ -14,19 +15,13 @@ process.env['JOBS_ENABLED'] = 'false';
 loadDotenvFile();
 loadEnv();
 
-runRetentionDryRunCommand(process.argv.slice(2), openRetentionDryRun, {
-  log: (line) => {
-    console.log(line);
-  },
-  error: (line) => {
-    console.error(line);
-  },
-}).then(
-  (code) => {
-    process.exit(code);
-  },
-  (error: unknown) => {
-    console.error(error instanceof EnvValidationError || error instanceof Error ? error.message : error);
-    process.exit(1);
-  },
+void finishCli(
+  runRetentionDryRunCommand(process.argv.slice(2), openRetentionDryRun, {
+    log: (line) => {
+      console.log(line);
+    },
+    error: (line) => {
+      console.error(line);
+    },
+  }),
 );

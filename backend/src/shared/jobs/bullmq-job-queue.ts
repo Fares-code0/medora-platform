@@ -169,12 +169,18 @@ export class BullmqJobQueue implements JobQueuePort {
       });
     });
 
-    this.worker.on('error', (error) => {
+    const onBrokerError = (error: Error): void => {
       // A broker that cannot be reached must not take the API down with
       // it: the jobs stop, the requests keep being served, and the
       // administration screen shows the metrics stop moving.
       this.logger.error({ err: messageOf(error) }, 'The job broker reported an error');
-    });
+    };
+    this.worker.on('error', onBrokerError);
+    // #55: without a listener BullMQ prints a Queue's error itself with
+    // `console.error(err)` — every enumerable property, outside the ADR-061
+    // redaction. The producer side reports through the same line as the
+    // Worker.
+    this.queue.on('error', onBrokerError);
 
     await this.registerWithinBound();
   }
