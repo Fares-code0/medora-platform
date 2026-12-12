@@ -159,6 +159,9 @@ const stamped = (scope: ChartScope) => ({
   hospitalMedicalRecordId: scope.hospitalMedicalRecordId,
 });
 
+/** Rolls back `updateContact`'s transaction when its target matched nothing. */
+class ContactNotFound extends Error {}
+
 @Injectable()
 export class PatientTabsRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -216,7 +219,7 @@ export class PatientTabsRepository {
     if (!UUID.test(eventId)) return 0;
 
     const result = await this.prisma.db.patientMedicalHistory.updateMany({
-      where: { id: eventId, ...owned(scope) },
+      where: { id: eventId, ...owned(scope), deletedAt: null },
       data: {
         deletedAt: new Date(),
         removalReason: reason,
@@ -255,7 +258,7 @@ export class PatientTabsRepository {
     return this.prisma.$transaction(async (tx) => {
       if (input.isPrimary) {
         await tx.patientEmergencyContact.updateMany({
-          where: { patientId: input.patientId, isPrimary: true },
+          where: { patientId: input.patientId, isPrimary: true, deletedAt: null },
           data: { isPrimary: false },
         });
       }
@@ -289,16 +292,38 @@ export class PatientTabsRepository {
   ): Promise<ContactRow | null> {
     if (!UUID.test(contactId)) return null;
 
+    // The primary is demoted before the target is written, so a target that
+    // matches nothing (unknown or removed) must roll that demotion back, not
+    // commit it and leave the patient with no primary contact.
+    try {
+      return await this.updateContactIn(patientId, contactId, actorId, data);
+    } catch (error) {
+      if (error instanceof ContactNotFound) return null;
+      throw error;
+    }
+  }
+
+  private updateContactIn(
+    patientId: string,
+    contactId: string,
+    actorId: string,
+    data: {
+      readonly name?: string | undefined;
+      readonly relationship?: string | undefined;
+      readonly phone?: string | undefined;
+      readonly isPrimary?: boolean | undefined;
+    },
+  ): Promise<ContactRow> {
     return this.prisma.$transaction(async (tx) => {
       if (data.isPrimary === true) {
         await tx.patientEmergencyContact.updateMany({
-          where: { patientId, isPrimary: true, id: { not: contactId } },
+          where: { patientId, isPrimary: true, id: { not: contactId }, deletedAt: null },
           data: { isPrimary: false },
         });
       }
 
       const moved = await tx.patientEmergencyContact.updateMany({
-        where: { id: contactId, patientId },
+        where: { id: contactId, patientId, deletedAt: null },
         data: {
           ...(data.name === undefined ? {} : { name: data.name }),
           ...(data.relationship === undefined ? {} : { relationship: data.relationship }),
@@ -308,7 +333,7 @@ export class PatientTabsRepository {
         },
       });
 
-      if (moved.count === 0) return null;
+      if (moved.count === 0) throw new ContactNotFound();
 
       return tx.patientEmergencyContact.findUniqueOrThrow({
         where: { id: contactId },
@@ -326,7 +351,7 @@ export class PatientTabsRepository {
     if (!UUID.test(contactId)) return 0;
 
     const result = await this.prisma.db.patientEmergencyContact.updateMany({
-      where: { id: contactId, patientId },
+      where: { id: contactId, patientId, deletedAt: null },
       data: {
         deletedAt: new Date(),
         removalReason: reason ?? null,
@@ -406,7 +431,7 @@ export class PatientTabsRepository {
     if (!UUID.test(noteId)) return null;
 
     const moved = await this.prisma.db.patientNote.updateMany({
-      where: { id: noteId, ...owned(scope), authorId: actorId, signed: false },
+      where: { id: noteId, ...owned(scope), authorId: actorId, signed: false, deletedAt: null },
       data: {
         ...(data.title === undefined ? {} : { title: data.title }),
         ...(data.body === undefined ? {} : { body: data.body }),
@@ -432,7 +457,7 @@ export class PatientTabsRepository {
     if (!UUID.test(noteId)) return null;
 
     const moved = await this.prisma.db.patientNote.updateMany({
-      where: { id: noteId, ...owned(scope), authorId: actorId, signed: false },
+      where: { id: noteId, ...owned(scope), authorId: actorId, signed: false, deletedAt: null },
       data: {
         signed: true,
         signedAt: new Date(),
@@ -599,6 +624,7 @@ export class PatientTabsRepository {
         throw new DocumentUploadUnavailable();
       }
       if (file.hospitalId === null) {
+        // eslint-disable-next-line local/soft-delete-write-where -- the file was read live (deletedAt: null) earlier in this transaction; this only adopts it into the chart's hospital
         await tx.file.update({ where: { id: input.fileId }, data: { hospitalId: input.scope.hospitalId } });
       }
 

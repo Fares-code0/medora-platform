@@ -101,6 +101,11 @@ export {
 } from './authz-policy';
 
 export { AdminScopeService, type AdminScope } from './admin-scope.service';
+export {
+  HospitalOperationalAccess,
+  type HospitalReadFilter,
+  type UnknownHospital,
+} from './hospital-operational-access.service';
 
 export { NotPhi, PhiRead, NOT_PHI_METADATA, PHI_READ_METADATA, type PhiReadSpec } from './phi-read.decorator';
 export { TenantContextResolver } from './tenant-context.resolver';

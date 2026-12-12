@@ -774,3 +774,25 @@ C-12 is open.
 **PostgreSQL stopped for 10 s under load.** With PRE-01 every protected route fails closed (500) for the whole outage,
 including `GET /notifications/badge-counts`, which the baseline kept answering 200 from Redis without any session
 check; both builds recover within a second of the restart, and the process survives.
+
+## 11. Messages by author — `messages (author_id, sent_at)` (#273, 2026-12-12)
+
+The report snapshot's messages metric (`SnapshotRepository.messagesByWeekday`) reads
+`author_id = $1 AND sent_at >= $2 AND sent_at < $3`. `messages` had no `author_id` index, so the
+planner scanned by `sent_at` (or the whole table) and discarded other authors' rows. Migration
+`20261212120000_messages_author_sent_at_idx` adds the plain btree `messages_author_id_sent_at_idx`
+(the query has no `deleted_at` predicate, so it is not partial). The index is the only change; the
+span cap and SQL aggregation of #273 are backend work and are not part of it.
+
+Measured on a disposable PostgreSQL 19: 120,000 synthetic messages (300 users, 6,000 conversations,
+spread over 400 days); the doctor has 400 messages, all in the 366-day window. `EXPLAIN (ANALYZE,
+BUFFERS)` of the query's shape, after `ANALYZE`:
+
+| Session | Before | After |
+|---|---|---|
+| Owner (no RLS) | Parallel Seq Scan, 109,600 rows filtered, 2,129 buffers, **107 ms** | Index Only Scan `messages_author_id_sent_at_idx`, 0 heap fetches, 5 buffers, **0.16 ms** |
+| Runtime role, signed doctor context (RLS) | Bitmap Index Scan `messages_conversation_id_sent_at_idx` (109,800 rows), 109,400 rows removed by filter, 4,509 buffers, **36.8 ms** | Bitmap Index Scan `messages_author_id_sent_at_idx` (400 rows), 1,627 buffers, **3.7 ms** |
+
+Under RLS the remaining buffers are the per-row participant check on the 400 candidate rows.
+Write cost: one more btree (uuid + timestamptz) on every message insert. Build locking and the
+`CREATE INDEX CONCURRENTLY` alternative for a large production table are in the migration header.

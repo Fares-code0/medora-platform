@@ -3,8 +3,14 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Params } from 'nestjs-pino';
 
 import { getCorrelationId } from './correlation';
-import { serializeLoggedError } from './error-description';
-import { loggableUrl, maskLogArguments, REDACTION_CENSOR, REDACTION_PATHS } from './redaction';
+import { describeLoggedErrors, serializeLoggedError } from './error-description';
+import {
+  loggableUrl,
+  maskLoggedText,
+  maskLogArguments,
+  REDACTION_CENSOR,
+  REDACTION_PATHS,
+} from './redaction';
 
 /**
  * pino JSON logging bound to the correlation id (RM M1.3).
@@ -51,15 +57,24 @@ export function buildLoggerOptions({ appEnv, logLevel }: LoggerOptionsInput): Pa
       // field like `entityId` passes it. Every string argument, and the
       // string values one level into the merge object, are masked here,
       // once, for every logger in the process — see `maskLogArguments`.
+      // Errors are described first (`describeLoggedErrors`): pino copies a
+      // bare error's raw message into `msg`, and only `err` has a serialiser.
       hooks: {
         logMethod(args, method) {
-          method.apply(this, maskLogArguments(args) as Parameters<typeof method>);
+          method.apply(
+            this,
+            maskLogArguments(describeLoggedErrors(args)) as Parameters<typeof method>,
+          );
         },
       },
 
       serializers: {
         req: (request: IncomingMessage & { id?: string; url?: string; method?: string }) => ({
-          id: request.id,
+          // The id can be the client's `X-Correlation-Id`, whose character
+          // set admits a `PT-…` handle. It is bound to the request's child
+          // logger, where the `logMethod` hook never reaches, so it is
+          // masked here (#55). A generated uuid has no `pt` and is kept.
+          id: typeof request.id === 'string' ? maskLoggedText(request.id) : request.id,
           method: request.method,
           // Query strings are dropped wholesale (`loggableUrl`).
           url: loggableUrl(request.url),

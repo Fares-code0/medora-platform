@@ -341,6 +341,7 @@ export class AdminInvitationService {
       });
       if (claimed.count !== 1) throw tokenInvalid();
 
+      // eslint-disable-next-line local/soft-delete-write-where -- activates the invitee claimed in this transaction; users.deleted_at is never written by the application
       await tx.user.update({
         where: { id: userId },
         data: {

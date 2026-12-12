@@ -19,10 +19,16 @@
  *
  * The badge the shell polls is supposed to be live, and a minute is the
  * coarsest interval that still reads as live. Both claim their rows with
- * `FOR UPDATE SKIP LOCKED` and mark them in the same statement, so an
- * overlapping run finds nothing rather than doing the work twice — which
- * is what lets the interval be this short without an overlap guard doing
- * the real work.
+ * `FOR UPDATE SKIP LOCKED`, so an overlapping run skips what the other
+ * holds rather than doing the work twice — which is what lets the interval
+ * be this short without an overlap guard doing the real work. The drain
+ * also commits each event's fan-out and its `delivered` flip together
+ * (#270), so a run cut off by its timeout leaves the event `pending`, and
+ * the minute is the retry spacing of a failed event.
+ *
+ * The drain's outcome carries `retried`, `deadLettered` and
+ * `criticalDeadLettered`, so the administrator's jobs screen
+ * (`lastOutcome`) shows a dead letter without a log search.
  */
 
 import { Injectable, type OnModuleInit } from '@nestjs/common';
@@ -47,14 +53,17 @@ export class NotificationJobs implements OnModuleInit {
       schedule: everyMinutes(1),
       retry: FREQUENT_RETRY,
       timeoutMs: 60_000,
-      handler: async () => {
-        const result = await this.dispatch.drain();
+      handler: async ({ signal }) => {
+        const result = await this.dispatch.drain(undefined, signal);
 
         return {
           claimed: result.claimed,
           notificationsCreated: result.notificationsCreated,
           skippedNoRule: result.skippedNoRule,
           failed: result.failed,
+          retried: result.retried,
+          deadLettered: result.deadLettered,
+          criticalDeadLettered: result.criticalDeadLettered,
         };
       },
     });

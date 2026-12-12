@@ -295,6 +295,7 @@ export class RolesRepository {
       // this transaction, so a permission set cached before the edit is
       // never served again (multi-hospital §2.9), even if the cache
       // eviction that follows the commit fails.
+      // eslint-disable-next-line local/soft-delete-write-where -- authzVersion bump for every member of an edited role; it must reach all of them whatever their row state
       await tx.user.updateMany({
         where: { role: { code: { in: Object.keys(input.grid) } } },
         data: { authzVersion: { increment: 1 } },
@@ -444,6 +445,7 @@ export class RolesRepository {
 
       // Same transaction as the overrides: the cached set is stale the moment
       // this commits (§2.9).
+      // eslint-disable-next-line local/soft-delete-write-where -- authzVersion bump for the user whose overrides were just rewritten; it must take effect whatever the row state
       await tx.user.update({
         where: { id: input.userId },
         data: { authzVersion: { increment: 1 } },

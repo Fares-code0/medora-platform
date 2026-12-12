@@ -172,6 +172,7 @@ export class TwoFactorService {
       throw AppException.unauthorized('otp_invalid', 'That code is not valid');
     }
 
+    // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
     await this.prisma.db.user.update({
       where: { id: user.id },
       data: { twoFactorEnabled: true },
@@ -224,6 +225,7 @@ export class TwoFactorService {
     await this.reauthentication.verify(user, password);
 
     await this.prisma.$transaction([
+      // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
       this.prisma.user.update({ where: { id: user.id }, data: { twoFactorEnabled: false } }),
       // The secret goes with the flag. Leaving it behind would mean a
       // later `enable` silently reactivated a secret the user believes

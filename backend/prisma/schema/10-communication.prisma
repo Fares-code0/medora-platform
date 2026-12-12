@@ -108,6 +108,8 @@ model Message {
   /// DB §8 — the thread view, newest first.
   @@index([conversationId, sentAt(sort: Desc)])
   @@index([deletedAt])
+  /// Report snapshot (#273) — messages a user sent in a date window.
+  @@index([authorId, sentAt], map: "messages_author_id_sent_at_idx")
   /// DB §8 — own-thread full-text search.
   @@index([body(ops: raw("gin_trgm_ops"))], type: Gin, map: "messages_body_trgm_idx")
   @@map("messages")

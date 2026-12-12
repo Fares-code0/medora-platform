@@ -90,7 +90,7 @@ export class DirectoryRepository {
   async updateStaff(id: string, data: Prisma.StaffMemberUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.staffMember.updateMany({ where: { id }, data });
+    const moved = await this.prisma.db.staffMember.updateMany({ where: { id, deletedAt: null }, data });
 
     return moved.count === 0
       ? null
@@ -101,7 +101,7 @@ export class DirectoryRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.staffMember.updateMany({
-      where: { id },
+      where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -130,7 +130,7 @@ export class DirectoryRepository {
   async updateDepartment(id: string, data: Prisma.DepartmentUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.department.updateMany({ where: { id }, data });
+    const moved = await this.prisma.db.department.updateMany({ where: { id, deletedAt: null }, data });
 
     return moved.count === 0
       ? null
@@ -148,7 +148,7 @@ export class DirectoryRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.department.updateMany({
-      where: { id },
+      where: { id, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -198,7 +198,7 @@ export class DirectoryRepository {
   async updateRoom(id: string, hospitalId: string, data: Prisma.RoomUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.room.updateMany({ where: { id, hospitalId }, data });
+    const moved = await this.prisma.db.room.updateMany({ where: { id, hospitalId, deletedAt: null }, data });
 
     return moved.count === 0
       ? null
@@ -209,7 +209,7 @@ export class DirectoryRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.room.updateMany({
-      where: { id, hospitalId },
+      where: { id, hospitalId, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
@@ -233,7 +233,7 @@ export class DirectoryRepository {
   async updateResource(id: string, hospitalId: string, data: Prisma.ResourceUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.resource.updateMany({ where: { id, hospitalId }, data });
+    const moved = await this.prisma.db.resource.updateMany({ where: { id, hospitalId, deletedAt: null }, data });
 
     return moved.count === 0
       ? null
@@ -244,7 +244,7 @@ export class DirectoryRepository {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.resource.updateMany({
-      where: { id, hospitalId },
+      where: { id, hospitalId, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 

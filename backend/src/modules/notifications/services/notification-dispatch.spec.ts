@@ -1,0 +1,236 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import {
+  type AttemptOutcome,
+  type ClaimedEvent,
+  type DomainEventRepository,
+  maskOutboxError,
+  OUTBOX_MAX_ATTEMPTS,
+  statusAfterFailure,
+} from '../repositories/domain-event.repository';
+import type { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
+import type { PermissionResolver } from '../../../shared/authz';
+import type { CacheService } from '../../../shared/cache';
+import type { PrismaService } from '../../../shared/database';
+
+import { isCriticalEvent, NotificationDispatchService } from './notification-dispatch.service';
+import { NOTIFICATION_RULES } from './notification-rules';
+
+/**
+ * The outbox state machine (#270), without a database: the repository is a
+ * scripted double, so what is asserted is which transition the drain asks
+ * for. The SQL itself is exercised by `notification-outbox-at-least-once.
+ * e2e-spec.ts`.
+ */
+
+describe('statusAfterFailure', () => {
+  it('keeps the event pending while attempts remain', () => {
+    for (let attempt = 1; attempt < OUTBOX_MAX_ATTEMPTS; attempt += 1) {
+      expect(statusAfterFailure(attempt)).toBe('pending');
+    }
+  });
+
+  it('dead-letters on the last allowed attempt, and after it', () => {
+    expect(statusAfterFailure(OUTBOX_MAX_ATTEMPTS)).toBe('failed');
+    expect(statusAfterFailure(OUTBOX_MAX_ATTEMPTS + 1)).toBe('failed');
+    expect(statusAfterFailure(2, 2)).toBe('failed');
+  });
+});
+
+describe('maskOutboxError (#55)', () => {
+  it('withholds handles and addresses', () => {
+    const masked = maskOutboxError('Fan-out failed for PT-7K2M9Q45 (someone@example.test)');
+    expect(masked).toMatch(/^Fan-out failed/);
+    expect(masked).not.toMatch(/7K2M9Q/);
+    expect(masked).not.toContain('someone@example.test');
+  });
+});
+
+describe('isCriticalEvent', () => {
+  it('is true for the critical lab topics and false for routine ones', () => {
+    expect(isCriticalEvent('lab_result.critical', NOTIFICATION_RULES['lab_result.critical'])).toBe(true);
+    expect(isCriticalEvent('lab_order.critical_released', NOTIFICATION_RULES['lab_order.critical_released'])).toBe(
+      true,
+    );
+    expect(isCriticalEvent('appointment.confirmed', NOTIFICATION_RULES['appointment.confirmed'])).toBe(false);
+  });
+});
+
+function event(overrides: Partial<ClaimedEvent> = {}): ClaimedEvent {
+  return {
+    id: 'e1',
+    topic: 'medical_record.note_added',
+    payload: {},
+    correlationId: null,
+    attempts: 1,
+    exhausted: false,
+    ...overrides,
+  };
+}
+
+interface Script {
+  readonly queue: ClaimedEvent[];
+  readonly failure?: AttemptOutcome;
+  readonly locked?: boolean;
+}
+
+/** A dispatcher whose repository serves `queue` and records every transition. */
+function harness(script: Script) {
+  const queue = [...script.queue];
+  /** Each claim's exclusion list, copied (the drain keeps appending to its own). */
+  const excluded: string[][] = [];
+  const events = {
+    claimNext: vi.fn((exclude: readonly string[]) => {
+      excluded.push([...exclude]);
+      const next = queue.findIndex((candidate) => !exclude.includes(candidate.id));
+      return Promise.resolve(next === -1 ? null : queue.splice(next, 1)[0]!);
+    }),
+    lockPending: vi.fn(() => Promise.resolve(script.locked ?? true)),
+    markDelivered: vi.fn(() => Promise.resolve()),
+    markDeliveredWithoutFanOut: vi.fn(() => Promise.resolve()),
+    recordAttemptFailure: vi.fn(() => Promise.resolve(script.failure ?? 'retry')),
+  };
+  const tx = {
+    labOrder: { findUnique: vi.fn(() => Promise.resolve(null)) },
+    appointment: { findUnique: vi.fn(() => Promise.resolve(null)) },
+    notification: { createMany: vi.fn(() => Promise.resolve({ count: 1 })) },
+    notificationDelivery: { createMany: vi.fn(() => Promise.resolve({ count: 5 })) },
+  };
+  const prisma = {
+    $transaction: vi.fn((work: (client: typeof tx) => Promise<unknown>) => work(tx)),
+    db: { notificationPreference: { findUnique: vi.fn(() => Promise.resolve(null)) } },
+  };
+  const recipients = {
+    doctorUser: vi.fn(() => Promise.resolve('user-doctor')),
+    patientRowId: vi.fn(() => Promise.resolve(null)),
+    appointmentRowId: vi.fn(() => Promise.resolve(null)),
+  };
+  const cache = { invalidate: vi.fn(() => Promise.resolve()) };
+  const service = new NotificationDispatchService(
+    prisma as unknown as PrismaService,
+    events as unknown as DomainEventRepository,
+    recipients as unknown as NotificationRecipientRepository,
+    cache as unknown as CacheService,
+    {} as PermissionResolver,
+  );
+  const logger = (service as unknown as { logger: { error: () => void; warn: () => void } }).logger;
+  vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+  vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+
+  return { service, events, tx, cache, logger, excluded };
+}
+
+/** `doctor.license_expiring` addresses one doctor: one write per event. */
+const LICENCE = { topic: 'doctor.license_expiring', payload: { doctorId: 'd1', expiresOn: '2031-01-01' } };
+
+describe('NotificationDispatchService.drain transitions', () => {
+  it('delivers an event with no rule without a fan-out', async () => {
+    const { service, events } = harness({ queue: [event()] });
+
+    const result = await service.drain();
+
+    expect(events.markDeliveredWithoutFanOut).toHaveBeenCalledWith('e1');
+    expect(result).toMatchObject({ claimed: 1, skippedNoRule: 1, failed: 0 });
+  });
+
+  it('writes the fan-out and the delivered flip in one transaction, then invalidates the badge', async () => {
+    const { service, events, tx, cache } = harness({ queue: [event(LICENCE)] });
+
+    const result = await service.drain();
+
+    expect(events.lockPending).toHaveBeenCalledWith(tx, 'e1');
+    expect(tx.notification.createMany).toHaveBeenCalledTimes(1);
+    expect(events.markDelivered).toHaveBeenCalledWith(tx, 'e1');
+    expect(cache.invalidate).toHaveBeenCalledWith(expect.anything(), ['user-doctor']);
+    expect(result).toMatchObject({ claimed: 1, notificationsCreated: 1, failed: 0 });
+  });
+
+  it('writes nothing when another drain holds or delivered the event', async () => {
+    const { service, events, tx, cache } = harness({ queue: [event(LICENCE)], locked: false });
+
+    const result = await service.drain();
+
+    expect(tx.notification.createMany).not.toHaveBeenCalled();
+    expect(events.markDelivered).not.toHaveBeenCalled();
+    expect(cache.invalidate).not.toHaveBeenCalled();
+    expect(result.notificationsCreated).toBe(0);
+  });
+
+  it('records a failed attempt with its attempt number and keeps going', async () => {
+    const { service, events, tx } = harness({
+      queue: [event({ ...LICENCE, attempts: 3 }), event({ ...LICENCE, id: 'e2' })],
+    });
+    tx.notification.createMany.mockRejectedValueOnce(new Error('boom'));
+
+    const result = await service.drain();
+
+    expect(events.recordAttemptFailure).toHaveBeenCalledWith('e1', 3, 'boom');
+    expect(events.markDelivered).toHaveBeenCalledTimes(1);
+    expect(events.markDelivered).toHaveBeenCalledWith(tx, 'e2');
+    expect(result).toMatchObject({ claimed: 2, failed: 1, retried: 1, deadLettered: 0 });
+  });
+
+  it('counts and reports a dead letter on the last attempt, louder for a critical topic', async () => {
+    const { service, tx, logger } = harness({
+      queue: [event({ topic: 'lab_result.critical', payload: {}, attempts: OUTBOX_MAX_ATTEMPTS })],
+      failure: 'dead-lettered',
+    });
+    // No lab order in the payload resolves to nobody; force the failure
+    // inside the transaction instead.
+    tx.notification.createMany.mockRejectedValue(new Error('boom'));
+    const service2 = service as unknown as { resolve: () => Promise<unknown[]> };
+    vi.spyOn(service2, 'resolve').mockResolvedValue([
+      { userId: 'u1', patientId: null, labOrderId: null, appointmentId: null },
+    ]);
+
+    const result = await service.drain();
+
+    expect(result).toMatchObject({ failed: 1, deadLettered: 1, criticalDeadLettered: 1, retried: 0 });
+    expect(logger.error).toHaveBeenCalledWith(
+      expect.objectContaining({ critical: true, alert: 'notification-outbox-critical-dead-letter' }),
+      expect.stringContaining('CRITICAL'),
+    );
+  });
+
+  it('counts a row the claim dead-lettered without attempting it', async () => {
+    const { service, events } = harness({ queue: [event({ ...LICENCE, exhausted: true })] });
+
+    const result = await service.drain();
+
+    expect(events.lockPending).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ claimed: 0, deadLettered: 1, criticalDeadLettered: 0 });
+  });
+
+  it('does not count a failure that another drain superseded', async () => {
+    const { service, tx } = harness({ queue: [event(LICENCE)], failure: 'superseded' });
+    tx.notification.createMany.mockRejectedValue(new Error('boom'));
+
+    const result = await service.drain();
+
+    expect(result).toMatchObject({ failed: 1, retried: 0, deadLettered: 0 });
+  });
+
+  it('attempts each event at most once per run, and stops at the limit', async () => {
+    const { service, events, excluded } = harness({
+      queue: [event({ id: 'a' }), event({ id: 'b' }), event({ id: 'c' })],
+    });
+
+    await service.drain(2);
+
+    expect(events.claimNext).toHaveBeenCalledTimes(2);
+    expect(excluded).toEqual([[], ['a']]);
+  });
+
+  it('stops claiming once the job is abandoned, and does not record the in-flight failure', async () => {
+    const controller = new AbortController();
+    const { service, events, tx } = harness({ queue: [event(LICENCE), event({ ...LICENCE, id: 'e2' })] });
+    tx.notification.createMany.mockImplementation(() => {
+      controller.abort();
+      return Promise.reject(new Error('Tenant context revoked'));
+    });
+
+    await expect(service.drain(100, controller.signal)).rejects.toThrow('Tenant context revoked');
+    expect(events.recordAttemptFailure).not.toHaveBeenCalled();
+    expect(events.claimNext).toHaveBeenCalledTimes(1);
+  });
+});

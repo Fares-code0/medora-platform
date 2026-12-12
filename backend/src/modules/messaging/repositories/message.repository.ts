@@ -215,6 +215,7 @@ export class MessageRepository {
         data: { unreadCount: { increment: 1 } },
       });
 
+      // eslint-disable-next-line local/soft-delete-write-where -- bumps the thread clock of the conversation the sender was admitted to by a filtered read; no application path writes conversations.deleted_at
       await tx.conversation.update({
         where: { id: input.conversationId },
         data: { lastActivityAt: sentAt },
@@ -264,7 +265,7 @@ export class MessageRepository {
     if (!UUID.test(input.messageId) || !UUID.test(input.authorId)) return 0;
 
     const result = await this.prisma.db.message.updateMany({
-      where: { id: input.messageId, authorId: input.authorId },
+      where: { id: input.messageId, authorId: input.authorId, deletedAt: null },
       data: { body: input.body, editedAt: new Date() },
     });
 
@@ -292,6 +293,7 @@ export class MessageRepository {
           authorId: { not: input.userId },
           sentAt: { lte: input.upTo },
           status: { in: ['SENT', 'DELIVERED'] },
+          deletedAt: null,
         },
         data: { status: 'READ' },
       });
@@ -323,7 +325,7 @@ export class MessageRepository {
   /** Delivery-state progression: `sent → delivered` for the recipients. */
   async markDelivered(conversationId: string, userId: string): Promise<number> {
     const result = await this.prisma.db.message.updateMany({
-      where: { conversationId, authorId: { not: userId }, status: 'SENT' },
+      where: { conversationId, authorId: { not: userId }, status: 'SENT', deletedAt: null },
       data: { status: 'DELIVERED' },
     });
 
@@ -333,7 +335,7 @@ export class MessageRepository {
   /** A failed send the client retries (API §9.4's "failed-retry"). */
   async markFailed(messageId: string, authorId: string): Promise<number> {
     const result = await this.prisma.db.message.updateMany({
-      where: { id: messageId, authorId },
+      where: { id: messageId, authorId, deletedAt: null },
       data: { status: 'FAILED' },
     });
 

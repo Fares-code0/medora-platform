@@ -82,6 +82,7 @@ export class AccountRepository {
     userId: string,
     data: { readonly username?: string | undefined; readonly phone?: string | undefined },
   ): Promise<AccountRow> {
+    // eslint-disable-next-line local/soft-delete-write-where -- no application path writes users.deleted_at (users are deactivated by status), and the caller is the authenticated live user
     return this.prisma.db.user.update({
       where: { id: userId },
       data: {

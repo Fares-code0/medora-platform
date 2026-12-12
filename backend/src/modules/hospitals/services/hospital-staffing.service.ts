@@ -23,7 +23,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
-import { AdminScopeService, PermissionResolver } from '../../../shared/authz';
+import { AdminScopeService, HospitalOperationalAccess, PermissionResolver } from '../../../shared/authz';
 import { isLastPlatformAdminViolation, isUniqueViolation } from '../../../shared/database';
 import type {
   ListAdminsQuery,
@@ -122,6 +122,7 @@ export class HospitalStaffingService {
     private readonly staffing: HospitalStaffingRepository,
     private readonly scopes: AdminScopeService,
     private readonly permissions: PermissionResolver,
+    private readonly access: HospitalOperationalAccess,
     @Inject(AUDIT_DISPATCHER) private readonly audit: AuditDispatcher,
     /** Grant-lifecycle rows, written on the staffing transaction (XH-03, XH-09). */
     private readonly lifecycleAudit: MandatoryAuditWriter,
@@ -195,8 +196,7 @@ export class HospitalStaffingService {
     hospitalId: string,
     query: ListStaffingQuery,
   ): Promise<StaffingPage<HospitalEmploymentItem>> {
-    const scope = await this.scopes.requireHospital(actor, hospitalId);
-    if (scope.kind === 'platform') await this.auditPlatformRead(actor, hospitalId, 'doctor_employment');
+    await this.access.readInHospital(actor, hospitalId, 'doctor_employment', 'audit');
     const { items, totalItems } = await this.staffing.employmentsAt(hospitalId, query);
     return pageOf(
       items.map((row) => ({
@@ -220,8 +220,7 @@ export class HospitalStaffingService {
     hospitalId: string,
     query: ListStaffingQuery,
   ): Promise<StaffingPage<HospitalAffiliationItem>> {
-    const scope = await this.scopes.requireHospital(actor, hospitalId);
-    if (scope.kind === 'platform') await this.auditPlatformRead(actor, hospitalId, 'hospital_staff_affiliation');
+    await this.access.readInHospital(actor, hospitalId, 'hospital_staff_affiliation', 'audit');
     const { items, totalItems } = await this.staffing.affiliationsAt(hospitalId, query);
     return pageOf(
       items.map((row) => ({
@@ -247,7 +246,7 @@ export class HospitalStaffingService {
   ): Promise<StaffingPage<HospitalAdminItem>> {
     // Platform tier only (the guard refuses anyone else): always a
     // Platform Admin's cross-hospital read, so always audited (D-02).
-    await this.auditPlatformRead(actor, hospitalId, 'hospital_admin_assignment');
+    await this.access.auditPlatformRead(actor, hospitalId, 'hospital_admin_assignment');
     const { items, totalItems } = await this.staffing.adminsAt(hospitalId, query);
     return pageOf(
       items.map((row) => ({
@@ -585,21 +584,6 @@ export class HospitalStaffingService {
         });
       }
     };
-  }
-
-  /**
-   * A Platform Admin's read of one hospital's staffing roster is a
-   * cross-hospital read: authorized, and audited metadata-only (D-02,
-   * ADR-061 §10 item 40; the same event rooms/resources/clinics emit). An
-   * unknown hospital is recorded without `hospitalId`, which references
-   * `hospitals` and would void the row.
-   */
-  private async auditPlatformRead(actor: AuthenticatedUser, hospitalId: string, entityType: string): Promise<void> {
-    const known = await this.staffing.hospitalExists(hospitalId);
-    await this.record(actor, 'hospital.operations_view', known ? hospitalId : null, entityType, hospitalId, {
-      resource: entityType,
-      scope: known ? 'one_hospital' : 'unknown_hospital',
-    });
   }
 
   private async record(

@@ -55,9 +55,10 @@ The primary ownership paths are:
   may be unowned, so ownership is direct. Legacy rows stay NULL until an approved mapping (#17); an
   owned row is immutable in place and its room or appointment must belong to the same hospital
   (`validate_queue_entry_hospital`, `validate_waiting_room_entry_hospital`; legacy rows unchecked). The
-  daily ticket uniqueness (`queue_entries_ticket_per_day`) is still **global**, so two hospitals cannot
-  issue the same ticket on the same day; making it per-hospital means replacing an existing index and
-  is left as a follow-up on #21.
+  daily ticket uniqueness (`queue_entries_ticket_per_day`) is per hospital and per hospital-local day (#275,
+  `20261212110000_queue_ticket_per_hospital_day`): `UNIQUE (hospital_id, ticket, service_day) WHERE deleted_at IS NULL
+  AND hospital_id IS NOT NULL`, where `service_day` is set by trigger from `hospitals.timezone`. Legacy rows with no
+  hospital keep the old global UTC-day rule under `queue_entries_ticket_per_day_legacy` (no hospital is inferred).
 - `PatientInsurance` remains the patient's actual policy. `HospitalInsuranceCoverage` is separate
   metadata describing a provider and plan accepted by a hospital.
 - `PatientEmergencyContact` and legacy `PatientChronicCondition` remain unchanged.

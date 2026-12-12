@@ -6,6 +6,7 @@ import { AuditKernelModule } from '../audit';
 import { DatabaseModule } from '../database';
 
 import { AdminScopeService } from './admin-scope.service';
+import { HospitalOperationalAccess } from './hospital-operational-access.service';
 import { PhiReadAuditInterceptor } from './phi-read-audit.interceptor';
 import { TenantContextResolver } from './tenant-context.resolver';
 import { AuthorizationGuard } from './authorization.guard';
@@ -120,6 +121,7 @@ import {
     PatientSelfScopeService,
     AuthorizationGuard,
     AdminScopeService,
+    HospitalOperationalAccess,
     TenantContextResolver,
     ReauthenticationPort,
     // §2.13: every successful PHI read is audited (fail closed).
@@ -136,6 +138,7 @@ import {
     PATIENT_ASSIGNMENT_REPOSITORY,
     PATIENT_SELF_REPOSITORY,
     AdminScopeService,
+    HospitalOperationalAccess,
     TenantContextResolver,
     ReauthenticationPort,
   ],

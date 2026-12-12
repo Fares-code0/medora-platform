@@ -181,6 +181,7 @@ export class IdentityRepository {
 
   markEmailVerified(userId: string): Promise<void> {
     return this.prisma.db.user
+      // eslint-disable-next-line local/soft-delete-write-where -- the token's user was resolved by a filtered read in this request, and no application path writes users.deleted_at
       .update({ where: { id: userId }, data: { emailVerifiedAt: new Date() } })
       .then(() => undefined);
   }

@@ -257,6 +257,7 @@ export class AdminDoctorRepository {
         select: { id: true },
       });
       if (live === null) return null;
+      // eslint-disable-next-line local/soft-delete-write-where -- the doctor was read live (deletedAt: null) a few lines above in the same transaction
       const row = await tx.doctor.update({
         where: { id: input.doctorId },
         data: {
@@ -270,6 +271,7 @@ export class AdminDoctorRepository {
         },
         select: { verificationStatus: true, verifiedAt: true, userId: true },
       });
+      // eslint-disable-next-line local/soft-delete-write-where -- authzVersion bump for the doctor just updated in this transaction; a bump must reach the account whatever its row state
       await tx.user.update({
         where: { id: row.userId },
         data: { authzVersion: { increment: 1 } },
@@ -293,6 +295,7 @@ export class AdminDoctorRepository {
         select: { id: true },
       });
       if (live === null) return null;
+      // eslint-disable-next-line local/soft-delete-write-where -- the doctor was read live (deletedAt: null) a few lines above in the same transaction
       const row = await tx.doctor.update({
         where: { id: input.doctorId },
         data: {
@@ -302,6 +305,7 @@ export class AdminDoctorRepository {
         select: { practiceStatus: true, userId: true },
       });
       // Suspension and reactivation change what the doctor may reach (§2.7).
+      // eslint-disable-next-line local/soft-delete-write-where -- authzVersion bump for the doctor just updated in this transaction; a bump must reach the account whatever its row state
       await tx.user.update({
         where: { id: row.userId },
         data: { authzVersion: { increment: 1 } },
