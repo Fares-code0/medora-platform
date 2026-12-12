@@ -325,6 +325,13 @@ jobs:
       # the generated client exists before anything typechecks.
       - run: npm ci
 
+      # Migration risk gate (#116): every migration newer than the baseline is
+      # checked against the runbook section 8 safety checklist; a high finding
+      # fails until the migration carries the review header
+      # (backend/docs/MIGRATION_RISK_POLICY.md). Reads files only.
+      - name: Migration risk gate
+        run: npm run db:migration-risk
+
       - name: Create the shadow database
         run: PGPASSWORD=medora createdb -h localhost -U medora medora_shadow
 
