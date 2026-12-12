@@ -28,19 +28,29 @@ export const HOSPITAL_STATUSES = ['ACTIVE', 'SUSPENDED', 'INACTIVE'] as const;
 export const hospitalStatusSchema = z.enum(HOSPITAL_STATUSES);
 export type HospitalStatus = z.infer<typeof hospitalStatusSchema>;
 
-const timezone = z
-  .string()
-  .trim()
-  .min(1)
-  .max(64)
-  .refine((value) => {
-    try {
-      new Intl.DateTimeFormat('en', { timeZone: value });
-      return true;
-    } catch {
-      return false;
-    }
-  }, 'Unknown IANA time zone');
+/**
+ * The database's rule (`validate_facility_iana_timezone`, migration
+ * 20261122160000): exactly `UTC`, or an `Area/Location` name that PostgreSQL
+ * knows. `Intl` alone is not enough: it also accepts offsets (`+03:00`),
+ * abbreviations (`EST`, `GMT`) and any casing (`utc`), which the trigger then
+ * refuses with 22023 after validation passed (#275 follow-up). The shape is
+ * checked here, the name by `Intl`.
+ */
+const IANA_AREA_LOCATION = /^[A-Za-z0-9._+-]+(\/[A-Za-z0-9._+-]+)+$/;
+
+export function isIanaTimezone(value: string): boolean {
+  if (value !== 'UTC' && !IANA_AREA_LOCATION.test(value)) {
+    return false;
+  }
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: value });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const timezone = z.string().trim().min(1).max(64).refine(isIanaTimezone, 'Unknown IANA time zone');
 
 export const createHospitalSchema = z.object({
   name: z.string().trim().min(2).max(160),

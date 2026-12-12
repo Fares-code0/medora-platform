@@ -158,6 +158,20 @@ describe('hospitals (platform tier)', () => {
       .set(as(admin.token))
       .send({});
     expect(empty.status).toBe(422);
+    // Zones Intl accepts but the database trigger refuses (22023): the API
+    // answers 422 at validation, and the hospital keeps its zone (#275).
+    for (const zone of ['+03:00', 'EST', 'utc']) {
+      const response = await request(harness.server)
+        .patch(`${API}/hospitals/${createdHospitalIds[0]}`)
+        .set(as(admin.token))
+        .send({ timezone: zone });
+      expect(response.status, zone).toBe(422);
+    }
+    const kept = await harness.prisma.hospital.findUniqueOrThrow({
+      where: { id: createdHospitalIds[0] ?? '' },
+      select: { timezone: true },
+    });
+    expect(kept.timezone).toBe('Africa/Cairo');
     const badStatus = await request(harness.server)
       .post(`${API}/hospitals/${createdHospitalIds[0]}/status`)
       .set(as(admin.token))
