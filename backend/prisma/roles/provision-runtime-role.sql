@@ -32,6 +32,23 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO __RUNTIME
 
 -- The audit ledger is append-only (ADR-007 R2, ADR-024): read and insert only.
 REVOKE UPDATE, DELETE ON public.audit_events FROM __RUNTIME_ROLE__;
+-- The migration ledger and the conventions reference are the owner's to write
+-- (#274). The application only READS `_prisma_migrations` (the staging boot
+-- check in src/shared/database/boot-checks.ts); nothing reads
+-- `_conventions_reference`. The blanket grant above covered both, so strip it
+-- back here, after it, on every run. Existing tables, so no default privilege
+-- can re-grant them later.
+DO $ledger$
+BEGIN
+  IF to_regclass('public._prisma_migrations') IS NOT NULL THEN
+    REVOKE ALL ON TABLE public._prisma_migrations FROM __RUNTIME_ROLE__;
+    GRANT SELECT ON TABLE public._prisma_migrations TO __RUNTIME_ROLE__;
+  END IF;
+  IF to_regclass('public._conventions_reference') IS NOT NULL THEN
+    REVOKE ALL ON TABLE public._conventions_reference FROM __RUNTIME_ROLE__;
+  END IF;
+END
+$ledger$;
 -- The grant above reaches every audit_events partition too, and a partition
 -- is checked on its own when a query names it directly. Strip every
 -- partition back to owner-only, with Row-Level Security and no policy

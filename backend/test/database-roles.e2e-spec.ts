@@ -172,6 +172,28 @@ describe('runtime role (provision-runtime-role.sql)', () => {
     });
   });
 
+  it('reads the migration ledger but cannot write it, and has no access to the conventions reference (#274)', async () => {
+    await withRuntimeRole(async (runtime) => {
+      await asRuntime(runtime);
+      await expect(client.query('SELECT count(*) FROM public._prisma_migrations')).resolves.toBeDefined();
+      await refused("UPDATE public._prisma_migrations SET logs = 'x' WHERE false");
+      await refused('DELETE FROM public._prisma_migrations WHERE false');
+      await refused(
+        "INSERT INTO public._prisma_migrations (id, checksum, migration_name) VALUES ('x', 'x', 'runtime-should-not-insert')",
+      );
+      await refused('SELECT 1 FROM public._conventions_reference');
+      await refused('DELETE FROM public._conventions_reference WHERE false');
+      await client.query('RESET ROLE');
+      const grants = await client.query<{ priv: string; ok: boolean }>(
+        `SELECT p AS priv, has_table_privilege($1, 'public._prisma_migrations', p) OR
+                has_table_privilege($1, 'public._conventions_reference', p) AS ok
+           FROM unnest(ARRAY['INSERT','UPDATE','DELETE']) AS p`,
+        [runtime],
+      );
+      expect(grants.rows.filter((r) => r.ok)).toEqual([]);
+    });
+  });
+
   it('cannot run DDL, TRUNCATE or role management', async () => {
     await withRuntimeRole(async (runtime) => {
       await asRuntime(runtime);
