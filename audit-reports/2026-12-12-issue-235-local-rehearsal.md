@@ -107,14 +107,28 @@ like #86's guard was pre-created, so `CREATE FUNCTION` fails inside the migratio
 | Retry without resolving | **P3009** (failed migration blocks further deploys), as designed |
 | Remove the cause, `prisma migrate resolve --rolled-back 20261208110000_…`, redeploy | applied; `migrate status` up to date; `db:check` clean; fingerprint identical to a fresh build |
 
+### 6. Data-carrying upgrade (data preservation)
+
+A second "before" database, `medora_perf_235`, was built at `44b8f5d9` with the production reference seed and synthetic rows from `perf/dataset/generate.ts --scale small`: 10 doctors with their users, 2,000 patients and 2,235 doctor assignments. At that commit the generator stops at appointments (`appointments_no_overlap`, with three different seeds), so these are the rows it had committed.
+
+| Step | Result |
+|---|---|
+| The four migrations contain data DML (`INSERT`/`UPDATE … SET`/`DELETE`/`TRUNCATE`) | **none**: they change only policies, functions and triggers |
+| Pre-apply checks run up front | the #85, #86 and PR-68 checks pass; #84 fails as in §1 (expected) |
+| One `prisma migrate deploy` from current `main` | applied; `migrate status` up to date |
+| Post-apply check | **pass** |
+| Row count + content md5 of every table that existed before, over the columns that existed before | **identical for all 129 tables** |
+
+Still not exercised with data: appointments, reschedule requests, emergency contacts and allergies. The generator could not write them at this commit. The behaviour on such rows is covered by the specs' own fixtures (§3), and the migrations do not touch data.
+
 ## What this does not cover (needs the target environment and/or approval)
 
 - [ ] The migration state of each intended target environment, and which migrations are pending there.
 - [ ] Target environment, deployment window, backup/rollback approach and **explicit approval**.
 - [ ] Applying the migrations there; the post-apply check and the runtime-role smoke test there; recording
       the run, using `audit-reports/TEMPLATE-pr68-deploy-run.md` as the model.
-- [ ] Data-dependent pre-apply findings on real data: the seed here has no appointments, reschedule requests
-      or emergency contacts. Run the pre-apply checks on a restored copy first.
+- [ ] Data-dependent pre-apply findings on real data: §6 covered 2,000 synthetic patients but no appointments,
+      reschedule requests or emergency contacts. Run the pre-apply checks on a restored copy first.
 - [ ] Column-level patient protection (#236): blocked on the provenance / closed-category contract.
 - [ ] ADR-031 decisions (#88): out of scope for this deployment; patient result rows stay denied.
 
