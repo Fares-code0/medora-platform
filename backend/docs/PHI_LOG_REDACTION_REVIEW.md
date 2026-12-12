@@ -308,3 +308,121 @@ where marked):
 | Reviewer | _unassigned_ |
 | Outcome | _pending_ |
 | Date | _—_ |
+
+---
+
+## Engineering review answers (2026-12-11)
+
+> **This section is engineering evidence. It is NOT the Security Lead / DPO
+> sign-off that ADR-061 §3 item 11 requires.** It records what the code
+> does, checked against the code and by tests, and it fixes only defects
+> where the code failed the policy as written. It decides nothing about the
+> policy. The review stays **open** until the Security Lead (and the DPO for
+> Q6 and Q9) record an outcome in the table at the end of §6.
+
+Prepared from `main` at `9db7b75`, on branch
+`claude/phi-redaction-security-review`. Every value in the tests named here
+is synthetic (`PT-7K2M9Q45`, addresses on `example.test`, "Synthetic Probe
+Name").
+
+### E.1 Defects found and fixed in this change
+
+Each one wrote a patient handle to a log line in clear, which ADR-061 §3
+item 11 ("Mask identifiers in logs") forbids as written. None needed a
+policy change.
+
+| ID | Defect | Fix | Regression test |
+| --- | --- | --- | --- |
+| D1 | `logger.error(error)`, or `logger.error({ err: error })` with no message string: pino copies the **raw** `error.message` into the line's `msg` (pino `lib/proto.js` `write()`), after the `logMethod` hook and past the `err` serialiser. A handle was written in clear, and a Prisma error's message, which `describeError` withholds under `err`, was written in full. No call site in `src/` uses this shape today (all pass a message), but §1.6's "every log call" claim did not hold. | `describeLoggedErrors` (`src/common/logging/error-description.ts:129`) runs first in the hook (`logger.config.ts:62-68`). An argument that is an `Error` becomes `{ err: <description> }`, so the `msg` pino derives is the masked message, or none for Prisma. | `redaction-bypass.spec.ts` › "defect fixed: an error logged without a message …" (4 tests) |
+| D2 | An `Error` under any key other than `err` (`{ error }`, `{ cause }`, `{ data: { err } }`, `{ errors: [e] }`). Only `err` has a serialiser, so pino wrote every enumerable property, including a Prisma error's `meta.driverAdapterError.cause.originalMessage` (`invalid input syntax for type uuid: "PT-…"`, observed against Postgres). This contradicts §1.5 ("no `meta`"). No call site in `src/` uses such a key today. | The same function replaces each `Error` with `describeError`'s allow-listed description, at the hook's existing reach (an argument, and one level into the merge object). | `redaction-bypass.spec.ts` › "defect fixed: an error under a key other than `err`" (6 tests); `test/phi-log-prisma-errors.e2e-spec.ts` (3 real Prisma errors × 3 logging shapes) |
+| D3 | The access log's `req.id` is the client's `X-Correlation-Id`. Its sanitiser (`correlation.ts:34`, `[A-Za-z0-9._:-]`) admits `PT-7K2M9Q45`. The id is a **child-logger binding** (pino-http `logger.js:145`), which the `logMethod` hook never sees, so it was written in clear on every line of that request. The exception filter's `correlationId` field was already masked by the hook, so the two lines disagreed. | The `req` serialiser masks the id (`logger.config.ts:77`). A generated or frontend uuid is hex and never contains `pt`, so it is unchanged and support references still resolve. | `redaction-bypass.spec.ts` › "defect fixed: the request id on the access log" |
+
+**Negative control.** With `logger.config.ts` and `error-description.ts`
+taken back to `main`, all 10 "defect fixed" tests in
+`redaction-bypass.spec.ts` and all 3 tests in
+`phi-log-prisma-errors.e2e-spec.ts` fail. With the fix, they pass.
+
+### E.2 Bypass probes that hold today (verified, no change)
+
+All are asserted in `redaction-bypass.spec.ts` › "verified: …" or in the
+existing specs named.
+
+| Probe | Result | Evidence |
+| --- | --- | --- |
+| `Error` with `cause` | `cause` is never written | `error-description.ts:54-79` (four-field allow-list); test "does not follow `cause`" |
+| `AggregateError` | the inner errors are never written | same; test "does not write the errors inside an AggregateError" |
+| Enumerable extras on an error (`detail`, `meta`, `response`) | dropped | same; test "writes an error's enumerable extras nowhere"; `error-description.spec.ts` |
+| Real Prisma errors: P2002 (filter), P2010 raw query quoting the value, `PrismaClientValidationError` rendering the call's arguments (handle, name, email), P2025 | message withheld, frames only, class and `errorCode` kept | `error-description.ts:67,77`; `error-log-phi-masking.e2e-spec.ts` (P2002); `phi-log-prisma-errors.e2e-spec.ts` (the other three) |
+| `Map`, `Set` | written as `{}` | test "writes a Map or a Set as `{}`" |
+| Object format arguments (`%j`, `%o`) | masked: pino formats after the hook has masked the string values | test "masks a format argument that is an object" |
+| Headers (`Authorization`, `Cookie`), request body, query string | never written: the `req` serialiser emits `id`, `method`, `url` only, and `url` drops the query | `logger.config.ts:72-81`, `redaction.ts:186-189`; test "writes id, method, masked path and status — no header, cookie, query or body" |
+| Encoded handles in the path (`%2D`, `%50T-`, lower case) | masked after one `decodeURIComponent` | `redaction.ts:186-206`; `redaction-url.spec.ts` |
+| Circular references | no throw; pino writes `[Circular]` | probe (the hook's walk is depth-bounded, `redaction.ts:270-290`) |
+| The fast path (`redaction.ts:241`) | cannot skip a maskable string: both patterns need `@` or `pt` (case-insensitive), which is exactly what the fast path tests | reading `redaction.ts:148,212,215,241`; it also cannot skip anything the patterns would not match anyway |
+| `console.*` in `src/` | only `main.ts:103` (env validation text at boot) and `src/cli/*` (operator terminal) | `grep -rn "console\." src` |
+| Nest `Logger` | writes through nestjs-pino in production (`main.ts:34`), so the hook applies; nestjs-pino turns `logger.error(error)` into `{ err: error }` with no message, which is D1 | `node_modules/nestjs-pino/Logger.js` `call()` |
+
+**Observability is preserved.** The access line still carries the request
+id, method, masked path, status and `responseTime` (asserted in the access
+test above). The exception filter's line carries `correlationId`, the
+masked path, method, and `err.type` / `err.errorCode` / frames
+(`all-exceptions.filter.ts:80-89`). The route **template** is not in any
+log line; it is in the metrics labels only (`metrics.registry.ts:24`). The
+filter line does not carry the status; the access line for the same id
+does.
+
+### E.3 Findings outside the files this change may edit (reported, not fixed)
+
+| ID | Finding | Evidence | Suggested owner and fix |
+| --- | --- | --- | --- |
+| X1 | **No `unhandledRejection` / `uncaughtException` handler.** Node's default prints `util.inspect(error)` to stderr, which includes enumerable properties: for a Prisma error, `meta` with the refused value. This bypasses pino entirely. Reproduced with Node 22: a rejected error carrying `meta.cause.detail = 'Key (public_id)=(PT-…)'` prints that line. | `main.ts:110` (`void bootstrap()`); `grep -rn unhandledRejection src` finds nothing | Backend (`main.ts`): register `process.on('unhandledRejection', …)` and `process.on('uncaughtException', …)` that log `{ err }` through the app's pino logger and then exit non-zero. Needs a decision on crash semantics, so not done here. |
+| X2 | **Boot failures are written by Nest's console logger, not pino.** `NestFactory.create(…, { bufferLogs: true })` flushes buffered logs to the default `ConsoleLogger` if creation throws, and `ExceptionHandler` logs `exception.message` and `exception.stack` raw. A Prisma error during `onModuleInit` would print its message. Not request-driven. | `main.ts:32-34`; `@nestjs/core/errors/exception-handler.js:9` | Backend: as X1, or accept as boot-only. |
+| X3 | **Nest's `error(message, stack)` contract loses the Prisma class.** nestjs-pino rebuilds it as `new Error(message)` with the original stack (`Logger.js` `isWrongExceptionsHandlerContract`), so `describeError` sees `Error`, not `Prisma…`, and keeps the message (handles and emails still masked, names not). Reached only through Nest's own exception handlers, which the `@Catch()` filter pre-empts on the HTTP path. | `error-description.ts:67` (class-name test) | Security question Q13 below; a possible hardening is also to treat a stack whose first line starts `Prisma…Error:` as Prisma. |
+| X4 | **`idempotency_records` holds response bodies** (patient identity and note text since PR #279) as plain JSON for 24 hours, per user. Not a log, but a second copy of PHI outside the clinical tables. | `shared/idempotency/idempotency.store.ts:11,145,209,216` | DPO, with Q9/Q10. |
+
+### E.4 Answers to the eleven questions
+
+Status values: **Verified** (the code does what the pack says, proven by a
+test); **Defect fixed in this PR**; **Needs Security-DPO decision**. Every
+question that asks "is this acceptable" stays **Needs Security-DPO
+decision**: engineering can only state the behaviour.
+
+| Q | Engineering finding | Evidence | Status |
+| --- | --- | --- | --- |
+| 1. Characters kept | Code matches the owner's example: last 2 kept when the body is ≥4 characters, whole body masked at ≤3, prefix normalised to `PT-`, mask idempotent (`PT-****45` does not re-match). **New fact for the reviewer:** handles are `PT-<sequence>` and `patient_identity_seq` starts at **2000**, so today every handle has a 4-digit body: `PT-2417` logs as `PT-****17`, i.e. half its digits, and the leading digits are guessable from the sequence's current range. R4's "1 in 100" therefore overstates the protection while the sequence is below 10000. No keyed-hash option is implemented. | `redaction.ts:164-169`; `patient.service.ts:420-421`; `prisma/migrations/20260911100000_m10_patient_identity_sequence/migration.sql:45-47` (`START WITH 2000`); `redaction-url.spec.ts` | Verified (behaviour) · **Needs Security-DPO decision** (policy) |
+| 2. Scope | Handles are masked on **every** route and in every log string the hook reaches, not only clinical routes. The logger cannot know the route at the time it serialises `req` (before routing). | `redaction.ts:186-189`; `logger.config.ts:62-68`; `request-log-patient-id-masking.e2e-spec.ts` | Verified · **Needs Security-DPO decision** |
+| 3. Record handles | `MR-`, `LAB-`, `RX-`, `APT-` are **not** masked in logs; `MR-PT-…` is masked (hyphen before `PT` allowed). The dead-letter/outbox redactor removes `APT-` handles whole (R7), so the two surfaces differ. | `redaction.ts:148`; `redaction-text.spec.ts` ("APT-123456 confirmed", "MR-100429 and LAB-100429"); `dead-letter-redaction.ts:89` | Verified · **Needs Security-DPO decision** |
+| 4. Email | Free text: replaced whole with `[email]`; the TLD must be letters. **Not** masked: an address in a **URL path** (`loggableUrl` applies only the handle mask; no route takes an email path parameter today), a percent-encoded `%40` address in free text, and IDN domains. Key `email` is censored by `redact`. | `redaction.ts:212,237-243,186-189`; `grep -rnE "@(Get|Post|…)\([^)]*:email" src` → none | Verified · **Needs Security-DPO decision** |
+| 5. Phone, name, DOB | Not pattern-masked anywhere in free text. Names do not leak through Prisma errors (message withheld; validation errors render argument values and are withheld too — proven against Postgres). Key censoring is **exact-match**: `full_name`, `FullName`, `date_of_birth` pass (see Q12). | `redaction.ts:237-243`; `phi-log-prisma-errors.e2e-spec.ts` ("PrismaClientValidationError …"); `redaction-bypass.spec.ts` "Q12: key censoring is exact-match" | Verified · **Needs Security-DPO decision** |
+| 6. Internal UUIDs | Logged as-is (e.g. `userId` at `permission-resolver.service.ts:188,197,206`; `fileId`, `conversationId`). They are never masked (uuids are hex and never contain `pt`). | as cited | **Needs Security-DPO decision** (DPO) |
+| 7. Audit-loss line | Both writers log `entityId: maskPatientIds(event.entityId)` with `describeError(error)` and the action; `metadata` is not logged. The lost row is not reconstructible from the log alone (R6). | `prisma-audit.writer.ts:86-89`; `transactional-audit.writer.ts:61-64` | Verified · **Needs Security-DPO decision** |
+| 8. Depth of the backstop | Confirmed one level into the merge object. Strings deeper, **class instances** (not plain objects) and **child-logger bindings** are not masked; these are pinned as current behaviour. Errors are now described at the same reach (D1, D2). No `src/` call site uses `child()` or nestjs-pino `assign()`, and none logs a handle through these shapes today; pino-http's own `req` binding is covered by the serialiser (D3). | `redaction.ts:254-296`; `redaction-bypass.spec.ts` › "known limits …" (Q8 × 3) | Defect fixed in this PR (D1, D2, D3) · **Needs Security-DPO decision** (depth) |
+| 9. Retention and access | Not defined anywhere in this repository's code; masking does not govern the log store. Also relevant: X4 (`idempotency_records`, 24 h, response bodies). | — | **Needs Security-DPO decision** (DPO) |
+| 10. Out-of-log surfaces | Verified: job `lastError` (admin jobs API) is `maskLoggedText(describeFailure(error))`, capped at 300; outbox `lastError` is `maskLoggedText(sanitizeDeadLetterError(error))`. Both remove handles whole as `[redacted-id]` (and `APT-` too) before the log mask runs. Two vocabularies remain (R7). | `job-runner.service.ts:333-345`; `domain-event.repository.ts:85`; `job-runner-phi.spec.ts`; `outbox-last-error-masking.e2e-spec.ts` | Verified · **Needs Security-DPO decision** |
+| 11. Acceptance test | The suites now cover: access log (`request-log-patient-id-masking.e2e-spec.ts`), 5xx filter line with a real P2002 (`error-log-phi-masking.e2e-spec.ts`), real P2010 / validation / P2025 errors in three logging shapes (`phi-log-prisma-errors.e2e-spec.ts`), and the bypass probes (`redaction-bypass.spec.ts`). They do **not** cover output outside pino (X1, X2, `src/cli/*`), and most e2e suites run without the pino logger installed (§4 "Test caveat"). | as cited | **Needs Security-DPO decision** |
+
+### E.5 Additional questions raised by this review
+
+12. **Key variants.** `redact` matches keys exactly. Should the key list
+    also cover snake_case and other-case variants (`full_name`,
+    `date_of_birth`, `FullName`), as it already does for one key
+    (`passwordHash` / `password_hash`)? Each variant multiplies the
+    `redact` path count by seven.
+13. **Prisma withholding by shape (X3).** Should an error be treated as a
+    Prisma error when only its stack says so (Nest's `error(message,
+    stack)` contract)?
+14. **Process-level handlers (X1, X2).** Is it required that unhandled
+    rejections, uncaught exceptions and boot failures are written through
+    the redacting logger rather than Node's or Nest's console output?
+
+### E.6 Commands run (this change)
+
+All against a PostgreSQL 16 database (CI uses 19; nothing here is
+version-sensitive beyond the Postgres error text quoted in the e2e
+precondition) and Redis.
+
+- `npx vitest run src/common src/shared/jobs/job-runner-phi.spec.ts test/request-log-patient-id-masking.e2e-spec.ts test/error-log-phi-masking.e2e-spec.ts test/outbox-last-error-masking.e2e-spec.ts test/phi-log-prisma-errors.e2e-spec.ts`: 19 files, 188 passed, 0 failed.
+- `npx vitest run src/shared`: 71 files, 1036 passed, 0 failed.
+- `npx vitest run src/modules/auth/services/login-event.service.spec.ts src/modules/doctors/discovery/discovery.location-privacy.spec.ts`: 2 files, 40 passed.
+- `npx tsc --noEmit -p tsconfig.json`: clean. `eslint` on the changed files: clean.
+- The full backend suite was not run on this branch.
