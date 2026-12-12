@@ -63,7 +63,14 @@ the process, or overruns the job timeout, uses up its attempts even though no `c
 ever runs. After 5 such attempts, the next claim dead-letters it with this `last_error`:
 `Fan-out did not complete within the maximum attempts (process exit or job timeout on every attempt)`.
 A timed-out run's statements are refused once its abort signal fires (F-14). Its
-transaction therefore rolls back, and `drain()` stops claiming.
+transaction therefore rolls back, and `drain()` stops claiming. This holds only with
+`DATABASE_TENANT_CONTEXT=true`, which is required in staging and production
+(`src/config/env.schema.ts`): the refusal lives in the tenant-context adapter
+(`src/shared/database/tenant-context.adapter.ts`), which `prisma.service.ts` installs
+only under that flag. The flag defaults to `false` (development and most e2e runs). There,
+an abandoned run is not stopped: it finishes the event in hand, which commits or rolls
+back as one transaction (still atomic and duplicate-free), and `drain()` stops claiming
+at its next abort check.
 
 ### Residual risks
 
