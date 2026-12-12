@@ -84,10 +84,10 @@ describe('ResilientRateLimiter protected memory pool (M1)', () => {
     expect((await limiter.hit('auth', 'ip-3', 60)).source).toBe('unavailable');
 
     // Protected buckets have their own capacity.
-    expect((await limiter.hit('patient_booking', 'u:1', 60)).source).toBe('memory');
+    expect((await limiter.hit('patient_booking_create', 'u:1', 60)).source).toBe('memory');
     expect((await limiter.hit('account_link', 'u:2', 60)).source).toBe('memory');
     // And are only refused when their own store is full.
-    expect((await limiter.hit('patient_booking', 'u:3', 60)).source).toBe('unavailable');
+    expect((await limiter.hit('patient_booking_create', 'u:3', 60)).source).toBe('unavailable');
   });
 });
 
@@ -111,13 +111,13 @@ describe('ResilientRateLimiter per-pool transitions (log flood)', () => {
     // The protected pool holds one live counter, so any other user is refused.
     const protectedMemory = new MemoryRateLimiter(1);
     const limiter = new ResilientRateLimiter(down, new MemoryRateLimiter(), metrics, protectedMemory);
-    await limiter.hit('patient_booking', 'u:first', 60);
+    await limiter.hit('patient_booking_create', 'u:first', 60);
     warn.mockClear();
     error.mockClear();
     states.length = 0;
 
     for (let i = 0; i < 10; i += 1) {
-      expect((await limiter.hit('patient_booking', `u:${String(i)}x`, 60)).source).toBe('unavailable');
+      expect((await limiter.hit('patient_booking_create', `u:${String(i)}x`, 60)).source).toBe('unavailable');
       expect((await limiter.hit('auth', `ip-${String(i)}`, 60)).source).toBe('memory');
     }
 

@@ -51,8 +51,11 @@ function configFor(N: number, L: number, mode: 'partition' | 'refuse' = 'partiti
     productionEnvSchema.parse({
       ...BASE_ENV,
       RATE_LIMIT_ENABLED: 'true',
-      RATE_LIMIT_PATIENT_BOOKING_MAX: String(L),
-      RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: String(WINDOW_SECONDS),
+      RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX: String(L),
+      RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX: String(L),
+      RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX: String(L),
+      RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX: String(L),
+      RATE_LIMIT_PATIENT_BOOKING_CREATE_WINDOW_SECONDS: String(WINDOW_SECONDS),
       RATE_LIMIT_ACCOUNT_LINK_MAX: String(L),
       RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: String(WINDOW_SECONDS),
       RATE_LIMIT_MAX_INSTANCES: String(N),
@@ -125,7 +128,7 @@ function instance(config: ConfigService, clock: Clock, redis: Redis): Instance {
   );
   const guards = new Map<string, PrincipalRateLimitGuard>();
   return {
-    async request(user, bucket = 'patient_booking') {
+    async request(user, bucket = 'patient_booking_create') {
       let guard = guards.get(bucket);
       if (guard === undefined) {
         guard = new PrincipalRateLimitGuard(reflectorFor(bucket), config, limiter);
@@ -157,7 +160,7 @@ async function admitted(
   pick: (i: number) => number,
   requests: number,
   user = 'user-a',
-  bucket = 'patient_booking',
+  bucket = 'patient_booking_create',
 ): Promise<number> {
   let total = 0;
   for (let i = 0; i < requests; i += 1) {
@@ -204,8 +207,8 @@ describe('per-instance budget partition (#100): K <= N instances stay within L',
     const clock = new Clock();
     const redis = fakeRedis(clock);
     const a = instance(configFor(2, 10), clock, redis);
-    expect(await admitted([a], () => 0, 20, 'user-a', 'patient_booking')).toBe(5);
-    expect(await admitted([a], () => 0, 20, 'user-b', 'patient_booking')).toBe(5);
+    expect(await admitted([a], () => 0, 20, 'user-a', 'patient_booking_create')).toBe(5);
+    expect(await admitted([a], () => 0, 20, 'user-b', 'patient_booking_create')).toBe(5);
     expect(await admitted([a], () => 0, 20, 'user-a', 'account_link')).toBe(5);
   });
 

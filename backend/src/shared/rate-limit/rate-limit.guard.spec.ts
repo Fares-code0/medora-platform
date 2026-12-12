@@ -11,7 +11,15 @@ import { RateLimitMetrics, renderRateLimitMetrics } from '../metrics';
 import { MemoryRateLimiter } from './memory-rate-limiter';
 import { RATE_LIMIT_BUCKET } from './rate-limit.decorator';
 import { PrincipalRateLimitGuard, RateLimitGuard, fallbackMax } from './rate-limit.guard';
-import type { CounterStore, RateLimitHit, RateLimiter, RateLimitResult } from './rate-limit.types';
+import {
+  PATIENT_BOOKING_BUCKETS,
+  PRINCIPAL_KEYED_BUCKETS,
+  PROTECTED_BUCKETS,
+  type CounterStore,
+  type RateLimitHit,
+  type RateLimiter,
+  type RateLimitResult,
+} from './rate-limit.types';
 import { ResilientRateLimiter } from './resilient-rate-limiter';
 
 /** A complete valid environment, for the specs that build a full `Env` (no partial casts). */
@@ -55,8 +63,14 @@ function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): Conf
     RATE_LIMIT_ENABLED: options.enabled,
     RATE_LIMIT_AUTH_MAX: 3,
     RATE_LIMIT_AUTH_WINDOW_SECONDS: 60,
-    RATE_LIMIT_PATIENT_BOOKING_MAX: BOOKING_MAX,
-    RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: 30,
+    RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX: BOOKING_MAX,
+    RATE_LIMIT_PATIENT_BOOKING_CREATE_WINDOW_SECONDS: 30,
+    RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX: 4,
+    RATE_LIMIT_PATIENT_BOOKING_CANCEL_WINDOW_SECONDS: 31,
+    RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX: 3,
+    RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_WINDOW_SECONDS: 32,
+    RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX: 6,
+    RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_WINDOW_SECONDS: 33,
     RATE_LIMIT_ACCOUNT_LINK_MAX: LINK_MAX,
     RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: 30,
     RATE_LIMIT_AI_DOCTOR_MAX: AI_DOCTOR_MAX,
@@ -181,7 +195,7 @@ describe('RateLimitGuard', () => {
   it('does not count the per-user buckets before the principal exists (global guard)', async () => {
     const { guard, calls } = guardWith({
       enabled: true,
-      bucket: ['auth', 'patient_booking'],
+      bucket: ['auth', 'patient_booking_create'],
       answer: redisHit(1),
     });
     await expect(guard.canActivate(context)).resolves.toBe(true);
@@ -204,19 +218,19 @@ describe('PrincipalRateLimitGuard (#78, D2)', () => {
   it('keys a per-user bucket on the principal, with the bucket own window, and skips address buckets', async () => {
     const { guard, calls, windows } = guardWith({
       enabled: true,
-      bucket: ['auth', 'patient_booking'],
+      bucket: ['auth', 'patient_booking_create'],
       answer: redisHit(1),
       principal: true,
     });
     await expect(guard.canActivate(contextFor('user-a'))).resolves.toBe(true);
-    expect(calls).toEqual(['patient_booking:u:user-a']);
+    expect(calls).toEqual(['patient_booking_create:u:user-a']);
     expect(windows).toEqual([30]);
   });
 
   it('answers 429 with Retry-After past the bucket max, using the bucket max not the auth one', async () => {
     const { guard } = guardWith({
       enabled: true,
-      bucket: 'patient_booking',
+      bucket: 'patient_booking_create',
       answer: redisHit(BOOKING_MAX + 1, 17),
       principal: true,
     });
@@ -228,7 +242,7 @@ describe('PrincipalRateLimitGuard (#78, D2)', () => {
   it('counts nothing while the flag is off outside production', async () => {
     const off = guardWith({
       enabled: false,
-      bucket: 'patient_booking',
+      bucket: 'patient_booking_create',
       answer: { source: 'unavailable' },
       principal: true,
     });
@@ -236,7 +250,7 @@ describe('PrincipalRateLimitGuard (#78, D2)', () => {
     expect(off.calls).toEqual([]);
   });
 
-  it.each(['patient_booking', 'account_link'])(
+  it.each([...PATIENT_BOOKING_BUCKETS, 'account_link'])(
     'enforces %s in production even with RATE_LIMIT_ENABLED off',
     async (bucket) => {
       const over = guardWith({
@@ -251,7 +265,7 @@ describe('PrincipalRateLimitGuard (#78, D2)', () => {
     },
   );
 
-  it.each(['patient_booking', 'account_link'])(
+  it.each([...PATIENT_BOOKING_BUCKETS, 'account_link'])(
     'refuses %s 503 rate_limit_unavailable (never unlimited) when no store can count',
     async (bucket) => {
       for (const appEnv of ['test', 'production'] as const) {
@@ -312,6 +326,68 @@ describe('the ai_doctor bucket (M-8)', () => {
     });
     await expect(production.guard.canActivate(contextFor('doc-1'))).resolves.toBe(true);
     expect(production.calls).toEqual([]);
+  });
+});
+
+describe('the four patient booking buckets (#78, owner decision)', () => {
+  const expected = [
+    ['patient_booking_create', 2, 30],
+    ['patient_booking_cancel', 4, 31],
+    ['patient_reschedule_request', 3, 32],
+    ['patient_reschedule_withdraw', 6, 33],
+  ] as const;
+
+  it.each(expected)('%s uses its own max and window', async (bucket, max, window) => {
+    const at = guardWith({ enabled: true, bucket, answer: redisHit(max), principal: true });
+    await expect(at.guard.canActivate(contextFor('user-a'))).resolves.toBe(true);
+    expect(at.windows).toEqual([window]);
+    const over = guardWith({ enabled: true, bucket, answer: redisHit(max + 1, 9), principal: true });
+    const refusal = await refusalOf(over.guard.canActivate(contextFor('user-a')));
+    expect(refusal.getStatus()).toBe(429);
+    expect(refusal.retryAfterSeconds).toBe(9);
+  });
+
+  it('a route is counted against its own bucket only', async () => {
+    const { guard, calls } = guardWith({
+      enabled: true,
+      bucket: 'patient_booking_cancel',
+      answer: redisHit(1),
+      principal: true,
+    });
+    await guard.canActivate(contextFor('user-a'));
+    expect(calls).toEqual(['patient_booking_cancel:u:user-a']);
+  });
+
+  it('are per-account, protected and not counted by the address guard', () => {
+    for (const bucket of PATIENT_BOOKING_BUCKETS) {
+      expect(PRINCIPAL_KEYED_BUCKETS).toContain(bucket);
+      expect(PROTECTED_BUCKETS).toContain(bucket);
+    }
+  });
+
+  it('default to the owner values: 5 / 10 / 5 / 10 per 60 s', () => {
+    const env = productionEnvSchema.parse({ ...BASE_ENV });
+    expect([
+      env.RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX,
+      env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX,
+      env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX,
+      env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX,
+    ]).toEqual([5, 10, 5, 10]);
+    expect([
+      env.RATE_LIMIT_PATIENT_BOOKING_CREATE_WINDOW_SECONDS,
+      env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_WINDOW_SECONDS,
+      env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_WINDOW_SECONDS,
+      env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_WINDOW_SECONDS,
+    ]).toEqual([60, 60, 60, 60]);
+  });
+
+  it('the retired RATE_LIMIT_PATIENT_BOOKING_MAX does not change any of them', async () => {
+    const config = new ConfigService(
+      productionEnvSchema.parse({ ...BASE_ENV, RATE_LIMIT_ENABLED: 'true', RATE_LIMIT_PATIENT_BOOKING_MAX: '99' }),
+    );
+    const over = guardWith({ enabled: true, bucket: 'patient_booking_create', answer: redisHit(6), principal: true });
+    expect((await refusalOf(over.guard.canActivate(contextFor('user-a')))).getStatus()).toBe(429);
+    expect(config.env.RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX).toBe(5);
   });
 });
 
@@ -385,9 +461,15 @@ describe('the patient_ai_thread bucket (#269)', () => {
     expect(send.calls).toEqual(['patient_ai:203.0.113.7']);
   });
 
-  it('the send buckets stay as they were: patient_ai and ai_doctor are not protected (existing contract)', async () => {
-    const { PROTECTED_BUCKETS } = await import('./rate-limit.types');
-    expect(PROTECTED_BUCKETS).toEqual(['patient_booking', 'account_link', 'patient_ai_thread']);
+  it('the send buckets stay as they were: patient_ai and ai_doctor are not protected (existing contract)', () => {
+    expect(PROTECTED_BUCKETS).toEqual([
+      'patient_booking_create',
+      'patient_booking_cancel',
+      'patient_reschedule_request',
+      'patient_reschedule_withdraw',
+      'account_link',
+      'patient_ai_thread',
+    ]);
   });
 });
 
@@ -422,20 +504,20 @@ describe('the guards over the resilient limiter', () => {
 
   it('falls back to a finite in-memory limit when Redis is down, and says so in the metrics', async () => {
     const { limiter, metrics } = resilientOver({ value: false });
-    const guard = principalGuard(limiter, 'patient_booking');
+    const guard = principalGuard(limiter, 'patient_booking_create');
     await expect(guard.canActivate(contextFor('A'))).resolves.toBe(true);
     await expect(guard.canActivate(contextFor('A'))).resolves.toBe(true);
     expect((await refusalOf(guard.canActivate(contextFor('A')))).getStatus()).toBe(429);
 
     const text = renderRateLimitMetrics(metrics.snapshot());
-    expect(text).toContain('medora_rate_limit_fallback_total{bucket="patient_booking"} 3');
+    expect(text).toContain('medora_rate_limit_fallback_total{bucket="patient_booking_create"} 3');
     expect(text).toContain('medora_rate_limit_backend{state="memory"} 1');
     expect(text).toContain('medora_rate_limit_backend{state="redis"} 0');
   });
 
   it('isolates users and isolates protected operations from each other', async () => {
     const { limiter } = resilientOver({ value: false });
-    const booking = principalGuard(limiter, 'patient_booking');
+    const booking = principalGuard(limiter, 'patient_booking_create');
     const link = principalGuard(limiter, 'account_link');
 
     await booking.canActivate(contextFor('A'));
@@ -450,7 +532,7 @@ describe('the guards over the resilient limiter', () => {
     const full = new MemoryRateLimiter(0);
     const { limiter, metrics } = resilientOver({ value: false }, full);
 
-    const protectedGuard = principalGuard(limiter, 'patient_booking');
+    const protectedGuard = principalGuard(limiter, 'patient_booking_create');
     const refusal = await refusalOf(protectedGuard.canActivate(contextFor('A')));
     expect(refusal.getStatus()).toBe(503);
     expect(refusal.code).toBe('rate_limit_unavailable');
@@ -459,7 +541,7 @@ describe('the guards over the resilient limiter', () => {
     await expect(auth.canActivate(context)).resolves.toBe(true);
 
     const text = renderRateLimitMetrics(metrics.snapshot());
-    expect(text).toContain('medora_rate_limit_unavailable_total{bucket="patient_booking"} 1');
+    expect(text).toContain('medora_rate_limit_unavailable_total{bucket="patient_booking_create"} 1');
     expect(text).toContain('medora_rate_limit_unavailable_total{bucket="auth"} 1');
     expect(text).toContain('medora_rate_limit_backend{state="unavailable"} 1');
   });
@@ -476,7 +558,7 @@ describe('the guards over the resilient limiter', () => {
   it('enforces protected buckets in production with the flag off, memory-only when no Redis exists', async () => {
     const limiter = new ResilientRateLimiter(null, new MemoryRateLimiter());
     const guard = new PrincipalRateLimitGuard(
-      reflectorFor('patient_booking'),
+      reflectorFor('patient_booking_create'),
       configFor({ enabled: false, appEnv: 'production' }),
       limiter,
     );
@@ -502,7 +584,10 @@ describe('the protected fallback on the memory source (#100)', () => {
       productionEnvSchema.parse({
         ...BASE_ENV,
         RATE_LIMIT_ENABLED: 'true',
-        RATE_LIMIT_PATIENT_BOOKING_MAX: String(L),
+        RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX: String(L),
+        RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX: String(L),
+        RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX: String(L),
+        RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX: String(L),
         RATE_LIMIT_ACCOUNT_LINK_MAX: String(L),
         ...(N === undefined ? {} : { RATE_LIMIT_MAX_INSTANCES: String(N) }),
         ...(mode === undefined ? {} : { RATE_LIMIT_PROTECTED_FALLBACK: mode }),
@@ -525,13 +610,13 @@ describe('the protected fallback on the memory source (#100)', () => {
   });
 
   it('with N=2, L=10 admits requests 1-5 on memory and answers the 6th 429 with Retry-After', async () => {
-    const { guard, metrics } = guardOver(configWith(2, 10), 'patient_booking', memoryHit);
+    const { guard, metrics } = guardOver(configWith(2, 10), 'patient_booking_create', memoryHit);
     for (let i = 1; i <= 5; i += 1) await expect(guard.canActivate(contextFor('A'))).resolves.toBe(true);
     const refusal = await refusalOf(guard.canActivate(contextFor('A')));
     expect(refusal.getStatus()).toBe(429);
     expect(refusal.retryAfterSeconds).toBe(12);
     expect(renderRateLimitMetrics(metrics.snapshot())).toContain(
-      'medora_rate_limit_refused_total{bucket="patient_booking",source="memory"} 1',
+      'medora_rate_limit_refused_total{bucket="patient_booking_create",source="memory"} 1',
     );
   });
 
@@ -542,11 +627,11 @@ describe('the protected fallback on the memory source (#100)', () => {
   });
 
   it('does not apply N to a Redis count, and counts the refusal as source redis', async () => {
-    const { guard, metrics } = guardOver(configWith(5, 10), 'patient_booking', (n) => redisHit(n));
+    const { guard, metrics } = guardOver(configWith(5, 10), 'patient_booking_create', (n) => redisHit(n));
     for (let i = 1; i <= 10; i += 1) await expect(guard.canActivate(contextFor('A'))).resolves.toBe(true);
     expect((await refusalOf(guard.canActivate(contextFor('A')))).getStatus()).toBe(429);
     expect(renderRateLimitMetrics(metrics.snapshot())).toContain(
-      'medora_rate_limit_refused_total{bucket="patient_booking",source="redis"} 1',
+      'medora_rate_limit_refused_total{bucket="patient_booking_create",source="redis"} 1',
     );
   });
 
@@ -557,7 +642,7 @@ describe('the protected fallback on the memory source (#100)', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
   });
 
-  it.each(['patient_booking', 'account_link'])(
+  it.each(['patient_booking_create', 'account_link'])(
     'refuse mode answers %s 503 rate_limit_unavailable on the memory source',
     async (bucket) => {
       const { guard } = guardOver(configWith(2, 10, 'refuse'), bucket, () => memoryHit(1));
@@ -569,7 +654,7 @@ describe('the protected fallback on the memory source (#100)', () => {
   );
 
   it('refuse mode still enforces normally on the Redis source', async () => {
-    const { guard } = guardOver(configWith(2, 10, 'refuse'), 'patient_booking', (n) => redisHit(n));
+    const { guard } = guardOver(configWith(2, 10, 'refuse'), 'patient_booking_create', (n) => redisHit(n));
     for (let i = 1; i <= 10; i += 1) await expect(guard.canActivate(contextFor('A'))).resolves.toBe(true);
     expect((await refusalOf(guard.canActivate(contextFor('A')))).getStatus()).toBe(429);
   });

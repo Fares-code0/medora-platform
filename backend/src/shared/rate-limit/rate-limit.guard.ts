@@ -30,11 +30,29 @@ function limitFor(
 ): { readonly enabled: boolean; readonly max: number; readonly windowSeconds: number } {
   const { env } = config;
   switch (bucket) {
-    case 'patient_booking':
+    case 'patient_booking_create':
       return {
         enabled: env.RATE_LIMIT_ENABLED,
-        max: env.RATE_LIMIT_PATIENT_BOOKING_MAX,
-        windowSeconds: env.RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS,
+        max: env.RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX,
+        windowSeconds: env.RATE_LIMIT_PATIENT_BOOKING_CREATE_WINDOW_SECONDS,
+      };
+    case 'patient_booking_cancel':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX,
+        windowSeconds: env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_WINDOW_SECONDS,
+      };
+    case 'patient_reschedule_request':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX,
+        windowSeconds: env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_WINDOW_SECONDS,
+      };
+    case 'patient_reschedule_withdraw':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX,
+        windowSeconds: env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_WINDOW_SECONDS,
       };
     case 'account_link':
       return {
@@ -125,7 +143,7 @@ export const rateLimitUnavailable = (): AppException =>
  *
  * Only when neither store can count (`source: 'unavailable'`) does the
  * bucket's policy apply:
- * - `PROTECTED_BUCKETS` (`patient_booking`, `account_link`, `patient_ai_thread`) answer 503
+ * - `PROTECTED_BUCKETS` (the four patient booking buckets, `account_link`, `patient_ai_thread`) answer 503
  *   `rate_limit_unavailable` + `Retry-After`. Never unlimited.
  * - the address-keyed buckets (`auth`, `patient_ai`) let the request through
  *   — the single remaining fail-open, kept so a total counter failure cannot
@@ -211,7 +229,7 @@ export class RateLimitGuard extends BucketRateLimitGuard {
  * The per-user buckets (#78). Registered in `AuthModule` after the access
  * token and authorization guards, so the principal exists and a request
  * refused on authentication or authorization is not charged to the user's
- * allowance. `patient_booking`, `account_link` and `patient_ai_thread` are protected (no counter
+ * allowance. The four patient booking buckets, `account_link` and `patient_ai_thread` are protected (no counter
  * means 503); `ai_doctor` is not (no counter lets the request through).
  */
 @Injectable()

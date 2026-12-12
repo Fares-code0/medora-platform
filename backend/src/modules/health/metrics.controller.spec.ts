@@ -47,14 +47,14 @@ describe('MetricsController', () => {
 
   it('renders the rate-limit counters and the backend gauge', () => {
     const metrics = new RateLimitMetrics();
-    metrics.observeFallback('patient_booking');
+    metrics.observeFallback('patient_booking_create');
     metrics.observeUnavailable('account_link');
     metrics.setBackend('memory');
 
     const text = renderRateLimitMetrics(metrics.snapshot());
 
     expect(text).toContain('# TYPE medora_rate_limit_fallback_total counter');
-    expect(text).toContain('medora_rate_limit_fallback_total{bucket="patient_booking"} 1');
+    expect(text).toContain('medora_rate_limit_fallback_total{bucket="patient_booking_create"} 1');
     expect(text).toContain('medora_rate_limit_unavailable_total{bucket="account_link"} 1');
     expect(text).toContain('# TYPE medora_rate_limit_backend gauge');
     expect(text).toContain('medora_rate_limit_backend{state="memory"} 1');
@@ -70,15 +70,15 @@ describe('MetricsController', () => {
     expect(initial).toContain('medora_rate_limit_max_instances 1\n');
     expect(initial).not.toContain('medora_rate_limit_refused_total{');
 
-    metrics.observeRefused('patient_booking', 'memory');
-    metrics.observeRefused('patient_booking', 'memory');
-    metrics.observeRefused('patient_booking', 'redis');
+    metrics.observeRefused('patient_booking_create', 'memory');
+    metrics.observeRefused('patient_booking_create', 'memory');
+    metrics.observeRefused('patient_booking_create', 'redis');
     metrics.observeRefused('account_link', 'redis');
     metrics.setMaxInstances(4);
 
     const text = renderRateLimitMetrics(metrics.snapshot());
-    expect(text).toContain('medora_rate_limit_refused_total{bucket="patient_booking",source="memory"} 2');
-    expect(text).toContain('medora_rate_limit_refused_total{bucket="patient_booking",source="redis"} 1');
+    expect(text).toContain('medora_rate_limit_refused_total{bucket="patient_booking_create",source="memory"} 2');
+    expect(text).toContain('medora_rate_limit_refused_total{bucket="patient_booking_create",source="redis"} 1');
     expect(text).toContain('medora_rate_limit_refused_total{bucket="account_link",source="redis"} 1');
     expect(text).toContain('medora_rate_limit_max_instances 4\n');
   });

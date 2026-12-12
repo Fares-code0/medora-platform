@@ -479,18 +479,46 @@ describe('the link-code HMAC secret (R-18, #80)', () => {
 });
 
 describe('the per-user rate limits (#78)', () => {
-  it('defaults to 10 per 60 s for both buckets', () => {
+  it('defaults the four booking routes to 5 / 10 / 5 / 10 per 60 s and the link bucket to 10 per 60 s', () => {
     setEnv({});
     const env = loadEnv();
-    expect(env.RATE_LIMIT_PATIENT_BOOKING_MAX).toBe(10);
-    expect(env.RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS).toBe(60);
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX).toBe(5);
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX).toBe(10);
+    expect(env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX).toBe(5);
+    expect(env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX).toBe(10);
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_CREATE_WINDOW_SECONDS).toBe(60);
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_WINDOW_SECONDS).toBe(60);
+    expect(env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_WINDOW_SECONDS).toBe(60);
+    expect(env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_WINDOW_SECONDS).toBe(60);
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_MAX).toBeUndefined();
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS).toBeUndefined();
     expect(env.RATE_LIMIT_ACCOUNT_LINK_MAX).toBe(10);
     expect(env.RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS).toBe(60);
   });
 
-  it.each(['0', '-1', 'lots'])('refuses a booking max of %j', (value) => {
-    setEnv({ RATE_LIMIT_PATIENT_BOOKING_MAX: value });
-    expect(captureError().message).toContain('RATE_LIMIT_PATIENT_BOOKING_MAX');
+  it.each([
+    'RATE_LIMIT_PATIENT_BOOKING_CREATE',
+    'RATE_LIMIT_PATIENT_BOOKING_CANCEL',
+    'RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST',
+    'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW',
+  ])('accepts and refuses %s_MAX / _WINDOW_SECONDS like the other limits', (prefix) => {
+    setEnv({ [`${prefix}_MAX`]: '7', [`${prefix}_WINDOW_SECONDS`]: '90' });
+    const env = loadEnv() as unknown as Record<string, number>;
+    expect(env[`${prefix}_MAX`]).toBe(7);
+    expect(env[`${prefix}_WINDOW_SECONDS`]).toBe(90);
+    for (const value of ['0', '-1', 'lots']) {
+      setEnv({ [`${prefix}_MAX`]: value });
+      expect(captureError().message).toContain(`${prefix}_MAX`);
+    }
+  });
+
+  it('still accepts the retired shared booking variables so an existing deployment boots', () => {
+    setEnv({ RATE_LIMIT_PATIENT_BOOKING_MAX: '3', RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: '120' });
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_MAX).toBe(3);
+    // ...and they do not touch the per-route values.
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX).toBe(5);
+    expect(env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX).toBe(10);
   });
 });
 
@@ -571,7 +599,10 @@ describe('the protected fallback partition (#100)', () => {
   });
 
   it.each([
-    'RATE_LIMIT_PATIENT_BOOKING_MAX',
+    'RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX',
+    'RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX',
+    'RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX',
+    'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX',
     'RATE_LIMIT_ACCOUNT_LINK_MAX',
     'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
   ])(
@@ -587,7 +618,10 @@ describe('the protected fallback partition (#100)', () => {
   it('accepts instances equal to both maxima', () => {
     setEnv({
       RATE_LIMIT_MAX_INSTANCES: '5',
-      RATE_LIMIT_PATIENT_BOOKING_MAX: '5',
+      RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX: '5',
+      RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX: '5',
+      RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX: '5',
+      RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX: '5',
       RATE_LIMIT_ACCOUNT_LINK_MAX: '5',
     });
     expect(loadEnv().RATE_LIMIT_MAX_INSTANCES).toBe(5);
@@ -699,11 +733,19 @@ describe('.env.example (RM M3.2)', () => {
   it('documents every variable the schema declares', () => {
     const parsed = parse(readFileSync(resolve(process.cwd(), '.env.example')));
     const documented = new Set(Object.keys(parsed));
-    const declared = Object.keys(envSchema.shape);
+    // Retired variables are still accepted by the schema (so an existing
+    // deployment boots) but are deliberately NOT set in the example: copying
+    // it must not trigger the retired-variable boot warning. They are
+    // documented in comments there (see the next test).
+    const retired = ['RATE_LIMIT_PATIENT_BOOKING_MAX', 'RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS'];
+    const declared = Object.keys(envSchema.shape).filter((key) => !retired.includes(key));
 
     // A variable that exists in the schema but not the example is one a
     // developer can only discover by reading source.
     expect(declared.filter((key) => !documented.has(key))).toEqual([]);
+    for (const key of retired) expect(documented.has(key)).toBe(false);
+    const raw = readFileSync(resolve(process.cwd(), '.env.example'), 'utf8');
+    for (const key of retired) expect(raw).toContain(key);
   });
 
   it('carries no real secret', () => {

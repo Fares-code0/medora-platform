@@ -6,13 +6,19 @@ import type { Env } from '../../config/env.schema';
 import { rateLimitBootNotices } from './rate-limit-boot';
 
 /** The boot notices (#78): what the limiter says, never what it refuses. */
-function configFor(options: { appEnv: Env['APP_ENV']; enabled: boolean; trustProxy?: string }): ConfigService {
+function configFor(options: {
+  appEnv: Env['APP_ENV'];
+  enabled: boolean;
+  trustProxy?: string;
+  retired?: Partial<Env>;
+}): ConfigService {
   return new ConfigService({
     APP_ENV: options.appEnv,
     RATE_LIMIT_ENABLED: options.enabled,
     RATE_LIMIT_AUTH_MAX: 20,
     RATE_LIMIT_AUTH_WINDOW_SECONDS: 60,
     TRUST_PROXY: options.trustProxy ?? '',
+    ...options.retired,
   } as Env);
 }
 
@@ -43,6 +49,38 @@ describe('rateLimitBootNotices (#78)', () => {
     const notices = rateLimitBootNotices(configFor({ appEnv: 'production', enabled: true }));
     expect(notices.map((notice) => notice.level)).toEqual(['log', 'warn']);
     expect(notices[1]?.message).toContain('TRUST_PROXY is unset');
+  });
+
+  it('warns once, by name, when the retired shared booking variables are set', () => {
+    const notices = rateLimitBootNotices(
+      configFor({
+        appEnv: 'production',
+        enabled: true,
+        trustProxy: '1',
+        retired: { RATE_LIMIT_PATIENT_BOOKING_MAX: 3, RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: 120 },
+      }),
+    );
+    const [warning] = notices;
+    expect(warning?.level).toBe('warn');
+    expect(warning?.message).toContain('event=rate_limit_retired_variable');
+    expect(warning?.message).toContain('RATE_LIMIT_PATIENT_BOOKING_MAX and RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS');
+    for (const replacement of [
+      'RATE_LIMIT_PATIENT_BOOKING_CREATE_',
+      'RATE_LIMIT_PATIENT_BOOKING_CANCEL_',
+      'RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_',
+      'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_',
+    ]) {
+      expect(warning?.message).toContain(replacement);
+    }
+    expect(warning?.message).not.toMatch(/\b120\b/);
+    expect(notices.slice(1).map((notice) => notice.level)).toEqual(['log']);
+  });
+
+  it('says nothing about the retired variables when neither is set', () => {
+    const text = rateLimitBootNotices(configFor({ appEnv: 'production', enabled: true, trustProxy: '1' }))
+      .map((notice) => notice.message)
+      .join('\n');
+    expect(text).not.toContain('rate_limit_retired_variable');
   });
 
   it('never carries a secret: no URL, address or credential variable is named', () => {
