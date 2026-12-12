@@ -2568,6 +2568,7 @@ export const ar: Messages = {
   'hospitalAdmin.error.server': 'حدث خطأ من جهتنا. حاول مرة أخرى بعد قليل.',
   // Hospital Admin: patient account linking (#125)
   'hospitalAdmin.nav.accountLinking': 'ربط الحسابات',
+  'hospitalAdmin.nav.audit': 'سجل التدقيق',
   'hospitalAdmin.accountLinking.title': 'ربط حسابات المرضى',
   'hospitalAdmin.accountLinking.caption': 'اربط حساب المريض في تطبيق Medora بسجله في هذا المستشفى، باستخدام الرمز الذي يعرضه المريض في المكتب.',
   'hospitalAdmin.accountLinking.drawerTitle': 'ربط حساب المريض',

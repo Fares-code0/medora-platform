@@ -122,3 +122,30 @@ describe('LiveSystemLogsSection', () => {
     expect(await screen.findByText(/permission/i, undefined, LOAD)).toBeInTheDocument();
   });
 });
+
+/**
+ * Mounted for a Hospital Admin too (#120). The SERVER confines the ledger to
+ * that hospital, so the request names no hospital: a guard against a client
+ * that starts asserting a scope the session already carries.
+ */
+describe('LiveSystemLogsSection request scope', () => {
+  it('sends no hospital of its own: the server scopes the ledger', async () => {
+    const { requests } = stubApi({
+      'GET /audit-events': () =>
+        envelope({
+          items: [event('ev-1', 'Employment started')],
+          hasMore: false,
+          pivot: { byCategory: { system: 1 }, bySeverity: { info: 1 } },
+          meta: { retentionDays: 365 },
+        }),
+    });
+    renderSection();
+
+    await screen.findByText('Employment started', undefined, LOAD);
+    const reads = requests.filter((request) => request.path === '/audit-events');
+    expect(reads.length).toBeGreaterThan(0);
+    for (const read of reads) {
+      expect([...read.query.keys()].some((key) => /hospital/i.test(key))).toBe(false);
+    }
+  });
+});

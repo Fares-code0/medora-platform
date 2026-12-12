@@ -333,6 +333,25 @@ const hospitalAdminWorkspace: RouteObject = {
             },
             // Staffing (#120 Part B): employments and affiliations at this hospital.
             hospitalAdminStaffingRoute,
+            // Audit (#120): this hospital's slice of the ledger. `GET /audit-events`
+            // and `/:eventId` are `can:logs.view` + `@HospitalScope()`: the server
+            // returns only this hospital's events and answers another hospital's
+            // event 404 (`backend/test/hospital-staffing.e2e-spec.ts`). The export
+            // stays platform-tier, and the section does not offer it.
+            {
+              element: <RequirePermission permission="logs.view" />,
+              children: [
+                {
+                  path: 'audit',
+                  handle: { titleKey: 'hospitalAdmin.nav.audit' } satisfies RouteHandle,
+                  lazy: async () => {
+                    const { LiveSystemLogsSection } =
+                      await import('@/features/admin/logs/live/LiveSystemLogsSection');
+                    return { Component: LiveSystemLogsSection };
+                  },
+                },
+              ],
+            },
             {
               element: <RequirePermission permission="doctors.manage" />,
               children: [hospitalAdminDoctorEmploymentsRoute],

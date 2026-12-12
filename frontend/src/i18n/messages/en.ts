@@ -2415,6 +2415,7 @@ export const en = {
   'hospitalAdmin.error.server': 'Something went wrong on our side. Try again in a moment.',
   // Hospital Admin: patient account linking (#125)
   'hospitalAdmin.nav.accountLinking': 'Account Linking',
+  'hospitalAdmin.nav.audit': 'Audit Log',
   'hospitalAdmin.accountLinking.title': 'Patient account linking',
   'hospitalAdmin.accountLinking.caption': 'Link a patient\'s Medora app account to their record at this hospital, with the code the patient shows at the desk.',
   'hospitalAdmin.accountLinking.drawerTitle': 'Link patient account',

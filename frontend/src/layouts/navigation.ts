@@ -724,6 +724,18 @@ export const hospitalAdminNavigation: NavigationConfig = {
           path: routes.hospitalAdmin.accountLinking,
           requiredPermission: 'patients.manageAccounts',
         },
+        {
+          /*
+           * This hospital's audit log (#120): `GET /audit-events` is
+           * `can:logs.view` + `@HospitalScope()`, and the server returns only
+           * this hospital's events.
+           */
+          id: 'audit',
+          labelKey: 'hospitalAdmin.nav.audit',
+          icon: ScrollText,
+          path: routes.hospitalAdmin.audit,
+          requiredPermission: 'logs.view',
+        },
       ],
     },
   ],
