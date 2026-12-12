@@ -1,8 +1,11 @@
 import 'reflect-metadata';
+// #301: before anything else is loaded, so a crash from here on is reported
+// through the ADR-061 redaction rather than Node's raw `util.inspect`.
+import './common/logging/install-process-crash';
 
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Logger } from 'nestjs-pino';
+import { Logger, PinoLogger } from 'nestjs-pino';
 
 import { AppModule } from './app.module';
 import { applyBodyLimits } from './common/http/body-limits';
@@ -10,6 +13,7 @@ import { applyCachePolicy } from './common/http/cache-policy';
 import { applyCompression } from './common/http/compression';
 import { applyCors, applySecurityHeaders } from './common/http/security-headers';
 import { applyTrustProxy } from './common/http/trust-proxy';
+import { crashAndExit, createBootLogger, useCrashLogger } from './common/logging/process-crash';
 import { ConfigService } from './config';
 import { EnvValidationError, loadDotenvFile, loadEnv } from './config/env';
 import { DOMAIN_MODULES } from './modules';
@@ -29,7 +33,15 @@ async function bootstrap(): Promise<void> {
   // DI failure — a stack trace that never names the variable.
   validateEnvironmentOrExit();
 
-  const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
+  // #301: Nest's boot lines are buffered for pino; if the container fails
+  // first they go to `createBootLogger` (masked) instead of Nest's raw
+  // console logger, and `abortOnError: false` rethrows the failure to the
+  // `catch` below — reported once, redacted, then exit 1 as before.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bufferLogs: true,
+    abortOnError: false,
+    logger: createBootLogger(),
+  });
 
   app.useLogger(app.get(Logger));
   app.setGlobalPrefix(GLOBAL_PREFIX);
@@ -70,6 +82,10 @@ async function bootstrap(): Promise<void> {
 
   await app.listen(config.port);
 
+  // pino exists once `listen` has initialised the logger middleware; from
+  // here a crash report goes through it (and its `logMethod` hook) too.
+  useCrashLogger(PinoLogger.root);
+
   const logger = app.get(Logger);
   logger.log(`Medora API listening on :${String(config.port)}/${GLOBAL_PREFIX} [${config.appEnv}]`);
 
@@ -107,4 +123,8 @@ function validateEnvironmentOrExit(): void {
   }
 }
 
-void bootstrap();
+// A boot failure used to be an unhandled rejection, printed raw by Node
+// (#301). It is now reported through the redaction, with the same exit code.
+bootstrap().catch((error: unknown) => {
+  crashAndExit(error, 'bootstrap');
+});
