@@ -266,6 +266,15 @@ jobs:
     # same containerized Postgres with none of the in-test lifecycle code
     # or the Docker-socket dependency, and it starts once per job instead
     # of once per suite. See ADR-021.
+    #
+    # PostgreSQL versions in CI: an explicit two-major matrix, every image
+    # pinned by digest (#267).
+    #   19: this job (owner suite, `db:check`) and perf-nightly. The major of
+    #       backend/docker-compose.yml and of the committed generated docs.
+    #   16: `backend-image` and `backend-runtime-role`, so the image and the
+    #       RLS/runtime-role suite are also proven on an older major.
+    # Moving a pin is a deliberate change: update the digest here and say why.
+    # The production major is an owner decision (#267, PRODUCTION_SETUP.md).
     services:
       postgres:
         # PostgreSQL 19, pinned by digest (see backend/docker-compose.yml).
@@ -378,7 +387,8 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:16-alpine
+        # PostgreSQL 16, pinned by digest: the matrix's older major (#267, see `backend`).
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_USER: medora
           POSTGRES_PASSWORD: medora
@@ -487,7 +497,8 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16-alpine
+        # PostgreSQL 16, pinned by digest: the matrix's older major (#267, see `backend`).
+        image: postgres:16-alpine@sha256:38fc304aa5b136f221507ef048367b45c83eb46f171b72bb944de128966a79d6
         env:
           POSTGRES_USER: medora
           POSTGRES_PASSWORD: medora
