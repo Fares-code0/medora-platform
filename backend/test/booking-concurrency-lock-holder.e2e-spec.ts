@@ -7,11 +7,12 @@ import { ConfigService } from '../src/config';
 import { loadEnv } from '../src/config/env';
 import { AppointmentRepository } from '../src/modules/appointments/repositories/appointment.repository';
 import { PatientBookingRepository } from '../src/modules/appointments/repositories/patient-booking.repository';
+import { HospitalTimezoneResolver } from '../src/modules/appointments/services/hospital-timezone';
 import { SlotConflictChecker } from '../src/modules/appointments/services/slot-conflict.checker';
 import { PrismaService, runWithTenantContext } from '../src/shared/database';
 import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
 
-import { type AuthHarness, createAuthHarness, errorBody, recordPatientAt } from './support/auth-app';
+import { type AuthHarness, createAuthHarness, dataOf, errorBody, recordPatientAt } from './support/auth-app';
 import { createGate, scheduleLockWaiters, waitUntil } from './support/barrier';
 import {
   bookingDoctor,
@@ -231,5 +232,44 @@ describe('the occupancy check under the doctor lock needs no second connection',
     } finally {
       await one.$disconnect();
     }
+  });
+});
+
+describe('staff reschedule under the doctor lock reads no zone it already has', () => {
+  it('publishes appointment.rescheduled with the zone resolved before the lock, on no second connection', async () => {
+    const booked = await request(harness.server)
+      .post('/api/v1/appointments')
+      .set('Authorization', `Bearer ${doctor.token}`)
+      .send({
+        patientId: records[0]!.publicId,
+        dateTime: futureAt(73, '10:00'),
+        visitType: 'Consultation',
+        reason: 'Follow-up review',
+      });
+    expect(booked.status).toBe(201);
+    const appointmentId = dataOf<{ id: string }>(booked).id;
+
+    // The reschedule resolves its hospital's zone before taking the lock. A
+    // second read of it from inside the lock (`notificationTimezone`, a
+    // fresh pooled connection) is the pool-starvation pattern of #281.
+    const lookup = vi.spyOn(harness.app.get(PatientBookingRepository), 'notificationTimezone');
+
+    const moved = await request(harness.server)
+      .post(`/api/v1/appointments/${appointmentId}/reschedule`)
+      .set('Authorization', `Bearer ${doctor.token}`)
+      .send({ dateTime: futureAt(73, '13:00'), reason: 'Clinic running late' });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+    expect(lookup).not.toHaveBeenCalled();
+
+    const resolver = harness.app.get(HospitalTimezoneResolver);
+    const expected = (await resolver.forHospital(doctor.hospitalId)).timeZone;
+    const events = await harness.prisma.domainEvent.findMany({
+      where: {
+        topic: 'appointment.rescheduled',
+        dedupeKey: { startsWith: `appointment.rescheduled:${appointmentId}:` },
+      },
+      select: { payload: true },
+    });
+    expect(events.map((event) => (event.payload as { timezone?: string }).timezone)).toEqual([expected]);
   });
 });
