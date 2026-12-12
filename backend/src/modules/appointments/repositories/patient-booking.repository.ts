@@ -34,7 +34,7 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../generated/prisma/client';
 import type { AppointmentStatus, Gender } from '../../../generated/prisma/enums';
-import { PrismaService, runAsSystem, runWithTenantContext } from '../../../shared/database';
+import { PrismaService, runAsSystem, runWithTenantContext, withSystemScopeStatement } from '../../../shared/database';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
 
 import { HospitalTimezoneResolver, type ResolvedTimezone } from '../services/hospital-timezone';
@@ -611,7 +611,7 @@ export class PatientBookingRepository {
             await assertUnderOpenAppointmentCap(tx, input.patientId, MAX_OPEN_FUTURE_APPOINTMENTS);
             await this.lockSlot(tx, slot.id, slot.doctorEmploymentId);
             await this.assertSlotFree(tx, slot);
-            await this.assertNoTimeOff(slot);
+            await this.assertNoTimeOff(tx, slot);
 
             const inserted = await tx.$queryRaw<{ id: string }[]>`
               INSERT INTO hospital_medical_records (patient_id, hospital_id, updated_at)
@@ -723,21 +723,21 @@ export class PatientBookingRepository {
     // Every live appointment of the doctor near the slot — at every hospital
     // (review MEDIUM 1: the booking's hospital scope would hide the doctor's
     // appointments elsewhere). Read under `system`, keyed to this doctor and
-    // window, times only, on its own connection: every writer of the
-    // doctor's schedule holds the doctor lock this transaction holds, so the
-    // committed rows are the whole picture.
-    const nearby = await runAsSystem(
-      async () =>
-        await this.prisma.appointment.findMany({
-          where: {
-            deletedAt: null,
-            doctorId: slot.doctorId,
-            status: { in: [...LIVE_STATUSES] },
-            startsAt: { gte: new Date(start - bufferMs - LOOKBACK_MS), lt: new Date(end + bufferMs) },
-            ...(exceptAppointmentId === undefined ? {} : { NOT: { id: exceptAppointmentId } }),
-          },
-          select: { startsAt: true, durationMin: true },
-        }),
+    // window, times only: every writer of the doctor's schedule holds the
+    // doctor lock this transaction holds, so the committed rows are the whole
+    // picture. On this transaction's own connection (#281): a second pooled
+    // connection would wait on the bookings queued behind this lock.
+    const nearby = await withSystemScopeStatement(tx, () =>
+      tx.appointment.findMany({
+        where: {
+          deletedAt: null,
+          doctorId: slot.doctorId,
+          status: { in: [...LIVE_STATUSES] },
+          startsAt: { gte: new Date(start - bufferMs - LOOKBACK_MS), lt: new Date(end + bufferMs) },
+          ...(exceptAppointmentId === undefined ? {} : { NOT: { id: exceptAppointmentId } }),
+        },
+        select: { startsAt: true, durationMin: true },
+      }),
     );
     const clash = nearby.some((other) => {
       const otherStart = other.startsAt.getTime() - bufferMs;
@@ -755,16 +755,16 @@ export class PatientBookingRepository {
    * to the doctor, not to one hospital, so it is read under `system` —
    * keyed to this doctor and interval, answering only yes or no — rather
    * than in the booking transaction's hospital scope, which would hide a
-   * block recorded at the doctor's other hospital.
+   * block recorded at the doctor's other hospital. On the booking
+   * transaction's own connection, as `assertSlotFree`'s read (#281).
    */
-  private async assertNoTimeOff(slot: SlotRow): Promise<void> {
+  private async assertNoTimeOff(tx: Tx, slot: SlotRow): Promise<void> {
     const end = new Date(slot.startsAt.getTime() + slot.durationMin * 60_000);
-    const block = await runAsSystem(
-      async () =>
-        await this.prisma.doctorTimeOff.findFirst({
-          where: { doctorId: slot.doctorId, startsAt: { lt: end }, endsAt: { gt: slot.startsAt } },
-          select: { id: true },
-        }),
+    const block = await withSystemScopeStatement(tx, () =>
+      tx.doctorTimeOff.findFirst({
+        where: { doctorId: slot.doctorId, startsAt: { lt: end }, endsAt: { gt: slot.startsAt } },
+        select: { id: true },
+      }),
     );
     if (block !== null) throw new SlotUnavailable('taken');
   }
@@ -1305,7 +1305,7 @@ export class PatientBookingRepository {
 
         await this.lockSlot(tx, input.slot.id, input.slot.doctorEmploymentId);
         await this.assertSlotFree(tx, input.slot, appointment.id);
-        await this.assertNoTimeOff(input.slot);
+        await this.assertNoTimeOff(tx, input.slot);
 
         const updated = await tx.appointment.updateMany({
           where: { id: appointment.id, status: appointment.status },

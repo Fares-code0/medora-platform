@@ -144,7 +144,7 @@ async function statusOf(appointmentId: string): Promise<string> {
 vi.setConfig({ testTimeout: 60_000 });
 
 beforeAll(async () => {
-  harness = await createAuthHarness('db-txn-integrity');
+  harness = await createAuthHarness('if-match-concurrency');
 }, 60_000);
 
 afterEach(() => {
