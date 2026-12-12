@@ -178,6 +178,12 @@ describe('nothing constrains a row to a width that Arabic could exceed', () => {
       path.join('features', 'ai', 'components', 'AiComposer.tsx'),
       // Three 6pt dots. Nothing in them is text in any language.
       path.join('features', 'ai', 'components', 'AiTypingIndicator.tsx'),
+      // The Home redesign (2026-12-11): square icon wells (36/40/44pt)
+      // and the bell's 10pt unread dot. Each holds one icon or nothing;
+      // every text in these files sits in flowing, unsized layout.
+      path.join('features', 'home', 'components', 'AssistantBanner.tsx'),
+      path.join('features', 'home', 'components', 'HomeHeaderActions.tsx'),
+      path.join('features', 'home', 'screens', 'HomeScreen.tsx'),
     ];
 
     const offenders = SOURCES.filter(

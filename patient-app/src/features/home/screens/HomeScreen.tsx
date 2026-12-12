@@ -1,22 +1,11 @@
 import { useNavigation, type NavigationProp } from '@react-navigation/native';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
-import { headingA11y } from '@/accessibility/a11y';
+import { headingA11y, pressableA11y } from '@/accessibility/a11y';
 import { isolate } from '@/accessibility/bidi';
-import {
-  AsyncBoundary,
-  Avatar,
-  Button,
-  Card,
-  Icon,
-  Screen,
-  Section,
-  StatusBadge,
-  Text,
-} from '@/components';
+import { AsyncBoundary, Avatar, Card, Icon, Screen, Section, Text } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
 import type { IconName } from '@/components/Icon';
-import { AiModeCard } from '@/features/ai/components/AiModeCard';
 import { useAppointments } from '@/features/appointments/hooks';
 import { useIdentity } from '@/features/auth/SessionProvider';
 import { LinkRecordBanner } from '@/features/patient-link/components/LinkRecordBanner';
@@ -24,55 +13,74 @@ import { useUnlinkedEmptyState } from '@/features/profile/useRecordLink';
 import { useT, type MessageKey, useDateFormat } from '@/i18n';
 import type { RootStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
+import type { ColorToken } from '@/theme/tokens';
 import { isDeviceTimeZone } from '@/utils/datetime';
 
 import { Announcements } from '../components/Announcements';
+import { AssistantBanner } from '../components/AssistantBanner';
+import { HomeHeaderActions } from '../components/HomeHeaderActions';
 import { RecentActivity } from '../components/RecentActivity';
 
 /**
  * Home.
  *
- * ── The Emergency card is above the fold, and it never dials ─────────
- * One tap opens the Emergency screen (checklist F-02). It does not place
- * a call, it does not long-press to call, and it is not a swipe. Every
- * dial in this app is behind the confirmation in `EmergencyCallButton`,
- * and Home — the screen a phone is most likely to be showing in a
- * pocket — is the last place to make an exception (audit R-6).
+ * ── The layout, top to bottom (2026-12-11 redesign) ──────────────────
+ *  1. The native stack header every tab shares (`AppTabs.tsx`,
+ *     `stackOptions`): the title, and Emergency on the trailing side.
+ *  2. The greeting and a line under it, with notifications and settings
+ *     beside it (`HomeHeaderActions`).
+ *  3. The assistant banner.
+ *  4. The next appointment.
+ *  5. Quick actions.
+ *  6. Announcements, then recent activity.
+ *  7. The not-medical-advice note.
+ *
+ * ── Emergency lives in the header only, and it never dials ───────────
+ * Owner decision 2026-12-11: the separate Emergency card that sat in the
+ * hero band was removed, to avoid a duplicate entry point. The one entry
+ * on Home is the header button: the same `EmergencyHeaderButton`, mounted
+ * by the same `stackOptions.headerRight`, as on every other tab — not a
+ * Home copy of it (owner, 2026-12-11). One tap opens the Emergency screen (checklist F-02). It
+ * does not place a call, it does not long-press to call, and it is not a
+ * swipe: it opens guidance. Every dial in this app is behind the
+ * confirmation in `EmergencyCallButton`, and Home — the screen a phone is
+ * most likely to be showing in a pocket — is the last place to make an
+ * exception (audit R-6).
  *
  * ── Every backend-dependent section has three states ─────────────────
  * The next-appointment card is a real query with a skeleton, an empty and
  * an error state. Its status and its actions come from the server; this
- * screen computes neither.
+ * screen computes neither. The owner removed the status badge from Home
+ * on 2026-12-11; the status is still shown on the appointment detail
+ * screen (`AppointmentDetailScreen`), so nothing is hidden from the
+ * patient, only from this card.
  *
- * ── The AI entry point, and the rule it is held to ───────────────────
- * This docblock used to say there was **no** entry point at all — "not a
- * disabled one, not a 'coming soon' one" — because F-05 gates the
- * assistant on AD-4 and a patient-facing symptom bot built on the
- * doctor-side canned-response generator is the single most dangerous
- * thing this project could ship (audit R-5).
+ * ── The AI entry point: where it ranks, and the rule it is held to ───
+ * Until 2026-12-11 the assistant card sat last, below the next
+ * appointment, on the grounds that a capability that might not be
+ * switched on does not outrank the things on this screen that work. On
+ * 2026-12-11 the owner moved it to the top, directly under the greeting,
+ * because patients were not finding it — and added a floating
+ * assistant button to every main tab (`navigation/AssistantFab.tsx`).
  *
- * The reasoning was right about the danger and wrong about where the
- * danger lives. It is not in the entry point; it is in what happens
- * after the tap. So there is now a card — plainly marked *not connected
- * yet*, which is what it says on its face before anybody taps it — and
- * it opens `features/ai/`, a designed interface every screen of which
- * states that no assistant is connected to this copy of Medora.
- *
- * Nothing behind it generates, requests, stores or scripts a word, and
- * `ai-honesty.test.ts` is the assertion rather than this paragraph. F-05
- * itself — an assistant a patient can actually use — remains gated on
- * AD-4 and BE-14, unchanged.
- *
- * The card sits BELOW the emergency card and below the next appointment.
- * A capability that does not work yet does not outrank the two things on
- * this screen that do.
+ * What did NOT change is the honesty rule. The banner claims nothing
+ * about whether an assistant is switched on (the server answers that,
+ * with a 503, where a question is asked), and it offers only what the two
+ * assistants are documented to cover. `home-screen.test.tsx` holds both
+ * the new order and the unchanged forbidden phrases.
  */
 interface QuickAction {
   readonly id: string;
   readonly labelKey: MessageKey;
   readonly icon: IconName;
+  /** Each action has its own colour, so the four never read as one grey block. */
+  readonly tone: { readonly fg: ColorToken; readonly bg: ColorToken };
   readonly onPress: () => void;
 }
+
+/** Shapes, by role — deliberately not one radius for everything. */
+const APPOINTMENT_RADIUS = 18;
+const TILE_RADIUS = 20;
 
 export function HomeScreen() {
   const theme = useTheme();
@@ -101,12 +109,14 @@ export function HomeScreen() {
       id: 'book',
       labelKey: 'home.action.book',
       icon: 'calendar',
+      tone: { fg: 'primary', bg: 'primarySubtle' },
       onPress: () => navigation.navigate('Booking', {}),
     },
     {
       id: 'find',
       labelKey: 'home.action.find',
       icon: 'search',
+      tone: { fg: 'secondary', bg: 'secondarySubtle' },
       onPress: () =>
         navigation.navigate('Tabs', { screen: 'DiscoverTab', params: { screen: 'DiscoverRoot' } }),
     },
@@ -114,6 +124,7 @@ export function HomeScreen() {
       id: 'messages',
       labelKey: 'home.action.messages',
       icon: 'message',
+      tone: { fg: 'info', bg: 'infoSubtle' },
       onPress: () =>
         navigation.navigate('Tabs', { screen: 'MessagesTab', params: { screen: 'MessagesRoot' } }),
     },
@@ -121,6 +132,7 @@ export function HomeScreen() {
       id: 'records',
       labelKey: 'home.action.records',
       icon: 'heart',
+      tone: { fg: 'success', bg: 'successSubtle' },
       onPress: () =>
         navigation.navigate('Tabs', {
           screen: 'ProfileTab',
@@ -135,36 +147,29 @@ export function HomeScreen() {
       onRefresh={() => void upcoming.refetch()}
       refreshing={upcoming.isRefetching}
     >
-      <View>
-        <Text variant="h1" {...headingA11y(greeting)}>
-          {greeting}
-        </Text>
-        <Text variant="bodySm" color="textTertiary">
-          {t('home.subtitle')}
-        </Text>
+      <View style={[styles.greetingRow, { columnGap: theme.space[3] }]}>
+        <View style={[styles.grow, { rowGap: theme.space[1] }]}>
+          <Text variant="h1" {...headingA11y(greeting)}>
+            {greeting}
+          </Text>
+          <Text variant="body" color="textSecondary">
+            {t('home.subtitle')}
+          </Text>
+        </View>
+        <HomeHeaderActions />
       </View>
 
-      {/* Above the fold, visually distinct, and it navigates. */}
-      <Card
-        tone="error"
-        testID="home-emergency-card"
-        onPress={() => navigation.navigate('Emergency')}
-        accessibilityLabel={t('emergency.help')}
-        accessibilityHint={t('emergency.entry.hint')}
-      >
-        <View style={[styles.row, { columnGap: theme.space[3] }]}>
-          <Icon name="alert" size={24} color="error" />
-          <View style={styles.grow}>
-            <Text variant="h3" color="error">
-              {t('emergency.help')}
-            </Text>
-            <Text variant="bodySm" color="textSecondary">
-              {t('emergency.entry.homeDetail')}
-            </Text>
-          </View>
-          <Icon name="forward" size={20} color="error" />
-        </View>
-      </Card>
+      {/*
+          Directly under the greeting (owner, 2026-12-11), so it is on
+          screen without scrolling. It opens the assistant's front page,
+          which offers the two assistants separately.
+        */}
+      <AssistantBanner
+        testID="home-assistant-card"
+        onPress={() =>
+          navigation.navigate('Tabs', { screen: 'HomeTab', params: { screen: 'AiHome' } })
+        }
+      />
 
       {/* ADR-048: non-blocking, and only once the server says "not linked". */}
       <LinkRecordBanner
@@ -234,18 +239,37 @@ export function HomeScreen() {
                       })
                 }
                 accessibilityHint={t('home.nextAppointment.hint')}
+                style={{
+                  borderRadius: APPOINTMENT_RADIUS,
+                  rowGap: theme.space[3],
+                }}
               >
                 <View style={[styles.row, { columnGap: theme.space[3] }]}>
                   <Avatar name={next.doctor.fullName} photoUrl={next.doctor.photoUrl} size={48} />
                   <View style={[styles.grow, { rowGap: theme.space[1] }]}>
-                    <Text variant="bodyStrong">
-                      {formatDateTime(next.startsAt, next.clinicTimezone)}
-                    </Text>
+                    <Text variant="bodyStrong">{doctorName}</Text>
                     <Text variant="bodySm" color="textSecondary">
-                      {doctorName} · {next.doctor.specialty}
+                      {next.doctor.specialty}
                     </Text>
                     <Text variant="caption" color="textTertiary">
                       {formatRelative(next.startsAt, { timeZone: next.clinicTimezone })}
+                    </Text>
+                  </View>
+                </View>
+                <View
+                  style={[
+                    styles.when,
+                    {
+                      backgroundColor: theme.colors.surfaceSunken,
+                      columnGap: theme.space[2],
+                      padding: theme.space[3],
+                    },
+                  ]}
+                >
+                  <Icon name="clock" size={16} color="primary" />
+                  <View style={[styles.grow, { rowGap: theme.space[1] }]}>
+                    <Text variant="label">
+                      {formatDateTime(next.startsAt, next.clinicTimezone)}
                     </Text>
                     {/* The server's hospital, never inferred (#41). */}
                     {next.hospital === null ? null : (
@@ -268,22 +292,35 @@ export function HomeScreen() {
                     )}
                   </View>
                 </View>
-                {/* The server's status, rendered verbatim. */}
-                <StatusBadge status={next.status} testID="home-next-appointment-status" />
               </Card>
             );
           }}
         </AsyncBoundary>
       </Section>
 
+      <Section title={t('home.quickActions')}>
+        <View style={[styles.tiles, { columnGap: theme.space[3], rowGap: theme.space[3] }]}>
+          {quickActions.map((action) => (
+            <QuickActionTile key={action.id} action={action} label={t(action.labelKey)} />
+          ))}
+        </View>
+      </Section>
+
       {/*
-        Below the next appointment and above the quick actions: what
-        happened is context for what to do next, and neither outranks the
-        one appointment a patient came to check. It renders nothing at
-        all when its feed cannot be read (BE-10, i.e. always in
-        production today) — `RecentActivity` carries why an absence beats
-        an error card here.
-      */}
+          Below the patient's own care: an announcement is the clinic
+          talking to everybody. Like `RecentActivity` it renders nothing
+          at all when it cannot be read (BE-11, i.e. always in production
+          today), and unlike it, nothing when the clinic has posted
+          nothing — `Announcements` carries why those two silences are
+          different.
+        */}
+      <Announcements />
+
+      {/*
+          What happened, last of the feeds. It renders nothing at all when
+          its feed cannot be read (BE-10, i.e. always in production today)
+          — `RecentActivity` carries why an absence beats an error card.
+        */}
       <RecentActivity
         onOpenAppointment={(appointmentId) =>
           navigation.navigate('Tabs', {
@@ -293,64 +330,73 @@ export function HomeScreen() {
         }
       />
 
-      {/*
-        Below the patient's own two sections and above the actions: an
-        announcement is the clinic talking to everybody, which never
-        outranks this patient's next appointment or what has just
-        happened to them. Like `RecentActivity` it renders nothing at all
-        when it cannot be read (BE-11, i.e. always in production today),
-        and unlike it, nothing when the clinic has posted nothing —
-        `Announcements` carries why those two silences are different.
-      */}
-      <Announcements />
-
-      {/*
-        Last of the cards: the assistants are an extra, and do not outrank
-        anything that shows the patient their own care. It opens the
-        assistant's front page, which offers the two assistants
-        separately; whether either is switched on is the server's answer
-        (503 while no provider is configured), given where a question is
-        asked rather than guessed here.
-      */}
-      <AiModeCard
-        testID="home-assistant-card"
-        icon="medora"
-        title={t('ai.home.title')}
-        body={t('ai.home.entry')}
-        hint={t('ai.home.entry.hint')}
-        onPress={() =>
-          navigation.navigate('Tabs', { screen: 'HomeTab', params: { screen: 'AiHome' } })
-        }
-      />
-
-      <Section title={t('home.quickActions')}>
-        <View style={[styles.actions, { columnGap: theme.space[3], rowGap: theme.space[3] }]}>
-          {quickActions.map((action) => (
-            <Button
-              key={action.id}
-              testID={`home-action-${action.id}`}
-              label={t(action.labelKey)}
-              icon={action.icon}
-              tone="secondary"
-              onPress={action.onPress}
-              style={styles.action}
-            />
-          ))}
-        </View>
-      </Section>
-
-      <Card tone="sunken">
+      <View
+        style={[
+          styles.note,
+          { borderStartColor: theme.colors.borderStrong, paddingStart: theme.space[3] },
+        ]}
+      >
         <Text variant="bodySm" color="textTertiary">
           {t('home.disclaimer')}
         </Text>
-      </Card>
+      </View>
     </Screen>
   );
 }
 
+/**
+ * A quick action: a tile, not a button. Its colour is its own (a tinted
+ * icon well), its surface floats on a soft shadow rather than a border,
+ * and its label sits under the icon so four of them read as a grid of
+ * places to go rather than four identical grey bars.
+ */
+function QuickActionTile({ action, label }: { action: QuickAction; label: string }) {
+  const theme = useTheme();
+  return (
+    <Pressable
+      testID={`home-action-${action.id}`}
+      onPress={action.onPress}
+      {...pressableA11y({ label })}
+      style={({ pressed }) => [
+        styles.tile,
+        {
+          backgroundColor: theme.colors.surface,
+          borderColor: theme.colors.border,
+          boxShadow: theme.scheme === 'dark' ? 'none' : '0px 4px 14px rgba(15, 23, 42, 0.07)',
+          padding: theme.space[4],
+          rowGap: theme.space[3],
+          transform: [{ scale: pressed ? 0.97 : 1 }],
+          opacity: pressed ? 0.9 : 1,
+        },
+      ]}
+    >
+      <View style={[styles.tileIcon, { backgroundColor: theme.colors[action.tone.bg] }]}>
+        <Icon name={action.icon} size={22} color={action.tone.fg} />
+      </View>
+      <Text variant="bodyStrong">{label}</Text>
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  action: { flexBasis: '45%', flexGrow: 1 },
-  actions: { flexDirection: 'row', flexWrap: 'wrap' },
+  greetingRow: { alignItems: 'flex-start', flexDirection: 'row' },
   grow: { flex: 1 },
+  note: { borderStartWidth: 3 },
   row: { alignItems: 'center', flexDirection: 'row' },
+  tile: {
+    borderRadius: TILE_RADIUS,
+    borderWidth: StyleSheet.hairlineWidth,
+    flexBasis: '45%',
+    flexGrow: 1,
+    minHeight: 104,
+  },
+  tileIcon: {
+    alignItems: 'center',
+    borderRadius: 14,
+    height: 44,
+    justifyContent: 'center',
+    width: 44,
+  },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap' },
+  when: { alignItems: 'center', borderRadius: 12, flexDirection: 'row' },
 });

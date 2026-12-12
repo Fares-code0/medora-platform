@@ -348,6 +348,21 @@ export const ar: Messages = {
     'لا يقدّم ميدورا استشارات طبية. لأي أمر عاجل اتصل بعيادتك. وفي حالة الطوارئ استخدم «مساعدة طارئة».',
   'home.activity.title': 'النشاط الأخير',
   'home.announcements.title': 'الإعلانات',
+  // The expanded Home header (2026-12-11 redesign). Notifications and
+  // settings are reachable from the header as well as from Profile.
+  'home.header.notifications': 'الإشعارات',
+  'home.header.notifications.hint': 'يفتح إشعاراتك',
+  'home.header.settings': 'الملف الشخصي والإعدادات',
+  'home.header.settings.hint': 'يفتح ملفك الشخصي وإعداداتك',
+  // The assistant banner — see en.ts for why these four topics.
+  'home.assistant.tag': 'ذكاء اصطناعي',
+  'home.assistant.cta': 'تحدّث مع مساعد ميدورا الذكي',
+  'home.assistant.topic.general': 'أسئلة صحية',
+  'home.assistant.topic.appointments': 'المواعيد',
+  'home.assistant.topic.tests': 'حالة الفحوصات',
+  'home.assistant.topic.insurance': 'التأمين',
+  // The floating assistant button on the main tabs.
+  'ai.fab.hint': 'يفتح مساعد ميدورا',
   'home.activity.empty.title': 'لم يحدث شيء بعد',
   'home.activity.empty.body': 'ستُدرج هنا المواعيد والنتائج والرسائل فور وصولها.',
   'home.activity.hint': 'يفتح الموعد',
@@ -1142,7 +1157,6 @@ export const ar: Messages = {
   'emergency.short': 'الطوارئ',
   'emergency.entry.hint': 'يفتح إرشادات الطوارئ. ولا يُجري مكالمة.',
   'emergency.entry.welcomeDetail': 'متاحة دون تسجيل الدخول، ودون اتصال بالإنترنت.',
-  'emergency.entry.homeDetail': 'ما يجب فعله، وبمن تتصل. تعمل دون اتصال بالإنترنت.',
   'emergency.entry.threadHint': 'الرسائل ليست رعاية عاجلة',
   'emergency.disclaimer':
     'ميدورا ليس خدمة طوارئ. لا أحد يراقب هذا التطبيق الآن. إذا كانت هذه حالة طارئة تهدد الحياة، فاتصل برقم الطوارئ المحلي فورًا.',

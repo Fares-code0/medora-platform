@@ -8,7 +8,11 @@ import { KeyboardAvoidingView, StyleSheet, View } from 'react-native';
 import { headingA11y } from '@/accessibility/a11y';
 import { isolate } from '@/accessibility/bidi';
 import { AsyncBoundary, Badge, Button, Icon, Input, Screen, Text } from '@/components';
-import { useKeyboardAvoidance } from '@/components/layout/screen-content';
+import {
+  ScreenBottomClearanceContext,
+  useBottomOverlayInset,
+  useKeyboardAvoidance,
+} from '@/components/layout/screen-content';
 import { useT, type MessageKey, useDateFormat } from '@/i18n';
 import type { MessagesStackParamList, RootStackParamList } from '@/navigation/routes';
 import { useNetworkStatus } from '@/network/NetworkProvider';
@@ -202,11 +206,16 @@ export function ThreadScreen({ route }: Props) {
   });
 
   const keyboardAvoidance = useKeyboardAvoidance();
+  // The floating tab bar draws over the bottom of the screen. The composer
+  // extends under it and keeps its controls above it; the message list
+  // above the composer needs no clearance of its own.
+  const bottomOverlay = useBottomOverlayInset();
 
   return (
     <KeyboardAvoidingView style={styles.fill} {...keyboardAvoidance}>
-      <Screen testID="thread-screen" padded>
-        {/*
+      <ScreenBottomClearanceContext.Provider value={0}>
+        <Screen testID="thread-screen" padded>
+          {/*
           The heading is outside the boundary — `A11Y_AUDIT` F-7.
 
           F-3 put a heading on this screen and put it in the success
@@ -218,36 +227,37 @@ export function ThreadScreen({ route }: Props) {
           conversation is known and falls back to the screen's own name
           before that.
         */}
-        <Text
-          variant="h2"
-          {...headingA11y(
-            conversation.data === undefined
-              ? t('nav.title.conversation')
-              : t('thread.a11y', { name: isolate(conversation.data.title) }),
-          )}
-        >
-          {conversation.data?.title ?? t('nav.title.conversation')}
-        </Text>
+          <Text
+            variant="h2"
+            {...headingA11y(
+              conversation.data === undefined
+                ? t('nav.title.conversation')
+                : t('thread.a11y', { name: isolate(conversation.data.title) }),
+            )}
+          >
+            {conversation.data?.title ?? t('nav.title.conversation')}
+          </Text>
 
-        <AsyncBoundary
-          testID="thread"
-          query={conversation}
-          isEmpty={(data) => data.messages.length === 0}
-          empty={{
-            icon: 'message',
-            title: t('thread.empty.title'),
-            body: t('thread.empty.body'),
-          }}
-        >
-          {(data) => (
-            <View style={{ rowGap: theme.space[3] }}>
-              {data.messages.map((message) => (
-                <MessageBubble key={message.id} message={message} />
-              ))}
-            </View>
-          )}
-        </AsyncBoundary>
-      </Screen>
+          <AsyncBoundary
+            testID="thread"
+            query={conversation}
+            isEmpty={(data) => data.messages.length === 0}
+            empty={{
+              icon: 'message',
+              title: t('thread.empty.title'),
+              body: t('thread.empty.body'),
+            }}
+          >
+            {(data) => (
+              <View style={{ rowGap: theme.space[3] }}>
+                {data.messages.map((message) => (
+                  <MessageBubble key={message.id} message={message} />
+                ))}
+              </View>
+            )}
+          </AsyncBoundary>
+        </Screen>
+      </ScreenBottomClearanceContext.Provider>
 
       <View
         style={[
@@ -256,6 +266,7 @@ export function ThreadScreen({ route }: Props) {
             backgroundColor: theme.colors.surface,
             borderTopColor: theme.colors.border,
             padding: theme.screenGutter,
+            paddingBottom: theme.screenGutter + bottomOverlay,
             rowGap: theme.space[2],
           },
         ]}

@@ -1,9 +1,17 @@
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+
 import Feather from '@expo/vector-icons/Feather';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
+import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { OfflineBanner } from '@/components';
+import {
+  ScreenBottomClearanceContext,
+  useKeyboardVisible,
+} from '@/components/layout/screen-content';
 import { AiChatScreen } from '@/features/ai/screens/AiChatScreen';
 import { AiConversationsScreen } from '@/features/ai/screens/AiConversationsScreen';
 import { AiHomeScreen } from '@/features/ai/screens/AiHomeScreen';
@@ -40,6 +48,13 @@ import { SupportScreen } from '@/features/support/screens/SupportScreen';
 import { useT, type TranslateFn } from '@/i18n';
 import { useTheme, type Theme } from '@/theme';
 
+import {
+  ASSISTANT_FAB_CLEARANCE,
+  ASSISTANT_FAB_GAP,
+  AssistantFab,
+  isAssistantFabHidden,
+} from './AssistantFab';
+import { FloatingTabBar, useFloatingTabBarFootprint } from './FloatingTabBar';
 import type {
   AppointmentsStackParamList,
   AppTabsParamList,
@@ -88,6 +103,8 @@ function HomeNavigator() {
         The assistant lives here rather than in a sixth tab — five is the
         platform maximum before labels truncate at 375pt, and a surface
         that is not connected to anything must not displace one that is.
+        It is reached from Home's banner and from the floating assistant
+        button on every main tab (`AssistantFab`, below).
         Two entry points, never merged: the general health assistant and
         the personal care assistant (ADR-050). The server answers 503
         until a provider is configured, and every screen says so.
@@ -102,7 +119,9 @@ function HomeNavigator() {
         component={AiConversationsScreen}
         options={({ route }) => ({
           title: t(
-            route.params.mode === 'personal' ? 'nav.title.assistantPersonal' : 'nav.title.assistantGeneral',
+            route.params.mode === 'personal'
+              ? 'nav.title.assistantPersonal'
+              : 'nav.title.assistantGeneral',
           ),
         })}
       />
@@ -111,7 +130,9 @@ function HomeNavigator() {
         component={AiChatScreen}
         options={({ route }) => ({
           title: t(
-            route.params.mode === 'personal' ? 'nav.title.assistantPersonal' : 'nav.title.assistantGeneral',
+            route.params.mode === 'personal'
+              ? 'nav.title.assistantPersonal'
+              : 'nav.title.assistantGeneral',
           ),
         })}
       />
@@ -307,86 +328,143 @@ export function AppTabs() {
   const { count: unread } = useUnreadCount();
   const unreadBadge = formatUnreadBadge(unread);
 
+  // The floating assistant button. The tab bar is the one place that
+  // sees which screen is focused inside which tab, so it reports that
+  // here (`ShellTabBar`), along with the navigation the button uses.
+  const [focusedScreen, setFocusedScreen] = useState<string | undefined>(undefined);
+  const tabNavigation = useRef<BottomTabBarProps['navigation'] | null>(null);
+  const keyboardVisible = useKeyboardVisible();
+  const tabBarFootprint = useFloatingTabBarFootprint();
+  const fabVisible = !keyboardVisible && !isAssistantFabHidden(focusedScreen);
+  // The tab bar floats over the screens (`FloatingTabBar`), so every
+  // screen reserves its footprint — less the home-indicator inset, which
+  // `useScreenContentStyle` already pads for — plus the assistant button's
+  // while it shows. Both hide with the keyboard, and so does the clearance.
+  const insets = useSafeAreaInsets();
+  const bottomClearance = keyboardVisible
+    ? 0
+    : Math.max(tabBarFootprint - insets.bottom, 0) + (fabVisible ? ASSISTANT_FAB_CLEARANCE : 0);
+  const openAssistant = useCallback(() => {
+    tabNavigation.current?.navigate('HomeTab', { screen: 'AiHome' });
+  }, []);
+
   return (
     <View style={styles.fill}>
       <OfflineBanner />
       {/* Advisory, so it sits with the offline banner rather than
           gating anything — W-06's `UpgradeGate` is the gate (W-07). */}
       <DeprecationBanner />
-      <Tabs.Navigator
-        screenOptions={{
-          headerShown: false,
-          tabBarActiveTintColor: theme.colors.primary,
-          tabBarInactiveTintColor: theme.colors.textTertiary,
-          tabBarStyle: {
-            backgroundColor: theme.colors.surface,
-            borderTopColor: theme.colors.border,
-          },
-          // Labels always visible: an icon-only tab bar is a memory test,
-          // and it is the first thing to fail for a screen-reader user.
-          tabBarShowLabel: true,
-        }}
-      >
-        <Tabs.Screen
-          name="HomeTab"
-          component={HomeNavigator}
-          options={{
-            title: t('nav.tab.home'),
-            tabBarIcon: ({ color, size }) => <TabIcon name="home" color={color} size={size} />,
-          }}
-        />
-        <Tabs.Screen
-          name="DiscoverTab"
-          component={DiscoverNavigator}
-          options={{
-            title: t('nav.tab.discover'),
-            tabBarIcon: ({ color, size }) => <TabIcon name="search" color={color} size={size} />,
-          }}
-        />
-        <Tabs.Screen
-          name="AppointmentsTab"
-          component={AppointmentsNavigator}
-          options={{
-            title: t('nav.tab.appointments'),
-            tabBarIcon: ({ color, size }) => <TabIcon name="calendar" color={color} size={size} />,
-          }}
-        />
-        <Tabs.Screen
-          name="MessagesTab"
-          component={MessagesNavigator}
-          options={{
-            title: t('nav.tab.messages'),
-            tabBarIcon: ({ color, size }) => <TabIcon name="message" color={color} size={size} />,
-          }}
-        />
-        <Tabs.Screen
-          name="ProfileTab"
-          component={ProfileNavigator}
-          options={{
-            title: t('nav.tab.profile'),
-            tabBarIcon: ({ color, size }) => <TabIcon name="user" color={color} size={size} />,
-            // `?? undefined` rather than the `null` `formatUnreadBadge`
-            // returns: React Navigation hides the badge for `undefined`
-            // and renders an empty dot for `null`.
-            tabBarBadge: unreadBadge ?? undefined,
-            // `Badge`'s subtle-background pairing is for a badge inside
-            // a themed surface; a tab-bar badge is a solid dot on the
-            // tab bar's own colour, so it takes the full-strength tone
-            // and `textInverse`, which inverts with the palette (white
-            // on #c0271f in light, near-black on #f0908a in dark).
-            tabBarBadgeStyle: {
-              backgroundColor: theme.colors.error,
-              color: theme.colors.textInverse,
-            },
-            // `tabBarBadge` is not announced by either screen reader, so
-            // the count has to reach the label or it does not exist for
-            // a VoiceOver user (S-02).
-            tabBarAccessibilityLabel: unreadTabLabel(t, unread),
-          }}
-        />
-      </Tabs.Navigator>
+      <ScreenBottomClearanceContext.Provider value={bottomClearance}>
+        <Tabs.Navigator
+          // The floating pill with the sliding capsule (`FloatingTabBar`):
+          // the same navigator and the same per-screen options, drawn
+          // differently. Its colours come from the theme, so the tint
+          // options the default bar read are not set here. Labels are
+          // always visible: an icon-only tab bar is a memory test, and it
+          // is the first thing to fail for a screen-reader user.
+          tabBar={(props) => (
+            <ShellTabBar
+              {...props}
+              onFocusedScreen={setFocusedScreen}
+              navigationRef={tabNavigation}
+            />
+          )}
+          screenOptions={{ headerShown: false }}
+        >
+          <Tabs.Screen
+            name="HomeTab"
+            component={HomeNavigator}
+            options={{
+              title: t('nav.tab.home'),
+              tabBarIcon: ({ color, size }) => <TabIcon name="home" color={color} size={size} />,
+            }}
+          />
+          <Tabs.Screen
+            name="DiscoverTab"
+            component={DiscoverNavigator}
+            options={{
+              title: t('nav.tab.discover'),
+              tabBarIcon: ({ color, size }) => <TabIcon name="search" color={color} size={size} />,
+            }}
+          />
+          <Tabs.Screen
+            name="AppointmentsTab"
+            component={AppointmentsNavigator}
+            options={{
+              title: t('nav.tab.appointments'),
+              tabBarIcon: ({ color, size }) => (
+                <TabIcon name="calendar" color={color} size={size} />
+              ),
+            }}
+          />
+          <Tabs.Screen
+            name="MessagesTab"
+            component={MessagesNavigator}
+            options={{
+              title: t('nav.tab.messages'),
+              tabBarIcon: ({ color, size }) => <TabIcon name="message" color={color} size={size} />,
+            }}
+          />
+          <Tabs.Screen
+            name="ProfileTab"
+            component={ProfileNavigator}
+            options={{
+              title: t('nav.tab.profile'),
+              tabBarIcon: ({ color, size }) => <TabIcon name="user" color={color} size={size} />,
+              // `?? undefined` rather than the `null` `formatUnreadBadge`
+              // returns: React Navigation hides the badge for `undefined`
+              // and renders an empty dot for `null`.
+              tabBarBadge: unreadBadge ?? undefined,
+              // `Badge`'s subtle-background pairing is for a badge inside
+              // a themed surface; a tab-bar badge is a solid dot on the
+              // tab bar's own colour, so it takes the full-strength tone
+              // and `textInverse`, which inverts with the palette (white
+              // on #c0271f in light, near-black on #f0908a in dark).
+              tabBarBadgeStyle: {
+                backgroundColor: theme.colors.error,
+                color: theme.colors.textInverse,
+              },
+              // `tabBarBadge` is not announced by either screen reader, so
+              // the count has to reach the label or it does not exist for
+              // a VoiceOver user (S-02).
+              tabBarAccessibilityLabel: unreadTabLabel(t, unread),
+            }}
+          />
+        </Tabs.Navigator>
+      </ScreenBottomClearanceContext.Provider>
+      {fabVisible ? (
+        <AssistantFab bottom={tabBarFootprint + ASSISTANT_FAB_GAP} onPress={openAssistant} />
+      ) : null}
     </View>
   );
+}
+
+/**
+ * `FloatingTabBar`, plus the two things the shell needs from inside the
+ * navigator: the name of the screen focused in the current tab
+ * (`undefined` for a stack's initial screen), and the tab navigation the
+ * assistant button navigates with.
+ */
+function ShellTabBar({
+  onFocusedScreen,
+  navigationRef,
+  ...props
+}: BottomTabBarProps & {
+  readonly onFocusedScreen: (name: string | undefined) => void;
+  readonly navigationRef: MutableRefObject<BottomTabBarProps['navigation'] | null>;
+}) {
+  const route = props.state.routes[props.state.index];
+  const focused = route === undefined ? undefined : getFocusedRouteNameFromRoute(route);
+
+  useEffect(() => {
+    navigationRef.current = props.navigation;
+  }, [navigationRef, props.navigation]);
+
+  useEffect(() => {
+    onFocusedScreen(focused);
+  }, [focused, onFocusedScreen]);
+
+  return <FloatingTabBar {...props} />;
 }
 
 /**

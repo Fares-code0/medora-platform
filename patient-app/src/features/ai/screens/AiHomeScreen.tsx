@@ -2,7 +2,8 @@ import { useNavigation, type NavigationProp } from '@react-navigation/native';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
-import { Icon, Screen, Section, Text } from '@/components';
+import { Screen, Section, Text } from '@/components';
+import { AiLauncherDisc } from '@/components/brand/MedoraAiGlass';
 import { useT } from '@/i18n';
 import type { HomeStackParamList, RootStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
@@ -49,7 +50,7 @@ export function AiHomeScreen() {
       <Screen testID="ai-home-screen">
         <View style={{ rowGap: theme.space[1] }}>
           <View style={[styles.row, { columnGap: theme.space[2] }]}>
-            <Icon name="medora" size={26} color="primary" />
+            <AiLauncherDisc size={32} />
             <Text variant="h1" style={styles.grow} {...headingA11y(title)}>
               {title}
             </Text>
