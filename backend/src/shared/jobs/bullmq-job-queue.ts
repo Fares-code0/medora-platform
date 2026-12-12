@@ -77,22 +77,30 @@ interface JobData {
 export const BROKER_START_WAIT_MS = 10_000;
 
 /**
- * The least time between computing an `every` scheduler's `startDate` and
- * the slot it names. Covers the few awaits between this computation and the
- * moment BullMQ reads its own clock (and an event-loop stall under load):
+ * The most time kept between computing an `every` scheduler's `startDate`
+ * and the slot it names. Covers the few awaits between this computation and
+ * the moment BullMQ reads its own clock (and an event-loop stall under load):
  * a start date BullMQ sees as past is replaced by its "now", which takes the
- * schedule off the epoch grid for good. Costs at most this much delay on
- * the first run after a deploy.
+ * schedule off the epoch grid for good. Never more than half the interval
+ * (`scheduleStartLeadMs`), so the first slot stays the next or the one
+ * after: every real sweep (minutes or more) gets the full second.
  */
 export const SCHEDULE_START_LEAD_MS = 1_000;
 
+/** The lead for one schedule: `SCHEDULE_START_LEAD_MS`, capped at half its interval. */
+export function scheduleStartLeadMs(schedule: JobSchedule): number {
+  return schedule.kind === 'every'
+    ? Math.min(SCHEDULE_START_LEAD_MS, Math.floor(schedule.ms / 2))
+    : SCHEDULE_START_LEAD_MS;
+}
+
 /**
  * The first slot of `schedule` on the shared epoch grid that is at least
- * `SCHEDULE_START_LEAD_MS` after `now` — always a grid point and always in
- * the future, so BullMQ keeps it (and every later run) on the grid.
+ * `scheduleStartLeadMs(schedule)` after `now`: always a grid point and
+ * always in the future, so BullMQ keeps it (and every later run) on the grid.
  */
 export function scheduleStartDate(schedule: JobSchedule, now: number): Date {
-  return nextRunAfter(schedule, new Date(now + SCHEDULE_START_LEAD_MS));
+  return nextRunAfter(schedule, new Date(now + scheduleStartLeadMs(schedule)));
 }
 
 /** Test seams only; production uses BullMQ's defaults and `BROKER_START_WAIT_MS`. */

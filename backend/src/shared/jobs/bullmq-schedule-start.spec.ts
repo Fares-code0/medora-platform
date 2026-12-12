@@ -52,7 +52,12 @@ vi.mock('bullmq', () => {
   return { Queue, Worker };
 });
 
-import { BullmqJobQueue, SCHEDULE_START_LEAD_MS, scheduleStartDate } from './bullmq-job-queue';
+import {
+  BullmqJobQueue,
+  SCHEDULE_START_LEAD_MS,
+  scheduleStartDate,
+  scheduleStartLeadMs,
+} from './bullmq-job-queue';
 import { InMemoryDeadLetterStore } from './dead-letter.store';
 import { JobMetricsService } from './job-metrics.service';
 import { JobRegistry } from './job-registry.service';
@@ -64,15 +69,22 @@ const EVERY = 400;
 const every: JobSchedule = { kind: 'every', ms: EVERY };
 
 describe('scheduleStartDate', () => {
+  it('caps the lead at half the interval, so a short schedule still starts within two slots', () => {
+    expect(scheduleStartLeadMs(every)).toBe(EVERY / 2);
+    expect(scheduleStartLeadMs({ kind: 'every', ms: 200 })).toBe(100);
+    expect(scheduleStartLeadMs(everyMinutes(15))).toBe(SCHEDULE_START_LEAD_MS);
+  });
+
   it('is always a grid point at least the lead time ahead, also just before a slot boundary', () => {
     const boundary = 1_797_058_004_000; // a multiple of 400
-    for (const before of [0, 1, 7, 12, 399, 400, 999, 1_000, 1_001]) {
+    const lead = scheduleStartLeadMs(every);
+    for (const before of [0, 1, 7, 12, 199, 200, 201, 399, 400, 999, 1_000, 1_001]) {
       const now = boundary - before;
       const start = scheduleStartDate(every, now).getTime();
 
       expect(start % EVERY, `now = boundary - ${String(before)}`).toBe(0);
-      expect(start - now).toBeGreaterThanOrEqual(SCHEDULE_START_LEAD_MS);
-      expect(start - now).toBeLessThanOrEqual(SCHEDULE_START_LEAD_MS + EVERY);
+      expect(start - now).toBeGreaterThanOrEqual(lead);
+      expect(start - now).toBeLessThanOrEqual(lead + EVERY);
     }
   });
 });
@@ -120,7 +132,9 @@ describe('BullmqJobQueue scheduler registration', () => {
     for (const upsert of fake.upserts) {
       expect(upsert.startDate, upsert.name).toBeDefined();
       // In the future when BullMQ reads its clock, so BullMQ keeps it ...
-      expect(upsert.startDate! - upsert.brokerNow, upsert.name).toBeGreaterThanOrEqual(SCHEDULE_START_LEAD_MS);
+      expect(upsert.startDate! - upsert.brokerNow, upsert.name).toBeGreaterThanOrEqual(
+        scheduleStartLeadMs(upsert.name.endsWith('-0') ? every : everyMinutes(15)),
+      );
     }
     // ... and on the grid of its schedule.
     expect(fake.upserts[0]!.startDate! % EVERY).toBe(0);
@@ -136,6 +150,6 @@ describe('BullmqJobQueue scheduler registration', () => {
 
     const [upsert] = fake.upserts;
     expect(upsert!.startDate! % EVERY).toBe(0);
-    expect(upsert!.startDate! - upsert!.brokerNow).toBeGreaterThanOrEqual(SCHEDULE_START_LEAD_MS);
+    expect(upsert!.startDate! - upsert!.brokerNow).toBeGreaterThanOrEqual(scheduleStartLeadMs(every));
   });
 });
