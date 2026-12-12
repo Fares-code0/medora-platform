@@ -565,7 +565,16 @@ export class AppointmentService {
 
       // D-05: the event in the move's own commit (the proposals and
       // requests it invalidates were superseded by `supersedePending`).
-      if (moved !== null) await this.publishWithin(tx, 'appointment.rescheduled', moved.row);
+      // The zone of `current.hospitalId`, resolved before the lock (#281):
+      // `publishWithin` uses it only for that same hospital, so no second
+      // pooled connection is needed while the lock is held. Any other
+      // hospital is still read as before.
+      if (moved !== null) {
+        await this.publishWithin(tx, 'appointment.rescheduled', moved.row, {
+          hospitalId: current.hospitalId,
+          timeZone,
+        });
+      }
 
       return { result: moved, previous: locked };
     }).catch((error: unknown) => {
