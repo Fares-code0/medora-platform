@@ -576,11 +576,21 @@ deployment defect.
 | `TRUST_PROXY` | From the real proxy topology (hop count or CIDR list; `true` is refused) | Verify before enabling the limit: `RATE_LIMITING.md`, "`TRUST_PROXY` - what the deployment must establish" |
 | `RATE_LIMIT_ENABLED` | `true` | After `TRUST_PROXY` is verified |
 | `REDIS_URL` | The shared Redis | The counters live there; if it is down the protected buckets fall back to per-instance memory, then 503 |
-| `RATE_LIMIT_MAX_INSTANCES` | An upper bound on processes serving one user in one window (pods + rolling-deploy surge), or leave unset and set `RATE_LIMIT_PROTECTED_FALLBACK=refuse` | Optional; owner decision on the values (#100). Unset in production logs a boot warning |
+| `RATE_LIMIT_MAX_INSTANCES` | An upper bound on processes serving one user in one window (pods + rolling-deploy surge), or leave unset and set `RATE_LIMIT_PROTECTED_FALLBACK=refuse` | Optional; **owner/Security decision pending** on partition versus refuse (#100). At most the smallest protected `*_MAX` (5 with the defaults, after #314), or boot fails. Unset in production logs a boot warning |
+| `METRICS_TOKEN` | A secret of 32+ characters | Without it `GET /api/v1/metrics` answers 404, so the rate-limit metrics cannot be scraped |
 
-The full behaviour (buckets, defaults, Redis-failure order, 429 and 503 bodies, metrics,
-checklist) is in [`RATE_LIMITING.md`](RATE_LIMITING.md). Nothing in this repository places a
-gateway limit in front of the API.
+Only `APP_ENV=production` forces the protected buckets on; in `staging` a flag left unset counts
+nothing, so set `RATE_LIMIT_ENABLED=true` there before a Redis or rate-limit drill. `RATE_LIMIT_ENABLED`
+accepts `true`, `false`, `1`, `0` only (anything else refuses boot). Boot never refuses for a missing
+flag, proxy setting or instance bound: the log warnings are the only signal.
+
+The operator procedure (required values, how to choose `TRUST_PROXY` from the topology, the two
+pending options for the Redis-outage fallback mode, the startup log events to check, the metrics
+and alerts, rollback and the post-deployment checklist) is
+[`RATE_LIMITING_RUNBOOK.md`](RATE_LIMITING_RUNBOOK.md). The full behaviour (buckets, defaults,
+Redis-failure order, 429 and 503 bodies) is in [`RATE_LIMITING.md`](RATE_LIMITING.md). Nothing in
+this repository places a gateway limit in front of the API, and nothing in it proves these values are
+set in production.
 
 ## Evidence
 

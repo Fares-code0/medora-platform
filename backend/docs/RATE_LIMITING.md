@@ -1,5 +1,10 @@
 # Rate limiting and the trusted proxy
 
+> **Operators:** the production runbook is [`RATE_LIMITING_RUNBOOK.md`](RATE_LIMITING_RUNBOOK.md)
+> (endpoint matrix, required variables, `TRUST_PROXY` choice, Redis outage options, startup log
+> events, metrics, rollback, post-deployment checklist). Nothing in this repository proves the
+> production settings are active.
+
 **Status: implemented and tested in the API; production IP-based behaviour is PENDING
 deployment-proxy verification.** The per-client (address) limit ships **disabled**
 (`RATE_LIMIT_ENABLED=false`) and the API trusts **no** forwarded header (`TRUST_PROXY` empty)
@@ -26,10 +31,15 @@ OTP codes across challenges. It covers, as one shared allowance per client addre
 
 `POST /auth/register`, `/auth/login`, `/auth/otp/verify`, `/auth/otp/recovery`, `/auth/otp/resend`,
 `/auth/forgot-password`, `/auth/reset-password`, `/auth/verify-email`,
-`/auth/verification/resend`, `/auth/admin-invitations/accept`, `/auth/admin-invitations/activate`.
+`/auth/verification/resend`, `/auth/admin-invitations/accept`, `/auth/admin-invitations/activate`,
+and (authenticated, but still counted per address, before authentication) `POST /me/patient-link/code`.
 
-Not covered, deliberately: `/auth/refresh` (bound to a token the client already holds, and
-called routinely by the web client) and every authenticated route.
+Not covered by the address limit, deliberately: `/auth/refresh` (bound to a token the client already
+holds, and called routinely by the web client). Authenticated routes are limited only where a
+per-user bucket is declared (the next sections); every other authenticated route, including the
+password, two-factor, export, upload, search and messaging routes, has **no rate limiter**. The
+full list, with the test that pins it, is in the runbook's endpoint matrix
+(`src/shared/rate-limit/rate-limit-route-inventory.spec.ts`).
 
 Past the limit the API answers **429 `rate_limited`** with `Retry-After` (seconds until the
 window resets), in the API §0.3 envelope. A fixed window per client: the first request starts
@@ -153,11 +163,16 @@ account by `patient_ai_thread` (above).
 | `RATE_LIMIT_PATIENT_BOOKING_MAX` / `_WINDOW_SECONDS` | *(unset)* | **Retired**: accepted, ignored, boot warning if set |
 | `RATE_LIMIT_ACCOUNT_LINK_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `account_link`, per staff account |
 | `RATE_LIMIT_PATIENT_AI_THREAD_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `patient_ai_thread`, per patient account (pending Security/owner confirmation) |
-| `RATE_LIMIT_MAX_INSTANCES` | *(unset = 1)* | 1..64. Per-instance share `floor(max / N)` of every protected bucket while Redis is down; must be `<=` each protected `*_MAX` or boot fails |
+| `RATE_LIMIT_MAX_INSTANCES` | *(unset = 1)* | 1..64. Per-instance share `floor(max / N)` of every protected bucket while Redis is down; must be `<=` each protected `*_MAX` or boot fails (so at most 5 with the default maxima) |
 | `RATE_LIMIT_PROTECTED_FALLBACK` | `partition` | `refuse` = fail closed: protected buckets answer 503 while only memory can count |
 | `RATE_LIMIT_AI_DOCTOR_MAX` | `20` | Doctor assistant sends per window per clinician account (`ai_doctor`) |
 | `RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS` | `60` | `ai_doctor` window length |
 | `AI_DOCTOR_MAX_CONCURRENT_GENERATIONS` | `2` | Doctor assistant streams one account may hold open at once, per instance |
+
+Only `APP_ENV=production` forces the protected buckets on. `APP_ENV=staging` runs the production
+configuration rules but not this one: with the flag unset a staging deployment counts nothing and
+opens no Redis connection, so a rate-limit or Redis-outage drill in staging needs
+`RATE_LIMIT_ENABLED=true`.
 
 The numbers are **guardrails, not product rules** — no document states them, the same footing
 as the upload limits in `file-policy.ts`. Twenty a minute is well above what one person signing
@@ -188,8 +203,11 @@ header.
 4. Then set `TRUST_PROXY`, deploy, and confirm from outside: a request's audit row shows the
    real client address, and two clients behind the same proxy are counted separately.
 5. Only then set `RATE_LIMIT_ENABLED=true`. At boot the API logs the limit, and **warns** if
-   it is on while `TRUST_PROXY` is unset (correct only with no proxy in front). In production
-   it also **warns** if the flag is off (`event=rate_limit_general_disabled`).
+   it is on while `TRUST_PROXY` is unset (correct only with no proxy in front). That proxy
+   warning is emitted **only while the flag is on**: with the flag off and `TRUST_PROXY` unset
+   behind a load balancer nothing warns, and audit rows record the balancer's address. In
+   production the API also **warns** if the flag is off (`event=rate_limit_general_disabled`).
+   Production boot never refuses for a missing flag, proxy setting or instance bound.
 6. Set `RATE_LIMIT_MAX_INSTANCES` to an upper bound on the processes that can serve one user in
    one window (pods plus rolling-deploy surge), or `RATE_LIMIT_PROTECTED_FALLBACK=refuse`;
    the production values are an owner decision (#100).
@@ -208,9 +226,11 @@ failure the disabled default prevents.
 | Over HTTP: 429 + `Retry-After`; one allowance across routes; **forged `X-Forwarded-For` ignored by default**; `/health` and `/auth/refresh` not limited; with a trusted proxy, clients counted separately and a forged left-hand entry changes nothing | `test/rate-limit.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
 | `ai_doctor`: per user, own max/window, 429 past it, fails open when no store counts, not forced in production | `src/shared/rate-limit/rate-limit.guard.spec.ts` (fake counter) | Passing |
 | `ai_doctor` over HTTP: 429 + `Retry-After` before generating, another doctor from the same address unaffected, 401 not charged; a second concurrent stream 429 with nothing written, slot freed on disconnect | `test/ai-doctor-limits.e2e-spec.ts` — needs PostgreSQL and Redis; fake AI gateway | Passing |
+| Which routes carry which bucket, and that the listed sensitive routes carry none | `src/shared/rate-limit/rate-limit-route-inventory.spec.ts` (decorator metadata, no database) | Passing |
 | Boot notices: production with the flag off warns, other environments only log, TRUST_PROXY warning kept, no secret in the text | `src/shared/rate-limit/rate-limit-boot.spec.ts`, `src/config/env.spec.ts` | Passing |
 | `patient_ai_thread`: per user, own window, protected (production, 503), not charged to `patient_ai` | `src/shared/rate-limit/rate-limit.guard.spec.ts` | Passing |
 | `patient_ai_thread` over HTTP: create and delete 429 + `Retry-After`, per-user isolation, 401 not charged, send bucket not spent | `test/rate-limit-patient-ai.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
+| `account_link` and `patient_ai` limits over HTTP | No HTTP test exists (unit level only) | **Gap** |
 | **The production proxy's real `X-Forwarded-For` behaviour** | Only on the deployment, per the checklist above | **NOT VERIFIED — pending** |
 
 ## Open decision: protect the AI send buckets (#269, #249)
@@ -223,4 +243,7 @@ Once a model provider is configured (#73), every send is a billable call, and `p
 | A. Require `RATE_LIMIT_ENABLED=true` in production (DevOps checklist, boot `warn` already added) | No code change; also turns on the per-address `auth` limit | Depends on a verified `TRUST_PROXY` |
 | B. Make `ai_doctor` protected, and make `patient_ai` per-account and protected | Enforced with the flag unset; 503 when no counter can answer | Changes two existing, intentionally fail-open contracts and their specs (`rate-limit.guard.spec.ts` "is not protected", `memory-rate-limiter.spec.ts`); `patient_ai` is address-keyed today, and forcing an address-keyed bucket behind an unverified proxy would throttle everyone together |
 
-Not done here because B changes assertions of existing tests. Owner: Security/Backend.
+Not done here because B changes assertions of existing tests. Owner: Security/Backend. The
+options, with a labelled recommendation, are in the runbook, section 8. The related decision on
+the Redis-outage fallback mode (`partition` or `refuse`) is in runbook section 3.1; both decisions
+are pending.
