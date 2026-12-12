@@ -14,6 +14,8 @@ If the owner creates staging (#149), this record is completed exactly like
 
 Staging must boot with `APP_ENV=staging`. Its boot checks (ADR-056) refuse an unsafe configuration.
 
+Trade-offs and the recommendation: `audit-reports/2026-12-12-issue-235-production-readiness.md` §2 and decision D2.
+
 If the owner decides **not** to create staging before production, record 3 (a restored copy inside the
 production boundary) is the substitute rehearsal, and that decision is recorded here:
 

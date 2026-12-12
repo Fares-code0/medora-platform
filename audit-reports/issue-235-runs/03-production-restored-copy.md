@@ -3,6 +3,12 @@
 **Status: ⏳ AWAITING the owner. No production database has been identified, and no access or approval exists.**
 Nothing below has been run.
 
+> **Applies only if a production database with data exists (decision D1, case B).** The repository shows no deployed
+> backend and no production database. If none exists, this record is completed as *not applicable: the first
+> production database is a fresh deploy, which CI verifies on every run*.
+> **Copy-paste command sequence and expected results:** `audit-reports/2026-12-12-issue-235-production-readiness.md` §3.
+> Since record 02b, the runner also runs the GHP, soft-delete partial uniques and queue ticket pre-apply checks, and it exits 1 on any FAIL.
+
 **Purpose:** validate the pre-apply checks on real data, measure the real `db:deploy` duration (for the
 window), and rehearse the post-apply check and smoke test, all without exporting patient data. The
 runner reads no patient data and prints the ledger, pass/fail lines, catalog facts and counts.

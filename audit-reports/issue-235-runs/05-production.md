@@ -3,6 +3,9 @@
 **Status: ⏳ AWAITING the owner. Not identified, not accessed, not approved.**
 Nothing has been inspected or applied. This is the record the operator completes during the approved window.
 
+> The full plan is in `audit-reports/2026-12-12-issue-235-production-readiness.md` §4: backup verification, the migration order with locking per migration, the window, the roles, the post-deployment checks and rollback.
+> **Case A** (no production database yet; decision D1): this record is the **go-live run**. The deploy is a fresh one, record 03 is not applicable, and every other step below applies.
+
 ## Prerequisites
 - [ ] The production database is identified: host and provider, PostgreSQL version (#267), owner role, runtime role, application build.
 - [ ] Record 3 (restored copy) complete. Its `db:deploy` duration sets the window.

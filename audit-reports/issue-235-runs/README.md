@@ -1,15 +1,16 @@
 # #235: deployment verification records, per environment
 
 One record per environment. **#235 stays open until every required environment's record is complete.**
-Status as of 2026-12-12 (`main` `c225e1ec`).
+Status as of 2026-12-12 (`main` `e1f74cab`). Production readiness, the staging assessment, the deployment and rollback plan, and the decisions needed: `audit-reports/2026-12-12-issue-235-production-readiness.md`.
 
 | # | Environment | Record | Status | Blocked on |
 |---|---|---|---|---|
 | 1 | CI (clean deploy on every run) | [01-ci.md](01-ci.md) | ✅ **Verified** on each run; evidence for `c225e1ec` | — |
 | 2 | Local rehearsal (disposable PostgreSQL 19) | [02-local-rehearsal.md](02-local-rehearsal.md) | ✅ **Complete** | — |
-| 3 | Restored copy of production, inside the production boundary | [03-production-restored-copy.md](03-production-restored-copy.md) | ⏳ **Awaiting** | Owner: does a production database exist? Approval, operator, isolated instance |
-| 4 | Staging | [04-staging.md](04-staging.md) | ⛔ **Not available** | No staging environment exists (#149) |
-| 5 | Production | [05-production.md](05-production.md) | ⏳ **Awaiting** | Owner: environment identity, access, approval, window, rollback owner; record 3 first |
+| 2b | Local rehearsal on the latest `main`, operator sequence: runner `pre`, `db:deploy`, runner `post`, application-role smoke test | [02b-local-rehearsal-latest-main.md](02b-local-rehearsal-latest-main.md) | ✅ **Complete** (602 runtime-role tests passed on the upgraded database) | — |
+| 3 | Restored copy of production, inside the production boundary | [03-production-restored-copy.md](03-production-restored-copy.md) | ⏳ **Awaiting** | **D1**: does a production database exist? (No evidence that one does.) If yes: **D3** approval, operator, isolated instance. If no: not applicable (fresh database) |
+| 4 | Staging | [04-staging.md](04-staging.md) | ⛔ **Not available** | No staging environment exists (#149). **D2**: rely on record 3, or on the fresh-database argument, or create staging |
+| 5 | Production | [05-production.md](05-production.md) | ⏳ **Awaiting** | **D1, D5–D8**: environment identity, access, approval, window, operator, rollback owner, backup. In case A this is the go-live run |
 
 Requirements that apply to every target environment (from #235 and `DATABASE_ROLES.md` §5):
 
