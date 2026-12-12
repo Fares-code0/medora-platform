@@ -332,7 +332,7 @@ Rehearsed 2026-11-28 (WS-F): both paths preserved catalog and rows.
    `fsync`, `full_page_writes` on.
 3. Owner role not SUPERUSER; runtime role per §4; audit maintenance role; harden-database.sql.
 4. Backups per §2/§3 configured and one restore drill passed **before** go-live.
-5. Deploy: verified backup → `PGOPTIONS='-c lock_timeout=5s' npm run db:deploy` (owner URL) →
+5. Deploy: verified backup → `PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm run db:deploy` (owner URL) →
    provision scripts → signing key → `preflight.sql` exit 0 → start the application (whose own boot
    check refuses an unsafe runtime role).
 6. Monitoring and alerts of §9 in place; on-call knows §5 and §7.

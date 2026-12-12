@@ -69,7 +69,7 @@ sed -e "s/__RUNTIME_ROLE__/$RUNTIME_ROLE/g" -e "s/__OWNER_ROLE__/$OWNER_ROLE/g" 
 OWNER_URL="$COPY_URL" bash prisma/roles/verify-patient-scope-deploy.sh pre | tee copy-pre.txt
 DATABASE_URL="$COPY_URL" npx prisma migrate status | tee copy-status-before.txt
 # 4. Timed deploy (this is the measurement for the window)
-time (PGOPTIONS='-c lock_timeout=5s' DATABASE_URL="$COPY_URL" npm run db:deploy) 2>&1 | tee copy-deploy.txt
+time (PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' DATABASE_URL="$COPY_URL" npm run db:deploy) 2>&1 | tee copy-deploy.txt
 psql "$COPY_URL" -XAt -c "select migration_name, round(extract(epoch from finished_at-started_at)*1000) as ms
   from _prisma_migrations where started_at > now() - interval '1 day' order by ms desc limit 10" | tee copy-timings.txt
 # 5. Re-provision the runtime role, then the post-apply checks (read-only)
@@ -168,6 +168,14 @@ From a pre-#85 database, these 48 are pending. The ones that matter for the wind
 | Lock timeouts (`55P03`) during the deploy | The migration aborted cleanly. Wait for or terminate the blocking session, then redeploy | operator |
 
 ## 5. Decisions that need you
+
+**Owner decision, 2026-12-12: no production infrastructure at this stage.** No production database will be created,
+no backend deployed, and no migration applied to any production environment until the whole application has passed
+integration testing and staging validation. The sequence is: development → database and backend integration →
+frontend and patient-app integration → full-system testing → staging → security and acceptance testing →
+production → go-live. 
+That settles **D1** for this phase (no production database exists, and none will be created now) and defers
+D2–D8 to the staging and production phases. **D9:** #235 stays open.
 
 Each decision is separate. **R** is my recommendation.
 

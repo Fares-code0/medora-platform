@@ -26,7 +26,7 @@
 - Decision to proceed: <yes/no, by whom>
 
 ## 2. Deploy
-- Command: `PGOPTIONS='-c lock_timeout=5s' npm run db:deploy` (owner)
+- Command: `PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm run db:deploy` (owner)
 - Started / finished: <times>; duration: <s>
 - Output:
   ```

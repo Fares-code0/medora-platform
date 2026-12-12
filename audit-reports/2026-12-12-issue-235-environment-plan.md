@@ -42,7 +42,7 @@ staging (or a restored copy, §5) has passed.
 | 2 | Restored-copy rehearsal (§5): runner `pre`, timed `db:deploy`, runner `post`, smoke | operator, inside the boundary | the copy only |
 | 3 | Verified backup (§4) | operator | no |
 | 4 | Maintenance window opens (§6) | — | — |
-| 5 | `PGOPTIONS='-c lock_timeout=5s' npm run db:deploy` (owner) | operator | **yes**: the migrations |
+| 5 | `PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm run db:deploy` (owner) | operator | **yes**: the migrations |
 | 6 | Re-run `provision-runtime-role.sql` (also applies #274 / #303 once merged) | operator | yes (grants) |
 | 7 | `verify-patient-scope-deploy.sh post` | operator | no |
 | 8 | Runtime-role smoke test (§7) | operator | test account only |

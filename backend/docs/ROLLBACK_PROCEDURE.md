@@ -89,7 +89,12 @@ was written so the old code runs against the new schema.
 
 ## 4. Data-backup prerequisites — open items
 
-**No backup pipeline exists in this repository.** Two roadmap items own it, and neither is done:
+**No backup pipeline exists in this repository.** A manual procedure and drill tooling do exist:
+`docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md` (logical backup §2, PITR §3, restore §5, post-restore
+verification §6, scheduled drill §10) and `backend/prisma/ops/restore-drill.sh`. That drill has been run on
+disposable databases only: on 2026-11-28, and on 2026-12-12 for databases upgraded to the current migrations
+(`audit-reports/2026-12-12-database-workstream-completion.md`). Neither has been run against a real
+environment's backup, because none exists. Two roadmap items own the automation, and neither is done:
 
 - **M24.5** — backup endpoints. `POST` (manual backup) and `POST …/{id}/restore` are not implemented
   (they answer 501).

@@ -1,6 +1,20 @@
 # #235: deployment verification records, per environment
 
 One record per environment. **#235 stays open until every required environment's record is complete.**
+
+> **Owner decision, 2026-12-12: no production infrastructure at this stage.** No production database will be created,
+> no backend deployed, and no migration applied to any production environment until the whole application has passed
+> integration testing and staging validation. The sequence is: development → database and backend integration →
+> frontend and patient-app integration → full-system testing → staging → security and acceptance testing →
+> production → go-live. 
+> So records 03–05 are **deferred to their project phase**. They are not failed, and not complete.
+
+| Category | Records |
+|---|---|
+| **Completed offline verification** | 01 (CI), 02 and 02b (local rehearsals), the restore drills (`audit-reports/2026-12-12-database-workstream-completion.md` §4) |
+| **Remaining, needs staging** | 04: the full operator sequence on staging, with the application and infrastructure |
+| **Remaining, needs production** | 03 (only if production holds data by then), 05 |
+| **Go-live requirements** | 05 completed: verified backup, runner `pre`, `db:deploy`, runtime role, runner `post`, smoke test, sign-off |
 Status as of 2026-12-12 (`main` `e1f74cab`). Production readiness, the staging assessment, the deployment and rollback plan, and the decisions needed: `audit-reports/2026-12-12-issue-235-production-readiness.md`.
 
 | # | Environment | Record | Status | Blocked on |
