@@ -45,8 +45,9 @@ function setup(scope: AdminScope) {
     softDeleteResource: vi.fn().mockResolvedValue(1),
     resourceById: vi.fn().mockResolvedValue(null),
     departmentExists: vi.fn().mockResolvedValue(1),
-    hospitalExists: vi.fn().mockResolvedValue(1),
   };
+  // The hospital-existence answer the real helper reads (`hospital.count`).
+  const hospitalCount = vi.fn().mockResolvedValue(1);
   const scopes = {
     scopeOf: vi.fn().mockResolvedValue(scope),
     requireHospitalAdmin: vi.fn(() =>
@@ -62,13 +63,13 @@ function setup(scope: AdminScope) {
   };
   // The real helper over the same scope, audit sink and hospital-existence answer.
   const prisma = {
-    db: { hospital: { count: () => repo.hospitalExists() as Promise<number> } },
+    db: { hospital: { count: () => hospitalCount() as Promise<number> } },
   } as unknown as PrismaService;
   const service = new DirectoryService(
     repo as unknown as DirectoryRepository,
     new HospitalOperationalAccess(scopes as unknown as AdminScopeService, prisma, audit),
   );
-  return { service, repo, events };
+  return { service, repo, events, hospitalCount };
 }
 
 async function statusOf(promise: Promise<unknown>): Promise<number | 'ok'> {
@@ -120,8 +121,8 @@ describe('DirectoryService — room and resource lists', () => {
   });
 
   it('gives a Platform Admin naming an unknown hospital an empty list, still audited without the foreign key', async () => {
-    const { service, repo, events } = setup({ kind: 'platform' });
-    repo.hospitalExists.mockResolvedValue(0);
+    const { service, repo, events, hospitalCount } = setup({ kind: 'platform' });
+    hospitalCount.mockResolvedValue(0);
     expect(await service.listRooms(actor, { hospitalId: HOSPITAL_B })).toEqual([]);
     expect(repo.listRooms).not.toHaveBeenCalled();
     expect(events).toHaveLength(1);
