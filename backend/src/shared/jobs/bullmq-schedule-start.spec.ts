@@ -24,6 +24,10 @@ const fake = vi.hoisted(() => ({
 
 vi.mock('bullmq', () => {
   class Queue {
+    on(): this {
+      return this;
+    }
+
     async waitUntilReady(): Promise<void> {
       // Simulate the time spent waiting for Redis (an outage at boot, or a
       // slow connection on a loaded machine).
