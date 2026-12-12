@@ -151,6 +151,7 @@ export class PlatformUserRepository {
     data: { readonly roleId?: string | undefined; readonly status?: UserStatus | undefined },
   ): Promise<PlatformUserRow & { readonly adminScopesEnded: number }> {
     return this.prisma.$transaction(async (tx) => {
+      // eslint-disable-next-line local/soft-delete-write-where -- the admin service loads the target through a filtered read first; no application path writes users.deleted_at
       const updated = await tx.user.update({
         where: { id: userId },
         data: {

@@ -441,7 +441,7 @@ export class PatientRepository {
     if (expectedUpdatedAt !== undefined) {
       return this.prisma.$transaction(async (tx) => {
         const moved = await tx.patient.updateMany({
-          where: { id: patientId, updatedAt: expectedUpdatedAt },
+          where: { id: patientId, updatedAt: expectedUpdatedAt, deletedAt: null },
           data: patientData(data, actorId),
         });
         if (moved.count === 0) return null;
@@ -449,6 +449,7 @@ export class PatientRepository {
       });
     }
 
+    // eslint-disable-next-line local/soft-delete-write-where -- the service resolves the patient through the filtered requireReachable first, so a removed chart already answered 404
     return this.prisma.db.patient.update({
       where: { id: patientId },
       data: patientData(data, actorId),
@@ -465,6 +466,7 @@ export class PatientRepository {
    * would be orphaned by a delete.
    */
   async deactivate(patientId: string, actorId: string): Promise<void> {
+    // eslint-disable-next-line local/soft-delete-write-where -- the service resolves the patient through the filtered requireReachable first, so a removed chart already answered 404
     await this.prisma.db.patient.update({
       where: { id: patientId },
       data: {
@@ -698,7 +700,7 @@ export class PatientRepository {
     if (!UUID.test(alertId)) return null;
 
     const moved = await this.prisma.db.patientClinicalAlert.updateMany({
-      where: { id: alertId, patientId: scope.patientId, hospitalId: scope.hospitalId },
+      where: { id: alertId, patientId: scope.patientId, hospitalId: scope.hospitalId, deletedAt: null },
       data: {
         ...(data.severity === undefined ? {} : { severity: data.severity }),
         ...(data.message === undefined ? {} : { message: data.message }),

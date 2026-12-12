@@ -163,6 +163,7 @@ export class HospitalAdminRepository {
   }
 
   updateHospital(id: string, data: Prisma.HospitalUpdateInput): Promise<HospitalRow> {
+    // eslint-disable-next-line local/soft-delete-write-where -- hospitals, clinics, locations and departments are deactivated by status, never soft-deleted by the application, and the service resolves the row through a filtered read first
     return this.prisma.db.hospital.update({ where: { id }, data, select: HOSPITAL });
   }
 
@@ -200,6 +201,7 @@ export class HospitalAdminRepository {
   }
 
   updateClinic(id: string, data: Prisma.ClinicUpdateInput): Promise<ClinicRow> {
+    // eslint-disable-next-line local/soft-delete-write-where -- hospitals, clinics, locations and departments are deactivated by status, never soft-deleted by the application, and the service resolves the row through a filtered read first
     return this.prisma.db.clinic.update({ where: { id }, data, select: CLINIC });
   }
 
@@ -240,6 +242,7 @@ export class HospitalAdminRepository {
   }
 
   updateLocation(id: string, data: Prisma.HospitalLocationUpdateInput): Promise<LocationRow> {
+    // eslint-disable-next-line local/soft-delete-write-where -- hospitals, clinics, locations and departments are deactivated by status, never soft-deleted by the application, and the service resolves the row through a filtered read first
     return this.prisma.db.hospitalLocation.update({ where: { id }, data, select: LOCATION });
   }
 
@@ -285,6 +288,7 @@ export class HospitalAdminRepository {
   }
 
   updateDepartment(id: string, data: Prisma.HospitalDepartmentUncheckedUpdateInput): Promise<DepartmentRow> {
+    // eslint-disable-next-line local/soft-delete-write-where -- hospitals, clinics, locations and departments are deactivated by status, never soft-deleted by the application, and the service resolves the row through a filtered read first
     return this.prisma.db.hospitalDepartment.update({ where: { id }, data, select: DEPARTMENT });
   }
 }

@@ -188,11 +188,13 @@ export class SelfProfileRepository {
     };
 
     if (input.within === undefined) {
+      // eslint-disable-next-line local/soft-delete-write-where -- the caller's own doctor profile, resolved through a filtered read in this request
       await this.prisma.db.doctor.update({ where: { id: input.doctorId }, data });
       return;
     }
     const within = input.within;
     await this.prisma.$transaction(async (tx) => {
+      // eslint-disable-next-line local/soft-delete-write-where -- the caller's own doctor profile, resolved through a filtered read in this request
       await tx.doctor.update({ where: { id: input.doctorId }, data });
       await within(tx);
     });
@@ -245,6 +247,7 @@ export class SelfProfileRepository {
         select: { id: true },
       });
 
+      // eslint-disable-next-line local/soft-delete-write-where -- the caller's own doctor profile, resolved through a filtered read in this request
       await tx.doctor.update({
         where: { id: input.doctorId },
         data: { photoUrl: file.id, ...(actor === null ? {} : { updatedBy: actor }) },

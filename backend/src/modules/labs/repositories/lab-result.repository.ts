@@ -125,6 +125,7 @@ export class LabResultRepository {
           deletedAt: null,
         } satisfies Prisma.LabResultUncheckedUpdateInput;
 
+        // eslint-disable-next-line local/soft-delete-write-where -- re-entering an analyte deliberately revives a removed result (the update data sets deletedAt: null)
         await tx.labResult.upsert({
           where: {
             labOrderId_analyte: { labOrderId: input.orderId, analyte: result.analyte },

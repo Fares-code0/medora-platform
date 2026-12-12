@@ -565,6 +565,7 @@ export class RecordRepository {
       });
       if (updatedAt.getTime() !== input.expectedUpdatedAt.getTime()) throw new VersionConflict();
 
+      // eslint-disable-next-line local/soft-delete-write-where -- lockForWrite above took the row FOR NO KEY UPDATE with deleted_at IS NULL in this transaction
       await tx.medicalRecord.update({
         where: { id: input.recordId },
         data: {
@@ -630,6 +631,7 @@ export class RecordRepository {
         where: {
           id: input.recordId,
           status: input.from,
+          deletedAt: null,
           ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
         },
         data: {
@@ -764,6 +766,7 @@ export class RecordRepository {
         select: { hospitalId: true },
       });
       if (owner.hospitalId !== null && file.hospitalId === null) {
+        // eslint-disable-next-line local/soft-delete-write-where -- the file was read live (deletedAt: null) earlier in this transaction; this only adopts it into the record's hospital
         await tx.file.update({ where: { id: input.fileId }, data: { hospitalId: owner.hospitalId } });
       } else if (owner.hospitalId !== null && file.hospitalId !== owner.hospitalId) {
         throw new UploadUnavailable();
@@ -852,7 +855,7 @@ export class RecordRepository {
   ): Promise<boolean> {
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.recordNote.updateMany({
-        where: { id: noteId, recordId, signed: false },
+        where: { id: noteId, recordId, signed: false, deletedAt: null },
         data: { signed: true, signedAt: new Date() },
       });
       if (updated.count === 0) return false;
@@ -1106,6 +1109,7 @@ async function writeChildren(
   }
 
   if (children.treatmentPlan !== undefined) {
+    // eslint-disable-next-line local/soft-delete-write-where -- a record edit replaces the whole treatment plan by design, hard-deleting every existing item as it always has; the application never soft-deletes plan items (see SOFT_DELETE_WRITE_AUDIT.md)
     if (replace) await tx.recordTreatmentPlanItem.deleteMany({ where: { recordId } });
 
     for (const [position, text] of children.treatmentPlan.entries()) {
@@ -1156,6 +1160,7 @@ async function writeChildren(
     }
 
     for (const allergy of children.allergies) {
+      // eslint-disable-next-line local/soft-delete-write-where -- re-adding an allergen deliberately revives its removed row (the update data sets deletedAt: null)
       await tx.recordAllergy.upsert({
         where: { recordId_allergen: { recordId, allergen: allergy.allergen } },
         create: {
