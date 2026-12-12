@@ -48,9 +48,31 @@ on:
   # against a base outside the filter would receive no validation at all.
   pull_request:
 
+# Nothing here writes to the repository, a pull request or a registry:
+# the jobs check out the code, run suites against service containers and
+# build a throwaway local image, and no step uses a secret or the token
+# beyond `actions/checkout`, which needs only `contents: read`. Without
+# this block the token takes the repository's default, which can be
+# read-write.
+permissions:
+  contents: read
+
+# A pull request or task branch keeps one run per ref, and a new push
+# cancels the previous one: only the newest tree is worth testing.
+#
+# A push to `main` must NOT work that way (#266). Each push run's
+# `changes` job diffs only `github.event.before..github.sha`, i.e. that
+# one push. When several pull requests merge within seconds, a per-ref
+# group lets each push cancel the one before it, and the tree a cancelled
+# push introduced is then never tested on `main`: the survivor's diff
+# does not include it. `cancel-in-progress: false` alone does not help,
+# because a group holds one running and one pending run and a third push
+# replaces the pending one. So every push to `main` gets its own group,
+# keyed by commit, and is never cancelled. The cost is one full run per
+# merge; the union of the per-push diffs is then exactly what landed.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') && format('ci-main-{0}', github.sha) || format('ci-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   # Which trees changed. A backend commit should not run the frontend
@@ -108,14 +130,27 @@ jobs:
             echo "frontend=false" >> "$GITHUB_OUTPUT"
           fi
 
-          # The three frontend files below are the backend's sources of
-          # truth for the authorization vocabulary and PHI masking
-          # (RM M7.1, M7.3). The backend transcribes them and proves the
-          # transcription with parity specs that load the frontend
-          # modules directly — so a change to one of them must run the
-          # backend suite, or the only test guarding the agreement never
-          # runs on the change that breaks it.
-          AUTHZ_SOURCES_OF_TRUTH='^frontend/src/types/auth/|^frontend/src/features/admin/permissions\.ts$|^frontend/src/utils/phi-mask\.ts$'
+          # The frontend files below are the backend's sources of truth
+          # for the authorization vocabulary, PHI masking, auth error
+          # codes and the vocabularies `/meta/enums` is diffed against
+          # (RM M7.1, M7.3, M26.2). The backend transcribes them and
+          # proves the transcription with specs that read or import the
+          # frontend modules directly, so a change to one of them must
+          # run the backend suite, or the only test guarding the
+          # agreement never runs on the change that breaks it.
+          #
+          # This list MUST match what those specs actually read; add a
+          # file here in the pull request that makes a spec read it.
+          #   shared/authz/permission-catalogue.spec.ts
+          #     -> features/admin/permissions.ts (and types/auth)
+          #   shared/phi/phi-mask.spec.ts          -> utils/phi-mask.ts
+          #   common/errors/error-codes.spec.ts    -> types/auth/auth-error.ts
+          #   modules/search/dto/search.dto.spec.ts
+          #     -> features/admin/admin-settings.types.ts, routes/index.ts
+          #   test/meta-enums.e2e-spec.ts
+          #     -> features/doctor/appointments/model/types.ts,
+          #        features/shared-domain/prescriptions/types.ts
+          AUTHZ_SOURCES_OF_TRUTH='^frontend/src/types/auth/|^frontend/src/features/admin/permissions\.ts$|^frontend/src/utils/phi-mask\.ts$|^frontend/src/features/admin/admin-settings\.types\.ts$|^frontend/src/routes/index\.ts$|^frontend/src/features/doctor/appointments/model/types\.ts$|^frontend/src/features/shared-domain/prescriptions/types\.ts$'
 
           if grep -qE "^backend/|^\.github/workflows/|$AUTHZ_SOURCES_OF_TRUTH" <<< "$CHANGED"; then
             echo "backend=true" >> "$GITHUB_OUTPUT"
@@ -123,15 +158,58 @@ jobs:
             echo "backend=false" >> "$GITHUB_OUTPUT"
           fi
 
-          # The patient app transcribes the backend's status vocabularies
-          # and its password policy, and `src/test/parity.test.ts` reads
-          # those backend files directly to prove the transcription. A
-          # change to either must run this suite, or the only test binding
-          # the two never runs on the change that breaks it — the same
-          # arrangement the frontend↔backend parity specs already have.
-          PATIENT_APP_SOURCES_OF_TRUTH='^backend/prisma/schema/01-enums\.prisma$|^backend/src/modules/auth/dto/'
+          # The patient app transcribes the backend's status
+          # vocabularies, password policy, error codes and route
+          # decorators, and `patient-app/src/test/parity.test.ts` and
+          # `src/features/auth/auth-error-parity.test.ts` read those
+          # backend files directly to prove the transcription. A change
+          # to any of them must run this suite, or the only test binding
+          # the two never runs on the change that breaks it, which is
+          # the same arrangement the frontend-to-backend specs have.
+          #
+          # An exact list, not `^backend/`: a broad pattern would run
+          # the patient-app suite for every backend change. It MUST
+          # match the files those two specs read (their `BACKEND` and
+          # `BACKEND_CODES` paths and `read(...)` calls); add a file here
+          # in the pull request that makes a spec read it. Matched as
+          # whole-line fixed strings, so no escaping is needed.
+          #
+          # The whole `auth/dto/` directory stays a prefix match below,
+          # as it was before this list existed: a new schema file there
+          # is exactly what the password and registration parity cases
+          # would need to start reading.
+          PATIENT_APP_SOURCES_OF_TRUTH='
+            backend/prisma/schema/01-enums.prisma
+            backend/src/common/errors/error-codes.ts
+            backend/src/modules/ai/controllers/patient-ai.controller.ts
+            backend/src/modules/appointments/controllers/patient-appointment.controller.ts
+            backend/src/modules/appointments/controllers/patient-booking.controller.ts
+            backend/src/modules/appointments/dto/patient-appointment.dto.ts
+            backend/src/modules/appointments/services/patient-appointment.policy.ts
+            backend/src/modules/appointments/services/patient-booking.service.ts
+            backend/src/modules/auth/controllers/account-password.controller.ts
+            backend/src/modules/auth/controllers/account-security.controller.ts
+            backend/src/modules/auth/controllers/two-factor.controller.ts
+            backend/src/modules/auth/dto/password.schema.ts
+            backend/src/modules/auth/dto/recovery.schema.ts
+            backend/src/modules/auth/dto/register.schema.ts
+            backend/src/modules/auth/dto/two-factor.schema.ts
+            backend/src/modules/doctors/controllers/patient-doctor.controller.ts
+            backend/src/modules/doctors/discovery/discovery.controller.ts
+            backend/src/modules/doctors/discovery/discovery.schema.ts
+            backend/src/modules/hospitals/controllers/patient-hospital.controller.ts
+            backend/src/modules/labs/controllers/patient-lab-status.controller.ts
+            backend/src/modules/notifications/controllers/notification.controller.ts
+            backend/src/modules/patients/controllers/patient-self-link.controller.ts
+            backend/src/modules/users/controllers/account.controller.ts
+            backend/src/modules/users/controllers/self-profile.controller.ts
+            backend/src/modules/users/dto/account.schema.ts
+            backend/src/shared/rate-limit/rate-limit.guard.ts
+          '
 
-          if grep -qE "^patient-app/|^\.github/workflows/|$PATIENT_APP_SOURCES_OF_TRUTH" <<< "$CHANGED"; then
+          if grep -qE '^patient-app/|^\.github/workflows/' <<< "$CHANGED" \
+             || grep -qE '^backend/src/modules/auth/dto/' <<< "$CHANGED" \
+             || grep -qxF -f <(printf '%s\n' $PATIENT_APP_SOURCES_OF_TRUTH) <<< "$CHANGED"; then
             echo "patient_app=true" >> "$GITHUB_OUTPUT"
           else
             echo "patient_app=false" >> "$GITHUB_OUTPUT"
@@ -535,23 +613,57 @@ jobs:
   # It succeeds when every suite that needed to run passed, and when a
   # suite was legitimately skipped — which is what stops a path-filtered
   # required check from blocking a pull request forever.
+  #
+  # "Legitimately" means `changes` ran, succeeded, and reported that
+  # suite's tree unchanged. A job is also reported `skipped` when a job
+  # it needs failed or was cancelled, so without this check a failed
+  # `changes` job would skip every suite and `ci` would report green
+  # having tested nothing.
   ci:
     name: CI
     if: always()
-    needs: [frontend, backend, backend-image, backend-runtime-role, patient-app]
+    needs: [changes, frontend, backend, backend-image, backend-runtime-role, patient-app]
     runs-on: ubuntu-latest
+    env:
+      CHANGES_RESULT: ${{ needs.changes.result }}
+      FRONTEND_CHANGED: ${{ needs.changes.outputs.frontend }}
+      BACKEND_CHANGED: ${{ needs.changes.outputs.backend }}
+      PATIENT_APP_CHANGED: ${{ needs.changes.outputs.patient_app }}
+      FRONTEND_RESULT: ${{ needs.frontend.result }}
+      BACKEND_RESULT: ${{ needs.backend.result }}
+      BACKEND_IMAGE_RESULT: ${{ needs['backend-image'].result }}
+      BACKEND_RUNTIME_ROLE_RESULT: ${{ needs['backend-runtime-role'].result }}
+      PATIENT_APP_RESULT: ${{ needs['patient-app'].result }}
     steps:
       - name: Verify no suite failed
         run: |
           set -euo pipefail
-          echo "frontend:     ${{ needs.frontend.result }}"
-          echo "backend:      ${{ needs.backend.result }}"
-          echo "backend-image: ${{ needs['backend-image'].result }}"
-          echo "backend-runtime-role: ${{ needs['backend-runtime-role'].result }}"
-          echo "patient-app:  ${{ needs['patient-app'].result }}"
-          for result in "${{ needs.frontend.result }}" "${{ needs.backend.result }}" "${{ needs['backend-image'].result }}" "${{ needs['backend-runtime-role'].result }}" "${{ needs['patient-app'].result }}"; do
-            case "$result" in
-              success|skipped) ;;
-              *) echo "A required suite did not pass."; exit 1 ;;
+          echo "changes:              $CHANGES_RESULT"
+          echo "frontend:             $FRONTEND_RESULT (changed: $FRONTEND_CHANGED)"
+          echo "backend:              $BACKEND_RESULT (changed: $BACKEND_CHANGED)"
+          echo "backend-image:        $BACKEND_IMAGE_RESULT (changed: $BACKEND_CHANGED)"
+          echo "backend-runtime-role: $BACKEND_RUNTIME_ROLE_RESULT (changed: $BACKEND_CHANGED)"
+          echo "patient-app:          $PATIENT_APP_RESULT (changed: $PATIENT_APP_CHANGED)"
+
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "Change detection did not succeed; no suite result can be trusted."
+            exit 1
+          fi
+
+          # name, result, changed-flag
+          check() {
+            case "$2" in
+              success) ;;
+              skipped)
+                if [ "$3" != "false" ]; then
+                  echo "$1 was skipped but its tree was not reported unchanged."
+                  exit 1
+                fi ;;
+              *) echo "$1 did not pass ($2)."; exit 1 ;;
             esac
-          done
+          }
+          check frontend             "$FRONTEND_RESULT"            "$FRONTEND_CHANGED"
+          check backend              "$BACKEND_RESULT"             "$BACKEND_CHANGED"
+          check backend-image        "$BACKEND_IMAGE_RESULT"       "$BACKEND_CHANGED"
+          check backend-runtime-role "$BACKEND_RUNTIME_ROLE_RESULT" "$BACKEND_CHANGED"
+          check patient-app          "$PATIENT_APP_RESULT"         "$PATIENT_APP_CHANGED"
