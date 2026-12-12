@@ -1,9 +1,12 @@
 # Rate limiting and the trusted proxy
 
 **Status: implemented and tested in the API; production IP-based behaviour is PENDING
-deployment-proxy verification.** The limit ships **disabled** (`RATE_LIMIT_ENABLED=false`)
-and the API trusts **no** forwarded header (`TRUST_PROXY` empty) until someone who knows the
-production network sets both. RM M37.2 ("rate-limit bypass"), M31.1 ("unified rate-limit
+deployment-proxy verification.** The per-client (address) limit ships **disabled**
+(`RATE_LIMIT_ENABLED=false`) and the API trusts **no** forwarded header (`TRUST_PROXY` empty)
+until someone who knows the production network sets both. **In production the per-user
+*protected* buckets (below) are enforced whatever the flag says**, so "disabled" applies to the
+address-keyed credential routes and to the AI send routes only. A production boot with the flag
+off logs a `warn` (`event=rate_limit_general_disabled`). RM M37.2 ("rate-limit bypass"), M31.1 ("unified rate-limit
 counters").
 
 ## What exists
@@ -14,6 +17,8 @@ counters").
 | OTP attempt cap and resend cooldown | the challenge / the account | PostgreSQL | Yes |
 | Reset-password and verification mail cooldowns (sent nothing, still 202) | the address | PostgreSQL | Yes |
 | **Per-client limit** (this document) | `req.ip` | Redis | **No — `RATE_LIMIT_ENABLED`** |
+| **Per-user protected buckets**: `patient_booking`, `account_link`, `patient_ai_thread` | the signed-in account | Redis, per-instance memory behind it | **In production, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
+| Per-user AI send bucket `ai_doctor`; per-address AI send bucket `patient_ai` | account / `req.ip` | Redis, memory behind it | **No — `RATE_LIMIT_ENABLED`**, not forced in production |
 
 The per-account controls stop one account being guessed. The per-client limit is what stops
 one client trying **many** accounts (credential stuffing), spamming registration, or cycling
@@ -30,9 +35,72 @@ Past the limit the API answers **429 `rate_limited`** with `Retry-After` (second
 window resets), in the API §0.3 envelope. A fixed window per client: the first request starts
 it and further traffic cannot extend it (`INCR` + `EXPIRE … NX`).
 
-If Redis is unreachable the limit **lets requests through** and logs the outage once. Failing
-closed would turn a Redis outage into a sign-in outage; the per-account controls above do not
-depend on Redis.
+If Redis is unreachable the limiter counts in this instance's memory instead (same max and
+window, so the limit stays finite). Only when **no** store can count does an address-keyed bucket
+(`auth`, `patient_ai`) **let the request through**, so a counter failure cannot become a sign-in
+outage; the per-account controls above do not depend on Redis. A *protected* bucket never does
+that: it answers 503 (next section).
+
+## What production gets when `RATE_LIMIT_ENABLED` is missing (#78)
+
+The schema default is `false` and nothing refuses boot without it, so a deployment that never
+set it runs with:
+
+| Route group | Bucket | Enforced with the flag unset in `APP_ENV=production`? | No counter can answer |
+|---|---|---|---|
+| Credential routes (login, OTP, register, recovery, ...) | `auth` (per address) | **No** | n/a (not counted) |
+| Patient assistant send | `patient_ai` (per address) | **No** | n/a (not counted) |
+| Clinician assistant send | `ai_doctor` (per account) | **No** | n/a (not counted); when enabled and no store can count: let through |
+| Patient book / cancel / reschedule-request / withdraw | `patient_booking` (per account) | **Yes** | 503 `rate_limit_unavailable` |
+| Desk account-link | `auth` + `account_link` | `account_link` **yes**; `auth` no | 503 `rate_limit_unavailable` |
+| Patient assistant thread create / delete | `patient_ai_thread` (per account) | **Yes** | 503 `rate_limit_unavailable` |
+
+Missing configuration therefore silently leaves the credential routes and both AI send routes
+unprotected. Nothing in this repository (compose is a development stack, `frontend/vercel.json`
+proxies nothing) puts a gateway limit in front of them. **The deployment must set
+`RATE_LIMIT_ENABLED=true`** after the `TRUST_PROXY` checklist below; the boot `warn` exists so
+the omission is visible in the logs. The AI send buckets are deliberately not protected yet:
+making them so is tracked under #269/#249 (see the decision at the end of this document).
+
+## The per-user buckets (#78, #98, #100, #153, #269)
+
+Counted by `PrincipalRateLimitGuard`, which runs **after** authentication and authorization, so
+a request refused with 401/403 spends nothing. Keyed on the signed-in user id, so a shared
+egress address does not throttle unrelated users and one account cannot spread across addresses.
+
+| Bucket | Routes | Default | Variables |
+|---|---|---|---|
+| `patient_booking` | `POST /me/appointments` (book), cancel, reschedule request, withdraw | 10 / 60 s | `RATE_LIMIT_PATIENT_BOOKING_MAX`, `..._WINDOW_SECONDS` |
+| `account_link` | `POST /patients/:id/account-link` (also in `auth`) | 10 / 60 s | `RATE_LIMIT_ACCOUNT_LINK_MAX`, `..._WINDOW_SECONDS` |
+| `patient_ai_thread` | `POST /me/ai/conversations`, `DELETE /me/ai/conversations/:id` (one shared allowance; sends are not charged here) | 10 / 60 s | `RATE_LIMIT_PATIENT_AI_THREAD_MAX`, `..._WINDOW_SECONDS` |
+
+The defaults are an engineering guardrail. The owner's 2026-12-10 per-route booking values on
+#78 (5 / min create, 10 / min cancel, 5 / min reschedule request, 10 / min withdraw) are **not**
+implemented by one shared 10 / min bucket; they are a separate follow-up. The `patient_ai_thread`
+values are **pending Security/owner confirmation**.
+
+**Redis failure, in order** (`ResilientRateLimiter`, `rate-limit.guard.ts`):
+
+1. Redis answers: the count is shared by every instance.
+2. Redis cannot: this instance's memory counts the same key with the same window. Protected
+   buckets use their own memory pool, so an anonymous flood on address-keyed routes cannot fill
+   it. Per-instance counters mean N instances admit up to N x the limit, unless
+   `RATE_LIMIT_MAX_INSTANCES` is set: each instance then admits `floor(max / N)` per window.
+   `RATE_LIMIT_PROTECTED_FALLBACK=refuse` instead answers 503 for every request counted from
+   memory (fail closed). Not required in production; if `RATE_LIMIT_MAX_INSTANCES` is unset in
+   production a boot `warn` says the bound is per instance.
+3. Memory cannot count either (key cap full, or it threw): a protected bucket answers
+   **503 `rate_limit_unavailable`** with `Retry-After: 5`; never unlimited.
+
+Past the limit: **429 `rate_limited`** with `Retry-After`. Both bodies use the API section 0.3
+envelope (`code`, `message`, `retryAfterSeconds`). The web and patient clients read
+`Retry-After`, which CORS exposes. A request retried with the same `Idempotency-Key` is charged
+again (the limiter runs before the idempotency replay).
+
+Monitoring (`GET /api/v1/metrics`): `medora_rate_limit_fallback_total{bucket}`,
+`medora_rate_limit_unavailable_total{bucket}`, `medora_rate_limit_refused_total{bucket,source}`,
+`medora_rate_limit_backend{state}`, `medora_rate_limit_max_instances`. A state change of a pool is
+logged once, with the bucket name only.
 
 ## The doctor assistant: `ai_doctor` and the concurrency guard (M-8)
 
@@ -49,13 +117,16 @@ Both refuse with **429 `rate_limited` + `Retry-After`** before anything is writt
 stored, no provider call), as an ordinary HTTP status rather than an SSE error frame. The
 bucket is counted after authentication and authorization, so a 401/403 spends nothing.
 
-`ai_doctor` is **not** a protected bucket: when neither Redis nor the memory fallback can count
-it lets the send through (like `patient_ai`), so a Redis outage does not also take the
-assistant down; the concurrency guard and the AI gateway's circuit breaker
+`ai_doctor` is **not** a protected bucket today: when neither Redis nor the memory fallback can
+count it lets the send through (like `patient_ai`), so a Redis outage does not also take the
+assistant down, and with `RATE_LIMIT_ENABLED` unset it is not counted at all, in production
+included; the concurrency guard and the AI gateway's circuit breaker
 (`shared/ai/resilient-ai-gateway.ts`) still bound it. The concurrency guard is per instance —
 with N instances one account can hold up to N x the limit at once; the Redis bucket is the
 cross-instance bound. Neither needs a schema change. The patient assistant keeps its
-`patient_ai` bucket and its own per-turn in-flight guard (one placeholder row per turn).
+`patient_ai` send bucket (per address, `RATE_LIMIT_AUTH_*` numbers) and its own per-turn
+in-flight guard (one placeholder row per turn); its thread create and delete are limited per
+account by `patient_ai_thread` (above).
 
 ## Configuration
 
@@ -65,6 +136,11 @@ cross-instance bound. Neither needs a schema change. The patient assistant keeps
 | `RATE_LIMIT_ENABLED` | `false` | Turns the per-client limit on |
 | `RATE_LIMIT_AUTH_MAX` | `20` | Requests per window per client address, across the routes above |
 | `RATE_LIMIT_AUTH_WINDOW_SECONDS` | `60` | Window length |
+| `RATE_LIMIT_PATIENT_BOOKING_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `patient_booking`, per patient account |
+| `RATE_LIMIT_ACCOUNT_LINK_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `account_link`, per staff account |
+| `RATE_LIMIT_PATIENT_AI_THREAD_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `patient_ai_thread`, per patient account (pending Security/owner confirmation) |
+| `RATE_LIMIT_MAX_INSTANCES` | *(unset = 1)* | 1..64. Per-instance share `floor(max / N)` of every protected bucket while Redis is down; must be `<=` each protected `*_MAX` or boot fails |
+| `RATE_LIMIT_PROTECTED_FALLBACK` | `partition` | `refuse` = fail closed: protected buckets answer 503 while only memory can count |
 | `RATE_LIMIT_AI_DOCTOR_MAX` | `20` | Doctor assistant sends per window per clinician account (`ai_doctor`) |
 | `RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS` | `60` | `ai_doctor` window length |
 | `AI_DOCTOR_MAX_CONCURRENT_GENERATIONS` | `2` | Doctor assistant streams one account may hold open at once, per instance |
@@ -98,7 +174,11 @@ header.
 4. Then set `TRUST_PROXY`, deploy, and confirm from outside: a request's audit row shows the
    real client address, and two clients behind the same proxy are counted separately.
 5. Only then set `RATE_LIMIT_ENABLED=true`. At boot the API logs the limit, and **warns** if
-   it is on while `TRUST_PROXY` is unset (correct only with no proxy in front).
+   it is on while `TRUST_PROXY` is unset (correct only with no proxy in front). In production
+   it also **warns** if the flag is off (`event=rate_limit_general_disabled`).
+6. Set `RATE_LIMIT_MAX_INSTANCES` to an upper bound on the processes that can serve one user in
+   one window (pods plus rolling-deploy surge), or `RATE_LIMIT_PROTECTED_FALLBACK=refuse`;
+   the production values are an owner decision (#100).
 
 With the limit on and `TRUST_PROXY` unset behind a load balancer, every client is the load
 balancer: one shared allowance of twenty requests a minute for the whole clinic. That is the
@@ -114,4 +194,19 @@ failure the disabled default prevents.
 | Over HTTP: 429 + `Retry-After`; one allowance across routes; **forged `X-Forwarded-For` ignored by default**; `/health` and `/auth/refresh` not limited; with a trusted proxy, clients counted separately and a forged left-hand entry changes nothing | `test/rate-limit.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
 | `ai_doctor`: per user, own max/window, 429 past it, fails open when no store counts, not forced in production | `src/shared/rate-limit/rate-limit.guard.spec.ts` (fake counter) | Passing |
 | `ai_doctor` over HTTP: 429 + `Retry-After` before generating, another doctor from the same address unaffected, 401 not charged; a second concurrent stream 429 with nothing written, slot freed on disconnect | `test/ai-doctor-limits.e2e-spec.ts` — needs PostgreSQL and Redis; fake AI gateway | Passing |
+| Boot notices: production with the flag off warns, other environments only log, TRUST_PROXY warning kept, no secret in the text | `src/shared/rate-limit/rate-limit-boot.spec.ts`, `src/config/env.spec.ts` | Passing |
+| `patient_ai_thread`: per user, own window, protected (production, 503), not charged to `patient_ai` | `src/shared/rate-limit/rate-limit.guard.spec.ts` | Passing |
+| `patient_ai_thread` over HTTP: create and delete 429 + `Retry-After`, per-user isolation, 401 not charged, send bucket not spent | `test/rate-limit-patient-ai.e2e-spec.ts` — needs PostgreSQL and Redis | Passing |
 | **The production proxy's real `X-Forwarded-For` behaviour** | Only on the deployment, per the checklist above | **NOT VERIFIED — pending** |
+
+## Open decision: protect the AI send buckets (#269, #249)
+
+Once a model provider is configured (#73), every send is a billable call, and `patient_ai` and
+`ai_doctor` are enforced only while `RATE_LIMIT_ENABLED=true`. Two ways to close it:
+
+| Option | Effect | Cost |
+|---|---|---|
+| A. Require `RATE_LIMIT_ENABLED=true` in production (DevOps checklist, boot `warn` already added) | No code change; also turns on the per-address `auth` limit | Depends on a verified `TRUST_PROXY` |
+| B. Make `ai_doctor` protected, and make `patient_ai` per-account and protected | Enforced with the flag unset; 503 when no counter can answer | Changes two existing, intentionally fail-open contracts and their specs (`rate-limit.guard.spec.ts` "is not protected", `memory-rate-limiter.spec.ts`); `patient_ai` is address-keyed today, and forcing an address-keyed bucket behind an unverified proxy would throttle everyone together |
+
+Not done here because B changes assertions of existing tests. Owner: Security/Backend.

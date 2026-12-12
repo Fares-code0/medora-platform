@@ -561,6 +561,27 @@ FROM job_schedule_leases WHERE job_name = 'files.orphan-sweep' ORDER BY slot_sta
 
 ---
 
+## 4. Rate limiting and the trusted proxy (#78)
+
+**Required in production: `RATE_LIMIT_ENABLED=true`, with `TRUST_PROXY` verified first.**
+Boot does not refuse without it (the schema default is `false`), so a deployment that never
+sets it runs with the credential routes (login, OTP, registration, recovery) and both AI send
+routes **unlimited**. Only the per-user protected buckets (`patient_booking`, `account_link`,
+`patient_ai_thread`) are enforced regardless of the flag in `APP_ENV=production`. A production
+boot with the flag off logs a warning, `event=rate_limit_general_disabled`; treat it as a
+deployment defect.
+
+| Variable | Production value | Notes |
+|---|---|---|
+| `TRUST_PROXY` | From the real proxy topology (hop count or CIDR list; `true` is refused) | Verify before enabling the limit: `RATE_LIMITING.md`, "`TRUST_PROXY` - what the deployment must establish" |
+| `RATE_LIMIT_ENABLED` | `true` | After `TRUST_PROXY` is verified |
+| `REDIS_URL` | The shared Redis | The counters live there; if it is down the protected buckets fall back to per-instance memory, then 503 |
+| `RATE_LIMIT_MAX_INSTANCES` | An upper bound on processes serving one user in one window (pods + rolling-deploy surge), or leave unset and set `RATE_LIMIT_PROTECTED_FALLBACK=refuse` | Optional; owner decision on the values (#100). Unset in production logs a boot warning |
+
+The full behaviour (buckets, defaults, Redis-failure order, 429 and 503 bodies, metrics,
+checklist) is in [`RATE_LIMITING.md`](RATE_LIMITING.md). Nothing in this repository places a
+gateway limit in front of the API.
+
 ## Evidence
 
 - `test/admin-bootstrap.e2e-spec.ts` — 7 cases on a database created empty for the file:
