@@ -5058,6 +5058,45 @@ identity data with no `hospital_id`, like `sessions` and `otp_codes`.
 - Self-service linking (e.g. a code mailed to an address on the record) is
   out of scope by the owner decision.
 
+**Amended 2026-11-29 (owner decisions D3, D4 and R-18; implemented in #98, `1223f86`, and the web mapping
+in #155; recorded here for #80).** The decision above stands except where this amendment says otherwise. It
+describes the implementation on `main` (`backend/src/modules/patients/services/link-code.ts`,
+`patient-account-link.service.ts`, `repositories/patient-account-link.repository.ts`).
+
+- **Digest (R-18), replacing "SHA-256" above.** `code_hash` is the lowercase-hex **HMAC-SHA-256** of the
+  canonical code. The key comes from HKDF-SHA-256, domain-separated by
+  `info = medora/patient-account-link-code/hmac-sha256/v1`. Its input is `LINK_CODE_HMAC_SECRET` when it is
+  set, otherwise `JWT_SECRET`, so a bare hash is never stored and the derived key is never the signing key
+  itself. A secret shorter than 32 characters is refused in every environment, and the example placeholder
+  is refused in production and staging (ADR-056). Rotating
+  the secret invalidates live codes, which have a 15-minute TTL. The CHECK `^[0-9a-f]{64}$` is unchanged.
+  The threat model's "Database disclosure" point is closed: a leaked table can no longer be brute-forced
+  offline without the key.
+- **One answer for every refusal (D3).** This confirms the "Errors" paragraph above. Every code that cannot
+  link this record gets 422 `link_code_invalid`. That covers a code that is unknown, malformed, expired or
+  used; held by a non-patient account; for an account or record already linked, possibly at another
+  hospital; or for a record that vanished mid-request. The reason is written only to the audit row
+  `patient.account.link_failed` (`outcome`). **A code that matched and was then refused is consumed (R-17)**,
+  so it cannot be replayed against other records to probe their linked state. Residual: an unknown code and
+  a matched-then-refused code take measurably different times. That is bounded by the rate limit below and
+  by the code space and TTL.
+- **Reach (D4), replacing "Reach: … a Hospital Medical Record there" above.** Staff link or unlink only a
+  record that their hospital holds **and** has a genuine clinical relationship with. That means a Hospital
+  Medical Record at the caller's hospital **plus** one of the following there:
+  - a doctor assignment;
+  - a completed appointment;
+  - an encounter;
+  - a lab order;
+  - a prescription.
+
+  A booking alone creates a Hospital Medical Record and is **not** enough. The check is re-made under the
+  patient row's lock, inside the linking transaction. Anything else answers the same 404, as does a
+  Platform Admin.
+- **Rate limit (D2).** Linking has its own `account_link` bucket: 10 requests per minute per staff account.
+  It no longer shares `auth`.
+- **Still open, updated.** The "keyed digest" and "dedicated rate-limit bucket" items are **done**. Reception
+  staff holding `patients.manageAccounts`, and a patient-visible link/unlink notice, remain open.
+
 ---
 
 ## ADR-049 — Patient Appointment Actions: Booking, Cancellation, Reschedule Requests
