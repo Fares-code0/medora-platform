@@ -31,7 +31,7 @@ import { Injectable } from '@nestjs/common';
 import { AppException } from '../../../common/errors/app.exception';
 import { WaitingStatus } from '../../../generated/prisma/enums';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
-import { TenantContextResolver } from '../../../shared/authz';
+import { HospitalOperationalAccess, TenantContextResolver } from '../../../shared/authz';
 import { isUniqueViolation, runAsSystem } from '../../../shared/database';
 import { maskMrn } from '../../../shared/phi';
 import {
@@ -88,6 +88,7 @@ export class OperationsService {
   constructor(
     private readonly operations: OperationsRepository,
     private readonly tenants: TenantContextResolver,
+    private readonly access: HospitalOperationalAccess,
   ) {}
 
   /**
@@ -183,7 +184,10 @@ export class OperationsService {
     }
   }
 
-  async shifts() {
+  /** Every hospital's rota rows: a Platform Admin's audited cross-hospital read (OD-07, #283). */
+  async shifts(actor: AuthenticatedUser) {
+    await this.access.readFilter(actor, undefined, 'staff_shift_assignment');
+
     return (await this.operations.shifts()).map((row) => ({
       id: row.id,
       staffId: row.staffId,

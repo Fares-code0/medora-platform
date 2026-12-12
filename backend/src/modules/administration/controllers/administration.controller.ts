@@ -101,8 +101,8 @@ export class AdministrationController {
   @NotPhi('hospital operations counts')
 
   @Get('overview')
-  clinicOverview() {
-    return this.overview.build();
+  clinicOverview(@CurrentUser() user: AuthenticatedUser) {
+    return this.overview.build(user);
   }
 
   /* ── M23.2 — staff ─────────────────────────────────────────── */
@@ -284,8 +284,8 @@ export class AdministrationController {
   @NotPhi('staff rota')
 
   @Get('shifts')
-  shifts() {
-    return this.operations.shifts();
+  shifts(@CurrentUser() user: AuthenticatedUser) {
+    return this.operations.shifts(user);
   }
 
   @Post('shifts')
