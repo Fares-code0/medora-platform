@@ -90,6 +90,19 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    login's URL to the scheduled `npm run audit:retention` as `AUDIT_MAINTENANCE_DATABASE_URL` (never to
    the application), and schedule it (daily is enough).
 4. Re-run the template after any migration that adds an append-only table (the `REVOKE` must be repeated).
+   **4a. The migration ledger is read-only for the runtime role (#274).** The template revokes every
+   privilege on `_conventions_reference` and leaves only `SELECT` on `_prisma_migrations` (the staging boot
+   check reads it; nothing reads `_conventions_reference`). No migration can name the runtime role, so an
+   environment provisioned before this change gets it by **re-running the template** as the owner role
+   (step 1). The equivalent one-off statements, as the owner role:
+
+   ```sql
+   REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public._prisma_migrations FROM <runtime role>;
+   REVOKE ALL ON public._conventions_reference FROM <runtime role>;
+   ```
+
+   Verify: `SELECT has_table_privilege('<runtime role>', 'public._prisma_migrations', 'INSERT')` (and `UPDATE`,
+   `DELETE`) and the same for `_conventions_reference` (any privilege) must all return `false`.
 5. Rollback: point `DATABASE_URL` back at the owner role — immediate, no data change.
 6. **Migration `20261127120000_r02_patient_clinical_files_deny` (R-02, PR-68): run the pre-apply checks
    first.** As the owner role, with the tokens replaced, before `db:deploy` reaches this migration:
