@@ -218,14 +218,6 @@ export default tseslint.config(
     rules: { 'local/soft-delete-write-where': 'error' },
   },
   {
-    // Not yet audited under #280: these two modules were owned by other
-    // workstreams while the audit ran, so their unfiltered writes are listed
-    // in docs/SOFT_DELETE_WRITE_AUDIT.md instead of fixed here. Remove this
-    // block as each module is fixed or annotated; the rule is then enforced.
-    files: ['src/modules/ai/**/*.ts', 'src/modules/appointments/**/*.ts'],
-    rules: { 'local/soft-delete-write-where': 'off' },
-  },
-  {
     // Decorator metadata means Nest DI reads types the linter cannot see.
     files: ['**/*.spec.ts', 'test/**/*.ts'],
     rules: {

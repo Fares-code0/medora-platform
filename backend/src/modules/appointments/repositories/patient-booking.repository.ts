@@ -804,6 +804,7 @@ export class PatientBookingRepository {
       const updated = await tx.appointment.updateMany({
         where: {
           id: appointment.id,
+          deletedAt: null,
           status: appointment.status,
           // Still this doctor's: a reassignment meanwhile is a lost race.
           doctorId: appointment.doctorId,
@@ -1308,7 +1309,7 @@ export class PatientBookingRepository {
         await this.assertNoTimeOff(tx, input.slot);
 
         const updated = await tx.appointment.updateMany({
-          where: { id: appointment.id, status: appointment.status },
+          where: { id: appointment.id, deletedAt: null, status: appointment.status },
           data: {
             status: 'RESCHEDULED',
             publishedSlotId: input.slot.id,
