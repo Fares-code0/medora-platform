@@ -95,7 +95,10 @@ WITH ns AS (
     FROM rel r, aclexplode(coalesce(r.relacl, acldefault('r', r.relowner))) a
    WHERE r.relkind IN ('r', 'p', 'v', 'm') AND a.privilege_type = 'MAINTAIN' AND a.grantee <> r.relowner
   UNION ALL
-  SELECT 'schema_acl', n.nspname || ' owner=' || n.nspowner::regrole::text || ' ' || coalesce(array_to_string(n.nspacl, ','), '<default>')
+  -- An explicit ACL equal to the default (an owner-only schema after REVOKE ALL FROM PUBLIC, e.g.
+  -- app_rls_private) is not dumped by pg_dump, so the restored copy has NULL: render NULL as the
+  -- default, as the function and relation lines above do, so a restore drill compares like with like.
+  SELECT 'schema_acl', n.nspname || ' owner=' || n.nspowner::regrole::text || ' ' || array_to_string(coalesce(n.nspacl, acldefault('n', n.nspowner)), ',')
     FROM pg_namespace n WHERE n.nspname IN ('public', 'app_rls', 'app_rls_private')
   UNION ALL
   SELECT 'default_acl', d.defaclrole::regrole::text || ' ' || coalesce(d.defaclnamespace::regnamespace::text, '*') || ' '
