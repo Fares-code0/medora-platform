@@ -1,4 +1,5 @@
 import { RuleTester } from 'eslint';
+import tseslint from 'typescript-eslint';
 import { describe, expect, it } from 'vitest';
 
 import { Prisma } from '../src/generated/prisma/client';
@@ -134,3 +135,20 @@ new RuleTester({ languageOptions: { ecmaVersion: 2022 } }).run(
     ],
   },
 );
+
+// `const LIVE = { deletedAt: null } as const` is how the ai repositories spell
+// their live filter; the wrapper must not hide the literal from the rule.
+new RuleTester({
+  languageOptions: { parser: tseslint.parser, ecmaVersion: 2022, sourceType: 'module' },
+}).run('local/soft-delete-write-where (TypeScript wrappers)', rule, {
+  valid: [
+    'const LIVE = { deletedAt: null } as const; tx.aiConversation.updateMany({ where: { ...LIVE, id }, data: {} });',
+    'const LIVE = { deletedAt: null } satisfies object; tx.aiConversation.updateMany({ where: { ...LIVE, id }, data: {} });',
+  ],
+  invalid: [
+    {
+      code: 'const LIVE = { active: true } as const; tx.room.updateMany({ where: { ...LIVE, id }, data: {} });',
+      errors: [error('room', 'updateMany')],
+    },
+  ],
+});

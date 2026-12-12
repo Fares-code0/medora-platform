@@ -710,6 +710,8 @@ export class AppointmentRepository {
     const updated = await tx.appointment.updateMany({
       where: {
         id: input.appointmentId,
+        // #280: a removed appointment is a lost race (null), like an unknown id.
+        deletedAt: null,
         status: input.from,
         ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
       },
@@ -1257,6 +1259,7 @@ export class AppointmentRepository {
       const updated = await tx.appointment.updateMany({
         where: {
           id: input.appointmentId,
+          deletedAt: null,
           doctorId: input.fromDoctorId,
           hospitalId: current.hospitalId,
         },

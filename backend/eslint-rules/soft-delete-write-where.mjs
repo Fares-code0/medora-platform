@@ -48,12 +48,15 @@ function spreadNamesDeletedAt(context, node) {
     while (scope !== null) {
       const variable = scope.set.get(property.argument.name);
       if (variable !== undefined) {
-        return variable.defs.some(
-          (def) =>
-            def.node.type === 'VariableDeclarator' &&
-            def.node.init?.type === 'ObjectExpression' &&
-            NAMES_DELETED_AT.test(text(context, def.node.init)),
-        );
+        return variable.defs.some((def) => {
+          if (def.node.type !== 'VariableDeclarator') return false;
+          // `const LIVE = { deletedAt: null } as const` wraps the literal.
+          let init = def.node.init;
+          while (init?.type === 'TSAsExpression' || init?.type === 'TSSatisfiesExpression') {
+            init = init.expression;
+          }
+          return init?.type === 'ObjectExpression' && NAMES_DELETED_AT.test(text(context, init));
+        });
       }
       scope = scope.upper;
     }

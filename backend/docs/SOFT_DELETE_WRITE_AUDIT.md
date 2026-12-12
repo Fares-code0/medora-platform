@@ -40,9 +40,9 @@ model, and of the guard added so it stays fixed. Audited at `origin/main`
 |---|---|
 | fixed | 42 |
 | safe, annotated in code | 36 |
-| ai: safe, resolved by the rule's `...LIVE` spread | 4 |
-| ai: lock/touch `update` by id, follow-up | 4 |
-| appointments: follow-up | 4 |
+| ai: safe, resolved by the rule's `...LIVE` spread (after the `as const` fix) | 4 |
+| ai: lock/touch `update` by id, annotated (second pass) | 4 |
+| appointments: fixed (second pass) | 4 |
 | **reported by the rule on first run** | **90** |
 
 No restore, purge, retention or cleanup behaviour was changed.
@@ -116,19 +116,47 @@ These "safe because nothing writes `deleted_at`" entries are the weakest class
 today and stop being correct the day a removal path is added. The rule keeps
 them visible, and the comment is the place to revisit.
 
-## Follow-up (files owned by other workstreams, not edited)
+## ai and appointments (second pass, #280 follow-up)
 
-`eslint.config.mjs` turns the rule **off** for `src/modules/ai/**` and
-`src/modules/appointments/**` until their owners fix or annotate these; remove
-that override block afterwards.
+The first pass switched the rule off for `src/modules/ai/**` and
+`src/modules/appointments/**`. The override block is now removed and the rule is
+enforced there. Re-derived on `origin/main` `4d22e3c`: with the block gone the
+rule reports exactly 12 sites (8 in `ai`, 4 in `appointments`); the rule also
+had a gap, fixed here: `const LIVE = { deletedAt: null } as const` was not
+recognised as naming `deletedAt` (the `as const` wrapper hid the object
+literal), which is why the 4 `...LIVE` / `...PATIENT_LIVE` spread sites were
+reported. The rule now unwraps `as` / `satisfies`, so those 4 are resolved
+without any code change (they already filtered on `deletedAt: null`).
 
-| Site | Assessment | Suggested change |
-|---|---|---|
-| `ai/repositories/ai-conversation.repository.ts` `rename`/`softDelete` (`…LIVE` spread) | safe (already live-filtered; the rule resolves the spread) | none |
-| `ai/repositories/patient-ai-conversation.repository.ts` `rename`/`softDelete` (`…PATIENT_LIVE` spread) | safe | none |
-| `ai/…/ai-conversation.repository.ts:275`, `patient-ai-conversation.repository.ts:162,226,331` `aiConversation.update({ where: { id } })` | touches `updatedAt` to bump or lock the thread in a transaction that read it live; no defect reachable by a client | annotate with a reason, or `where: { id, deletedAt: null }` and map P2025 to 404 |
-| `appointments/repositories/appointment.repository.ts:690` (status transition CAS), `:1237` (reassign) | no application path writes `appointments.deleted_at`; hardening | add `deletedAt: null` to both `where`s |
-| `appointments/repositories/patient-booking.repository.ts:804` (cancel), `:1310` (reschedule) | same | same |
+| Site | Model soft-deletable / reachable | Classification | Action |
+|---|---|---|---|
+| `ai-conversation.repository.ts` `update`, `softDelete` (`...LIVE`) | yes; user-owned thread | already live-filtered | none (rule now resolves the spread) |
+| `patient-ai-conversation.repository.ts` `rename`, `softDelete` (`...PATIENT_LIVE`) | yes; patient-owned thread | already live-filtered | none (same) |
+| `ai-conversation.repository.ts` `appendMessage` `aiConversation.update` | yes; thread read live by the service before the turn | intentional touch of `updatedAt` | annotated. Filtering would turn a delete racing a streamed turn into P2025 (500) and lose the stored turn |
+| `patient-ai-conversation.repository.ts` `appendMessage` `update` | same | same touch | annotated (same reason) |
+| same file, `beginTurn` `update` | same | turn lock: the UPDATE only serialises concurrent turns (the module issues no raw SQL) | annotated |
+| same file, `claimStaleTurn` `update` | same | turn lock for a stale-turn takeover | annotated |
+| `appointment.repository.ts` `transitionIn` (status compare-and-set) | yes; `appointments.deleted_at` is written by no route today; reached under raw `FOR NO KEY UPDATE` locks that do not filter | fixed | `deletedAt: null`; a removed row is the existing lost-race result (`null`, 409 upstream) |
+| `appointment.repository.ts` `reassignTo` | yes; the pre-read uses a transaction client, which the extension does not filter | fixed | `deletedAt: null`; a removed row returns `null` (existing not-found/conflict path) |
+| `patient-booking.repository.ts` `cancel` | yes | fixed | `deletedAt: null`; removed row returns `false` (existing lost-race path) |
+| `patient-booking.repository.ts` `approve` (reschedule) | yes; row locked by raw SQL then read with `findUniqueOrThrow` (unfiltered) | fixed | `deletedAt: null`; removed row returns `stale` (existing path) |
+
+The four appointment sites sit in the scheduling-lock transactions; only the
+`where` gained `deletedAt: null`. Lock order, locking statements and the
+booking logic are unchanged, and the not-matched branch each already had is the
+one a removed row now takes. No ai or appointments site is a client-reachable
+defect today (nothing writes `appointments.deleted_at`; the ai touches/locks
+run on a thread the same request read live); the appointment changes are
+hardening against the day a removal path is added, or a race.
+
+Regression tests: `test/soft-delete-writes-ai-appointments.e2e-spec.ts` (four
+removed-row cases fail on the unfixed repositories, four live-row controls pass
+on both). The `ai` sites needed no behaviour change; their coverage is the
+existing `patient-ai*`, `ai-assistant` and `ai-doctor-limits` specs. The
+restore path that must keep working (an allergen re-recorded after removal
+revives the row, `record.repository.ts` `recordAllergy.upsert`) is covered by
+`test/patients-clinical.e2e-spec.ts`, "allergy re-recording after removal
+(#271)".
 
 ## Not covered by the rule (reviewed by hand)
 
@@ -158,7 +186,7 @@ that override block afterwards.
 - A legitimate site states its reason on the line above; a bare disable is
   visible in review.
 - Tests: `test/soft-delete-write-lint.e2e-spec.ts` (RuleTester cases plus the
-  model-list-equals-client check).
+  model-list-equals-client check, and the `as const` / `satisfies` spread cases).
 
 False-positive and false-negative profile: it is name based and per call, so
 an imported `LIVE` constant is reported (annotate or inline it), and an aliased
@@ -176,5 +204,4 @@ Yes, but later and small, not now:
    would need an opt-out (revives, purges, sweeps, bumps). It is feasible for
    `updateMany` / `deleteMany`; `update` / `delete` need the extended-where
    form and a P2025 to 404 mapping everywhere, which is the larger change.
-3. Retire the `ai` / `appointments` override block once those modules are
-   annotated.
+3. ~~Retire the `ai` / `appointments` override block~~ done in the second pass.

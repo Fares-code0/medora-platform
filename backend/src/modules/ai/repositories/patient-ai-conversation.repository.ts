@@ -159,6 +159,7 @@ export class PatientAiConversationRepository {
         select: MESSAGE_SELECT,
       });
 
+      // eslint-disable-next-line local/soft-delete-write-where -- touches updatedAt of a thread the service read live before this turn; filtering would turn a delete racing a stream into P2025/500 instead of the stored turn (#280)
       await tx.aiConversation.update({
         where: { id: input.conversationId },
         data: { updatedAt: new Date() },
@@ -223,6 +224,7 @@ export class PatientAiConversationRepository {
       // The module issues no raw SQL (ai-containment.spec), so the lock is an
       // UPDATE of the thread row: a second concurrent turn waits here until
       // this transaction commits, then reads what this one wrote.
+      // eslint-disable-next-line local/soft-delete-write-where -- turn lock on a thread the service read live; the UPDATE only serialises turns, and filtering would turn a delete racing a turn into P2025/500 (#280)
       await tx.aiConversation.update({
         where: { id: input.conversationId },
         data: { updatedAt: new Date() },
@@ -328,6 +330,7 @@ export class PatientAiConversationRepository {
     seenCreatedAt: Date,
   ): Promise<'claimed' | 'lost' | 'superseded'> {
     return this.prisma.$transaction(async (tx) => {
+      // eslint-disable-next-line local/soft-delete-write-where -- turn lock on a thread the caller read live; serialises waiters only (#280)
       await tx.aiConversation.update({
         where: { id: conversationId },
         data: { updatedAt: new Date() },
