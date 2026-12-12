@@ -270,6 +270,11 @@ before relying on it.
 - **ADR numbers:** `docs/DECISIONS.md` names **ADR-062** as the next
   unallocated number. ADR-045 to ADR-061 are taken. The register is the
   authority, not the numbers quoted above.
+- **`database/` exists:** contrary to the "Repository" section, `main` has
+  a `database/` folder (`README.md`, `manifest.json`, `schema.sql`), added
+  with #169. `schema.sql` is a derived export of the first 34 migrations;
+  `backend/prisma/migrations/` now holds 115. `backend/prisma/` remains the
+  only source of truth, and the export is out of date.
 - **CI on `main`:** push runs on `main` share one cancel-in-progress group,
   so merges landing seconds apart cancel each other's runs and leave those
   commits untested on `main`. A green check on `main` therefore does not
