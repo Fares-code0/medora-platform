@@ -87,13 +87,15 @@ describe('the hospital detail', () => {
 });
 
 describe('the hospital detail departments', () => {
-  it('opens a department with the hospital the server sent', async () => {
+  it('opens a department as a hospital department, with the hospital the server sent', async () => {
     const view = renderWithProviders(<HospitalDetailScreen {...detailProps} />);
 
     fireEvent.press(await view.findByTestId('hospital-department-DEP-1'));
 
+    // `DEP-1` is this hospital's own department id: it travels as
+    // `hospitalDepartmentId`, never as the catalogue `departmentId` (#300).
     expect(navigation.navigate).toHaveBeenCalledWith('Department', {
-      departmentId: 'DEP-1',
+      hospitalDepartmentId: 'DEP-1',
       departmentName: 'Cardiology',
       hospitalId: 'HOS-1',
       hospitalName: 'Medora Clinic',

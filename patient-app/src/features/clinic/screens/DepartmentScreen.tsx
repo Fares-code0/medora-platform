@@ -13,19 +13,21 @@ type Props = NativeStackScreenProps<DiscoverStackParamList, 'Department'>;
 /**
  * The doctors in one department — checklist H-05.
  *
- * ── This one is live, and it is worth saying which half ──────────────
+ * ── Two ways in, two id spaces (#300) ───────────────────────────────
  *
- * The list of doctors comes from `GET /patient/doctors?departmentId=…`,
- * which is BE-04 and has been live since the patient-facing projection
- * landed. So this screen is not a fixture screen: on a production build
- * it shows real practitioners, paged by the server, through the same
- * `useDoctorSearch` Discover uses.
+ * The list of doctors is `GET /patient/doctors`, paged by the server,
+ * through the same `useDoctorSearch` Discover uses. What it is filtered
+ * by depends on where the patient came from:
  *
- * The way IN is the fixture half. A patient reaches here from the
- * clinic page's department list, and that list is `listDepartments` —
- * `GET /patient/departments`, not built (BE-11 / M23). So the screen
- * works and is hard to reach in production, which is the opposite of
- * the usual arrangement and the reason H-05 stays 🟨.
+ *  - the clinic page lists CATALOGUE departments
+ *    (`GET /patient/departments`), so the search is `?departmentId=`;
+ *  - a hospital's page lists that hospital's OWN departments
+ *    (`GET /patient/hospitals/{id}`), so the search is
+ *    `?hospitalDepartmentId=&hospitalId=` (#199).
+ *
+ * The two never mix. The server ANDs its filters, and a hospital
+ * department id sent as `departmentId` matched nobody — every hospital
+ * department used to open an empty list.
  *
  * ── Why the name travels in the route params ─────────────────────────
  *
@@ -43,16 +45,27 @@ type Props = NativeStackScreenProps<DiscoverStackParamList, 'Department'>;
  */
 export function DepartmentScreen({ route, navigation }: Props) {
   const t = useT();
-  const { departmentId, departmentName, description } = route.params;
+  const params = route.params;
+  const { departmentName } = params;
+  const fromHospital = params.hospitalDepartmentId !== undefined;
   // Route params are untrusted input: a hospital filter is applied only
   // when it is a non-empty string, and then it is the server-given id
-  // passed straight through as a discovery filter (as Discover does).
-  const hospitalId = nonEmpty(route.params.hospitalId);
-  const hospitalName = hospitalId === undefined ? undefined : nonEmpty(route.params.hospitalName);
-  const doctors = useDoctorSearch({
-    departmentId,
-    ...(hospitalId === undefined ? {} : { hospitalId }),
-  });
+  // passed straight through as a discovery filter (as Discover does). Keep
+  // `nonEmpty` even though the type requires `hospitalId`: there is no deep
+  // link today, but params are not proof of anything. A department id that
+  // is not a uuid answers 422 and shows the error state; only the screens
+  // above push this route, with ids the server sent.
+  const hospitalId = fromHospital ? nonEmpty(params.hospitalId) : undefined;
+  const hospitalName = hospitalId === undefined ? undefined : nonEmpty(params.hospitalName);
+  const description = fromHospital ? undefined : params.description;
+  const doctors = useDoctorSearch(
+    params.hospitalDepartmentId === undefined
+      ? { departmentId: params.departmentId }
+      : {
+          hospitalDepartmentId: params.hospitalDepartmentId,
+          ...(hospitalId === undefined ? {} : { hospitalId }),
+        },
+  );
   const heading =
     hospitalName === undefined
       ? departmentName

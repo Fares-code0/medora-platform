@@ -24,6 +24,15 @@ import { apiClient } from '../client';
  * `GET /patient/doctors?departmentId=` filters on. It is the one list
  * here parsed STRICTLY (see `departmentSchema`).
  *
+ * ── Two department filters, two id spaces (#199, #300) ──────────────
+ *
+ * `departmentId` is a CATALOGUE department (`GET /patient/departments`).
+ * `hospitalDepartmentId` is a hospital's OWN department
+ * (`GET /patient/hospitals/{id}` → `departments[].id`). The server ANDs
+ * every filter it is given, so a hospital department id sent as
+ * `departmentId` matches nobody and the list comes back empty — which is
+ * what the hospital → department screen did until #300.
+ *
  * ── These are not `GET /doctors` ─────────────────────────────────────
  *
  * API §3.4's `GET /doctors` is the ADMINISTRATOR roster, gated on
@@ -135,6 +144,7 @@ export interface DoctorSearchQuery {
   readonly specialtyId?: string | undefined;
   readonly departmentId?: string | undefined;
   readonly hospitalId?: string | undefined;
+  readonly hospitalDepartmentId?: string | undefined;
   readonly page?: number | undefined;
 }
 
@@ -146,6 +156,7 @@ export const doctorEndpoints = {
         specialtyId: query.specialtyId,
         departmentId: query.departmentId,
         hospitalId: query.hospitalId,
+        hospitalDepartmentId: query.hospitalDepartmentId,
         page: query.page,
       },
       ...(signal ? { signal } : {}),

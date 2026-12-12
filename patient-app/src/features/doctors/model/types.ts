@@ -70,8 +70,14 @@ export interface Department {
 export interface DoctorSearchParams {
   readonly q?: string;
   readonly specialtyId?: string;
+  /** A catalogue department (`GET /patient/departments`). */
   readonly departmentId?: string;
   readonly hospitalId?: string;
+  /**
+   * A hospital's own department (`GET /patient/hospitals/{id}` →
+   * `departments[].id`), never a catalogue id: see `endpoints/doctors.ts`.
+   */
+  readonly hospitalDepartmentId?: string;
   readonly page?: number;
 }
 

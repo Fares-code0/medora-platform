@@ -207,6 +207,10 @@ describe('the endpoint sources', () => {
  *   (which hospital's doctors to list). A patient choosing what to browse
  *   is not a tenant selector: the caller's scope still comes from the
  *   session, and the filter only narrows a list the server already scoped.
+ * - `doctors.ts`: `hospitalDepartmentId` — the same kind of optional
+ *   discovery FILTER (#199): which of a hospital's own departments to list
+ *   doctors from, the id `GET /patient/hospitals/{id}` sent. It narrows the
+ *   same server-scoped list, and selects no tenant (#300).
  * - `hospitals.ts`: the hospital-discovery resource itself
  *   (`GET /patient/hospitals/{id}`) — the hospital is the thing asked
  *   for, not a header or body field scoping some other request. The
@@ -217,7 +221,7 @@ describe('the endpoint sources', () => {
  */
 const ALLOWED_HOSPITAL_NAMES: Readonly<Record<string, ReadonlySet<string>>> = {
   'appointments.ts': new Set(['hospital', 'hospitalrefschema']),
-  'doctors.ts': new Set(['hospital', 'hospitalrefschema', 'hospitalid']),
+  'doctors.ts': new Set(['hospital', 'hospitalrefschema', 'hospitalid', 'hospitaldepartmentid']),
   'discovery.ts': new Set(['hospital', 'hospitalid']),
   'hospitals.ts': new Set([
     'hospitals',

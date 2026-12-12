@@ -135,9 +135,11 @@ export function HospitalDetailScreen({ navigation, route }: Props) {
               <Section title={t('hospital.departments')}>
                 {/*
                   Each department opens that department's doctors AT THIS
-                  hospital. `data.id` is the id the server sent, the same
-                  value "Find doctors here" filters by; it is a discovery
-                  filter, never a booking selector.
+                  hospital. `department.id` is this hospital's OWN
+                  department id, so it travels as `hospitalDepartmentId`
+                  and never as the catalogue `departmentId` (#300); with
+                  it goes `data.id`, the id the server sent. Both are
+                  discovery filters, never a booking selector.
                 */}
                 <Card padded={false} testID="hospital-departments">
                   {data.departments.map((department, index) => (
@@ -152,7 +154,7 @@ export function HospitalDetailScreen({ navigation, route }: Props) {
                           })}
                           onPress={() =>
                             navigation.navigate('Department', {
-                              departmentId: department.id,
+                              hospitalDepartmentId: department.id,
                               departmentName: department.name,
                               hospitalId: data.id,
                               hospitalName: data.name,

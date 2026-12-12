@@ -24,6 +24,23 @@ import type {
 /** The one development hospital. Hospital fixtures reuse this id. */
 export const MEDORA_HOSPITAL = { id: 'HOS-1', name: 'Medora Clinic' } as const;
 
+/**
+ * Each hospital's OWN departments — the `departments[].id` of
+ * `GET /patient/hospitals/{id}`, a different id space from the catalogue
+ * `DEPARTMENTS` below (#300). `hospital-fixtures.ts` builds its detail
+ * pages from this table, so the doctor filter and the hospital page can
+ * never disagree about which department belongs where.
+ */
+export const HOSPITAL_DEPARTMENTS: readonly {
+  readonly id: string;
+  readonly hospitalId: string;
+  readonly name: string;
+}[] = [
+  { id: 'DEP-1', hospitalId: MEDORA_HOSPITAL.id, name: 'Cardiology' },
+  { id: 'DEP-2', hospitalId: MEDORA_HOSPITAL.id, name: 'Dermatology' },
+  { id: 'DEP-3', hospitalId: 'HOS-2', name: 'Family Medicine' },
+];
+
 const DOCTORS: readonly PatientSafeDoctor[] = [
   {
     id: 'DR-1001',
@@ -134,7 +151,17 @@ function matches(doctor: PatientSafeDoctor, params: DoctorSearchParams): boolean
     params.departmentId === undefined ||
     DEPARTMENTS.find((item) => item.id === params.departmentId)?.name === doctor.departmentName;
   const byHospital = params.hospitalId === undefined || doctor.hospital?.id === params.hospitalId;
-  return byQuery && bySpecialty && byDepartment && byHospital;
+  // As the server: the doctor works in that department OF THAT hospital,
+  // and an unknown id matches nobody rather than everybody.
+  const hospitalDepartment = HOSPITAL_DEPARTMENTS.find(
+    (item) => item.id === params.hospitalDepartmentId,
+  );
+  const byHospitalDepartment =
+    params.hospitalDepartmentId === undefined ||
+    (hospitalDepartment !== undefined &&
+      hospitalDepartment.hospitalId === doctor.hospital?.id &&
+      hospitalDepartment.name === doctor.departmentName);
+  return byQuery && bySpecialty && byDepartment && byHospital && byHospitalDepartment;
 }
 
 export const fixtureDoctorService: DoctorService = {

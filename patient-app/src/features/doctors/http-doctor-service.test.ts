@@ -87,6 +87,7 @@ describe('search', () => {
     // filter, not the absence of a filter.
     expect(url.searchParams.has('departmentId')).toBe(false);
     expect(url.searchParams.has('hospitalId')).toBe(false);
+    expect(url.searchParams.has('hospitalDepartmentId')).toBe(false);
     // Out-of-range values are rejected rather than clamped (contract
     // §3.1), and this client has no UI for either, so it sends neither.
     expect(url.searchParams.has('pageSize')).toBe(false);
@@ -268,6 +269,29 @@ describe('getById', () => {
     await httpDoctorService.search({ hospitalId: 'HOS-2' });
 
     expect(new URL(calls[0]?.url ?? '').searchParams.get('hospitalId')).toBe('HOS-2');
+  });
+
+  // The query `backend/test/patient-doctors-hospital-department.e2e-spec.ts`
+  // drives (#199): a hospital's own department, with that hospital.
+  it('sends a hospital department as ?hospitalDepartmentId=, never as ?departmentId= (#300)', async () => {
+    const { calls } = stubFetch([json(200, page([]))]);
+
+    await httpDoctorService.search({ hospitalDepartmentId: 'DEP-1', hospitalId: 'HOS-1' });
+
+    const url = new URL(calls[0]?.url ?? '');
+    expect(url.searchParams.get('hospitalDepartmentId')).toBe('DEP-1');
+    expect(url.searchParams.get('hospitalId')).toBe('HOS-1');
+    expect(url.searchParams.has('departmentId')).toBe(false);
+  });
+
+  it('keeps ?departmentId= for a catalogue department, with no hospital department', async () => {
+    const { calls } = stubFetch([json(200, page([]))]);
+
+    await httpDoctorService.search({ departmentId: 'DP-01' });
+
+    const url = new URL(calls[0]?.url ?? '');
+    expect(url.searchParams.get('departmentId')).toBe('DP-01');
+    expect(url.searchParams.has('hospitalDepartmentId')).toBe(false);
   });
 
   it('surfaces an unknown or unverified doctor as not_found, not as a crash', async () => {

@@ -85,6 +85,9 @@ describe('the department screen', () => {
     // Filtered on the server. Pulling the roster and narrowing it here
     // is the client-side filtering G-05 refuses.
     expect(lastParams(search).departmentId).toBe('DP-1');
+    // A catalogue department is not a hospital's own department (#300).
+    expect(lastParams(search)).not.toHaveProperty('hospitalDepartmentId');
+    expect(lastParams(search)).not.toHaveProperty('hospitalId');
   });
 
   it('names the department and shows the description it was given', async () => {
@@ -191,13 +194,16 @@ describe('the department screen', () => {
 });
 
 describe('the department screen reached from a hospital', () => {
+  // `DEP-1` is the hospital's OWN department id (`GET /patient/hospitals/{id}`
+  // → `departments[].id`), not a catalogue id.
   const HOSPITAL_PARAMS = {
-    ...PARAMS,
+    hospitalDepartmentId: 'DEP-1',
+    departmentName: 'Cardiology',
     hospitalId: 'HOS-1',
     hospitalName: 'Medora Clinic',
   };
 
-  it('searches with both the department and the hospital', async () => {
+  it('searches by the hospital department and the hospital, never the catalogue filter', async () => {
     const search = jest.spyOn(doctorService, 'search').mockResolvedValue({
       items: [doctor('DR-1', 'Layla Haddad')],
       totalItems: 1,
@@ -208,20 +214,25 @@ describe('the department screen reached from a hospital', () => {
     const view = renderDepartment(HOSPITAL_PARAMS);
 
     expect(await view.findByTestId('doctor-card-DR-1')).toBeTruthy();
-    expect(lastParams(search).departmentId).toBe('DP-1');
+    expect(lastParams(search).hospitalDepartmentId).toBe('DEP-1');
     expect(lastParams(search).hospitalId).toBe('HOS-1');
+    // The server ANDs its filters: a hospital department id sent as the
+    // catalogue `departmentId` matches nobody, and the list is empty (#300).
+    expect(lastParams(search)).not.toHaveProperty('departmentId');
   });
 
-  it('sends no hospital filter when none arrived, or when the param is blank', async () => {
+  it('sends no hospital filter when the param is blank, and keeps the department filter', async () => {
     const search = jest
       .spyOn(doctorService, 'search')
       .mockResolvedValue({ items: [], totalItems: 0, hasMore: false });
     installed.push(search);
 
-    const view = renderDepartment({ ...PARAMS, hospitalId: '  ', hospitalName: 'Medora Clinic' });
+    const view = renderDepartment({ ...HOSPITAL_PARAMS, hospitalId: '  ' });
     await view.findByText('No doctors listed here yet');
 
     expect(lastParams(search).hospitalId).toBeUndefined();
+    expect(lastParams(search).hospitalDepartmentId).toBe('DEP-1');
+    expect(lastParams(search)).not.toHaveProperty('departmentId');
     expect(view.queryByTestId('department-hospital', { includeHiddenElements: true })).toBeNull();
   });
 
@@ -275,7 +286,8 @@ describe('the department screen reached from a hospital', () => {
     });
 
     expect(await view.findByTestId('doctor-card-DR-1')).toBeTruthy();
-    expect(lastParams(search)).toMatchObject({ departmentId: 'DP-1', hospitalId: 'HOS-1' });
+    expect(lastParams(search)).toMatchObject({ hospitalDepartmentId: 'DEP-1', hospitalId: 'HOS-1' });
+    expect(lastParams(search)).not.toHaveProperty('departmentId');
   });
 
   it('lays out for Arabic with isolated names', async () => {

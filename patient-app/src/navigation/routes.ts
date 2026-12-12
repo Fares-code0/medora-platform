@@ -121,18 +121,37 @@ export type DiscoverStackParamList = {
    * `linking.ts` for the same reason: a deep link would arrive with an
    * id and nothing to put in the header.
    *
-   * `hospitalId` / `hospitalName` are present when the patient came from
-   * a hospital's own screen: the id is the one the server sent and is
-   * used only as a discovery filter on the doctor search, so the list is
-   * that hospital's department. Absent, the search is by department alone.
+   * Two shapes, because there are two id spaces (#300):
+   *
+   *  - from the clinic page, a CATALOGUE department (`departmentId`,
+   *    `GET /patient/departments`);
+   *  - from a hospital's page, that hospital's OWN department
+   *    (`hospitalDepartmentId` with the `hospitalId` the server sent).
+   *
+   * The `never` keys make each shape exclude the other's, so a hospital
+   * department id cannot be pushed as `departmentId` — the server would
+   * match it against the catalogue and list nobody. Both ids are used only
+   * as discovery filters on the doctor search, never as a booking selector.
    */
-  Department: {
-    departmentId: string;
-    departmentName: string;
-    description?: string | null;
-    hospitalId?: string;
-    hospitalName?: string;
-  };
+  Department: CatalogueDepartmentParams | HospitalDepartmentParams;
+};
+
+export type CatalogueDepartmentParams = {
+  departmentId: string;
+  departmentName: string;
+  description?: string | null;
+  hospitalDepartmentId?: never;
+  hospitalId?: never;
+  hospitalName?: never;
+};
+
+export type HospitalDepartmentParams = {
+  hospitalDepartmentId: string;
+  hospitalId: string;
+  departmentName: string;
+  hospitalName?: string;
+  departmentId?: never;
+  description?: never;
 };
 
 export type AppointmentsStackParamList = {
