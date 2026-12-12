@@ -34,6 +34,14 @@ export type RateLimitBucket =
   | 'ai_doctor'
   | 'patient_ai_thread';
 
+/** The four per-account patient booking buckets, one per route (#78). */
+export const PATIENT_BOOKING_BUCKETS = [
+  'patient_booking_create',
+  'patient_booking_cancel',
+  'patient_reschedule_request',
+  'patient_reschedule_withdraw',
+] as const satisfies readonly RateLimitBucket[];
+
 /**
  * Buckets counted per **authenticated user**, not per client address (#78).
  * `patient_booking_create`, `patient_booking_cancel`,
@@ -53,14 +61,6 @@ export type RateLimitBucket =
  * also take the assistant down (the concurrency guard and the gateway's
  * circuit breaker still bound it).
  */
-/** The four per-account patient booking buckets, one per route (#78). */
-export const PATIENT_BOOKING_BUCKETS = [
-  'patient_booking_create',
-  'patient_booking_cancel',
-  'patient_reschedule_request',
-  'patient_reschedule_withdraw',
-] as const satisfies readonly RateLimitBucket[];
-
 export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = [
   ...PATIENT_BOOKING_BUCKETS,
   'account_link',

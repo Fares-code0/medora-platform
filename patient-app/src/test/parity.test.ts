@@ -715,7 +715,14 @@ describe('the endpoint layer names only real routes (V-02)', () => {
     expect(guard).toContain('retryAfterSeconds: RATE_LIMIT_UNAVAILABLE_RETRY_SECONDS');
 
     const controller = read('modules/appointments/controllers/patient-booking.controller.ts');
-    expect(controller.match(/@RateLimited\('patient_booking'\)/g)).toHaveLength(4);
+    // One protected, per-account limiter per route (#78), so the 503 above
+    // can reach each of the four booking actions.
+    expect([...controller.matchAll(/@RateLimited\('([a-z_]+)'\)/g)].map((m) => m[1])).toEqual([
+      'patient_booking_create',
+      'patient_booking_cancel',
+      'patient_reschedule_request',
+      'patient_reschedule_withdraw',
+    ]);
   });
 
   it('the information adapter calls exactly the two read routes, GET only', () => {
