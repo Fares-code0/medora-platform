@@ -508,8 +508,9 @@ export class PatientRepository {
    * to the prescribing safety screen (both read `deletedAt: null`). Without
    * this path a mistakenly removed allergy could never be put back, and
    * prescribing would go on without it. The proper fix is the Database
-   * team's partial unique index on `deleted_at IS NULL` (#271); this is the
-   * backend mitigation until it lands, and it stays correct after.
+   * team's partial unique index on `deleted_at IS NULL` (#271, migration
+   * 20261212100000, now applied); this path keeps "re-add" meaning "restore
+   * the removed row", so its id and provenance survive.
    *
    * The key is the one that index uses. `ChartScope` always carries the
    * Hospital Medical Record, so this route only ever writes the hospital
@@ -542,6 +543,12 @@ export class PatientRepository {
           allergen: input.allergen,
           deletedAt: { not: null },
         },
+        // Several removed rows can share the allergen since the partial
+        // uniques (#271): a rename can move a live row onto a removed row's
+        // allergen, and that row can be removed in turn. Restore the one
+        // removed last, the chart's latest state of this allergen; `id`
+        // breaks a tie so the choice never depends on the scan order.
+        orderBy: [{ deletedAt: 'desc' }, { id: 'desc' }],
         select: { id: true },
       });
 
