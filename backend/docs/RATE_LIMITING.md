@@ -17,7 +17,7 @@ counters").
 | OTP attempt cap and resend cooldown | the challenge / the account | PostgreSQL | Yes |
 | Reset-password and verification mail cooldowns (sent nothing, still 202) | the address | PostgreSQL | Yes |
 | **Per-client limit** (this document) | `req.ip` | Redis | **No — `RATE_LIMIT_ENABLED`** |
-| **Per-user protected buckets**: `patient_booking`, `account_link`, `patient_ai_thread` | the signed-in account | Redis, per-instance memory behind it | **In production, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
+| **Per-user protected buckets**: `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`, `patient_reschedule_withdraw`, `account_link`, `patient_ai_thread` | the signed-in account | Redis, per-instance memory behind it | **In production, yes** (flag ignored); elsewhere `RATE_LIMIT_ENABLED` |
 | Per-user AI send bucket `ai_doctor`; per-address AI send bucket `patient_ai` | account / `req.ip` | Redis, memory behind it | **No — `RATE_LIMIT_ENABLED`**, not forced in production |
 
 The per-account controls stop one account being guessed. The per-client limit is what stops
@@ -51,7 +51,7 @@ set it runs with:
 | Credential routes (login, OTP, register, recovery, ...) | `auth` (per address) | **No** | n/a (not counted) |
 | Patient assistant send | `patient_ai` (per address) | **No** | n/a (not counted) |
 | Clinician assistant send | `ai_doctor` (per account) | **No** | n/a (not counted); when enabled and no store can count: let through |
-| Patient book / cancel / reschedule-request / withdraw | `patient_booking` (per account) | **Yes** | 503 `rate_limit_unavailable` |
+| Patient book / cancel / reschedule-request / withdraw | `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`, `patient_reschedule_withdraw` (one counter per route, per account) | **Yes** | 503 `rate_limit_unavailable` |
 | Desk account-link | `auth` + `account_link` | `account_link` **yes**; `auth` no | 503 `rate_limit_unavailable` |
 | Patient assistant thread create / delete | `patient_ai_thread` (per account) | **Yes** | 503 `rate_limit_unavailable` |
 
@@ -70,14 +70,24 @@ egress address does not throttle unrelated users and one account cannot spread a
 
 | Bucket | Routes | Default | Variables |
 |---|---|---|---|
-| `patient_booking` | `POST /me/appointments` (book), cancel, reschedule request, withdraw | 10 / 60 s | `RATE_LIMIT_PATIENT_BOOKING_MAX`, `..._WINDOW_SECONDS` |
+| `patient_booking_create` | `POST /me/appointments` (book) | 5 / 60 s | `RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX`, `..._WINDOW_SECONDS` |
+| `patient_booking_cancel` | `POST /me/appointments/:id/cancel` | 10 / 60 s | `RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX`, `..._WINDOW_SECONDS` |
+| `patient_reschedule_request` | `POST /me/appointments/:id/reschedule-requests` | 5 / 60 s | `RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX`, `..._WINDOW_SECONDS` |
+| `patient_reschedule_withdraw` | `POST /me/reschedule-requests/:id/withdraw` | 10 / 60 s | `RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX`, `..._WINDOW_SECONDS` |
 | `account_link` | `POST /patients/:id/account-link` (also in `auth`) | 10 / 60 s | `RATE_LIMIT_ACCOUNT_LINK_MAX`, `..._WINDOW_SECONDS` |
 | `patient_ai_thread` | `POST /me/ai/conversations`, `DELETE /me/ai/conversations/:id` (one shared allowance; sends are not charged here) | 10 / 60 s | `RATE_LIMIT_PATIENT_AI_THREAD_MAX`, `..._WINDOW_SECONDS` |
 
-The defaults are an engineering guardrail. The owner's 2026-12-10 per-route booking values on
-#78 (5 / min create, 10 / min cancel, 5 / min reschedule request, 10 / min withdraw) are **not**
-implemented by one shared 10 / min bucket; they are a separate follow-up. The `patient_ai_thread`
+The four booking defaults are the owner's 2026-12-10 per-route values on #78. Each route has its
+own counter per account, so five bookings in a minute do not block a cancellation. They are
+separate from the cap on open bookings per patient, which is unchanged. The `patient_ai_thread`
 values are **pending Security/owner confirmation**.
+
+**Retired shared variables.** `RATE_LIMIT_PATIENT_BOOKING_MAX` and `RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS`
+once set one counter shared by all four routes. They are still accepted, so an existing deployment
+boots, but they no longer govern any route: the per-route defaults above apply. If either is set,
+boot logs a warning (`event=rate_limit_retired_variable`) naming the variables that replace them.
+An operator who had tightened the old pair must set the per-route variables to keep a limit below
+the new defaults; nothing is inferred from the old values.
 
 **Redis failure, in order** (`ResilientRateLimiter`, `rate-limit.guard.ts`):
 
@@ -136,7 +146,11 @@ account by `patient_ai_thread` (above).
 | `RATE_LIMIT_ENABLED` | `false` | Turns the per-client limit on |
 | `RATE_LIMIT_AUTH_MAX` | `20` | Requests per window per client address, across the routes above |
 | `RATE_LIMIT_AUTH_WINDOW_SECONDS` | `60` | Window length |
-| `RATE_LIMIT_PATIENT_BOOKING_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `patient_booking`, per patient account |
+| `RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX` / `_WINDOW_SECONDS` | `5` / `60` | `patient_booking_create`, per patient account |
+| `RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `patient_booking_cancel`, per patient account |
+| `RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX` / `_WINDOW_SECONDS` | `5` / `60` | `patient_reschedule_request`, per patient account |
+| `RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `patient_reschedule_withdraw`, per patient account |
+| `RATE_LIMIT_PATIENT_BOOKING_MAX` / `_WINDOW_SECONDS` | *(unset)* | **Retired**: accepted, ignored, boot warning if set |
 | `RATE_LIMIT_ACCOUNT_LINK_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `account_link`, per staff account |
 | `RATE_LIMIT_PATIENT_AI_THREAD_MAX` / `_WINDOW_SECONDS` | `10` / `60` | `patient_ai_thread`, per patient account (pending Security/owner confirmation) |
 | `RATE_LIMIT_MAX_INSTANCES` | *(unset = 1)* | 1..64. Per-instance share `floor(max / N)` of every protected bucket while Redis is down; must be `<=` each protected `*_MAX` or boot fails |

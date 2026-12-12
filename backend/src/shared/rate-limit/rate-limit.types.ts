@@ -17,7 +17,7 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
  * `patient_ai_thread` (#269): the patient assistant's thread create and delete
  * (`POST /me/ai/conversations`, `DELETE /me/ai/conversations/:id`), per
  * account (RATE_LIMIT_PATIENT_AI_THREAD_*), so creating threads cannot spend
- * the send allowance. Protected, like `patient_booking`.
+ * the send allowance. Protected, like the four patient booking buckets.
  *
  * `ai_doctor` (M-8): the clinician assistant's send route, per account
  * (RATE_LIMIT_AI_DOCTOR_*), off unless RATE_LIMIT_ENABLED. Every send can
@@ -26,16 +26,30 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
 export type RateLimitBucket =
   | 'auth'
   | 'patient_ai'
-  | 'patient_booking'
+  | 'patient_booking_create'
+  | 'patient_booking_cancel'
+  | 'patient_reschedule_request'
+  | 'patient_reschedule_withdraw'
   | 'account_link'
   | 'ai_doctor'
   | 'patient_ai_thread';
 
+/** The four per-account patient booking buckets, one per route (#78). */
+export const PATIENT_BOOKING_BUCKETS = [
+  'patient_booking_create',
+  'patient_booking_cancel',
+  'patient_reschedule_request',
+  'patient_reschedule_withdraw',
+] as const satisfies readonly RateLimitBucket[];
+
 /**
  * Buckets counted per **authenticated user**, not per client address (#78).
- * `patient_booking`: a patient's own book / cancel / reschedule / withdraw,
- * so one account cannot flood the booking tables from many addresses and a
- * shared NAT does not throttle unrelated patients. `account_link`: the desk's
+ * `patient_booking_create`, `patient_booking_cancel`,
+ * `patient_reschedule_request`, `patient_reschedule_withdraw`: a patient's own
+ * book / cancel / reschedule-request / withdraw, one counter per route per
+ * account (owner decision on #78), so one account cannot flood the booking
+ * tables from many addresses and a shared NAT does not throttle unrelated
+ * patients. `account_link`: the desk's
  * link route, per staff account (a hospital's desks share one egress
  * address). Counted by `PrincipalRateLimitGuard`, which runs after the
  * access-token guard; `RateLimitGuard` (before it) skips them.
@@ -48,7 +62,7 @@ export type RateLimitBucket =
  * circuit breaker still bound it).
  */
 export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = [
-  'patient_booking',
+  ...PATIENT_BOOKING_BUCKETS,
   'account_link',
   'ai_doctor',
   'patient_ai_thread',
@@ -63,7 +77,11 @@ export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = [
  * address-keyed `auth` routes, `patient_ai`) fails open on a *total* outage
  * only, so sign-in stays available (see `rate-limit.guard.ts`).
  */
-export const PROTECTED_BUCKETS: readonly RateLimitBucket[] = ['patient_booking', 'account_link', 'patient_ai_thread'];
+export const PROTECTED_BUCKETS: readonly RateLimitBucket[] = [
+  ...PATIENT_BOOKING_BUCKETS,
+  'account_link',
+  'patient_ai_thread',
+];
 
 export interface RateLimitHit {
   /** Requests counted in the current window, this one included. */

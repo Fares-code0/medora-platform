@@ -566,7 +566,7 @@ FROM job_schedule_leases WHERE job_name = 'files.orphan-sweep' ORDER BY slot_sta
 **Required in production: `RATE_LIMIT_ENABLED=true`, with `TRUST_PROXY` verified first.**
 Boot does not refuse without it (the schema default is `false`), so a deployment that never
 sets it runs with the credential routes (login, OTP, registration, recovery) and both AI send
-routes **unlimited**. Only the per-user protected buckets (`patient_booking`, `account_link`,
+routes **unlimited**. Only the per-user protected buckets (the four patient booking buckets, `account_link`,
 `patient_ai_thread`) are enforced regardless of the flag in `APP_ENV=production`. A production
 boot with the flag off logs a warning, `event=rate_limit_general_disabled`; treat it as a
 deployment defect.

@@ -484,13 +484,30 @@ export const envSchema = z.object({
    * is the primary counter; if it is down a per-instance in-memory counter
    * with the same max/window takes over, and when neither can count the
    * route answers 503 `rate_limit_unavailable` (never unlimited):
-   * a patient's book / cancel / reschedule-request / withdraw actions
-   * (`patient_booking`), and the desk's account-link route per staff
-   * account (`account_link`). Guardrails like the numbers above; the
+   * a patient's book (`patient_booking_create`), cancel
+   * (`patient_booking_cancel`), reschedule-request
+   * (`patient_reschedule_request`) and withdraw
+   * (`patient_reschedule_withdraw`) actions, one counter per route per
+   * account, and the desk's account-link route per staff account
+   * (`account_link`). The values are the owner's decision on #78; the
    * open-booking cap is a separate product decision.
    */
-  RATE_LIMIT_PATIENT_BOOKING_MAX: positiveInt.default(10),
-  RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: positiveInt.default(60),
+  RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX: positiveInt.default(5),
+  RATE_LIMIT_PATIENT_BOOKING_CREATE_WINDOW_SECONDS: positiveInt.default(60),
+  RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX: positiveInt.default(10),
+  RATE_LIMIT_PATIENT_BOOKING_CANCEL_WINDOW_SECONDS: positiveInt.default(60),
+  RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX: positiveInt.default(5),
+  RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_WINDOW_SECONDS: positiveInt.default(60),
+  RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX: positiveInt.default(10),
+  RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_WINDOW_SECONDS: positiveInt.default(60),
+  /**
+   * Retired by the four per-route variables above. Still accepted so an
+   * existing deployment boots, but they no longer govern any route: setting
+   * either logs a boot warning (`rate-limit-boot.ts`). No default, so
+   * "set" is distinguishable from "never set".
+   */
+  RATE_LIMIT_PATIENT_BOOKING_MAX: positiveInt.optional(),
+  RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS: positiveInt.optional(),
   RATE_LIMIT_ACCOUNT_LINK_MAX: positiveInt.default(10),
   RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS: positiveInt.default(60),
   /**
@@ -505,7 +522,7 @@ export const envSchema = z.object({
   /**
    * Per-**user** limit on the patient assistant's thread create and delete
    * (`patient_ai_thread`, #269), a bucket of its own so creating threads does
-   * not spend the send allowance. Protected like `patient_booking`: counted
+   * not spend the send allowance. Protected like the patient booking buckets: counted
    * always in `APP_ENV=production`, 503 `rate_limit_unavailable` when no
    * counter can answer. An engineering guardrail, **pending Security/owner
    * confirmation** of the values.
@@ -957,7 +974,10 @@ export function stagingRules(env: Env, ctx: z.RefinementCtx): void {
 export function crossRules(env: Env, ctx: z.RefinementCtx): void {
   const instances = env.RATE_LIMIT_MAX_INSTANCES ?? 1;
   for (const variable of [
-    'RATE_LIMIT_PATIENT_BOOKING_MAX',
+    'RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX',
+    'RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX',
+    'RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX',
+    'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX',
     'RATE_LIMIT_ACCOUNT_LINK_MAX',
     'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
   ] as const) {
