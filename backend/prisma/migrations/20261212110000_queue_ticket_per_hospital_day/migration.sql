@@ -17,11 +17,20 @@
 --     NULL row may be given a hospital, and then gets its day.
 --   * A later change of hospitals.timezone does NOT re-day existing rows: the
 --     day a ticket was issued on is history, and re-keying could collide.
---   * The trigger runs as the invoker. hospitals_read is `app_rls.scope() IS
---     NOT NULL`, so every scoped writer (and the RLS-exempt owner) sees the
---     hospital row; no SECURITY DEFINER is needed. If the row is somehow not
---     visible the trigger RAISES (55000) rather than leave service_day NULL,
---     which would silently exempt the row from the unique key.
+--   * Fail closed on the zone: hospitals_timezone_iana_trg (20261122160000)
+--     already refuses non-IANA names on hospitals, but AT TIME ZONE reads
+--     POSIX offsets with the sign flipped ('+03:00' is UTC-3), so the trigger
+--     re-validates against pg_timezone_names and raises 22023 rather than ever
+--     store a wrong day (defence in depth, e.g. if that trigger is bypassed).
+--   * The hospital's timezone is read through app_rls.hospital_timezone(uuid),
+--     a minimal SECURITY DEFINER helper (search_path pinned, PUBLIC revoked,
+--     EXECUTE granted to the roles that write queue_entries and by
+--     provision-runtime-role.sql). It returns NULL only when NO such hospital
+--     exists; it does not depend on RLS visibility. For a missing hospital the
+--     trigger leaves service_day NULL and the foreign key raises its normal
+--     23503 at statement end (main's contract: tested by
+--     multi-hospital-data-model), so a row with a hospital and no day can
+--     never be committed.
 --   * Legacy rows (hospital_id NULL) get service_day NULL and are EXCLUDED
 --     from the new index: no hospital is ever inferred (#17). They keep
 --     EXACTLY the old rule (global ticket per UTC day) under a second partial
@@ -40,6 +49,30 @@ LOCK TABLE public.queue_entries IN ACCESS EXCLUSIVE MODE;
 
 ALTER TABLE public.queue_entries ADD COLUMN service_day date;
 
+CREATE FUNCTION app_rls.hospital_timezone(p_hospital uuid)
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $fn$
+  SELECT h.timezone FROM public.hospitals h WHERE h.id = p_hospital
+$fn$;
+REVOKE ALL ON FUNCTION app_rls.hospital_timezone(uuid) FROM PUBLIC;
+
+DO $grant$
+DECLARE
+  r regrole;
+BEGIN
+  FOR r IN
+    SELECT DISTINCT a.grantee::regrole
+      FROM pg_class c,
+           LATERAL aclexplode(c.relacl) a
+     WHERE c.oid = 'public.queue_entries'::regclass
+       AND a.privilege_type IN ('INSERT', 'UPDATE')
+       AND a.grantee <> 0
+       AND a.grantee <> c.relowner
+  LOOP
+    EXECUTE format('GRANT EXECUTE ON FUNCTION app_rls.hospital_timezone(uuid) TO %s', r);
+  END LOOP;
+END
+$grant$;
+
 CREATE FUNCTION public.set_queue_entry_service_day()
 RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $queue_day$
 DECLARE tz text;
@@ -48,10 +81,18 @@ BEGIN
     NEW.service_day := NULL;
     RETURN NEW;
   END IF;
-  SELECT timezone INTO tz FROM public.hospitals WHERE id = NEW.hospital_id;
+  tz := app_rls.hospital_timezone(NEW.hospital_id);
   IF tz IS NULL THEN
-    RAISE EXCEPTION 'Queue entry hospital timezone is not readable'
-      USING ERRCODE = '55000', CONSTRAINT = 'queue_entries_service_day_check';
+    -- No such hospital: leave the day NULL; the foreign key refuses the row (23503).
+    NEW.service_day := NULL;
+    RETURN NEW;
+  END IF;
+  -- Fail closed. hospitals.timezone has no CHECK, and PostgreSQL's AT TIME ZONE
+  -- also accepts POSIX offsets with the SIGN FLIPPED ('+03:00' is UTC-3), which
+  -- would store a wrong day. Only a name in pg_timezone_names is trusted.
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names n WHERE n.name = tz) THEN
+    RAISE EXCEPTION 'hospital % timezone % is not a recognised IANA zone', NEW.hospital_id, tz
+      USING ERRCODE = '22023', CONSTRAINT = 'queue_entries_service_day_check';
   END IF;
   NEW.service_day := (NEW.enqueued_at AT TIME ZONE tz)::date;
   RETURN NEW;
@@ -64,11 +105,31 @@ CREATE TRIGGER queue_entries_service_day_trg
   FOR EACH ROW EXECUTE FUNCTION public.set_queue_entry_service_day();
 
 -- Deterministic backfill from each row's own hospital (rows with no hospital
--- stay NULL). The trigger fires on this UPDATE too and recomputes the same value.
+-- stay NULL), with the same zone validation as the trigger: a hospital that
+-- owns queue rows and has an unrecognised timezone aborts the migration (the
+-- pre-apply check reports these first). The set_updated_at trigger is disabled
+-- around the backfill so it does not bump updated_at on every owned row; the
+-- service_day trigger still fires and recomputes the same value.
+DO $queue_day_zone$
+DECLARE bad text;
+BEGIN
+  SELECT string_agg(DISTINCT h.id || ' (' || h.timezone || ')', ', ') INTO bad
+    FROM public.queue_entries q
+    JOIN public.hospitals h ON h.id = q.hospital_id
+   WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names n WHERE n.name = h.timezone);
+  IF bad IS NOT NULL THEN
+    RAISE EXCEPTION 'hospitals owning queue rows have an unrecognised timezone: %', bad
+      USING ERRCODE = '22023';
+  END IF;
+END
+$queue_day_zone$;
+
+ALTER TABLE public.queue_entries DISABLE TRIGGER queue_entries_set_updated_at;
 UPDATE public.queue_entries q
    SET service_day = (q.enqueued_at AT TIME ZONE h.timezone)::date
   FROM public.hospitals h
  WHERE h.id = q.hospital_id;
+ALTER TABLE public.queue_entries ENABLE TRIGGER queue_entries_set_updated_at;
 
 DROP INDEX public.queue_entries_ticket_per_day;
 CREATE UNIQUE INDEX queue_entries_ticket_per_day

@@ -29,6 +29,8 @@ const TAG = randomUUID().replaceAll('-', '').slice(0, 6);
 
 const east = randomUUID(); // UTC+14
 const west = randomUUID(); // UTC-11
+const offset = randomUUID(); // '+03:00': POSIX offset, not an IANA zone
+const stamp = randomUUID(); // unrecognised ICU-style name
 const ctx = (hospitalId: string): { scope: TenantScope; hospitalId: string } => ({ scope: 'hospital', hospitalId });
 
 let owner: Client;
@@ -85,14 +87,29 @@ beforeAll(async () => {
     await owner.query(`ALTER ROLE ${ROLE} LOGIN PASSWORD '${PASSWORD}'`);
   });
   await installContextKey(owner);
-  for (const [hospital, zone] of [
-    [east, 'Pacific/Kiritimati'],
-    [west, 'Pacific/Pago_Pago'],
-  ] as const) {
-    await owner.query(
-      `INSERT INTO hospitals (id, public_id, name, timezone, updated_at) VALUES ($1, $2, $3, $4, now())`,
-      [hospital, `hsp_q_${hospital.slice(0, 8)}`, `Queue Day ${hospital.slice(0, 8)}`, zone],
-    );
+  // hospitals_timezone_iana_trg already refuses non-IANA zones, so the two
+  // bad-zone hospitals are written in one transaction that disables it and
+  // re-enables it before COMMIT (never visible to other sessions). They prove
+  // the queue trigger fails closed even if a bad zone is ever stored.
+  await owner.query('BEGIN');
+  try {
+    await owner.query('ALTER TABLE hospitals DISABLE TRIGGER hospitals_timezone_iana_trg');
+    for (const [hospital, zone] of [
+      [east, 'Pacific/Kiritimati'],
+      [west, 'Pacific/Pago_Pago'],
+      [offset, '+03:00'],
+      [stamp, 'Not/AZone'],
+    ] as const) {
+      await owner.query(
+        `INSERT INTO hospitals (id, public_id, name, timezone, updated_at) VALUES ($1, $2, $3, $4, now())`,
+        [hospital, `hsp_q_${hospital.slice(0, 8)}`, `Queue Day ${hospital.slice(0, 8)}`, zone],
+      );
+    }
+    await owner.query('ALTER TABLE hospitals ENABLE TRIGGER hospitals_timezone_iana_trg');
+    await owner.query('COMMIT');
+  } catch (error) {
+    await owner.query('ROLLBACK');
+    throw error;
   }
   pool = new Pool({ connectionString: runtimeUrl(), max: 1 });
 }, 120_000);
@@ -101,10 +118,10 @@ afterAll(async () => {
   await pool?.end();
   if (owner === undefined) return;
   await owner.query('DELETE FROM queue_entries WHERE hospital_id = ANY($1::uuid[]) OR ticket LIKE $2', [
-    [east, west],
+    [east, west, offset, stamp],
     `${TAG}%`,
   ]);
-  await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[east, west]]);
+  await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[east, west, offset, stamp]]);
   await withRoleProvisioningLock(owner, async () => {
     await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
     await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
@@ -113,6 +130,14 @@ afterAll(async () => {
 });
 
 describe('queue ticket uniqueness per hospital and local day (#275)', () => {
+  it('refuses a queue insert for a hospital whose timezone is not an IANA zone (22023), never a wrong day', async () => {
+    // '+03:00' would be read with the POSIX sign flip (UTC-3) by AT TIME ZONE.
+    expect((await issue(offset, ticket(), '2026-06-01T22:30:00Z')).code).toBe('22023');
+    expect((await issue(stamp, ticket(), '2026-06-01T22:30:00Z')).code).toBe('22023');
+    // recognised zones are unaffected
+    expect((await issue(east, ticket(), '2026-06-01T22:30:00Z')).rows[0]?.['day']).toBe('2026-06-02');
+  });
+
   it('stores the hospital-local day, not the UTC date', async () => {
     // 2026-03-10T11:00Z is 03-11 01:00 at UTC+14 and 03-10 00:00 at UTC-11.
     expect((await issue(east, ticket(), '2026-03-10T11:00:00Z')).rows[0]?.['day']).toBe('2026-03-11');
@@ -188,6 +213,21 @@ describe('queue ticket uniqueness per hospital and local day (#275)', () => {
     expect((await legacy('2026-03-20T01:00:00Z')).rows[0]?.service_day).toBeNull();
     await expect(legacy('2026-03-20T23:00:00Z')).rejects.toMatchObject({ code: '23505' });
     await expect(legacy('2026-03-21T01:00:00Z')).resolves.toBeDefined();
+  });
+
+  it('leaves a missing hospital to the foreign key (23503) and commits no row without a day', async () => {
+    const missing = randomUUID();
+    const t = ticket();
+    // owner: not subject to RLS, so the trigger and the FK alone decide
+    await expect(
+      owner.query(
+        `INSERT INTO queue_entries (ticket, patient_name, reason, estimated_minutes, hospital_id, updated_at)
+         VALUES ($1, 'Q', 'Check', 10, $2, now())`,
+        [t, missing],
+      ),
+    ).rejects.toMatchObject({ code: '23503' });
+    const bad = await owner.query('SELECT count(*)::int AS n FROM queue_entries WHERE hospital_id IS NOT NULL AND service_day IS NULL');
+    expect((bad.rows[0] as { n: number }).n).toBe(0);
   });
 
   it('still isolates queue rows between hospitals', async () => {

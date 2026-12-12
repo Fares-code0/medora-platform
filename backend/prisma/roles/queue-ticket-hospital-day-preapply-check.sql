@@ -11,6 +11,7 @@
 DO $queue_day_check$
 DECLARE
   n bigint;
+  bad record;
 BEGIN
   IF to_regclass('public.queue_entries') IS NULL THEN
     RAISE EXCEPTION 'queue_entries does not exist' USING ERRCODE = '55000';
@@ -19,6 +20,19 @@ BEGIN
               WHERE table_schema = 'public' AND table_name = 'queue_entries' AND column_name = 'service_day') THEN
     RAISE EXCEPTION 'queue_entries.service_day already exists' USING ERRCODE = '55000';
   END IF;
+
+  -- Hospitals whose timezone is not an IANA name known to the server.
+  FOR bad IN
+    SELECT h.id, h.timezone, EXISTS (SELECT 1 FROM public.queue_entries q WHERE q.hospital_id = h.id) AS owns
+      FROM public.hospitals h
+     WHERE NOT EXISTS (SELECT 1 FROM pg_catalog.pg_timezone_names z WHERE z.name = h.timezone)
+  LOOP
+    IF bad.owns THEN
+      RAISE EXCEPTION 'hospital % owns queue rows but its timezone % is not a recognised IANA zone', bad.id, bad.timezone
+        USING ERRCODE = '22023';
+    END IF;
+    RAISE WARNING 'hospital % timezone % is not a recognised IANA zone (no queue rows yet; queue inserts will be refused until fixed)', bad.id, bad.timezone;
+  END LOOP;
 
   SELECT count(*) INTO n FROM (
     SELECT 1
