@@ -343,7 +343,7 @@ const hospitalAdminWorkspace: RouteObject = {
               children: [
                 {
                   path: 'audit',
-                  handle: { titleKey: 'hospitalAdmin.nav.audit' } satisfies RouteHandle,
+                  handle: { titleKey: 'admin.section.logs' } satisfies RouteHandle,
                   lazy: async () => {
                     const { LiveSystemLogsSection } =
                       await import('@/features/admin/logs/live/LiveSystemLogsSection');

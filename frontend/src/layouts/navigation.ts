@@ -731,7 +731,7 @@ export const hospitalAdminNavigation: NavigationConfig = {
            * this hospital's events.
            */
           id: 'audit',
-          labelKey: 'hospitalAdmin.nav.audit',
+          labelKey: 'admin.section.logs',
           icon: ScrollText,
           path: routes.hospitalAdmin.audit,
           requiredPermission: 'logs.view',
