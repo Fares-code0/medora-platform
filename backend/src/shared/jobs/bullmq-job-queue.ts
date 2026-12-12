@@ -46,7 +46,7 @@ import { JobRegistry } from './job-registry.service';
 import { JobRunner, messageOf } from './job-runner.service';
 import { backoffDelayMs } from './retry-policy';
 import { cronPatternFor, describeSchedule, nextRunAfter } from './job-schedule';
-import type { JobQueuePort, JobTrigger, RunnableJob } from './job.types';
+import type { JobQueuePort, JobSchedule, JobTrigger, RunnableJob } from './job.types';
 import {
   classifyQueueHealth,
   QUEUE_PROBE_TIMEOUT_MS,
@@ -75,6 +75,33 @@ interface JobData {
  * comes back (`bullmq-job-queue.spec.ts`).
  */
 export const BROKER_START_WAIT_MS = 10_000;
+
+/**
+ * The most time kept between computing an `every` scheduler's `startDate`
+ * and the slot it names. Covers the few awaits between this computation and
+ * the moment BullMQ reads its own clock (and an event-loop stall under load):
+ * a start date BullMQ sees as past is replaced by its "now", which takes the
+ * schedule off the epoch grid for good. Never more than half the interval
+ * (`scheduleStartLeadMs`), so the first slot stays the next or the one
+ * after: every real sweep (minutes or more) gets the full second.
+ */
+export const SCHEDULE_START_LEAD_MS = 1_000;
+
+/** The lead for one schedule: `SCHEDULE_START_LEAD_MS`, capped at half its interval. */
+export function scheduleStartLeadMs(schedule: JobSchedule): number {
+  return schedule.kind === 'every'
+    ? Math.min(SCHEDULE_START_LEAD_MS, Math.floor(schedule.ms / 2))
+    : SCHEDULE_START_LEAD_MS;
+}
+
+/**
+ * The first slot of `schedule` on the shared epoch grid that is at least
+ * `scheduleStartLeadMs(schedule)` after `now`: always a grid point and
+ * always in the future, so BullMQ keeps it (and every later run) on the grid.
+ */
+export function scheduleStartDate(schedule: JobSchedule, now: number): Date {
+  return nextRunAfter(schedule, new Date(now + scheduleStartLeadMs(schedule)));
+}
 
 /** Test seams only; production uses BullMQ's defaults and `BROKER_START_WAIT_MS`. */
 export interface BullmqTuning {
@@ -239,6 +266,17 @@ export class BullmqJobQueue implements JobQueuePort {
 
     if (queue === null) return;
 
+    // BullMQ reads "now" only after its connection is ready (it awaits the
+    // client, then passes `Date.now()` to the script). A `startDate`
+    // computed before that wait can already be in the past when BullMQ
+    // reads it — always so when Redis was unreachable at boot and the
+    // registration completes minutes later (see `registerWithinBound`).
+    // A past `startDate` makes BullMQ start at its own "now" and keep that
+    // phase for ever, off the epoch grid (#138 test, CI on #208 and #303).
+    // So: wait for the connection first, then compute each start date
+    // just before its upsert, with a lead (`scheduleStartDate`).
+    await queue.waitUntilReady();
+
     for (const job of this.registry.runnable()) {
       const repeat =
         job.schedule.kind === 'every'
@@ -252,7 +290,7 @@ export class BullmqJobQueue implements JobQueuePort {
               // With it, the broker and the in-process driver agree on
               // the instant, which is also what makes the two
               // interchangeable.
-              startDate: nextRunAfter(job.schedule, new Date()),
+              startDate: scheduleStartDate(job.schedule, Date.now()),
             }
           : { pattern: cronPatternFor(job.schedule), tz: 'UTC' };
 
