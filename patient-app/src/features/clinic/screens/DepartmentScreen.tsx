@@ -47,13 +47,17 @@ export function DepartmentScreen({ route, navigation }: Props) {
   const t = useT();
   const params = route.params;
   const { departmentName } = params;
+  const fromHospital = params.hospitalDepartmentId !== undefined;
   // Route params are untrusted input: a hospital filter is applied only
   // when it is a non-empty string, and then it is the server-given id
-  // passed straight through as a discovery filter (as Discover does).
-  const hospitalId =
-    params.hospitalDepartmentId === undefined ? undefined : nonEmpty(params.hospitalId);
+  // passed straight through as a discovery filter (as Discover does). Keep
+  // `nonEmpty` even though the type requires `hospitalId`: there is no deep
+  // link today, but params are not proof of anything. A department id that
+  // is not a uuid answers 422 and shows the error state; only the screens
+  // above push this route, with ids the server sent.
+  const hospitalId = fromHospital ? nonEmpty(params.hospitalId) : undefined;
   const hospitalName = hospitalId === undefined ? undefined : nonEmpty(params.hospitalName);
-  const description = params.hospitalDepartmentId === undefined ? params.description : undefined;
+  const description = fromHospital ? undefined : params.description;
   const doctors = useDoctorSearch(
     params.hospitalDepartmentId === undefined
       ? { departmentId: params.departmentId }
