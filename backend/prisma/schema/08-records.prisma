@@ -138,7 +138,7 @@ model RecordTreatmentPlanItem {
 
   record MedicalRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
 
-  @@unique([recordId, position])
+  @@unique([recordId, position], where: raw("deleted_at IS NULL"), map: "record_treatment_plan_items_record_id_position_key")
   @@map("record_treatment_plan_items")
 }
 

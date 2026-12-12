@@ -854,7 +854,7 @@ describe('allergy re-recording after removal (#271)', () => {
     expect(errorBody(response).code).toBe('conflict');
   });
 
-  it('answers 409, not 500, when a rename lands on an allergen already recorded', async () => {
+  it('answers 409 when a rename lands on a live allergen, and succeeds onto a removed one', async () => {
     const token = await seedDoctor('renamedup');
     const patient = await createPatient(token, {
       allergies: [
@@ -871,8 +871,9 @@ describe('allergy re-recording after removal (#271)', () => {
     expect(active.status).toBe(409);
     expect(errorBody(active).code).toBe('conflict');
 
-    // Onto a *withdrawn* row's allergen: still refused by the index until
-    // #271's partial index lands — but as the same 409, never a 500.
+    // Onto a *withdrawn* row's allergen: the partial unique index (#271,
+    // migration 20261212100000) no longer counts removed rows, so this now
+    // succeeds. It was a 409 before; the intended behaviour changed.
     const aspirin = patient.allergies.find((row) => row.allergen === 'Aspirin')?.id ?? '';
     await request(harness.server)
       .delete(`${PATIENTS}/${patient.id}/allergies/${aspirin}`)
@@ -883,8 +884,7 @@ describe('allergy re-recording after removal (#271)', () => {
       .patch(`${PATIENTS}/${patient.id}/allergies/${ibuprofen}`)
       .set('Authorization', `Bearer ${token}`)
       .send({ allergen: 'Aspirin' });
-    expect(withdrawn.status).toBe(409);
-    expect(errorBody(withdrawn).code).toBe('conflict');
+    expect(withdrawn.status).toBe(200);
   });
 
   it("never restores another patient's withdrawn row", async () => {
