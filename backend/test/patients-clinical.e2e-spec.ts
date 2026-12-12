@@ -927,6 +927,57 @@ describe('allergy re-recording after removal (#271)', () => {
     expect(live).toBe(1);
   });
 
+  it('restores the most recently removed row when several removed rows share the allergen (#271)', async () => {
+    // Since the partial uniques (#271, migration 20261212100000) a removed row
+    // no longer holds its allergen, so a rename can give a second row the same
+    // allergen and that row can be removed too: two removed rows, one allergen.
+    const token = await seedDoctor('readdlatest');
+    const patient = await createPatient(token, {
+      allergies: [
+        { allergen: 'Penicillin', severity: 'mild', reaction: 'Rash' },
+        { allergen: 'Latex', severity: 'mild', reaction: 'Itch' },
+      ],
+    });
+    const older = patient.allergies.find((row) => row.allergen === 'Penicillin')?.id ?? '';
+    const newer = patient.allergies.find((row) => row.allergen === 'Latex')?.id ?? '';
+
+    await request(harness.server)
+      .delete(`${PATIENTS}/${patient.id}/allergies/${older}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(204);
+    await request(harness.server)
+      .patch(`${PATIENTS}/${patient.id}/allergies/${newer}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ allergen: 'Penicillin' })
+      .expect(200);
+    await request(harness.server)
+      .delete(`${PATIENTS}/${patient.id}/allergies/${newer}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(204);
+
+    const removed = await harness.prisma.patientAllergy.count({
+      where: { patientId: await internalId(patient.id), allergen: 'Penicillin', deletedAt: { not: null } },
+    });
+    expect(removed).toBe(2);
+
+    const readded = await addAllergy(token, patient.id, {
+      allergen: 'Penicillin',
+      severity: 'severe',
+      reaction: 'Anaphylaxis',
+    });
+    expect(readded.status).toBe(201);
+    // The row removed last is the chart's latest state of this allergen.
+    expect(dataOf<AllergyView>(readded).id).toBe(newer);
+
+    const rows = await harness.prisma.patientAllergy.findMany({
+      where: { patientId: await internalId(patient.id), allergen: 'Penicillin' },
+      select: { id: true, deletedAt: true },
+    });
+    const live = rows.filter((row) => row.deletedAt === null);
+    expect(live).toHaveLength(1);
+    expect(rows).toHaveLength(2);
+  });
+
   it("never restores another patient's withdrawn row", async () => {
     const token = await seedDoctor('readdcross');
     const first = await createPatient(token, {
