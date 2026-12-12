@@ -73,7 +73,9 @@ transaction therefore rolls back, and `drain()` stops claiming.
   again. The Database request below would make this structural.
 - **Commit acknowledgement lost.** If the `COMMIT` reaches the database but the client
   never hears back, the event is already `delivered`, and nothing is duplicated. The
-  outcome is just not reported for that run.
+  failure record finds the row no longer `pending` and returns `superseded`. That run's
+  outcome does not count it as `failed`, `retried` or `deadLettered`
+  (`test/notification-outbox-lost-commit-ack.e2e-spec.ts`).
 - **A small window between claim and lock.** Two drains can both spend an attempt on the
   same row: drain B's claim can land after drain A's claim commits but before A's
   transaction locks the row. Only one of them writes, so no duplicate results. However,
@@ -100,7 +102,8 @@ transaction therefore rolls back, and `drain()` stops claiming.
 - A retried attempt logs a warning with `topic`, `eventId` and `attempt`.
 - The job outcome (admin jobs screen, `lastOutcome`) reports `claimed`,
   `notificationsCreated`, `skippedNoRule`, `failed`, `retried`, `deadLettered` and
-  `criticalDeadLettered`. These counters are process-local, like every job metric.
+  `criticalDeadLettered`. `failed` is `retried` plus the fan-outs dead-lettered on their
+  last attempt. These counters are process-local, like every job metric.
 - No Prometheus counter was added. `shared/metrics` has no outbox family, and adding one
   is outside this module.
 
