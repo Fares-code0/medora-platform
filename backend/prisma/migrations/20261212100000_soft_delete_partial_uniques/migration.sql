@@ -61,6 +61,11 @@ BEGIN;
 
 SET LOCAL lock_timeout = '5s';
 
+-- Take all three tables up front in one fixed order, so a concurrent writer that
+-- touches several of them cannot deadlock with the index swaps below.
+LOCK TABLE public.patient_allergies, public.patient_insurance, public.record_treatment_plan_items
+  IN ACCESS EXCLUSIVE MODE;
+
 -- Fail closed if an index is not the one this migration was written against.
 DO $soft_delete_uniques$
 DECLARE

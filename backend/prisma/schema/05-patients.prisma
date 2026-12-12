@@ -260,6 +260,9 @@ model PatientInsurance {
   patient  Patient           @relation(fields: [patientId], references: [id], onDelete: Cascade)
   provider InsuranceProvider @relation(fields: [providerId], references: [id], onDelete: Restrict)
 
+  /// Partial on deleted_at IS NULL, yet Prisma still exposes patientId_policyNumber as a
+  /// findUnique/upsert key: findUnique can return a soft-deleted row and a native
+  /// upsert fails (42P10). Use findFirst with deletedAt: null.
   @@unique([patientId, policyNumber], where: raw("deleted_at IS NULL"), map: "patient_insurance_patient_id_policy_number_key")
   @@index([providerId])
   @@index([deletedAt])

@@ -887,6 +887,46 @@ describe('allergy re-recording after removal (#271)', () => {
     expect(withdrawn.status).toBe(200);
   });
 
+  it('refuses to restore a removed allergen once a rename has taken it, never leaving two live rows', async () => {
+    const token = await seedDoctor('renametaken');
+    const patient = await createPatient(token, {
+      allergies: [
+        { allergen: 'Cefalexin', severity: 'mild', reaction: 'Rash' },
+        { allergen: 'Amoxicillin', severity: 'mild', reaction: 'Rash' },
+      ],
+    });
+    const rowA = patient.allergies.find((row) => row.allergen === 'Cefalexin')?.id ?? '';
+    const rowB = patient.allergies.find((row) => row.allergen === 'Amoxicillin')?.id ?? '';
+
+    await request(harness.server)
+      .delete(`${PATIENTS}/${patient.id}/allergies/${rowA}`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(204);
+    const renamed = await request(harness.server)
+      .patch(`${PATIENTS}/${patient.id}/allergies/${rowB}`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ allergen: 'Cefalexin' });
+    expect(renamed.status).toBe(200);
+
+    // The removed row A would be restored, but row B now holds the allergen:
+    // the partial index refuses it, so the answer is 409, never a second live row.
+    const readded = await addAllergy(token, patient.id, {
+      allergen: 'Cefalexin',
+      severity: 'severe',
+      reaction: 'Anaphylaxis',
+    });
+    expect(readded.status).toBe(409);
+
+    const listed = await request(harness.server)
+      .get(`${PATIENTS}/${patient.id}/allergies`)
+      .set('Authorization', `Bearer ${token}`);
+    expect(dataOf<AllergyView[]>(listed).map((row) => row.allergen)).toEqual(['Cefalexin']);
+    const live = await harness.prisma.patientAllergy.count({
+      where: { patientId: await internalId(patient.id), allergen: 'Cefalexin', deletedAt: null },
+    });
+    expect(live).toBe(1);
+  });
+
   it("never restores another patient's withdrawn row", async () => {
     const token = await seedDoctor('readdcross');
     const first = await createPatient(token, {

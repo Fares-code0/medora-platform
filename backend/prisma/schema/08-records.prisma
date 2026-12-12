@@ -138,6 +138,9 @@ model RecordTreatmentPlanItem {
 
   record MedicalRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
 
+  /// Partial on deleted_at IS NULL, yet Prisma still exposes recordId_position as a
+  /// findUnique/upsert key: findUnique can return a soft-deleted row and a native
+  /// upsert fails (42P10). Use findFirst with deletedAt: null.
   @@unique([recordId, position], where: raw("deleted_at IS NULL"), map: "record_treatment_plan_items_record_id_position_key")
   @@map("record_treatment_plan_items")
 }
