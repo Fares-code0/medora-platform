@@ -415,6 +415,51 @@ decision**: engineering can only state the behaviour.
     rejections, uncaught exceptions and boot failures are written through
     the redacting logger rather than Node's or Nest's console output?
 
+    **Engineering answer, 2026-12-12 (#301; not the Security sign-off).**
+    Implemented without changing termination semantics:
+    `common/logging/process-crash.ts`, installed by the side-effect import
+    `common/logging/install-process-crash.ts` directly after
+    `reflect-metadata` in `main.ts` and in the four database CLI commands
+    (`audit-retention`, `bootstrap-admin`, `reencrypt-envelopes`,
+    `retention-dry-run`).
+    - One `uncaughtException` listener (idempotent). It writes one fatal
+      line, `{ level: 60, origin, err, msg: "Process crashed: …" }`, where
+      `err` is `describeError` (class, `errorCode`, masked message —
+      withheld for Prisma — and masked stack, frames only for Prisma). It
+      then exits **1**, the code Node used. No `unhandledRejection`
+      listener is registered, because one would switch off Node's default
+      `throw` mode and keep the process up. In that mode Node raises the
+      rejection as an uncaught exception (`origin: "unhandledRejection"`),
+      and the same listener reports it. Node's wrapper for a non-Error
+      reason (`ERR_UNHANDLED_REJECTION`, whose message is
+      `util.inspect(reason)`) keeps only its class and code.
+    - Sink: the app's pino root (`PinoLogger.root`, registered after
+      `listen`), so the `logMethod` hook and serialisers apply as well.
+      Before that, or if pino throws, a synchronous `writeSync(2, …)` of
+      the same pino-shaped line.
+    - Boot (X2): `bootstrap().catch(…)` replaces `void bootstrap()` and
+      reports the failure the same way, then exits 1.
+      `NestFactory.create` now takes `abortOnError: false` (Nest rethrows
+      instead of calling `process.exit(1)` itself) and
+      `logger: createBootLogger()`. If the container fails before
+      `useLogger(pino)`, Nest's buffered boot lines are written masked, and
+      its `ExceptionHandler` line (raw `message` + `stack`) is reduced to a
+      pointer to the crash report. A successful boot still flushes every
+      buffered line to pino.
+    - Tests: `test/process-crash.e2e-spec.ts`, child processes, 8 cases,
+      covering exit code 1, one crash line with class, code and frames, the
+      handle only masked, and no Prisma message or `meta`. Also
+      `src/common/logging/process-crash.spec.ts` (unit).
+    - **Still outside the redaction:** Node's own output under a
+      non-default `--unhandled-rejections=warn|none` (nothing sets it:
+      the image runs `node dist/main.js`, on Node 20, whose default is
+      `throw`, as on Node 22). The CLI commands' own `catch` blocks, which
+      print `error.message` raw. Nest's `ExceptionHandler` in the CLIs'
+      `createApplicationContext`. `validateEnvironmentOrExit`'s
+      `console.error` (variable names and validator messages). BullMQ's
+      `console.error(err)` when the main `Queue` has no `error` listener.
+      The policy question itself remains for Security.
+
 ### E.6 Commands run (this change)
 
 All against a PostgreSQL 16 database (CI uses 19; nothing here is
