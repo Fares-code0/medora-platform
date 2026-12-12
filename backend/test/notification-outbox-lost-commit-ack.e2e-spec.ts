@@ -23,8 +23,8 @@ import { seedDoctor } from './support/lab-fixture';
  * The lost acknowledgement is simulated by letting the real transaction
  * commit and then throwing from `$transaction`, for this suite's event only.
  * The drain is process-wide and other suites leave events behind, so the
- * outcome is checked by its invariant (`failed` = `retried` + `deadLettered`)
- * rather than by absolute counts.
+ * outcome is checked against the failures that run actually recorded rather
+ * than by absolute counts.
  */
 let harness: AuthHarness;
 let dispatch: NotificationDispatchService;
@@ -130,12 +130,19 @@ describe('a fan-out whose COMMIT acknowledgement is lost (#270)', () => {
     });
 
     let run: DrainResult | undefined;
-    for (let round = 0; round < 60 && !lost; round += 1) run = await dispatch.drain();
+    for (let round = 0; round < 60 && !lost; round += 1) {
+      outcomes.clear();
+      run = await dispatch.drain();
+    }
     expect(lost).toBe(true);
 
     expect(outcomes.get(eventId)).toBe('superseded');
     expect(run).toBeDefined();
-    expect(run!.failed).toBe(run!.retried + run!.deadLettered);
+    // Every failure recorded in that run, other suites' events included, is
+    // counted unless it was superseded.
+    const recorded = [...outcomes.values()];
+    expect(run!.failed).toBe(recorded.filter((outcome) => outcome !== 'superseded').length);
+    expect(run!.retried).toBe(recorded.filter((outcome) => outcome === 'retry').length);
 
     const row = await harness.prisma.domainEvent.findUniqueOrThrow({
       where: { id: eventId },
