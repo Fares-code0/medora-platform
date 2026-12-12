@@ -251,3 +251,36 @@ explicitly requests and authorizes the deployment.
 The user's explicit instructions define the authorized scope. Your judgment
 alone is not permission to perform additional work. If an action falls outside
 the requested scope, do not perform it; ask first.
+
+## Verified repository state (2026-12-12)
+
+Some statements above were true when they were written and are not true
+today. They are left in place (rule 6 above); this section records what a
+read-only GitHub API check found on 2026-12-12 at `main` `241914d`. Re-check
+before relying on it.
+
+- **Visibility:** the repository is **public**, not private. Treat
+  everything committed here as published. Keep exploit detail for open
+  security gaps out of commits, issues and pull requests.
+- **`main` is not protected:** no branch protection, no ruleset, and no
+  required status check. "Do not develop on or push to `main`" remains the
+  working agreement, but GitHub does not enforce it. Tracked in #315.
+- **Security scanning:** secret scanning, push protection and Dependabot
+  security updates are disabled. Tracked in #315.
+- **ADR numbers:** `docs/DECISIONS.md` names **ADR-062** as the next
+  unallocated number. ADR-045 to ADR-061 are taken. The register is the
+  authority, not the numbers quoted above.
+- **`database/` exists:** contrary to the "Repository" section, `main` has
+  a `database/` folder (`README.md`, `manifest.json`, `schema.sql`), added
+  with #169. `schema.sql` is a derived export of the first 34 migrations;
+  `backend/prisma/migrations/` now holds 115. `backend/prisma/` remains the
+  only source of truth, and the export is out of date.
+- **Frontend lint warnings:** `main` has **19** `react-refresh` warnings,
+  not the 20 quoted in "Quality gates". The ceiling only goes down, so 19 is
+  the number to hold.
+- **CI on `main`:** push runs on `main` share one cancel-in-progress group,
+  so merges landing seconds apart cancel each other's runs and leave those
+  commits untested on `main`. A green check on `main` therefore does not
+  prove every merged commit was tested. Tracked in #266.
+
+When #315 or #266 is resolved, update this section in the same pull request.
