@@ -122,11 +122,6 @@ export class HospitalStaffingRepository {
    * asc as the tiebreak so pages never overlap). Explicit `select`: the
    * doctor's display name and department only.
    */
-  /** Whether a hospital row exists (any status), so an audited read never names an unknown id (#56). */
-  async hospitalExists(id: string): Promise<boolean> {
-    return (await this.prisma.db.hospital.count({ where: { id } })) > 0;
-  }
-
   async employmentsAt(
     hospitalId: string,
     query: ListStaffingQuery,
