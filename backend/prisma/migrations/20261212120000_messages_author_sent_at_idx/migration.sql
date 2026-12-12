@@ -5,8 +5,10 @@
 -- Until now `messages` had no index on author_id, so the planner walked
 -- messages_conversation_id_sent_at_idx and filtered on author_id (every
 -- conversation's rows were read and discarded). This index serves the query
--- directly. No `deleted_at` predicate is in that query, so the index is not
--- partial. EXPLAIN evidence: backend/docs/PERFORMANCE.md (2026-12-12 section).
+-- directly. The application's soft-delete extension adds `deleted_at IS NULL`
+-- to the query; it stays a cheap filter on the few rows the index returns, so
+-- the index is not partial. EXPLAIN evidence: backend/docs/PERFORMANCE.md
+-- (2026-12-12 section).
 --
 -- Write cost: one more btree (uuid + timestamptz) maintained on every message
 -- insert and on author_id / sent_at updates.
@@ -28,5 +30,21 @@ BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 CREATE INDEX IF NOT EXISTS "messages_author_id_sent_at_idx" ON "messages" ("author_id", "sent_at");
+
+-- IF NOT EXISTS would silently accept an index left INVALID by an interrupted
+-- CREATE INDEX CONCURRENTLY run by an operator (see above). Fail instead.
+DO $assert$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+     WHERE c.relname = 'messages_author_id_sent_at_idx'
+       AND c.relnamespace = 'public'::regnamespace
+       AND i.indisvalid AND i.indisready
+  ) THEN
+    RAISE EXCEPTION 'messages_author_id_sent_at_idx exists but is not valid (interrupted CREATE INDEX CONCURRENTLY?): DROP INDEX CONCURRENTLY it and re-run'
+      USING ERRCODE = '55000';
+  END IF;
+END
+$assert$;
 
 COMMIT;
