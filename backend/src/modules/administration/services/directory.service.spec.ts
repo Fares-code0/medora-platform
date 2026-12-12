@@ -11,7 +11,8 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { AppException } from '../../../common/errors/app.exception';
 import { Prisma } from '../../../generated/prisma/client';
 import type { AuditDispatcher, AuditEvent } from '../../../shared/audit';
-import type { AdminScope, AdminScopeService } from '../../../shared/authz';
+import { HospitalOperationalAccess, type AdminScope, type AdminScopeService } from '../../../shared/authz';
+import type { PrismaService } from '../../../shared/database';
 import type { DirectoryRepository } from '../repositories/directory.repository';
 import { DirectoryService } from './directory.service';
 
@@ -59,10 +60,13 @@ function setup(scope: AdminScope) {
       return Promise.resolve();
     },
   };
+  // The real helper over the same scope, audit sink and hospital-existence answer.
+  const prisma = {
+    db: { hospital: { count: () => repo.hospitalExists() as Promise<number> } },
+  } as unknown as PrismaService;
   const service = new DirectoryService(
     repo as unknown as DirectoryRepository,
-    scopes as unknown as AdminScopeService,
-    audit,
+    new HospitalOperationalAccess(scopes as unknown as AdminScopeService, prisma, audit),
   );
   return { service, repo, events };
 }
