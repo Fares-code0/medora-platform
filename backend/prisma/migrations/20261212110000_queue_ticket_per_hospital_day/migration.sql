@@ -50,7 +50,7 @@ LOCK TABLE public.queue_entries IN ACCESS EXCLUSIVE MODE;
 ALTER TABLE public.queue_entries ADD COLUMN service_day date;
 
 CREATE FUNCTION app_rls.hospital_timezone(p_hospital uuid)
-RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $fn$
+RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $fn$
   SELECT h.timezone FROM public.hospitals h WHERE h.id = p_hospital
 $fn$;
 REVOKE ALL ON FUNCTION app_rls.hospital_timezone(uuid) FROM PUBLIC;
