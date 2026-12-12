@@ -1,4 +1,6 @@
 import 'reflect-metadata';
+// #301: a crash is reported through the ADR-061 redaction, then exit 1.
+import '../common/logging/install-process-crash';
 
 import { EnvValidationError, loadDotenvFile, loadEnv } from '../config/env';
 
