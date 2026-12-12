@@ -75,6 +75,18 @@ describe('LiveResourcesSection', () => {
     expect(screen.getByText('In stock')).toBeInTheDocument();
   });
 
+  it('sends no hospital of its own and offers no hospital filter in the hospital scope', async () => {
+    const api = stubApi({
+      'GET /administration/resources': () => envelope([row()]),
+    });
+    renderSection('hospital');
+    await screen.findByText('Gauze', {}, LOAD);
+    const reads = api.requests.filter((request) => request.path === '/administration/resources');
+    expect(reads.length).toBeGreaterThan(0);
+    for (const request of reads) expect(request.query.has('hospitalId')).toBe(false);
+    expect(api.requests.some((request) => request.path === '/hospitals')).toBe(false);
+  });
+
   it('filters client-side over the fetched list', async () => {
     stubApi({
       'GET /administration/resources': () =>
