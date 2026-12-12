@@ -32,6 +32,14 @@ import {
  * full payload and its correlated events. The export (§14.3) answers a file
  * rather than JSON, which this client's transport does not read yet, so it is
  * not offered here.
+ *
+ * ── Two mounts, one screen (#120) ───────────────────────────────────
+ *
+ * The platform tier mounts it at `/admin/logs`, the Hospital Admin workspace
+ * at `/hospital-admin/audit`. The requests are the same: `GET /audit-events`
+ * and `/:eventId` are `@HospitalScope()`, and the SERVER confines a Hospital
+ * Admin to its own hospital's events (another hospital's event answers 404).
+ * The client sends no hospital of its own.
  */
 
 const CATEGORY_LABEL: Record<AuditCategory, MessageKey> = {

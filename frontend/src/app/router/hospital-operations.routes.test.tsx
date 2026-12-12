@@ -3,6 +3,7 @@ import { isValidElement, type ReactElement } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
+import { LiveSystemLogsSection } from '@/features/admin/logs/live/LiveSystemLogsSection';
 import { LiveQueueSection } from '@/features/admin/operations/LiveQueueSection';
 import { LiveWaitingRoomSection } from '@/features/admin/operations/LiveWaitingRoomSection';
 import { LiveResourcesSection } from '@/features/admin/resources/LiveResourcesSection';
@@ -143,5 +144,45 @@ describe.each([
       .find((entry) => entry.path === path);
     expect(item).toBeDefined();
     expect(item?.requiredPermission).toBeUndefined();
+  });
+});
+
+/**
+ * This hospital's audit log (#120). `GET /audit-events` and `/:eventId` are
+ * `can:logs.view` + `@HospitalScope()`: the server returns only this
+ * hospital's events (`backend/test/hospital-staffing.e2e-spec.ts`). The guard
+ * mirrors the capability; the server is the boundary.
+ */
+describe('Hospital Admin audit log (#120)', () => {
+  const found = find(appRoutes, routes.hospitalAdmin.audit);
+
+  it('is mounted behind the admin role, the hospital scope and logs.view', () => {
+    expect(found?.path).toBe('/hospital-admin/audit');
+    const guards = found?.guards ?? [];
+    const role = guards.find((element) => element.type === RequireRole);
+    expect((role?.props as { role?: string } | undefined)?.role).toBe('admin');
+    expect(scopes(found)).toEqual(['hospital']);
+    const permissions = guards
+      .filter((element) => element.type === RequirePermission)
+      .map((element) => (element.props as { permission?: string }).permission);
+    expect(permissions).toContain('logs.view');
+  });
+
+  it('renders the live ledger, never the demo one', async () => {
+    const lazy = found?.route.lazy;
+    if (typeof lazy !== 'function') throw new Error('route is not lazy');
+    const loaded = (await lazy()) as { Component?: unknown };
+    expect(loaded.Component).toBe(LiveSystemLogsSection);
+  });
+
+  it('has a navigation entry gated on logs.view', () => {
+    const item = hospitalAdminNavigation.sections
+      .flatMap((section) => section.items)
+      .find((entry) => entry.path === routes.hospitalAdmin.audit);
+    expect(item?.requiredPermission).toBe('logs.view');
+  });
+
+  it('keeps the platform System Logs on the platform tier', () => {
+    expect(scopes(find(appRoutes, routes.admin.section('logs')))).toEqual(['platform']);
   });
 });
