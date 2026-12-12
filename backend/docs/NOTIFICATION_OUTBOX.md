@@ -6,6 +6,7 @@ Code: `src/modules/notifications/repositories/domain-event.repository.ts`,
 `src/modules/notifications/services/notification.jobs.ts`.
 Tests: `test/notification-outbox-at-least-once.e2e-spec.ts`,
 `src/modules/notifications/services/notification-dispatch.spec.ts`,
+`src/modules/notifications/services/notification.jobs.spec.ts`,
 `test/notification-fanout.e2e-spec.ts`, `test/outbox-last-error-masking.e2e-spec.ts`.
 
 No schema change was made. The design uses only the existing columns:
@@ -50,7 +51,7 @@ That behaviour is unchanged.
 | An event whose fan-out did not complete (crash, deploy, job timeout, DB error) | **At-least-once attempt.** It stays `pending` and is retried by a later run, up to 5 attempts. |
 | Notifications per (event, recipient) | **Exactly once when the fan-out commits; none when it doesn't.** The notification rows and the `delivered` flip are one transaction, so a retry never finds a partial fan-out. |
 | Concurrent drains (several replicas) | **No duplicate.** Only the holder of the row lock writes. Another drain skips the locked row, or finds it no longer `pending` and writes nothing. |
-| Retry spacing | **About 1 minute** (the job interval). A run attempts each event at most once. No backoff is stored, because there is no `next_attempt_at` column. |
+| Retry spacing | **About 1 minute** (the job interval). A run attempts each event at most once. The drain job has a single-attempt retry policy (`DRAIN_RETRY`), so a run that fails or times out as a whole is not re-run within its slot: the next tick is the retry. No backoff is stored, because there is no `next_attempt_at` column. |
 | Ordering | Fresh events (`attempts = 0`) go before retried ones, so a failing event cannot starve new alerts. Within one attempt count, the oldest goes first. |
 | Dead letter | `status = 'failed'`, masked `last_error`, an error log line (below), and the counts `deadLettered` / `criticalDeadLettered` in the job outcome. |
 | Per-channel external send (email, push) | Unchanged. It is at-least-once, by `notification-delivery.service.ts`. |
