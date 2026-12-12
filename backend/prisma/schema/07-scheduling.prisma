@@ -357,6 +357,14 @@ model QueueEntry {
   hospitalId String?   @map("hospital_id") @db.Uuid
   hospital   Hospital? @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
 
+  /// Hospital-local calendar day of `enqueued_at` (#275; migration
+  /// 20261212110000). Set by trigger from hospitals.timezone and overwritten on
+  /// every write: never supply it. NULL for legacy rows with no hospital,
+  /// which keep the old global UTC-day rule under the SQL-only expression
+  /// index `queue_entries_ticket_per_day_legacy`.
+  serviceDay DateTime? @map("service_day") @db.Date
+
+  @@unique([hospitalId, ticket, serviceDay], where: raw("(deleted_at IS NULL) AND (hospital_id IS NOT NULL)"), map: "queue_entries_ticket_per_day")
   @@index([enqueuedAt])
   @@index([deletedAt])
   @@index([hospitalId, enqueuedAt], map: "queue_entries_hospital_enqueued_idx")
