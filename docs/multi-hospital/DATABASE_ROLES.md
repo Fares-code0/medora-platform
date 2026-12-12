@@ -172,6 +172,11 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    function, and means a migration is missing, was rolled back, or was reopened by a later change: do not
    proceed to the smoke test.
 
+   `backend/prisma/roles/verify-patient-scope-deploy.sh pre|post` wraps the above for an operator: it records the
+   migration ledger, runs only the pre-apply checks that apply to the current state (and says why it skips the
+   others), and runs the post-apply checks, all in a server-enforced read-only session. Plan and run template:
+   `audit-reports/2026-12-12-issue-235-environment-plan.md`, `audit-reports/TEMPLATE-235-deploy-run.md`.
+
    Nothing in the repository applies these; each environment's run is a separate, approved operation.
 
 7. **A failed migration: `prisma migrate resolve` before any retry.** Prisma does **not** add a
