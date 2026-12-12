@@ -275,6 +275,9 @@ before relying on it.
   with #169. `schema.sql` is a derived export of the first 34 migrations;
   `backend/prisma/migrations/` now holds 115. `backend/prisma/` remains the
   only source of truth, and the export is out of date.
+- **Frontend lint warnings:** `main` has **19** `react-refresh` warnings,
+  not the 20 quoted in "Quality gates". The ceiling only goes down, so 19 is
+  the number to hold.
 - **CI on `main`:** push runs on `main` share one cancel-in-progress group,
   so merges landing seconds apart cancel each other's runs and leave those
   commits untested on `main`. A green check on `main` therefore does not
