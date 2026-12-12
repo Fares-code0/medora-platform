@@ -155,6 +155,13 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
    `20261204140000_rls_patient_cancel_attribution` (#85), `20261208100000_patient_scope_clinical_read_deny`
    (#84) and `20261208110000_reschedule_request_patient_guards` (#86) have their own pre-apply checks in
    `backend/prisma/roles/` (`rls-clinical-write-`, `patient-read-deny-`, `reschedule-request-guards-preapply-check.sql`).
+   **Each pre-apply check validates the state immediately before its own migration.** One `db:deploy` applies
+   every pending migration, so when several are pending the later checks cannot all be run up front: on a
+   database still waiting for #85, `patient-read-deny-preapply-check.sql` fails (it expects the policy shape
+   later migrations produce), while the #85 and #86 checks pass. Rehearse the upgrade stepwise on a restored
+   copy first (each check right before its migration), run the checks that apply to the current state
+   before the real `db:deploy`, and rely on the post-apply check below for the end state. Evidence:
+   `audit-reports/2026-12-12-issue-235-local-rehearsal.md`.
    After `db:deploy`, run the read-only post-apply check as the owner, then the runtime-role smoke test:
 
    ```bash
