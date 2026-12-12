@@ -175,7 +175,9 @@ describe('runtime role (provision-runtime-role.sql)', () => {
   it('reads the migration ledger but cannot write it, and has no access to the conventions reference (#274)', async () => {
     await withRuntimeRole(async (runtime) => {
       await asRuntime(runtime);
-      await expect(client.query('SELECT count(*) FROM public._prisma_migrations')).resolves.toBeDefined();
+      await expect(
+        client.query('SELECT count(*) FROM public._prisma_migrations'),
+      ).resolves.toBeDefined();
       await refused("UPDATE public._prisma_migrations SET logs = 'x' WHERE false");
       await refused('DELETE FROM public._prisma_migrations WHERE false');
       await refused(
@@ -283,7 +285,11 @@ describe('runtime role (provision-runtime-role.sql)', () => {
       await refused('DROP TABLE IF EXISTS public.audit_events_2099_01');
       // Audit retention is not the runtime role's at all (H1): the drop
       // function is not executable by it, whatever month is named.
-      await refused("SELECT public.drop_audit_events_partition('audit_events_2099_01')", [], '42501');
+      await refused(
+        "SELECT public.drop_audit_events_partition('audit_events_2099_01')",
+        [],
+        '42501',
+      );
     });
   });
 
