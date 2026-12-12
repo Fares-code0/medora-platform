@@ -8,6 +8,7 @@ import {
   type ActionAppointmentRow,
   PatientBookingRepository,
 } from '../src/modules/appointments/repositories/patient-booking.repository';
+import { runAsSystem } from '../src/shared/database';
 
 import {
   type AuthHarness,
@@ -41,6 +42,15 @@ import { body as mailBody } from './support/smtp-sink';
  * `patients-clinical.e2e-spec.ts` ("allergy re-recording after removal").
  */
 vi.setConfig({ testTimeout: 120_000 });
+
+/**
+ * The repositories are called outside any request, so they get the context
+ * the database requires of every app query. `system` is enough here: what is
+ * under test is each write's own `deletedAt` condition, not the RLS policy,
+ * and under the restricted runtime role (`test:e2e:runtime-role`) a call with
+ * no context would see no row at all and pass or fail for the wrong reason.
+ */
+const asSystem = <T>(work: () => Promise<T>): Promise<T> => runAsSystem(work);
 
 let harness: AuthHarness;
 let appointments: AppointmentRepository;
@@ -224,16 +234,18 @@ beforeEach(async () => {
 
 describe('AppointmentRepository.transition (status compare-and-set)', () => {
   const cancel = (appointmentId: string) =>
-    appointments.transition({
-      appointmentId,
-      from: 'CONFIRMED',
-      to: 'CANCELLED',
-      action: 'CANCEL',
-      actorId: patientSession.userId,
-      actorName: 'Test actor',
-      reason: 'Cleared',
-      cancelledReason: 'Cleared',
-    });
+    asSystem(() =>
+      appointments.transition({
+        appointmentId,
+        from: 'CONFIRMED',
+        to: 'CANCELLED',
+        action: 'CANCEL',
+        actorId: patientSession.userId,
+        actorName: 'Test actor',
+        reason: 'Cleared',
+        cancelledReason: 'Cleared',
+      }),
+    );
 
   it('answers null for a removed appointment and leaves it and its history untouched', async () => {
     const { reference } = await confirmed(doctorA);
@@ -261,14 +273,16 @@ describe('AppointmentRepository.transition (status compare-and-set)', () => {
 
 describe('AppointmentRepository.reassignTo (admin reassignment)', () => {
   const reassign = (appointmentId: string) =>
-    appointments.reassignTo({
-      appointmentId,
-      fromDoctorId: doctorA.doctorId,
-      toDoctorId: doctorB.doctorId,
-      actorId: patientSession.userId,
-      actorName: 'Test actor',
-      reason: 'Cover',
-    });
+    asSystem(() =>
+      appointments.reassignTo({
+        appointmentId,
+        fromDoctorId: doctorA.doctorId,
+        toDoctorId: doctorB.doctorId,
+        actorId: patientSession.userId,
+        actorName: 'Test actor',
+        reason: 'Cover',
+      }),
+    );
 
   it('answers null for a removed appointment and does not move it', async () => {
     const { reference } = await confirmed(doctorA);
@@ -293,14 +307,18 @@ describe('AppointmentRepository.reassignTo (admin reassignment)', () => {
 });
 
 describe('PatientBookingRepository.cancel (patient cancellation)', () => {
-  const cancel = async (reference: string) =>
-    booking.cancel({
-      appointment: await actionRow(reference),
-      userId: patientSession.userId,
-      actorName: 'Test patient',
-      cancelledReason: 'Cannot attend',
-      reasonCode: 'other',
-    });
+  const cancel = async (reference: string) => {
+    const appointment = await actionRow(reference);
+    return asSystem(() =>
+      booking.cancel({
+        appointment,
+        userId: patientSession.userId,
+        actorName: 'Test patient',
+        cancelledReason: 'Cannot attend',
+        reasonCode: 'other',
+      }),
+    );
+  };
 
   it('answers false for a removed appointment and leaves it untouched', async () => {
     const { reference } = await confirmed(doctorA);
@@ -310,13 +328,15 @@ describe('PatientBookingRepository.cancel (patient cancellation)', () => {
     const events = await eventCount(row.id);
 
     expect(
-      await booking.cancel({
-        appointment: row,
-        userId: patientSession.userId,
-        actorName: 'Test patient',
-        cancelledReason: 'Cannot attend',
-        reasonCode: 'other',
-      }),
+      await asSystem(() =>
+        booking.cancel({
+          appointment: row,
+          userId: patientSession.userId,
+          actorName: 'Test patient',
+          cancelledReason: 'Cannot attend',
+          reasonCode: 'other',
+        }),
+      ),
     ).toBe(false);
 
     expect(await rowOf(reference)).toEqual(before);
@@ -349,15 +369,17 @@ describe('PatientBookingRepository.approve (reschedule request approval)', () =>
     return { reference, requestId: dataOf<{ id: string }>(response).id, newSlotId };
   }
 
-  const approve = async (requestId: string, newSlotId: string) =>
-    booking.approve({
-      requestId,
-      doctorId: doctorA.doctorId,
-      slot: (await booking.slot(newSlotId))!,
-      assertMovable: () => undefined,
-      userId: patientSession.userId,
-      actorName: 'Test doctor',
-    });
+  const approve = (requestId: string, newSlotId: string) =>
+    asSystem(async () =>
+      booking.approve({
+        requestId,
+        doctorId: doctorA.doctorId,
+        slot: (await booking.slot(newSlotId))!,
+        assertMovable: () => undefined,
+        userId: patientSession.userId,
+        actorName: 'Test doctor',
+      }),
+    );
 
   it('answers stale for a removed appointment and does not move it', async () => {
     const { reference, requestId, newSlotId } = await pendingRequest();
