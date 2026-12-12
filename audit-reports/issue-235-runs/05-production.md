@@ -1,5 +1,7 @@
 # #235 run record: production
 
+> **Deferred (owner decision, 2026-12-12):** production and go-live are a later phase; this record is the go-live gate.
+
 **Status: ⏳ AWAITING the owner. Not identified, not accessed, not approved.**
 Nothing has been inspected or applied. This is the record the operator completes during the approved window.
 
@@ -29,7 +31,7 @@ Nothing has been inspected or applied. This is the record the operator completes
 |---|---|---|---|---|
 | 1 | Ledger and pre-apply checks (read-only) | `verify-patient-scope-deploy.sh pre` | matches record 3; no FAIL | |
 | 2 | Go / no-go | — | operator and rollback owner agree | |
-| 3 | Deploy | `PGOPTIONS='-c lock_timeout=5s' npm run db:deploy` (owner) | all applied; duration within the window | |
+| 3 | Deploy | `PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm run db:deploy` (owner) | all applied; duration within the window | |
 | 4 | Re-provision the runtime role | `provision-runtime-role.sql` | OK | |
 | 5 | Deploy the matching application build | per `PRODUCTION_SETUP.md` §1 | the app boots, so the runtime-role boot check passed | |
 | 6 | Post-apply checks (read-only) | `verify-patient-scope-deploy.sh post` | both PASS; no failed or unfinished migration | |

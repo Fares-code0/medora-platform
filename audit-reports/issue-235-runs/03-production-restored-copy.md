@@ -1,5 +1,7 @@
 # #235 run record: restored copy of production, inside the production boundary
 
+> **Deferred (owner decision, 2026-12-12):** no production environment exists or will be created in this phase.
+
 **Status: ⏳ AWAITING the owner. No production database has been identified, and no access or approval exists.**
 Nothing below has been run.
 
@@ -27,7 +29,7 @@ runner reads no patient data and prints the ledger, pass/fail lines, catalog fac
 | 3 | Provision the runtime role as production has it | `provision-runtime-role.sql` | OK | |
 | 4 | Ledger and pre-apply checks | `OWNER_URL=… RUNTIME_ROLE=… OWNER_ROLE=… bash backend/prisma/roles/verify-patient-scope-deploy.sh pre` | pending list as expected. #85, #86 and PR-68/R-02 checks PASS where pending. #84 PASS if #85 is already applied, otherwise SKIP with the reason | |
 | 5 | Counts worth reviewing | (printed by step 4) | lab orders without a hospital (hidden from patients after #84); reschedule requests that look forged (#86); PR-68 duplicate slots: 0 | |
-| 6 | Timed deploy | `time PGOPTIONS='-c lock_timeout=5s' npm run db:deploy` | applies cleanly; **duration = input for the window** | |
+| 6 | Timed deploy | `time PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm run db:deploy` | applies cleanly; **duration = input for the window** | |
 | 7 | Re-provision the runtime role | `provision-runtime-role.sql` | OK; `_prisma_migrations` is SELECT-only for the runtime role (#274) | |
 | 8 | Post-apply checks | `verify-patient-scope-deploy.sh post` | both PASS; no failed or unfinished migration | |
 | 9 | Smoke test (test accounts, app connected as the runtime role) | plan §7 | all pass | |
