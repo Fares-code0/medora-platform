@@ -786,7 +786,14 @@ export class AppointmentService {
       );
       if (moved === null) return null;
 
-      await this.publishWithin(tx, input.topic, moved.row);
+      // #281: the zone of `current.hospitalId`, resolved before the lock. A
+      // terminal move runs under the doctor's schedule lock, so a fresh zone
+      // read here would need a second pooled connection while the lock is
+      // held. Any other hospital is still read as before.
+      await this.publishWithin(tx, input.topic, moved.row, {
+        hospitalId: current.hospitalId,
+        timeZone: zone.timeZone,
+      });
 
       return moved;
     };
