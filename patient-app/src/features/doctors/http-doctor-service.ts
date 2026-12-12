@@ -83,6 +83,7 @@ export const httpDoctorService: DoctorService = {
       specialtyId: params.specialtyId,
       departmentId: params.departmentId,
       hospitalId: params.hospitalId,
+      hospitalDepartmentId: params.hospitalDepartmentId,
       page,
     });
     const { items, totalItems, totalPages } = response.data;

@@ -1,4 +1,7 @@
-import { MEDORA_HOSPITAL } from '@/features/doctors/fixtures/doctor-fixtures';
+import {
+  HOSPITAL_DEPARTMENTS,
+  MEDORA_HOSPITAL,
+} from '@/features/doctors/fixtures/doctor-fixtures';
 
 import type { HospitalDetail, HospitalService, HospitalSummary } from '../model/types';
 
@@ -6,6 +9,12 @@ import type { HospitalDetail, HospitalService, HospitalSummary } from '../model/
  * Development fixtures for hospital discovery. Invented for development;
  * `env.ts` refuses to build production with mocks enabled.
  */
+function departmentsOf(hospitalId: string): HospitalDetail['departments'] {
+  return HOSPITAL_DEPARTMENTS.filter((item) => item.hospitalId === hospitalId).map(
+    ({ id, name }) => ({ id, name }),
+  );
+}
+
 const DETAILS: readonly HospitalDetail[] = [
   {
     id: MEDORA_HOSPITAL.id,
@@ -25,10 +34,7 @@ const DETAILS: readonly HospitalDetail[] = [
         timezone: 'Asia/Amman',
       },
     ],
-    departments: [
-      { id: 'DEP-1', name: 'Cardiology' },
-      { id: 'DEP-2', name: 'Dermatology' },
-    ],
+    departments: departmentsOf(MEDORA_HOSPITAL.id),
     specialties: [
       { id: 'SP-1', name: 'Cardiology' },
       { id: 'SP-2', name: 'Dermatology' },
@@ -41,7 +47,7 @@ const DETAILS: readonly HospitalDetail[] = [
     phone: null,
     clinics: [{ id: 'CL-3', name: 'Family medicine clinic' }],
     locations: [],
-    departments: [{ id: 'DEP-3', name: 'Family Medicine' }],
+    departments: departmentsOf('HOS-2'),
     specialties: [],
   },
 ];

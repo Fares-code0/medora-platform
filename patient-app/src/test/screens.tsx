@@ -93,7 +93,9 @@ export const SCREENS: readonly HostedScreen[] = [
   ['Discover', DiscoverScreen, {}],
   ['DoctorProfile', DoctorProfileScreen, { doctorId: 'DR-1' }],
   ['Clinic', ClinicScreen, {}],
-  ['Department', DepartmentScreen, { departmentId: 'DEP-1', departmentName: 'Cardiology' }],
+  // A catalogue department (`DP-…`, `GET /patient/departments`), the clinic
+  // page's way in; `DEP-…` ids are hospital departments (#300).
+  ['Department', DepartmentScreen, { departmentId: 'DP-01', departmentName: 'Cardiology' }],
   ['Appointments', AppointmentsScreen, {}],
   ['AppointmentDetail', AppointmentDetailScreen, { appointmentId: 'AP-1' }],
   ['RescheduleRequest', RescheduleRequestScreen, { appointmentId: 'AP-1' }],
