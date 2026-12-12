@@ -272,6 +272,7 @@ export class AiConversationRepository {
         select: MESSAGE_SELECT,
       });
 
+      // eslint-disable-next-line local/soft-delete-write-where -- touches updatedAt of a thread the service read live before this turn; filtering would turn a delete racing a stream into P2025/500 instead of the stored turn (#280)
       await tx.aiConversation.update({
         where: { id: input.conversationId },
         data: { updatedAt: new Date() },
