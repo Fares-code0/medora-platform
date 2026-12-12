@@ -59,6 +59,7 @@ erDiagram
     String patientId FK
     String refPublicId
     Boolean favorite
+    String patientMode
     DateTime createdAt
     DateTime updatedAt
     DateTime deletedAt
@@ -77,6 +78,7 @@ erDiagram
     AiMessageStatus status
     String error
     Int feedback
+    Boolean escalated
     DateTime createdAt
   }
   %% Prisma index: AiMessage @@index([conversationId, createdAt])
@@ -165,6 +167,8 @@ erDiagram
     String publishedSlotId FK
   }
   %% Prisma constraint: Appointment @@unique([publishedSlotId], where: raw("(published_slot_id IS NOT NULL) AND (status <> ALL (ARRAY['cancelled'::appointment_status, 'rescheduled'::appointment_status, 'completed'::appointment_status, 'no-show'::appointment_status]))"), map: "appointments_one_active_booking_per_slot")
+  %% Prisma constraint: Appointment @@unique([publishedSlotId], where: raw("(published_slot_id IS NOT NULL) AND (status <> ALL (ARRAY['cancelled'::appointment_status, 'completed'::appointment_status, 'no-show'::appointment_status]))"), map: "appointments_one_live_booking_per_slot")
+  %% Prisma constraint: Appointment @@unique([id, hospitalId], map: "appointments_id_hospital_key")
   %% Prisma index: Appointment @@index([doctorId, startsAt])
   %% Prisma index: Appointment @@index([patientId, startsAt(sort: Desc)])
   %% Prisma index: Appointment @@index([status, startsAt])
@@ -175,6 +179,7 @@ erDiagram
   %% Prisma index: Appointment @@index([publishedSlotId], map: "appointments_published_slot_idx")
   %% Prisma index: Appointment @@index([startsAt], where: raw("status = 'pending'"), map: "appointments_pending_idx")
   %% Prisma index: Appointment @@index([hospitalId, hospitalDepartmentId], map: "appointments_hospital_department_idx")
+  %% Prisma index: Appointment @@index([hospitalId, startsAt], map: "appointments_hospital_starts_idx")
   AppointmentEvent {
     String id PK
     String appointmentId FK
@@ -187,6 +192,7 @@ erDiagram
     String reason
     Json detail
   }
+  %% Prisma constraint: AppointmentEvent @@unique([appointmentId], where: raw("((action = 'cancel'::appointment_action) AND ((detail ->> 'by'::text) = 'patient'::text))"), map: "appointment_events_one_patient_cancel")
   %% Prisma index: AppointmentEvent @@index([appointmentId, occurredAt(sort: Desc)])
   AppointmentRescheduleProposal {
     String id PK
@@ -202,6 +208,25 @@ erDiagram
   }
   %% Prisma index: AppointmentRescheduleProposal @@index([appointmentId])
   %% Prisma index: AppointmentRescheduleProposal @@index([status])
+  AppointmentRescheduleRequest {
+    String id PK
+    String appointmentId FK
+    String hospitalId FK
+    String doctorEmploymentId FK
+    String requestedSlotId FK
+    String requestedBy FK
+    String status
+    String note
+    String decisionReason
+    String decidedBy FK
+    DateTime decidedAt
+    DateTime createdAt
+    DateTime updatedAt
+  }
+  %% Prisma constraint: AppointmentRescheduleRequest @@unique([appointmentId], where: raw("((status)::text = 'pending'::text)"), map: "appointment_reschedule_requests_one_pending")
+  %% Prisma index: AppointmentRescheduleRequest @@index([appointmentId, createdAt(sort: Desc)], map: "appointment_reschedule_requests_appointment_idx")
+  %% Prisma index: AppointmentRescheduleRequest @@index([hospitalId, status], map: "appointment_reschedule_requests_hospital_status_idx")
+  %% Prisma index: AppointmentRescheduleRequest @@index([requestedSlotId], map: "appointment_reschedule_requests_slot_idx")
   AuditEvent {
     String id PK
     DateTime occurredAt PK
@@ -538,6 +563,38 @@ erDiagram
   }
   %% Prisma constraint: DrugInteraction @@unique([medicationAId, medicationBId])
   %% Prisma index: DrugInteraction @@index([medicationBId])
+  ExceptionalAccessGrant {
+    String id PK
+    String kind
+    String requesterUserId FK
+    String hospitalId FK
+    String patientId FK
+    String hospitalMedicalRecordId FK
+    String_array categories
+    String reason
+    String status
+    Boolean requiresApproval
+    String approverUserId FK
+    DateTime decidedAt
+    String decisionNote
+    DateTime reauthenticatedAt
+    Int durationMinutes
+    DateTime startsAt
+    DateTime expiresAt
+    DateTime revokedAt
+    String revokedBy
+    String reviewedBy FK
+    DateTime reviewedAt
+    String reviewOutcome
+    String reviewNote
+    String reviewStatus
+    DateTime reviewDueAt
+    DateTime createdAt
+    DateTime updatedAt
+  }
+  %% Prisma index: ExceptionalAccessGrant @@index([requesterUserId, status], map: "exceptional_access_grants_requester_status_idx")
+  %% Prisma index: ExceptionalAccessGrant @@index([hospitalId, status], map: "exceptional_access_grants_hospital_status_idx")
+  %% Prisma index: ExceptionalAccessGrant @@index([patientId], map: "exceptional_access_grants_patient_idx")
   File {
     String id PK
     String storageKey
@@ -582,6 +639,7 @@ erDiagram
     DateTime createdAt
     DateTime updatedAt
     DateTime deletedAt
+    Boolean exceptionalAccessRequiresApproval
   }
   %% Prisma index: Hospital @@index([status], map: "hospitals_status_idx")
   %% Prisma index: Hospital @@index([deletedAt], map: "hospitals_deleted_at_idx")
@@ -671,6 +729,7 @@ erDiagram
     DateTime revokedAt
   }
   %% Prisma constraint: HospitalRoleAssignment @@unique([userId, hospitalId, roleId], where: raw("revoked_at IS NULL"), map: "hospital_role_assignments_active_key")
+  %% Prisma constraint: HospitalRoleAssignment @@unique([userId], where: raw("revoked_at IS NULL"), map: "hospital_role_assignments_one_active_per_user_key")
   %% Prisma index: HospitalRoleAssignment @@index([hospitalId, userId, revokedAt], map: "hospital_role_assignments_hospital_user_revoked_idx")
   %% Prisma index: HospitalRoleAssignment @@index([roleId], map: "hospital_role_assignments_role_idx")
   %% Prisma index: HospitalRoleAssignment @@index([sourceDoctorEmploymentId], map: "hospital_role_assignments_doctor_source_idx")
@@ -728,6 +787,27 @@ erDiagram
   }
   %% Prisma constraint: IncidentBookmark @@unique([ownerId, name])
   %% Prisma index: IncidentBookmark @@index([incidentRef])
+  InformationRequest {
+    String id PK
+    String requesterUserId FK
+    String requesterHospitalId FK
+    String targetHospitalId FK
+    String patientId FK
+    String hospitalMedicalRecordId FK
+    String_array requestedItems
+    String reason
+    String status
+    String_array approvedItems
+    String decidedBy FK
+    DateTime decidedAt
+    String decisionNote
+    DateTime shareExpiresAt
+    DateTime revokedAt
+    DateTime createdAt
+    DateTime updatedAt
+  }
+  %% Prisma index: InformationRequest @@index([targetHospitalId, status], map: "information_requests_target_status_idx")
+  %% Prisma index: InformationRequest @@index([requesterUserId, status], map: "information_requests_requester_status_idx")
   InsuranceProvider {
     String id PK
     String code UK
@@ -740,6 +820,30 @@ erDiagram
     String createdBy
     String updatedBy
   }
+  JobDeadLetter {
+    String id PK
+    String job
+    String trigger
+    Int attempts
+    String error
+    String correlationId
+    DateTime failedAt
+    DateTime createdAt
+    DateTime replayedAt
+    String replayedBy FK
+    String replayCorrelationId
+  }
+  %% Prisma index: JobDeadLetter @@index([failedAt], map: "job_dead_letters_failed_at_idx")
+  %% Prisma index: JobDeadLetter @@index([job, failedAt], map: "job_dead_letters_job_failed_at_idx")
+  JobScheduleLease {
+    String jobName PK
+    DateTime slotStart PK
+    String ownerInstance
+    DateTime acquiredAt
+    DateTime expiresAt
+    DateTime finishedAt
+  }
+  %% Prisma index: JobScheduleLease @@index([slotStart], map: "job_schedule_leases_slot_start_idx")
   LabAnalyteSpec {
     String id PK
     String testId FK
@@ -865,6 +969,42 @@ erDiagram
     String detail
   }
   %% Prisma index: LabTimelineEvent @@index([labOrderId, occurredAt(sort: Desc)])
+  LegacyClinicalEntry {
+    String id PK
+    String category
+    String sourceTable
+    String sourceColumn
+    String sourceId
+    String patientId
+    String sourceHospitalId
+    String sourceStatus
+    Boolean currentPerSource
+    String verificationStatus
+    Json original
+    String originalChecksum
+    DateTime sourceCreatedAt
+    DateTime sourceUpdatedAt
+    DateTime sourceDeletedAt
+    DateTime importedAt
+    String importBatch
+  }
+  %% Prisma constraint: LegacyClinicalEntry @@unique([sourceTable, sourceColumn, sourceId], map: "legacy_clinical_entries_source_key")
+  %% Prisma index: LegacyClinicalEntry @@index([patientId, category], map: "legacy_clinical_entries_patient_idx")
+  LegalHold {
+    String id PK
+    String category FK
+    String subjectType
+    String subjectId
+    String hospitalId
+    String scope
+    String reason
+    String placedBy
+    DateTime placedAt
+    String releasedBy
+    DateTime releasedAt
+    String releaseReason
+  }
+  %% Prisma index: LegalHold @@index([category, subjectType, subjectId], map: "legal_holds_subject_idx")
   LoginEvent {
     String id PK
     String userId FK
@@ -973,6 +1113,7 @@ erDiagram
   }
   %% Prisma index: Message @@index([conversationId, sentAt(sort: Desc)])
   %% Prisma index: Message @@index([deletedAt])
+  %% Prisma index: Message @@index([authorId, sentAt], map: "messages_author_id_sent_at_idx")
   %% Prisma index: Message @@index([body(ops: raw("gin_trgm_ops"))], type: Gin, map: "messages_body_trgm_idx")
   MessageAttachment {
     String id PK
@@ -1075,6 +1216,17 @@ erDiagram
     DateTime createdAt
   }
   %% Prisma index: OtpCode @@index([userId, expiresAt])
+  OwnershipAssignment {
+    String id PK
+    String tableName
+    String rowId
+    String hospitalId FK
+    String evidenceRule
+    Json evidence
+    String actorId FK
+    DateTime assignedAt
+  }
+  %% Prisma constraint: OwnershipAssignment @@unique([tableName, rowId], map: "ownership_assignments_table_row_key")
   Patient {
     String id PK
     String publicId UK
@@ -1124,6 +1276,17 @@ erDiagram
   %% Prisma index: PatientAccessGrant @@index([patientId])
   %% Prisma index: PatientAccessGrant @@index([granteeUserId])
   %% Prisma index: PatientAccessGrant @@index([patientId, granteeUserId], where: raw("revoked_at IS NULL"), map: "patient_access_grants_live_idx")
+  PatientAccountLinkCode {
+    String id PK
+    String userId FK
+    String codeHash
+    DateTime expiresAt
+    DateTime usedAt
+    DateTime createdAt
+  }
+  %% Prisma constraint: PatientAccountLinkCode @@unique([codeHash], map: "patient_account_link_codes_code_hash_key")
+  %% Prisma constraint: PatientAccountLinkCode @@unique([userId], where: raw("used_at IS NULL"), map: "patient_account_link_codes_one_live_per_user_key")
+  %% Prisma index: PatientAccountLinkCode @@index([userId, expiresAt], map: "patient_account_link_codes_user_expires_idx")
   PatientAllergy {
     String id PK
     String patientId FK
@@ -1141,8 +1304,8 @@ erDiagram
     String hospitalId FK
     String hospitalMedicalRecordId FK
   }
-  %% Prisma constraint: PatientAllergy @@unique([patientId, allergen], where: raw("hospital_medical_record_id IS NULL"), map: "patient_allergies_legacy_unique")
-  %% Prisma constraint: PatientAllergy @@unique([hospitalMedicalRecordId, allergen], where: raw("hospital_medical_record_id IS NOT NULL"), map: "patient_allergies_hospital_unique")
+  %% Prisma constraint: PatientAllergy @@unique([patientId, allergen], where: raw("hospital_medical_record_id IS NULL AND deleted_at IS NULL"), map: "patient_allergies_legacy_unique")
+  %% Prisma constraint: PatientAllergy @@unique([hospitalMedicalRecordId, allergen], where: raw("hospital_medical_record_id IS NOT NULL AND deleted_at IS NULL"), map: "patient_allergies_hospital_unique")
   %% Prisma index: PatientAllergy @@index([deletedAt])
   %% Prisma index: PatientAllergy @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "patient_allergies_hospital_scope_idx")
   PatientChronicCondition {
@@ -1183,7 +1346,8 @@ erDiagram
     String hospitalMedicalRecordId FK
     String doctorEmploymentId FK
   }
-  %% Prisma constraint: PatientDoctorAssignment @@unique([patientId], where: raw("((role)::text = 'primary'::text) AND (revoked_at IS NULL)"), map: "patient_doctor_assignments_one_live_primary")
+  %% Prisma constraint: PatientDoctorAssignment @@unique([patientId, hospitalId], where: raw("((role)::text = 'primary'::text) AND (revoked_at IS NULL) AND (hospital_id IS NOT NULL)"), map: "patient_doctor_assignments_one_live_primary_per_hospital")
+  %% Prisma constraint: PatientDoctorAssignment @@unique([patientId], where: raw("((role)::text = 'primary'::text) AND (revoked_at IS NULL) AND (hospital_id IS NULL)"), map: "patient_doctor_assignments_one_live_legacy_primary")
   %% Prisma constraint: PatientDoctorAssignment @@unique([patientId, doctorId], where: raw("revoked_at IS NULL"), map: "patient_doctor_assignments_one_live_per_pair")
   %% Prisma index: PatientDoctorAssignment @@index([doctorId, patientId])
   %% Prisma index: PatientDoctorAssignment @@index([patientId])
@@ -1241,8 +1405,8 @@ erDiagram
     String createdBy
     String updatedBy
   }
-  %% Prisma constraint: PatientInsurance @@unique([patientId, policyNumber])
-  %% Prisma constraint: PatientInsurance @@unique([patientId], where: raw("is_active"), map: "patient_insurance_one_active")
+  %% Prisma constraint: PatientInsurance @@unique([patientId, policyNumber], where: raw("deleted_at IS NULL"), map: "patient_insurance_patient_id_policy_number_key")
+  %% Prisma constraint: PatientInsurance @@unique([patientId], where: raw("is_active AND deleted_at IS NULL"), map: "patient_insurance_one_active")
   %% Prisma index: PatientInsurance @@index([providerId])
   %% Prisma index: PatientInsurance @@index([deletedAt])
   PatientMedicalHistory {
@@ -1374,6 +1538,17 @@ erDiagram
     String updatedBy FK
     DateTime updatedAt
   }
+  PlatformAdminGrant {
+    String id PK
+    String userId FK
+    String grantedBy FK
+    String reason
+    DateTime grantedAt
+    DateTime revokedAt
+    String revokedBy FK
+  }
+  %% Prisma constraint: PlatformAdminGrant @@unique([userId], where: raw("revoked_at IS NULL"), map: "platform_admin_grants_one_active_per_user_key")
+  %% Prisma index: PlatformAdminGrant @@index([userId, revokedAt], map: "platform_admin_grants_user_revoked_idx")
   PlatformIntegration {
     String id PK
     String name UK
@@ -1520,7 +1695,9 @@ erDiagram
     String createdBy
     String updatedBy
     String hospitalId FK
+    DateTime serviceDay
   }
+  %% Prisma constraint: QueueEntry @@unique([hospitalId, ticket, serviceDay], where: raw("(deleted_at IS NULL) AND (hospital_id IS NOT NULL)"), map: "queue_entries_ticket_per_day")
   %% Prisma index: QueueEntry @@index([enqueuedAt])
   %% Prisma index: QueueEntry @@index([deletedAt])
   %% Prisma index: QueueEntry @@index([hospitalId, enqueuedAt], map: "queue_entries_hospital_enqueued_idx")
@@ -1624,7 +1801,7 @@ erDiagram
     DateTime updatedAt
     DateTime deletedAt
   }
-  %% Prisma constraint: RecordTreatmentPlanItem @@unique([recordId, position])
+  %% Prisma constraint: RecordTreatmentPlanItem @@unique([recordId, position], where: raw("deleted_at IS NULL"), map: "record_treatment_plan_items_record_id_position_key")
   RecordVersion {
     String id PK
     String recordId FK
@@ -1674,6 +1851,61 @@ erDiagram
   %% Prisma index: Resource @@index([hospitalId, hospitalDepartmentId], map: "resources_hospital_department_idx")
   %% Prisma index: Resource @@index([departmentId])
   %% Prisma index: Resource @@index([deletedAt])
+  RetentionEvaluation {
+    String id PK
+    String category FK
+    String runKey
+    String mode
+    String scope
+    String hospitalId
+    String actorUserId
+    DateTime evaluatedAt
+    DateTime asOf
+    String policyState
+    String policyAction
+    Int policyRetentionDays
+    Boolean categoryLegalHold
+    DateTime cutoff
+    Int sourcesEvaluated
+    Int sourcesSkipped
+  }
+  %% Prisma index: RetentionEvaluation @@index([category, evaluatedAt(sort: Desc)], map: "retention_evaluations_category_idx")
+  RetentionEvaluationItem {
+    BigInt id PK
+    String evaluationId FK
+    String hospitalId
+    String sourceTable
+    BigInt totalCount
+    BigInt heldCount
+    BigInt candidateCount
+    DateTime oldestAt
+  }
+  %% Prisma index: RetentionEvaluationItem @@index([evaluationId], map: "retention_evaluation_items_eval_idx")
+  RetentionPolicy {
+    String category PK
+    String dataLocation
+    String currentBehaviour
+    String action
+    Int retentionDays
+    Boolean legalHold
+    String scopeKind
+    Boolean appActionAllowed
+    String approvedBy
+    DateTime approvedAt
+    String notes
+    DateTime createdAt
+    DateTime updatedAt
+  }
+  RetentionSource {
+    String category PK,FK
+    String sourceTable PK
+    String timeColumn
+    String hospitalColumn
+    String patientColumn
+    String userColumn
+    Boolean holdsEnforced
+    DateTime createdAt
+  }
   Role {
     String id PK
     String code UK
@@ -1684,6 +1916,7 @@ erDiagram
     DateTime updatedAt
     String createdBy
     String updatedBy
+    String hospitalId FK
   }
   RolePermission {
     String roleId PK,FK
@@ -1721,9 +1954,11 @@ erDiagram
     Int rating
     String comment
     DateTime submittedAt
+    String hospitalId
   }
   %% Prisma index: SatisfactionSurvey @@index([doctorId, submittedAt(sort: Desc)])
   %% Prisma index: SatisfactionSurvey @@index([patientId])
+  %% Prisma index: SatisfactionSurvey @@index([hospitalId, submittedAt(sort: Desc)], map: "satisfaction_surveys_hospital_submitted_idx")
   SavedReport {
     String id PK
     String ownerId FK
@@ -1866,6 +2101,7 @@ erDiagram
     DateTime deletedAt
     String createdBy
     String updatedBy
+    Int authzVersion
   }
   %% Prisma index: User @@index([deletedAt])
   %% Prisma index: User @@index([status])
@@ -2006,6 +2242,10 @@ erDiagram
   Appointment ||--o{ AppointmentEvent : "appointment"
   Appointment ||--o{ AppointmentRescheduleProposal : "appointment"
   User o|--o{ AppointmentRescheduleProposal : "proposer"
+  Appointment ||--o{ AppointmentRescheduleRequest : "appointment"
+  User o|--o{ AppointmentRescheduleRequest : "decider"
+  PublishedSlot ||--o{ AppointmentRescheduleRequest : "requested_slot"
+  User o|--o{ AppointmentRescheduleRequest : "requester"
   User o|--o{ Backup : "creator"
   Hospital ||--o{ Clinic : "hospital"
   Clinic ||--o{ ClinicOperatingHour : "clinic"
@@ -2040,6 +2280,12 @@ erDiagram
   Hospital o|--o{ DomainEvent : "hospital"
   Medication ||--o{ DrugInteraction : "medication_a"
   Medication ||--o{ DrugInteraction : "medication_b"
+  User o|--o{ ExceptionalAccessGrant : "approver"
+  Hospital ||--o{ ExceptionalAccessGrant : "hospital"
+  HospitalMedicalRecord ||--o{ ExceptionalAccessGrant : "medical_record"
+  Patient ||--o{ ExceptionalAccessGrant : "patient"
+  User ||--o{ ExceptionalAccessGrant : "requester"
+  User o|--o{ ExceptionalAccessGrant : "reviewer"
   Hospital o|--o{ File : "hospital"
   User o|--o{ File : "uploaded_by_user"
   Department o|--o{ HospitalDepartment : "catalogue"
@@ -2063,6 +2309,13 @@ erDiagram
   StaffMember ||--o{ HospitalStaffAffiliation : "staff"
   User ||--o{ IdempotencyRecord : "user"
   User ||--o{ IncidentBookmark : "owner"
+  User o|--o{ InformationRequest : "decider"
+  HospitalMedicalRecord ||--o{ InformationRequest : "medical_record"
+  Patient ||--o{ InformationRequest : "patient"
+  User ||--o{ InformationRequest : "requester"
+  Hospital o|--o{ InformationRequest : "requester_hospital"
+  Hospital ||--o{ InformationRequest : "target_hospital"
+  User o|--o{ JobDeadLetter : "replayer"
   LabTestCatalogue ||--o{ LabAnalyteSpec : "test"
   File ||--o{ LabAttachment : "file"
   LabOrder ||--o{ LabAttachment : "order"
@@ -2082,6 +2335,7 @@ erDiagram
   LabOrder ||--o| LabSpecimen : "order"
   User o|--o{ LabTimelineEvent : "actor_user"
   LabOrder ||--o{ LabTimelineEvent : "order"
+  RetentionPolicy ||--o{ LegalHold : "policy"
   User o|--o{ LoginEvent : "user"
   Appointment o|--o{ MedicalRecord : "appointment"
   Department o|--o{ MedicalRecord : "department"
@@ -2109,6 +2363,8 @@ erDiagram
   Notification ||--o{ NotificationDelivery : "notification"
   User ||--o| NotificationPreference : "user"
   User ||--o{ OtpCode : "user"
+  User o|--o{ OwnershipAssignment : "actor"
+  Hospital ||--o{ OwnershipAssignment : "hospital"
   Doctor o|--o{ Patient : "assigned_doctor"
   User o|--o| Patient : "user"
   Role o|--o{ PatientAccessGrant : "grantee_role"
@@ -2116,6 +2372,7 @@ erDiagram
   User ||--o{ PatientAccessGrant : "granter"
   Patient ||--o{ PatientAccessGrant : "patient"
   User o|--o{ PatientAccessGrant : "revoker"
+  User ||--o{ PatientAccountLinkCode : "user"
   HospitalMedicalRecord o|--o{ PatientAllergy : "hospital_medical_record"
   Patient ||--o{ PatientAllergy : "patient"
   User o|--o{ PatientAllergy : "recorder"
@@ -2154,6 +2411,9 @@ erDiagram
   MedicalRecord o|--o{ PatientVitalSign : "record"
   User o|--o{ PatientVitalSign : "recorder"
   User o|--o{ PermissionMatrixState : "updater"
+  User o|--o{ PlatformAdminGrant : "granter"
+  User o|--o{ PlatformAdminGrant : "revoker"
+  User ||--o{ PlatformAdminGrant : "user"
   User o|--o{ PlatformIntegration : "updater"
   User o|--o{ PlatformSetting : "updater"
   User o|--o{ Policy : "author"
@@ -2201,7 +2461,11 @@ erDiagram
   Department o|--o{ Resource : "department"
   Hospital o|--o{ Resource : "hospital"
   HospitalDepartment o|--o{ Resource : "hospital_department"
+  RetentionPolicy ||--o{ RetentionEvaluation : "policy"
+  RetentionEvaluation ||--o{ RetentionEvaluationItem : "evaluation"
+  RetentionPolicy ||--o{ RetentionSource : "policy"
   Role o|--o{ Role : "base_role"
+  Hospital o|--o{ Role : "hospital"
   User o|--o{ RolePermission : "granted_by_user"
   Permission ||--o{ RolePermission : "permission"
   Role ||--o{ RolePermission : "role"
