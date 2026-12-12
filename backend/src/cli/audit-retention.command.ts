@@ -3,7 +3,7 @@ import { NestFactory } from '@nestjs/core';
 import { PolicyService } from '../config';
 
 import { AuditRepository } from '../modules/audit/repositories/audit.repository';
-import { AuditRetentionService } from '../modules/audit/services/audit-retention.service';
+import { AuditRetentionService, type RetentionOptions } from '../modules/audit/services/audit-retention.service';
 
 import { AuditRetentionCliModule } from './audit-retention.module';
 
@@ -12,7 +12,7 @@ export interface AuditRetentionApplication {
   retentionEntitled(): Promise<boolean>;
   /** The administrator's window, read strictly: throws rather than fall back. */
   retentionDays(): Promise<number>;
-  sweep(now: Date, retentionDays: number): ReturnType<AuditRetentionService['sweep']>;
+  sweep(now: Date, retentionDays: number, options?: RetentionOptions): ReturnType<AuditRetentionService['sweep']>;
   close(): Promise<void>;
 }
 
@@ -44,21 +44,32 @@ export async function openAuditRetention(databaseUrl: string): Promise<AuditRete
   return {
     retentionEntitled: () => audit.retentionEntitled(),
     retentionDays: async () => (await policy.currentStrict()).auditLogDays,
-    sweep: (now, retentionDays) => retention.sweep(now, retentionDays),
+    sweep: (now, retentionDays, options) => retention.sweep(now, retentionDays, options),
     close: () => app.close(),
   };
+}
+
+/** `--dry-run` (#118): every check of a real run, then a sweep that changes nothing. */
+export function parseRetentionArgs(argv: readonly string[]): RetentionOptions {
+  const unknown = argv.filter((arg) => arg !== '--dry-run');
+  if (unknown.length > 0) {
+    throw new Error(`Unknown argument(s): ${unknown.join(' ')}. Usage: audit:retention [--dry-run]`);
+  }
+  return { dryRun: argv.includes('--dry-run') };
 }
 
 /**
  * `npm run audit:retention`: refuses without a maintenance URL, refuses a
  * connection the database does not entitle to retention, otherwise sweeps
- * once and prints the result as JSON.
+ * once and prints the result as JSON. With `{ dryRun: true }` the same
+ * checks run and the sweep only reports what it would create and drop.
  */
 export async function runAuditRetentionCommand(
   maintenanceUrl: string | undefined,
   open: (databaseUrl: string) => Promise<AuditRetentionApplication>,
   out: CommandOutput,
   now: Date = new Date(),
+  options: RetentionOptions = {},
 ): Promise<number> {
   if (maintenanceUrl === undefined || maintenanceUrl === '') {
     out.error('AUDIT_MAINTENANCE_DATABASE_URL is not set: audit retention runs only as the audit maintenance role.');
@@ -82,7 +93,7 @@ export async function runAuditRetentionCommand(
       );
       return EXIT_NO_WINDOW;
     }
-    out.log(JSON.stringify(await app.sweep(now, retentionDays)));
+    out.log(JSON.stringify(await app.sweep(now, retentionDays, options)));
     return 0;
   } finally {
     await app.close();
