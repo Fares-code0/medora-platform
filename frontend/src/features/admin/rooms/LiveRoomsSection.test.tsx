@@ -86,6 +86,19 @@ describe('LiveRoomsSection', () => {
     expect((await screen.findAllByText('Cardiology', {}, LOAD)).length).toBeGreaterThan(0);
   });
 
+  it('sends no hospital of its own and offers no hospital filter in the hospital scope', async () => {
+    const api = stubApi({
+      ...ROUTES,
+      'GET /administration/rooms': () => envelope([row()]),
+    });
+    renderSection('hospital');
+    await screen.findByText('Room 101', {}, LOAD);
+    const reads = api.requests.filter((request) => request.path === '/administration/rooms');
+    expect(reads.length).toBeGreaterThan(0);
+    for (const request of reads) expect(request.query.has('hospitalId')).toBe(false);
+    expect(api.requests.some((request) => request.path === '/hospitals')).toBe(false);
+  });
+
   it('filters client-side', async () => {
     stubApi({
       ...ROUTES,
@@ -210,6 +223,59 @@ describe('LiveRoomsSection', () => {
       }),
     );
     expect(within(drawer).getByLabelText(/Room name/)).toHaveValue('Room 7');
+  });
+
+  const DUPLICATE = {
+    code: 'conflict',
+    detail: 'A room with that name already exists at this hospital',
+  };
+
+  it('keeps the drawer open and says so when a rename duplicates another room (409)', async () => {
+    const api = stubApi({
+      ...ROUTES,
+      'GET /administration/rooms': () => envelope([row(), row({ id: 'r2', name: 'Room 102' })]),
+      'PATCH /administration/rooms/r1': () => json(DUPLICATE, 409),
+    });
+    renderSection();
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Room 101' }, LOAD));
+    const drawer = await screen.findByRole('dialog', { name: 'Edit room' });
+    const name = within(drawer).getByLabelText(/Room name/);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Room 102');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        variant: 'error',
+        title: 'Could not save the room',
+        description: 'A room with that name already exists at this hospital.',
+      }),
+    );
+    expect(api.requests.find((request) => request.method === 'PATCH')?.body).toEqual({
+      name: 'Room 102',
+    });
+    expect(within(drawer).getByLabelText(/Room name/)).toHaveValue('Room 102');
+  });
+
+  it('keeps the drawer open and says so when a new room duplicates a name (409)', async () => {
+    stubApi({
+      ...ROUTES,
+      'GET /administration/rooms': () => envelope([row()]),
+      'POST /administration/rooms': () => json(DUPLICATE, 409),
+    });
+    renderSection();
+    await screen.findByText('Room 101', {}, LOAD);
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Add room' }, LOAD))[0]!);
+    const drawer = await screen.findByRole('dialog', { name: 'Add room' });
+    await userEvent.type(within(drawer).getByLabelText(/Room name/), 'Room 101');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Add room' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        variant: 'error',
+        title: 'Could not save the room',
+        description: 'A room with that name already exists at this hospital.',
+      }),
+    );
+    expect(within(drawer).getByLabelText(/Room name/)).toHaveValue('Room 101');
   });
 
   it('confirms before deleting, then removes', async () => {
