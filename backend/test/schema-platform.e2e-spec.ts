@@ -573,6 +573,29 @@ describe('platform, audit and triggers (RM M5.10)', () => {
       expect(plan).toMatch(/appointments_pending_idx|appointments_status_starts_at_idx/);
     });
 
+    /**
+     * #273: the report snapshot's messages metric (`messagesByWeekday`)
+     * reads `author_id = $1 AND sent_at >= $2 AND sent_at < $3`. The catalog
+     * assertion pins the column order; the plan shows the index is usable
+     * for that predicate.
+     */
+    it('indexes messages by author and sent_at for the report snapshot', async () => {
+      const definition = await prisma.$queryRawUnsafe<{ indexdef: string }[]>(`
+        SELECT indexdef FROM pg_indexes
+        WHERE tablename = 'messages' AND indexname = 'messages_author_id_sent_at_idx'
+      `);
+
+      expect(definition[0]?.indexdef).toContain('USING btree (author_id, sent_at)');
+
+      const plan = await planFor(`
+        SELECT sent_at FROM messages
+        WHERE author_id = '${clinic.doctorId}'
+          AND sent_at >= now() - interval '366 days' AND sent_at < now()
+      `);
+
+      expect(plan).toContain('messages_author_id_sent_at_idx');
+    });
+
     it('uses the partial index for critical unreviewed labs', async () => {
       const plan = await planFor(`
         SELECT * FROM lab_orders
