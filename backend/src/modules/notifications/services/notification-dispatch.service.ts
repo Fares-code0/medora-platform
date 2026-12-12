@@ -160,9 +160,12 @@ export class NotificationDispatchService {
         // statement is refused then (F-14), and the attempt is already
         // counted, so the event is safely retried by the next run.
         if (isAborted(signal)) throw error;
-        failed += 1;
         const message = error instanceof Error ? error.message : String(error);
         const outcome = await this.events.recordAttemptFailure(event.id, event.attempts, message);
+        // `superseded`: the row is no longer `pending` — its COMMIT landed
+        // although the client saw an error, or another drain delivered it.
+        // Nothing failed, so it is not counted (`failed` = retried + dead-lettered).
+        if (outcome !== 'superseded') failed += 1;
         if (outcome === 'retry') {
           retried += 1;
           this.logger.warn(

@@ -26,6 +26,14 @@
  * (#270), so a run cut off by its timeout leaves the event `pending`, and
  * the minute is the retry spacing of a failed event.
  *
+ * That is also why the drain alone runs with `DRAIN_RETRY` (one attempt)
+ * rather than `FREQUENT_RETRY`. A job-level retry re-runs a drain that
+ * failed or timed out about 5 s later with a fresh "already tried" list,
+ * so a hanging event would spend two of its five outbox attempts in one
+ * scheduled slot. With one attempt, a failed run is dead-lettered as a
+ * job run and the next tick is the retry. The delivery run keeps
+ * `FREQUENT_RETRY`: its rows carry their own attempt counter and backoff.
+ *
  * The drain's outcome carries `retried`, `deadLettered` and
  * `criticalDeadLettered`, so the administrator's jobs screen
  * (`lastOutcome`) shows a dead letter without a log search.
@@ -33,10 +41,17 @@
 
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 
-import { everyMinutes, FREQUENT_RETRY, JobRegistry } from '../../../shared/jobs';
+import { everyMinutes, FREQUENT_RETRY, JobRegistry, type RetryPolicy } from '../../../shared/jobs';
 
 import { NotificationDeliveryService } from './notification-delivery.service';
 import { NotificationDispatchService } from './notification-dispatch.service';
+
+/**
+ * One attempt per scheduled run: the one-minute schedule is the outbox's
+ * retry, so the outbox spends at most one attempt per event per minute
+ * (#270). `attempts: 1` is the minimum `assertValidRetry` accepts.
+ */
+export const DRAIN_RETRY: RetryPolicy = { attempts: 1, backoff: 'fixed', delayMs: 0, maxDelayMs: 0 };
 
 @Injectable()
 export class NotificationJobs implements OnModuleInit {
@@ -51,7 +66,7 @@ export class NotificationJobs implements OnModuleInit {
       name: 'notifications.event-drain',
       summary: 'Turns committed domain events into notifications and delivery rows (M19.2).',
       schedule: everyMinutes(1),
-      retry: FREQUENT_RETRY,
+      retry: DRAIN_RETRY,
       timeoutMs: 60_000,
       handler: async ({ signal }) => {
         const result = await this.dispatch.drain(undefined, signal);

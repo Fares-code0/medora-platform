@@ -6,6 +6,7 @@ Code: `src/modules/notifications/repositories/domain-event.repository.ts`,
 `src/modules/notifications/services/notification.jobs.ts`.
 Tests: `test/notification-outbox-at-least-once.e2e-spec.ts`,
 `src/modules/notifications/services/notification-dispatch.spec.ts`,
+`src/modules/notifications/services/notification.jobs.spec.ts`,
 `test/notification-fanout.e2e-spec.ts`, `test/outbox-last-error-masking.e2e-spec.ts`.
 
 No schema change was made. The design uses only the existing columns:
@@ -50,7 +51,7 @@ That behaviour is unchanged.
 | An event whose fan-out did not complete (crash, deploy, job timeout, DB error) | **At-least-once attempt.** It stays `pending` and is retried by a later run, up to 5 attempts. |
 | Notifications per (event, recipient) | **Exactly once when the fan-out commits; none when it doesn't.** The notification rows and the `delivered` flip are one transaction, so a retry never finds a partial fan-out. |
 | Concurrent drains (several replicas) | **No duplicate.** Only the holder of the row lock writes. Another drain skips the locked row, or finds it no longer `pending` and writes nothing. |
-| Retry spacing | **About 1 minute** (the job interval). A run attempts each event at most once. No backoff is stored, because there is no `next_attempt_at` column. |
+| Retry spacing | **About 1 minute** (the job interval). A run attempts each event at most once. The drain job has a single-attempt retry policy (`DRAIN_RETRY`), so a run that fails or times out as a whole is not re-run within its slot: the next tick is the retry. No backoff is stored, because there is no `next_attempt_at` column. |
 | Ordering | Fresh events (`attempts = 0`) go before retried ones, so a failing event cannot starve new alerts. Within one attempt count, the oldest goes first. |
 | Dead letter | `status = 'failed'`, masked `last_error`, an error log line (below), and the counts `deadLettered` / `criticalDeadLettered` in the job outcome. |
 | Per-channel external send (email, push) | Unchanged. It is at-least-once, by `notification-delivery.service.ts`. |
@@ -62,7 +63,14 @@ the process, or overruns the job timeout, uses up its attempts even though no `c
 ever runs. After 5 such attempts, the next claim dead-letters it with this `last_error`:
 `Fan-out did not complete within the maximum attempts (process exit or job timeout on every attempt)`.
 A timed-out run's statements are refused once its abort signal fires (F-14). Its
-transaction therefore rolls back, and `drain()` stops claiming.
+transaction therefore rolls back, and `drain()` stops claiming. This holds only with
+`DATABASE_TENANT_CONTEXT=true`, which is required in staging and production
+(`src/config/env.schema.ts`): the refusal lives in the tenant-context adapter
+(`src/shared/database/tenant-context.adapter.ts`), which `prisma.service.ts` installs
+only under that flag. The flag defaults to `false` (development and most e2e runs). There,
+an abandoned run is not stopped: it finishes the event in hand, which commits or rolls
+back as one transaction (still atomic and duplicate-free), and `drain()` stops claiming
+at its next abort check.
 
 ### Residual risks
 
@@ -72,7 +80,9 @@ transaction therefore rolls back, and `drain()` stops claiming.
   again. The Database request below would make this structural.
 - **Commit acknowledgement lost.** If the `COMMIT` reaches the database but the client
   never hears back, the event is already `delivered`, and nothing is duplicated. The
-  outcome is just not reported for that run.
+  failure record finds the row no longer `pending` and returns `superseded`. That run's
+  outcome does not count it as `failed`, `retried` or `deadLettered`
+  (`test/notification-outbox-lost-commit-ack.e2e-spec.ts`).
 - **A small window between claim and lock.** Two drains can both spend an attempt on the
   same row: drain B's claim can land after drain A's claim commits but before A's
   transaction locks the row. Only one of them writes, so no duplicate results. However,
@@ -99,7 +109,8 @@ transaction therefore rolls back, and `drain()` stops claiming.
 - A retried attempt logs a warning with `topic`, `eventId` and `attempt`.
 - The job outcome (admin jobs screen, `lastOutcome`) reports `claimed`,
   `notificationsCreated`, `skippedNoRule`, `failed`, `retried`, `deadLettered` and
-  `criticalDeadLettered`. These counters are process-local, like every job metric.
+  `criticalDeadLettered`. `failed` is `retried` plus the fan-outs dead-lettered on their
+  last attempt. These counters are process-local, like every job metric.
 - No Prometheus counter was added. `shared/metrics` has no outbox family, and adding one
   is outside this module.
 

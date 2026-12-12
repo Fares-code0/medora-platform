@@ -207,7 +207,9 @@ describe('NotificationDispatchService.drain transitions', () => {
 
     const result = await service.drain();
 
-    expect(result).toMatchObject({ failed: 1, retried: 0, deadLettered: 0 });
+    // #270: the row is no longer pending (a lost COMMIT acknowledgement, or
+    // another drain delivered it): nothing failed, so nothing is counted.
+    expect(result).toMatchObject({ failed: 0, retried: 0, deadLettered: 0 });
   });
 
   it('attempts each event at most once per run, and stops at the limit', async () => {

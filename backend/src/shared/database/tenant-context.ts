@@ -152,8 +152,9 @@ export const CONTEXT_SIGNATURE_VERSION = 'v1';
 /**
  * How long a signature stays valid. Bounds the replay of a signature lifted
  * from a session (it never leaves the connection it was set on). Longer than
- * every interactive transaction the application opens (≤ 15 s), well inside
- * the 900 s ceiling `context_ok()` accepts.
+ * every interactive transaction the application opens (≤ 20 s: the
+ * notification fan-out's `FAN_OUT_TX`; the schedule transactions are 15 s),
+ * well inside the 900 s ceiling `context_ok()` accepts.
  */
 export const CONTEXT_SIGNATURE_TTL_SECONDS = 300;
 /** Unit separator: no context value (uuids, scope names, public ids) contains it. */
