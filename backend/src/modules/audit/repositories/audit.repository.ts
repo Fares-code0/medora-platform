@@ -203,17 +203,30 @@ export class AuditRepository {
 
   /* ── Partitions (M28.5) ────────────────────────────────────── */
 
-  /** The monthly partitions that exist, oldest first. */
-  async partitions(): Promise<{ name: string; from: Date }[]> {
-    const rows = await this.prisma.$queryRaw<{ name: string; from: Date | null }[]>`
+  /**
+   * The monthly partitions that exist, oldest first, with both bounds.
+   *
+   * `to` is the partition's real upper bound, and the only safe "end of the
+   * month" for retention (#118): a month cut on a non-UTC session before
+   * migration 20261205128000 starts and ends at LOCAL midnight (that
+   * migration does not move existing partitions), so its UTC month cannot be
+   * derived from `from` — `audit_events_2026_12` cut at UTC+2 starts on
+   * 2026-11-30T22:00Z.
+   */
+  async partitions(): Promise<{ name: string; from: Date; to: Date }[]> {
+    const rows = await this.prisma.$queryRaw<{ name: string; from: Date | null; to: Date | null }[]>`
       SELECT c.relname AS name,
-             -- The lower bound of FOR VALUES FROM (x) TO (y), parsed out
-             -- of the bound expression Postgres prints. The DEFAULT
-             -- partition has no bound and comes back null.
+             -- The bounds of FOR VALUES FROM (x) TO (y), parsed out of the
+             -- bound expression Postgres prints. The DEFAULT partition has
+             -- no bound and comes back null.
              NULLIF(
                substring(pg_get_expr(c.relpartbound, c.oid) FROM 'FROM \\(''([^'']+)'''),
                ''
-             )::timestamptz AS from
+             )::timestamptz AS from,
+             NULLIF(
+               substring(pg_get_expr(c.relpartbound, c.oid) FROM 'TO \\(''([^'']+)'''),
+               ''
+             )::timestamptz AS to
       FROM pg_class c
       JOIN pg_inherits i ON i.inhrelid = c.oid
       JOIN pg_class parent ON parent.oid = i.inhparent
@@ -222,8 +235,8 @@ export class AuditRepository {
     `;
 
     return rows
-      .filter((row): row is { name: string; from: Date } => row.from !== null)
-      .map((row) => ({ name: row.name, from: row.from }));
+      .filter((row): row is { name: string; from: Date; to: Date } => row.from !== null && row.to !== null)
+      .map((row) => ({ name: row.name, from: row.from, to: row.to }));
   }
 
   /** Creates the month's partition if absent — idempotent by the function. */

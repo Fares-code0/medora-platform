@@ -184,14 +184,21 @@ async function restorePartitions(): Promise<void> {
     );
   }
 
-  const keepFrom = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
-  const keepTo = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 12, 1));
+  // Kept by NAME, the month `create_audit_events_partition` cut it for. Its
+  // bounds are not enough: a month cut at local midnight on a non-UTC server
+  // (before migration 20261205128000) starts in the previous UTC month, and a
+  // bound test then dropped the CURRENT month from the shared database (#118).
+  const keep = new Set(
+    Array.from({ length: 12 }, (_, offset) =>
+      partitionNameFor(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1))),
+    ),
+  );
 
   const { AuditRepository } = await import('../src/modules/audit/repositories/audit.repository');
   const repository = harness.app.get(AuditRepository);
 
   for (const partition of await repository.partitions()) {
-    if (partition.from >= keepFrom && partition.from < keepTo) continue;
+    if (keep.has(partition.name)) continue;
 
     // Shared-database housekeeping, as the owner: it also removes *future*
     // months a simulated-clock sweep created, which the application's
@@ -708,5 +715,42 @@ describe('M28.5 — retention drops partitions, never rows', () => {
     // guards. Either alone would not make `$executeRawUnsafe` safe.
     await expect(repository.dropPartition('users')).rejects.toThrow(/Refusing to drop/);
     await expect(repository.dropPartition('audit_events')).rejects.toThrow(/Refusing to drop/);
+  });
+
+  it('reports a missing future month: a dry run leaves it missing, a real sweep re-creates it (#118)', async () => {
+    const retention = harness.app.get(AuditRetentionService);
+    const now = new Date();
+    // The last of the twelve months ahead: far enough out that no other spec
+    // in the shared database is inserting audit rows into it.
+    const month = partitionNameFor(new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 11, 1)));
+    const present = async () =>
+      (
+        await harness.prisma.$queryRawUnsafe<{ rel: string | null }[]>(
+          `SELECT to_regclass('public.${month}')::text AS rel`,
+        )
+      )[0]?.rel !== null;
+
+    await retention.sweep(now); // the twelve months exist
+    expect(await present()).toBe(true);
+    // A month lost outside the application (as the owner: the drop function
+    // refuses a month that has not ended). The `afterAll` restore re-creates
+    // the shared set whatever happens here.
+    await harness.prisma.$executeRawUnsafe(`DROP TABLE "${month}"`);
+    expect(await present()).toBe(false);
+
+    const dry = await retention.sweep(now, undefined, { dryRun: true });
+    expect(dry.dryRun).toBe(true);
+    expect(dry.missingAhead).toEqual([month]);
+    expect(dry.created).toEqual([]);
+    expect(dry.dropped).toEqual([]);
+    expect(await present()).toBe(false);
+
+    const real = await retention.sweep(now);
+    expect(real.dryRun).toBe(false);
+    expect(real.missingAhead).toEqual([month]);
+    expect(real.created).toContain(month);
+    expect(await present()).toBe(true);
+
+    expect((await retention.sweep(now)).missingAhead).toEqual([]);
   });
 });

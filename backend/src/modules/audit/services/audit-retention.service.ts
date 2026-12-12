@@ -42,6 +42,14 @@
  * reported as `wouldHaveDropped`, and those that reach it within
  * `APPROACHING_DAYS` as `approaching`, so nobody finds out by surprise.
  *
+ * ## Dry run (#118)
+ *
+ * `sweep(now, window, { dryRun: true })` reads exactly what a sweep reads and
+ * changes nothing: no month is created and none is dropped. It reports the
+ * months that are missing (`missingAhead`, which a real sweep would create)
+ * and the months a real sweep would drop (`wouldDrop`). An operator runs it
+ * as `npm run audit:retention -- --dry-run` before a scheduled run.
+ *
  * ## Running it is M30.2's
  *
  * This is the work; the schedule is the registry's, which already lists
@@ -62,8 +70,22 @@ export const APPROACHING_DAYS = 31;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+export interface RetentionOptions {
+  /** Read and classify only: create no month, drop no month (#118). */
+  readonly dryRun?: boolean;
+}
+
 export interface RetentionResult {
   readonly retentionDays: number;
+  /** `true` when nothing was changed: `created` and `dropped` are then empty. */
+  readonly dryRun: boolean;
+  /**
+   * Months of the next `MONTHS_AHEAD` that did not exist when the sweep
+   * started. A real sweep creates them (they are also in `created`); a dry run
+   * only reports them. A non-empty list on a scheduled run means the previous
+   * runs did not keep the months ready.
+   */
+  readonly missingAhead: readonly string[];
   readonly created: readonly string[];
   readonly dropped: readonly string[];
   /**
@@ -84,6 +106,8 @@ export interface RetentionResult {
   readonly wouldHaveDropped: readonly string[];
   /** Months that reach the window within `APPROACHING_DAYS`. */
   readonly approaching: readonly string[];
+  /** Dry run only: the months a real sweep would drop now. Always empty in a real sweep. */
+  readonly wouldDrop: readonly string[];
 }
 
 @Injectable()
@@ -105,22 +129,31 @@ export class AuditRetentionService {
    * Creates the months ahead and drops the months wholly past the
    * window. `now` is a parameter so the test can control the clock.
    */
-  async sweep(now = new Date(), window?: number): Promise<RetentionResult> {
+  async sweep(now = new Date(), window?: number, options: RetentionOptions = {}): Promise<RetentionResult> {
     // `window`: a retention window the caller has already read strictly
     // (the audit retention command, which refuses rather than fall back).
     const retentionDays = window ?? (await this.retentionDays());
+    const dryRun = options.dryRun === true;
     const created: string[] = [];
 
+    const existing = new Set((await this.audit.partitions()).map((partition) => partition.name));
+    const missingAhead: string[] = [];
     for (let offset = 0; offset < MONTHS_AHEAD; offset += 1) {
       const month = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 1));
+      if (!existing.has(partitionNameFor(month))) missingAhead.push(partitionNameFor(month));
+      if (dryRun) continue;
       await this.audit.ensurePartition(month);
       created.push(partitionNameFor(month));
+    }
+    if (missingAhead.length > 0 && !dryRun) {
+      this.logger.warn({ missingAhead }, 'Audit partitions for the months ahead were missing; created');
     }
 
     const cutoff = new Date(now.getTime() - retentionDays * DAY_MS);
     const approachingTo = new Date(cutoff.getTime() + APPROACHING_DAYS * DAY_MS);
     const partitions = await this.audit.partitions();
     const dropped: string[] = [];
+    const wouldDrop: string[] = [];
     const deferred: string[] = [];
     const wouldHaveDropped: string[] = [];
     const approaching: string[] = [];
@@ -151,10 +184,12 @@ export class AuditRetentionService {
 
     for (const partition of partitions) {
       // The month's **end**, not its start. A partition still holding
-      // retained events is not out of the window.
-      const monthEnd = new Date(
-        Date.UTC(partition.from.getUTCFullYear(), partition.from.getUTCMonth() + 1, 1),
-      );
+      // retained events is not out of the window. The end is the partition's
+      // own upper bound (#118): a month cut at local midnight east of UTC
+      // starts in the previous UTC month, and "the UTC month after `from`"
+      // would then end it a whole month early, while it still holds events
+      // inside the window.
+      const monthEnd = partition.to;
 
       if (monthEnd.getTime() > cutoff.getTime()) {
         if (monthEnd.getTime() <= approachingTo.getTime()) approaching.push(partition.name);
@@ -172,6 +207,10 @@ export class AuditRetentionService {
         continue;
       }
 
+      if (dryRun) {
+        wouldDrop.push(partition.name);
+        continue;
+      }
       await this.audit.dropPartition(partition.name);
       dropped.push(partition.name);
       this.logger.log(
@@ -200,6 +239,8 @@ export class AuditRetentionService {
 
     return {
       retentionDays,
+      dryRun,
+      missingAhead,
       created,
       dropped,
       deferred,
@@ -208,6 +249,7 @@ export class AuditRetentionService {
       dropPausedBy,
       wouldHaveDropped,
       approaching,
+      wouldDrop,
     };
   }
 }

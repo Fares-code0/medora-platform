@@ -4,7 +4,7 @@ import '../common/logging/install-process-crash';
 
 import { EnvValidationError, loadDotenvFile, loadEnv } from '../config/env';
 
-import { openAuditRetention, runAuditRetentionCommand } from './audit-retention.command';
+import { openAuditRetention, parseRetentionArgs, runAuditRetentionCommand } from './audit-retention.command';
 
 /**
  * `npm run audit:retention` — audit partition retention under the audit
@@ -32,14 +32,29 @@ process.env['DATABASE_APPLICATION_NAME'] = 'medora-audit-retention';
 loadDotenvFile();
 loadEnv();
 
-runAuditRetentionCommand(process.env['AUDIT_MAINTENANCE_DATABASE_URL'], openAuditRetention, {
-  log: (line) => {
-    console.log(line);
+// `npm run audit:retention -- --dry-run` (#118): reports, changes nothing.
+let options: ReturnType<typeof parseRetentionArgs>;
+try {
+  options = parseRetentionArgs(process.argv.slice(2));
+} catch (error) {
+  console.error(error instanceof Error ? error.message : error);
+  process.exit(1);
+}
+
+runAuditRetentionCommand(
+  process.env['AUDIT_MAINTENANCE_DATABASE_URL'],
+  openAuditRetention,
+  {
+    log: (line) => {
+      console.log(line);
+    },
+    error: (line) => {
+      console.error(line);
+    },
   },
-  error: (line) => {
-    console.error(line);
-  },
-}).then(
+  new Date(),
+  options,
+).then(
   (code) => {
     process.exit(code);
   },
