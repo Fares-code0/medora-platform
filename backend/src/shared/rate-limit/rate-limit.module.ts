@@ -38,7 +38,16 @@ import { ResilientRateLimiter } from './resilient-rate-limiter';
           {
             maxInstances,
             budgets: {
-              patient_booking: fallbackMax(config.env.RATE_LIMIT_PATIENT_BOOKING_MAX, maxInstances),
+              patient_booking_create: fallbackMax(config.env.RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX, maxInstances),
+              patient_booking_cancel: fallbackMax(config.env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX, maxInstances),
+              patient_reschedule_request: fallbackMax(
+                config.env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX,
+                maxInstances,
+              ),
+              patient_reschedule_withdraw: fallbackMax(
+                config.env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX,
+                maxInstances,
+              ),
               account_link: fallbackMax(config.env.RATE_LIMIT_ACCOUNT_LINK_MAX, maxInstances),
               patient_ai_thread: fallbackMax(config.env.RATE_LIMIT_PATIENT_AI_THREAD_MAX, maxInstances),
             },
@@ -70,16 +79,16 @@ export class RateLimitKernelModule implements OnModuleInit {
     const { env } = this.config;
     if (mode === 'refuse') {
       this.logger.log(
-        'RATE_LIMIT_PROTECTED_FALLBACK=refuse: while Redis is down the protected buckets (patient_booking, account_link, patient_ai_thread) answer 503 rate_limit_unavailable.',
+        'RATE_LIMIT_PROTECTED_FALLBACK=refuse: while Redis is down the protected buckets (patient_booking_create, patient_booking_cancel, patient_reschedule_request, patient_reschedule_withdraw, account_link, patient_ai_thread) answer 503 rate_limit_unavailable.',
       );
     } else {
       this.logger.log(
-        `Protected-bucket fallback while Redis is down: RATE_LIMIT_MAX_INSTANCES=${String(maxInstances)}, mode=partition, per-instance budget patient_booking=${String(fallbackMax(env.RATE_LIMIT_PATIENT_BOOKING_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_BOOKING_WINDOW_SECONDS)}s, account_link=${String(fallbackMax(env.RATE_LIMIT_ACCOUNT_LINK_MAX, maxInstances))}/${String(env.RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS)}s, patient_ai_thread=${String(fallbackMax(env.RATE_LIMIT_PATIENT_AI_THREAD_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS)}s.`,
+        `Protected-bucket fallback while Redis is down: RATE_LIMIT_MAX_INSTANCES=${String(maxInstances)}, mode=partition, per-instance budget patient_booking_create=${String(fallbackMax(env.RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_BOOKING_CREATE_WINDOW_SECONDS)}s, patient_booking_cancel=${String(fallbackMax(env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_WINDOW_SECONDS)}s, patient_reschedule_request=${String(fallbackMax(env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_WINDOW_SECONDS)}s, patient_reschedule_withdraw=${String(fallbackMax(env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_WINDOW_SECONDS)}s, account_link=${String(fallbackMax(env.RATE_LIMIT_ACCOUNT_LINK_MAX, maxInstances))}/${String(env.RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS)}s, patient_ai_thread=${String(fallbackMax(env.RATE_LIMIT_PATIENT_AI_THREAD_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS)}s.`,
       );
     }
     if (env.APP_ENV === 'production' && maxInstances === 1 && !explicit && mode === 'partition') {
       this.logger.warn(
-        'RATE_LIMIT_MAX_INSTANCES is not set: the Redis-outage fallback limits for patient_booking, account_link and patient_ai_thread are per instance, so N running instances allow up to N x the limit. The global bound holds only if RATE_LIMIT_MAX_INSTANCES is an upper bound on the processes that can serve one user within a window, including rolling-deploy surge and restarts.',
+        'RATE_LIMIT_MAX_INSTANCES is not set: the Redis-outage fallback limits for the four patient booking buckets, account_link and patient_ai_thread are per instance, so N running instances allow up to N x the limit. The global bound holds only if RATE_LIMIT_MAX_INSTANCES is an upper bound on the processes that can serve one user within a window, including rolling-deploy surge and restarts.',
       );
     }
   }

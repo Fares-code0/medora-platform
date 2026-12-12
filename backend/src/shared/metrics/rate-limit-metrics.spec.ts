@@ -11,7 +11,7 @@ import { RateLimitMetrics, renderRateLimitMetrics } from './rate-limit-metrics';
 describe('renderRateLimitMetrics', () => {
   it('keeps each metric family contiguous: HELP, TYPE, then only its own samples', () => {
     const metrics = new RateLimitMetrics();
-    metrics.observeRefused('patient_booking', 'memory');
+    metrics.observeRefused('patient_booking_create', 'memory');
     const lines = renderRateLimitMetrics(metrics.snapshot()).trim().split('\n');
 
     let family: string | undefined;

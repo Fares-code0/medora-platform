@@ -55,7 +55,7 @@ export class PatientBookingController {
   constructor(private readonly bookings: PatientBookingService) {}
 
   @Post('appointments')
-  @RateLimited('patient_booking')
+  @RateLimited('patient_booking_create')
   @Idempotent()
   @HttpCode(HttpStatus.CREATED)
   book(
@@ -68,7 +68,7 @@ export class PatientBookingController {
   }
 
   @Post('appointments/:appointmentId/cancel')
-  @RateLimited('patient_booking')
+  @RateLimited('patient_booking_cancel')
   @HttpCode(HttpStatus.OK)
   cancel(
     @CurrentUser() user: AuthenticatedUser,
@@ -79,7 +79,7 @@ export class PatientBookingController {
   }
 
   @Post('appointments/:appointmentId/reschedule-requests')
-  @RateLimited('patient_booking')
+  @RateLimited('patient_reschedule_request')
   @Idempotent()
   @HttpCode(HttpStatus.CREATED)
   requestReschedule(
@@ -102,7 +102,7 @@ export class PatientBookingController {
   }
 
   @Post('reschedule-requests/:requestId/withdraw')
-  @RateLimited('patient_booking')
+  @RateLimited('patient_reschedule_withdraw')
   @HttpCode(HttpStatus.OK)
   withdraw(
     @CurrentUser() user: AuthenticatedUser,
