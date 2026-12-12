@@ -249,4 +249,26 @@ describe('live appointment oversight', () => {
       ).toHaveLength(2),
     );
   });
+
+  // Reception mounts this screen with `appointments.reassign` but without
+  // `doctors.manage`, so `GET /doctors` answers 403 in a live build.
+  it('shows the book to an account refused the roster, without reassign or a doctor filter', async () => {
+    routes({ 'GET /doctors': () => json({ code: 'forbidden', message: 'Forbidden' }, 403) });
+    const user = userEvent.setup();
+    renderPage();
+
+    const table = await screen.findByRole(
+      'table',
+      { name: /Appointments across every doctor/ },
+      LOAD,
+    );
+    expect(within(table).getByText('APT-10001')).toBeInTheDocument();
+    expect(screen.getByText('Reassignment is not available here')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Filter by doctor')).not.toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load this section")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Actions for APT-10001' }));
+    expect(screen.getByRole('menuitem', { name: 'View detail' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Reassign' })).not.toBeInTheDocument();
+  });
 });

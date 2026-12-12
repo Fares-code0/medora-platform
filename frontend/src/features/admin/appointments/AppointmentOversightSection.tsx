@@ -15,6 +15,7 @@ import {
 import { useSearchParams } from 'react-router-dom';
 
 import { useAuth, useCan, useToast } from '@/app/providers';
+import { Alert } from '@/components/feedback';
 import { ExportButton, StatisticCard, StatusBadge } from '@/components/patterns';
 import {
   Badge,
@@ -182,8 +183,11 @@ export function AppointmentOversightSection() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const actor = user?.name ?? 'Administrator';
+  // Reassign offers a doctor from the roster; without the roster there is
+  // nobody to offer, so the action is withheld rather than shown empty.
+  const rosterRefused = document.data?.rosterRefused === true;
   const permissions = {
-    canReassign: can('appointments.reassign'),
+    canReassign: can('appointments.reassign') && !rosterRefused,
     canCancel: can('appointments.cancelAdministratively'),
   };
 
@@ -561,13 +565,15 @@ export function AppointmentOversightSection() {
             aria-label="Filter by status"
             containerClassName="sm:w-44"
           />
-          <Select
-            options={doctorOptions}
-            value={filters.doctorId}
-            onChange={(value) => setFilters({ ...filters, doctorId: value })}
-            aria-label="Filter by doctor"
-            containerClassName="sm:w-52"
-          />
+          {rosterRefused ? null : (
+            <Select
+              options={doctorOptions}
+              value={filters.doctorId}
+              onChange={(value) => setFilters({ ...filters, doctorId: value })}
+              aria-label="Filter by doctor"
+              containerClassName="sm:w-52"
+            />
+          )}
           <Select
             options={departmentOptions}
             value={filters.department}
@@ -610,6 +616,11 @@ export function AppointmentOversightSection() {
         }}
       >
         <div className="flex flex-col gap-4">
+          {rosterRefused ? (
+            <Alert variant="info" title={t('oversight.rosterRefused.title')}>
+              {t('oversight.rosterRefused.body')}
+            </Alert>
+          ) : null}
           {summary === undefined ? null : <SummaryStrip summary={summary} />}
 
           {showHeatmap ? <UtilizationHeatmap appointments={rows} /> : null}

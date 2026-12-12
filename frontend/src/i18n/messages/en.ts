@@ -2188,6 +2188,9 @@ export const en = {
   'appointmentStatus.noShow': 'No-show',
   'appointmentStatus.awaitingPatient': 'Awaiting patient',
   'oversight.status.all': 'All statuses',
+  'oversight.rosterRefused.title': 'Reassignment is not available here',
+  'oversight.rosterRefused.body':
+    'This account cannot read the doctor roster, so there is no doctor to offer for reassignment. The rest of this page is unaffected.',
   // Appointment detail drawer — hospital, zone provenance, reschedule request (#94, #101)
   'appointmentDetail.title': 'Appointment {reference}',
   'appointmentDetail.viewPatient': 'View patient',
