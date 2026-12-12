@@ -52,6 +52,16 @@ async function main(): Promise<number> {
       }
       if (current !== markdown) {
         console.error('docs/DATA_DICTIONARY.md is stale: run `npm run db:dictionary` on a freshly migrated database.');
+        // Name what differs (#110): the lines only the committed file has
+        // (expected, missing from this database) and only this database has.
+        const committed = new Set(current.split('\n'));
+        const generated = new Set(markdown.split('\n'));
+        const missing = [...committed].filter((line) => line !== '' && !generated.has(line));
+        const extra = [...generated].filter((line) => line !== '' && !committed.has(line));
+        for (const line of missing.slice(0, 20)) console.error(`  - expected, not in this database: ${line}`);
+        for (const line of extra.slice(0, 20)) console.error(`  + in this database, not committed: ${line}`);
+        const more = Math.max(0, missing.length - 20) + Math.max(0, extra.length - 20);
+        if (more > 0) console.error(`  … and ${String(more)} more differing line(s)`);
         return 1;
       }
       console.log('docs/DATA_DICTIONARY.md is up to date.');

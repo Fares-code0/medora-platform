@@ -342,6 +342,19 @@ jobs:
       - name: Apply migrations
         run: npm run db:deploy
 
+      # Clean-install validation (#110), on the empty database just migrated:
+      # Prisma must report nothing pending and nothing failed (it exits 1 and
+      # names the migrations otherwise), and every table, column, constraint,
+      # index, trigger and enum must be exactly what the committed data
+      # dictionary describes (`db:dictionary -- --check` exits 1 when one is
+      # missing, extra or different). This job runs PostgreSQL 19, the major
+      # the dictionary is generated on. Both steps only read.
+      - name: Migration status (nothing pending or failed)
+        run: npm run db:status
+
+      - name: Clean-install object inventory
+        run: npm run db:dictionary -- --check
+
       - name: Seed
         run: npm run db:seed
 

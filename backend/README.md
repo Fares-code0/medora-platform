@@ -249,6 +249,19 @@ prisma.patient.findMany()                           // everything — the escape
 | `npm run db:seed:production` | Reference data, catalogues and settings for a live database: no demo data, no account, create-only. [`docs/PRODUCTION_SETUP.md`](docs/PRODUCTION_SETUP.md) |
 | `npm run admin:bootstrap -- --email <address> --confirm` | The first administrator of a deployment, by invitation; refuses once one exists. Runs from the build. [`docs/PRODUCTION_SETUP.md`](docs/PRODUCTION_SETUP.md) |
 | `npm run db:reset` | Drop, re-migrate, re-seed. Destructive, and says so in its name. |
+| `npm run db:status` | `prisma migrate status`: exits 1 and names the migrations when any is pending or failed. |
+| `npm run db:dictionary [-- --check]` | Writes `docs/DATA_DICTIONARY.md` from the migrated database's catalog; `--check` exits 1 and lists the differing objects when the database does not match it (PostgreSQL 19). |
+| `npm run db:erd` | Regenerates `docs/DATABASE_ERD.md` from the Prisma schema. |
+
+**Clean install (#110)**, what the `backend` CI job runs on every change, on a disposable database only:
+
+1. Create an empty database (`CREATE DATABASE medora_test OWNER medora;`) on PostgreSQL 19.
+2. `npm run db:deploy`: applies every migration in order. A failure names the migration and stops; nothing of it is left behind.
+3. `npm run db:status`: must report "Database schema is up to date!".
+4. `npm run db:dictionary -- --check`: every table, column, constraint, index, trigger and enum is the committed one.
+5. `npm run db:seed`, then `npm test`.
+
+PostgreSQL 16 is covered by the `backend-runtime-role` job (steps 2 and 5).
 
 **`npm test` needs a database from M4 onward.** Every property M4 establishes is the database's behaviour, not the client's, and none of it can be verified against a mock. `test/setup-env.ts` defaults `DATABASE_URL` to `medora_test`.
 
