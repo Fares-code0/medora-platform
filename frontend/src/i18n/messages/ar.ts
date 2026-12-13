@@ -2345,6 +2345,9 @@ export const ar: Messages = {
   'appointmentStatus.noShow': 'لم يحضر',
   'appointmentStatus.awaitingPatient': 'بانتظار المريض',
   'oversight.status.all': 'كل الحالات',
+  'oversight.rosterRefused.title': 'إعادة الإسناد غير متاحة هنا',
+  'oversight.rosterRefused.body':
+    'لا يستطيع هذا الحساب قراءة قائمة الأطباء، فلا يوجد طبيب يمكن إعادة الإسناد إليه. بقية هذه الصفحة لا تتأثر.',
   'appointmentDetail.title': 'الموعد {reference}',
   'appointmentDetail.viewPatient': 'عرض المريض',
   'appointmentDetail.newPatient': 'مريض جديد',

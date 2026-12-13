@@ -123,16 +123,40 @@ describe('httpOversightService', () => {
     const document = await httpOversightService.list();
     expect(document.appointments).toHaveLength(1);
     expect(document.doctors[0]?.name).toBe('Dr. Salma Ibrahim');
+    expect(document.rosterRefused).toBeUndefined();
     const book = requests.find((request) => request.path === '/admin/appointments');
     expect(book?.query.get('sort')).toBe('startsAt:asc');
   });
 
-  it('fails the load when either half is refused', async () => {
+  // `GET /doctors` is `can:doctors.manage`, platform-tier. Reception lacks the
+  // permission and a Hospital Admin the tier, so both reach the book
+  // (`appointments.reassign`) but not the roster; refusing them the whole
+  // screen for it was the defect.
+  it('shows the book when only the roster is refused, and says the roster was refused', async () => {
     stubApi({
       'GET /admin/appointments': () => pageOf([rowView()]),
       'GET /doctors': () => json({ code: 'forbidden', message: 'Forbidden' }, 403),
     });
+    const document = await httpOversightService.list();
+    expect(document.appointments).toHaveLength(1);
+    expect(document.doctors).toEqual([]);
+    expect(document.rosterRefused).toBe(true);
+  });
+
+  it('fails the load when the book is refused', async () => {
+    stubApi({
+      'GET /admin/appointments': () => json({ code: 'forbidden', message: 'Forbidden' }, 403),
+      'GET /doctors': () => pageOf([doctorView()]),
+    });
     await expect(httpOversightService.list()).rejects.toMatchObject({ kind: 'forbidden' });
+  });
+
+  it('fails the load when the roster fails for any reason but a refusal', async () => {
+    stubApi({
+      'GET /admin/appointments': () => pageOf([rowView()]),
+      'GET /doctors': () => json({ code: 'internal', ref: 'E' }, 500),
+    });
+    await expect(httpOversightService.list()).rejects.toMatchObject({ kind: 'server' });
   });
 
   it('reads the KPI strip from the summary route', async () => {

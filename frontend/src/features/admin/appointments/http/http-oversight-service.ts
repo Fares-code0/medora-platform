@@ -8,6 +8,7 @@ import {
   readOptionalString,
   readString,
 } from '@/api/http';
+import { isApiError } from '@/types/api';
 
 import { adminRefusal } from '../../refusal';
 import type { OversightService } from '../api/oversight-service';
@@ -134,18 +135,36 @@ function appointmentPath(id: string, action: string): string {
 export const httpOversightService: OversightService = {
   capabilities: { history: false },
 
+  /**
+   * The book and the roster together. The roster is `GET /doctors`,
+   * `can:doctors.manage` and platform-tier. Reception reaches the book
+   * (`appointments.reassign`) without `doctors.manage`, and a Hospital Admin
+   * is refused any platform-tier route, so both are refused the roster. A
+   * 403 on the roster alone therefore still shows the book, with
+   * `rosterRefused` set so the screen withholds reassign. Any other failure
+   * of either half fails the load: a partial book is not shown as whole.
+   */
   async list() {
-    const [appointments, doctors] = await Promise.all([
+    const [appointments, roster] = await Promise.all([
       fetchAllPages(
         (page, pageSize) =>
           apiClient.get('/admin/appointments', { page, pageSize, sort: 'startsAt:asc' }),
         'oversight appointments',
       ),
-      fetchAllPages((page, pageSize) => apiClient.get('/doctors', { page, pageSize }), 'doctors'),
+      fetchAllPages((page, pageSize) => apiClient.get('/doctors', { page, pageSize }), 'doctors').then(
+        (rows) => ({ rows, refused: false }),
+        (error: unknown) => {
+          if (isApiError(error) && error.kind === 'forbidden') {
+            return { rows: [] as unknown[], refused: true };
+          }
+          throw error;
+        },
+      ),
     ]);
     return {
       appointments: appointments.map(toOversightAppointment),
-      doctors: doctors.map(toPlatformDoctor),
+      doctors: roster.rows.map(toPlatformDoctor),
+      ...(roster.refused ? { rosterRefused: true } : {}),
     };
   },
 
