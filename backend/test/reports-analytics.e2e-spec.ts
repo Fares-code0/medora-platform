@@ -462,6 +462,27 @@ describe('M21.3 — saved reports', () => {
       .expect(201);
   });
 
+  it('refuses to save a custom range over 366 days (#273), and saves one of exactly 366', async () => {
+    // Opening it would replay it into the analytics endpoint, which refuses it.
+    const custom = (customFrom: string, customTo: string) => ({
+      ...body,
+      filters: { ...body.filters, range: 'custom', customFrom, customTo },
+    });
+
+    const refused = await request(harness.server)
+      .post(SAVED)
+      .set(as(busyToken))
+      .send(custom('2025-01-01', '2026-01-02'));
+    expect(refused.status).toBe(422);
+    expect(errorBody(refused).fieldErrors).toHaveProperty(['filters.customTo']);
+
+    await request(harness.server)
+      .post(SAVED)
+      .set(as(busyToken))
+      .send(custom('2025-01-01', '2026-01-01'))
+      .expect(201);
+  });
+
   it('never lists or deletes another doctor’s report', async () => {
     const created = await request(harness.server)
       .post(SAVED)

@@ -11,7 +11,7 @@ import {
   customRangeWithinCap,
   insightsQuerySchema,
 } from './analytics.schema';
-import { exportSchema } from './reports.schema';
+import { exportSchema, reportFiltersSchema } from './reports.schema';
 
 describe('custom range cap (#273)', () => {
   it('is 366 days', () => {
@@ -50,6 +50,22 @@ describe('custom range cap (#273)', () => {
       expect(schema.safeParse({ ...base, range: 'year' }).success).toBe(true);
     });
   }
+
+  it('saved report filters: refuses 367 days on `customTo`, accepts 366, and allows no range', () => {
+    const filters = (customFrom: string | null, customTo: string | null) => ({
+      category: 'appointments',
+      range: 'custom',
+      customFrom,
+      customTo,
+    });
+    const over = reportFiltersSchema.safeParse(filters('2025-01-01', '2026-01-02'));
+    expect(over.error?.issues.map((issue) => [issue.path.join('.'), issue.message])).toEqual([
+      ['customTo', 'A custom range may span at most 366 days'],
+    ]);
+    expect(reportFiltersSchema.safeParse(filters('2025-01-01', '2026-01-01')).success).toBe(true);
+    expect(reportFiltersSchema.safeParse(filters(null, null)).success).toBe(true);
+    expect(reportFiltersSchema.safeParse(filters('2020-01-01', null)).success).toBe(true);
+  });
 
   it('a reversed range still gets only the order message', () => {
     const reversed = analyticsQuerySchema.safeParse({
