@@ -20,11 +20,12 @@ export const ASSISTANT_FAB_CLEARANCE = ASSISTANT_FAB_SIZE + ASSISTANT_FAB_GAP;
 /**
  * Screens the button is NOT shown on, by route name.
  *
- * - The assistant's own three screens: a door to where you already are
- *   is noise, and on `AiChat` it would sit on top of the send button.
+ * - The assistant's own two screens (`AiChat`, `AiConversations`): a door
+ *   to where you already are is noise, and on `AiChat` it would sit on
+ *   top of the send button.
  * - `Thread`: a message composer occupies the same bottom corner.
  */
-const HIDDEN_ON: ReadonlySet<string> = new Set(['AiHome', 'AiConversations', 'AiChat', 'Thread']);
+const HIDDEN_ON: ReadonlySet<string> = new Set(['AiConversations', 'AiChat', 'Thread']);
 
 /** `undefined` is a stack's initial screen, which is never on the list. */
 export function isAssistantFabHidden(focusedRouteName: string | undefined): boolean {
@@ -35,11 +36,11 @@ export function isAssistantFabHidden(focusedRouteName: string | undefined): bool
  * The floating assistant button on every main tab.
  *
  * ── Where it goes ────────────────────────────────────────────────────
- * It opens the assistant's front page (`HomeTab → AiHome`), the same
- * place the Home banner opens — never a chat directly, because a patient
- * has to choose between the two assistants before they type (ADR-050).
- * The route lives in the Home stack, so Back from it lands on Home, not
- * on the tab the button was pressed from.
+ * It opens Medora AI's chat (`HomeTab → AiChat`, no params), the same
+ * place the Home banner opens: the most recently used conversation, or an
+ * empty general chat when there is none. There is one assistant, so there
+ * is nothing to choose first. The route lives in the Home stack, so Back
+ * from it lands on Home, not on the tab the button was pressed from.
  *
  * ── Why it does not cover anything ───────────────────────────────────
  * It is anchored with `end`, so it sits in the trailing corner in both

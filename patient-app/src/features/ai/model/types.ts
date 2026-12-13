@@ -1,20 +1,22 @@
 /**
- * The patient assistant's vocabulary — two experiences, one transport.
+ * The patient assistant's vocabulary — one assistant, two kinds of chat.
  *
- * ── Two modes, and they are different products ───────────────────────
+ * ── One assistant, "Medora AI"; the mode is a property of a chat ─────
  *
- * - **`general`** — "Health assistant". General health information. It is
+ * - **`general`** — the default. General health information. It is
  *   given NO patient data, by the server, in any turn.
- * - **`personal`** — "My care assistant". Grounded in what the app
- *   already shows the patient: their appointments, the status of their
- *   tests, and the insurance on file. **Not** their results and **not**
- *   their medical record — neither is exposed to anyone through this app
- *   (ADR-050, ADR-031). It needs a linked account.
+ * - **`personal`** — started only by the patient's explicit opt-in. The
+ *   server attaches their appointments, the status of their tests, and
+ *   the insurance on file to every turn of THAT conversation. **Not**
+ *   their results and **not** their medical record — neither is exposed
+ *   to anyone through this app (ADR-050, ADR-031). It needs a linked
+ *   account.
  *
- * The mode is chosen by the entry point the patient taps, is fixed when
- * the conversation is created, and is never inferred from what they type.
- * This client sends no patient data of its own in either mode; what the
- * personal assistant is grounded in is assembled and audited server-side.
+ * The mode is fixed when the conversation is created (a general chat can
+ * never become personal; the opt-in starts a new one) and is never
+ * inferred from what the patient types. This client sends no patient data
+ * of its own in either mode; what a personal chat is grounded in is
+ * assembled and audited server-side.
  *
  * ── What this client does NOT do ─────────────────────────────────────
  *
@@ -28,6 +30,14 @@
 export const AI_MODES = ['general', 'personal'] as const;
 export type AiMode = (typeof AI_MODES)[number];
 
+/**
+ * What a conversation is DISPLAYED as. A mode this client does not know
+ * (an additive server change) is `unknown`: shown neutrally, with no
+ * claim about whether the patient's records are used and no opt-in. It is
+ * never sent anywhere — only `AiMode` is.
+ */
+export type AiConversationMode = AiMode | 'unknown';
+
 /** Who said it. Rendered as text, never by alignment or colour alone (WCAG 1.4.1). */
 export type AiAuthor = 'patient' | 'assistant';
 
@@ -36,10 +46,12 @@ export const AI_MESSAGE_MAX_LENGTH = 2000;
 
 export interface AiConversationSummary {
   readonly id: string;
-  readonly mode: AiMode;
+  readonly mode: AiConversationMode;
   readonly title: string | null;
   /** ISO-8601 instant. */
   readonly createdAt: string;
+  /** ISO-8601 instant of the last activity; `createdAt` when the server sent none. */
+  readonly updatedAt: string;
 }
 
 /** One rendered turn. */
@@ -55,6 +67,13 @@ export interface AiMessage {
    * Emergency route attached.
    */
   readonly escalated?: boolean;
+  /**
+   * An assistant reply the server has not finished writing: empty, no
+   * error, and `complete` or no status. A `stopped` or `error` message is
+   * never pending — it will not change. Drawn as the typing indicator,
+   * not as an empty bubble.
+   */
+  readonly pending?: boolean;
 }
 
 export interface AiConversation extends AiConversationSummary {

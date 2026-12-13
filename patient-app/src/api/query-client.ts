@@ -2,6 +2,7 @@ import { onlineManager, QueryClient } from '@tanstack/react-query';
 
 import { isApiError } from '@/types/api';
 
+import { abortAllAiTurns } from './ai-turns';
 import { PHI_QUERY_DOMAINS } from './query-keys';
 import { EndpointNotImplementedError } from './seam';
 
@@ -114,6 +115,9 @@ export function createQueryClient(): QueryClient {
  * domain, the clear is what covers a domain someone forgot to list.
  */
 export function clearPhiCache(client: QueryClient): void {
+  // An assistant reply may be streaming from a screen that is already
+  // gone; it must not keep reading after the session that asked for it.
+  abortAllAiTurns();
   for (const domain of PHI_QUERY_DOMAINS) {
     client.removeQueries({ queryKey: [domain] });
   }
@@ -137,6 +141,9 @@ const LINK_STATE_DOMAIN = 'patient-link';
  * query leaves its observer holding the old data until a remount.
  */
 export function clearLinkedPhiCache(client: QueryClient): void {
+  // A reply still streaming into the previous record's thread, from a
+  // screen that has since been left, is that record's too.
+  abortAllAiTurns();
   for (const domain of PHI_QUERY_DOMAINS) {
     if (domain === LINK_STATE_DOMAIN) continue;
     client.removeQueries({ queryKey: [domain], type: 'inactive' });

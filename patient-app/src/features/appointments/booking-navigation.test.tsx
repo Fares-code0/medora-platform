@@ -53,7 +53,7 @@ const stub = (testID: string) =>
   };
 
 const HomeRoot = stub('home-root');
-const AiHome = stub('ai-home');
+const AiChat = stub('ai-chat');
 const AppointmentsRoot = stub('appointments-root');
 const AppointmentDetail = stub('appointment-detail');
 const ProfileRoot = stub('profile-root');
@@ -64,7 +64,7 @@ function HomeNavigator() {
   return (
     <HomeStack.Navigator screenOptions={{ headerShown: false }}>
       <HomeStack.Screen name="HomeRoot" component={HomeRoot} />
-      <HomeStack.Screen name="AiHome" component={AiHome} />
+      <HomeStack.Screen name="AiChat" component={AiChat} />
     </HomeStack.Navigator>
   );
 }
@@ -213,9 +213,9 @@ describe('after a booking the server confirmed', () => {
     renderApp();
     await screen.findByTestId('home-root');
     await act(async () => {
-      navigation.navigate('Tabs', { screen: 'HomeTab', params: { screen: 'AiHome' } });
+      navigation.navigate('Tabs', { screen: 'HomeTab', params: { screen: 'AiChat' } });
     });
-    await screen.findByTestId('ai-home');
+    await screen.findByTestId('ai-chat');
     await openBookingFromHere();
     await walkToConfirm();
 

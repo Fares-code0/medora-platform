@@ -2,7 +2,6 @@ import type { ComponentType, ReactElement } from 'react';
 
 import { AiChatScreen } from '@/features/ai/screens/AiChatScreen';
 import { AiConversationsScreen } from '@/features/ai/screens/AiConversationsScreen';
-import { AiHomeScreen } from '@/features/ai/screens/AiHomeScreen';
 import { AppointmentDetailScreen } from '@/features/appointments/screens/AppointmentDetailScreen';
 import { AppointmentsScreen } from '@/features/appointments/screens/AppointmentsScreen';
 import { RescheduleRequestScreen } from '@/features/appointments/screens/RescheduleRequestScreen';
@@ -104,9 +103,8 @@ export const SCREENS: readonly HostedScreen[] = [
   ['HealthRecords', HealthRecordsScreen, {}],
   ['Tests', TestsScreen, {}],
   ['Insurance', InsuranceScreen, {}],
-  ['AiHome', AiHomeScreen, {}],
-  ['AiConversations', AiConversationsScreen, { mode: 'general' }],
-  ['AiChat', AiChatScreen, { mode: 'general' }],
+  ['AiConversations', AiConversationsScreen, {}],
+  ['AiChat', AiChatScreen, {}],
   ['Messages', MessagesScreen, {}],
   ['Thread', ThreadScreen, { conversationId: 'CV-1' }],
   ['Notifications', NotificationsScreen, {}],

@@ -4,8 +4,6 @@ import { Icon, Text } from '@/components';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
 
-import type { AiMode } from '../model/types';
-
 /**
  * The persistent framing — checklist K-03.
  *
@@ -24,23 +22,35 @@ import type { AiMode } from '../model/types';
  * - **`accessibilityRole="alert"`**, so it is announced when the screen
  *   opens rather than only when somebody walks to it.
  *
- * ── Two texts, because the two assistants differ in what they see ────
+ * ── Two texts, because the two kinds of chat differ in what they see ─
  *
- * With no `mode` (the assistant's front door) and for `general`, it says
- * what any assistant here is not: not a doctor, not a diagnosis, not for
- * emergencies. For `personal` it adds what the assistant uses — the
- * patient's appointments, test status and insurance — and what it does
- * NOT see: results and the medical record. Saying so on the screen where
- * the question is typed is what lets the patient judge what to ask.
+ * For `general` it says what Medora AI is not: not a doctor, not a
+ * diagnosis, not for emergencies. `neutral` (no mode) says the same
+ * without a word about data, for places that show both kinds. For `personal` it adds
+ * what that conversation uses — the patient's appointments, test status
+ * and insurance — and what it does NOT see: results and the medical
+ * record. Saying so on the screen where the question is typed is what
+ * lets the patient judge what to ask.
  *
  * Warning tone and not error: `error` is reserved in this app for the
  * emergency surfaces. `AiSafetyCard` carries the emergency route, in
  * error tone, once.
  */
-export function AiDisclaimer({ mode }: { readonly mode?: AiMode }) {
+export function AiDisclaimer({
+  mode = 'neutral',
+}: {
+  /** `neutral` (the default) makes no claim about data: History, or a kind not yet known. */
+  readonly mode?: 'general' | 'personal' | 'neutral';
+}) {
   const theme = useTheme();
   const t = useT();
-  const body = t(mode === 'personal' ? 'ai.disclaimer.personal' : 'ai.disclaimer.body');
+  const body = t(
+    mode === 'personal'
+      ? 'ai.disclaimer.personal'
+      : mode === 'general'
+        ? 'ai.disclaimer.body'
+        : 'ai.disclaimer.neutral',
+  );
 
   return (
     <View

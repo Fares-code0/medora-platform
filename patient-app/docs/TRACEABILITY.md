@@ -215,10 +215,11 @@ bot built on it would be the most dangerous thing this project could ship. Phase
 stays closed until a provider, a server-side red-flag classifier, an output filter
 and a **named clinical owner** exist.
 
-**Updated 2026-11-26 (ADR-050).** The assistant is now two separate experiences
-over real routes — "Health assistant" (`general`, given no patient data) and "My
-care assistant" (`personal`, grounded server-side in appointments, test status
-and insurance; never results or records; needs a linked account). The server
+**Updated 2026-11-26 (ADR-050).** The assistant is now real routes, presented
+from 2026-12-13 as one assistant, "Medora AI": a chat is `general` (given no
+patient data) unless the patient opts in to a `personal` one (grounded
+server-side in appointments, test status and insurance; never results or
+records; needs a linked account). The server
 answers `503 service_unavailable` until a provider is configured and the screens
 render that as "not available yet". The symptom-checker and image screens were
 removed. `features/ai/ai.test.tsx` fails on a network call outside the service
@@ -227,10 +228,9 @@ read as a scripted reply.
 
 | Screen / component | Source | Endpoint | State |
 |---|---|---|---|
-| `AiHomeScreen` | — | — | ✅ two entry points, general disclaimer, safety card |
-| `AiConversationsScreen` | `aiService.listConversations` / `deleteConversation` | `GET`/`DELETE /me/ai/conversations` | ✅ per mode; 409 → link notice, 503 → unavailable notice |
-| `AiChatScreen` | `aiService.createConversation` / `sendMessage` | `POST /me/ai/conversations`, `POST …/{id}/messages` (SSE) | ✅ client built; backend pending. One turn at a time, cancelled on unmount, 2000 chars |
-| `AiDisclaimer` (K-03) | catalogue | — | ✅ non-dismissible, outside the scroll; text differs by mode |
+| `AiConversationsScreen` (History) | `aiService.listConversations` / `deleteConversation` | `GET`/`DELETE /me/ai/conversations` | ✅ both kinds in one list, personal ones labelled; 409 → link notice, 503 → unavailable notice |
+| `AiChatScreen` | `aiService.createConversation` / `sendMessage` | `POST /me/ai/conversations`, `POST …/{id}/messages` (SSE) | ✅ client built; backend pending. One turn at a time, detached (not cancelled) on unmount and aborted by the sign-out sweep, 2000 chars; resumes the latest conversation; personal chat only by explicit opt-in |
+| `AiDisclaimer` (K-03) | catalogue | — | ✅ non-dismissible, outside the scroll; text differs by what the conversation uses |
 | `AiEscalationCard` | server message | — | ✅ renders the server's red-flag message with an Emergency button |
 | `AiUnavailableNotice` | 503 | — | ✅ honest "not available yet" |
 | Red-flag classification | server | — | ✅ server-side only; absent from this tree and asserted so |

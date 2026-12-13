@@ -1,6 +1,6 @@
 import type { NavigatorScreenParams } from '@react-navigation/native';
 
-import type { AiMode } from '@/features/ai/model/types';
+import type { AiConversationMode } from '@/features/ai/model/types';
 
 /**
  * The route table.
@@ -74,14 +74,15 @@ export type AccessDeniedStackParamList = {
 export type HomeStackParamList = {
   HomeRoot: undefined;
   /**
-   * The assistant, in the Home stack rather than as a sixth tab.
+   * Medora AI, in the Home stack rather than as a sixth tab.
    *
    * Five tabs is the platform maximum before labels truncate at 375pt
    * (see above), and a capability that is not connected to anything must
    * not displace one that is. It is reached from the banner near the top
    * of Home, which is where a patient looks for "what can this app do for
    * me", and from the floating assistant button on every main tab
-   * (`AssistantFab.tsx`, 2026-12-11).
+   * (`AssistantFab.tsx`, 2026-12-11). Both open `AiChat` directly: there
+   * is one assistant, so there is nothing to choose between.
    *
    * `features/ai/availability.ts` is the reason every one of these
    * screens renders an unavailable state: there is no model provider, no
@@ -89,15 +90,32 @@ export type HomeStackParamList = {
    * interface is designed and tested ahead of them, not because
    * something is behind them.
    */
-  AiHome: undefined;
-  /** One mode's conversations, and a way to start a new one. */
-  AiConversations: { mode: AiMode };
   /**
-   * A conversation. `conversationId` absent = a new one, created on the
-   * first message so an abandoned screen leaves nothing behind. The mode
-   * is fixed for the life of a conversation.
+   * Every conversation, general and personal, most recently used first.
+   * Reached from the chat's History action; it re-aims that chat with
+   * `popTo` rather than pushing another.
    */
-  AiChat: { mode: AiMode; conversationId?: string };
+  AiConversations: undefined;
+  /**
+   * Medora AI. With no params the most recently used conversation, of
+   * either mode, is resumed — or an empty general chat when there is none;
+   * either way a conversation is only CREATED on the first message, so an
+   * abandoned screen leaves nothing behind. `fresh: true` opens an empty
+   * general chat (`nonce`, a timestamp, makes each such request distinct
+   * from the last, so asking for another one is always a change the screen
+   * sees). `conversationId` opens that one, whatever its mode (History).
+   * The mode is fixed for the life of a conversation; a personal one is
+   * only ever started by the patient's opt-in inside the chat.
+   */
+  AiChat:
+    | {
+        conversationId?: string;
+        /** What History already knows of `conversationId`'s kind, so the chat can say so at once. */
+        mode?: AiConversationMode;
+        fresh?: boolean;
+        nonce?: number;
+      }
+    | undefined;
 };
 
 export type DiscoverStackParamList = {

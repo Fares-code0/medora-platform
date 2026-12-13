@@ -44,7 +44,7 @@ const TOPICS: readonly MessageKey[] = [
  * (`home-screen.test.tsx`): no "ask me anything", no "coming soon", no
  * status dot, nothing that claims an assistant is switched on — the
  * server answers that where a question is asked. The topic chips are the
- * four things the two assistants are documented to cover (ADR-050), and
+ * four things Medora AI is documented to cover (ADR-050), and
  * "health records" is deliberately not one of them.
  *
  * The whole banner is ONE control. The call-to-action pill is drawn, not
@@ -70,7 +70,7 @@ export function AssistantBanner({
       testID={testID}
       onPress={onPress}
       {...pressableA11y({
-        label: t('ai.mode.a11y', { title, body }),
+        label: t('home.assistant.a11y', { title, body }),
         hint: t('ai.home.entry.hint'),
       })}
       style={({ pressed }) => [
