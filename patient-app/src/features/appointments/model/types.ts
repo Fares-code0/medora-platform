@@ -106,8 +106,12 @@ export interface Appointment {
   readonly doctor: AppointmentDoctorSummary;
   readonly departmentName: string | null;
   readonly visitType: string;
-  /** Required, <=300 chars, collected at booking. */
-  readonly reason: string;
+  /**
+   * The visit reason the patient gave when booking (<=300 chars). `null` when
+   * the clinic created the appointment: the server returns free text only to
+   * the patient who wrote it (#79), and staff-typed text is never shown.
+   */
+  readonly reason: string | null;
   readonly notes: string | null;
   readonly cancelledReason: string | null;
   /**

@@ -95,7 +95,13 @@ async function linkTo(session: Session, index: number): Promise<string> {
   return record.publicId;
 }
 
-async function seed(patientPublicId: string, suffix: string, notes: string): Promise<string> {
+async function seed(
+  patientPublicId: string,
+  suffix: string,
+  notes: string,
+  /** The account that wrote it; absent = unknown authorship (a clinic-side row). */
+  createdBy?: string,
+): Promise<string> {
   const patient = await harness.prisma.db.patient.findUniqueOrThrow({
     where: { publicId: patientPublicId },
   });
@@ -112,6 +118,7 @@ async function seed(patientPublicId: string, suffix: string, notes: string): Pro
       status: 'CONFIRMED',
       reason: 'Follow-up',
       notes,
+      ...(createdBy === undefined ? {} : { createdBy }),
     },
   });
   return publicId;
@@ -159,13 +166,33 @@ describe('patient-visible projection (ADR-054)', () => {
     expect(JSON.stringify(other.body)).not.toContain(SECRET);
   });
 
-  it('keeps the shipped behaviour for appointments.notes (ADR-054 row 1: owner confirmation pending)', async () => {
+  // ADR-054 row 1, decided (#79, owner 2026-12-10; option A 2026-12-13): a patient
+  // sees free text only when they wrote it. Staff-typed or unknown-authorship text
+  // is withheld from the patient response and stays stored for authorized staff.
+  it('withholds appointments.notes the patient did not write, and keeps it stored for staff (#79)', async () => {
     const a = await signUp('cex-n');
-    const id = await seed(await linkTo(a, 0), 'N1', 'visible-today');
-    const detail = dataOf<{ notes: string | null }>(
+    const id = await seed(await linkTo(a, 0), 'N1', 'clinic-note');
+    const response = await request(harness.server).get(`${API}/me/appointments/${id}`).set(as(a)).expect(200);
+    const detail = dataOf<{ notes: string | null; reason: string | null }>(response);
+    expect(detail.notes).toBeNull();
+    expect(detail.reason).toBeNull();
+    expect(JSON.stringify(response.body)).not.toContain('clinic-note');
+    // Not deleted or rewritten: the stored value is unchanged.
+    const stored = await harness.prisma.appointment.findUniqueOrThrow({
+      where: { publicId: id },
+      select: { notes: true, reason: true },
+    });
+    expect(stored).toEqual({ notes: 'clinic-note', reason: 'Follow-up' });
+  });
+
+  it("returns appointments.notes and reason the patient wrote themselves (#79)", async () => {
+    const a = await signUp('cex-n2');
+    const id = await seed(await linkTo(a, 0), 'N2', 'my-own-note', a.userId);
+    const detail = dataOf<{ notes: string | null; reason: string | null }>(
       await request(harness.server).get(`${API}/me/appointments/${id}`).set(as(a)).expect(200),
     );
-    expect(detail.notes).toBe('visible-today');
+    expect(detail.notes).toBe('my-own-note');
+    expect(detail.reason).toBe('Follow-up');
   });
 
   it('/me/profile carries exactly the allowlisted patient fields and no clinician-only column', async () => {
