@@ -14,8 +14,11 @@ WORKDIR /app
 # Prisma schema and `prisma.config.ts` must be in the stage before the
 # install or the step exits 1 on a clean checkout (#135, OPS-01). Only the
 # schema is copied: a migration-only or source-only change still reuses
-# this layer.
+# this layer. `prisma.config.ts` applies the database TLS policy (#342) from
+# `src/config/database-tls.ts`, a Node-built-ins-only module, so that one file
+# is copied with it.
 COPY package.json package-lock.json prisma.config.ts ./
+COPY src/config/database-tls.ts ./src/config/database-tls.ts
 COPY prisma/schema ./prisma/schema
 RUN npm ci
 
