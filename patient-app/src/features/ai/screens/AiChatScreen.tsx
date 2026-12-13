@@ -18,7 +18,14 @@ import { useAnnounceOnChange } from '@/accessibility/useAnnounceOnChange';
 import { abortAllAiTurns } from '@/api/ai-turns';
 import { Button, ConfirmSheet, EmptyState, ErrorState, SkeletonList, Text } from '@/components';
 import { useBottomOverlayInset, useKeyboardAvoidance } from '@/components/layout/screen-content';
-import { clearDraft, setDraft as storeDraft, useDraft } from '@/drafts/draft-store';
+import {
+  clearDraft,
+  draftGeneration,
+  getDraft,
+  restoreDraft,
+  setDraft as storeDraft,
+  useDraft,
+} from '@/drafts/draft-store';
 import { NotLinkedNotice } from '@/features/health/components/NotLinkedNotice';
 import { isPatientNotLinked } from '@/features/health/not-linked';
 import { useLinkedPatientId } from '@/features/patient-link/hooks';
@@ -138,6 +145,7 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
 const POLL_INTERVAL_MS = 2000;
 /** Where a personal chat that has no conversation yet keeps its draft (see `useDraft` below). */
 const PERSONAL_NEW_DRAFT = 'ai:personal:new';
+const GENERAL_NEW_DRAFT = 'ai:general:new';
 const MAX_POLLS = 30;
 
 export function AiChatScreen({ route }: Props) {
@@ -376,10 +384,39 @@ function AiChatSession({
   // send gives it an id, and the draft moves with it (`useDraft`), so what
   // was typed for this one never turns up in the next new chat, and a
   // personal conversation's text never turns up in a general one.
-  const [draft, setDraft] = useDraft(
-    `ai:${mode ?? 'unknown'}:${chat.conversationId ?? openedId ?? 'new'}`,
-    '',
-  );
+  const draftKey = `ai:${mode ?? 'unknown'}:${chat.conversationId ?? openedId ?? 'new'}`;
+  const [draft, setDraft] = useDraft(draftKey, '');
+  // What a send that outlives this screen needs to know when it ends, and
+  // what the screen leaves behind when it goes.
+  const live = useRef({ key: draftKey });
+  useEffect(() => {
+    live.current = { key: draftKey };
+  });
+  const gone = useRef(false);
+  // The sweep counter when the text under this key was last written (here,
+  // or carried in before the screen opened). Not read again at render: a
+  // sweep that has run since is what the check below must see.
+  const writtenAt = useRef(draftGeneration());
+  const type = (next: string) => {
+    writtenAt.current = draftGeneration();
+    setDraft(next);
+  };
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      // A personal chat that was opted into but never sent anything: its
+      // unsent text goes back to the general composer rather than stay
+      // under a key nothing opens again. Opting in stays explicit (the
+      // personal chat is not resumed). What is read is what the STORE holds,
+      // not what the last render showed: a sweep (sign-out, link change)
+      // has emptied it, and a send has taken its text out.
+      const text = getDraft<string>(PERSONAL_NEW_DRAFT);
+      if (live.current.key !== PERSONAL_NEW_DRAFT || text === undefined || text === '') return;
+      if (writtenAt.current !== draftGeneration()) return;
+      if (restoreDraft(GENERAL_NEW_DRAFT, text, writtenAt.current)) clearDraft(PERSONAL_NEW_DRAFT);
+    };
+  }, []);
   // Nothing may be sent into a conversation that has not been read (the
   // transcript would be overwritten, and its kind is unknown), or that
   // could not be.
@@ -402,8 +439,25 @@ function AiChatSession({
 
   const send = () => {
     const text = draft;
+    if (text.trim() === '' || chat.isBusy()) return;
+    // The text leaves the draft store the moment it is handed off: a screen
+    // opened again while this turn is still running (tab switch) must not
+    // show a question that is already on its way, with a Send beside it.
+    // If the turn ends without the message being taken, it comes back —
+    // through the store, because this screen may be gone by then — unless a
+    // sweep (sign-out, link change) has run since.
+    const since = draftGeneration();
+    setDraft('');
     void chat.send(text).then((accepted) => {
-      if (accepted) setDraft((current) => (current === text ? '' : current));
+      if (accepted) return;
+      // A personal chat that was never created has nothing that reopens its
+      // key once the screen is gone: the text goes to the general composer,
+      // by the same rule as when the screen leaves with unsent text.
+      const key =
+        gone.current && live.current.key === PERSONAL_NEW_DRAFT
+          ? GENERAL_NEW_DRAFT
+          : live.current.key;
+      restoreDraft(key, text, since);
     });
   };
 
@@ -419,6 +473,13 @@ function AiChatSession({
     onStartPersonal(draft);
     // Moved into the personal chat, not left behind in this one.
     setDraft('');
+  };
+  // From a chat that has no conversation yet, New chat really starts empty.
+  const newChat = () => {
+    if (openedId === undefined && chat.conversationId === undefined) {
+      setDraft('');
+    }
+    onNewChat();
   };
 
   const emergency = () => navigation.navigate('Emergency');
@@ -448,7 +509,7 @@ function AiChatSession({
             tone="secondary"
             size="sm"
             icon="plus"
-            onPress={onNewChat}
+            onPress={newChat}
           />
           <Button
             testID="ai-history"
@@ -574,7 +635,7 @@ function AiChatSession({
 
       <AiComposer
         value={draft}
-        onChangeText={setDraft}
+        onChangeText={type}
         onSend={send}
         held={held}
         // During a 429 wait the composer is held like a running turn: a new

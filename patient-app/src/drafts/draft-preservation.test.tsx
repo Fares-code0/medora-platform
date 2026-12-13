@@ -6,6 +6,7 @@ import {
 import { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 
+import { abortAllAiTurns } from '@/api/ai-turns';
 import { clearLinkedPhiCache, clearPhiCache } from '@/api/query-client';
 import { aiService } from '@/features/ai/service';
 import type { AppointmentDetail, BookableSlot } from '@/features/appointments/model/types';
@@ -15,6 +16,8 @@ import type { AuthService, SignInResult } from '@/features/auth/model/types';
 import { SessionProvider } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
 import { messagingService } from '@/features/messages/service';
+import { PatientLinkProbe } from '@/features/patient-link/components/PatientLinkProbe';
+import { patientLinkService } from '@/features/patient-link/service';
 import { profileKeys } from '@/features/profile/keys';
 import type { PatientProfile, ProfileField } from '@/features/profile/model/types';
 import { EditProfileScreen } from '@/features/profile/screens/EditProfileScreen';
@@ -51,7 +54,7 @@ const SIGNED_IN: SignInResult = {
   },
 };
 
-function renderShell() {
+function renderShell(withLinkProbe = false) {
   const authService = {
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
@@ -61,6 +64,7 @@ function renderShell() {
       authService={authService}
       tokenStorage={createTokenStorage(createInMemorySecureStore())}
     >
+      {withLinkProbe ? <PatientLinkProbe /> : null}
       <NavigationContainer>
         <RootStack.Navigator screenOptions={{ headerShown: false }}>
           <RootStack.Screen name="Tabs" component={AppTabs} />
@@ -71,8 +75,8 @@ function renderShell() {
 }
 type Shell = ReturnType<typeof renderShell>;
 
-async function start() {
-  const shell = renderShell();
+async function start(withLinkProbe = false) {
+  const shell = renderShell(withLinkProbe);
   await waitFor(() => expect(shell.getByTestId('home-screen')).toBeTruthy(), WAIT);
   return shell;
 }
@@ -132,10 +136,6 @@ describe('each draft survives a tab switch and the return', () => {
     jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
     const shell = await start();
     await press(shell, 'home-assistant-card');
-    await see(shell, 'ai-home-screen');
-    await press(shell, 'ai-mode-general');
-    await see(shell, 'ai-conversations-screen');
-    await press(shell, 'ai-new-conversation');
     await see(shell, 'ai-composer-input');
     await type(shell, 'ai-composer-input', 'I have had a headache since Monday');
 
@@ -145,10 +145,6 @@ describe('each draft survives a tab switch and the return', () => {
     expect(getDraft('ai:general:new')).toBe('I have had a headache since Monday');
 
     await press(shell, 'home-assistant-card');
-    await see(shell, 'ai-home-screen');
-    await press(shell, 'ai-mode-general');
-    await see(shell, 'ai-conversations-screen');
-    await press(shell, 'ai-new-conversation');
     await see(shell, 'ai-composer-input');
 
     expect(shell.getByTestId('ai-composer-input').props.value).toBe(
@@ -317,6 +313,7 @@ describe('what a successful send or save does to a draft', () => {
       mode: 'general',
       title: null,
       createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-01T00:00:00Z',
     });
     jest.spyOn(aiService, 'sendMessage').mockImplementation(async function* () {
       yield { type: 'delta', text: 'ok' } as const;
@@ -330,10 +327,6 @@ describe('what a successful send or save does to a draft', () => {
     });
     const shell = await start();
     await press(shell, 'home-assistant-card');
-    await see(shell, 'ai-home-screen');
-    await press(shell, 'ai-mode-general');
-    await see(shell, 'ai-conversations-screen');
-    await press(shell, 'ai-new-conversation');
     await see(shell, 'ai-composer-input');
     await type(shell, 'ai-composer-input', 'A question');
     expect(getDraft('ai:general:new')).toBe('A question');
@@ -505,13 +498,14 @@ describe('the reschedule request', () => {
 });
 
 describe('the assistant draft follows its conversation', () => {
-  it('moves from the new chat to the conversation when the first send gives it an id', async () => {
+  it('takes the text out of the store when the send is handed off, new chat or conversation', async () => {
     jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
     jest.spyOn(aiService, 'createConversation').mockResolvedValue({
       id: 'c1',
       mode: 'general',
       title: null,
       createdAt: '2026-11-01T00:00:00Z',
+      updatedAt: '2026-11-01T00:00:00Z',
     });
     let release: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => (release = resolve));
@@ -528,52 +522,88 @@ describe('the assistant draft follows its conversation', () => {
     });
     const shell = await start();
     await press(shell, 'home-assistant-card');
-    await see(shell, 'ai-home-screen');
-    await press(shell, 'ai-mode-general');
-    await see(shell, 'ai-conversations-screen');
-    await press(shell, 'ai-new-conversation');
     await see(shell, 'ai-composer-input');
     await type(shell, 'ai-composer-input', 'A question');
     expect(getDraft('ai:general:new')).toBe('A question');
 
     await press(shell, 'ai-composer-send');
 
-    // The id arrives while the reply is still streaming; the text is the
-    // conversation's now, not the next new chat's.
-    await waitFor(() => expect(getDraft('ai:general:c1')).toBe('A question'), WAIT);
+    // The text is on its way, so it is nobody's draft any more: not the new
+    // chat's, and not the conversation's once its id arrives mid-reply.
     expect(getDraft('ai:general:new')).toBeUndefined();
+    expect(getDraft('ai:general:c1')).toBeUndefined();
+    expect(shell.getByTestId('ai-composer-input').props.value).toBe('');
 
     await act(async () => release());
-    await waitFor(() => expect(getDraft('ai:general:c1')).toBeUndefined(), WAIT);
+    await waitFor(() => expect(shell.getByText('ok')).toBeTruthy(), WAIT);
+    expect(getDraft('ai:general:c1')).toBeUndefined();
+    expect(getDraft('ai:general:new')).toBeUndefined();
   });
 
-  it('keeps the text when leaving the tab cancels the send before it went anywhere', async () => {
+  function holdCreation() {
     jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
-    let created: () => void = () => undefined;
+    const gate: { created: () => void } = { created: () => undefined };
     jest.spyOn(aiService, 'createConversation').mockImplementation(
       () =>
         new Promise((resolve) => {
-          created = () =>
-            resolve({ id: 'c1', mode: 'general', title: null, createdAt: '2026-11-01T00:00:00Z' });
+          gate.created = () =>
+            resolve({
+              id: 'c1',
+              mode: 'general',
+              title: null,
+              createdAt: '2026-11-01T00:00:00Z',
+              updatedAt: '2026-11-01T00:00:00Z',
+            });
         }),
     );
+    return gate;
+  }
+
+  it('lets a send that leaving the tab detached complete, and clears the draft once it is accepted', async () => {
+    const gate = holdCreation();
+    const sendMessage = jest.spyOn(aiService, 'sendMessage').mockImplementation(async function* () {
+      yield { type: 'delta', text: 'ok' } as const;
+      yield {
+        type: 'done',
+        messageId: 'm1',
+        status: 'COMPLETE',
+        error: null,
+        escalated: false,
+      } as const;
+    });
+    const shell = await start();
+    await press(shell, 'home-assistant-card');
+    await see(shell, 'ai-composer-input');
+    await type(shell, 'ai-composer-input', 'A question I did send');
+    await press(shell, 'ai-composer-send');
+
+    // Away while the conversation is still being created: the chat unmounts
+    // but does not cancel; the creation resolves and the message goes out.
+    await openTab(shell, 'Profile', 'profile-screen');
+    await gone(shell, 'ai-chat-screen');
+    await act(async () => {
+      gate.created();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(sendMessage).toHaveBeenCalled(), WAIT);
+    await waitFor(() => expect(getDraft('ai:general:new')).toBeUndefined(), WAIT);
+  });
+
+  it('keeps the text when a sweep cancels the send before it went anywhere', async () => {
+    const gate = holdCreation();
     const sendMessage = jest.spyOn(aiService, 'sendMessage');
     const shell = await start();
     await press(shell, 'home-assistant-card');
-    await see(shell, 'ai-home-screen');
-    await press(shell, 'ai-mode-general');
-    await see(shell, 'ai-conversations-screen');
-    await press(shell, 'ai-new-conversation');
     await see(shell, 'ai-composer-input');
     await type(shell, 'ai-composer-input', 'A question I have not sent anywhere');
     await press(shell, 'ai-composer-send');
 
-    // Away while the conversation is still being created: the chat unmounts
-    // and aborts its turn, then the creation resolves.
     await openTab(shell, 'Profile', 'profile-screen');
     await gone(shell, 'ai-chat-screen');
     await act(async () => {
-      created();
+      abortAllAiTurns();
+      gate.created();
       await Promise.resolve();
     });
     await act(async () => {
@@ -584,30 +614,418 @@ describe('the assistant draft follows its conversation', () => {
     expect(getDraft('ai:general:new')).toBe('A question I have not sent anywhere');
 
     await pressTab(shell, 'Home');
-    await gone(shell, 'ai-home-screen');
+    await gone(shell, 'ai-composer-input');
     await press(shell, 'home-assistant-card');
-    await see(shell, 'ai-home-screen');
-    await press(shell, 'ai-mode-general');
-    await see(shell, 'ai-conversations-screen');
-    await press(shell, 'ai-new-conversation');
     await see(shell, 'ai-composer-input');
     expect(shell.getByTestId('ai-composer-input').props.value).toBe(
       'A question I have not sent anywhere',
     );
   });
 
-  it('keeps the two assistants’ drafts apart', async () => {
+  const NOW = '2026-11-01T00:00:00Z';
+  const c1 = { id: 'c1', mode: 'general' as const, title: null, createdAt: NOW, updatedAt: NOW };
+
+  it('resumes the same conversation after a tab switch, with the draft restored', async () => {
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([c1]);
+    jest.spyOn(aiService, 'getConversation').mockResolvedValue({
+      ...c1,
+      messages: [{ id: 'm1', author: 'patient', body: 'Earlier question', at: NOW }],
+    });
+    const shell = await start();
+    await press(shell, 'home-assistant-card');
+    await see(shell, 'ai-composer-input');
+    await waitFor(() => expect(shell.getByText('Earlier question')).toBeTruthy(), WAIT);
+    await type(shell, 'ai-composer-input', 'A follow-up I am still writing');
+    expect(getDraft('ai:general:c1')).toBe('A follow-up I am still writing');
+
+    await openTab(shell, 'Profile', 'profile-screen');
+    await pressTab(shell, 'Home');
+    await gone(shell, 'ai-chat-screen');
+
+    await press(shell, 'home-assistant-card');
+    await waitFor(() => expect(shell.getByText('Earlier question')).toBeTruthy(), WAIT);
+    expect(shell.getByTestId('ai-composer-input').props.value).toBe(
+      'A follow-up I am still writing',
+    );
+  });
+
+  it('lets a reply that was streaming when the tab was left finish, not abort', async () => {
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    jest.spyOn(aiService, 'createConversation').mockResolvedValue(c1);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const seen: { signal?: AbortSignal; finished: boolean } = { finished: false };
+    jest.spyOn(aiService, 'sendMessage').mockImplementation(async function* (_id, _c, signal) {
+      if (signal !== undefined) seen.signal = signal;
+      yield { type: 'delta', text: 'Part' } as const;
+      await gate;
+      yield { type: 'delta', text: 'ial' } as const;
+      yield {
+        type: 'done',
+        messageId: 'm1',
+        status: 'COMPLETE',
+        error: null,
+        escalated: false,
+      } as const;
+      seen.finished = true;
+    });
+    const shell = await start();
+    await press(shell, 'home-assistant-card');
+    await see(shell, 'ai-composer-input');
+    await type(shell, 'ai-composer-input', 'Tell me');
+    await press(shell, 'ai-composer-send');
+    await waitFor(() => expect(shell.getByText('Part')).toBeTruthy(), WAIT);
+
+    await openTab(shell, 'Profile', 'profile-screen');
+    await gone(shell, 'ai-chat-screen');
+    expect(seen.signal?.aborted).toBe(false);
+
+    await act(async () => release());
+    await waitFor(() => expect(seen.finished).toBe(true), WAIT);
+    expect(seen.signal?.aborted).toBe(false);
+  });
+
+  it('keeps a personal chat draft out of a general chat', async () => {
     setDraft('ai:personal:new', 'about my own tests');
     jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
     const shell = await start();
     await press(shell, 'home-assistant-card');
-    await see(shell, 'ai-home-screen');
-    await press(shell, 'ai-mode-general');
-    await see(shell, 'ai-conversations-screen');
-    await press(shell, 'ai-new-conversation');
     await see(shell, 'ai-composer-input');
 
     expect(shell.getByTestId('ai-composer-input').props.value).toBe('');
+  });
+});
+
+describe('a send that is still in flight when the tab is left', () => {
+  const NOW = '2026-11-01T00:00:00Z';
+  const c1 = { id: 'c1', mode: 'general' as const, title: null, createdAt: NOW, updatedAt: NOW };
+  const done = {
+    type: 'done',
+    messageId: 'm1',
+    status: 'COMPLETE',
+    error: null,
+    escalated: false,
+  } as const;
+
+  function holdCreation() {
+    const gate: { created: () => void } = { created: () => undefined };
+    const create = jest.spyOn(aiService, 'createConversation').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          gate.created = () => resolve(c1);
+        }),
+    );
+    return { gate, create };
+  }
+
+  async function sendThenLeave(shell: Shell, text: string) {
+    await press(shell, 'home-assistant-card');
+    await see(shell, 'ai-composer-input');
+    await type(shell, 'ai-composer-input', text);
+    await press(shell, 'ai-composer-send');
+    await openTab(shell, 'Profile', 'profile-screen');
+    await gone(shell, 'ai-chat-screen');
+  }
+
+  it('does not show the question again in a new chat opened before the conversation exists', async () => {
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    const { gate, create } = holdCreation();
+    const send = jest.spyOn(aiService, 'sendMessage').mockImplementation(async function* () {
+      yield { type: 'delta', text: 'ok' } as const;
+      yield done;
+    });
+    const shell = await start();
+    await sendThenLeave(shell, 'Is this a duplicate?');
+    expect(getDraft('ai:general:new')).toBeUndefined();
+
+    await pressTab(shell, 'Home');
+    await gone(shell, 'profile-screen');
+    await press(shell, 'home-assistant-card');
+    await see(shell, 'ai-composer-input');
+    expect(shell.getByTestId('ai-composer-input').props.value).toBe('');
+    // Nothing to send: Send is not offered on an empty composer.
+    await press(shell, 'ai-composer-send');
+
+    await act(async () => {
+      gate.created();
+    });
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1), WAIT);
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the question once, not again in the composer, when the chat is resumed mid-reply', async () => {
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    jest.spyOn(aiService, 'createConversation').mockResolvedValue(c1);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const send = jest.spyOn(aiService, 'sendMessage').mockImplementation(async function* () {
+      yield { type: 'delta', text: 'Part' } as const;
+      await gate;
+      yield done;
+    });
+    const shell = await start();
+    await sendThenLeave(shell, 'Asked once');
+    expect(getDraft('ai:general:c1')).toBeUndefined();
+    expect(getDraft('ai:general:new')).toBeUndefined();
+
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([c1]);
+    jest.spyOn(aiService, 'getConversation').mockResolvedValue({
+      ...c1,
+      messages: [{ id: 'q1', author: 'patient', body: 'Asked once', at: NOW }],
+    });
+    await pressTab(shell, 'Home');
+    await gone(shell, 'profile-screen');
+    await press(shell, 'home-assistant-card');
+    await waitFor(() => expect(shell.getAllByText('Asked once')).toHaveLength(1), WAIT);
+    expect(shell.getByTestId('ai-composer-input').props.value).toBe('');
+
+    await act(async () => release());
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the text back when the server refuses it after the screen is gone', async () => {
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    const { gate } = holdCreation();
+    jest.spyOn(aiService, 'sendMessage').mockImplementation(() => {
+      throw Object.assign(new Error('x'), {
+        kind: 'server',
+        status: 503,
+        code: 'service_unavailable',
+      });
+    });
+    const shell = await start();
+    await sendThenLeave(shell, 'Refused text');
+    expect(getDraft('ai:general:new')).toBeUndefined();
+
+    await act(async () => {
+      gate.created();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(getDraft('ai:general:new')).toBe('Refused text'), WAIT);
+  });
+
+  it('keeps nothing of a send when the sign-out sweep (abort and drafts) lands first', async () => {
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    const { gate } = holdCreation();
+    const send = jest.spyOn(aiService, 'sendMessage');
+    const shell = await start();
+    await sendThenLeave(shell, 'Private words');
+
+    await act(async () => {
+      clearPhiCache(shell.queryClient);
+      gate.created();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(getDraft('ai:general:new')).toBeUndefined();
+    expect(getDraft('ai:general:c1')).toBeUndefined();
+  });
+});
+
+describe('text carried into a personal chat that is then left unsent', () => {
+  it('comes back in the general composer, never resumes personal mode, and dies with a sweep', async () => {
+    jest
+      .spyOn(patientLinkService, 'getState')
+      .mockResolvedValue({ linked: true, patient: { id: 'P-1', fullName: 'Rana' } });
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    const shell = await start();
+    await press(shell, 'home-assistant-card');
+    await see(shell, 'ai-composer-input');
+    await type(shell, 'ai-composer-input', 'About my tests');
+    await press(shell, 'ai-personal-optin');
+    await press(shell, 'ai-personal-confirm-confirm');
+    await see(shell, 'ai-personal-indicator');
+    expect(shell.getByTestId('ai-composer-input').props.value).toBe('About my tests');
+
+    await openTab(shell, 'Profile', 'profile-screen');
+    await gone(shell, 'ai-chat-screen');
+    expect(getDraft('ai:personal:new')).toBeUndefined();
+    expect(getDraft('ai:general:new')).toBe('About my tests');
+
+    await pressTab(shell, 'Home');
+    await gone(shell, 'profile-screen');
+    await press(shell, 'home-assistant-card');
+    await see(shell, 'ai-composer-input');
+    expect(shell.queryByTestId('ai-personal-indicator')).toBeNull();
+    expect(shell.getByTestId('ai-composer-input').props.value).toBe('About my tests');
+
+    act(() => clearPhiCache(shell.queryClient));
+    expect(getDraft('ai:general:new')).toBeUndefined();
+    expect(getDraft('ai:personal:new')).toBeUndefined();
+  });
+});
+
+describe('personal text left unsent, in the less common paths', () => {
+  const linked = (id: string) => ({ linked: true, patient: { id, fullName: 'Rana' } });
+  const NOW = '2026-11-01T00:00:00Z';
+
+  async function personalWithText(shell: Shell, text: string) {
+    await press(shell, 'home-assistant-card');
+    await see(shell, 'ai-composer-input');
+    await type(shell, 'ai-composer-input', text);
+    await press(shell, 'ai-personal-optin');
+    await press(shell, 'ai-personal-confirm-confirm');
+    await see(shell, 'ai-personal-indicator');
+    expect(shell.getByTestId('ai-composer-input').props.value).toBe(text);
+  }
+
+  it('leaves nothing behind when the linked record changes under a personal chat', async () => {
+    jest.spyOn(patientLinkService, 'getState').mockResolvedValue(linked('P-1'));
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    const shell = await start(true);
+    await waitFor(
+      () => expect(shell.queryClient.getQueryData(['patient-link'])).toBeTruthy(),
+      WAIT,
+    );
+    // Let the screens observe P-1 first, so P-2 is a change and not a first answer.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await personalWithText(shell, 'Old record words');
+
+    await act(async () => {
+      shell.queryClient.setQueryData(['patient-link'], linked('P-2'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    await waitFor(() => expect(shell.queryByTestId('ai-personal-indicator')).toBeNull(), WAIT);
+    expect(shell.getByTestId('ai-composer-input').props.value).toBe('');
+    expect(getDraft('ai:personal:new')).toBeUndefined();
+    expect(getDraft('ai:general:new')).toBeUndefined();
+
+    await openTab(shell, 'Profile', 'profile-screen');
+    await pressTab(shell, 'Home');
+    await gone(shell, 'profile-screen');
+    await press(shell, 'home-assistant-card');
+    await see(shell, 'ai-composer-input');
+    expect(shell.getByTestId('ai-composer-input').props.value).toBe('');
+    expect(getDraft('ai:general:new')).toBeUndefined();
+  });
+
+  it('shows the handed-over text when History starts a new chat from the personal one', async () => {
+    jest.spyOn(patientLinkService, 'getState').mockResolvedValue(linked('P-1'));
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    const shell = await start();
+    await waitFor(
+      () => expect(shell.queryClient.getQueryData(['patient-link'])).toBeTruthy(),
+      WAIT,
+    );
+    await personalWithText(shell, 'About my tests');
+
+    await press(shell, 'ai-history');
+    await press(shell, 'ai-new-conversation');
+    await gone(shell, 'ai-personal-indicator');
+
+    await waitFor(
+      () => expect(shell.getByTestId('ai-composer-input').props.value).toBe('About my tests'),
+      WAIT,
+    );
+    expect(getDraft('ai:personal:new')).toBeUndefined();
+  });
+
+  async function sendFromPersonalAndLeave(
+    shell: Shell,
+    failure: Error,
+  ): Promise<{ created: () => void }> {
+    const gate: { created: () => void } = { created: () => undefined };
+    jest.spyOn(aiService, 'createConversation').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          gate.created = () =>
+            resolve({ id: 'p1', mode: 'personal', title: null, createdAt: NOW, updatedAt: NOW });
+        }),
+    );
+    jest.spyOn(aiService, 'sendMessage').mockImplementation(() => {
+      throw failure;
+    });
+    await personalWithText(shell, 'Sent from personal');
+    await press(shell, 'ai-composer-send');
+    await openTab(shell, 'Profile', 'profile-screen');
+    await gone(shell, 'ai-chat-screen');
+    return gate;
+  }
+
+  it('gives a refused personal send back to the general composer, since nothing reopens it', async () => {
+    jest.spyOn(patientLinkService, 'getState').mockResolvedValue(linked('P-1'));
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    const shell = await start();
+    await waitFor(
+      () => expect(shell.queryClient.getQueryData(['patient-link'])).toBeTruthy(),
+      WAIT,
+    );
+    const gate = await sendFromPersonalAndLeave(
+      shell,
+      Object.assign(new Error('x'), { kind: 'server', status: 503, code: 'service_unavailable' }),
+    );
+
+    await act(async () => {
+      gate.created();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(getDraft('ai:general:new')).toBe('Sent from personal'), WAIT);
+    expect(getDraft('ai:personal:new')).toBeUndefined();
+  });
+
+  it('does not give a send back after a network drop: the server may have it already', async () => {
+    jest.spyOn(patientLinkService, 'getState').mockResolvedValue(linked('P-1'));
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    const shell = await start();
+    await waitFor(
+      () => expect(shell.queryClient.getQueryData(['patient-link'])).toBeTruthy(),
+      WAIT,
+    );
+    const gate = await sendFromPersonalAndLeave(
+      shell,
+      Object.assign(new Error('offline'), { kind: 'network' }),
+    );
+
+    await act(async () => {
+      gate.created();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    expect(getDraft('ai:general:new')).toBeUndefined();
+    expect(getDraft('ai:personal:new')).toBeUndefined();
+  });
+
+  it('gives the text back when the conversation could not be created after leaving: nothing was sent', async () => {
+    jest.spyOn(patientLinkService, 'getState').mockResolvedValue(linked('P-1'));
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([]);
+    const shell = await start();
+    await waitFor(
+      () => expect(shell.queryClient.getQueryData(['patient-link'])).toBeTruthy(),
+      WAIT,
+    );
+    const gate: { fail: () => void } = { fail: () => undefined };
+    jest.spyOn(aiService, 'createConversation').mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          gate.fail = () => reject(Object.assign(new Error('offline'), { kind: 'network' }));
+        }),
+    );
+    const sendMessage = jest.spyOn(aiService, 'sendMessage');
+    await personalWithText(shell, 'Never sent');
+    await press(shell, 'ai-composer-send');
+    await openTab(shell, 'Profile', 'profile-screen');
+    await gone(shell, 'ai-chat-screen');
+
+    await act(async () => {
+      gate.fail();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(getDraft('ai:general:new')).toBe('Never sent'), WAIT);
+    expect(getDraft('ai:personal:new')).toBeUndefined();
+    expect(sendMessage).not.toHaveBeenCalled();
   });
 });
 

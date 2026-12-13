@@ -10,6 +10,7 @@ import { abortAllAiTurns } from '@/api/ai-turns';
 import { apiClient } from '@/api/client';
 import { patientAiEndpoints } from '@/api/endpoints/patient-ai';
 import { clearPhiCache } from '@/api/query-client';
+import { getDraft } from '@/drafts/draft-store';
 import * as consent from '@/features/auth/consent';
 import { patientLinkService } from '@/features/patient-link/service';
 import { ar, en } from '@/i18n/messages';
@@ -812,6 +813,50 @@ describe('leaving the chat does not stop a reply; signing out does', () => {
     expect(screen.queryByText('one')).toBeNull();
     expect(screen.getByTestId('ai-composer-input').props.value).toBe('one');
     seen.release();
+  });
+
+  it('keeps no text at all when the real sign-out sweep (abort and drafts) ends the turn', async () => {
+    const seen = holdReply();
+    const view = renderWithProviders(chat());
+    typeAndSend('private words');
+    await waitFor(() => expect(seen.signal).toBeDefined());
+
+    await act(async () => {
+      clearPhiCache(view.queryClient);
+    });
+
+    await waitFor(() => expect(screen.queryByTestId('ai-typing')).toBeNull());
+    expect(screen.queryByText('private words')).toBeNull();
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('');
+    expect(getDraft('ai:general:new')).toBeUndefined();
+    expect(getDraft('ai:general:c1')).toBeUndefined();
+    seen.release();
+  });
+
+  it('takes the sent text out of the draft store at once', async () => {
+    const seen = holdReply();
+    renderWithProviders(chat());
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'in flight');
+    expect(getDraft('ai:general:new')).toBe('in flight');
+    fireEvent.press(screen.getByTestId('ai-composer-send'));
+    expect(getDraft('ai:general:new')).toBeUndefined();
+    await waitFor(() => expect(seen.signal).toBeDefined());
+    seen.release();
+    await waitFor(() => expect(screen.getByText('late')).toBeTruthy());
+
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'unsent');
+    expect(getDraft('ai:general:c1')).toBe('unsent');
+  });
+
+  it('starts New chat empty from a chat that has not sent anything', () => {
+    renderWithProviders(chat());
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'half written');
+    expect(getDraft('ai:general:new')).toBe('half written');
+
+    fireEvent.press(screen.getByTestId('ai-new-chat'));
+
+    expect(getDraft('ai:general:new')).toBeUndefined();
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('');
   });
 
   it('can send again right after a sweep ended the turn (not swallowed as busy)', async () => {

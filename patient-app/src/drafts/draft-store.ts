@@ -27,12 +27,15 @@ const drafts = new Map<string, unknown>();
  */
 let generation = 0;
 
-/** Hooks mounted over a key hear about a removal, so none keeps showing it. */
-type RemovalListener = (key: string | null) => void;
+/**
+ * Hooks mounted over a key hear about a removal (or a restore, which
+ * carries the value), so none keeps showing what is no longer there.
+ */
+type RemovalListener = (key: string | null, restored?: unknown) => void;
 const listeners = new Set<RemovalListener>();
 
-function notifyRemoved(key: string | null): void {
-  for (const listener of [...listeners]) listener(key);
+function notifyRemoved(key: string | null, restored?: unknown): void {
+  for (const listener of [...listeners]) listener(key, restored);
 }
 
 export function getDraft<T>(key: string): T | undefined {
@@ -46,6 +49,30 @@ export function setDraft<T>(key: string, value: T): void {
 export function clearDraft(key: string): void {
   drafts.delete(key);
   notifyRemoved(key);
+}
+
+/** The sweep counter: read it when a send starts, hand it to `restoreDraft` when it ends. */
+export function draftGeneration(): number {
+  return generation;
+}
+
+/**
+ * Puts a draft back after a send that was handed off did not go through.
+ *
+ * A send takes its text out of the store when it starts, so a screen opened
+ * again meanwhile cannot show a question that is already on its way. If the
+ * turn then ends without the message being taken, this returns the text —
+ * but only if no sweep has run since (`since`: the generation read when the
+ * send started: the next session's key is not ours to write) and nothing has
+ * been typed under the key in the meantime. It is a module-level call
+ * because the screen that started the send may be gone, and a gone screen's
+ * own `setValue` is dropped by design. Returns whether it wrote.
+ */
+export function restoreDraft<T>(key: string, value: T, since: number): boolean {
+  if (since !== generation || drafts.has(key)) return false;
+  drafts.set(key, value);
+  notifyRemoved(key, value);
+  return true;
 }
 
 export function clearAllDrafts(): void {
@@ -140,8 +167,24 @@ export function useDraft<T>(
     // A sweep between the first render and this effect left the state
     // holding what it has since removed from the store.
     if (born.current !== generation) reset();
-    const onRemoved: RemovalListener = (removed) => {
+    else {
+      // The store can have changed between this render and now (a screen
+      // that left in the same commit handed its text over); show what it
+      // holds, not what it held at render.
+      const held = drafts.has(keyRef.current) ? drafts.get(keyRef.current) : initialRef.current;
+      if (!sameValue(held, valueRef.current)) {
+        valueRef.current = held as T;
+        setValueState(held as T);
+      }
+    }
+    const onRemoved: RemovalListener = (removed, restored) => {
       if (removed !== null && removed !== keyRef.current) return;
+      if (removed !== null && restored !== undefined) {
+        // A send that did not go through gave the text back.
+        valueRef.current = restored as T;
+        setValueState(restored as T);
+        return;
+      }
       reset();
     };
     listeners.add(onRemoved);
@@ -157,7 +200,16 @@ export function useDraft<T>(
     if (previous === key) return;
     keyRef.current = key;
     drafts.delete(previous);
-    if (!sameValue(valueRef.current, initialRef.current)) drafts.set(key, valueRef.current);
+    if (!sameValue(valueRef.current, initialRef.current)) {
+      drafts.set(key, valueRef.current);
+      return;
+    }
+    // Nothing held: whatever the new key already has is what shows.
+    const stored = drafts.get(key);
+    if (stored !== undefined) {
+      valueRef.current = stored as T;
+      setValueState(stored as T);
+    }
   }, [key]);
 
   return [value, setValue, remove] as const;

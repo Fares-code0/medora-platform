@@ -105,13 +105,13 @@ describe('leaving a tab and returning shows its root', () => {
   it('Home → assistant → Profile → Home shows Home, not the assistant', async () => {
     const app = await start();
     await press(app, 'home-assistant-card');
-    await waitFor(() => expect(app.getByTestId('ai-home-screen')).toBeTruthy(), WAIT);
-    expect(stackOf(app, 'HomeTab')).toEqual(['HomeRoot', 'AiHome']);
+    await waitFor(() => expect(app.getByTestId('ai-chat-screen')).toBeTruthy(), WAIT);
+    expect(stackOf(app, 'HomeTab')).toEqual(['HomeRoot', 'AiChat']);
 
     await openTab(app, 'Profile', 'profile-screen');
     await pressTab(app, 'Home');
 
-    await waitFor(() => expect(app.queryByTestId('ai-home-screen')).toBeNull(), WAIT);
+    await waitFor(() => expect(app.queryByTestId('ai-chat-screen')).toBeNull(), WAIT);
     expect(stackOf(app, 'HomeTab')).toEqual(['HomeRoot']);
     expect(app.getByTestId('home-screen')).toBeTruthy();
     expect(app.getByTestId('tab-HomeTab').props.accessibilityState).toEqual({ selected: true });

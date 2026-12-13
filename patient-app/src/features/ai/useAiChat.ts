@@ -61,12 +61,23 @@ export interface AiChat {
    */
   readonly send: (content: string) => Promise<boolean>;
   readonly retry: () => void;
+  /** True while a turn is running; read at the moment of a press, before anything is cleared. */
+  readonly isBusy: () => boolean;
   /**
    * Replaces the transcript with a fetched one, once, before anything is
    * sent. `again` allows a later replacement (the reply of a resumed
    * conversation that was still being written) — never while a turn runs.
    */
   readonly hydrate: (messages: readonly AiMessage[], again?: boolean) => void;
+}
+
+/** The server answered with an error status, so it did not take the message. */
+function refusedByServer(error: unknown): boolean {
+  if (!isApiError(error)) return false;
+  if (error.kind === 'network' || error.kind === 'timeout' || error.kind === 'cancelled') {
+    return false;
+  }
+  return error.kind !== 'server' || error.status !== undefined;
 }
 
 const FAILED_STATUSES = new Set(['FAILED', 'ERROR', 'failed', 'error']);
@@ -135,6 +146,9 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
       // turn that fails before that point did not take the patient's words
       // anywhere, so it does not report them as accepted (the draft stays).
       let started = false;
+      // Whether the stream has delivered anything: past that point the
+      // message was certainly taken.
+      let heard = false;
       // State is written only while the screen is there AND the turn has
       // not been ended; a detached turn still reads its stream to the end.
       const alive = () => mounted.current && !abort.signal.aborted;
@@ -188,10 +202,6 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
           idRef.current = id;
           if (alive()) setConversationId(id);
           void queryClient.invalidateQueries({ queryKey: aiKeys.lists() });
-          // Cancelled (the patient left) while the conversation was being
-          // made: the message never went anywhere, so it is not accepted
-          // and the caller keeps what the patient typed.
-          if (abort.signal.aborted) return false;
         }
         started = true;
 
@@ -218,6 +228,7 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
 
         for await (const event of aiService.sendMessage(id, content, abort.signal, locale)) {
           if (abort.signal.aborted) return endedByAbort();
+          heard = true;
           if (event.type === 'delta') {
             body += event.text;
             if (alive()) setTurn('responding');
@@ -255,7 +266,15 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         return true;
       } catch (caught) {
         if (abort.signal.aborted) return endedByAbort();
-        if (isCancelled(caught) || !mounted.current) return started;
+        if (isCancelled(caught)) return started;
+        // Detached, with a real failure: if the server answered with a
+        // refusal (an HTTP error status) the text was not taken and the
+        // caller puts it back. A network drop or timeout after the request
+        // went out may have been stored already, so it counts as handed
+        // over: restoring it could send the same question twice. If the
+        // message never reached `sendMessage` (the conversation could not
+        // be created), nothing was sent and the text is always given back.
+        if (!mounted.current) return started && (heard || !refusedByServer(caught));
         setError(caught);
         if (isAssistantUnavailable(caught)) {
           dropUnsent();
@@ -299,5 +318,17 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
     void run(text);
   }, [run]);
 
-  return { messages, turn, error, conversationId, completedReplies, send: run, retry, hydrate };
+  const isBusy = useCallback(() => busy.current, []);
+
+  return {
+    messages,
+    turn,
+    error,
+    conversationId,
+    completedReplies,
+    send: run,
+    retry,
+    isBusy,
+    hydrate,
+  };
 }

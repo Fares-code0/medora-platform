@@ -3,7 +3,15 @@ import { join } from 'path';
 
 import { act, renderHook } from '@testing-library/react-native';
 
-import { clearAllDrafts, clearDraft, getDraft, setDraft, useDraft } from './draft-store';
+import {
+  clearAllDrafts,
+  clearDraft,
+  draftGeneration,
+  getDraft,
+  restoreDraft,
+  setDraft,
+  useDraft,
+} from './draft-store';
 
 afterEach(clearAllDrafts);
 
@@ -192,6 +200,50 @@ describe('after the screen is gone or a sweep has run', () => {
     expect(getDraft('ai:general:c1')).toBe('first words');
     act(() => result.current[1](''));
     expect(getDraft('ai:general:c1')).toBeUndefined();
+  });
+
+  it('shows what the new key already holds when nothing is held under the old one', () => {
+    setDraft('ai:general:c1', 'already there');
+    const { result, rerender } = renderHook(({ k }) => useDraft(k, ''), {
+      initialProps: { k: 'ai:general:new' },
+    });
+
+    rerender({ k: 'ai:general:c1' });
+
+    expect(result.current[0]).toBe('already there');
+    expect(getDraft('ai:general:c1')).toBe('already there');
+  });
+});
+
+describe('restoreDraft: giving back the text of a send that did not go through', () => {
+  it('writes it back, and a mounted field over the key shows it', () => {
+    const { result } = renderHook(() => useDraft('k', ''));
+    const since = draftGeneration();
+
+    let wrote = false;
+    act(() => {
+      wrote = restoreDraft('k', 'my words', since);
+    });
+
+    expect(wrote).toBe(true);
+    expect(getDraft('k')).toBe('my words');
+    expect(result.current[0]).toBe('my words');
+  });
+
+  it('writes nothing after a sweep has run', () => {
+    const since = draftGeneration();
+    clearAllDrafts();
+
+    expect(restoreDraft('k', 'my words', since)).toBe(false);
+    expect(getDraft('k')).toBeUndefined();
+  });
+
+  it('writes nothing over text typed under the key in the meantime', () => {
+    const since = draftGeneration();
+    setDraft('k', 'typed since');
+
+    expect(restoreDraft('k', 'my words', since)).toBe(false);
+    expect(getDraft('k')).toBe('typed since');
   });
 });
 
