@@ -14,7 +14,6 @@ import {
 } from '@/components/layout/screen-content';
 import { AiChatScreen } from '@/features/ai/screens/AiChatScreen';
 import { AiConversationsScreen } from '@/features/ai/screens/AiConversationsScreen';
-import { AiHomeScreen } from '@/features/ai/screens/AiHomeScreen';
 import { DeprecationBanner } from '@/features/app-version/DeprecationBanner';
 import { AppointmentDetailScreen } from '@/features/appointments/screens/AppointmentDetailScreen';
 import { AppointmentsScreen } from '@/features/appointments/screens/AppointmentsScreen';
@@ -104,37 +103,20 @@ function HomeNavigator() {
         platform maximum before labels truncate at 375pt, and a surface
         that is not connected to anything must not displace one that is.
         It is reached from Home's banner and from the floating assistant
-        button on every main tab (`AssistantFab`, below).
-        Two entry points, never merged: the general health assistant and
-        the personal care assistant (ADR-050). The server answers 503
-        until a provider is configured, and every screen says so.
+        button on every main tab (`AssistantFab`, below), and both open
+        the chat directly: there is one assistant, "Medora AI". The server
+        answers 503 until a provider is configured, and every screen says
+        so.
       */}
-      <HomeStack.Screen
-        name="AiHome"
-        component={AiHomeScreen}
-        options={{ title: t('nav.title.assistant') }}
-      />
       <HomeStack.Screen
         name="AiConversations"
         component={AiConversationsScreen}
-        options={({ route }) => ({
-          title: t(
-            route.params.mode === 'personal'
-              ? 'nav.title.assistantPersonal'
-              : 'nav.title.assistantGeneral',
-          ),
-        })}
+        options={{ title: t('nav.title.assistant') }}
       />
       <HomeStack.Screen
         name="AiChat"
         component={AiChatScreen}
-        options={({ route }) => ({
-          title: t(
-            route.params.mode === 'personal'
-              ? 'nav.title.assistantPersonal'
-              : 'nav.title.assistantGeneral',
-          ),
-        })}
+        options={{ title: t('nav.title.assistant') }}
       />
     </HomeStack.Navigator>
   );
@@ -345,7 +327,10 @@ export function AppTabs() {
     ? 0
     : Math.max(tabBarFootprint - insets.bottom, 0) + (fabVisible ? ASSISTANT_FAB_CLEARANCE : 0);
   const openAssistant = useCallback(() => {
-    tabNavigation.current?.navigate('HomeTab', { screen: 'AiHome', initial: false });
+    // `pop` re-aims an AiChat already in the Home stack (dropping History
+    // above it) instead of pushing a second one; `initial: false` keeps the
+    // Home root underneath when the stack has to be built for the first time.
+    tabNavigation.current?.navigate('HomeTab', { screen: 'AiChat', initial: false, pop: true });
   }, []);
 
   return (

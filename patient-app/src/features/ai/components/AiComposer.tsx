@@ -41,6 +41,12 @@ export interface AiComposerProps {
   readonly onChangeText: (value: string) => void;
   readonly onSend: () => void;
   readonly state: AiTurnState;
+  /**
+   * Hold the composer without saying why or calling it busy: the
+   * conversation it would send into has not been read yet (or could not
+   * be), so nothing may be sent into it.
+   */
+  readonly held?: boolean;
   readonly testID?: string;
 }
 
@@ -49,6 +55,7 @@ export function AiComposer({
   onChangeText,
   onSend,
   state,
+  held = false,
   testID,
 }: AiComposerProps) {
   const theme = useTheme();
@@ -58,7 +65,7 @@ export function AiComposer({
   const busy = state === 'sending' || state === 'responding';
   // A 429 wait (passed only while it runs) holds the composer without
   // announcing it as busy: nothing is in flight.
-  const editable = !unavailable && !busy && state !== 'rate_limited';
+  const editable = !unavailable && !busy && state !== 'rate_limited' && !held;
   const canSend = editable && value.trim().length > 0;
   // Only near the limit: a counter on an empty box is noise.
   const nearLimit = value.length >= AI_MESSAGE_MAX_LENGTH * 0.9;

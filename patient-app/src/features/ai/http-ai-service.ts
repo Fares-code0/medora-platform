@@ -1,4 +1,8 @@
-import { patientAiEndpoints, type WireAiConversation } from '@/api/endpoints/patient-ai';
+import {
+  patientAiEndpoints,
+  type WireAiConversation,
+  type WireAiConversationDetail,
+} from '@/api/endpoints/patient-ai';
 
 import type { AiConversationSummary, AiMessage, AiService } from './model/types';
 
@@ -11,7 +15,27 @@ import type { AiConversationSummary, AiMessage, AiService } from './model/types'
  * must not be attributed to the patient.
  */
 function toSummary(wire: WireAiConversation): AiConversationSummary {
-  return { id: wire.id, mode: wire.mode, title: wire.title ?? null, createdAt: wire.createdAt };
+  return {
+    id: wire.id,
+    mode: wire.mode,
+    title: wire.title ?? null,
+    createdAt: wire.createdAt,
+    updatedAt: wire.updatedAt ?? wire.createdAt,
+  };
+}
+
+/**
+ * Whether the server is still writing this reply: an assistant message
+ * with no content, no error, and `complete` (or no) status. `stopped` and
+ * `error` are final — an empty one will never fill in — so they are never
+ * pending, and nothing waits on them.
+ */
+export function isPendingReply(message: WireAiConversationDetail['messages'][number]): boolean {
+  if (message.role === 'user') return false;
+  if (message.content.trim() !== '') return false;
+  if (message.error !== undefined && message.error !== null && message.error !== '') return false;
+  const status = message.status?.toLowerCase();
+  return status === undefined || status === '' || status === 'complete';
 }
 
 export const httpAiService: AiService = {
@@ -33,6 +57,7 @@ export const httpAiService: AiService = {
       body: message.content,
       at: message.createdAt,
       ...(message.escalated ? { escalated: true } : {}),
+      ...(isPendingReply(message) ? { pending: true } : {}),
     }));
     return { ...toSummary(data), messages };
   },

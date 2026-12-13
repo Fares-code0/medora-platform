@@ -20,10 +20,11 @@ import { readSseFrames } from '../sse';
  * ── Two modes, fixed at creation ─────────────────────────────────────
  *
  * `general` never loads any patient data. `personal` is grounded in the
- * §4 information layer plus the patient's own appointment summaries — no
- * record, no result — assembled and audited SERVER-side. The mode is
- * chosen by which screen the patient entered through and cannot be
- * changed afterwards; this module never sends a patient datum itself.
+ * patient's own appointments, test status and insurance — no record, no
+ * result — assembled and audited SERVER-side on every turn. The mode is
+ * chosen by the patient (a general chat is the default; a personal one is
+ * an explicit opt-in) and cannot be changed afterwards; this module never
+ * sends a patient datum itself, and sends no mode but these two.
  *
  * ── The stream ───────────────────────────────────────────────────────
  *
@@ -49,10 +50,28 @@ export type WireAiMode = (typeof AI_MODES)[number];
  */
 export type WireAiLocale = 'en' | 'ar';
 
+/** What this client will SEND: only ever one of the two modes. */
+function toWireMode(value: string): WireAiMode {
+  return value === 'personal' ? 'personal' : 'general';
+}
+
+/**
+ * What a response may carry. A mode this client does not know (an
+ * additive server change) is read as `unknown` rather than failing the
+ * whole list; the screens show it neutrally and never send it back.
+ */
+export type WireAiConversationMode = WireAiMode | 'unknown';
+
+function readMode(value: string): WireAiConversationMode {
+  return value === 'personal' || value === 'general' ? value : 'unknown';
+}
+
 const conversationSchema = z.object({
   id: z.string().min(1),
-  mode: z.enum(AI_MODES),
+  mode: z.string().transform(readMode),
   createdAt: z.string().min(1),
+  /** Last activity; absent on an older server, then `createdAt` stands in. */
+  updatedAt: z.string().min(1).nullable().optional(),
   title: z.string().nullable().optional(),
 });
 
@@ -63,6 +82,9 @@ const messageSchema = z.object({
   content: z.string(),
   createdAt: z.string().min(1),
   escalated: z.boolean().optional().default(false),
+  /** `complete` | `stopped` | `error`; absent on an older server. */
+  status: z.string().nullable().optional(),
+  error: z.string().nullable().optional(),
 });
 
 const conversationDetailSchema = conversationSchema.extend({
@@ -108,7 +130,11 @@ function parseJson(data: string): unknown {
 
 export const patientAiEndpoints = {
   async createConversation(mode: WireAiMode) {
-    const raw = await apiClient.post<unknown>('me/ai/conversations', { mode });
+    // The server's create schema is strict and the mode is required;
+    // nothing but these two values is ever sent.
+    const raw = await apiClient.post<unknown>('me/ai/conversations', {
+      mode: toWireMode(mode),
+    });
     return parseResponse(
       'POST /me/ai/conversations',
       envelopeSchema(conversationSchema),

@@ -164,10 +164,11 @@ Two of those rows carry a caveat the single word "live" would hide:
   the seam at all — a patient never sees them in the app (owner decision,
   2026-11-26), and results stay unexposed until the ADR-031 release policy is
   approved. Their screens, routes and fixtures were deleted, not left refusing.
-- **`ai`** is the patient assistant: two separate experiences, "Health
-  assistant" (`general`, given no patient data) and "My care assistant"
-  (`personal`, grounded server-side in appointments, test status and insurance
-  — never results or records), over `/me/ai/conversations`. The reply is
+- **`ai`** is the patient assistant, "Medora AI": one assistant whose chats
+  are `general` by default (given no patient data) or `personal` only when the
+  patient opts in (grounded server-side in appointments, test status and
+  insurance — never results or records), over `/me/ai/conversations`. Opening
+  it resumes the most recently used conversation; History lists both kinds. The reply is
   `text/event-stream`, read over `expo/fetch` streaming by
   `ApiClient.openStream`; where the runtime exposes no readable body the whole
   text is read after completion and parsed the same way. The server answers 503

@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { useNavigation, type NavigationProp } from '@react-navigation/native';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import type {
+  NativeStackNavigationProp,
+  NativeStackScreenProps,
+} from '@react-navigation/native-stack';
 import {
   KeyboardAvoidingView,
   ScrollView,
@@ -12,9 +15,10 @@ import {
 
 import { headingA11y } from '@/accessibility/a11y';
 import { useAnnounceOnChange } from '@/accessibility/useAnnounceOnChange';
-import { Button, EmptyState, ErrorState, Text } from '@/components';
+import { abortAllAiTurns } from '@/api/ai-turns';
+import { Button, ConfirmSheet, EmptyState, ErrorState, SkeletonList, Text } from '@/components';
 import { useBottomOverlayInset, useKeyboardAvoidance } from '@/components/layout/screen-content';
-import { useDraft } from '@/drafts/draft-store';
+import { clearDraft, setDraft as storeDraft, useDraft } from '@/drafts/draft-store';
 import { NotLinkedNotice } from '@/features/health/components/NotLinkedNotice';
 import { isPatientNotLinked } from '@/features/health/not-linked';
 import { useLinkedPatientId } from '@/features/patient-link/hooks';
@@ -28,29 +32,64 @@ import { AiComposer } from '../components/AiComposer';
 import { AiDisclaimer } from '../components/AiDisclaimer';
 import { AiEscalationCard } from '../components/AiEscalationCard';
 import { AiMessageBubble } from '../components/AiMessageBubble';
+import { AiPersonalControl } from '../components/AiPersonalControl';
+import { AiPrivacyLink } from '../components/AiPrivacyLink';
 import { AiSafetyCard } from '../components/AiSafetyCard';
 import { AiTypingIndicator } from '../components/AiTypingIndicator';
 import { AiUnavailableNotice } from '../components/AiUnavailableNotice';
-import { useAiConversation } from '../hooks';
+import { useAiConversation, useResumeConversation } from '../hooks';
+import type { AiConversationMode, AiMessage, AiMode } from '../model/types';
 import { useAiChat } from '../useAiChat';
 
 type Props = NativeStackScreenProps<HomeStackParamList, 'AiChat'>;
 type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
 
 /**
- * A conversation with one of the two assistants.
+ * Medora AI — one conversation.
+ *
+ * ── What opens ───────────────────────────────────────────────────────
+ *
+ * - `conversationId` → that conversation (from History), of either mode.
+ * - `fresh` → an empty general chat; nothing is resumed.
+ * - neither → the most recently used conversation, of either mode, is
+ *   resumed; with none, an empty general chat. A conversation is only
+ *   CREATED on the first message, so an abandoned screen leaves nothing
+ *   behind.
+ *
+ * The route's params are the single source of truth: History changes them
+ * with `popTo`, and a change switches the session (the previous one is
+ * detached, not cancelled — see `useAiChat` — and its polling stops).
+ *
+ * ── General by default; personal only by the patient's opt-in ────────
+ *
+ * Every chat that is started here is `general`: the server gives it no
+ * patient data. The "Use my appointments, tests & insurance" control
+ * starts a NEW personal conversation, after a confirmation that says what
+ * will be shared and that it applies to that conversation only. A general
+ * conversation cannot be switched to personal (the mode is fixed
+ * server-side), and nothing here ever decides from what a patient types
+ * that personal data is wanted. With an account that is not linked, the
+ * control shows the link guidance instead and creates nothing.
+ *
+ * A personal conversation, started now or resumed, carries a persistent
+ * indicator under the disclaimer.
+ *
+ * Three header actions: **New chat** (a fresh, empty general session — a
+ * reply still being written in the one left is not cancelled),
+ * **History** (every conversation, most recently used first), and the
+ * personal-data control above.
  *
  * ── What is on screen, top to bottom ────────────────────────────────
  *
- * The mode's disclaimer (outside the scroll, so it is never scrolled
- * away — K-03); the transcript; the safety card; the composer. Which of
- * five things replaces the composer or sits above it depends on what the
- * server said:
+ * The disclaimer (outside the scroll, so it is never scrolled away —
+ * K-03); the header actions; the transcript; the safety card; the
+ * composer. Which of five things replaces the composer or sits above it
+ * depends on what the server said:
  *
  * - **503** → `AiUnavailableNotice` in place of the composer. No fake
  *   reply, no retry loop: the assistant is off.
- * - **409 `patient_not_linked`** (personal mode) → the link notice, with
- *   the typed text left in the field.
+ * - **409 `patient_not_linked`** (a personal conversation) → the link
+ *   notice, with the typed text left in the field.
  * - **a server escalation** → `AiEscalationCard`, prominently, with the
  *   Emergency screen one tap away. The text is the server's.
  * - **a failed or cut-off turn** → an inline notice with Retry.
@@ -58,6 +97,16 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  *   disabled until the server's `Retry-After` has passed.
  * - **a reply in progress** → the typing indicator; the composer is
  *   read-only until it ends (one turn at a time).
+ *
+ * ── Leaving while a reply is being written ───────────────────────────
+ *
+ * Leaving the screen does not cancel the reply (see `useAiChat`). When
+ * the conversation is opened again and the server's latest assistant
+ * message is still an unfinished placeholder (empty, no error, `complete`
+ * or no status — a `stopped` or `error` one is final), the typing
+ * indicator shows and the conversation is re-read every two seconds — at
+ * most `MAX_POLLS` times, and never after the screen is gone — until it
+ * settles.
  *
  * ── Announcements ────────────────────────────────────────────────────
  *
@@ -68,10 +117,14 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * where the live region already speaks).
  *
  * The draft is held in memory only (`useDraft`), so it comes back when the
- * patient leaves the tab and returns, and is emptied on sign-out and on a
- * link change. It is never written to disk and never restored from it:
- * what a patient types about their own care is PHI and this client writes
- * none to device storage (T-03); the transcript lives on the server (K-07).
+ * patient leaves the tab and returns (the tab stack pops to its root and
+ * unmounts this screen), and is emptied on sign-out and on a link change.
+ * It is never written to disk and never restored from it: what a patient
+ * types about their own care is PHI and this client writes none to device
+ * storage (T-03); the transcript lives on the server (K-07). It is kept
+ * per kind and conversation, so a personal chat's draft never shows in a
+ * general one. Starting a personal chat carries the unsent draft into it
+ * (moved, not copied), in memory only.
  *
  * ── A link change while the screen is open ───────────────────────────
  *
@@ -82,39 +135,177 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * started that does not reopen the old thread. The cached copy is
  * cleared by `useClearPhiOnLinkChange`; this is the in-memory half.
  */
+const POLL_INTERVAL_MS = 2000;
+/** Where a personal chat that has no conversation yet keeps its draft (see `useDraft` below). */
+const PERSONAL_NEW_DRAFT = 'ai:personal:new';
+const MAX_POLLS = 30;
+
 export function AiChatScreen({ route }: Props) {
-  const { mode, conversationId: openedId } = route.params;
+  const stack = useNavigation<NativeStackNavigationProp<HomeStackParamList, 'AiChat'>>();
+  const openedId = route.params?.conversationId;
+  const fresh = route.params?.fresh === true;
+  // What the route currently asks for. History re-aims this screen by
+  // changing the params (`popTo`), so a change here switches the session.
+  // `nonce` makes every "start a new chat" request distinct, so asking for
+  // one again — while a fresh chat that has since been used is on screen —
+  // is still a change this screen can see.
+  const nonce = route.params?.nonce;
+  const asked = requestKey(openedId, fresh, nonce);
   const linkedId = useLinkedPatientId();
   const [session, setSession] = useState<{
     readonly linkedId: string | null | undefined;
     readonly generation: number;
-  }>({ linkedId, generation: 0 });
+    /**
+     * A route request that must not be honoured again: it named a thread
+     * that was just left (a link change, New chat, or the personal
+     * opt-in). It stays spent until the route asks for something else.
+     */
+    readonly spent: string | null;
+    /**
+     * The patient opted in to a personal chat, for THAT route request
+     * only (`askedKey`); any other request opens a general one. The unsent
+     * text they had typed is carried into it through the draft store.
+     */
+    readonly personal: { readonly askedKey: string } | null;
+  }>({ linkedId, generation: 0, spent: null, personal: null });
 
   useEffect(() => {
-    if (linkedId === undefined) return;
-    setSession((current) => {
-      if (current.linkedId === linkedId) return current;
-      // The first answer of this screen's life is not a change.
-      if (current.linkedId === undefined) return { linkedId, generation: current.generation };
-      return { linkedId, generation: current.generation + 1 };
+    if (linkedId === undefined || session.linkedId === linkedId) return;
+    // The first answer of this screen's life is not a change.
+    if (session.linkedId === undefined) {
+      setSession({ ...session, linkedId });
+      return;
+    }
+    // The thread on screen, and any reply still streaming into it, belong
+    // to the record that was just replaced: end them, and do not reopen
+    // whatever the route was showing.
+    abortAllAiTurns();
+    setSession({
+      linkedId,
+      generation: session.generation + 1,
+      spent: asked,
+      personal: null,
     });
-  }, [linkedId]);
+  }, [linkedId, session, asked]);
+
+  // Once the route asks for something else, the spent request is forgotten:
+  // asking for that same thread again later is a new request.
+  useEffect(() => {
+    setSession((current) =>
+      current.spent !== null && current.spent !== asked ? { ...current, spent: null } : current,
+    );
+  }, [asked]);
+
+  const startFresh = (draft: string | null) => {
+    // The params follow the session, so picking the same conversation in
+    // History afterwards is a change the screen can see.
+    const next = Date.now();
+    // The unsent text goes into the personal chat's own draft (memory only);
+    // any other new chat starts from what its own key holds.
+    if (draft !== null) {
+      if (draft === '') clearDraft(PERSONAL_NEW_DRAFT);
+      else storeDraft(PERSONAL_NEW_DRAFT, draft);
+    }
+    stack.setParams({ conversationId: undefined, mode: undefined, fresh: true, nonce: next });
+    setSession((current) => ({
+      ...current,
+      generation: current.generation + 1,
+      spent: asked,
+      personal: draft === null ? null : { askedKey: requestKey(undefined, true, next) },
+    }));
+  };
+  const newChat = () => startFresh(null);
+  const startPersonal = (draft: string) => startFresh(draft);
+
+  // Whatever the route asks for is opened (or, with nothing asked, the
+  // most recent conversation is resumed), unless a link change already
+  // spent that very request.
+  const honoured = asked !== session.spent;
+  const resume = useResumeConversation(honoured && openedId === undefined && !fresh);
+  const target = honoured ? (openedId ?? resume.conversationId) : undefined;
+  const optedIn = honoured && session.personal?.askedKey === asked ? session.personal : null;
+  // What the list or History already says of the conversation being opened,
+  // so its kind is known before its detail has been read.
+  const knownMode: AiConversationMode | undefined =
+    openedId !== undefined
+      ? route.params?.mode
+      : target !== undefined && target === resume.conversationId
+        ? resume.mode
+        : undefined;
+
+  if (!resume.ready) return <AiChatResolving />;
 
   return (
     <AiChatSession
-      key={session.generation}
-      mode={mode}
-      openedId={session.generation === 0 ? openedId : undefined}
+      key={`${String(session.generation)}:${asked}:${target ?? ''}`}
+      openedId={target}
+      knownMode={knownMode}
+      startMode={optedIn === null ? 'general' : 'personal'}
+      onNewChat={newChat}
+      onStartPersonal={startPersonal}
     />
   );
 }
 
+function requestKey(openedId: string | undefined, fresh: boolean, nonce: number | undefined) {
+  return `${openedId ?? ''}|${fresh ? 'fresh' : ''}|${nonce === undefined ? '' : String(nonce)}`;
+}
+
+/**
+ * While the most recent conversation is being looked up: the same frame as
+ * the chat (disclaimer, heading), with a placeholder where the transcript
+ * goes. The composer is not there yet — nothing can be sent into a
+ * conversation that has not been chosen.
+ */
+function AiChatResolving() {
+  const theme = useTheme();
+  const t = useT();
+  const keyboardAvoidance = useKeyboardAvoidance();
+  const title = t('ai.home.title');
+  return (
+    <KeyboardAvoidingView
+      testID="ai-chat-screen"
+      style={[styles.fill, { backgroundColor: theme.colors.background }]}
+      {...keyboardAvoidance}
+    >
+      <View style={{ padding: theme.screenGutter, paddingBottom: 0 }}>
+        <AiDisclaimer />
+      </View>
+      <View style={{ padding: theme.screenGutter, rowGap: theme.space[3] }}>
+        <Text variant="h2" {...headingA11y(title)}>
+          {title}
+        </Text>
+        <SkeletonList count={2} testID="ai-chat-resolving" />
+      </View>
+    </KeyboardAvoidingView>
+  );
+}
+
+/** True while the latest message is an assistant reply the server has not finished. */
+function hasUnfinishedReply(messages: readonly AiMessage[]): boolean {
+  const latest = messages[messages.length - 1];
+  return latest !== undefined && latest.author === 'assistant' && latest.pending === true;
+}
+
+/** What a transcript draws: a reply with nothing in it (pending, stopped, errored) is not a bubble. */
+function drawable(message: AiMessage): boolean {
+  return message.author === 'patient' || message.body.trim() !== '';
+}
+
 function AiChatSession({
-  mode,
   openedId,
+  knownMode,
+  startMode,
+  onNewChat,
+  onStartPersonal,
 }: {
-  readonly mode: Props['route']['params']['mode'];
   readonly openedId: string | undefined;
+  /** The opened conversation's kind as the list or History reported it, if it did. */
+  readonly knownMode: AiConversationMode | undefined;
+  /** The mode a conversation created from this session gets. */
+  readonly startMode: AiMode;
+  readonly onNewChat: () => void;
+  readonly onStartPersonal: (draft: string) => void;
 }) {
   const theme = useTheme();
   const t = useT();
@@ -124,28 +315,79 @@ function AiChatSession({
   // sits above it rather than under it.
   const bottomOverlay = useBottomOverlayInset();
   const scroll = useRef<ScrollViewInstance | null>(null);
+  const linkedId = useLinkedPatientId();
 
-  const chat = useAiChat(mode, openedId);
+  const chat = useAiChat(startMode, openedId);
   const history = useAiConversation(openedId);
-  // By mode and conversation. A new conversation is `new` until its first
-  // send gives it an id, and the draft moves with it (`useDraft`), so what
-  // was typed for this one never turns up in the next new chat.
-  const [draft, setDraft] = useDraft(`ai:${mode}:${chat.conversationId ?? openedId ?? 'new'}`, '');
+  const [confirming, setConfirming] = useState(false);
+  const [wantsLink, setWantsLink] = useState(false);
   const arrived = chat.completedReplies;
 
   const { hydrate } = chat;
+  const { refetch } = history;
   const loaded = history.data;
+  // A reply the server was still writing when this conversation was
+  // opened: not drawn as a bubble; the typing indicator stands for it.
+  const unfinished = loaded !== undefined && hasUnfinishedReply(loaded.messages);
+  const [gaveUp, setGaveUp] = useState(false);
+  // Once the patient sends something here, the fetched copy is history.
+  const [sentHere, setSentHere] = useState(false);
+  const wasUnfinished = useRef(false);
   useEffect(() => {
-    if (loaded !== undefined) hydrate(loaded.messages);
+    if (loaded === undefined) return;
+    // The first read fills the transcript; a re-read replaces it only
+    // while the reply it is waiting for was unfinished.
+    hydrate(loaded.messages.filter(drawable), wasUnfinished.current);
+    wasUnfinished.current = hasUnfinishedReply(loaded.messages);
   }, [loaded, hydrate]);
+  useEffect(() => {
+    if (chat.turn !== 'idle') setSentHere(true);
+  }, [chat.turn]);
+
+  const awaiting = unfinished && !gaveUp && !sentHere && chat.turn === 'idle';
+  useEffect(() => {
+    if (!awaiting) return;
+    let polls = 0;
+    const timer = setInterval(() => {
+      polls += 1;
+      void refetch();
+      if (polls >= MAX_POLLS) {
+        clearInterval(timer);
+        setGaveUp(true);
+      }
+    }, POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [awaiting, refetch]);
 
   const last = chat.messages[chat.messages.length - 1];
   const escalationBody = last?.escalated === true ? last.body : undefined;
   useAnnounceOnChange(escalationBody);
 
+  // The kind of conversation on screen. An opened one is what its detail
+  // says, else what the list said; until either is known — and for a kind
+  // this client does not know — nothing is claimed about the patient's
+  // records: neutral disclaimer, no opt-in, no indicator. A new one is
+  // what the patient chose to start.
+  const mode: AiConversationMode | undefined =
+    openedId !== undefined ? (loaded?.mode ?? knownMode) : startMode;
+  const personal = mode === 'personal';
+  const modeKnown = mode === 'general' || mode === 'personal';
+  // By kind and conversation. A new conversation is `new` until its first
+  // send gives it an id, and the draft moves with it (`useDraft`), so what
+  // was typed for this one never turns up in the next new chat, and a
+  // personal conversation's text never turns up in a general one.
+  const [draft, setDraft] = useDraft(
+    `ai:${mode ?? 'unknown'}:${chat.conversationId ?? openedId ?? 'new'}`,
+    '',
+  );
+  // Nothing may be sent into a conversation that has not been read (the
+  // transcript would be overwritten, and its kind is unknown), or that
+  // could not be.
+  const loadingDetail = openedId !== undefined && loaded === undefined && !history.isError;
+  const held = openedId !== undefined && loaded === undefined;
   const notLinked = isPatientNotLinked(chat.error) || isPatientNotLinked(history.error);
   const unavailable = chat.turn === 'unavailable';
-  const busy = chat.turn === 'sending' || chat.turn === 'responding';
+  const busy = chat.turn === 'sending' || chat.turn === 'responding' || awaiting;
   const rateLimited = chat.turn === 'rate_limited';
   const waitSeconds =
     rateLimited && isApiError(chat.error) && chat.error.kind === 'rate_limited'
@@ -153,7 +395,10 @@ function AiChatSession({
       : null;
   const waiting = useRetryWait(rateLimited ? chat.error : null, waitSeconds);
   const showReplyStatus = arrived > 0 && last?.author === 'assistant' && last.escalated !== true;
-  const title = t(mode === 'personal' ? 'ai.chat.title.personal' : 'ai.chat.title.general');
+  const title = t('ai.home.title');
+  // Definitely not linked: personal data cannot be shared, so no personal
+  // conversation is created — the link guidance is shown instead.
+  const needsLink = wantsLink && linkedId === null;
 
   const send = () => {
     const text = draft;
@@ -162,7 +407,22 @@ function AiChatSession({
     });
   };
 
+  const optIn = () => {
+    if (linkedId === null) {
+      setWantsLink(true);
+      return;
+    }
+    setConfirming(true);
+  };
+  const confirmPersonal = () => {
+    setConfirming(false);
+    onStartPersonal(draft);
+    // Moved into the personal chat, not left behind in this one.
+    setDraft('');
+  };
+
   const emergency = () => navigation.navigate('Emergency');
+  const openHistory = () => navigation.navigate('AiConversations');
 
   return (
     <KeyboardAvoidingView
@@ -170,7 +430,37 @@ function AiChatSession({
       {...keyboardAvoidance}
     >
       <View style={{ padding: theme.screenGutter, paddingBottom: 0 }}>
-        <AiDisclaimer mode={mode} />
+        <AiDisclaimer mode={modeKnown ? mode : 'neutral'} />
+      </View>
+
+      <View
+        style={{
+          paddingHorizontal: theme.screenGutter,
+          paddingTop: theme.space[2],
+          rowGap: theme.space[2],
+        }}
+      >
+        <View style={[styles.actions, { columnGap: theme.space[2], rowGap: theme.space[2] }]}>
+          <Button
+            testID="ai-new-chat"
+            label={t('ai.chat.new')}
+            hint={t('ai.chat.new.hint')}
+            tone="secondary"
+            size="sm"
+            icon="plus"
+            onPress={onNewChat}
+          />
+          <Button
+            testID="ai-history"
+            label={t('ai.chat.history')}
+            hint={t('ai.chat.history.hint')}
+            tone="ghost"
+            size="sm"
+            icon="clock"
+            onPress={openHistory}
+          />
+        </View>
+        {modeKnown ? <AiPersonalControl personal={personal} onPress={optIn} /> : null}
       </View>
 
       <ScrollView
@@ -193,16 +483,19 @@ function AiChatSession({
           />
         ) : null}
 
-        {chat.messages.length === 0 && !unavailable && !notLinked && !history.isError ? (
+        {loadingDetail ? <SkeletonList count={2} testID="ai-chat-loading" /> : null}
+
+        {chat.messages.length === 0 &&
+        !unavailable &&
+        !notLinked &&
+        !history.isError &&
+        !awaiting &&
+        !loadingDetail ? (
           <EmptyState
             testID="ai-chat-empty"
             icon="message"
-            title={t(
-              mode === 'personal' ? 'ai.chat.empty.personal.title' : 'ai.chat.empty.general.title',
-            )}
-            body={t(
-              mode === 'personal' ? 'ai.chat.empty.personal.body' : 'ai.chat.empty.general.body',
-            )}
+            title={t(personal ? 'ai.chat.empty.personal.title' : 'ai.chat.empty.general.title')}
+            body={t(personal ? 'ai.chat.empty.personal.body' : 'ai.chat.empty.general.body')}
           />
         ) : null}
 
@@ -225,7 +518,7 @@ function AiChatSession({
           ),
         )}
 
-        {chat.turn === 'sending' || chat.turn === 'responding' ? (
+        {chat.turn === 'sending' || chat.turn === 'responding' || awaiting ? (
           <AiTypingIndicator testID="ai-typing" />
         ) : null}
 
@@ -265,7 +558,7 @@ function AiChatSession({
           </Text>
         ) : null}
 
-        {notLinked ? <NotLinkedNotice /> : null}
+        {notLinked || needsLink ? <NotLinkedNotice /> : null}
         {unavailable ? <AiUnavailableNotice /> : null}
 
         <AiSafetyCard
@@ -283,13 +576,16 @@ function AiChatSession({
         value={draft}
         onChangeText={setDraft}
         onSend={send}
+        held={held}
         // During a 429 wait the composer is held like a running turn: a new
         // message now would only meet the limiter again (issue #97).
         state={
           unavailable
             ? 'unavailable'
             : busy
-              ? chat.turn
+              ? awaiting
+                ? 'responding'
+                : chat.turn
               : waiting
                 ? 'rate_limited'
                 : notLinked
@@ -298,6 +594,19 @@ function AiChatSession({
         }
       />
       {bottomOverlay > 0 ? <View style={{ height: bottomOverlay }} /> : null}
+
+      <ConfirmSheet
+        visible={confirming}
+        title={t('ai.personal.confirm.title')}
+        detail={t('ai.personal.confirm.body')}
+        confirmLabel={t('ai.personal.confirm.action')}
+        cancelLabel={t('ai.personal.confirm.cancel')}
+        onConfirm={confirmPersonal}
+        onCancel={() => setConfirming(false)}
+        testID="ai-personal-confirm"
+      >
+        <AiPrivacyLink />
+      </ConfirmSheet>
     </KeyboardAvoidingView>
   );
 }
@@ -312,5 +621,6 @@ function lastPatient<T extends { readonly author: string }>(messages: readonly T
 }
 
 const styles = StyleSheet.create({
+  actions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap' },
   fill: { flex: 1 },
 });

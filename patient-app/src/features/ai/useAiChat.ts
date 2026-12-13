@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useQueryClient } from '@tanstack/react-query';
 
+import { trackAiTurn } from '@/api/ai-turns';
 import { useLocale } from '@/i18n';
 import { isApiError } from '@/types/api';
 
@@ -20,11 +21,20 @@ import { aiService } from './service';
  *   duplicate send is a second question the patient did not ask. The
  *   composer also disables itself while a turn runs; this is the guard
  *   that does not depend on it.
- * - **Cancelled on unmount.** Leaving the screen aborts the request, so
- *   a reply is not paid for, and not written into state nobody can see.
+ * - **Detached on unmount, not cancelled.** Leaving the screen (Back, or
+ *   anything else that unmounts it) must not throw away a reply the
+ *   patient asked for: the stream keeps being read and the server keeps
+ *   the finished reply, but nothing is written into state nobody can see.
+ *   What does end a turn: a link change (the screen aborts, because the
+ *   thread belongs to another record) and sign-out / the PHI sweep
+ *   (`abortAllAiTurns`, from `clearPhiCache`) — every turn is registered
+ *   in `api/ai-turns.ts` for that. If that happens while the screen is
+ *   still mounted, the turn returns to `idle` so the composer is usable.
  * - **The conversation is created on the first message**, not when the
  *   screen opens: an abandoned screen leaves no empty conversation, and
- *   a 503 or an unlinked account is met at the moment it matters.
+ *   a 503 or an unlinked account is met at the moment it matters. It is
+ *   created in `mode` — `general` unless the patient opted in to
+ *   `personal` — and that is the only place a mode is ever sent.
  * - **Nothing is invented.** The assistant's text is the concatenation of
  *   the server's deltas. A stream that ends without its `done` frame is a
  *   failed turn with a retry, not a finished one.
@@ -51,8 +61,12 @@ export interface AiChat {
    */
   readonly send: (content: string) => Promise<boolean>;
   readonly retry: () => void;
-  /** Replaces the transcript with a fetched one, once, before anything is sent. */
-  readonly hydrate: (messages: readonly AiMessage[]) => void;
+  /**
+   * Replaces the transcript with a fetched one, once, before anything is
+   * sent. `again` allows a later replacement (the reply of a resumed
+   * conversation that was still being written) — never while a turn runs.
+   */
+  readonly hydrate: (messages: readonly AiMessage[], again?: boolean) => void;
 }
 
 const FAILED_STATUSES = new Set(['FAILED', 'ERROR', 'failed', 'error']);
@@ -76,20 +90,24 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
   const lastText = useRef<string | null>(null);
   const failedPatientId = useRef<string | null>(null);
   const hydrated = useRef(false);
+  // A turn ended by a sweep may have been answered on the server: the
+  // next read of the conversation replaces the transcript once.
+  const reload = useRef(false);
 
   useEffect(() => {
     mounted.current = true;
     return () => {
+      // Detach only: the turn goes on (see the header).
       mounted.current = false;
-      controller.current?.abort();
     };
   }, []);
 
   const nextId = (prefix: string) => `${prefix}-${String((sequence.current += 1))}`;
 
-  const hydrate = useCallback((loaded: readonly AiMessage[]) => {
-    if (hydrated.current || busy.current) return;
+  const hydrate = useCallback((loaded: readonly AiMessage[], again = false) => {
+    if (busy.current || (hydrated.current && !again && !reload.current)) return;
     hydrated.current = true;
+    reload.current = false;
     setMessages(loaded);
   }, []);
 
@@ -102,6 +120,7 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
       failedPatientId.current = null;
       const abort = new AbortController();
       controller.current = abort;
+      const untrack = trackAiTurn(abort);
 
       const patientId = nextId('local-patient');
       const assistantId = nextId('local-assistant');
@@ -112,11 +131,49 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         at: new Date().toISOString(),
       };
 
-      // Whether the message has been handed to `sendMessage`. `run` resolves
-      // `true` ("accepted") only from there on.
+      // Whether the message has been handed to `sendMessage`. A detached
+      // turn that fails before that point did not take the patient's words
+      // anywhere, so it does not report them as accepted (the draft stays).
       let started = false;
+      // State is written only while the screen is there AND the turn has
+      // not been ended; a detached turn still reads its stream to the end.
       const alive = () => mounted.current && !abort.signal.aborted;
+      // A sweep (sign-out, another account) or a link change ended this turn
+      // while the screen is still up: give the composer back rather than
+      // leave the typing indicator spinning over a stream that is gone.
       const dropUnsent = () => setMessages((current) => current.filter((m) => m.id !== patientId));
+      // The patient's words must not be lost with the turn: the question
+      // and any partial reply leave the transcript, `false` tells the screen
+      // not to clear the draft, so the text is back in the composer to send
+      // again. It is a send, not a Retry, because Retry would re-send into
+      // a conversation id that may belong to the account that was just
+      // signed out. If the server did finish a reply, reading the
+      // conversation again shows it.
+      let recovered = false;
+      const recover = () => {
+        if (recovered || !mounted.current || controller.current !== abort) return;
+        recovered = true;
+        setMessages((current) => current.filter((m) => m.id !== patientId && m.id !== assistantId));
+        setTurn('idle');
+        if (idRef.current !== undefined) {
+          reload.current = true;
+          void queryClient.invalidateQueries({ queryKey: aiKeys.detail(idRef.current) });
+        }
+      };
+      const endedByAbort = () => {
+        recover();
+        // Mounted: the text went back to the composer. Detached or replaced:
+        // only a message that was already handed over counts as accepted.
+        return recovered ? false : started;
+      };
+      // At the moment of the abort itself, not when the stream next yields:
+      // a stream that does not react to the signal must not keep the
+      // indicator up, and the next send must not be refused as "busy".
+      abort.signal.addEventListener('abort', () => {
+        if (controller.current !== abort) return;
+        busy.current = false;
+        recover();
+      });
 
       setError(null);
       setTurn('sending');
@@ -126,9 +183,10 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         let id = idRef.current;
         if (id === undefined) {
           const created = await aiService.createConversation(mode);
+          if (abort.signal.aborted) return endedByAbort();
           id = created.id;
           idRef.current = id;
-          if (mounted.current) setConversationId(id);
+          if (alive()) setConversationId(id);
           void queryClient.invalidateQueries({ queryKey: aiKeys.lists() });
           // Cancelled (the patient left) while the conversation was being
           // made: the message never went anywhere, so it is not accepted
@@ -141,7 +199,8 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         let escalated = false;
         let finished = false;
         let failed = false;
-        const upsertAssistant = () =>
+        const upsertAssistant = () => {
+          if (!alive()) return;
           setMessages((current) => {
             const reply: AiMessage = {
               id: assistantId,
@@ -155,17 +214,18 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
               ? [...current, reply]
               : current.map((m, i) => (i === index ? reply : m));
           });
+        };
 
         for await (const event of aiService.sendMessage(id, content, abort.signal, locale)) {
-          if (!alive()) return true;
+          if (abort.signal.aborted) return endedByAbort();
           if (event.type === 'delta') {
             body += event.text;
-            setTurn('responding');
+            if (alive()) setTurn('responding');
             upsertAssistant();
           } else if (event.type === 'escalation') {
             body = event.text;
             escalated = true;
-            setTurn('responding');
+            if (alive()) setTurn('responding');
             upsertAssistant();
           } else {
             finished = true;
@@ -177,7 +237,13 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
           }
         }
 
-        if (!alive()) return true;
+        if (abort.signal.aborted) return endedByAbort();
+        // Detached: the reply is on the server now, so a reopened
+        // conversation reads it; refresh what the cache holds for it.
+        if (!mounted.current) {
+          void queryClient.invalidateQueries({ queryKey: aiKeys.all });
+          return true;
+        }
         if (!finished || failed) {
           failedPatientId.current = patientId;
           setTurn('failed');
@@ -188,6 +254,7 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         void queryClient.invalidateQueries({ queryKey: aiKeys.lists() });
         return true;
       } catch (caught) {
+        if (abort.signal.aborted) return endedByAbort();
         if (isCancelled(caught) || !mounted.current) return started;
         setError(caught);
         if (isAssistantUnavailable(caught)) {
@@ -211,7 +278,9 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         }
         return true;
       } finally {
-        busy.current = false;
+        untrack();
+        // Not if an aborted turn has already been replaced by a new one.
+        if (controller.current === abort) busy.current = false;
       }
     },
     [locale, mode, queryClient],

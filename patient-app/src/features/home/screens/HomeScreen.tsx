@@ -65,8 +65,8 @@ import { RecentActivity } from '../components/RecentActivity';
  *
  * What did NOT change is the honesty rule. The banner claims nothing
  * about whether an assistant is switched on (the server answers that,
- * with a 503, where a question is asked), and it offers only what the two
- * assistants are documented to cover. `home-screen.test.tsx` holds both
+ * with a 503, where a question is asked), and it offers only what Medora
+ * AI is documented to cover. `home-screen.test.tsx` holds both
  * the new order and the unchanged forbidden phrases.
  */
 interface QuickAction {
@@ -161,15 +161,14 @@ export function HomeScreen() {
 
       {/*
           Directly under the greeting (owner, 2026-12-11), so it is on
-          screen without scrolling. It opens the assistant's front page,
-          which offers the two assistants separately.
+          screen without scrolling. It opens Medora AI's chat directly.
         */}
       <AssistantBanner
         testID="home-assistant-card"
         onPress={() =>
           navigation.navigate('Tabs', {
             screen: 'HomeTab',
-            params: { screen: 'AiHome', initial: false },
+            params: { screen: 'AiChat', initial: false },
           })
         }
       />

@@ -319,6 +319,7 @@ describe('the catalogues', () => {
   const CLINICAL_EXEMPT: Readonly<Record<string, string>> = {
     // Disclaimers — negations of clinical capability (see the header).
     'ai.disclaimer.body': 'disclaimer: says Medora cannot diagnose',
+    'ai.disclaimer.neutral': 'disclaimer: says Medora cannot diagnose',
     'ai.safety.notADoctor.body': 'disclaimer: says Medora cannot diagnose',
     // The intake's own name, on the screen and in the navigator.
     'ai.disclaimer.personal': 'disclaimer: says the care assistant gives no diagnosis',
