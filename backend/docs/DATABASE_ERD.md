@@ -1734,9 +1734,10 @@ erDiagram
     Boolean isPrimary
     String recordedBy FK
     DateTime recordedAt
+    DateTime deletedAt
   }
-  %% Prisma constraint: RecordDiagnosis @@unique([recordId, icdCodeId])
-  %% Prisma constraint: RecordDiagnosis @@unique([recordId], where: raw("is_primary"), map: "record_diagnoses_one_primary")
+  %% Prisma constraint: RecordDiagnosis @@unique([recordId, icdCodeId], where: raw("deleted_at IS NULL"), map: "record_diagnoses_record_id_icd_code_id_key")
+  %% Prisma constraint: RecordDiagnosis @@unique([recordId], where: raw("is_primary AND deleted_at IS NULL"), map: "record_diagnoses_one_primary")
   %% Prisma index: RecordDiagnosis @@index([icdCodeId])
   RecordIssueReport {
     String id PK

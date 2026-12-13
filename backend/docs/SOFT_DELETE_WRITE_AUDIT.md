@@ -99,7 +99,6 @@ comment; the reason is the one stated here.
 | `medical-records/…/record.repository.ts` `medicalRecord.update` | `lockForWrite` took the row `FOR NO KEY UPDATE … deleted_at IS NULL` in the transaction |
 | same file, `file.update` | file read live earlier in the transaction |
 | same file, `recordAllergy.upsert` | re-adding an allergen revives its removed row on purpose (`deletedAt: null` in the update data) |
-| same file, `recordTreatmentPlanItem.deleteMany` | an edit replaces the whole plan, hard-deleting every item as it always has; the application never soft-deletes plan items |
 | `labs/…/lab-result.repository.ts` `labResult.upsert` | re-entering an analyte revives a removed result on purpose |
 | `files/…/file.repository.ts` `markScanned`, `markObjectRemoved` | system jobs: the virus scan records its verdict for a stored object, and the orphan sweep marks the object of an already-removed file as collected (targets removed rows by design, M25.5) |
 | `messaging/…/message.repository.ts` `conversation.update` | bumps the clock of a thread the sender was admitted to by a filtered read; nothing writes `conversations.deleted_at` |

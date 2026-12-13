@@ -490,6 +490,8 @@ describe('clinical roots and their history are never hard-deleted (H2)', () => {
         'appointment_events', 'appointments', 'hospital_medical_records', 'lab_orders', 'lab_results',
         'lab_timeline_events', 'medical_records', 'patients', 'prescription_history_entries', 'prescription_timeline_events',
         'prescriptions', 'record_timeline_events', 'record_versions',
+        // #278 (20261213100000): replaced diagnoses and plan lines are soft-deleted, never removed.
+        'record_diagnoses', 'record_treatment_plan_items',
       ].sort(),
     );
   });

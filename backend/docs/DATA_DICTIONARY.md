@@ -8,12 +8,12 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 115 (latest `20261212120000_messages_author_sent_at_idx`).
+Migrations: 116 (latest `20261213100000_record_clinical_lists_soft_delete`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1620 |
+| Columns | 1621 |
 | Tables without a documented meaning | 8 |
 | Columns without a documented meaning | 1447 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
@@ -4226,16 +4226,17 @@ Triggers:
 
 ICD-10 coded diagnoses (DB §D2).  At most one primary per record, by partial unique index — the constraint this milestone's verify step names. A record with two primary diagnoses has no answer to "what was this visit for", which every summary line and every analytics rollup asks.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
-| `record_id` | uuid | NOT NULL |  | FK → medical_records, UNIQUE (partial), part of a UNIQUE key | ⚑ definition needed (owner) |
-| `icd_code_id` | uuid | NOT NULL |  | FK → icd_codes, part of a UNIQUE key | ⚑ definition needed (owner) |
+| `record_id` | uuid | NOT NULL |  | FK → medical_records, UNIQUE (partial), part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
+| `icd_code_id` | uuid | NOT NULL |  | FK → icd_codes, part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `is_primary` | boolean | NOT NULL | `false` |  | ⚑ definition needed (owner) |
 | `recorded_by` | uuid | null |  | FK → users | ⚑ definition needed (owner) |
 | `recorded_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
+| `deleted_at` | timestamp(3) with time zone | null |  |  | Set when an edit replaces the record's diagnoses (#278): the row leaves active views but is never hard-deleted (clinical data retention policy). |
 
 Constraints:
 
@@ -4247,9 +4248,9 @@ Constraints:
 Indexes:
 
 - `CREATE INDEX record_diagnoses_icd_code_id_idx ON public.record_diagnoses USING btree (icd_code_id)`
-- `CREATE UNIQUE INDEX record_diagnoses_one_primary ON public.record_diagnoses USING btree (record_id) WHERE is_primary`
+- `CREATE UNIQUE INDEX record_diagnoses_one_primary ON public.record_diagnoses USING btree (record_id) WHERE (is_primary AND (deleted_at IS NULL))`
 - `CREATE UNIQUE INDEX record_diagnoses_pkey ON public.record_diagnoses USING btree (id)`
-- `CREATE UNIQUE INDEX record_diagnoses_record_id_icd_code_id_key ON public.record_diagnoses USING btree (record_id, icd_code_id)`
+- `CREATE UNIQUE INDEX record_diagnoses_record_id_icd_code_id_key ON public.record_diagnoses USING btree (record_id, icd_code_id) WHERE (deleted_at IS NULL)`
 
 ### `record_issue_reports`
 
@@ -4393,7 +4394,7 @@ Indexes:
 
 The ordered treatment plan (DB §D4).  `treatmentPlan` is `readonly string[]` in the frontend, and order is meaningful — a plan is a sequence. `position` carries it explicitly rather than relying on insertion order, which no SQL guarantees.
 
-Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 13 policies
+Tenant class: **Indirect** · Sensitivity: **PHI** · RLS: on, 14 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
