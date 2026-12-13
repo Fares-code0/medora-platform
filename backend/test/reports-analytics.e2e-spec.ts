@@ -312,6 +312,25 @@ describe('range, comparison and filters', () => {
     ).expect(422);
   });
 
+  it('caps a custom range at 366 days, both dates included (#273): 422 on `to`', async () => {
+    const over = await get(
+      busyToken,
+      `${ANALYTICS}?category=appointments&range=custom&from=2025-01-01&to=2026-01-02`,
+    ).expect(422);
+    expect(errorBody(over).fieldErrors).toHaveProperty(['to']);
+    await get(busyToken, `${ANALYTICS}?category=appointments&range=custom&from=2025-01-01&to=2026-01-01`).expect(200);
+
+    const insights = await get(busyToken, `${INSIGHTS}?range=custom&from=0001-01-01&to=9999-12-31`).expect(422);
+    expect(errorBody(insights).fieldErrors).toHaveProperty(['to']);
+
+    const exported = await request(harness.server)
+      .post(EXPORT)
+      .set(as(busyToken))
+      .send({ category: 'appointments', format: 'csv', range: 'custom', from: '2025-01-01', to: '2026-01-02' });
+    expect(exported.status).toBe(422);
+    expect(errorBody(exported).fieldErrors).toHaveProperty(['to']);
+  });
+
   it('refuses a malformed date', async () => {
     await get(
       busyToken,
@@ -440,6 +459,27 @@ describe('M21.3 — saved reports', () => {
       .post(SAVED)
       .set(as(busyToken))
       .send(custom('2026-10-01'))
+      .expect(201);
+  });
+
+  it('refuses to save a custom range over 366 days (#273), and saves one of exactly 366', async () => {
+    // Opening it would replay it into the analytics endpoint, which refuses it.
+    const custom = (customFrom: string, customTo: string) => ({
+      ...body,
+      filters: { ...body.filters, range: 'custom', customFrom, customTo },
+    });
+
+    const refused = await request(harness.server)
+      .post(SAVED)
+      .set(as(busyToken))
+      .send(custom('2025-01-01', '2026-01-02'));
+    expect(refused.status).toBe(422);
+    expect(errorBody(refused).fieldErrors).toHaveProperty(['filters.customTo']);
+
+    await request(harness.server)
+      .post(SAVED)
+      .set(as(busyToken))
+      .send(custom('2025-01-01', '2026-01-01'))
       .expect(201);
   });
 

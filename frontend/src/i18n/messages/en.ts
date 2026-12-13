@@ -344,6 +344,11 @@ export const en = {
   'ui.tableEmpty': 'No records to show',
   'ui.sectionLoadError': "Couldn't load this section",
   'ui.loadErrorNamed': "Couldn't load {name}",
+  // Reports: a saved custom range longer than the server's limit (#273).
+  'reports.rangeTooLong.title': 'This date range is too long',
+  'reports.rangeTooLong.body':
+    'This report covers {days} days. Reports can cover at most {max} days — choose a shorter date range.',
+  'reports.rangeTooLong.action': 'Change date range',
   'ui.notConnected': 'Not connected yet',
   'ui.notConnectedBody': 'This area is not available from the Medora server in this deployment.',
   'ui.refusal.hospitalScope.title': 'This needs a hospital workspace',

@@ -5,6 +5,8 @@ import { ChartColumnBig, Download } from 'lucide-react';
 import { ErrorState } from '@/components/feedback';
 import { ContentHeader, Grid, PageContainer, PageSections } from '@/components/layout';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n';
+import { isApiError } from '@/types/api';
 
 import {
   useAnalyticsQuery,
@@ -41,6 +43,29 @@ function chipLabel(key: string, value: string): string {
   return `${prefix[key] ?? key}: ${value}`;
 }
 
+/**
+ * The server's longest custom range, both picked dates included
+ * (`MAX_CUSTOM_RANGE_DAYS`, backend `reports/dto/analytics.schema.ts`, #273).
+ */
+const MAX_CUSTOM_RANGE_DAYS = 366;
+
+/**
+ * The length of a custom range in days, both dates included, when it is
+ * over the server's limit; otherwise null. A report saved before the limit
+ * existed can hold a longer range: the server refuses it with 422 on `to`,
+ * and the page says why instead of "something went wrong" (#273).
+ */
+function overLimitDays(error: unknown, filters: ReportFilters): number | null {
+  if (!isApiError(error) || error.kind !== 'validation' || !('to' in error.fieldErrors))
+    return null;
+  if (filters.range !== 'custom' || !filters.customFrom || !filters.customTo) return null;
+  const days =
+    (Date.parse(`${filters.customTo}T00:00:00Z`) - Date.parse(`${filters.customFrom}T00:00:00Z`)) /
+      86_400_000 +
+    1;
+  return days > MAX_CUSTOM_RANGE_DAYS ? days : null;
+}
+
 const CHIP_KEYS: readonly (keyof ReportFilters)[] = [
   'department',
   'status',
@@ -51,6 +76,7 @@ const CHIP_KEYS: readonly (keyof ReportFilters)[] = [
 ];
 
 export function ReportsPage() {
+  const t = useT();
   const {
     filters,
     setCategory,
@@ -91,6 +117,7 @@ export function ReportsPage() {
 
   // Focus the KPI band on the selected category (empty = hidden).
   const view = CATEGORY_VIEW[filters.category];
+  const rangeDays = analytics.isError ? overLimitDays(analytics.error, filters) : null;
   const allKpis = analytics.data?.snapshot.kpis ?? [];
   const focusedKpis =
     view.kpiIds.length === 0 ? [] : allKpis.filter((kpi) => view.kpiIds.includes(kpi.id));
@@ -129,7 +156,21 @@ export function ReportsPage() {
           <KpiRow kpis={focusedKpis} loading={analytics.isPending} />
         ) : null}
 
-        {analytics.isError || (!analytics.isPending && !analytics.data) ? (
+        {rangeDays !== null ? (
+          // Not a failure to retry: the same range is refused every time.
+          <div className="flex flex-col items-center gap-3">
+            <ErrorState
+              title={t('reports.rangeTooLong.title')}
+              description={t('reports.rangeTooLong.body', {
+                days: rangeDays,
+                max: MAX_CUSTOM_RANGE_DAYS,
+              })}
+            />
+            <Button variant="secondary" size="sm" onClick={() => setFiltersOpen(true)}>
+              {t('reports.rangeTooLong.action')}
+            </Button>
+          </div>
+        ) : analytics.isError || (!analytics.isPending && !analytics.data) ? (
           <ErrorState
             title="Couldn't load analytics"
             description="Something went wrong building this report. Please try again."

@@ -159,6 +159,44 @@ describe('Reports over the API', () => {
     expect(screen.getByText('Patients · Appointments')).toBeInTheDocument();
   });
 
+  it('says why a saved range over 366 days is refused, and offers the date filters instead of Retry (#273)', async () => {
+    const refused = () =>
+      json(
+        {
+          message: 'Validation failed',
+          code: 'validation_failed',
+          fieldErrors: { to: ['A custom range may span at most 366 days'] },
+        },
+        422,
+      );
+    stubApi(routes({ 'GET /reports/analytics': refused, 'GET /reports/insights': refused }));
+    const user = userEvent.setup();
+    // What applying a legacy saved report puts in the URL.
+    renderPage('/doctor/reports?range=custom&from=2024-01-01&to=2025-12-31');
+
+    expect(
+      await screen.findByText('This date range is too long', undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/This report covers 731 days\. Reports can cover at most 366 days/),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load analytics")).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Change date range' }));
+    expect(screen.getByRole('dialog', { name: 'Advanced filters' })).toBeVisible();
+  });
+
+  it('keeps the generic error for any other refusal of a custom range', async () => {
+    const refused = () =>
+      json({ code: 'validation_failed', fieldErrors: { to: ['Not a real date'] } }, 422);
+    stubApi(routes({ 'GET /reports/analytics': refused, 'GET /reports/insights': refused }));
+    renderPage('/doctor/reports?range=custom&from=2025-01-01&to=2025-03-31');
+
+    expect(await screen.findByText("Couldn't load analytics", undefined, LOAD)).toBeInTheDocument();
+    expect(screen.queryByText('This date range is too long')).not.toBeInTheDocument();
+  });
+
   it('offers only the filters the server applies, and says so', async () => {
     stubApi(routes());
     const user = userEvent.setup();

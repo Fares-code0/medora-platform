@@ -328,6 +328,10 @@ export const ar: Messages = {
   'ui.tableEmpty': 'لا توجد سجلات لعرضها',
   'ui.sectionLoadError': 'تعذّر تحميل هذا القسم',
   'ui.loadErrorNamed': 'تعذّر تحميل {name}',
+  'reports.rangeTooLong.title': 'نطاق التاريخ هذا طويل جدًا',
+  'reports.rangeTooLong.body':
+    'يغطي هذا التقرير {days} يومًا. يمكن أن تغطي التقارير {max} يومًا كحد أقصى — اختر نطاق تاريخ أقصر.',
+  'reports.rangeTooLong.action': 'تغيير نطاق التاريخ',
   'ui.notConnected': 'غير متصل بعد',
   'ui.notConnectedBody': 'هذا القسم غير متاح من خادم ميدورا في هذا النشر.',
   'ui.refusal.hospitalScope.title': 'يتطلب هذا مساحة عمل مستشفى',
