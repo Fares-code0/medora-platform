@@ -11,10 +11,15 @@
  *
  * ## Counting is done in the database
  *
- * Every figure is a `groupBy` or a `count`. Loading rows to count them
- * in TypeScript would pull a year of appointments into memory to produce
- * one integer, and the p95 the reports page needs would be the cost of
- * the transfer rather than the query.
+ * Every figure is a `groupBy`, a `count` or a SQL `GROUP BY` returning one
+ * row per bucket (#273): weekday, weekday x time block, day or month, age
+ * band. No method loads the rows it counts. Before #273 the weekday chart,
+ * the heatmap, both trends and the messages chart loaded every appointment
+ * (or message) in the window and counted in TypeScript, and the patient KPI
+ * and the age chart loaded a row per patient. The SQL keeps their exact
+ * meaning: UTC days and hours (`AT TIME ZONE 'UTC'`), Monday-first weekdays,
+ * the 0-8 / 9-11 / 12-16 / 17-23 blocks, first visit per patient, the
+ * 365.25-day age, and the soft-delete filters the client extension applied.
  *
  * ## Demographic filters reach through the patient
  *
@@ -30,7 +35,7 @@ import { Injectable } from '@nestjs/common';
 
 import type { ClinicalEmployment } from '../../../shared/authz';
 
-import type { Gender, Prisma } from '../../../generated/prisma/client';
+import { Prisma, type Gender } from '../../../generated/prisma/client';
 import { PrismaService } from '../../../shared/database';
 
 export interface Window {
@@ -82,6 +87,43 @@ function patientWhere(demographics: Demographics, now: Date): Prisma.PatientWher
   };
 }
 
+/**
+ * `appointmentWhere` as SQL, for the aggregates Prisma's `groupBy` cannot
+ * express (`date_trunc`, `extract`). Same predicates: the doctor's own book at
+ * the active hospital, not deleted, `starts_at` in [from, to), and the
+ * demographic filter as a condition on the appointment's patient (a required
+ * relation, so EXISTS matches Prisma's nested filter). Dates are passed as
+ * `YYYY-MM-DD` and cast, so the session time zone cannot shift them.
+ */
+function appointmentFilterSql(
+  doctor: ClinicalEmployment,
+  window: Window,
+  demographics: Demographics,
+  now: Date,
+): Prisma.Sql {
+  const birth = birthWindow(demographics.ageBand, now);
+  const gender = demographics.gender === 'all' ? undefined : demographics.gender;
+  const day = (at: Date) => at.toISOString().slice(0, 10);
+  const patient =
+    birth === null && gender === undefined
+      ? Prisma.empty
+      : Prisma.sql`AND EXISTS (SELECT 1 FROM patients p WHERE p.id = a.patient_id
+          ${gender === undefined ? Prisma.empty : Prisma.sql`AND p.gender = ${gender}::gender`}
+          ${birth?.gte === undefined ? Prisma.empty : Prisma.sql`AND p.date_of_birth >= ${day(birth.gte)}::date`}
+          ${birth?.lte === undefined ? Prisma.empty : Prisma.sql`AND p.date_of_birth <= ${day(birth.lte)}::date`})`;
+  return Prisma.sql`a.doctor_id = ${doctor.doctorId}::uuid
+    AND a.hospital_id = ${doctor.hospitalId}::uuid
+    AND a.deleted_at IS NULL
+    AND a.starts_at >= ${window.from} AND a.starts_at < ${window.to}
+    ${patient}`;
+}
+
+/** A trend bucket: by day, or by month beyond 62 days (see `seriesFromCounts`). */
+function trendUnit(window: Window): { readonly unit: 'day' | 'month'; readonly format: string } {
+  const days = Math.ceil((window.to.getTime() - window.from.getTime()) / 86_400_000);
+  return days > 62 ? { unit: 'month', format: 'YYYY-MM' } : { unit: 'day', format: 'YYYY-MM-DD' };
+}
+
 /** Monday-first, matching the weekday axis the charts render. */
 export const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
 
@@ -118,12 +160,11 @@ export class SnapshotRepository {
     demographics: Demographics,
     now: Date,
   ): Promise<number> {
-    const grouped = await this.prisma.db.appointment.groupBy({
-      by: ['patientId'],
-      where: this.appointmentWhere(doctor, window, demographics, now),
-    });
-
-    return grouped.length;
+    const [row] = await this.prisma.db.$queryRaw<{ n: number }[]>`
+      SELECT count(DISTINCT a.patient_id)::int AS n
+        FROM appointments a
+       WHERE ${appointmentFilterSql(doctor, window, demographics, now)}`;
+    return row?.n ?? 0;
   }
 
   labOrderCount(
@@ -166,6 +207,28 @@ export class SnapshotRepository {
 
   /* ── Series ──────────────────────────────────────────────────── */
 
+  /**
+   * Appointments per UTC weekday (0 = Monday) x time block (0-8, 9-11, 12-16,
+   * 17-23 UTC hours): at most 28 rows, whatever the window holds.
+   */
+  private weekdayBlockGrid(
+    doctor: ClinicalEmployment,
+    window: Window,
+    demographics: Demographics,
+    now: Date,
+  ): Promise<{ day: number; block: number; n: number }[]> {
+    return this.prisma.db.$queryRaw<{ day: number; block: number; n: number }[]>`
+      SELECT extract(isodow FROM a.starts_at AT TIME ZONE 'UTC')::int - 1 AS day,
+             CASE WHEN extract(hour FROM a.starts_at AT TIME ZONE 'UTC') < 9 THEN 0
+                  WHEN extract(hour FROM a.starts_at AT TIME ZONE 'UTC') < 12 THEN 1
+                  WHEN extract(hour FROM a.starts_at AT TIME ZONE 'UTC') < 17 THEN 2
+                  ELSE 3 END AS block,
+             count(*)::int AS n
+        FROM appointments a
+       WHERE ${appointmentFilterSql(doctor, window, demographics, now)}
+       GROUP BY 1, 2`;
+  }
+
   /** Appointments per weekday, Monday first. */
   async appointmentsByWeekday(
     doctor: ClinicalEmployment,
@@ -173,26 +236,17 @@ export class SnapshotRepository {
     demographics: Demographics,
     now: Date,
   ): Promise<readonly number[]> {
-    const rows = await this.prisma.db.appointment.findMany({
-      where: this.appointmentWhere(doctor, window, demographics, now),
-      select: { startsAt: true },
-    });
-
     const counts = new Array<number>(7).fill(0);
-    for (const row of rows) {
-      const day = (row.startsAt.getUTCDay() + 6) % 7;
-      counts[day] = (counts[day] ?? 0) + 1;
+    for (const row of await this.weekdayBlockGrid(doctor, window, demographics, now)) {
+      counts[row.day] = (counts[row.day] ?? 0) + row.n;
     }
-
     return counts;
   }
 
   /**
    * Appointments per weekday × time block — the activity heatmap.
    *
-   * One pass over the same rows the weekday chart reads, because asking
-   * the database twice for one window is a second scan for a second
-   * shape of the same answer.
+   * The same 28-cell grid query the weekday chart sums.
    */
   async activityHeatmap(
     doctor: ClinicalEmployment,
@@ -200,44 +254,29 @@ export class SnapshotRepository {
     demographics: Demographics,
     now: Date,
   ): Promise<{ cells: number[][]; max: number }> {
-    const rows = await this.prisma.db.appointment.findMany({
-      where: this.appointmentWhere(doctor, window, demographics, now),
-      select: { startsAt: true },
-    });
-
     const cells = WEEKDAYS.map(() => new Array<number>(TIME_BLOCKS.length).fill(0));
     let max = 0;
-
-    for (const row of rows) {
-      const day = (row.startsAt.getUTCDay() + 6) % 7;
-      const hour = row.startsAt.getUTCHours();
-      const block = hour < 9 ? 0 : hour < 12 ? 1 : hour < 17 ? 2 : 3;
-      const next = (cells[day]![block] ?? 0) + 1;
-
-      cells[day]![block] = next;
-      if (next > max) max = next;
+    for (const row of await this.weekdayBlockGrid(doctor, window, demographics, now)) {
+      cells[row.day]![row.block] = row.n;
+      if (row.n > max) max = row.n;
     }
-
     return { cells, max };
   }
 
-  /** A daily series across the window — the trend line. */
+  /** A daily (or monthly) series across the window — the trend line. */
   async appointmentTrend(
     doctor: ClinicalEmployment,
     window: Window,
     demographics: Demographics,
     now: Date,
   ): Promise<readonly LabelledCount[]> {
-    const rows = await this.prisma.db.appointment.findMany({
-      where: this.appointmentWhere(doctor, window, demographics, now),
-      select: { startsAt: true },
-      orderBy: { startsAt: 'asc' },
-    });
-
-    return bucketByDay(
-      rows.map((row) => row.startsAt),
-      window,
-    );
+    const { unit, format } = trendUnit(window);
+    const rows = await this.prisma.db.$queryRaw<{ bucket: string; n: number }[]>`
+      SELECT to_char(date_trunc(${unit}, a.starts_at AT TIME ZONE 'UTC'), ${format}) AS bucket, count(*)::int AS n
+        FROM appointments a
+       WHERE ${appointmentFilterSql(doctor, window, demographics, now)}
+       GROUP BY 1`;
+    return seriesFromCounts(rows, window);
   }
 
   async patientTrend(
@@ -246,24 +285,17 @@ export class SnapshotRepository {
     demographics: Demographics,
     now: Date,
   ): Promise<readonly LabelledCount[]> {
-    const rows = await this.prisma.db.appointment.findMany({
-      where: this.appointmentWhere(doctor, window, demographics, now),
-      select: { startsAt: true, patientId: true },
-      orderBy: { startsAt: 'asc' },
-    });
-
     // First visit per patient in the window, so the trend counts people
     // arriving rather than appointments happening.
-    const seen = new Set<string>();
-    const firsts: Date[] = [];
-
-    for (const row of rows) {
-      if (seen.has(row.patientId)) continue;
-      seen.add(row.patientId);
-      firsts.push(row.startsAt);
-    }
-
-    return bucketByDay(firsts, window);
+    const { unit, format } = trendUnit(window);
+    const rows = await this.prisma.db.$queryRaw<{ bucket: string; n: number }[]>`
+      SELECT to_char(date_trunc(${unit}, f.first_at AT TIME ZONE 'UTC'), ${format}) AS bucket, count(*)::int AS n
+        FROM (SELECT min(a.starts_at) AS first_at
+                FROM appointments a
+               WHERE ${appointmentFilterSql(doctor, window, demographics, now)}
+               GROUP BY a.patient_id) f
+       GROUP BY 1`;
+    return seriesFromCounts(rows, window);
   }
 
   /** Patients per department, from the appointments that name one. */
@@ -347,34 +379,22 @@ export class SnapshotRepository {
     demographics: Demographics,
     now: Date,
   ): Promise<readonly LabelledCount[]> {
-    const grouped = await this.prisma.db.appointment.groupBy({
-      by: ['patientId'],
-      where: this.appointmentWhere(doctor, window, demographics, now),
-    });
-
-    if (grouped.length === 0) {
-      return ['0-17', '18-39', '40-64', '65+'].map((label) => ({ label, value: 0 }));
-    }
-
-    const patients = await this.prisma.db.patient.findMany({
-      where: { id: { in: grouped.map((row) => row.patientId) } },
-      select: { dateOfBirth: true },
-    });
-
-    const buckets = { '0-17': 0, '18-39': 0, '40-64': 0, '65+': 0 };
-
-    for (const patient of patients) {
-      const age = Math.floor(
-        (now.getTime() - patient.dateOfBirth.getTime()) / (365.25 * 86_400_000),
-      );
-
-      if (age < 18) buckets['0-17'] += 1;
-      else if (age < 40) buckets['18-39'] += 1;
-      else if (age < 65) buckets['40-64'] += 1;
-      else buckets['65+'] += 1;
-    }
-
-    return Object.entries(buckets).map(([label, value]) => ({ label, value }));
+    // Distinct patients in the window, by the age they are at `now`: whole
+    // years of 365.25 days from their date of birth (midnight UTC). A removed
+    // (soft-deleted) patient is not counted, as the extension-filtered read
+    // this replaces did not count one.
+    const rows = await this.prisma.db.$queryRaw<{ band: string; n: number }[]>`
+      SELECT CASE WHEN age < 18 THEN '0-17' WHEN age < 40 THEN '18-39' WHEN age < 65 THEN '40-64' ELSE '65+' END AS band,
+             count(*)::int AS n
+        FROM (SELECT floor(extract(epoch FROM (${now}::timestamptz - (p.date_of_birth::timestamp AT TIME ZONE 'UTC')))
+                           / (365.25 * 86400)) AS age
+                FROM patients p
+               WHERE p.deleted_at IS NULL
+                 AND p.id IN (SELECT a.patient_id FROM appointments a
+                               WHERE ${appointmentFilterSql(doctor, window, demographics, now)})) ages
+       GROUP BY 1`;
+    const byBand = new Map(rows.map((row) => [row.band, row.n]));
+    return ['0-17', '18-39', '40-64', '65+'].map((label) => ({ label, value: byBand.get(label) ?? 0 }));
   }
 
   /** Medical records by visit type — a varchar vocabulary, not the FK. */
@@ -439,17 +459,16 @@ export class SnapshotRepository {
 
   /** Messages this user sent, per weekday. */
   async messagesByWeekday(userId: string, window: Window): Promise<readonly number[]> {
-    const rows = await this.prisma.db.message.findMany({
-      where: { authorId: userId, sentAt: { gte: window.from, lt: window.to } },
-      select: { sentAt: true },
-    });
-
+    // `messages_author_id_sent_at_idx` (#273, 20261212120000); removed
+    // messages excluded, as the extension-filtered read this replaces did.
+    const rows = await this.prisma.db.$queryRaw<{ day: number; n: number }[]>`
+      SELECT extract(isodow FROM m.sent_at AT TIME ZONE 'UTC')::int - 1 AS day, count(*)::int AS n
+        FROM messages m
+       WHERE m.author_id = ${userId}::uuid AND m.deleted_at IS NULL
+         AND m.sent_at >= ${window.from} AND m.sent_at < ${window.to}
+       GROUP BY 1`;
     const counts = new Array<number>(7).fill(0);
-    for (const row of rows) {
-      const day = (row.sentAt.getUTCDay() + 6) % 7;
-      counts[day] = (counts[day] ?? 0) + 1;
-    }
-
+    for (const row of rows) counts[row.day] = row.n;
     return counts;
   }
 
@@ -488,17 +507,21 @@ export class SnapshotRepository {
 }
 
 /**
- * Buckets timestamps into day-labelled points spanning the whole window.
+ * Day- (or month-) labelled points spanning the whole window, from the
+ * database's per-bucket counts.
  *
  * Every day in range is present, including the empty ones: a trend line
  * that skipped quiet days would draw a straight segment across them and
  * imply activity that did not happen. Windows longer than 62 days are
  * bucketed by month instead — a year of daily points is 365 labels no
- * axis can render.
+ * axis can render. Labels are UTC (`YYYY-MM-DD` / `YYYY-MM`); a count whose
+ * label is not one of the window's buckets is not shown, as before.
  */
-function bucketByDay(times: readonly Date[], window: Window): readonly LabelledCount[] {
-  const days = Math.ceil((window.to.getTime() - window.from.getTime()) / 86_400_000);
-  const byMonth = days > 62;
+export function seriesFromCounts(
+  rows: readonly { readonly bucket: string; readonly n: number }[],
+  window: Window,
+): readonly LabelledCount[] {
+  const byMonth = trendUnit(window).unit === 'month';
   const counts = new Map<string, number>();
 
   const key = (at: Date): string =>
@@ -514,9 +537,8 @@ function bucketByDay(times: readonly Date[], window: Window): readonly LabelledC
     counts.set(key(cursor), 0);
   }
 
-  for (const at of times) {
-    const bucket = key(at);
-    if (counts.has(bucket)) counts.set(bucket, (counts.get(bucket) ?? 0) + 1);
+  for (const row of rows) {
+    if (counts.has(row.bucket)) counts.set(row.bucket, (counts.get(row.bucket) ?? 0) + row.n);
   }
 
   return [...counts.entries()].map(([label, value]) => ({ label, value }));
