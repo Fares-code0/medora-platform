@@ -15,6 +15,9 @@ export const PATIENT_LINK_ROUTE = 'LinkRecord';
  */
 export function openPatientLink(navigation: NavigationProp<ParamListBase>): void {
   navigation.dispatch(
-    StackActions.popTo('Tabs', { screen: 'ProfileTab', params: { screen: PATIENT_LINK_ROUTE } }),
+    StackActions.popTo('Tabs', {
+      screen: 'ProfileTab',
+      params: { screen: PATIENT_LINK_ROUTE, initial: false },
+    }),
   );
 }

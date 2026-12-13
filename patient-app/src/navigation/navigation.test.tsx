@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import {
   createNavigationContainerRef,
+  getStateFromPath,
   NavigationContainer,
   type NavigationContainerRefWithCurrent,
 } from '@react-navigation/native';
@@ -405,5 +406,60 @@ describe('the reset-password link (J-2)', () => {
     const screens = linking.config?.screens as Record<string, unknown>;
     expect(screens.ResetPassword).toBe('reset-password');
     expect(JSON.stringify(linking.config)).not.toContain('verify-email');
+  });
+});
+
+/**
+ * A link into a tab's inner screen opens with that tab's root underneath
+ * (`initialRouteName` in `linking.ts`). Without it Back from a doctor link
+ * had nowhere to go inside the tab, and `popToTopOnBlur` had no root to
+ * return to.
+ */
+describe('a deep link opens with the tab root underneath', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  /** The route names the link resolves to, inside the tab it opens. */
+  function tabStackFor(path: string): readonly string[] | undefined {
+    const state = getStateFromPath(path, linking.config);
+    const tabs = state?.routes[0]?.state;
+    return tabs?.routes[0]?.state?.routes.map((route) => route.name);
+  }
+
+  it.each([
+    ['doctors/DR-1001', ['DiscoverRoot', 'DoctorProfile']],
+    ['hospitals/HOS-1', ['DiscoverRoot', 'Hospital']],
+    ['appointments/APT-2001', ['AppointmentsRoot', 'AppointmentDetail']],
+    ['messages/CV-1', ['MessagesRoot', 'Thread']],
+    ['notifications', ['ProfileRoot', 'Notifications']],
+    ['records/labs', ['ProfileRoot', 'Tests']],
+  ])('resolves %s to %j', (path, expected) => {
+    expect(tabStackFor(path)).toEqual(expected);
+  });
+
+  it.each([
+    ['home', 'HomeRoot'],
+    ['doctors', 'DiscoverRoot'],
+    ['appointments', 'AppointmentsRoot'],
+    ['messages', 'MessagesRoot'],
+    ['profile', 'ProfileRoot'],
+  ])('does not stack a root on itself for %s', (path, root) => {
+    expect(tabStackFor(path)).toEqual([root]);
+  });
+
+  it('cold-starts on a doctor link with DiscoverRoot beneath the doctor', async () => {
+    jest.spyOn(Linking, 'getInitialURL').mockResolvedValueOnce('medora://doctors/DR-1001');
+    const navigationRef = createNavigationContainerRef<RootStackParamList>();
+    await renderApp({ storedRefreshToken: 'refresh-1', navigationRef });
+
+    await waitFor(() => expect(screen.getByTestId('doctor-profile-screen')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+
+    const tabs = navigationRef.getRootState()?.routes.find((route) => route.name === 'Tabs');
+    const discover = tabs?.state?.routes.find((route) => route.name === 'DiscoverTab');
+    expect(discover?.state?.routes.map((route) => route.name)).toEqual([
+      'DiscoverRoot',
+      'DoctorProfile',
+    ]);
   });
 });

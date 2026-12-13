@@ -14,6 +14,7 @@ import { headingA11y } from '@/accessibility/a11y';
 import { useAnnounceOnChange } from '@/accessibility/useAnnounceOnChange';
 import { Button, EmptyState, ErrorState, Text } from '@/components';
 import { useBottomOverlayInset, useKeyboardAvoidance } from '@/components/layout/screen-content';
+import { useDraft } from '@/drafts/draft-store';
 import { NotLinkedNotice } from '@/features/health/components/NotLinkedNotice';
 import { isPatientNotLinked } from '@/features/health/not-linked';
 import { useLinkedPatientId } from '@/features/patient-link/hooks';
@@ -66,9 +67,11 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * `announce` through `useAnnounceOnChange`, which is a no-op on Android
  * where the live region already speaks).
  *
- * The draft is `useState`: never persisted, never restored. What a
- * patient types about their own care is PHI and this client writes none
- * to disk (T-03); the transcript lives on the server (K-07).
+ * The draft is held in memory only (`useDraft`), so it comes back when the
+ * patient leaves the tab and returns, and is emptied on sign-out and on a
+ * link change. It is never written to disk and never restored from it:
+ * what a patient types about their own care is PHI and this client writes
+ * none to device storage (T-03); the transcript lives on the server (K-07).
  *
  * ── A link change while the screen is open ───────────────────────────
  *
@@ -124,7 +127,10 @@ function AiChatSession({
 
   const chat = useAiChat(mode, openedId);
   const history = useAiConversation(openedId);
-  const [draft, setDraft] = useState('');
+  // By mode and conversation. A new conversation is `new` until its first
+  // send gives it an id, and the draft moves with it (`useDraft`), so what
+  // was typed for this one never turns up in the next new chat.
+  const [draft, setDraft] = useDraft(`ai:${mode}:${chat.conversationId ?? openedId ?? 'new'}`, '');
   const arrived = chat.completedReplies;
 
   const { hydrate } = chat;

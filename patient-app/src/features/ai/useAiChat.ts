@@ -45,7 +45,10 @@ export interface AiChat {
   readonly conversationId: string | undefined;
   /** How many replies have finished this session; drives the "reply arrived" announcement. */
   readonly completedReplies: number;
-  /** False if a turn is already running or the text is empty. */
+  /**
+   * False if a turn is already running, the text is empty, or the turn was
+   * cancelled before the message was handed over.
+   */
   readonly send: (content: string) => Promise<boolean>;
   readonly retry: () => void;
   /** Replaces the transcript with a fetched one, once, before anything is sent. */
@@ -109,6 +112,9 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         at: new Date().toISOString(),
       };
 
+      // Whether the message has been handed to `sendMessage`. `run` resolves
+      // `true` ("accepted") only from there on.
+      let started = false;
       const alive = () => mounted.current && !abort.signal.aborted;
       const dropUnsent = () => setMessages((current) => current.filter((m) => m.id !== patientId));
 
@@ -124,7 +130,12 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
           idRef.current = id;
           if (mounted.current) setConversationId(id);
           void queryClient.invalidateQueries({ queryKey: aiKeys.lists() });
+          // Cancelled (the patient left) while the conversation was being
+          // made: the message never went anywhere, so it is not accepted
+          // and the caller keeps what the patient typed.
+          if (abort.signal.aborted) return false;
         }
+        started = true;
 
         let body = '';
         let escalated = false;
@@ -177,7 +188,7 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         void queryClient.invalidateQueries({ queryKey: aiKeys.lists() });
         return true;
       } catch (caught) {
-        if (isCancelled(caught) || !mounted.current) return true;
+        if (isCancelled(caught) || !mounted.current) return started;
         setError(caught);
         if (isAssistantUnavailable(caught)) {
           dropUnsent();

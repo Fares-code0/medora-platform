@@ -46,7 +46,10 @@ export function HomeHeaderActions() {
         hint={t('home.header.notifications.hint')}
         showDot={hasUnread}
         onPress={() =>
-          navigation.navigate('Tabs', { screen: 'ProfileTab', params: { screen: 'Notifications' } })
+          navigation.navigate('Tabs', {
+            screen: 'ProfileTab',
+            params: { screen: 'Notifications', initial: false },
+          })
         }
       />
       <HeaderIconButton

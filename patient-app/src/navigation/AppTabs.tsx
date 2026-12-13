@@ -345,7 +345,7 @@ export function AppTabs() {
     ? 0
     : Math.max(tabBarFootprint - insets.bottom, 0) + (fabVisible ? ASSISTANT_FAB_CLEARANCE : 0);
   const openAssistant = useCallback(() => {
-    tabNavigation.current?.navigate('HomeTab', { screen: 'AiHome' });
+    tabNavigation.current?.navigate('HomeTab', { screen: 'AiHome', initial: false });
   }, []);
 
   return (
@@ -369,8 +369,15 @@ export function AppTabs() {
               navigationRef={tabNavigation}
             />
           )}
-          screenOptions={{ headerShown: false }}
+          // Leaving a tab pops its stack back to the root, so coming back
+          // to it shows its root screen and not whatever was left open
+          // (the assistant, a doctor, a settings page). Navigation inside
+          // the active tab is untouched: the pop runs only on blur. The
+          // drafts a patient had typed live in `drafts/draft-store.ts`,
+          // in memory, so they survive the pop.
+          screenOptions={{ headerShown: false, popToTopOnBlur: true }}
         >
+          {/* No tab `initialParams`: the tab bar and FAB would re-push stale nested params. */}
           <Tabs.Screen
             name="HomeTab"
             component={HomeNavigator}

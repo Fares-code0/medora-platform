@@ -87,7 +87,7 @@ export function notificationTarget(deepLink: string | null): NotificationTarget 
   if (segments.length !== 2) return null;
   const [destination, id] = segments;
   if (destination === 'records' && id === 'labs') {
-    return ['Tabs', { screen: 'ProfileTab', params: { screen: 'Tests' } }];
+    return ['Tabs', { screen: 'ProfileTab', params: { screen: 'Tests', initial: false } }];
   }
   if (destination !== 'appointments' || id === undefined) return null;
   if (!isAppointmentPublicId(id)) return null;
@@ -96,7 +96,7 @@ export function notificationTarget(deepLink: string | null): NotificationTarget 
     'Tabs',
     {
       screen: 'AppointmentsTab',
-      params: { screen: 'AppointmentDetail', params: { appointmentId: id } },
+      params: { screen: 'AppointmentDetail', params: { appointmentId: id }, initial: false },
     },
   ];
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { View, type TextInputProps } from 'react-native';
@@ -17,6 +17,7 @@ import {
 } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
 import { useFieldChain } from '@/components/form/useFieldChain';
+import { useDraft } from '@/drafts/draft-store';
 import { useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { useTheme } from '@/theme';
 
@@ -89,6 +90,17 @@ const FIELD_INPUT: Record<ProfileFieldId, FieldInputProps> = {
   bloodType: { autoCapitalize: 'characters', autoCorrect: false },
 };
 
+/** What the form sends: a value for each field the server marked editable. */
+type Values = Partial<Record<ProfileFieldId, string>>;
+/**
+ * A field the patient has changed, with the server value it was changed
+ * FROM. If the server's value has moved since, the edit was made against a
+ * record that is no longer there and gives way to the new one; if it has
+ * not (an ordinary refetch, a reconnect), the edit stands.
+ */
+type Edits = Partial<Record<ProfileFieldId, { readonly value: string; readonly base: string }>>;
+const NO_EDITS: Edits = {};
+
 /**
  * Personal details.
  *
@@ -112,30 +124,65 @@ export function EditProfileScreen() {
   const queryClient = useQueryClient();
 
   const profile = useQuery({ queryKey: profileKeys.all, queryFn: () => profileService.get() });
-  const [draft, setDraft] = useState<Partial<Record<ProfileFieldId, string>>>({});
+  // What the patient has typed over the server's values, held in memory so
+  // it survives leaving the tab (`drafts/draft-store.ts`). Only the fields
+  // they changed are kept, each with the server value it was changed from.
+  const [edits, setEdits, clearEdits] = useDraft<Edits>('profile-edit', NO_EDITS);
 
-  // Seed the draft once the profile arrives, and re-seed if it changes
-  // underneath (a refetch after a save elsewhere).
-  useEffect(() => {
-    if (profile.data === undefined) return;
-    const seeded: Partial<Record<ProfileFieldId, string>> = {};
-    for (const field of profile.data.fields) {
-      if (field.editable) seeded[field.id] = field.value ?? '';
+  // The form is the server's editable values with the patient's edits over
+  // them, an edit counting only while the server value it was made against
+  // is still the server's.
+  const draft = useMemo(() => {
+    const values: Values = {};
+    for (const field of profile.data?.fields ?? []) {
+      if (!field.editable) continue;
+      const server = field.value ?? '';
+      const edit = edits[field.id];
+      values[field.id] = edit !== undefined && edit.base === server ? edit.value : server;
     }
-    setDraft(seeded);
-  }, [profile.data]);
+    return values;
+  }, [profile.data, edits]);
+
+  // Tidy the store when the server has moved under an edit. Nothing else
+  // empties it: a refetch that brings the same values is not a reason to
+  // lose what was typed.
+  const fields = profile.data?.fields;
+  useEffect(() => {
+    if (fields === undefined) return;
+    setEdits((current) => {
+      const kept: Edits = {};
+      for (const field of fields) {
+        const edit = current[field.id];
+        if (field.editable && edit !== undefined && edit.base === (field.value ?? '')) {
+          kept[field.id] = edit;
+        }
+      }
+      return Object.keys(kept).length === Object.keys(current).length ? current : kept;
+    });
+  }, [fields, setEdits]);
 
   // `save.isPending` only turns true after a re-render, so two presses in the
   // same tick would both reach `mutate`. A ref closes that window.
   const inFlight = useRef(false);
   const save = useMutation({
-    mutationFn: (values: Partial<Record<ProfileFieldId, string>>) => profileService.update(values),
+    mutationFn: (values: Values) => profileService.update(values),
     onSettled: () => {
       inFlight.current = false;
     },
     onSuccess: () => {
       toast.show(t('profile.edit.saved'), 'success');
-      void queryClient.invalidateQueries({ queryKey: profileKeys.all });
+      // The draft goes once the saved values have arrived. Until then, and
+      // if they never do (the refetch fails), it is what keeps the field
+      // showing what was saved rather than the old value. `refetchType:
+      // 'all'`: the patient may have left already, and an inactive query is
+      // otherwise only marked stale, so the next visit would open on the
+      // pre-save values.
+      void queryClient
+        .invalidateQueries(
+          { queryKey: profileKeys.all, refetchType: 'all' },
+          { throwOnError: true },
+        )
+        .then(clearEdits, () => undefined);
     },
     onError: () => {
       toast.show(t('profile.edit.saveFailed'), 'error');
@@ -171,7 +218,10 @@ export function EditProfileScreen() {
                       label={t(FIELD_LABEL[field.id])}
                       value={draft[field.id] ?? ''}
                       onChangeText={(value) =>
-                        setDraft((current) => ({ ...current, [field.id]: value }))
+                        setEdits((current) => ({
+                          ...current,
+                          [field.id]: { value, base: field.value ?? '' },
+                        }))
                       }
                       {...FIELD_INPUT[field.id]}
                       {...chain.field(index)}
@@ -198,11 +248,7 @@ export function EditProfileScreen() {
                     size="lg"
                     fullWidth
                     testID="edit-profile-cancel"
-                    onPress={() => {
-                      const seeded: Partial<Record<ProfileFieldId, string>> = {};
-                      for (const field of editable) seeded[field.id] = field.value ?? '';
-                      setDraft(seeded);
-                    }}
+                    onPress={clearEdits}
                   />
                 </View>
               </Section>

@@ -13,6 +13,7 @@ import {
   useBottomOverlayInset,
   useKeyboardAvoidance,
 } from '@/components/layout/screen-content';
+import { useDraft } from '@/drafts/draft-store';
 import { useT, type MessageKey, useDateFormat } from '@/i18n';
 import type { MessagesStackParamList, RootStackParamList } from '@/navigation/routes';
 import { useNetworkStatus } from '@/network/NetworkProvider';
@@ -127,7 +128,7 @@ export function ThreadScreen({ route }: Props) {
   const rootNavigation = useNavigation<NavigationProp<RootStackParamList>>();
   const { isOnline } = useNetworkStatus();
   const { conversationId } = route.params;
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft, clearDraft] = useDraft(`thread:${conversationId}`, '');
   const [failure, setFailure] = useState<string | null>(null);
 
   const conversation = useQuery({
@@ -195,7 +196,7 @@ export function ThreadScreen({ route }: Props) {
   const send = useMutation({
     mutationFn: (body: string) => messagingService.send(conversationId, body),
     onSuccess: () => {
-      setDraft('');
+      clearDraft();
       setFailure(null);
       void queryClient.invalidateQueries({ queryKey: messageKeys.all });
     },
