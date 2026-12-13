@@ -182,6 +182,7 @@ describe('mappers emit exactly the allowlist, whatever the row carries', () => {
     pending: new Set(),
     employments: new Set(['e1']),
     now: new Date('2026-12-01T00:00:00Z'),
+    viewerUserId: 'patient-user',
   };
 
   it('appointment summary', () => {
@@ -195,6 +196,7 @@ describe('mappers emit exactly the allowlist, whatever the row carries', () => {
       ...baseRow,
       notes: 'staff or patient text',
       cancelledReason: null,
+      cancelledBy: null,
       events: [
         {
           action: 'approve',
@@ -217,6 +219,55 @@ describe('mappers emit exactly the allowlist, whatever the row carries', () => {
     expect(Object.keys(view.events[0]!).sort()).toEqual([...APPOINTMENT_EVENT_FIELDS].sort());
     expect(view.events[0]!.actor).toBe('clinic');
     expect(JSON.stringify(view)).not.toContain(SENTINEL);
+  });
+
+  // #79 (owner decision 2026-12-10; option A of 2026-12-13): staff-typed free
+  // text never reaches a patient response; the patient's own words do.
+  it("withholds staff-authored free text and returns the patient's own", () => {
+    const staff = 'STAFF-TEXT';
+    const event = (actorId: string, reason: string) => ({
+      action: 'cancel',
+      fromStatus: 'CONFIRMED',
+      toStatus: 'CANCELLED',
+      occurredAt: new Date('2026-11-30T00:00:00Z'),
+      reason,
+      actorId,
+      actor: { role: { code: actorId === 'patient-user' ? 'patient' : 'reception' } },
+    });
+    const clinicMade = toDetail(
+      {
+        ...baseRow,
+        reason: staff,
+        createdBy: 'staff-user',
+        notes: staff,
+        cancelledReason: staff,
+        cancelledBy: 'staff-user',
+        events: [event('staff-user', staff)],
+      } as never,
+      context,
+    );
+    expect(clinicMade.reason).toBeNull();
+    expect(clinicMade.notes).toBeNull();
+    expect(clinicMade.cancelledReason).toBeNull();
+    expect(clinicMade.events[0]!.reason).toBeNull();
+    expect(JSON.stringify(clinicMade)).not.toContain(staff);
+
+    const patientMade = toDetail(
+      {
+        ...baseRow,
+        reason: 'My knee hurts',
+        createdBy: 'patient-user',
+        notes: 'Prefer mornings',
+        cancelledReason: 'patient:schedule_conflict',
+        cancelledBy: 'patient-user',
+        events: [event('patient-user', 'patient:schedule_conflict')],
+      } as never,
+      context,
+    );
+    expect(patientMade.reason).toBe('My knee hurts');
+    expect(patientMade.notes).toBe('Prefer mornings');
+    expect(patientMade.cancelledReason).toBe('patient:schedule_conflict');
+    expect(patientMade.events[0]!.reason).toBe('patient:schedule_conflict');
   });
 
   it('lab status carries a fixed results marker and nothing from the order', () => {

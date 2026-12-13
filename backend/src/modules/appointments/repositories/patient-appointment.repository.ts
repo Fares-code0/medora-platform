@@ -54,6 +54,9 @@ export const SUMMARY_SELECT = {
   status: true,
   priority: true,
   reason: true,
+  // Read for logic, never projected: `reason` is returned only when the
+  // patient wrote it, i.e. created the appointment (#79).
+  createdBy: true,
   isNewPatient: true,
   isFollowUp: true,
   doctor: { select: DOCTOR_SELECT },
@@ -66,6 +69,9 @@ export const DETAIL_SELECT = {
   ...SUMMARY_SELECT,
   notes: true,
   cancelledReason: true,
+  // Read for logic, never projected: `cancelledReason` is returned only for
+  // the patient's own cancellation (#79).
+  cancelledBy: true,
   events: {
     select: {
       action: true,
@@ -151,6 +157,8 @@ export interface SummaryRow {
   readonly status: string;
   readonly priority: string;
   readonly reason: string;
+  /** Internal; never projected — `reason` and `notes` are returned only to their author (#79). */
+  readonly createdBy: string | null;
   readonly isNewPatient: boolean;
   readonly isFollowUp: boolean;
   readonly doctor: {
@@ -167,6 +175,8 @@ export interface SummaryRow {
 export interface DetailRow extends SummaryRow {
   readonly notes: string | null;
   readonly cancelledReason: string | null;
+  /** Internal; never projected — `cancelledReason` is returned only to its author (#79). */
+  readonly cancelledBy: string | null;
   readonly events: readonly {
     readonly action: string;
     readonly fromStatus: string | null;

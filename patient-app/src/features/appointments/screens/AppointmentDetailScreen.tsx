@@ -163,7 +163,7 @@ export function AppointmentDetailScreen({ navigation, route }: Props) {
                   </Text>
                   {/* The server's own vocabulary, rendered verbatim. */}
                   <Text variant="body">{data.visitType}</Text>
-                  {ownWords ? (
+                  {ownWords && data.reason !== null ? (
                     <>
                       <Divider />
                       <Text variant="label" color="textTertiary">

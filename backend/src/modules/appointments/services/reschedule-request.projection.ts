@@ -3,6 +3,8 @@
 import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type { RequestRow, SlotTiming } from '../repositories/patient-booking.repository';
 
+import { RESCHEDULE_REQUEST_EXPIRED_REASON } from './patient-appointment.policy';
+
 export function toRequestView(
   row: RequestRow,
   slots: ReadonlyMap<string, SlotTiming>,
@@ -23,5 +25,22 @@ export function toRequestView(
     decisionReason: row.decisionReason,
     createdAt: row.createdAt.toISOString(),
     decidedAt: row.decidedAt === null ? null : row.decidedAt.toISOString(),
+  };
+}
+
+/**
+ * The same view for a PATIENT response (#79, owner decision of 2026-12-10, option A
+ * of 2026-12-13): the clinic's free-text `decisionReason` is staff-authored and
+ * withheld. Only the closed system code `expired` is kept; an approved closed
+ * category list does not exist yet, so nothing else qualifies.
+ */
+export function toPatientRequestView(
+  row: RequestRow,
+  slots: ReadonlyMap<string, SlotTiming>,
+): RescheduleRequestView {
+  const view = toRequestView(row, slots);
+  return {
+    ...view,
+    decisionReason: view.decisionReason === RESCHEDULE_REQUEST_EXPIRED_REASON ? view.decisionReason : null,
   };
 }

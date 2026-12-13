@@ -209,13 +209,15 @@ export const COLUMN_RULES: Readonly<Record<string, Readonly<Record<string, Colum
     endsAt: W,
     completedAt: W,
     cancelledAt: W,
-    cancelledBy: W,
+    // Read for logic, never projected: `cancelledReason` only for the patient's own cancellation (#79).
+    cancelledBy: J,
     noShowAt: W,
     checkedInAt: W,
     createdAt: W,
     updatedAt: W,
     deletedAt: W,
-    createdBy: W,
+    // Read for logic, never projected: `reason`/`notes` only when the patient created the appointment (#79).
+    createdBy: J,
     updatedBy: W,
     hospitalDepartmentId: W,
     hospitalMedicalRecordId: W,

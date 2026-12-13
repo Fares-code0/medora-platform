@@ -53,7 +53,7 @@ import {
   RESCHEDULE_REQUEST_EXPIRED_REASON,
   rescheduleRefusal,
 } from './patient-appointment.policy';
-import { toRequestView } from './reschedule-request.projection';
+import { toPatientRequestView } from './reschedule-request.projection';
 import { scheduleBusy } from './slot-conflict.checker';
 
 const PATIENT_ROLE = 'patient';
@@ -401,7 +401,7 @@ export class PatientBookingService {
             },
             dedupeKey: `appointment.reschedule_request.created:${row.id}`,
           });
-          await commitIdempotencyWithin(tx, toRequestView(row, slotTiming));
+          await commitIdempotencyWithin(tx, toPatientRequestView(row, slotTiming));
         },
       );
     } catch (error: unknown) {
@@ -423,7 +423,7 @@ export class PatientBookingService {
       metadata: { requestId: created.id, status: 'pending' },
     });
 
-    return toRequestView(created, await this.bookings.slotTimings([created.requestedSlotId]));
+    return toPatientRequestView(created, await this.bookings.slotTimings([created.requestedSlotId]));
   }
 
   /** `GET /me/appointments/:id/reschedule-requests` — newest first. */
@@ -435,7 +435,7 @@ export class PatientBookingService {
     // #83: a pure read — stale rows are presented as the sweep will store them.
     const rows = await this.bookings.requestsFor(appointment.id);
     const slots = await this.bookings.slotTimings(rows.map((row) => row.requestedSlotId));
-    return rows.map((row) => toRequestView(row, slots));
+    return rows.map((row) => toPatientRequestView(row, slots));
   }
 
   /** `POST /me/reschedule-requests/:id/withdraw` — pending only. */
@@ -465,7 +465,7 @@ export class PatientBookingService {
       metadata: { requestId: withdrawn.id, status: 'withdrawn' },
     });
 
-    return toRequestView(withdrawn, await this.bookings.slotTimings([withdrawn.requestedSlotId]));
+    return toPatientRequestView(withdrawn, await this.bookings.slotTimings([withdrawn.requestedSlotId]));
   }
 
   /**
