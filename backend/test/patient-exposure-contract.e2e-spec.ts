@@ -243,7 +243,7 @@ describe('mappers emit exactly the allowlist, whatever the row carries', () => {
         cancelledReason: staff,
         cancelledBy: 'staff-user',
         events: [event('staff-user', staff)],
-      } as never,
+      },
       context,
     );
     expect(clinicMade.reason).toBeNull();
@@ -261,7 +261,7 @@ describe('mappers emit exactly the allowlist, whatever the row carries', () => {
         cancelledReason: 'patient:schedule_conflict',
         cancelledBy: 'patient-user',
         events: [event('patient-user', 'patient:schedule_conflict')],
-      } as never,
+      },
       context,
     );
     expect(patientMade.reason).toBe('My knee hurts');
