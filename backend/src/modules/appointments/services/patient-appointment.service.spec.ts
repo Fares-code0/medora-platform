@@ -38,6 +38,8 @@ function row(publicId: string, photoUrl: string | null): DetailRow {
     status: 'CONFIRMED',
     priority: 'ROUTINE',
     reason: 'Check-up',
+    createdBy: 'u1',
+    cancelledBy: null,
     isNewPatient: false,
     isFollowUp: false,
     doctor: { id: `doc-${publicId}`, fullName: 'Dr X', title: null, specialty: 'GP', photoUrl },

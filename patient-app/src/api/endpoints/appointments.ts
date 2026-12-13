@@ -120,7 +120,9 @@ const summarySchema = z.object({
   durationMin: z.number(),
   status: z.enum(APPOINTMENT_STATUSES),
   priority: z.enum(APPOINTMENT_PRIORITIES),
-  reason: z.string(),
+  // `null` when the clinic created the appointment: the server returns the
+  // reason only to the patient who wrote it (#79).
+  reason: z.string().nullable(),
   isNewPatient: z.boolean(),
   isFollowUp: z.boolean(),
   visitType: z.string(),

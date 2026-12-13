@@ -34,7 +34,7 @@ import {
 import { PatientBookingRepository } from '../repositories/patient-booking.repository';
 import { CLINIC_TIMEZONE, type ClinicTimezoneSource } from './clinic-timezone';
 import { bookOpen, patientAvailableActions } from './patient-appointment.policy';
-import { toRequestView } from './reschedule-request.projection';
+import { toPatientRequestView } from './reschedule-request.projection';
 
 /** What the projection needs beyond the row. */
 export interface Enrichment {
@@ -44,6 +44,13 @@ export interface Enrichment {
   /** The page's employments that are still current (#74, `bookOpen`). */
   readonly employments: ReadonlySet<string>;
   readonly now: Date;
+  /**
+   * The requesting patient's own account (#79). Free text is projected only
+   * when this account wrote it: the reason and notes of an appointment it
+   * created, the reason of a cancellation it made, the reason of an event it
+   * caused. Everything else is staff-authored and returned as `null`.
+   */
+  readonly viewerUserId: string;
 }
 
 export interface PaginatedAppointments {
@@ -119,7 +126,14 @@ export class PatientAppointmentService {
       this.bookings.pendingAmong(ids),
       this.bookings.currentEmployments(rows.map((row) => row.doctorEmploymentId)),
     ]);
-    const context: Enrichment = { photo, hospitals, pending, employments, now: new Date() };
+    const context: Enrichment = {
+      photo,
+      hospitals,
+      pending,
+      employments,
+      now: new Date(),
+      viewerUserId: principal.userId,
+    };
 
     return {
       items: rows.map((row) => toSummary(row, context)),
@@ -153,13 +167,14 @@ export class PatientAppointmentService {
     const pendingRescheduleRequest =
       request === null
         ? null
-        : toRequestView(request, await this.bookings.slotTimings([request.requestedSlotId]));
+        : toPatientRequestView(request, await this.bookings.slotTimings([request.requestedSlotId]));
     const context: Enrichment = {
       photo,
       hospitals,
       pending: new Set(request === null ? [] : [row.id]),
       employments,
       now: new Date(),
+      viewerUserId: principal.userId,
     };
 
     // D8: for one appointment the zone is its hospital's (the same value as
@@ -185,7 +200,7 @@ export function toSummary(row: SummaryRow, context: Enrichment): PatientAppointm
     durationMin: row.durationMin,
     status: appointmentStatusToWire(status),
     priority: appointmentPriorityToWire(row.priority as never),
-    reason: row.reason,
+    reason: row.createdBy === context.viewerUserId ? row.reason : null,
     isNewPatient: row.isNewPatient,
     isFollowUp: row.isFollowUp,
     visitType: row.visitType.name,
@@ -213,9 +228,9 @@ export function toDetail(
 ): Omit<PatientAppointmentDetail, 'pendingRescheduleRequest'> {
   return {
     ...toSummary(row, context),
-    notes: row.notes,
-    cancelledReason: row.cancelledReason,
-    events: row.events.map(toEvent),
+    notes: row.createdBy === context.viewerUserId ? row.notes : null,
+    cancelledReason: row.cancelledBy === context.viewerUserId ? row.cancelledReason : null,
+    events: row.events.map((event) => toEvent(event, context.viewerUserId)),
   };
 }
 
@@ -227,7 +242,7 @@ export function toDetail(
  * moved it, and exposing one would make this route a second, unaudited
  * path into the clinic's staff directory.
  */
-function toEvent(event: DetailRow['events'][number]): PatientAppointmentEvent {
+function toEvent(event: DetailRow['events'][number], viewerUserId: string): PatientAppointmentEvent {
   const role = event.actor?.role.code;
 
   return {
@@ -237,6 +252,8 @@ function toEvent(event: DetailRow['events'][number]): PatientAppointmentEvent {
     toStatus: event.toStatus === null ? null : appointmentStatusToWire(event.toStatus as never),
     occurredAt: event.occurredAt.toISOString(),
     actor: event.actorId === null ? 'system' : role === 'patient' ? 'patient' : 'clinic',
-    reason: event.reason,
+    // Staff-typed free text is never returned (#79): only the reason the
+    // patient gave for an event they caused.
+    reason: event.actorId === viewerUserId ? event.reason : null,
   };
 }

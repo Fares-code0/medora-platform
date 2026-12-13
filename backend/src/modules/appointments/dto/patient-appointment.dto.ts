@@ -33,6 +33,10 @@ export interface RescheduleRequestView {
     readonly durationMin: number;
   };
   readonly note: string | null;
+  /**
+   * On a patient response, only the closed system code `expired`; the
+   * clinic's free-text decision reason is withheld (#79). `null` otherwise.
+   */
   readonly decisionReason: string | null;
   readonly createdAt: string;
   readonly decidedAt: string | null;
@@ -71,7 +75,12 @@ export interface PatientAppointmentSummary {
   /** ADR-001 wire vocabulary, kebab-case: `no-show`, `awaiting-patient`. */
   readonly status: string;
   readonly priority: string;
-  readonly reason: string;
+  /**
+   * The visit reason, only when the patient wrote it (booked it themselves);
+   * `null` when the clinic created the appointment (#79 R-06: staff free text
+   * is never shown to the patient).
+   */
+  readonly reason: string | null;
   readonly isNewPatient: boolean;
   readonly isFollowUp: boolean;
   readonly visitType: string;
