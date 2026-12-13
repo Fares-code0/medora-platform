@@ -9,6 +9,7 @@
  * `config/env` from a module is a lint error.
  */
 export { ConfigModule } from './config.module';
+export { databaseConnectionTls, DatabaseTlsError, type DatabaseConnectionTls } from './database-tls';
 export { ConfigService } from './config.service';
 export { PolicyService } from './policy.service';
 export {

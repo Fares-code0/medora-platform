@@ -47,6 +47,9 @@ const GOOD_STAGING: Record<string, string> = {
   DATABASE_CONTEXT_KEY: CONTEXT_KEY,
   JOBS_DRIVER: 'bullmq',
   DATABASE_CONNECTION_TIMEOUT_MS: '1000',
+  // #342: staging requires verified TLS to PostgreSQL.
+  DATABASE_SSL_MODE: 'verify-full',
+  DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
 };
 
 const SECRETS = [PASSWORD, JWT, 'smtp-secret-value', 'a-real-staging-object-store-secret', CONTEXT_KEY];
@@ -71,8 +74,14 @@ function replaceEnv(values: Record<string, string>): void {
   resetEnvForTesting();
 }
 
+/**
+ * The staging environment is validated with TLS required (#342), then — for
+ * these database-contact checks only — connected without TLS: the CI PostgreSQL
+ * service offers none. What is under test here is the RLS/owner boot check, not
+ * transport; verified TLS on the wire is proven in src/config/database-tls.spec.ts.
+ */
 function service(values: Record<string, string>): PrismaService {
-  return new PrismaService(new ConfigService(productionEnvSchema.parse(values)));
+  return new PrismaService(new ConfigService({ ...productionEnvSchema.parse(values), DATABASE_SSL_MODE: 'disable' }));
 }
 
 async function rejection(promise: Promise<unknown>): Promise<Error> {
@@ -112,6 +121,34 @@ describe('staging boot refuses unsafe configuration (ADR-056)', () => {
   it('control: a good staging environment loads', () => {
     replaceEnv(GOOD_STAGING);
     expect(loadEnv().APP_ENV).toBe('staging');
+  });
+
+  // #342: no plaintext, no unverified TLS, no TLS settings in the URL.
+  it.each([
+    ['plaintext', { DATABASE_SSL_MODE: 'disable' }, 'DATABASE_SSL_MODE'],
+    ['TLS mode unset', { DATABASE_SSL_MODE: undefined }, 'DATABASE_SSL_MODE'],
+    ['no CA bundle', { DATABASE_SSL_CA_FILE: undefined }, 'DATABASE_SSL_CA_FILE'],
+    [
+      'a TLS override in the URL',
+      { DATABASE_URL: `postgresql://medora_rt:${PASSWORD}@db.staging.medora.health:5432/medora?sslmode=no-verify` },
+      'DATABASE_URL',
+    ],
+  ] as const)('refuses %s, secret-free', (_label, overrides, variable) => {
+    const values: Record<string, string> = { ...GOOD_STAGING };
+    for (const [key, value] of Object.entries(overrides)) {
+      if (value === undefined) delete values[key];
+      else values[key] = value;
+    }
+    replaceEnv(values);
+    let error: unknown;
+    try {
+      loadEnv();
+    } catch (e) {
+      error = e;
+    }
+    expect(error).toBeInstanceOf(EnvValidationError);
+    expect((error as Error).message).toContain(variable);
+    for (const secret of SECRETS) expect((error as Error).message).not.toContain(secret);
   });
 
   it('an unreachable database refuses with a message that cannot carry the connection string', async () => {

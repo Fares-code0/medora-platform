@@ -592,6 +592,41 @@ Redis-failure order, 429 and 503 bodies) is in [`RATE_LIMITING.md`](RATE_LIMITIN
 this repository places a gateway limit in front of the API, and nothing in it proves these values are
 set in production.
 
+## 5. Database transport TLS (#342)
+
+Every PostgreSQL connection the API opens is encrypted and verified in production and staging. That covers the application pool, the audit-retention CLI and the re-encryption lock.
+
+| Variable | Production / staging | Local / CI |
+|---|---|---|
+| `DATABASE_SSL_MODE` | **`verify-full`** (anything else refuses to start) | `disable` (default): `DATABASE_URL` used as-is |
+| `DATABASE_SSL_CA_FILE` | **required**: path to the PEM CA bundle that signs the server certificate | unused |
+
+- **What is verified:**
+  - the certificate chain against `DATABASE_SSL_CA_FILE`;
+  - the **host in `DATABASE_URL`** (a DNS name or an IP) against the certificate's subjectAltName.
+
+  An IP host is checked as the IP, not as `localhost`, which is what node-postgres alone would do (`src/config/database-tls.ts`).
+- **TLS goes in these variables, never in the URL.** Production and staging refuse a `DATABASE_URL` that carries `sslmode`, `ssl`, `sslrootcert`, `sslcert`, `sslkey`, `sslnegotiation` or `uselibpqcompat`. node-postgres lets URL parameters override the configured TLS, so `?sslmode=no-verify` would silently disable verification. With `verify-full`, such parameters are also stripped before connecting.
+- **CA provisioning:**
+  - a managed database: its published CA bundle;
+  - otherwise: the CA you issued the server certificate from.
+
+  Mount it read-only, for example `/run/secrets/medora-db-ca.pem`. It is not a secret, but it is a trust anchor: only the operator may change it.
+- **Rotation:**
+  1. Put the old and new CA in one bundle and restart.
+  2. Rotate the server certificate to the new CA.
+  3. Remove the old CA and restart.
+
+  A server certificate renewal from the same CA needs no change here.
+- **Failure behaviour (closed):** each of these stops the API from starting:
+  - a missing, unreadable or non-PEM CA file;
+  - an untrusted certificate (`UNABLE_TO_VERIFY_LEAF_SIGNATURE` or similar);
+  - a hostname mismatch (`ERR_TLS_CERT_ALTNAME_INVALID`);
+  - a server that declines TLS ("does not support SSL").
+
+  There is no plaintext fallback. The messages name the variable or the TLS reason, never the URL or its password.
+- **Not covered by these variables:** the operator's migration connection (`npm run db:deploy`, the Prisma CLI) uses its own owner URL. Configure TLS verification there per Prisma's connection-string options.
+
 ## Evidence
 
 - `test/admin-bootstrap.e2e-spec.ts` — 7 cases on a database created empty for the file:

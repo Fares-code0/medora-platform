@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { DATABASE_SSL_MODES, urlTlsParams } from './database-tls';
 import { parseTrustProxy } from './trust-proxy';
 
 /**
@@ -138,6 +139,16 @@ export const envSchema = z.object({
     .string()
     .regex(/^[A-Za-z0-9][A-Za-z0-9:._-]{0,62}$/, 'letters, digits and : . _ - only, at most 63 characters')
     .default('medora-api'),
+  /**
+   * #342 — transport TLS for every PostgreSQL connection (`database-tls.ts`).
+   * `verify-full` encrypts and verifies the server certificate against
+   * `DATABASE_SSL_CA_FILE` (a PEM bundle, read at startup) and the hostname.
+   * `disable` (the default) uses `DATABASE_URL` as-is: local development and
+   * CI only — production and staging refuse it. TLS is configured here, never
+   * in the URL (`pg` lets URL parameters override these settings).
+   */
+  DATABASE_SSL_MODE: z.enum(DATABASE_SSL_MODES).default('disable'),
+  DATABASE_SSL_CA_FILE: z.preprocess((value) => (value === '' ? undefined : value), z.string().min(1).optional()),
 
   // ── Object storage (M25) ─────────────────────────────────────────────
   S3_ENDPOINT: z.string().url(),
@@ -738,6 +749,34 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       path: ['DATABASE_TENANT_CONTEXT'],
       message:
         'must be on in ' + where + ' — the runtime role is bound by Row-Level Security, which reads the tenant context',
+    });
+  }
+
+  // #342: the database connection is encrypted and its certificate and hostname
+  // verified. No plaintext, no `rejectUnauthorized: false`, and no TLS setting in
+  // the URL, where `pg` would let it override the verified configuration.
+  if (env.DATABASE_SSL_MODE !== 'verify-full') {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATABASE_SSL_MODE'],
+      message: 'must be verify-full in ' + where + ' — the PostgreSQL connection must use TLS with certificate and hostname verification',
+    });
+  }
+  if (env.DATABASE_SSL_CA_FILE === undefined) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATABASE_SSL_CA_FILE'],
+      message: 'is required in ' + where + ' — the PEM CA bundle that signs the PostgreSQL server certificate',
+    });
+  }
+  const urlTls = urlTlsParams(env.DATABASE_URL);
+  if (urlTls.length > 0) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['DATABASE_URL'],
+      // Parameter NAMES only: the URL carries the password.
+      message:
+        'must not carry TLS parameters (' + urlTls.join(', ') + ') in ' + where + ' — set DATABASE_SSL_MODE and DATABASE_SSL_CA_FILE instead; URL parameters would override them',
     });
   }
 

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Client } from 'pg';
 
-import { ConfigService } from '../../config';
+import { ConfigService, databaseConnectionTls, type DatabaseConnectionTls } from '../../config';
 
 /**
  * One re-encryption at a time, across every machine that can reach the
@@ -237,10 +237,11 @@ function pidOf(rows: readonly { pid?: unknown }[]): number | null {
 
 @Injectable()
 export class ReencryptionLock {
-  private readonly url: string;
+  /** #342: the same verified TLS as the application pool (`database-tls.ts`). */
+  private readonly tls: DatabaseConnectionTls;
 
   constructor(config: ConfigService) {
-    this.url = config.env.DATABASE_URL;
+    this.tls = databaseConnectionTls(config.env);
   }
 
   /** The R8 bounds. Overridden only by tests that need them short. */
@@ -252,7 +253,8 @@ export class ReencryptionLock {
   protected createClient(): LockSessionClient {
     const timeouts = this.timeouts();
     return new Client({
-      connectionString: this.url,
+      connectionString: this.tls.connectionString,
+      ...(this.tls.ssl === undefined ? {} : { ssl: this.tls.ssl }),
       // Session TimeZone pinned to UTC like every application connection
       // (D-01 / WS-G: offset-less timestamps are read in the session zone).
       options: '-c TimeZone=UTC',

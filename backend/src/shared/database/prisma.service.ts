@@ -3,7 +3,7 @@ import { Pool, type PoolConfig } from 'pg';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
 import { PrismaClient } from '../../generated/prisma/client';
-import { ConfigService } from '../../config';
+import { ConfigService, databaseConnectionTls } from '../../config';
 
 import { commitTrackingFactory } from './commit-tracking';
 import { tenantAwareFactory } from './tenant-context.adapter';
@@ -52,10 +52,17 @@ export function pgPoolConfig(
     | 'DATABASE_KEEPALIVE'
     | 'DATABASE_KEEPALIVE_INITIAL_DELAY_MS'
     | 'DATABASE_APPLICATION_NAME'
+    | 'DATABASE_SSL_MODE'
+    | 'DATABASE_SSL_CA_FILE'
   >,
 ): PoolConfig {
+  // #342: `verify-full` strips the URL's TLS parameters (pg would let them
+  // override this) and pins `ssl` to the CA with `rejectUnauthorized: true`;
+  // a missing or bad CA file throws here, so the API does not start.
+  const tls = databaseConnectionTls(env);
   return {
-    connectionString: env.DATABASE_URL,
+    connectionString: tls.connectionString,
+    ...(tls.ssl === undefined ? {} : { ssl: tls.ssl }),
     max: env.DATABASE_POOL_MAX,
     connectionTimeoutMillis: env.DATABASE_CONNECTION_TIMEOUT_MS,
     idleTimeoutMillis: env.DATABASE_IDLE_TIMEOUT_MS,

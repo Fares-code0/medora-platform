@@ -16,6 +16,9 @@ const S3_SECRET = 'a-real-staging-object-store-secret';
 
 const STAGING: Readonly<Record<string, string>> = {
   APP_ENV: 'staging',
+  // #342: verified TLS to PostgreSQL is required here.
+  DATABASE_SSL_MODE: 'verify-full',
+  DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
   CORS_ORIGINS: 'https://staging.medora.health',
   DATABASE_URL: 'postgresql://medora_rt:an-unguessable-pw-9f3a@db.staging.medora.health:5432/medora?schema=public',
   REDIS_URL: 'redis://redis.staging.medora.health:6379',
