@@ -595,3 +595,20 @@ The Product Owner explicitly resolved the remaining scope question in #56:
 **Status:** the owner decision is answered. #56 remains open for the remaining technical isolation work and verification.
 
 **Implementation boundary:** this policy record does not authorize code, schema, migrations, RLS, grants, backfill, API, routes, UI, merge, or deployment.
+
+### Medical-record list history — record versions are authoritative (#278; 2026-12-13)
+
+The Product Owner chose **option B** in #278:
+
+- When a medical record's **treatment plan** or **diagnoses** are edited, the old rows stay **hard-replaced**. No `deleted_at` is added to `record_diagnoses`, and treatment-plan items are not soft-deleted.
+- The **record version row is the authoritative history** of those lists. Every edit that changes one records its complete **before and after** state in `record_versions.changes`:
+  - `treatmentPlan: { before: [text…], after: [text…] }`;
+  - `diagnoses: { before: [{ code, isPrimary }…], after: […] }`.
+- The existing `children` key, which names the replaced collections, is kept.
+- Options considered and not chosen: (A) soft-delete both lists, with a migration for `record_diagnoses`; (C) keep the hard delete and record that the before-state is not kept.
+- Consequence: rows written before this change cannot be reconstructed, because their versions only named the collections.
+
+**Status:** implemented in the backend (`record.repository.ts`, `readReplacedLists` / `listChanges`), with e2e tests. #278 remains open until it is merged.
+
+**Implementation boundary:** no schema or migration change, no RLS change, no deployment.
+

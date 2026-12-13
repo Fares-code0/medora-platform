@@ -574,7 +574,14 @@ export class RecordRepository {
         },
       });
 
+      // #278 (owner decision, option B): diagnoses and treatment-plan lines
+      // are hard-replaced, so the version row keeps the lists as they were
+      // and as they are now. Read under the lock and after the D-04 check,
+      // so "before" is exactly what this write replaces.
+      const before = await readReplacedLists(tx, input.recordId, input.children);
       await writeChildren(tx, input.recordId, input.children, input.actorId, true);
+      const after = await readReplacedLists(tx, input.recordId, input.children);
+      const changes = { ...input.changes, ...listChanges(before, after) };
 
       const previous = await tx.recordVersion.findFirst({
         where: { recordId: input.recordId },
@@ -589,7 +596,7 @@ export class RecordRepository {
             version: (previous?.version ?? 0) + 1,
             ...(UUID.test(input.actorId) ? { changedBy: input.actorId } : {}),
             actorName: input.actorName,
-            changes: input.changes as Prisma.InputJsonValue,
+            changes: changes as Prisma.InputJsonValue,
             summary: input.summary,
             ...(input.reason === undefined ? {} : { reason: input.reason }),
           },
@@ -1071,6 +1078,57 @@ async function lockForWrite(
   return row.status;
 }
 
+/** The hard-replaced lists an update names, as stored (#278). */
+interface ReplacedLists {
+  readonly treatmentPlan?: readonly string[];
+  readonly diagnoses?: readonly { readonly code: string; readonly isPrimary: boolean }[];
+}
+
+/**
+ * The current treatment plan (by position) and diagnoses (primary first,
+ * then by code) of a record, for the lists `children` replaces. Diagnoses
+ * are kept by ICD code, the catalogue's unique key, so a version row reads
+ * without a join and stays meaningful if a code's description is edited.
+ */
+async function readReplacedLists(
+  tx: Prisma.TransactionClient,
+  recordId: string,
+  children: RecordChildren,
+): Promise<ReplacedLists> {
+  const lists: { treatmentPlan?: string[]; diagnoses?: { code: string; isPrimary: boolean }[] } = {};
+  if (children.treatmentPlan !== undefined) {
+    const rows = await tx.recordTreatmentPlanItem.findMany({
+      where: { recordId },
+      select: { text: true },
+      orderBy: { position: 'asc' },
+    });
+    lists.treatmentPlan = rows.map((row) => row.text);
+  }
+  if (children.diagnoses !== undefined) {
+    const rows = await tx.recordDiagnosis.findMany({
+      where: { recordId },
+      select: { isPrimary: true, icdCode: { select: { code: true } } },
+    });
+    lists.diagnoses = rows
+      .map((row) => ({ code: row.icdCode.code, isPrimary: row.isPrimary }))
+      .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.code.localeCompare(b.code));
+  }
+  return lists;
+}
+
+/** `{ list: { before, after } }` for each replaced list that actually changed. */
+function listChanges(before: ReplacedLists, after: ReplacedLists): Record<string, unknown> {
+  const changes: Record<string, unknown> = {};
+  for (const key of ['treatmentPlan', 'diagnoses'] as const) {
+    const was = before[key];
+    const now = after[key];
+    if (was === undefined || now === undefined) continue;
+    if (JSON.stringify(was) === JSON.stringify(now)) continue;
+    changes[key] = { before: was, after: now };
+  }
+  return changes;
+}
+
 /**
  * Replaces the child collections the caller named, leaving the rest.
  *
@@ -1082,9 +1140,12 @@ async function lockForWrite(
  * medication or an allergy that was once on a record is a clinical fact
  * about what the chart said at the time — the same reasoning M10.4
  * records for patient allergies. Diagnoses and treatment-plan lines are
- * hard-replaced: `record_diagnoses` has no `deletedAt` (it is codes, and
- * the version row already says which were removed), and treatment-plan
- * positions are dense and would collide with a tombstone.
+ * hard-replaced (`record_diagnoses` has no `deletedAt`; plan positions are
+ * dense). Their history is the version row: `update` records each replaced
+ * list's full before and after state there (#278, owner decision option B,
+ * `readReplacedLists` / `listChanges`). It used to say the version row
+ * "already says which were removed"; it only named the collections, and the
+ * old plan text and diagnosis codes were recoverable from nowhere.
  */
 async function writeChildren(
   tx: Prisma.TransactionClient,

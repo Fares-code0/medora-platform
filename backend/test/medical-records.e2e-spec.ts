@@ -754,6 +754,68 @@ describe('PATCH /medical-records/{id} (§6.4) and the version trail (§6.8)', ()
     expect(versions[0]?.changes['children']).toEqual(['treatmentPlan']);
   });
 
+  // #278, owner decision option B: a replace hard-deletes the old treatment-plan
+  // lines and diagnoses, so the version row is where the before-state lives.
+  it('keeps the replaced treatment plan and diagnoses, before and after, in the version row (#278)', async () => {
+    const doctor = await seedDoctor('children-history');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, {
+      treatmentPlan: ['Reduce sodium intake', 'Review in four weeks'],
+      diagnoses: [
+        { code: 'I10', isPrimary: true },
+        { code: 'E11.9', isPrimary: false },
+      ],
+    });
+
+    expect(
+      (
+        await patch(doctor.token, reference, {
+          treatmentPlan: ['Start amlodipine'],
+          diagnoses: [{ code: 'J45.909', isPrimary: true }],
+        })
+      ).status,
+    ).toBe(200);
+
+    const versions = dataOf<VersionView[]>(
+      await request(harness.server)
+        .get(`${RECORDS}/${reference}/versions`)
+        .set('Authorization', `Bearer ${doctor.token}`),
+    );
+    const changes = versions[0]?.changes ?? {};
+    expect(changes['children']).toEqual(['diagnoses', 'treatmentPlan']);
+    expect(changes['treatmentPlan']).toEqual({
+      before: ['Reduce sodium intake', 'Review in four weeks'],
+      after: ['Start amlodipine'],
+    });
+    expect(changes['diagnoses']).toEqual({
+      before: [
+        { code: 'I10', isPrimary: true },
+        { code: 'E11.9', isPrimary: false },
+      ],
+      after: [{ code: 'J45.909', isPrimary: true }],
+    });
+
+    // The rows themselves are replaced, as before: the history is the version row.
+    const document = dataOf<RecordDetailView>(await detail(doctor.token, reference));
+    expect(document.treatmentPlan).toEqual(['Start amlodipine']);
+  });
+
+  it('records no before/after for a list re-sent unchanged (#278)', async () => {
+    const doctor = await seedDoctor('children-same');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, { treatmentPlan: ['Rest and fluids'] });
+
+    await patch(doctor.token, reference, { treatmentPlan: ['Rest and fluids'], priority: 'high' });
+
+    const versions = dataOf<VersionView[]>(
+      await request(harness.server)
+        .get(`${RECORDS}/${reference}/versions`)
+        .set('Authorization', `Bearer ${doctor.token}`),
+    );
+    expect(versions[0]?.changes['treatmentPlan']).toBeUndefined();
+    expect(versions[0]?.changes['priority']).toBeDefined();
+  });
+
   it('enforces one primary diagnosis on update', async () => {
     const doctor = await seedDoctor('primary-update');
     const patientId = await seedPatient(doctor.token);
