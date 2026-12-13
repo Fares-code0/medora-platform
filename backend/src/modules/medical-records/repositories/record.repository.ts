@@ -65,6 +65,9 @@ const PATIENT_SELECT = {
   bloodType: true,
 } satisfies Prisma.PatientSelect;
 
+/** Soft-deletable children need an explicit clause — see `soft-delete.ts`. */
+const LIVE = { deletedAt: null };
+
 /**
  * `satisfies` rather than `as const`.
  *
@@ -89,13 +92,12 @@ const LIST_SELECT = {
   doctor: { select: { id: true, fullName: true } },
   department: { select: { name: true } },
   diagnoses: {
+    // A replaced diagnosis is soft-deleted (#278): active views show live rows only.
+    where: LIVE,
     select: { isPrimary: true, icdCode: { select: { code: true, label: true } } },
     orderBy: [{ isPrimary: 'desc' }, { recordedAt: 'asc' }],
   },
 } satisfies Prisma.MedicalRecordSelect;
-
-/** Soft-deletable children need an explicit clause — see `soft-delete.ts`. */
-const LIVE = { deletedAt: null };
 
 const DETAIL_SELECT = {
   ...LIST_SELECT,
@@ -574,7 +576,16 @@ export class RecordRepository {
         },
       });
 
+      // #278: the replaced rows are kept (soft-deleted by writeChildren). The
+      // version row ALSO records each changed list's before and after, so the
+      // existing authorized history API (GET …/versions) shows what an edit
+      // replaced without a new endpoint. It supplements the preserved rows; it
+      // never stands in for them. Read under the lock and after the D-04
+      // check, so "before" is exactly what this write replaces.
+      const before = await readReplacedLists(tx, input.recordId, input.children);
       await writeChildren(tx, input.recordId, input.children, input.actorId, true);
+      const after = await readReplacedLists(tx, input.recordId, input.children);
+      const changes = { ...input.changes, ...listChanges(before, after) };
 
       const previous = await tx.recordVersion.findFirst({
         where: { recordId: input.recordId },
@@ -589,7 +600,7 @@ export class RecordRepository {
             version: (previous?.version ?? 0) + 1,
             ...(UUID.test(input.actorId) ? { changedBy: input.actorId } : {}),
             actorName: input.actorName,
-            changes: input.changes as Prisma.InputJsonValue,
+            changes: changes as Prisma.InputJsonValue,
             summary: input.summary,
             ...(input.reason === undefined ? {} : { reason: input.reason }),
           },
@@ -959,7 +970,7 @@ export class RecordRepository {
         : { department: { name: { equals: criteria.department, mode } } }),
       ...(criteria.diagnosisCode === undefined
         ? {}
-        : { diagnoses: { some: { icdCode: { code: { equals: criteria.diagnosisCode, mode } } } } }),
+        : { diagnoses: { some: { ...LIVE, icdCode: { code: { equals: criteria.diagnosisCode, mode } } } } }),
       ...(criteria.patientId === undefined
         ? {}
         : { patient: { publicId: criteria.patientId } }),
@@ -1071,6 +1082,57 @@ async function lockForWrite(
   return row.status;
 }
 
+/** The live lists an update replaces, as stored (#278). */
+interface ReplacedLists {
+  readonly treatmentPlan?: readonly string[];
+  readonly diagnoses?: readonly { readonly code: string; readonly isPrimary: boolean }[];
+}
+
+/**
+ * The current treatment plan (by position) and diagnoses (primary first,
+ * then by code) of a record, for the lists `children` replaces. Diagnoses
+ * are kept by ICD code, the catalogue's unique key, so a version row reads
+ * without a join and stays meaningful if a code's description is edited.
+ */
+async function readReplacedLists(
+  tx: Prisma.TransactionClient,
+  recordId: string,
+  children: RecordChildren,
+): Promise<ReplacedLists> {
+  const lists: { treatmentPlan?: string[]; diagnoses?: { code: string; isPrimary: boolean }[] } = {};
+  if (children.treatmentPlan !== undefined) {
+    const rows = await tx.recordTreatmentPlanItem.findMany({
+      where: { recordId, ...LIVE },
+      select: { text: true },
+      orderBy: { position: 'asc' },
+    });
+    lists.treatmentPlan = rows.map((row) => row.text);
+  }
+  if (children.diagnoses !== undefined) {
+    const rows = await tx.recordDiagnosis.findMany({
+      where: { recordId, ...LIVE },
+      select: { isPrimary: true, icdCode: { select: { code: true } } },
+    });
+    lists.diagnoses = rows
+      .map((row) => ({ code: row.icdCode.code, isPrimary: row.isPrimary }))
+      .sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary) || a.code.localeCompare(b.code));
+  }
+  return lists;
+}
+
+/** `{ list: { before, after } }` for each replaced list that actually changed. */
+function listChanges(before: ReplacedLists, after: ReplacedLists): Record<string, unknown> {
+  const changes: Record<string, unknown> = {};
+  for (const key of ['treatmentPlan', 'diagnoses'] as const) {
+    const was = before[key];
+    const now = after[key];
+    if (was === undefined || now === undefined) continue;
+    if (JSON.stringify(was) === JSON.stringify(now)) continue;
+    changes[key] = { before: was, after: now };
+  }
+  return changes;
+}
+
 /**
  * Replaces the child collections the caller named, leaving the rest.
  *
@@ -1078,13 +1140,15 @@ async function lockForWrite(
  * nothing to clear, and issuing four `deleteMany`s against a row that
  * cannot have children yet is four statements doing nothing.
  *
- * The children that carry `deletedAt` are **soft**-cleared, because a
- * medication or an allergy that was once on a record is a clinical fact
- * about what the chart said at the time — the same reasoning M10.4
- * records for patient allergies. Diagnoses and treatment-plan lines are
- * hard-replaced: `record_diagnoses` has no `deletedAt` (it is codes, and
- * the version row already says which were removed), and treatment-plan
- * positions are dense and would collide with a tombstone.
+ * Every child collection is **soft**-cleared, never hard-deleted: a
+ * diagnosis, plan line, medication or allergy that was once on a record is a
+ * clinical fact about what the chart said at the time (the clinical data
+ * retention policy; M10.4's reasoning for patient allergies). Diagnoses and
+ * plan lines used to be hard-deleted here (#278), and their previous content
+ * was recoverable from no table. Their partial uniques count live rows only
+ * (20261212100000, 20261213100000), so a replacement reuses plan positions and
+ * may record the same ICD code again, and `*_no_hard_delete` policies refuse
+ * a DELETE of either table outright.
  */
 async function writeChildren(
   tx: Prisma.TransactionClient,
@@ -1093,8 +1157,13 @@ async function writeChildren(
   actorId: string,
   replace = false,
 ): Promise<void> {
+  // One instant for everything this edit retires, so its removed rows group together.
+  const removedAt = new Date();
   if (children.diagnoses !== undefined) {
-    if (replace) await tx.recordDiagnosis.deleteMany({ where: { recordId } });
+    // Soft-deleted, never hard-deleted (#278; the `record_diagnoses_no_hard_delete`
+    // policy refuses a DELETE anyway). The partial uniques count live rows only,
+    // so the same ICD code, and a new primary, can be recorded again.
+    if (replace) await tx.recordDiagnosis.updateMany({ where: { recordId, ...LIVE }, data: { deletedAt: removedAt } });
 
     for (const diagnosis of children.diagnoses) {
       await tx.recordDiagnosis.create({
@@ -1109,8 +1178,11 @@ async function writeChildren(
   }
 
   if (children.treatmentPlan !== undefined) {
-    // eslint-disable-next-line local/soft-delete-write-where -- a record edit replaces the whole treatment plan by design, hard-deleting every existing item as it always has; the application never soft-deletes plan items (see SOFT_DELETE_WRITE_AUDIT.md)
-    if (replace) await tx.recordTreatmentPlanItem.deleteMany({ where: { recordId } });
+    // Soft-deleted, never hard-deleted (#278): the partial (record_id, position)
+    // unique counts live rows only, so the new plan reuses positions 0..n.
+    if (replace) {
+      await tx.recordTreatmentPlanItem.updateMany({ where: { recordId, ...LIVE }, data: { deletedAt: removedAt } });
+    }
 
     for (const [position, text] of children.treatmentPlan.entries()) {
       await tx.recordTreatmentPlanItem.create({ data: { recordId, position, text } });

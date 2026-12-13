@@ -754,6 +754,68 @@ describe('PATCH /medical-records/{id} (§6.4) and the version trail (§6.8)', ()
     expect(versions[0]?.changes['children']).toEqual(['treatmentPlan']);
   });
 
+  // #278: the version row supplements the preserved (soft-deleted) rows with
+  // each changed list's before and after, readable through the history API.
+  it('keeps the replaced treatment plan and diagnoses, before and after, in the version row (#278)', async () => {
+    const doctor = await seedDoctor('children-history');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, {
+      treatmentPlan: ['Reduce sodium intake', 'Review in four weeks'],
+      diagnoses: [
+        { code: 'I10', isPrimary: true },
+        { code: 'E11.9', isPrimary: false },
+      ],
+    });
+
+    expect(
+      (
+        await patch(doctor.token, reference, {
+          treatmentPlan: ['Start amlodipine'],
+          diagnoses: [{ code: 'J45.909', isPrimary: true }],
+        })
+      ).status,
+    ).toBe(200);
+
+    const versions = dataOf<VersionView[]>(
+      await request(harness.server)
+        .get(`${RECORDS}/${reference}/versions`)
+        .set('Authorization', `Bearer ${doctor.token}`),
+    );
+    const changes = versions[0]?.changes ?? {};
+    expect(changes['children']).toEqual(['diagnoses', 'treatmentPlan']);
+    expect(changes['treatmentPlan']).toEqual({
+      before: ['Reduce sodium intake', 'Review in four weeks'],
+      after: ['Start amlodipine'],
+    });
+    expect(changes['diagnoses']).toEqual({
+      before: [
+        { code: 'I10', isPrimary: true },
+        { code: 'E11.9', isPrimary: false },
+      ],
+      after: [{ code: 'J45.909', isPrimary: true }],
+    });
+
+    // The rows themselves are replaced, as before: the history is the version row.
+    const document = dataOf<RecordDetailView>(await detail(doctor.token, reference));
+    expect(document.treatmentPlan).toEqual(['Start amlodipine']);
+  });
+
+  it('records no before/after for a list re-sent unchanged (#278)', async () => {
+    const doctor = await seedDoctor('children-same');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, { treatmentPlan: ['Rest and fluids'] });
+
+    await patch(doctor.token, reference, { treatmentPlan: ['Rest and fluids'], priority: 'high' });
+
+    const versions = dataOf<VersionView[]>(
+      await request(harness.server)
+        .get(`${RECORDS}/${reference}/versions`)
+        .set('Authorization', `Bearer ${doctor.token}`),
+    );
+    expect(versions[0]?.changes['treatmentPlan']).toBeUndefined();
+    expect(versions[0]?.changes['priority']).toBeDefined();
+  });
+
   it('enforces one primary diagnosis on update', async () => {
     const doctor = await seedDoctor('primary-update');
     const patientId = await seedPatient(doctor.token);
@@ -1361,5 +1423,217 @@ describe('POST /medical-records/{id}/report-issue (§6.9)', () => {
       .send({ description: '  ' });
 
     expect(response.status).toBe(422);
+  });
+});
+
+/**
+ * #278 — the clinical data retention policy: replacing a record's treatment
+ * plan or diagnoses never destroys the previous rows. They are soft-deleted
+ * (`deleted_at`), active views show live rows only, the version trail shows
+ * what each edit replaced, and the database refuses a hard DELETE of either
+ * table (migration 20261213100000; the DELETE itself is exercised as the
+ * runtime role in rls-clinical-write-policies).
+ */
+describe('replaced clinical lists are soft-deleted, never destroyed (#278)', () => {
+  const internalId = async (reference: string) =>
+    (await harness.prisma.medicalRecord.findUniqueOrThrow({ where: { publicId: reference }, select: { id: true } })).id;
+  // The plain owner client: it sees soft-deleted rows (the history is there).
+  const planRows = async (reference: string) =>
+    harness.prisma.recordTreatmentPlanItem.findMany({
+      where: { recordId: await internalId(reference) },
+      select: { position: true, text: true, deletedAt: true },
+      orderBy: [{ createdAt: 'asc' }, { position: 'asc' }],
+    });
+  const diagnosisRows = async (reference: string) =>
+    (
+      await harness.prisma.recordDiagnosis.findMany({
+        where: { recordId: await internalId(reference) },
+        select: { isPrimary: true, deletedAt: true, recordedAt: true, icdCode: { select: { code: true } } },
+        orderBy: [{ recordedAt: 'asc' }, { isPrimary: 'desc' }],
+      })
+    ).map((row) => ({ code: row.icdCode.code, isPrimary: row.isPrimary, live: row.deletedAt === null }));
+  const versionsOf = async (token: string, reference: string) =>
+    dataOf<VersionView[]>(
+      await request(harness.server).get(`${RECORDS}/${reference}/versions`).set('Authorization', `Bearer ${token}`),
+    );
+
+  it('replacing the treatment plan keeps every previous line, soft-deleted, and reuses positions', async () => {
+    const doctor = await seedDoctor('sd-plan');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, { treatmentPlan: ['Rest', 'Fluids'] });
+
+    expect((await patch(doctor.token, reference, { treatmentPlan: ['Ibuprofen', 'Review'] })).status).toBe(200);
+    expect((await patch(doctor.token, reference, { treatmentPlan: ['Physiotherapy'] })).status).toBe(200);
+
+    // Active view: the current plan only.
+    expect(dataOf<RecordDetailView>(await detail(doctor.token, reference)).treatmentPlan).toEqual(['Physiotherapy']);
+    // History: every line ever written is still there; only the last plan is live.
+    const rows = await planRows(reference);
+    expect(rows.map((row) => [row.position, row.text, row.deletedAt === null])).toEqual([
+      [0, 'Rest', false],
+      [1, 'Fluids', false],
+      [0, 'Ibuprofen', false],
+      [1, 'Review', false],
+      [0, 'Physiotherapy', true],
+    ]);
+    // Position 0 was reused twice: the unique counts live rows only.
+    expect(rows.filter((row) => row.position === 0 && row.deletedAt === null)).toHaveLength(1);
+  });
+
+  it('replacing the diagnoses keeps the previous rows, soft-deleted, and shows only live ones', async () => {
+    const doctor = await seedDoctor('sd-dx');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, {
+      diagnoses: [
+        { code: 'I10', isPrimary: true },
+        { code: 'E11.9', isPrimary: false },
+      ],
+    });
+
+    expect((await patch(doctor.token, reference, { diagnoses: [{ code: 'J45.909', isPrimary: true }] })).status).toBe(200);
+
+    expect(dataOf<RecordDetailView>(await detail(doctor.token, reference)).diagnoses.map((d) => [d.code, d.isPrimary])).toEqual([
+      ['J45.909', true],
+    ]);
+    expect(await diagnosisRows(reference)).toEqual(
+      expect.arrayContaining([
+        { code: 'I10', isPrimary: true, live: false },
+        { code: 'E11.9', isPrimary: false, live: false },
+        { code: 'J45.909', isPrimary: true, live: true },
+      ]),
+    );
+
+    // The list and its diagnosis filter see live rows only.
+    const byOld = dataOf<Page<RecordView>>(
+      await request(harness.server)
+        .get(`${RECORDS}?diagnosisCode=I10&patientId=${patientId}`)
+        .set('Authorization', `Bearer ${doctor.token}`),
+    );
+    expect(byOld.items.map((item) => item.id)).not.toContain(reference);
+    const byNew = dataOf<Page<RecordView>>(
+      await request(harness.server)
+        .get(`${RECORDS}?diagnosisCode=J45.909&patientId=${patientId}`)
+        .set('Authorization', `Bearer ${doctor.token}`),
+    );
+    const listed = byNew.items.find((item) => item.id === reference);
+    expect(listed?.diagnoses.map((d) => d.code)).toEqual(['J45.909']);
+  });
+
+  it('the same ICD code and a new primary can be recorded again after a replacement', async () => {
+    const doctor = await seedDoctor('sd-dx-again');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, { diagnoses: [{ code: 'I10', isPrimary: true }] });
+
+    expect((await patch(doctor.token, reference, { diagnoses: [{ code: 'E11.9', isPrimary: true }] })).status).toBe(200);
+    // I10 again, primary again: a soft-deleted row holds neither the code nor the primary.
+    expect(
+      (
+        await patch(doctor.token, reference, {
+          diagnoses: [
+            { code: 'I10', isPrimary: true },
+            { code: 'E11.9', isPrimary: false },
+          ],
+        })
+      ).status,
+    ).toBe(200);
+
+    const rows = await diagnosisRows(reference);
+    expect(rows.filter((row) => row.live).map((row) => [row.code, row.isPrimary]).sort()).toEqual([
+      ['E11.9', false],
+      ['I10', true],
+    ]);
+    expect(rows.filter((row) => !row.live)).toHaveLength(2);
+    // Exactly one live primary.
+    expect(rows.filter((row) => row.live && row.isPrimary)).toHaveLength(1);
+  });
+
+  it('still refuses two primaries in one request', async () => {
+    const doctor = await seedDoctor('sd-two-primary');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, { diagnoses: [{ code: 'I10', isPrimary: true }] });
+    const response = await patch(doctor.token, reference, {
+      diagnoses: [
+        { code: 'I10', isPrimary: true },
+        { code: 'E11.9', isPrimary: true },
+      ],
+    });
+    expect(response.status).toBe(422);
+    expect(await diagnosisRows(reference)).toEqual([{ code: 'I10', isPrimary: true, live: true }]);
+  });
+
+  it('a replacement that fails inside the transaction leaves the previous rows live (rollback)', async () => {
+    const doctor = await seedDoctor('sd-rollback');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, {
+      treatmentPlan: ['Keep me'],
+      diagnoses: [{ code: 'I10', isPrimary: true }],
+    });
+
+    // The same code twice passes request validation; the second insert hits the
+    // live-row unique AFTER the old rows were soft-deleted in the transaction.
+    const response = await patch(doctor.token, reference, {
+      treatmentPlan: ['Never written'],
+      diagnoses: [
+        { code: 'E11.9', isPrimary: false },
+        { code: 'E11.9', isPrimary: false },
+      ],
+    });
+    expect(response.status).toBeGreaterThanOrEqual(400);
+
+    // Nothing of the failed edit remains: the old rows are live, none was retired.
+    expect(await diagnosisRows(reference)).toEqual([{ code: 'I10', isPrimary: true, live: true }]);
+    expect((await planRows(reference)).map((row) => [row.text, row.deletedAt === null])).toEqual([['Keep me', true]]);
+    expect(await versionsOf(doctor.token, reference)).toEqual([]);
+  });
+
+  it('two concurrent replacements never corrupt the history', async () => {
+    const doctor = await seedDoctor('sd-race');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, { treatmentPlan: ['Original'] });
+
+    const [first, second] = await Promise.all([
+      patch(doctor.token, reference, { treatmentPlan: ['Plan A1', 'Plan A2'] }),
+      patch(doctor.token, reference, { treatmentPlan: ['Plan B'] }),
+    ]);
+    const statuses = [first.status, second.status].sort();
+    // Serialised by the record lock and the D-04 check: one or both succeed, never a 500.
+    expect(statuses.every((status) => status === 200 || status === 409)).toBe(true);
+    expect(statuses).toContain(200);
+
+    const rows = await planRows(reference);
+    const live = rows.filter((row) => row.deletedAt === null);
+    // Exactly one plan is live, with dense positions, and the original line is kept.
+    expect(live.map((row) => row.position)).toEqual(live.map((_, index) => index));
+    expect([['Plan A1', 'Plan A2'], ['Plan B']]).toContainEqual(live.map((row) => row.text));
+    expect(rows.find((row) => row.text === 'Original')?.deletedAt).not.toBeNull();
+    // Every successful edit has a version, and the history counts add up.
+    const versions = await versionsOf(doctor.token, reference);
+    expect(versions).toHaveLength(statuses.filter((status) => status === 200).length);
+  });
+
+  it('the replaced lists are readable through the authorized version trail, and only there', async () => {
+    const doctor = await seedDoctor('sd-history');
+    const other = await seedDoctor('sd-history-other', 'b');
+    const patientId = await seedPatient(doctor.token);
+    const reference = await createRecord(doctor.token, patientId, {
+      treatmentPlan: ['Old line'],
+      diagnoses: [{ code: 'I10', isPrimary: true }],
+    });
+    await patch(doctor.token, reference, { treatmentPlan: ['New line'], diagnoses: [{ code: 'E11.9', isPrimary: true }] });
+
+    const changes = (await versionsOf(doctor.token, reference))[0]?.changes ?? {};
+    expect(changes['treatmentPlan']).toEqual({ before: ['Old line'], after: ['New line'] });
+    expect(changes['diagnoses']).toEqual({
+      before: [{ code: 'I10', isPrimary: true }],
+      after: [{ code: 'E11.9', isPrimary: true }],
+    });
+
+    // Another hospital's doctor reaches neither the record nor its history.
+    const foreignDetail = await detail(other.token, reference);
+    const foreignVersions = await request(harness.server)
+      .get(`${RECORDS}/${reference}/versions`)
+      .set('Authorization', `Bearer ${other.token}`);
+    expect(foreignDetail.status).toBe(404);
+    expect(foreignVersions.status).toBe(404);
   });
 });

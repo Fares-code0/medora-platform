@@ -1491,6 +1491,8 @@ describe('hospital and system scope: own-hospital writes are unchanged', () => {
     'medical_records', 'lab_orders', 'lab_results', 'prescriptions', 'appointments', 'hospital_medical_records',
     'patients', 'record_versions', 'appointment_events', 'lab_timeline_events', 'prescription_history_entries',
     'prescription_timeline_events', 'record_timeline_events',
+    // #278 (20261213100000): a record edit soft-deletes its diagnoses and plan lines.
+    'record_diagnoses', 'record_treatment_plan_items',
   ]);
   const expectedWrites = (table: Table): Outcome[] => [
     ONE_ROW,
