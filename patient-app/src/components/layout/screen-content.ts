@@ -1,4 +1,4 @@
-import { useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useState } from 'react';
 
 import { HeaderHeightContext } from '@react-navigation/elements';
 import { Keyboard, Platform, type ViewStyle } from 'react-native';
@@ -20,6 +20,34 @@ export interface ScreenContentOptions {
   readonly edges?: readonly ScreenEdge[];
   /** Vertical gap between the direct children the padding wraps. */
   readonly rowGap?: number;
+}
+
+/**
+ * Extra bottom padding for every screen's content, for what floats over
+ * the bottom of the screen.
+ *
+ * The signed-in shell provides it (`navigation/AppTabs.tsx`): the
+ * floating tab bar's footprint above the home-indicator inset, plus the
+ * floating assistant button's while that button is showing. So the last
+ * row of a scrolling screen can always be scrolled clear of both rather
+ * than sitting underneath them. The inset itself is not in the value,
+ * because `useScreenContentStyle` already pads for it. It is 0 everywhere
+ * else — the signed-out stacks, tests, and while the keyboard is up (the
+ * bar and the button both hide then).
+ */
+export const ScreenBottomClearanceContext = createContext(0);
+
+/**
+ * The same clearance for a screen that lays out its own bottom edge
+ * instead of using `Screen` or `PagedList` — the assistant's chat, whose
+ * composer is pinned below its scroll view. It includes the home-indicator
+ * inset, which such a screen does not otherwise pad for, and is 0 when
+ * nothing floats there.
+ */
+export function useBottomOverlayInset(): number {
+  const clearance = useContext(ScreenBottomClearanceContext);
+  const insets = useSafeAreaInsets();
+  return clearance > 0 ? clearance + insets.bottom : 0;
 }
 
 /**
@@ -93,12 +121,15 @@ export function useScreenContentStyle({
   // The home-indicator inset is dead space once the keyboard covers that
   // edge: kept, it floats the last control a whole inset above the keys.
   const keyboardVisible = useKeyboardVisible();
+  const floatingClearance = useContext(ScreenBottomClearanceContext);
 
   return {
     paddingHorizontal: padded ? theme.screenGutter : 0,
     paddingTop: edges.includes('top') ? insets.top + theme.space[2] : theme.space[2],
     paddingBottom:
-      (edges.includes('bottom') && !keyboardVisible ? insets.bottom : 0) + theme.space[6],
+      (edges.includes('bottom') && !keyboardVisible ? insets.bottom : 0) +
+      theme.space[6] +
+      floatingClearance,
     rowGap: rowGap ?? theme.space[4],
   };
 }

@@ -1,6 +1,6 @@
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { Linking, Text as RNText } from 'react-native';
 
 import type { Appointment } from '@/features/appointments/model/types';
@@ -8,6 +8,7 @@ import { appointmentService } from '@/features/appointments/service';
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
 import { SessionProvider } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
+import { EmergencyHeaderButton } from '@/features/emergency/components/EmergencyHeaderButton';
 import { profileService } from '@/features/profile/service';
 import { en } from '@/i18n/messages';
 import { createInMemorySecureStore } from '@/storage/secure-store';
@@ -22,7 +23,7 @@ import { HomeScreen } from './screens/HomeScreen';
  * be showing in a pocket. Two of the assertions below are about what is
  * *not* here, and they are the ones worth keeping:
  *
- * - **F-02.** The Emergency card navigates. It must never dial. Every
+ * - **F-02.** The Emergency header button navigates. It must never dial. Every
  *   dial in this app is behind `EmergencyCallButton`'s confirmation, and
  *   Home is the last place to make an exception (audit R-6).
  * - **F-05.** There is no AI entry point — not a disabled one, not a
@@ -132,7 +133,16 @@ async function renderHome(
     <SessionProvider authService={authService} tokenStorage={tokenStorage}>
       <NavigationContainer>
         <Stack.Navigator screenOptions={{ headerShown: false }}>
-          <Stack.Screen name="Home" component={HomeScreen} />
+          {/*
+            Home's Emergency control is the shared header button, mounted
+            by the stack's `headerRight` exactly as `AppTabs.tsx`'s
+            `stackOptions` mounts it — not something HomeScreen draws.
+          */}
+          <Stack.Screen
+            name="Home"
+            component={HomeScreen}
+            options={{ headerShown: true, headerRight: () => <EmergencyHeaderButton /> }}
+          />
           {/* Every destination Home can reach, so `navigate` resolves. */}
           <Stack.Screen name="Emergency" component={Blank} />
           <Stack.Screen name="Booking" component={Blank} />
@@ -213,28 +223,33 @@ describe('the shell (F-01)', () => {
     // A patient whose appointments will not load still needs the rest.
     const { getByTestId } = await renderHome({ reject: new Error('offline') });
 
-    await waitFor(() => expect(getByTestId('home-emergency-card')).toBeTruthy());
+    await waitFor(() => expect(getByTestId('header-emergency')).toBeTruthy());
     expect(getByTestId('home-action-book')).toBeTruthy();
   });
 });
 
-describe('the emergency card (F-02)', () => {
-  it('is above the next appointment in the reading order', async () => {
-    // "Above the fold" is not something a test renderer can measure, but
-    // tree order is what determines it on a scrolling screen and it is
-    // what a screen reader follows.
-    const view = await renderHome();
+describe('Emergency lives in the header only (F-02)', () => {
+  it('sits in the native header, outside the scrolling content', async () => {
+    // Since 2026-12-11 Home's Emergency is the shared header button in
+    // the native stack header, as on every other tab. The platform draws
+    // that header above the screen and reads it first, so it precedes
+    // the next appointment on screen and for a screen reader. Tree order
+    // cannot show that here: react-native-screens' `ScreenStackItem`
+    // renders the header config AFTER the content in the JS tree. What
+    // can be asserted is where it lives: in the header, not the body.
+    const { getByTestId } = await renderHome();
 
-    // Depth-first, which is document order.
-    const ids = view.UNSAFE_root.findAll(
-      (node: { props: Record<string, unknown> }) => typeof node.props.testID === 'string',
-    ).map((node: { props: Record<string, unknown> }) => node.props.testID as string);
+    expect(getByTestId('header-emergency')).toBeTruthy();
+    expect(within(getByTestId('home-screen')).queryByTestId('header-emergency')).toBeNull();
+  });
 
-    expect(ids).toContain('home-emergency-card');
-    expect(ids).toContain('home-next-appointment-card');
-    expect(ids.indexOf('home-emergency-card')).toBeLessThan(
-      ids.indexOf('home-next-appointment-card'),
-    );
+  it('has no separate Emergency card in the body (owner decision 2026-12-11)', async () => {
+    // The card duplicated the header button as a second entry point, so
+    // the owner removed it. The header button is the one entry point.
+    const { getByTestId, queryByTestId } = await renderHome();
+
+    expect(getByTestId('header-emergency')).toBeTruthy();
+    expect(queryByTestId('home-emergency-card')).toBeNull();
   });
 
   it('opens emergency guidance and does not place a call', async () => {
@@ -243,7 +258,7 @@ describe('the emergency card (F-02)', () => {
     const { getByTestId } = await renderHome();
 
     await act(async () => {
-      fireEvent.press(getByTestId('home-emergency-card'));
+      fireEvent.press(getByTestId('header-emergency'));
     });
 
     expect(openURL).not.toHaveBeenCalled();
@@ -252,28 +267,24 @@ describe('the emergency card (F-02)', () => {
   it('says so in its hint, so a screen-reader user knows before they tap', async () => {
     const { getByTestId } = await renderHome();
 
-    const card = getByTestId('home-emergency-card');
-    expect(card.props.accessibilityLabel).toBe('Emergency help');
-    expect(card.props.accessibilityHint).toMatch(/does not place a call/i);
-  });
-
-  it('says the guidance works offline, which it does', async () => {
-    const { findByText } = await renderHome();
-
-    expect(await findByText(/Works offline/i)).toBeTruthy();
+    const button = getByTestId('header-emergency');
+    expect(button.props.accessibilityLabel).toBe('Emergency help');
+    expect(button.props.accessibilityHint).toMatch(/does not place a call/i);
   });
 });
 
 describe('the next-appointment card (F-03)', () => {
-  it("renders the server's status verbatim", async () => {
-    // `awaiting-patient` is the kebab-case wire value. A client that
-    // prettified it here would be a client that could disagree with the
-    // backend vocabulary (A-07).
-    const { findByTestId } = await renderHome({
+  it('shows no status badge on Home', async () => {
+    // Owner decision 2026-12-11: the status badge was removed from the
+    // Home appointment card. The status is still shown on the appointment
+    // detail screen. `awaiting-patient` is the kebab-case wire value, so
+    // a status that would have rendered a badge is the one to try.
+    const { findByTestId, queryByTestId } = await renderHome({
       appointments: [{ ...NEXT, status: 'awaiting-patient' }],
     });
 
-    expect(await findByTestId('home-next-appointment-status')).toBeTruthy();
+    await findByTestId('home-next-appointment-card');
+    expect(queryByTestId('home-next-appointment-status')).toBeNull();
   });
 
   it('offers no action derived from the status', async () => {
@@ -481,22 +492,39 @@ describe('the assistant entry point is honest about itself (F-05, audit R-5)', (
     }
   });
 
-  it('ranks below the emergency card and the next appointment', async () => {
-    // A capability that does not work does not outrank the two things on
-    // this screen that do. Tree order is what a screen reader follows and
-    // what "above the fold" means on a scrolling screen — the same idiom
-    // the emergency card's own ordering test uses.
+  it('ranks above the next appointment, below the header Emergency button', async () => {
+    // Until 2026-12-11 this asserted the card ranked BELOW the next
+    // appointment. The owner moved it to the top that day so patients
+    // find it without scrolling. Emergency still outranks it: it is in
+    // the native header, above all of the content (asserted in the
+    // Emergency block). Within the content, tree order is what a screen
+    // reader follows and what "above the fold" means on a scrolling
+    // screen.
     const view = await renderHome();
 
-    const ids = view.UNSAFE_root.findAll(
-      (node: { props: Record<string, unknown> }) => typeof node.props.testID === 'string',
-    ).map((node: { props: Record<string, unknown> }) => node.props.testID as string);
+    type Node = { props: Record<string, unknown> };
+    const content = view.getByTestId('home-screen') as unknown as {
+      findAll: (match: (node: Node) => boolean) => Node[];
+    };
+    const ids = content
+      .findAll((node) => typeof node.props.testID === 'string')
+      .map((node) => node.props.testID as string);
 
     expect(ids).toContain('home-assistant-card');
-    expect(ids.indexOf('home-emergency-card')).toBeLessThan(ids.indexOf('home-assistant-card'));
-    expect(ids.indexOf('home-next-appointment-card')).toBeLessThan(
-      ids.indexOf('home-assistant-card'),
+    expect(ids).not.toContain('header-emergency');
+    expect(ids.indexOf('home-assistant-card')).toBeLessThan(
+      ids.indexOf('home-next-appointment-card'),
     );
+  });
+
+  it('names the topics the assistants cover, and offers no health records', async () => {
+    const { findByText, queryByText } = await renderHome();
+
+    for (const topic of ['Health questions', 'Appointments', 'Test status', 'Insurance']) {
+      expect(await findByText(topic)).toBeTruthy();
+    }
+    expect(await findByText('Chat with Medora AI')).toBeTruthy();
+    expect(queryByText(/health records/i)).toBeNull();
   });
 
   it('says plainly that Medora does not give medical advice', async () => {
@@ -538,7 +566,7 @@ describe('an account with no clinical record (F-09)', () => {
     expect(view.queryByText(en['home.empty.action'])).toBeNull();
     expect(view.queryByText(/claim|link (your|my) record/i)).toBeNull();
     // The rest of Home is untouched.
-    expect(view.getByTestId('home-emergency-card')).toBeTruthy();
+    expect(view.getByTestId('header-emergency')).toBeTruthy();
     expect(view.getByTestId('home-action-book')).toBeTruthy();
   });
 
@@ -559,15 +587,13 @@ describe('an account with no clinical record (F-09)', () => {
   });
 });
 
-describe('the emergency card in Arabic (W-10 translation approval, 2026-11-23)', () => {
-  it('labels, hints and describes the card in Arabic', async () => {
-    const { getByTestId, findByText, queryByText } = await renderHome({ locale: 'ar' });
+describe('the Emergency header button in Arabic (W-10 translation approval, 2026-11-23)', () => {
+  it('labels and hints the button in Arabic', async () => {
+    const { getByTestId } = await renderHome({ locale: 'ar' });
 
-    const card = getByTestId('home-emergency-card');
-    expect(card.props.accessibilityLabel).toBe('مساعدة طارئة');
-    expect(card.props.accessibilityHint).toBe('يفتح إرشادات الطوارئ. ولا يُجري مكالمة.');
-    expect(await findByText('ما يجب فعله، وبمن تتصل. تعمل دون اتصال بالإنترنت.')).toBeTruthy();
-    expect(queryByText(/Works offline/i)).toBeNull();
+    const button = getByTestId('header-emergency');
+    expect(button.props.accessibilityLabel).toBe('مساعدة طارئة');
+    expect(button.props.accessibilityHint).toBe('يفتح إرشادات الطوارئ. ولا يُجري مكالمة.');
   });
 });
 
@@ -625,5 +651,29 @@ describe('the greeting isolates the name (#47)', () => {
   it('isolates a name with digits and punctuation as one unit', async () => {
     const view = await renderHome({ locale: 'ar', displayName: "O'Neil-2 (Jr.) Smith" });
     expect(await view.findByText(`مرحبًا، ${FSI}O'Neil-2${PDI}`)).toBeTruthy();
+  });
+});
+
+describe('the header and the greeting row (2026-12-11)', () => {
+  it('keeps Emergency in the header, once (N-01)', async () => {
+    const { getAllByTestId } = await renderHome();
+
+    const emergency = getAllByTestId('header-emergency');
+    expect(emergency).toHaveLength(1);
+    expect(String(emergency[0]?.props.accessibilityHint)).toContain('does not place a call');
+  });
+
+  it.each([
+    ['home-header-notifications', 'Notifications'],
+    ['home-header-settings', 'ProfileRoot'],
+  ])('%s opens the Profile tab at %s', async (testID, screen) => {
+    const { getByTestId } = await renderHome();
+
+    await act(async () => {
+      fireEvent.press(getByTestId(testID));
+    });
+
+    const node = getByTestId('destination') as { props: { children: string } };
+    expect(JSON.parse(node.props.children)).toEqual({ screen: 'ProfileTab', params: { screen } });
   });
 });

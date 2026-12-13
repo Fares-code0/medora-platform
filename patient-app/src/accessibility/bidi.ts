@@ -1,3 +1,5 @@
+import { I18nManager } from 'react-native';
+
 /**
  * Bidirectional isolation for values placed inside a translated sentence.
  *
@@ -76,4 +78,25 @@ export function isolateLtr(value: string): string {
 /** The text without isolate controls — for comparing or logging what was typed. */
 export function withoutIsolates(value: string): string {
   return value.replace(ISOLATE_CONTROLS, '');
+}
+
+/**
+ * The style key that means the PHYSICAL left edge in the current native
+ * layout.
+ *
+ * React Native swaps `left` and `right` in a right-to-left layout by
+ * default (`doLeftAndRightSwapInRTL`), so a bare `left: 0` is the right
+ * edge in Arabic. Almost everything should use `start`/`end` and let that
+ * happen. This is for the few positions that are measurements or light
+ * rather than reading order: the tab bar's capsule, which is translated by
+ * a measured physical x, and the AI sphere's specular highlight, which the
+ * website keeps on the upper left in every language.
+ */
+export function physicalLeftKey(
+  constants: {
+    readonly isRTL: boolean;
+    readonly doLeftAndRightSwapInRTL: boolean;
+  } = I18nManager.getConstants(),
+): 'left' | 'right' {
+  return constants.isRTL && constants.doLeftAndRightSwapInRTL ? 'right' : 'left';
 }

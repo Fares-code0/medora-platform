@@ -398,6 +398,24 @@ export const en = {
     'Medora does not give medical advice. For anything urgent, call your clinic. For an emergency, use Emergency help.',
   'home.activity.title': 'Recent activity',
   'home.announcements.title': 'Announcements',
+  // The expanded Home header (2026-12-11 redesign). Notifications and
+  // settings are reachable from the header as well as from Profile.
+  'home.header.notifications': 'Notifications',
+  'home.header.notifications.hint': 'Opens your notifications',
+  'home.header.settings': 'Profile and settings',
+  'home.header.settings.hint': 'Opens your profile and settings',
+  // The assistant banner. The topics are what the two assistants are
+  // documented to cover (ADR-050): general questions, and the patient's
+  // own appointments, test status and insurance — never results, never
+  // the record, so neither is offered here.
+  'home.assistant.tag': 'AI',
+  'home.assistant.cta': 'Chat with Medora AI',
+  'home.assistant.topic.general': 'Health questions',
+  'home.assistant.topic.appointments': 'Appointments',
+  'home.assistant.topic.tests': 'Test status',
+  'home.assistant.topic.insurance': 'Insurance',
+  // The floating assistant button on the main tabs.
+  'ai.fab.hint': 'Opens the Medora Assistant',
   'home.activity.empty.title': 'Nothing has happened yet',
   'home.activity.empty.body':
     'Appointments, results and messages will be listed here as they arrive.',
@@ -1263,7 +1281,6 @@ export const en = {
   'emergency.short': 'Emergency',
   'emergency.entry.hint': 'Opens emergency guidance. It does not place a call.',
   'emergency.entry.welcomeDetail': 'Available without signing in, and without a connection.',
-  'emergency.entry.homeDetail': 'What to do, and who to call. Works offline.',
   'emergency.entry.threadHint': 'Messages are not urgent care',
   'emergency.disclaimer':
     'Medora is not an emergency service. Nobody is monitoring this app right now. If this is a life-threatening emergency, call your local emergency number immediately.',

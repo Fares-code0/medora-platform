@@ -1,4 +1,4 @@
-import { isolate, isolateLtr, withoutIsolates } from './bidi';
+import { isolate, isolateLtr, physicalLeftKey, withoutIsolates } from './bidi';
 
 const LRI = '\u2066';
 const FSI = '\u2068';
@@ -64,5 +64,19 @@ describe('withoutIsolates', () => {
   it('round-trips both helpers', () => {
     expect(withoutIsolates(isolate('نور'))).toBe('نور');
     expect(withoutIsolates(isolateLtr('123'))).toBe('123');
+  });
+});
+
+describe('physicalLeftKey', () => {
+  it('is `left` in a left-to-right layout', () => {
+    expect(physicalLeftKey({ isRTL: false, doLeftAndRightSwapInRTL: true })).toBe('left');
+  });
+
+  it('is `right` in a right-to-left layout that swaps left and right (the default)', () => {
+    expect(physicalLeftKey({ isRTL: true, doLeftAndRightSwapInRTL: true })).toBe('right');
+  });
+
+  it('is `left` in a right-to-left layout that has opted out of the swap', () => {
+    expect(physicalLeftKey({ isRTL: true, doLeftAndRightSwapInRTL: false })).toBe('left');
   });
 });

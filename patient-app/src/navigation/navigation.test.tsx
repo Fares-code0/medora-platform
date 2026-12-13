@@ -298,10 +298,10 @@ describe('the authentication gate', () => {
   it('reaches Emergency in one tap from Home', async () => {
     await renderApp({ storedRefreshToken: 'refresh-1' });
     await waitFor(() => {
-      expect(screen.getByTestId('home-emergency-card')).toBeTruthy();
+      expect(screen.getByTestId('header-emergency')).toBeTruthy();
     });
 
-    fireEvent.press(screen.getByTestId('home-emergency-card'));
+    fireEvent.press(screen.getByTestId('header-emergency'));
     await waitFor(() => {
       expect(screen.getByTestId('emergency-screen')).toBeTruthy();
     });

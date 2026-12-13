@@ -1,4 +1,5 @@
 import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
@@ -8,6 +9,8 @@ import { createInMemorySecureStore } from '@/storage/secure-store';
 import { renderWithProviders } from '@/test/render';
 
 import { AppTabs } from './AppTabs';
+
+const RootStack = createNativeStackNavigator();
 
 /**
  * The five tabs, and what is on every one of them — checklist U-03,
@@ -41,7 +44,10 @@ const SIGNED_IN: SignInResult = {
  * header, so the provider is not optional scaffolding here — it is the
  * state these tabs exist in.
  */
-function renderTabs() {
+function renderTabs({
+  underRootStack = false,
+  locale = 'en',
+}: { underRootStack?: boolean; locale?: 'en' | 'ar' } = {}) {
   const authService = {
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
@@ -53,9 +59,18 @@ function renderTabs() {
       tokenStorage={createTokenStorage(createInMemorySecureStore())}
     >
       <NavigationContainer>
-        <AppTabs />
+        {underRootStack ? (
+          // The shape `RootNavigator` gives it, so Home's
+          // `navigate('Tabs', …)` resolves.
+          <RootStack.Navigator screenOptions={{ headerShown: false }}>
+            <RootStack.Screen name="Tabs" component={AppTabs} />
+          </RootStack.Navigator>
+        ) : (
+          <AppTabs />
+        )}
       </NavigationContainer>
     </SessionProvider>,
+    { locale },
   );
 }
 
@@ -116,5 +131,136 @@ describe('Emergency is on every header (N-01)', () => {
     // And it says what it does NOT do: the tap opens guidance, it does
     // not place a call (audit R-6).
     expect(String(buttons[0]?.props.accessibilityHint)).toContain('does not place a call');
+  });
+});
+
+/**
+ * A host subtree as plain data — element type and every non-function
+ * prop, children included — so two renders can be compared exactly.
+ */
+interface HostNode {
+  readonly type: unknown;
+  readonly props: Record<string, unknown>;
+  readonly children: readonly (HostNode | string)[];
+}
+function describeHost(node: unknown): HostNode | string {
+  if (typeof node === 'string') return node;
+  const element = node as {
+    type: unknown;
+    props: Record<string, unknown>;
+    children: readonly unknown[];
+  };
+  const props = Object.fromEntries(
+    Object.entries(element.props).filter(
+      ([key, value]) => key !== 'children' && typeof value !== 'function',
+    ),
+  );
+  return { type: element.type, props, children: element.children.map(describeHost) };
+}
+
+describe("Home's Emergency button is the other tabs' button (2026-12-11)", () => {
+  it.each(['en', 'ar'] as const)(
+    'renders the same element, with the same props, as Discover in %s',
+    async (locale) => {
+      // Owner, 2026-12-11: Home must reuse the shared header button, not
+      // draw a look-alike. Home's header and Discover's are compared
+      // node for node — type, label, hint, hit slop, style and children.
+      const view = renderTabs({ locale });
+      await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), {
+        timeout: 10_000,
+      });
+      const [onHome] = view.getAllByTestId('header-emergency');
+      const home = describeHost(onHome);
+
+      await openTab(view, locale === 'en' ? 'Discover' : 'استكشاف', 'discover-screen');
+      // Home stays mounted behind Discover, so pick the button that is
+      // not Home's — never compare Home's with itself.
+      const onDiscover = view.getAllByTestId('header-emergency').find((node) => node !== onHome);
+      expect(onDiscover).toBeDefined();
+      const discover = describeHost(onDiscover);
+
+      expect(discover).toEqual(home);
+    },
+  );
+});
+
+describe('the floating tab bar (2026-12-11)', () => {
+  it('marks exactly one tab selected, and moves the selection on a tap', async () => {
+    const view = renderTabs();
+    await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), { timeout: 10_000 });
+
+    expect(view.getByTestId('tab-HomeTab').props.accessibilityState).toEqual({ selected: true });
+    expect(view.getByTestId('tab-DiscoverTab').props.accessibilityState).toEqual({
+      selected: false,
+    });
+
+    await openTab(view, 'Discover', 'discover-screen');
+
+    expect(view.getByTestId('tab-DiscoverTab').props.accessibilityState).toEqual({
+      selected: true,
+    });
+    expect(view.getByTestId('tab-HomeTab').props.accessibilityState).toEqual({ selected: false });
+  });
+
+  it('is a transparent overlay that lets touches beside the pill through', async () => {
+    const view = renderTabs();
+    await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), { timeout: 10_000 });
+
+    const bar = view.getByTestId('floating-tab-bar');
+    expect(bar.props.pointerEvents).toBe('box-none');
+    expect(bar.props.style).toBeTruthy();
+  });
+
+  it('follows a programmatic navigation the same way (Home → "Find a doctor")', async () => {
+    // The selected state is driven by the navigator's state alone, so a
+    // tab reached from a Home quick action looks exactly like a tapped one.
+    const view = renderTabs({ underRootStack: true });
+    await waitFor(() => expect(view.getByTestId('home-action-find')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+
+    await act(async () => {
+      fireEvent.press(view.getByTestId('home-action-find'));
+    });
+
+    await waitFor(() => expect(view.getByTestId('discover-screen')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(view.getByTestId('tab-DiscoverTab').props.accessibilityState).toEqual({
+      selected: true,
+    });
+  });
+});
+
+describe('the floating assistant button (2026-12-11)', () => {
+  it.each([
+    ['Home', 'home-screen'],
+    ['Discover', 'discover-screen'],
+    ['Appointments', 'appointments-screen'],
+    ['Messages', 'messages-screen'],
+    ['Profile', 'profile-screen'],
+  ])('is on %s', async (label, testId) => {
+    const view = renderTabs();
+    await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), { timeout: 10_000 });
+
+    if (testId !== 'home-screen') await openTab(view, label, testId);
+
+    expect(view.getByTestId('assistant-fab').props.accessibilityLabel).toBe('Medora Assistant');
+  });
+
+  it("opens the assistant's front page, and is not shown on it", async () => {
+    const view = renderTabs();
+    await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), { timeout: 10_000 });
+    await openTab(view, 'Discover', 'discover-screen');
+
+    await act(async () => {
+      fireEvent.press(view.getByTestId('assistant-fab'));
+    });
+
+    await waitFor(() => expect(view.getByTestId('ai-home-screen')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(view.getByTestId('tab-HomeTab').props.accessibilityState).toEqual({ selected: true });
+    await waitFor(() => expect(view.queryByTestId('assistant-fab')).toBeNull());
   });
 });

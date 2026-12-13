@@ -13,7 +13,7 @@ import {
 import { headingA11y } from '@/accessibility/a11y';
 import { useAnnounceOnChange } from '@/accessibility/useAnnounceOnChange';
 import { Button, EmptyState, ErrorState, Text } from '@/components';
-import { useKeyboardAvoidance } from '@/components/layout/screen-content';
+import { useBottomOverlayInset, useKeyboardAvoidance } from '@/components/layout/screen-content';
 import { NotLinkedNotice } from '@/features/health/components/NotLinkedNotice';
 import { isPatientNotLinked } from '@/features/health/not-linked';
 import { useLinkedPatientId } from '@/features/patient-link/hooks';
@@ -117,6 +117,9 @@ function AiChatSession({
   const t = useT();
   const navigation = useNavigation<AiNavigation>();
   const keyboardAvoidance = useKeyboardAvoidance();
+  // The floating tab bar draws over the bottom of the screen; the composer
+  // sits above it rather than under it.
+  const bottomOverlay = useBottomOverlayInset();
   const scroll = useRef<ScrollViewInstance | null>(null);
 
   const chat = useAiChat(mode, openedId);
@@ -288,6 +291,7 @@ function AiChatSession({
                   : 'idle'
         }
       />
+      {bottomOverlay > 0 ? <View style={{ height: bottomOverlay }} /> : null}
     </KeyboardAvoidingView>
   );
 }

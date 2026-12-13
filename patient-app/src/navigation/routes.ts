@@ -14,13 +14,14 @@ import type { AiMode } from '@/features/ai/model/types';
  *
  * ── Emergency is not a tab, deliberately ─────────────────────────────
  * A tab is one of five equals; emergency is not an equal. It appears
- * THREE times instead:
+ * twice instead:
  *
  *  - as a route in `AuthStack`, so a patient who is signed out or whose
  *    token expired still reaches it;
  *  - as a root-level modal over any tab, reachable from the header of
- *    every authenticated screen;
- *  - as a card above the fold on Home.
+ *    every authenticated screen, Home's included. (A separate card on
+ *    Home was removed by the owner on 2026-12-11: it was a duplicate
+ *    entry point.)
  *
  * ── Booking is a full-screen modal stack ─────────────────────────────
  * Not tab-nested: five steps with a stepper and a discard guard, and no
@@ -77,8 +78,10 @@ export type HomeStackParamList = {
    *
    * Five tabs is the platform maximum before labels truncate at 375pt
    * (see above), and a capability that is not connected to anything must
-   * not displace one that is. It is reached from a card on Home, which
-   * is where a patient looks for "what can this app do for me".
+   * not displace one that is. It is reached from the banner near the top
+   * of Home, which is where a patient looks for "what can this app do for
+   * me", and from the floating assistant button on every main tab
+   * (`AssistantFab.tsx`, 2026-12-11).
    *
    * `features/ai/availability.ts` is the reason every one of these
    * screens renders an unavailable state: there is no model provider, no
