@@ -5,6 +5,7 @@ import { ChartColumnBig, Download } from 'lucide-react';
 import { ErrorState } from '@/components/feedback';
 import { ContentHeader, Grid, PageContainer, PageSections } from '@/components/layout';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import {
@@ -75,6 +76,7 @@ const CHIP_KEYS: readonly (keyof ReportFilters)[] = [
 ];
 
 export function ReportsPage() {
+  const t = useT();
   const {
     filters,
     setCategory,
@@ -158,11 +160,14 @@ export function ReportsPage() {
           // Not a failure to retry: the same range is refused every time.
           <div className="flex flex-col items-center gap-3">
             <ErrorState
-              title="This date range is too long"
-              description={`This report covers ${rangeDays} days. Reports can cover at most ${MAX_CUSTOM_RANGE_DAYS} days — choose a shorter date range.`}
+              title={t('reports.rangeTooLong.title')}
+              description={t('reports.rangeTooLong.body', {
+                days: rangeDays,
+                max: MAX_CUSTOM_RANGE_DAYS,
+              })}
             />
             <Button variant="secondary" size="sm" onClick={() => setFiltersOpen(true)}>
-              Change date range
+              {t('reports.rangeTooLong.action')}
             </Button>
           </div>
         ) : analytics.isError || (!analytics.isPending && !analytics.data) ? (
