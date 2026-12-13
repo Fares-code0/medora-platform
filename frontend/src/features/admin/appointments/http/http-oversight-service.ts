@@ -137,8 +137,9 @@ export const httpOversightService: OversightService = {
 
   /**
    * The book and the roster together. The roster is `GET /doctors`,
-   * `can:doctors.manage` and platform-tier; reception and a Hospital Admin
-   * reach the book (`appointments.reassign`) but are refused the roster. A
+   * `can:doctors.manage` and platform-tier. Reception reaches the book
+   * (`appointments.reassign`) without `doctors.manage`, and a Hospital Admin
+   * is refused any platform-tier route, so both are refused the roster. A
    * 403 on the roster alone therefore still shows the book, with
    * `rosterRefused` set so the screen withholds reassign. Any other failure
    * of either half fails the load: a partial book is not shown as whole.

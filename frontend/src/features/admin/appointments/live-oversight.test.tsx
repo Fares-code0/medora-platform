@@ -117,11 +117,11 @@ function routes(overrides: Record<string, Parameters<typeof stubApi>[0][string]>
   });
 }
 
-function renderPage() {
+function renderPage(path = '/admin/appointments') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/admin/appointments']}>
+      <MemoryRouter initialEntries={[path]}>
         <PhiAccessProvider>
           <AppointmentOversightSection />
         </PhiAccessProvider>
@@ -270,5 +270,21 @@ describe('live appointment oversight', () => {
     await user.click(screen.getByRole('button', { name: 'Actions for APT-10001' }));
     expect(screen.getByRole('menuitem', { name: 'View detail' })).toBeInTheDocument();
     expect(screen.queryByRole('menuitem', { name: 'Reassign' })).not.toBeInTheDocument();
+  });
+
+  // With the roster refused the doctor filter is not on screen, so a
+  // `?doctor=` link (the doctor directory's "View appointments") must not
+  // narrow the table to rows the reader cannot see why are missing.
+  it('ignores a ?doctor= deep link when the roster is refused', async () => {
+    routes({ 'GET /doctors': () => json({ code: 'forbidden', message: 'Forbidden' }, 403) });
+    renderPage('/admin/appointments?doctor=doc-2');
+
+    const table = await screen.findByRole(
+      'table',
+      { name: /Appointments across every doctor/ },
+      LOAD,
+    );
+    expect(within(table).getByText('APT-10001')).toBeInTheDocument();
+    expect(screen.queryByText('No appointments match these filters.')).not.toBeInTheDocument();
   });
 });

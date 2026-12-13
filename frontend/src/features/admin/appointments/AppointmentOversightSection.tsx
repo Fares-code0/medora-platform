@@ -200,9 +200,16 @@ export function AppointmentOversightSection() {
   // The KPI strip is the service's answer — the server's own counts in a
   // live build — so it cannot drift from what the API reports elsewhere.
   const summary = summaryQuery.data;
+  // With the roster refused there is no doctor filter on screen, so a
+  // `?doctor=` deep link must not narrow the table invisibly.
+  const effectiveFilters = useMemo<OversightFilters>(
+    () =>
+      rosterRefused && filters.doctorId !== 'all' ? { ...filters, doctorId: 'all' } : filters,
+    [rosterRefused, filters],
+  );
   const rows = useMemo(
-    () => filterAppointments(appointments, filters, now),
-    [appointments, filters, now],
+    () => filterAppointments(appointments, effectiveFilters, now),
+    [appointments, effectiveFilters, now],
   );
 
   const doctorOptions = useMemo(

@@ -128,9 +128,10 @@ describe('httpOversightService', () => {
     expect(book?.query.get('sort')).toBe('startsAt:asc');
   });
 
-  // `GET /doctors` is `can:doctors.manage`, platform-tier. Reception and a
-  // Hospital Admin reach the book (`appointments.reassign`) but not the
-  // roster; refusing them the whole screen for it was the defect.
+  // `GET /doctors` is `can:doctors.manage`, platform-tier. Reception lacks the
+  // permission and a Hospital Admin the tier, so both reach the book
+  // (`appointments.reassign`) but not the roster; refusing them the whole
+  // screen for it was the defect.
   it('shows the book when only the roster is refused, and says the roster was refused', async () => {
     stubApi({
       'GET /admin/appointments': () => pageOf([rowView()]),

@@ -336,9 +336,10 @@ export interface OversightDocument {
   /**
    * The server refused the doctor roster (`GET /doctors` is
    * `can:doctors.manage`, platform-tier), so `doctors` is empty because it
-   * could not be read, not because there are none. Reception and a Hospital
-   * Admin hold `appointments.reassign` without it. Reassign needs the roster
-   * to offer a doctor, so it is not offered.
+   * could not be read, not because there are none. Reception holds
+   * `appointments.reassign` but not `doctors.manage`; a Hospital Admin is
+   * refused because the route is platform-tier, whatever its permissions.
+   * Reassign needs the roster to offer a doctor, so it is not offered.
    */
   readonly rosterRefused?: boolean;
 }
