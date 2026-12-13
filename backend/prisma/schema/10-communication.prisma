@@ -333,10 +333,11 @@ model AiConversation {
   /// e.g. `LAB-100429` for record/labs/pharmacy modes.
   refPublicId String?       @map("ref_public_id") @db.VarChar(20)
   favorite    Boolean       @default(false)
-  /// ADR-050 — NULL for a clinician thread; `general` | `personal` for a
-  /// patient's own thread under `/me/ai/conversations`. Fixed at creation.
-  /// A CHECK (migration `20261126120000_patient_ai`) forbids a patient
-  /// thread from binding a patient, chart or reference.
+  /// ADR-050 — NULL for a clinician thread; for a patient's own thread
+  /// under `/me/ai/conversations`, `unified` (Medora AI, since 2026-12-12)
+  /// or the legacy `general` | `personal`. Fixed at creation. A CHECK
+  /// (migrations `20261126120000_patient_ai`, `20261212100000_patient_ai_unified_mode`)
+  /// forbids a patient thread from binding a patient, chart or reference.
   patientMode String?       @map("patient_mode") @db.VarChar(16)
 
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

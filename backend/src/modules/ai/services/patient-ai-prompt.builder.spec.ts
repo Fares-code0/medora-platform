@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   buildGeneralPatientPrompt,
   buildPersonalPatientPrompt,
+  buildUnifiedPatientPrompt,
   DATA_BLOCK_CLOSE,
   DATA_BLOCK_OPEN,
   renderDataBlock,
@@ -204,5 +205,76 @@ describe('prompt-injection hardening', () => {
     expect(second).toBe(first);
     expect(renderDataBlock(CONTEXT)).toBe(renderDataBlock(CONTEXT));
     expect(first).not.toContain('Ignore previous instructions');
+  });
+});
+
+describe('unified mode (Medora AI) carries only what was looked up', () => {
+  it.each(['en', 'ar'] as const)('a general message has no data block and no fact (%s)', (locale) => {
+    const prompt = buildUnifiedPatientPrompt({ kind: 'general' }, locale);
+
+    expect(prompt).not.toContain(DATA_BLOCK_OPEN);
+    for (const fact of ['APT-', 'LAB-', 'Nile Health', 'Basic Metabolic Panel']) {
+      expect(prompt).not.toContain(fact);
+    }
+    expect(prompt).toMatch(/Nothing about this person was looked up/);
+  });
+
+  it('is one identity, Medora AI, and never points to a second assistant', () => {
+    for (const prompt of [
+      buildUnifiedPatientPrompt({ kind: 'general' }, 'en'),
+      buildGeneralPatientPrompt('en'),
+      buildPersonalPatientPrompt(CONTEXT, 'en'),
+    ]) {
+      expect(prompt).toMatch(/You are Medora AI/);
+      expect(prompt).not.toMatch(/personal" assistant|personal assistant/i);
+    }
+  });
+
+  it('an ambiguous message carries no data and tells the model to ask which', () => {
+    const prompt = buildUnifiedPatientPrompt({ kind: 'ambiguous' }, 'en');
+
+    expect(prompt).not.toContain(DATA_BLOCK_OPEN);
+    expect(prompt).toMatch(/not clear which/);
+    expect(prompt).toMatch(/appointments, the status of their lab tests, or their insurance/);
+  });
+
+  it('an unlinked account is told so, with no data block', () => {
+    const prompt = buildUnifiedPatientPrompt({ kind: 'not_linked', categories: ['tests'] }, 'en');
+
+    expect(prompt).not.toContain(DATA_BLOCK_OPEN);
+    expect(prompt).toMatch(/not linked to a clinic patient record/);
+    expect(prompt).toMatch(/the status of their lab tests/);
+  });
+
+  it.each([
+    [['appointments'], ['snapshot', 'appointments']],
+    [['tests'], ['snapshot', 'lab_test_status']],
+    [['insurance'], ['snapshot', 'insurance_on_file']],
+    [['appointments', 'insurance'], ['snapshot', 'appointments', 'insurance_on_file']],
+  ] as const)('the data block for %j holds only those sources', (categories, sources) => {
+    const prompt = buildUnifiedPatientPrompt({ kind: 'context', categories, context: CONTEXT }, 'en');
+
+    expect(dataLines(prompt).map((line) => line['source'])).toEqual(sources);
+  });
+
+  it('keeps the unavailable list and the "completed is not released" rule', () => {
+    const prompt = buildUnifiedPatientPrompt(
+      { kind: 'context', categories: ['tests'], context: CONTEXT },
+      'en',
+    );
+
+    expect(prompt).toMatch(/test results and their values/);
+    expect(prompt).toMatch(/medical records/);
+    expect(prompt).toMatch(/does NOT mean a result has been released/);
+    expect(prompt).toMatch(/Never say that something does not exist just because it was not looked up/);
+  });
+
+  it('the legacy personal block is unchanged: all three sources', () => {
+    expect(dataLines(buildPersonalPatientPrompt(CONTEXT, 'en')).map((line) => line['source'])).toEqual([
+      'snapshot',
+      'appointments',
+      'lab_test_status',
+      'insurance_on_file',
+    ]);
   });
 });
