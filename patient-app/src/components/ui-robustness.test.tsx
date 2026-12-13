@@ -143,7 +143,7 @@ describe('keyboard avoidance offsets', () => {
       const { UNSAFE_getByType } = renderWithProviders(
         <HeaderHeightContext.Provider value={56}>
           <AiChatScreen
-            {...({ route: { params: { mode: 'general' } } } as unknown as ComponentProps<typeof AiChatScreen>)}
+            {...({ route: { params: {} } } as unknown as ComponentProps<typeof AiChatScreen>)}
           />
         </HeaderHeightContext.Provider>,
       );

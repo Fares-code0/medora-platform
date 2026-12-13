@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react';
+
 import { View } from 'react-native';
 
 import { useT } from '@/i18n';
@@ -49,6 +51,8 @@ export interface ConfirmSheetProps {
   readonly tone?: Extract<ButtonTone, 'primary' | 'destructive' | 'emergency'>;
   readonly cancelLabel?: string;
   readonly testID?: string;
+  /** Optional extra content under the detail, e.g. a link; other callers pass nothing. */
+  readonly children?: ReactNode;
 }
 
 export function ConfirmSheet({
@@ -61,6 +65,7 @@ export function ConfirmSheet({
   tone = 'primary',
   cancelLabel,
   testID,
+  children,
 }: ConfirmSheetProps) {
   const theme = useTheme();
   const t = useT();
@@ -70,6 +75,7 @@ export function ConfirmSheet({
       <Text variant="body" color="textSecondary">
         {detail}
       </Text>
+      {children}
 
       <View style={{ rowGap: theme.space[2] }}>
         <Button

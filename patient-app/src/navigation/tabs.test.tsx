@@ -1,4 +1,6 @@
-import { NavigationContainer } from '@react-navigation/native';
+import { createRef } from 'react';
+
+import { NavigationContainer, type NavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 
@@ -47,7 +49,12 @@ const SIGNED_IN: SignInResult = {
 function renderTabs({
   underRootStack = false,
   locale = 'en',
-}: { underRootStack?: boolean; locale?: 'en' | 'ar' } = {}) {
+  containerRef,
+}: {
+  underRootStack?: boolean;
+  locale?: 'en' | 'ar';
+  containerRef?: React.RefObject<NavigationContainerRef<ReactNavigation.RootParamList> | null>;
+} = {}) {
   const authService = {
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
@@ -58,7 +65,7 @@ function renderTabs({
       authService={authService}
       tokenStorage={createTokenStorage(createInMemorySecureStore())}
     >
-      <NavigationContainer>
+      <NavigationContainer ref={containerRef}>
         {underRootStack ? (
           // The shape `RootNavigator` gives it, so Home's
           // `navigate('Tabs', …)` resolves.
@@ -245,10 +252,10 @@ describe('the floating assistant button (2026-12-11)', () => {
 
     if (testId !== 'home-screen') await openTab(view, label, testId);
 
-    expect(view.getByTestId('assistant-fab').props.accessibilityLabel).toBe('Medora Assistant');
+    expect(view.getByTestId('assistant-fab').props.accessibilityLabel).toBe('Medora AI');
   });
 
-  it("opens the assistant's front page, and is not shown on it", async () => {
+  it('opens the Medora AI chat directly, and is not shown on it', async () => {
     const view = renderTabs();
     await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), { timeout: 10_000 });
     await openTab(view, 'Discover', 'discover-screen');
@@ -257,10 +264,70 @@ describe('the floating assistant button (2026-12-11)', () => {
       fireEvent.press(view.getByTestId('assistant-fab'));
     });
 
-    await waitFor(() => expect(view.getByTestId('ai-home-screen')).toBeTruthy(), {
+    await waitFor(() => expect(view.getByTestId('ai-chat-screen')).toBeTruthy(), {
       timeout: 10_000,
     });
     expect(view.getByTestId('tab-HomeTab').props.accessibilityState).toEqual({ selected: true });
     await waitFor(() => expect(view.queryByTestId('assistant-fab')).toBeNull());
+    // There is no assistant chooser to land on first.
+    expect(view.queryByTestId('ai-home-screen')).toBeNull();
+    expect(view.queryByTestId('ai-mode-general')).toBeNull();
+    expect(view.queryByTestId('ai-mode-personal')).toBeNull();
+  });
+
+  it('re-aims the AiChat already in the Home stack instead of pushing a second one', async () => {
+    const containerRef = createRef<NavigationContainerRef<ReactNavigation.RootParamList>>();
+    const view = renderTabs({ containerRef });
+    await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), { timeout: 10_000 });
+    const homeStack = () => {
+      const root = containerRef.current?.getRootState();
+      const home = root?.routes.find((r) => r.name === 'HomeTab');
+      return (home?.state?.routes ?? []).map((r) => r.name);
+    };
+
+    // Home → chat → History, then away to another tab.
+    await act(async () => {
+      (containerRef.current as unknown as { navigate: (...a: unknown[]) => void }).navigate(
+        'HomeTab',
+        { screen: 'AiChat' },
+      );
+    });
+    // (`ai-chat-screen` is also the resolving placeholder; History is not.)
+    await waitFor(() => expect(view.getByTestId('ai-history')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    await act(async () => {
+      fireEvent.press(view.getByTestId('ai-history'));
+    });
+    await waitFor(() => expect(view.getByTestId('ai-conversations-screen')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(homeStack()).toEqual(['HomeRoot', 'AiChat', 'AiConversations']);
+    await openTab(view, 'Discover', 'discover-screen');
+
+    await act(async () => {
+      fireEvent.press(view.getByTestId('assistant-fab'));
+    });
+
+    await waitFor(() => expect(view.getByTestId('ai-chat-screen')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(homeStack()).toEqual(['HomeRoot', 'AiChat']);
+  }, 45_000);
+
+  it("opens the Medora AI chat directly from Home's banner", async () => {
+    const view = renderTabs({ underRootStack: true });
+    await waitFor(() => expect(view.getByTestId('home-assistant-card')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+
+    await act(async () => {
+      fireEvent.press(view.getByTestId('home-assistant-card'));
+    });
+
+    await waitFor(() => expect(view.getByTestId('ai-chat-screen')).toBeTruthy(), {
+      timeout: 10_000,
+    });
+    expect(view.queryByTestId('ai-mode-general')).toBeNull();
   });
 });

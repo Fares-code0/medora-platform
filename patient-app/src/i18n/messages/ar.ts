@@ -315,8 +315,6 @@ export const ar: Messages = {
   'nav.title.healthRecords': 'السجلات الصحية',
   'nav.title.tests': 'الفحوصات',
   'nav.title.insurance': 'التأمين',
-  'nav.title.assistantGeneral': 'المساعد الصحي',
-  'nav.title.assistantPersonal': 'مساعد رعايتي',
   'nav.title.notifications': 'الإشعارات',
   'nav.title.notificationPrefs': 'إعدادات الإشعارات',
   'nav.title.privacy': 'بياناتك',
@@ -357,12 +355,13 @@ export const ar: Messages = {
   // The assistant banner — see en.ts for why these four topics.
   'home.assistant.tag': 'ذكاء اصطناعي',
   'home.assistant.cta': 'تحدّث مع مساعد ميدورا الذكي',
+  'home.assistant.a11y': '{title}، {body}',
   'home.assistant.topic.general': 'أسئلة صحية',
   'home.assistant.topic.appointments': 'المواعيد',
   'home.assistant.topic.tests': 'حالة الفحوصات',
   'home.assistant.topic.insurance': 'التأمين',
   // The floating assistant button on the main tabs.
-  'ai.fab.hint': 'يفتح مساعد ميدورا',
+  'ai.fab.hint': 'يفتح مساعد ميدورا الذكي',
   'home.activity.empty.title': 'لم يحدث شيء بعد',
   'home.activity.empty.body': 'ستُدرج هنا المواعيد والنتائج والرسائل فور وصولها.',
   'home.activity.hint': 'يفتح الموعد',
@@ -496,7 +495,7 @@ export const ar: Messages = {
   'link.title': 'ربط سجلّك في المستشفى',
   'link.banner.title': 'اربط سجلّك في المستشفى',
   'link.banner.body':
-    'لتظهر مواعيدك وسجلاتك من المستشفى، يجب أن يربط موظفو ذلك المستشفى حسابك بسجلّك. وحتى ذلك الحين يمكنك البحث عن الأطباء واستخدام «مساعدة طارئة» والمساعد العام.',
+    'لتظهر مواعيدك وسجلاتك من المستشفى، يجب أن يربط موظفو ذلك المستشفى حسابك بسجلّك. وحتى ذلك الحين يمكنك البحث عن الأطباء واستخدام «مساعدة طارئة» ومساعد ميدورا الذكي.',
   'link.banner.action': 'طريقة الربط',
   'link.banner.hint': 'يعرض الخطوات ورمز الربط الخاص بك',
   'link.intro':
@@ -1062,13 +1061,12 @@ export const ar: Messages = {
   // النصوص ذلك بصدق: لا شيء هنا تحية من مساعد ولا جملة مولَّدة ولا وعد
   // بشيء يصل في تاريخ معيّن.
   'ai.disclaimer.body':
-    'يقدّم المساعد الصحي معلومات عامة فقط. وهو برنامج وليس طبيبًا. وهو ليس تشخيصًا، وليس للحالات الطارئة.',
+    'يقدّم مساعد ميدورا الذكي معلومات عامة فقط. وهو برنامج وليس طبيبًا. وهو ليس تشخيصًا، وليس للحالات الطارئة.',
 
-  'ai.home.title': 'مساعد ميدورا',
-  'ai.home.subtitle': 'مساعدان لغرضين مختلفين. اختر ما تحتاج إليه.',
-  'ai.home.entry': 'اطرح سؤالًا صحيًا عامًا، أو اسأل عن مواعيدك وفحوصاتك وتأمينك.',
-  'ai.home.entry.hint': 'يفتح المساعدَين.',
-  'ai.home.safety': 'قبل أن تستخدمه',
+  'ai.home.title': 'مساعد ميدورا الذكي',
+  'ai.home.entry':
+    'اطرح سؤالًا صحيًا عامًا. وإن اخترت ذلك، يستطيع مساعد ميدورا الذكي أن يستعين أيضًا بمواعيدك وفحوصاتك وتأمينك.',
+  'ai.home.entry.hint': 'يفتح مساعد ميدورا الذكي.',
 
   'ai.safety.emergency.title': 'هذا ليس للطوارئ',
   'ai.safety.emergency.body':
@@ -1087,17 +1085,27 @@ export const ar: Messages = {
   'ai.safety.findCare': 'ابحث عن طبيب',
 
   'ai.disclaimer.personal':
-    'يعتمد مساعد الرعاية على مواعيدك وحالة فحوصاتك وتأمينك المسجَّل فقط. ولا يطّلع على نتائجك ولا على سجلك الطبي. وهو ليس تشخيصًا، وليس للحالات الطارئة.',
-  'ai.mode.general.title': 'المساعد الصحي',
-  'ai.mode.general.body': 'معلومات صحية عامة. لا يعرف شيئًا عنك ولا تُعطى له بياناتك أبدًا.',
-  'ai.mode.personal.title': 'مساعد رعايتي',
-  'ai.mode.personal.body':
-    'أسئلة عن مواعيدك أنت وحالة فحوصاتك وتأمينك. لا يطّلع على نتائجك ولا على سجلك الطبي.',
-  'ai.mode.hint': 'يفتح محادثاتك مع هذا المساعد.',
-  'ai.mode.a11y': '{title}، {body}',
-  'ai.mode.separate': 'هذان مساعدان منفصلان، ولكلٍّ منهما محادثاته الخاصة.',
+    'في هذه المحادثة يعتمد مساعد ميدورا الذكي على مواعيدك (التواريخ والأطباء والأقسام والمستشفيات) وفحوصاتك (أسماء الفحوصات والمستشفيات وحالتها، دون النتائج) وتأمينك المسجَّل (الجهة والخطة والصلاحية). ولا يطّلع على نتائجك ولا على سجلك الطبي. وهو ليس تشخيصًا، وليس للحالات الطارئة.',
+  'ai.disclaimer.neutral':
+    'مساعد ميدورا الذكي برنامج وليس طبيبًا. وهو ليس تشخيصًا، وليس للحالات الطارئة.',
+  'ai.personal.control': 'استخدم مواعيدي وفحوصاتي وتأميني',
+  'ai.personal.control.hint':
+    'يطلب منك التأكيد، ثم يبدأ محادثة جديدة يمكنها الاستعانة بمواعيدك وحالة فحوصاتك وتأمينك.',
+  'ai.personal.indicator': 'تستخدم هذه المحادثة مواعيدك وفحوصاتك وتأمينك',
+  'ai.personal.confirm.title': 'هل تريد مشاركة مواعيدك وفحوصاتك وتأمينك؟',
+  'ai.personal.confirm.body':
+    'في محادثة جديدة، سيتمكّن مساعد ميدورا الذكي من الاطلاع على مواعيدك (التواريخ والأطباء والأقسام والمستشفيات) وفحوصاتك (أسماء الفحوصات والمستشفيات وحالتها، دون النتائج) وتأمينك المسجَّل (الجهة والخطة والصلاحية)، ليجيب عن أسئلتك بشأنها. ولا يطّلع على نتائج فحوصاتك ولا على سجلك الطبي. ينطبق هذا على تلك المحادثة فقط، ولا تتغير محادثاتك الأخرى، ويمكنك بدء محادثة عادية في أي وقت.',
+  'ai.personal.confirm.action': 'ابدأ المحادثة بمعلوماتي',
+  'ai.personal.confirm.cancel': 'ليس الآن',
+  'ai.chat.new': 'محادثة جديدة',
+  'ai.chat.new.hint': 'تبدأ محادثة عامة جديدة. وتبقى محادثاتك الأخرى محفوظة.',
+  'ai.chat.history': 'سجل المحادثات',
+  'ai.chat.history.hint': 'يعرض كل محادثاتك مع مساعد ميدورا الذكي.',
+  'ai.conversations.title': 'سجل المحادثات',
+  'ai.conversations.personal': 'تستخدم مواعيدك وفحوصاتك وتأمينك',
+  'ai.conversations.personal.a11y': '{title}. تستخدم مواعيدك وفحوصاتك وتأمينك.',
   'ai.conversations.new': 'محادثة جديدة',
-  'ai.conversations.new.hint': 'تبدأ محادثة جديدة مع هذا المساعد.',
+  'ai.conversations.new.hint': 'تبدأ محادثة عامة جديدة مع مساعد ميدورا الذكي.',
   'ai.conversations.empty.title': 'لا توجد محادثات بعد',
   'ai.conversations.empty.body':
     'ابدأ محادثة لتطرح سؤالًا. تُحفظ المحادثات على خوادمنا لا على هذا الهاتف، ويمكنك حذف أي منها.',
@@ -1111,11 +1119,9 @@ export const ar: Messages = {
   'ai.conversations.delete.failed': 'تعذّر حذف المحادثة. يُرجى المحاولة مرة أخرى.',
   'ai.unavailable.title': 'المساعد غير متاح بعد',
   'ai.unavailable.body':
-    'لم يُفعَّل هذا المساعد في ميدورا بعد، لذلك لا يستطيع الإجابة. ليس هناك خلل في هاتفك أو حسابك، وإعادة المحاولة لن تغيّر شيئًا.',
+    'لم يُفعَّل مساعد ميدورا الذكي بعد، لذلك لا يستطيع الإجابة. ليس هناك خلل في هاتفك أو حسابك، وإعادة المحاولة لن تغيّر شيئًا.',
   'ai.unavailable.instead':
     'لأي أمر يخص صحتك، تواصل مع فريق الرعاية أو احجز موعدًا. وفي حالة الطوارئ، استخدم الزر أدناه.',
-  'ai.chat.title.general': 'المساعد الصحي',
-  'ai.chat.title.personal': 'مساعد رعايتي',
   'ai.chat.empty.general.title': 'اطرح سؤالًا صحيًا عامًا',
   'ai.chat.empty.general.body':
     'يقدّم معلومات عامة فقط. يُرجى عدم كتابة اسمك أو أي بيانات شخصية أخرى.',
@@ -1133,7 +1139,7 @@ export const ar: Messages = {
   'ai.composer.disabledHint': 'المساعد غير متاح بعد، لذلك لا يمكن إرسال شيء.',
 
   'ai.chat.author.you': 'أنت',
-  'ai.chat.author.assistant': 'مساعد ميدورا',
+  'ai.chat.author.assistant': 'مساعد ميدورا الذكي',
   'ai.chat.typing': 'يكتب ردًا',
   'ai.chat.bubble.a11y': 'قال {author}: {body}. {time}',
   'ai.chat.bubble.failedA11y': 'قال {author}: {body}. لم يُرسل.',
@@ -1144,7 +1150,7 @@ export const ar: Messages = {
   'ai.composer.send': 'إرسال',
   'ai.composer.disabled': 'غير متاح بعد',
 
-  'nav.title.assistant': 'المساعد',
+  'nav.title.assistant': 'مساعد ميدورا الذكي',
   'security.section.unlock': 'قفل هذا التطبيق',
   // ── الطوارئ (N-07, W-10) ──────────────────────────────────────────
   //

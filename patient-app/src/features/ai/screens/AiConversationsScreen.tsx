@@ -1,7 +1,7 @@
 import { useState } from 'react';
 
-import { useNavigation, type NavigationProp } from '@react-navigation/native';
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
@@ -19,7 +19,7 @@ import {
 import { NotLinkedNotice } from '@/features/health/components/NotLinkedNotice';
 import { isPatientNotLinked } from '@/features/health/not-linked';
 import { useDateFormat, useT } from '@/i18n';
-import type { HomeStackParamList, RootStackParamList } from '@/navigation/routes';
+import type { HomeStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
 
 import { AiDisclaimer } from '../components/AiDisclaimer';
@@ -28,38 +28,39 @@ import { isAssistantUnavailable } from '../errors';
 import { useAiConversations, useDeleteAiConversation } from '../hooks';
 import type { AiConversationSummary } from '../model/types';
 
-type Props = NativeStackScreenProps<HomeStackParamList, 'AiConversations'>;
-type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
+type AiNavigation = NativeStackNavigationProp<HomeStackParamList>;
 
 /**
- * One assistant's conversations.
+ * Medora AI — history.
  *
- * The list is filtered to the mode the patient came in through: the two
- * assistants keep separate histories and this screen never shows the
- * other's. "New conversation" starts a draft (the conversation is created
- * on the first message, not here), and any existing one can be deleted
- * after a confirmation — a soft delete on the server, so it is gone from
- * this list immediately.
+ * Every conversation the patient has, general and personal in one list,
+ * most recently used first. A personal one carries a small neutral label
+ * saying it uses their appointments, tests and insurance — it is the same
+ * assistant, not a different one. A row, or "New conversation", re-aims
+ * the chat that History was opened from (`popTo`) rather than pushing
+ * another one, so the stack never holds two chats and none is left
+ * mounted underneath. "New conversation" opens an empty general chat (the
+ * conversation is created on the first message, not here), and any
+ * existing one can be deleted after a confirmation — a soft delete on the
+ * server, so it is gone from this list immediately.
  *
- * The three refusals the list route can answer are each shown for what
- * they are, none as a generic failure: 409 `patient_not_linked` (the
- * personal assistant needs a linked account → the link notice), 503 (the
- * assistant is not available yet → the honest notice, with no "new
- * conversation" because nothing could be asked), and anything else (the
- * ordinary error state with Retry).
+ * The refusals the list route can answer are each shown for what they
+ * are, none as a generic failure: 409 `patient_not_linked` (the link
+ * notice), 503 (the assistant is not available yet → the honest notice,
+ * with no "new conversation" because nothing could be asked), and
+ * anything else (the ordinary error state with Retry).
  */
-export function AiConversationsScreen({ route }: Props) {
-  const { mode } = route.params;
+export function AiConversationsScreen() {
   const theme = useTheme();
   const t = useT();
   const toast = useToast();
   const { formatLongDate } = useDateFormat();
   const navigation = useNavigation<AiNavigation>();
-  const conversations = useAiConversations(mode);
+  const conversations = useAiConversations();
   const remove = useDeleteAiConversation();
   const [pendingDelete, setPendingDelete] = useState<AiConversationSummary | null>(null);
 
-  const title = t(mode === 'personal' ? 'ai.mode.personal.title' : 'ai.mode.general.title');
+  const title = t('ai.conversations.title');
   const label = (conversation: AiConversationSummary) =>
     conversation.title ??
     t('ai.conversations.untitled', { date: formatLongDate(conversation.createdAt) });
@@ -84,7 +85,7 @@ export function AiConversationsScreen({ route }: Props) {
   return (
     <View style={[styles.fill, { backgroundColor: theme.colors.background }]}>
       <View style={{ padding: theme.screenGutter, paddingBottom: 0 }}>
-        <AiDisclaimer mode={mode} />
+        <AiDisclaimer mode="neutral" />
       </View>
 
       <Screen
@@ -107,7 +108,7 @@ export function AiConversationsScreen({ route }: Props) {
               icon="plus"
               fullWidth
               hint={t('ai.conversations.new.hint')}
-              onPress={() => navigation.navigate('AiChat', { mode })}
+              onPress={() => navigation.popTo('AiChat', { fresh: true, nonce: Date.now() })}
             />
 
             <AsyncBoundary
@@ -134,14 +135,28 @@ export function AiConversationsScreen({ route }: Props) {
                         testID={`ai-conversation-${conversation.id}`}
                         style={styles.grow}
                         onPress={() =>
-                          navigation.navigate('AiChat', { mode, conversationId: conversation.id })
+                          navigation.popTo('AiChat', {
+                            conversationId: conversation.id,
+                            mode: conversation.mode,
+                          })
                         }
-                        accessibilityLabel={label(conversation)}
+                        accessibilityLabel={
+                          conversation.mode === 'personal'
+                            ? t('ai.conversations.personal.a11y', {
+                                title: isolate(label(conversation)),
+                              })
+                            : label(conversation)
+                        }
                         accessibilityHint={t('ai.conversations.open.hint')}
                       >
                         <Text variant="bodyStrong" numberOfLines={2}>
                           {label(conversation)}
                         </Text>
+                        {conversation.mode === 'personal' ? (
+                          <Text variant="caption" color="textTertiary">
+                            {t('ai.conversations.personal')}
+                          </Text>
+                        ) : null}
                       </Card>
                       <Button
                         testID={`ai-conversation-delete-${conversation.id}`}

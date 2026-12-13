@@ -163,16 +163,15 @@ describe('the AI conversation delete hint isolates the title', () => {
     jest
       .spyOn(aiService, 'listConversations')
       .mockResolvedValue([
-        { id: 'c1', mode: 'personal', title, createdAt: '2026-11-01T00:00:00Z' },
+        {
+          id: 'c1',
+          mode: 'personal',
+          title,
+          createdAt: '2026-11-01T00:00:00Z',
+          updatedAt: '2026-11-01T00:00:00Z',
+        },
       ]);
-    return renderWithProviders(
-      <AiConversationsScreen
-        {...({ route: { params: { mode: 'personal' } } } as unknown as ComponentProps<
-          typeof AiConversationsScreen
-        >)}
-      />,
-      { locale },
-    );
+    return renderWithProviders(<AiConversationsScreen />, { locale });
   }
 
   it('isolates an Arabic title inside the English UI', async () => {

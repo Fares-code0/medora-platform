@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
+
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createKeyFactory } from '@/api/query-keys';
 
-import type { AiMode } from './model/types';
+import type { AiConversationMode, AiConversationSummary } from './model/types';
 import { aiService } from './service';
 
 /**
@@ -16,12 +18,76 @@ import { aiService } from './service';
  */
 export const aiKeys = createKeyFactory('ai-conversations');
 
-/** The caller's conversations in ONE mode — the two lists are never merged. */
-export function useAiConversations(mode: AiMode) {
+/** When a conversation was last used, as a sortable number (0 when unreadable). */
+function lastUsed(conversation: AiConversationSummary): number {
+  const at = Date.parse(conversation.updatedAt);
+  if (!Number.isNaN(at)) return at;
+  const created = Date.parse(conversation.createdAt);
+  return Number.isNaN(created) ? 0 : created;
+}
+
+/**
+ * Most recently used first (`updatedAt`, falling back to `createdAt`).
+ * The server's order is not relied on, and both modes share one list.
+ */
+export function mostRecentFirst(
+  conversations: readonly AiConversationSummary[],
+): readonly AiConversationSummary[] {
+  return [...conversations].sort((a, b) => lastUsed(b) - lastUsed(a));
+}
+
+/** All of the caller's conversations, general and personal, most recently used first. */
+export function useAiConversations() {
   return useQuery({
-    queryKey: aiKeys.list({ mode }),
-    queryFn: async () => (await aiService.listConversations()).filter((c) => c.mode === mode),
+    queryKey: aiKeys.list({}),
+    queryFn: async () => mostRecentFirst(await aiService.listConversations()),
   });
+}
+
+/**
+ * Which conversation opening Medora AI should resume: the one used most
+ * recently, of either mode — or none, and then an empty general chat opens.
+ *
+ * It answers once, when the list has been read (or has failed — a 503 or
+ * an unlinked account is met where a message is sent, not here), and then
+ * keeps that answer: a later refetch of the list, such as the one a first
+ * message triggers, must not move a patient who is mid-conversation.
+ * `retry: false` because this blocks the first paint of the chat; a failed
+ * look-up opens an empty chat rather than making the patient wait.
+ */
+export function useResumeConversation(enabled: boolean): {
+  readonly ready: boolean;
+  readonly conversationId: string | undefined;
+  /** The resumed conversation's mode, known from the list before its detail loads. */
+  readonly mode: AiConversationMode | undefined;
+} {
+  const query = useQuery({
+    queryKey: aiKeys.list({}),
+    queryFn: async () => mostRecentFirst(await aiService.listConversations()),
+    enabled,
+    retry: false,
+    refetchOnMount: 'always',
+  });
+  const [resolved, setResolved] = useState<{
+    readonly id: string | undefined;
+    readonly mode: AiConversationMode | undefined;
+  } | null>(null);
+  const settled = enabled && query.status !== 'pending' && !query.isFetching;
+  const newest = query.data?.[0]?.id;
+  const newestMode = query.data?.[0]?.mode;
+
+  useEffect(() => {
+    if (!enabled) {
+      // The answer belongs to one request to open the assistant. A later
+      // request (another tab's button, after a chat was used) asks again.
+      setResolved(null);
+      return;
+    }
+    if (settled) setResolved((current) => current ?? { id: newest, mode: newestMode });
+  }, [enabled, settled, newest, newestMode]);
+
+  if (!enabled) return { ready: true, conversationId: undefined, mode: undefined };
+  return { ready: resolved !== null, conversationId: resolved?.id, mode: resolved?.mode };
 }
 
 export function useAiConversation(id: string | undefined) {

@@ -365,8 +365,6 @@ export const en = {
   'nav.title.healthRecords': 'Health records',
   'nav.title.tests': 'Tests',
   'nav.title.insurance': 'Insurance',
-  'nav.title.assistantGeneral': 'Health assistant',
-  'nav.title.assistantPersonal': 'My care assistant',
   'nav.title.notifications': 'Notifications',
   'nav.title.notificationPrefs': 'Notification settings',
   'nav.title.privacy': 'Your data',
@@ -404,18 +402,19 @@ export const en = {
   'home.header.notifications.hint': 'Opens your notifications',
   'home.header.settings': 'Profile and settings',
   'home.header.settings.hint': 'Opens your profile and settings',
-  // The assistant banner. The topics are what the two assistants are
-  // documented to cover (ADR-050): general questions, and the patient's
-  // own appointments, test status and insurance — never results, never
-  // the record, so neither is offered here.
+  // The assistant banner. The topics are what Medora AI is documented to
+  // cover (ADR-050): general questions, and — only if the patient opts in
+  // — their own appointments, test status and insurance. Never results,
+  // never the record, so neither is offered here.
   'home.assistant.tag': 'AI',
   'home.assistant.cta': 'Chat with Medora AI',
+  'home.assistant.a11y': '{title}. {body}',
   'home.assistant.topic.general': 'Health questions',
   'home.assistant.topic.appointments': 'Appointments',
   'home.assistant.topic.tests': 'Test status',
   'home.assistant.topic.insurance': 'Insurance',
   // The floating assistant button on the main tabs.
-  'ai.fab.hint': 'Opens the Medora Assistant',
+  'ai.fab.hint': 'Opens Medora AI',
   'home.activity.empty.title': 'Nothing has happened yet',
   'home.activity.empty.body':
     'Appointments, results and messages will be listed here as they arrive.',
@@ -559,7 +558,7 @@ export const en = {
   'link.title': 'Link your hospital record',
   'link.banner.title': 'Link your hospital record',
   'link.banner.body':
-    'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors, use Emergency help and the general assistant.',
+    'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors, use Emergency help and Medora AI.',
   'link.banner.action': 'How to link',
   'link.banner.hint': 'Opens the steps and your linking code',
   'link.intro':
@@ -1168,9 +1167,10 @@ export const en = {
   'biometric.setting.password': 'You can always sign in with your password instead.',
   // ── The assistant (ADR-050) ────────────────────────────────────────
   //
-  // Two assistants: a general health assistant that is given no patient
-  // data, and a personal care assistant grounded in the patient's own
-  // appointments, test STATUS and insurance — never results or records.
+  // One assistant, "Medora AI". A chat is general by default and is given
+  // no patient data; a personal chat, started only by the patient's
+  // opt-in, is grounded in their own appointments, test STATUS and
+  // insurance — never results or records.
   // The server answers 503 until a provider is configured, and the copy
   // below says so honestly: nothing here is a greeting from an assistant,
   // a generated sentence, or a promise that something is arriving on a
@@ -1180,14 +1180,12 @@ export const en = {
   // (see this file's header): they say what Medora is not, which is
   // product and legal copy.
   'ai.disclaimer.body':
-    'The health assistant gives general information only. It is software, not a doctor. It is not a diagnosis, and it is not for emergencies.',
+    'Medora AI gives general information only. It is software, not a doctor. It is not a diagnosis, and it is not for emergencies.',
 
-  'ai.home.title': 'Medora Assistant',
-  'ai.home.subtitle': 'Two assistants, for two different things. Choose the one you need.',
+  'ai.home.title': 'Medora AI',
   'ai.home.entry':
-    'Ask a general health question, or ask about your own appointments, tests and insurance.',
-  'ai.home.entry.hint': 'Opens the two assistants.',
-  'ai.home.safety': 'Before you use it',
+    'Ask a general health question. If you choose, Medora AI can also use your appointments, tests and insurance.',
+  'ai.home.entry.hint': 'Opens Medora AI.',
 
   'ai.safety.emergency.title': 'This is not for emergencies',
   'ai.safety.emergency.body':
@@ -1206,18 +1204,31 @@ export const en = {
   'ai.safety.findCare': 'Find a doctor',
 
   'ai.disclaimer.personal':
-    'The care assistant uses only your appointments, the status of your tests and your insurance on file. It does not see your results or your medical record. It is not a diagnosis, and it is not for emergencies.',
-  'ai.mode.general.title': 'Health assistant',
-  'ai.mode.general.body':
-    'General health information. It knows nothing about you and is never given your details.',
-  'ai.mode.personal.title': 'My care assistant',
-  'ai.mode.personal.body':
-    'Questions about your own appointments, the status of your tests and your insurance. It does not see your results or your medical record.',
-  'ai.mode.hint': 'Opens your conversations with this assistant.',
-  'ai.mode.a11y': '{title}. {body}',
-  'ai.mode.separate': 'These are two separate assistants. Each keeps its own conversations.',
+    'In this conversation Medora AI uses your appointments (dates, doctors, departments, hospitals), your tests (names, hospitals and progress, not results) and your insurance on file (provider, plan, validity). It does not see your results or your medical record. It is not a diagnosis, and it is not for emergencies.',
+  // Where no one conversation is in view (History, or a conversation whose
+  // kind is not known yet): what Medora AI is not, and nothing about data.
+  'ai.disclaimer.neutral':
+    'Medora AI is software, not a doctor. It is not a diagnosis, and it is not for emergencies.',
+  // The opt-in to personal data (a general chat is the default). The
+  // confirmation names what is shared and that it is this conversation only.
+  'ai.personal.control': 'Use my appointments, tests & insurance',
+  'ai.personal.control.hint':
+    'Asks you to confirm, then starts a new chat that can use your appointments, test status and insurance.',
+  'ai.personal.indicator': 'This chat uses your appointments, tests & insurance',
+  'ai.personal.confirm.title': 'Share your appointments, tests and insurance?',
+  'ai.personal.confirm.body':
+    'In a new chat, Medora AI will be able to see your appointments (dates, doctors, departments, hospitals), your tests (test names, hospitals and progress, not results) and your insurance on file (provider, plan, validity), so it can answer questions about them. It does not see your test results or your medical record. This applies to that chat only. Your other chats are not changed, and you can start a regular chat at any time.',
+  'ai.personal.confirm.action': 'Start chat with my information',
+  'ai.personal.confirm.cancel': 'Not now',
+  'ai.chat.new': 'New chat',
+  'ai.chat.new.hint': 'Starts a new general chat. Your other conversations are kept.',
+  'ai.chat.history': 'History',
+  'ai.chat.history.hint': 'Shows all of your Medora AI conversations.',
+  'ai.conversations.title': 'Chat history',
+  'ai.conversations.personal': 'Uses your appointments, tests & insurance',
+  'ai.conversations.personal.a11y': '{title}. Uses your appointments, tests and insurance.',
   'ai.conversations.new': 'New conversation',
-  'ai.conversations.new.hint': 'Starts a new conversation with this assistant.',
+  'ai.conversations.new.hint': 'Starts a new general chat with Medora AI.',
   'ai.conversations.empty.title': 'No conversations yet',
   'ai.conversations.empty.body':
     'Start one to ask a question. Conversations are kept on our servers, not on this phone, and you can delete any of them.',
@@ -1231,11 +1242,9 @@ export const en = {
   'ai.conversations.delete.failed': 'The conversation could not be deleted. Please try again.',
   'ai.unavailable.title': 'The assistant is not available yet',
   'ai.unavailable.body':
-    'This assistant has not been switched on for Medora yet, so it cannot answer. Nothing is wrong with your phone or your account, and trying again will not change it.',
+    'Medora AI has not been switched on yet, so it cannot answer. Nothing is wrong with your phone or your account, and trying again will not change it.',
   'ai.unavailable.instead':
     'For anything about your health, contact your care team or book an appointment. For an emergency, use the button below.',
-  'ai.chat.title.general': 'Health assistant',
-  'ai.chat.title.personal': 'My care assistant',
   'ai.chat.empty.general.title': 'Ask a general health question',
   'ai.chat.empty.general.body':
     'It gives general information only. Please do not type your name or other personal details.',
@@ -1254,7 +1263,7 @@ export const en = {
   'ai.composer.disabledHint': 'The assistant is not available yet, so nothing can be sent.',
 
   'ai.chat.author.you': 'You',
-  'ai.chat.author.assistant': 'Medora Assistant',
+  'ai.chat.author.assistant': 'Medora AI',
   'ai.chat.typing': 'Writing a reply',
   'ai.chat.bubble.a11y': '{author} said: {body}. {time}',
   'ai.chat.bubble.failedA11y': '{author} said: {body}. Not sent.',
@@ -1268,7 +1277,7 @@ export const en = {
   // The intake vocabulary. Plain descriptions, not clinical terms — the
   // point of the screen is that a patient can say what they notice.
 
-  'nav.title.assistant': 'Assistant',
+  'nav.title.assistant': 'Medora AI',
   'security.section.unlock': 'Unlocking this app',
   // ── Emergency (N-07, W-10) ────────────────────────────────────────
   //
