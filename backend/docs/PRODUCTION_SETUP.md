@@ -594,7 +594,7 @@ set in production.
 
 ## 5. Database transport TLS (#342)
 
-Every PostgreSQL connection the API opens is encrypted and verified in production and staging. That covers the application pool, the audit-retention CLI and the re-encryption lock.
+Every PostgreSQL connection is encrypted and verified in production and staging, under **one policy**: the application pool, the audit-retention CLI, the re-encryption lock **and the Prisma CLI that runs migrations** (`db:deploy`, `db:status`, `db:check`).
 
 | Variable | Production / staging | Local / CI |
 |---|---|---|
@@ -625,7 +625,25 @@ Every PostgreSQL connection the API opens is encrypted and verified in productio
   - a server that declines TLS ("does not support SSL").
 
   There is no plaintext fallback. The messages name the variable or the TLS reason, never the URL or its password.
-- **Not covered by these variables:** the operator's migration connection (`npm run db:deploy`, the Prisma CLI) uses its own owner URL. Configure TLS verification there per Prisma's connection-string options.
+- **Migrations (the Prisma CLI):**
+  - The CLI reads the same `DATABASE_SSL_MODE` and `DATABASE_SSL_CA_FILE`, through `prisma.config.ts`.
+  - It does not use node-postgres. Its engine reads TLS from the URL, in its own vocabulary, which was measured against a TLS-only PostgreSQL 19:
+    - `sslmode=require` alone encrypts **without verifying**;
+    - `sslaccept=accept_invalid_certs` turns verification off;
+    - the libpq spelling `sslmode=verify-full&sslrootcert=…` is **silently not honoured**: an untrusted certificate and a wrong host both connect.
+  - So with `verify-full`, `prisma.config.ts` removes every TLS parameter from the URL. It appends the engine's verifying form, `sslmode=require&sslcert=<CA, absolute>&sslaccept=strict`, which checks both the chain and the host.
+  - In production and staging every CLI command **refuses to start**, before connecting, unless:
+    - `DATABASE_SSL_MODE=verify-full`;
+    - the CA file is set and readable;
+    - neither `DATABASE_URL` nor `SHADOW_DATABASE_URL` carries a TLS parameter.
+
+    Set `APP_ENV` to the target environment when running `db:deploy`.
+  - The operator runs migrations with the **owner** URL in `DATABASE_URL` and the same two TLS variables:
+
+    ```bash
+    APP_ENV=production DATABASE_SSL_MODE=verify-full DATABASE_SSL_CA_FILE=/run/secrets/medora-db-ca.pem       DATABASE_URL='postgresql://<owner>@<host>:5432/<db>?schema=public'       PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm run db:deploy
+    ```
+  - **A CLI failure** is `P1011 Error opening a TLS connection: …` (untrusted certificate, host mismatch), or a `DatabaseTlsError` naming the setting. Neither ever shows the URL or the password.
 
 ## Evidence
 

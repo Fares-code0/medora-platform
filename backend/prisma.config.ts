@@ -1,6 +1,8 @@
 import 'dotenv/config';
 import { defineConfig } from 'prisma/config';
 
+import { prismaCliDatasource } from './src/config/database-tls';
+
 /**
  * Prisma CLI configuration (RM M4.1).
  *
@@ -14,9 +16,15 @@ import { defineConfig } from 'prisma/config';
  * history to detect drift. Prisma creates one automatically when the
  * user may `CREATEDB`; naming it explicitly means CI works with a role
  * that may not, and keeps the shadow off the development database.
+ *
+ * #342: migrations follow the application's TLS policy. With
+ * DATABASE_SSL_MODE=verify-full the URLs are rewritten to the Prisma engine's
+ * verifying form (CA from DATABASE_SSL_CA_FILE, hostname checked), and any TLS
+ * parameter in the URL is removed so it cannot weaken that; production and
+ * staging refuse to run a CLI command otherwise (`prismaCliDatasource`). With
+ * the default `disable` the URLs are used as before (local development, CI).
  */
-const url = process.env['DATABASE_URL'];
-const shadowDatabaseUrl = process.env['SHADOW_DATABASE_URL'];
+const { url, shadowDatabaseUrl } = prismaCliDatasource(process.env);
 
 export default defineConfig({
   schema: 'prisma/schema',

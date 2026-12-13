@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type AddressInfo, type Server, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   databaseConnectionTls,
   DatabaseTlsError,
+  prismaCliDatasource,
+  prismaCliUrl,
   readCa,
   stripTlsParams,
   urlTlsParams,
@@ -118,9 +120,14 @@ describe('connection-string TLS parameters', () => {
     expect(stripped).toContain('u:secret@db.example:5432/medora');
   });
 
-  it('covers every parameter pg-connection-string turns into TLS settings', () => {
+  it('covers every parameter pg-connection-string or the Prisma engine turns into TLS settings', () => {
     expect([...URL_TLS_PARAMS].sort()).toEqual(
-      ['ssl', 'sslcert', 'sslkey', 'sslmode', 'sslnegotiation', 'sslrootcert', 'uselibpqcompat'].sort(),
+      [
+        // pg-connection-string
+        'ssl', 'sslcert', 'sslkey', 'sslmode', 'sslnegotiation', 'sslrootcert', 'uselibpqcompat',
+        // the Prisma CLI's schema engine
+        'sslaccept', 'sslidentity', 'sslpassword',
+      ].sort(),
     );
   });
 });
@@ -262,5 +269,94 @@ describe('on the wire (real pg client, SSLRequest + TLS)', () => {
     } finally {
       fake.server.close();
     }
+  });
+});
+
+describe('the Prisma CLI (migrations) URL, same policy (#342)', () => {
+  it('disable leaves the URL exactly as it is', () => {
+    const url = 'postgresql://u:p@localhost:5432/db?schema=public';
+    expect(prismaCliUrl({ DATABASE_URL: url, DATABASE_SSL_MODE: 'disable' })).toBe(url);
+  });
+
+  it("verify-full rewrites to the engine's verifying form and drops every TLS override", () => {
+    const out = prismaCliUrl(
+      env('postgresql://u:p@db.example:5432/db?schema=public&sslmode=disable&sslaccept=accept_invalid_certs&sslrootcert=/x', file('trusted-ca.pem')),
+    );
+    const parsed = new URL(out);
+    expect(parsed.searchParams.get('schema')).toBe('public');
+    expect(parsed.searchParams.get('sslmode')).toBe('require');
+    expect(parsed.searchParams.get('sslaccept')).toBe('strict');
+    expect(parsed.searchParams.get('sslcert')).toBe(file('trusted-ca.pem'));
+    expect(parsed.searchParams.getAll('sslmode')).toHaveLength(1);
+    expect(parsed.searchParams.has('sslrootcert')).toBe(false);
+  });
+
+  it('makes a relative CA path absolute and encodes spaces as %20, never +', () => {
+    mkdirSync(join(dir, 'with space'), { recursive: true });
+    const absolute = join(dir, 'with space', 'ca.pem');
+    writeFileSync(absolute, readFileSync(file('trusted-ca.pem')));
+    const out = prismaCliUrl(env('postgresql://u:p@db.example/db', join('with space', 'ca.pem')), undefined, dir);
+    expect(out).toContain(`sslcert=${encodeURIComponent(absolute)}`);
+    expect(out).toMatch(/sslcert=[^&]*%20/);
+    expect(out).not.toMatch(/sslcert=[^&]*\+/);
+    // Prisma decodes it back to the real path.
+    expect(new URL(out).searchParams.get('sslcert')).toBe(absolute);
+  });
+
+  it.each([
+    ['production', { DATABASE_SSL_MODE: 'disable' }, /must be verify-full in production/],
+    ['staging', {}, /must be verify-full in staging/],
+    ['production', { DATABASE_SSL_MODE: 'verify-full', DATABASE_SSL_CA_FILE: undefined }, /DATABASE_SSL_CA_FILE is required in production/],
+    ['production', { DATABASE_SSL_MODE: 'verify-full', DATABASE_SSL_CA_FILE: 'Z:/nowhere/ca.pem' }, /could not be read/],
+    [
+      'staging',
+      { DATABASE_SSL_MODE: 'verify-full', DATABASE_URL: 'postgresql://u:pw-SECRET@db.example/db?sslmode=no-verify' },
+      /DATABASE_URL must not carry TLS parameters \(sslmode\) in staging/,
+    ],
+    [
+      'production',
+      { DATABASE_SSL_MODE: 'verify-full', SHADOW_DATABASE_URL: 'postgresql://u:pw-SECRET@db.example/shadow?sslaccept=accept_invalid_certs' },
+      /SHADOW_DATABASE_URL must not carry TLS parameters \(sslaccept\)/,
+    ],
+  ] as const)('%s refuses to migrate without verified TLS (%j), secret-free', (appEnv, overrides, message) => {
+    const run = () =>
+      prismaCliDatasource({
+        APP_ENV: appEnv,
+        DATABASE_URL: 'postgresql://u:pw-SECRET@db.example/db',
+        DATABASE_SSL_CA_FILE: file('trusted-ca.pem'),
+        ...overrides,
+      });
+    expect(run).toThrow(DatabaseTlsError);
+    expect(run).toThrow(message);
+    try {
+      run();
+    } catch (error) {
+      expect((error as Error).message).not.toContain('pw-SECRET');
+      expect((error as Error).message).not.toContain('db.example');
+    }
+  });
+
+  it('production with verified TLS migrates through the rewritten URLs (main and shadow)', () => {
+    const out = prismaCliDatasource({
+      APP_ENV: 'production',
+      DATABASE_URL: 'postgresql://u:p@db.example/db',
+      SHADOW_DATABASE_URL: 'postgresql://u:p@db.example/shadow',
+      DATABASE_SSL_MODE: 'verify-full',
+      DATABASE_SSL_CA_FILE: file('trusted-ca.pem'),
+    });
+    expect(new URL(out.url ?? '').searchParams.get('sslaccept')).toBe('strict');
+    expect(new URL(out.shadowDatabaseUrl ?? '').searchParams.get('sslaccept')).toBe('strict');
+  });
+
+  it('refuses an unknown DATABASE_SSL_MODE in any environment', () => {
+    expect(() => prismaCliDatasource({ DATABASE_URL: 'postgresql://u:p@db/x', DATABASE_SSL_MODE: 'prefer' })).toThrow(
+      /must be one of disable, verify-full/,
+    );
+  });
+
+  it('outside production and staging, the default leaves the CLI URLs unchanged', () => {
+    expect(prismaCliDatasource({ APP_ENV: 'test', DATABASE_URL: 'postgresql://u:p@localhost/x?sslmode=disable' })).toEqual({
+      url: 'postgresql://u:p@localhost/x?sslmode=disable',
+    });
   });
 });

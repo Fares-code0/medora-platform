@@ -84,6 +84,8 @@ functions with a pinned `search_path = pg_catalog, public` and schema-qualified 
 ## 5. Deployment requirements (operations)
 
 1. Run `db:deploy` as the owner role, then the template (tokens replaced) as the owner role.
+   In production and staging `db:deploy` requires verified TLS: `APP_ENV`, `DATABASE_SSL_MODE=verify-full` and
+   `DATABASE_SSL_CA_FILE` set, and no TLS parameter in the URL (#342, `backend/docs/PRODUCTION_SETUP.md` §5).
 2. Set the runtime role's `LOGIN PASSWORD` through the secret channel; never commit it.
 3. Point the application's `DATABASE_URL` at the runtime role; keep migrations and seeds on the owner
    role. Provision the audit maintenance role from `provision-audit-maintenance-role.sql`, give its
