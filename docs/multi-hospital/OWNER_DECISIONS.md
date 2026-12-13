@@ -595,3 +595,23 @@ The Product Owner explicitly resolved the remaining scope question in #56:
 **Status:** the owner decision is answered. #56 remains open for the remaining technical isolation work and verification.
 
 **Implementation boundary:** this policy record does not authorize code, schema, migrations, RLS, grants, backfill, API, routes, UI, merge, or deployment.
+
+### Medical-record list history — soft delete, per the clinical data retention policy (#278; 2026-12-13)
+
+The Product Owner directed (2026-12-13) that #278 follow the **existing clinical data retention policy**. That supersedes the "option B" choice made earlier the same day (PR #344, not merged). The policy:
+
+- Clinical and medical data is not permanently hard-deleted during normal application operations.
+- Replaced or removed clinical data remains historically recoverable.
+- Soft deletion removes a record from active views.
+- Retention respects legal and medical requirements, and legal holds prevent deletion.
+- `record_versions` may supplement traceability, but never justifies permanently deleting the underlying rows.
+
+**Applied to #278:**
+- Replacing a medical record's **treatment plan** or **diagnoses** soft-deletes the previous rows (`deleted_at`) and inserts the new ones, in one transaction.
+- `record_diagnoses` gained `deleted_at`, and its uniques became partial on live rows (migration `20261213100000`).
+- Both tables carry a `*_no_hard_delete` RESTRICTIVE DELETE policy, as the clinical roots do (`20261205110100`).
+- Active views read live rows only.
+- The record version row also keeps each changed list's before and after, for the history API. It supplements the preserved rows and does not replace them.
+
+**Implementation boundary:** no deployment; the migration has been tested on disposable databases only.
+

@@ -108,6 +108,9 @@ model RecordDiagnosis {
   isPrimary  Boolean  @default(false) @map("is_primary")
   recordedBy String?  @map("recorded_by") @db.Uuid
   recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(3)
+  /// Set when an edit replaces the record's diagnoses (#278): the row leaves
+  /// active views but is never hard-deleted (clinical data retention policy).
+  deletedAt  DateTime? @map("deleted_at") @db.Timestamptz(3)
 
   record   MedicalRecord @relation(fields: [recordId], references: [id], onDelete: Cascade)
   /// RESTRICT: an ICD concept in use cannot leave the catalogue, or
@@ -115,9 +118,9 @@ model RecordDiagnosis {
   icdCode  IcdCode       @relation(fields: [icdCodeId], references: [id], onDelete: Restrict)
   recorder User?         @relation("DiagnosisRecordedBy", fields: [recordedBy], references: [id], onDelete: SetNull)
 
-  @@unique([recordId, icdCodeId])
+  @@unique([recordId, icdCodeId], where: raw("deleted_at IS NULL"), map: "record_diagnoses_record_id_icd_code_id_key")
   @@index([icdCodeId])
-  @@unique([recordId], where: raw("is_primary"), map: "record_diagnoses_one_primary")
+  @@unique([recordId], where: raw("is_primary AND deleted_at IS NULL"), map: "record_diagnoses_one_primary")
   @@map("record_diagnoses")
 }
 
