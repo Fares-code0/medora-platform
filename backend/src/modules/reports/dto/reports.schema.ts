@@ -7,7 +7,13 @@
 
 import { z } from 'zod';
 
-import { REPORT_CATEGORY_VALUES, REPORT_RANGE_VALUES, isoDate } from './analytics.schema';
+import {
+  CUSTOM_RANGE_CAP_ISSUE,
+  REPORT_CATEGORY_VALUES,
+  REPORT_RANGE_VALUES,
+  customRangeWithinCap,
+  isoDate,
+} from './analytics.schema';
 
 /**
  * `ReportFilters`, stored whole as JSONB.
@@ -98,6 +104,7 @@ export const exportSchema = z
   .refine((value) => value.from === undefined || value.to === undefined || value.from <= value.to, {
     message: '`from` must not be after `to`',
     path: ['from'],
-  });
+  })
+  .refine(customRangeWithinCap, CUSTOM_RANGE_CAP_ISSUE);
 
 export type ExportBody = z.infer<typeof exportSchema>;

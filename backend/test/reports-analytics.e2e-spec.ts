@@ -312,6 +312,25 @@ describe('range, comparison and filters', () => {
     ).expect(422);
   });
 
+  it('caps a custom range at 366 days, both dates included (#273): 422 on `to`', async () => {
+    const over = await get(
+      busyToken,
+      `${ANALYTICS}?category=appointments&range=custom&from=2025-01-01&to=2026-01-02`,
+    ).expect(422);
+    expect(errorBody(over).fieldErrors).toHaveProperty(['to']);
+    await get(busyToken, `${ANALYTICS}?category=appointments&range=custom&from=2025-01-01&to=2026-01-01`).expect(200);
+
+    const insights = await get(busyToken, `${INSIGHTS}?range=custom&from=0001-01-01&to=9999-12-31`).expect(422);
+    expect(errorBody(insights).fieldErrors).toHaveProperty(['to']);
+
+    const exported = await request(harness.server)
+      .post(EXPORT)
+      .set(as(busyToken))
+      .send({ category: 'appointments', format: 'csv', range: 'custom', from: '2025-01-01', to: '2026-01-02' });
+    expect(exported.status).toBe(422);
+    expect(errorBody(exported).fieldErrors).toHaveProperty(['to']);
+  });
+
   it('refuses a malformed date', async () => {
     await get(
       busyToken,

@@ -1,0 +1,63 @@
+/**
+ * #273 — the custom report range is capped at 366 days, both picked dates
+ * included (owner decision, 2026-12-13), on every route that resolves
+ * `from`/`to` into a snapshot window: analytics, insights and CSV export.
+ */
+import { describe, expect, it } from 'vitest';
+
+import {
+  MAX_CUSTOM_RANGE_DAYS,
+  analyticsQuerySchema,
+  customRangeWithinCap,
+  insightsQuerySchema,
+} from './analytics.schema';
+import { exportSchema } from './reports.schema';
+
+describe('custom range cap (#273)', () => {
+  it('is 366 days', () => {
+    expect(MAX_CUSTOM_RANGE_DAYS).toBe(366);
+  });
+
+  it('counts both picked dates: 366 days pass, 367 do not', () => {
+    expect(customRangeWithinCap({ from: '2025-01-01', to: '2026-01-01' })).toBe(true); // 366
+    expect(customRangeWithinCap({ from: '2025-01-01', to: '2026-01-02' })).toBe(false); // 367
+    expect(customRangeWithinCap({ from: '2024-01-01', to: '2024-12-31' })).toBe(true); // a leap year
+    expect(customRangeWithinCap({ from: '2026-12-13', to: '2026-12-13' })).toBe(true); // one day
+    expect(customRangeWithinCap({ from: '0001-01-01', to: '9999-12-31' })).toBe(false); // the issue's example
+  });
+
+  it('leaves a missing bound and a reversed range to the other rules', () => {
+    expect(customRangeWithinCap({})).toBe(true);
+    expect(customRangeWithinCap({ from: '2020-01-01' })).toBe(true);
+    expect(customRangeWithinCap({ from: '2026-12-31', to: '2020-01-01' })).toBe(true);
+  });
+
+  const cases = [
+    ['analytics', analyticsQuerySchema, { category: 'appointments', range: 'custom' }],
+    ['insights', insightsQuerySchema, { range: 'custom' }],
+    ['export', exportSchema, { category: 'appointments', format: 'csv', range: 'custom' }],
+  ] as const;
+
+  for (const [name, schema, base] of cases) {
+    it(`${name}: refuses 367 days on \`to\`, accepts 366, and leaves presets alone`, () => {
+      const over = schema.safeParse({ ...base, from: '2025-01-01', to: '2026-01-02' });
+      expect(over.success).toBe(false);
+      expect(over.error?.issues.map((issue) => [issue.path.join('.'), issue.message])).toEqual([
+        ['to', 'A custom range may span at most 366 days'],
+      ]);
+
+      expect(schema.safeParse({ ...base, from: '2025-01-01', to: '2026-01-01' }).success).toBe(true);
+      expect(schema.safeParse({ ...base, range: 'year' }).success).toBe(true);
+    });
+  }
+
+  it('a reversed range still gets only the order message', () => {
+    const reversed = analyticsQuerySchema.safeParse({
+      category: 'appointments',
+      range: 'custom',
+      from: '2026-12-31',
+      to: '2020-01-01',
+    });
+    expect(reversed.error?.issues.map((issue) => issue.message)).toEqual(['`from` must not be after `to`']);
+  });
+});
