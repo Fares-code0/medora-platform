@@ -286,6 +286,47 @@ describe('LiveRoomsSection in the hospital scope without the department list', (
       }),
     );
   });
+
+  // A room name is unique within its hospital: the server answers a duplicate
+  // with 409 (`roomNameConflict`, directory.service.ts), never a 500 (#268).
+  it('reports a duplicate name with the server’s 409, keeps the draft and re-reads the list', async () => {
+    const api = stubApi({
+      ...REFUSED,
+      'GET /administration/rooms': () => envelope([row(), row({ id: 'r2', name: 'Room 102' })]),
+      'PATCH /administration/rooms/r1': () =>
+        json(
+          { code: 'conflict', detail: 'A room with that name already exists at this hospital' },
+          409,
+        ),
+    });
+    renderSection('hospital');
+    await screen.findByText(/Rooms cannot be added here yet/, {}, LOAD);
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Room 101' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Edit room' });
+    const name = within(drawer).getByLabelText(/Room name/);
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Room 102');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({
+        variant: 'error',
+        title: 'Could not save the room',
+        description: 'A room with that name already exists at this hospital.',
+      }),
+    );
+    // No success was claimed, and nothing typed was lost.
+    expect(toast).not.toHaveBeenCalledWith(expect.objectContaining({ variant: 'success' }));
+    expect(within(drawer).getByLabelText(/Room name/)).toHaveValue('Room 102');
+    // A failure does not prove nothing was stored: the list is read again.
+    await waitFor(() =>
+      expect(
+        api.requests.filter(
+          (request) => request.method === 'GET' && request.path === '/administration/rooms',
+        ).length,
+      ).toBeGreaterThanOrEqual(2),
+    );
+  });
 });
 
 /**
