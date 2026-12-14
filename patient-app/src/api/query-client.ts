@@ -1,5 +1,6 @@
 import { onlineManager, QueryClient } from '@tanstack/react-query';
 
+import { clearAllDrafts } from '@/drafts/draft-store';
 import { isApiError } from '@/types/api';
 
 import { abortAllAiTurns } from './ai-turns';
@@ -110,6 +111,7 @@ export function createQueryClient(): QueryClient {
  * Removes every cached byte of PHI.
  *
  * Called on logout, on a failed refresh, and on the background timeout.
+ * It also empties the in-memory drafts (`drafts/draft-store.ts`).
  * It removes the listed domains explicitly *and then* clears the whole
  * cache — the explicit pass is what makes the guarantee testable per
  * domain, the clear is what covers a domain someone forgot to list.
@@ -122,6 +124,8 @@ export function clearPhiCache(client: QueryClient): void {
     client.removeQueries({ queryKey: [domain] });
   }
   client.clear();
+  // Unsent text is PHI too, and it lives in memory beside the cache.
+  clearAllDrafts();
 }
 
 /** The one PHI domain a link change keeps: it is what reported the change. */
@@ -149,4 +153,7 @@ export function clearLinkedPhiCache(client: QueryClient): void {
     client.removeQueries({ queryKey: [domain], type: 'inactive' });
     void client.resetQueries({ queryKey: [domain] });
   }
+  // A half-written message or reschedule note was written about the
+  // previous record.
+  clearAllDrafts();
 }

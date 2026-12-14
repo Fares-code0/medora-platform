@@ -401,7 +401,11 @@ describe('tapping a notification (O-04)', () => {
 
     expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
       screen: 'AppointmentsTab',
-      params: { screen: 'AppointmentDetail', params: { appointmentId: 'APT-3007' } },
+      params: {
+        screen: 'AppointmentDetail',
+        params: { appointmentId: 'APT-3007' },
+        initial: false,
+      },
     });
   });
 

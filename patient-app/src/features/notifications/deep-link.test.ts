@@ -17,7 +17,11 @@ describe('what it opens', () => {
       'Tabs',
       {
         screen: 'AppointmentsTab',
-        params: { screen: 'AppointmentDetail', params: { appointmentId: 'APT-3007' } },
+        params: {
+          screen: 'AppointmentDetail',
+          params: { appointmentId: 'APT-3007' },
+          initial: false,
+        },
       },
     ]);
   });
@@ -68,7 +72,7 @@ describe('what it refuses', () => {
     // layer the owner approved — so a test-status notification may open it.
     expect(notificationTarget('medora://records/labs')).toEqual([
       'Tabs',
-      { screen: 'ProfileTab', params: { screen: 'Tests' } },
+      { screen: 'ProfileTab', params: { screen: 'Tests', initial: false } },
     ]);
   });
 

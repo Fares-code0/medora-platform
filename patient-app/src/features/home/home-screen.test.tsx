@@ -397,7 +397,11 @@ describe('where Home sends a patient (F-03, F-04, F-06)', () => {
 
     expect(destination(view)).toEqual({
       screen: 'AppointmentsTab',
-      params: { screen: 'AppointmentDetail', params: { appointmentId: NEXT.id } },
+      params: {
+        screen: 'AppointmentDetail',
+        params: { appointmentId: NEXT.id },
+        initial: false,
+      },
     });
   });
 
@@ -442,7 +446,11 @@ describe('where Home sends a patient (F-03, F-04, F-06)', () => {
 
     expect(destination(view)).toEqual({
       screen: 'AppointmentsTab',
-      params: { screen: 'AppointmentDetail', params: { appointmentId: 'APT-2001' } },
+      params: {
+        screen: 'AppointmentDetail',
+        params: { appointmentId: 'APT-2001' },
+        initial: false,
+      },
     });
   });
 });
@@ -664,9 +672,11 @@ describe('the header and the greeting row (2026-12-11)', () => {
   });
 
   it.each([
-    ['home-header-notifications', 'Notifications'],
-    ['home-header-settings', 'ProfileRoot'],
-  ])('%s opens the Profile tab at %s', async (testID, screen) => {
+    // `initial: false`: a jump into Profile from another tab keeps
+    // `ProfileRoot` underneath, so Back and leaving the tab both land on it.
+    ['home-header-notifications', { screen: 'Notifications', initial: false }],
+    ['home-header-settings', { screen: 'ProfileRoot' }],
+  ])('%s opens the Profile tab at %j', async (testID, params) => {
     const { getByTestId } = await renderHome();
 
     await act(async () => {
@@ -674,6 +684,6 @@ describe('the header and the greeting row (2026-12-11)', () => {
     });
 
     const node = getByTestId('destination') as { props: { children: string } };
-    expect(JSON.parse(node.props.children)).toEqual({ screen: 'ProfileTab', params: { screen } });
+    expect(JSON.parse(node.props.children)).toEqual({ screen: 'ProfileTab', params });
   });
 });

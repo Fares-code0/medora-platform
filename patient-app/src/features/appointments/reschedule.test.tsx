@@ -89,7 +89,7 @@ afterEach(() => jest.restoreAllMocks());
 
 function props<T extends 'AppointmentDetail' | 'RescheduleRequest'>(name: T) {
   return {
-    navigation: { navigate: jest.fn(), goBack: jest.fn() },
+    navigation: { navigate: jest.fn(), goBack: jest.fn(), isFocused: jest.fn(() => true) },
     route: { key: 'k', name, params: { appointmentId: 'APT-1' } },
   } as unknown as NativeStackScreenProps<AppointmentsStackParamList, T>;
 }

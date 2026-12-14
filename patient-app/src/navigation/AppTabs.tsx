@@ -328,8 +328,9 @@ export function AppTabs() {
     : Math.max(tabBarFootprint - insets.bottom, 0) + (fabVisible ? ASSISTANT_FAB_CLEARANCE : 0);
   const openAssistant = useCallback(() => {
     // `pop` re-aims an AiChat already in the Home stack (dropping History
-    // above it) instead of pushing a second one.
-    tabNavigation.current?.navigate('HomeTab', { screen: 'AiChat', pop: true });
+    // above it) instead of pushing a second one; `initial: false` keeps the
+    // Home root underneath when the stack has to be built for the first time.
+    tabNavigation.current?.navigate('HomeTab', { screen: 'AiChat', initial: false, pop: true });
   }, []);
 
   return (
@@ -353,8 +354,15 @@ export function AppTabs() {
               navigationRef={tabNavigation}
             />
           )}
-          screenOptions={{ headerShown: false }}
+          // Leaving a tab pops its stack back to the root, so coming back
+          // to it shows its root screen and not whatever was left open
+          // (the assistant, a doctor, a settings page). Navigation inside
+          // the active tab is untouched: the pop runs only on blur. The
+          // drafts a patient had typed live in `drafts/draft-store.ts`,
+          // in memory, so they survive the pop.
+          screenOptions={{ headerShown: false, popToTopOnBlur: true }}
         >
+          {/* No tab `initialParams`: the tab bar and FAB would re-push stale nested params. */}
           <Tabs.Screen
             name="HomeTab"
             component={HomeNavigator}

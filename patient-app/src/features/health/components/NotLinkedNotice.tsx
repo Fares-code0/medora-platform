@@ -47,7 +47,10 @@ export function NotLinkedNotice({ testID }: { readonly testID?: string }) {
         icon="user"
         fullWidth
         onPress={() =>
-          navigation.navigate('Tabs', { screen: 'ProfileTab', params: { screen: 'LinkRecord' } })
+          navigation.navigate('Tabs', {
+            screen: 'ProfileTab',
+            params: { screen: 'LinkRecord', initial: false },
+          })
         }
       />
     </Card>
