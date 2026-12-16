@@ -284,6 +284,41 @@ describe('POST /me/appointments', () => {
     expect(row.hospitalMedicalRecordId).toBe(record!.id);
   });
 
+  it('refuses a reschedule request for a pending booking (409), exactly as availableActions says, until it is confirmed', async () => {
+    // Audit X-1 (2026-12-16): the patient app's contract probe booked and then
+    // requested a reschedule at once, and got 409. Owner decision 5 allows a
+    // request only from SCHEDULED / CONFIRMED / RESCHEDULED; a fresh booking is
+    // PENDING. The route and availableActions must agree, so the app never
+    // offers an action the server refuses.
+    const me = await patient(1);
+    const detail = await booked(me, await publishSlot(doctorA));
+    expect(detail.status).toBe('pending');
+    expect(detail.availableActions).not.toContain('reschedule');
+
+    const refused = await requestMove(me, detail.id, await publishSlot(doctorA));
+    expect(refused.status, JSON.stringify(refused.body)).toBe(409);
+    expect(errorBody(refused)).toMatchObject({
+      code: 'conflict',
+      detail: 'A reschedule can be requested only for a scheduled or confirmed appointment',
+    });
+    const history = await request(harness.server)
+      .get(`${ME_APPOINTMENTS}/${detail.id}/reschedule-requests`)
+      .set('Authorization', `Bearer ${me.token}`)
+      .expect(200);
+    expect(dataOf<RequestView[]>(history)).toEqual([]);
+
+    await confirm(detail.id);
+    const confirmed = dataOf<Detail>(
+      await request(harness.server)
+        .get(`${ME_APPOINTMENTS}/${detail.id}`)
+        .set('Authorization', `Bearer ${me.token}`)
+        .expect(200),
+    );
+    expect(confirmed.availableActions).toEqual(['cancel', 'reschedule']);
+    const accepted = await requestMove(me, detail.id, await publishSlot(doctorA));
+    expect(accepted.status, JSON.stringify(accepted.body)).toBe(201);
+  });
+
   it('gives exactly one 201 to N concurrent bookings of one slot', async () => {
     const first = await patient(1);
     const second = await patient(2);
