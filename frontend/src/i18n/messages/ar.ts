@@ -2485,6 +2485,9 @@ export const ar: Messages = {
   'hospitalAdmin.profile.title': 'ملف المستشفى',
   'hospitalAdmin.profile.readOnly': 'للقراءة فقط هنا. يغيّر مسؤول المنصّة اسم المستشفى وبيانات الاتصال وحالته.',
   'hospitalAdmin.profile.error': 'تعذّر تحميل ملف المستشفى',
+  'hospitalAdmin.reports.unavailable.title': 'تقارير المستشفى غير متاحة بعد',
+  'hospitalAdmin.reports.unavailable.body':
+    'تحتاج تقارير هذا المستشفى إلى خدمة تقارير على مستوى المسؤول لم تُنفَّذ بعد (المشكلة 289). وإلى أن تتوفر، لا تُعرض هنا أي أرقام، حتى لا يُظن أن أي رقم في هذه الصفحة يخص هذا المستشفى.',
   'hospitalAdmin.clinics.caption': 'العيادات التي يديرها هذا المستشفى.',
   'hospitalAdmin.clinics.new': 'عيادة جديدة',
   'hospitalAdmin.clinics.createTitle': 'عيادة جديدة',

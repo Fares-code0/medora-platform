@@ -2333,6 +2333,9 @@ export const en = {
   'hospitalAdmin.profile.title': 'Hospital profile',
   'hospitalAdmin.profile.readOnly': 'Read-only here. A platform administrator changes the hospital\'s name, contact details and status.',
   'hospitalAdmin.profile.error': 'The hospital profile could not be loaded',
+  'hospitalAdmin.reports.unavailable.title': 'Hospital reports are not available yet',
+  'hospitalAdmin.reports.unavailable.body':
+    'This hospital\'s reports need an administrator-level reporting service that has not been built yet (issue 289). Until it exists, no report figures are shown here, so nothing on this page can be mistaken for this hospital\'s numbers.',
   'hospitalAdmin.clinics.caption': 'The clinics this hospital runs.',
   'hospitalAdmin.clinics.new': 'New clinic',
   'hospitalAdmin.clinics.createTitle': 'New clinic',

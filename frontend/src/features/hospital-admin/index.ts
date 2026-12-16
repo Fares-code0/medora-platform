@@ -7,5 +7,6 @@ export {
   hospitalAdminDoctorEmploymentsRoute,
   hospitalAdminHomeRoute,
   hospitalAdminManagementRoutes,
+  hospitalAdminReportsRoute,
   hospitalAdminStaffingRoute,
 } from './routes';
