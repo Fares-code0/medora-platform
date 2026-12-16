@@ -324,6 +324,33 @@ FAILs. (Production's boot does not run the staging checks; the deploy pipeline's
 **Triage.** Stop. Do **not** re-run `migrate deploy`, edit the migration file, or touch `_prisma_migrations` by hand
 (`BACKUP_RESTORE_RUNBOOK.md` §7 step 1).
 
+**The error Prisma prints may not be the cause (G-5).** Most migrations here carry their own `BEGIN; … COMMIT;`. When a
+statement inside one fails, the connection is left in an aborted transaction block, and Prisma's next statement on it —
+`UPDATE "_prisma_migrations" SET "logs" = …` — fails too. Prisma then prints **that** error:
+
+```text
+Error: ERROR: current transaction is aborted, commands ignored until end of transaction block
+```
+
+and `_prisma_migrations.logs` stays NULL for the failed row. The migration itself rolled back as a whole (nothing it creates
+exists). The real cause is in the **PostgreSQL server log**: the `ERROR:` line immediately before
+`STATEMENT:  UPDATE "_prisma_migrations" SET "logs" = $1 WHERE "id" = $2`, from the same backend pid, with the migration's
+text as its `STATEMENT:` (the file's header comment names it). Example, reproduced on a disposable PostgreSQL 19 with a
+competing `ACCESS EXCLUSIVE` lock:
+
+```text
+[32900] ERROR:  canceling statement due to lock timeout
+[32900] CONTEXT:  waiting for AccessExclusiveLock on relation 761302 of database 767016
+[32900] STATEMENT:  -- migration-risk: reviewed …            ← the migration file
+[32900] ERROR:  current transaction is aborted, commands ignored until end of transaction block
+[32900] STATEMENT:  UPDATE "_prisma_migrations" SET "logs" = $1 WHERE "id" = $2
+```
+
+On a managed service, read the same lines from its log stream (errors are logged at the default `log_min_error_statement`).
+Do **not** remove the file's `BEGIN; … COMMIT;` to get a better message: without it Prisma runs the statements one by one,
+reports the real error and records `logs`, but leaves every statement before the failure applied (measured: a table created
+before a failing statement remained). The explicit transaction is what keeps a failed migration all-or-nothing.
+
 ```sql
 -- Owner role: unfinished or rolled-back rows
 SELECT migration_name, started_at, finished_at, rolled_back_at, applied_steps_count,
