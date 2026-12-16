@@ -16,13 +16,19 @@
  * `??=` throughout: a variable already set by the shell wins, so a
  * developer can point the suite at a real database later without
  * editing this file.
+ *
+ * The database default is CI's 5432 under `CI=true` and the local disposable
+ * cluster's 5433 otherwise; outside CI a database URL on 5432 is refused
+ * before any suite connects (test/support/test-database-guard.ts).
  */
+import { assertSafeTestDatabaseEnv, defaultTestDatabaseUrl } from './support/test-database-guard';
+
 const TEST_ENV: Readonly<Record<string, string>> = {
   APP_ENV: 'test',
   PORT: '3000',
   CORS_ORIGINS: 'http://localhost:5173',
 
-  DATABASE_URL: 'postgresql://medora:medora@localhost:5432/medora_test?schema=public',
+  DATABASE_URL: defaultTestDatabaseUrl(),
   REDIS_URL: 'redis://localhost:6379',
 
   S3_ENDPOINT: 'http://localhost:9000',
@@ -62,3 +68,5 @@ const TEST_ENV: Readonly<Record<string, string>> = {
 for (const [key, value] of Object.entries(TEST_ENV)) {
   process.env[key] ??= value;
 }
+
+assertSafeTestDatabaseEnv();
