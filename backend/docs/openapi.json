@@ -18530,6 +18530,37 @@
           },
           {
             "in": "query",
+            "name": "bloodType",
+            "required": false,
+            "schema": {
+              "enum": [
+                "A+",
+                "A-",
+                "B+",
+                "B-",
+                "AB+",
+                "AB-",
+                "O+",
+                "O-"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "allergy",
+            "required": false,
+            "schema": {
+              "enum": [
+                "any",
+                "none",
+                "severe"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
             "name": "sort",
             "required": false,
             "schema": {
@@ -21067,6 +21098,37 @@
               "enum": [
                 "true",
                 "false"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "bloodType",
+            "required": false,
+            "schema": {
+              "enum": [
+                "A+",
+                "A-",
+                "B+",
+                "B-",
+                "AB+",
+                "AB-",
+                "O+",
+                "O-"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "allergy",
+            "required": false,
+            "schema": {
+              "enum": [
+                "any",
+                "none",
+                "severe"
               ],
               "type": "string"
             }
