@@ -145,6 +145,10 @@ export interface PatientListCriteria {
   readonly lastVisitFrom?: Date | undefined;
   readonly lastVisitTo?: Date | undefined;
   readonly hasUpcoming?: boolean | undefined;
+  /** G-3: the patient's blood type. */
+  readonly bloodType?: BloodType | undefined;
+  /** G-3: over ACTIVE allergies (deletedAt null) — the rows the list shows. */
+  readonly allergy?: 'any' | 'none' | 'severe' | undefined;
   readonly sort: 'name:asc' | 'name:desc' | 'lastVisit:desc' | 'lastVisit:asc' | 'registered:desc';
   readonly page: number;
   readonly pageSize: number;
@@ -915,6 +919,19 @@ export class PatientRepository {
               ...(criteria.lastVisitTo === undefined ? {} : { lte: criteria.lastVisitTo }),
             },
           }),
+      ...(criteria.bloodType === undefined ? {} : { bloodType: criteria.bloodType }),
+      // The same allergy rows the list projects (`deletedAt: null`, stated
+      // explicitly: the soft-delete extension does not rewrite a relation
+      // filter), and RLS applies to this subquery exactly as to the projection.
+      ...(criteria.allergy === undefined
+        ? {}
+        : criteria.allergy === 'none'
+          ? { allergies: { none: { deletedAt: null } } }
+          : {
+              allergies: {
+                some: { deletedAt: null, ...(criteria.allergy === 'severe' ? { severity: 'SEVERE' as const } : {}) },
+              },
+            }),
       ...(criteria.hasUpcoming === undefined
         ? {}
         : {

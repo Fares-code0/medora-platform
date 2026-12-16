@@ -68,6 +68,16 @@ export const patientListSchema = z.object({
     .enum(['true', 'false'])
     .transform((value) => value === 'true')
     .optional(),
+  /**
+   * G-3: filters the doctor's patient list applied in the browser over at most
+   * 5,000 rows, now answered by the server over the whole caseload.
+   * `bloodType` uses the wire spelling the list returns; `allergy` means what
+   * the screen meant — `any` / `none` over the patient's active (not
+   * soft-deleted) allergies, `severe` = at least one active allergy of
+   * severity `severe` (the list's `hasSevereAllergy`).
+   */
+  bloodType: z.enum(BLOOD_TYPE_VALUES).optional(),
+  allergy: z.enum(['any', 'none', 'severe']).optional(),
   sort: z
     .enum(['name:asc', 'name:desc', 'lastVisit:desc', 'lastVisit:asc', 'registered:desc'])
     .default('name:asc'),
