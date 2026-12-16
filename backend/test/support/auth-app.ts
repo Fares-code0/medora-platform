@@ -24,6 +24,7 @@ import { SmtpMailer } from '../../src/shared/mail/smtp.mailer';
 import { Client } from 'pg';
 
 import { installContextKey } from './context-key';
+import { ResponseContractInterceptor } from './response-contract';
 import { proveRuntimeRole, runtimeConfigService, runtimeUrlFor } from './runtime-role';
 import { SmtpSink } from './smtp-sink';
 
@@ -192,6 +193,8 @@ export async function createAuthHarness(
   applyCompression(app);
   applyCors(app, app.get(ConfigService).corsOrigins);
   applyBodyLimits(app);
+  // G-2: every JSON response is checked against the type-derived catalog.
+  app.useGlobalInterceptors(new ResponseContractInterceptor());
   await app.init();
   // Bound here, once, rather than left to supertest (RA-M10.2).
   //

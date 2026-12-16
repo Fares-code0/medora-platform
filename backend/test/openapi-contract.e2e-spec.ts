@@ -12,9 +12,11 @@ import {
   collectControllers,
   diffSpecs,
   operationKeys,
+  loadResponseCatalog,
   renderDocument,
 } from '../src/openapi/openapi.generator';
 
+import { buildResponseCatalog, renderCatalog } from '../tools/openapi-responses';
 import { type AuthHarness, createAuthHarness } from './support/auth-app';
 import { moduleCoverage, parseContractModules } from './support/contract-modules';
 
@@ -72,7 +74,7 @@ let generated: Record<string, unknown>;
 
 beforeAll(async () => {
   harness = await createAuthHarness('openapi-contract');
-  generated = buildOpenApiDocument(collectControllers(AppModule), { version });
+  generated = buildOpenApiDocument(collectControllers(AppModule), { version, responses: loadResponseCatalog(root) });
 }, 60_000);
 
 afterAll(async () => {
@@ -93,6 +95,24 @@ describe('generated OpenAPI document', () => {
     expect(renderDocument(generated)).toBe(
       readFileSync(resolve(root, 'docs', 'openapi.json'), 'utf8'),
     );
+  });
+
+  it('derives the committed response catalog from the handlers (run `npm run openapi:responses` after a type change, G-2)', () => {
+    const committedCatalog = readFileSync(resolve(root, 'docs', 'openapi-responses.json'), 'utf8').replace(/\r\n/g, '\n');
+    expect(renderCatalog(buildResponseCatalog(root)) === committedCatalog, 'docs/openapi-responses.json is stale').toBe(true);
+  }, 120_000);
+
+  it('describes the response of every operation and the error envelope (G-2)', () => {
+    const catalog = loadResponseCatalog(root);
+    const operations = Object.values((generated['paths'] ?? {}) as Record<string, Record<string, { operationId: string; responses: Record<string, { content?: unknown }> }>>)
+      .flatMap((item) => Object.values(item));
+    expect(operations.length).toBeGreaterThan(0);
+    for (const operation of operations) {
+      expect(catalog?.operations[operation.operationId], operation.operationId).toBeDefined();
+      expect(operation.responses['default']?.content, operation.operationId).toEqual({
+        'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } },
+      });
+    }
   });
 
   it('finds the controllers a booted application holds', () => {
