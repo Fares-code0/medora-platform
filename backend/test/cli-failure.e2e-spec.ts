@@ -3,6 +3,8 @@ import { join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { nodeCli } from './support/node-cli';
+
 /**
  * #55, #301: an operator command's unhandled failure — a Nest DI failure
  * while its container is built, or an error its own code did not handle —
@@ -15,7 +17,6 @@ import { describe, expect, it } from 'vitest';
  * writes and how it ends. No database is used; synthetic data only.
  */
 const BACKEND = resolve(__dirname, '..');
-const TSX = join(BACKEND, 'node_modules', '.bin', 'tsx');
 const FIXTURE = join(__dirname, 'fixtures', 'cli-failure', 'cli.ts');
 
 const HANDLE = 'PT-7K2M9Q45';
@@ -24,12 +25,16 @@ const PRISMA_TEXT = 'Synthetic Testname';
 const EMAIL = 'synthetic.person@example.test';
 
 function run(mode: string): { status: number | null; output: string } {
-  const child = spawnSync(TSX, [FIXTURE, mode], {
+  // tsx through `nodeCli`: `node_modules/.bin/tsx` cannot be started on Windows.
+  const [command, args] = nodeCli('tsx', [FIXTURE, mode]);
+  const child = spawnSync(command, args, {
     cwd: BACKEND,
     encoding: 'utf8',
     timeout: 30_000,
     env: { ...process.env, NODE_OPTIONS: '' },
   });
+  // A child that could not be started is an error, not empty output.
+  if (child.error !== undefined) throw child.error;
   return { status: child.status, output: `${child.stdout}${child.stderr}` };
 }
 

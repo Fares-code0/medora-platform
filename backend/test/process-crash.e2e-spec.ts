@@ -1,7 +1,9 @@
-import { spawnSync } from 'node:child_process';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { join, resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
+
+import { nodeCli } from './support/node-cli';
 
 /**
  * #301, #55 review Q14: a process crash — an unhandled rejection, an
@@ -15,8 +17,25 @@ import { describe, expect, it } from 'vitest';
  * database client is built. Synthetic data only.
  */
 const BACKEND = resolve(__dirname, '..');
-const TSX = join(BACKEND, 'node_modules', '.bin', 'tsx');
 const FIXTURE = join(__dirname, 'fixtures', 'process-crash', 'crash.ts');
+
+/**
+ * Runs the fixture under tsx in a child. Through `nodeCli`, not
+ * `node_modules/.bin/tsx`: on Windows that is a shell shim `spawnSync` cannot
+ * start, and every case here failed with `status: null` and no output. A child
+ * that could not be started is now an error, not empty output.
+ */
+function launch(mode: string, env?: NodeJS.ProcessEnv): SpawnSyncReturns<string> {
+  const [command, args] = nodeCli('tsx', [FIXTURE, mode]);
+  const child = spawnSync(command, args, {
+    cwd: BACKEND,
+    encoding: 'utf8',
+    timeout: 30_000,
+    ...(env === undefined ? {} : { env }),
+  });
+  if (child.error !== undefined) throw child.error;
+  return child;
+}
 
 const HANDLE = 'PT-7K2M9Q45';
 const MASKED_HANDLE = 'PT-****45';
@@ -29,12 +48,7 @@ interface Run {
 }
 
 function run(mode: string): Run {
-  const child = spawnSync(TSX, [FIXTURE, mode], {
-    cwd: BACKEND,
-    encoding: 'utf8',
-    timeout: 30_000,
-    env: { ...process.env, NODE_OPTIONS: '' },
-  });
+  const child = launch(mode, { ...process.env, NODE_OPTIONS: '' });
   const output = `${child.stdout}${child.stderr}`;
   const lines = output
     .split('\n')
@@ -138,11 +152,7 @@ describe('process crash output goes through the PHI redaction (#301)', () => {
   });
 
   it('installing twice leaves one listener', () => {
-    const child = spawnSync(TSX, [FIXTURE, 'listeners'], {
-      cwd: BACKEND,
-      encoding: 'utf8',
-      timeout: 30_000,
-    });
+    const child = launch('listeners');
 
     expect(child.status).toBe(0);
     expect(child.stdout.trim()).toBe('1');

@@ -5,6 +5,8 @@ import { promisify } from 'node:util';
 
 import { Client } from 'pg';
 
+import { nodeCli } from './node-cli';
+
 /**
  * A throwaway PostgreSQL database for one spec file, built the way CI builds
  * `medora_test`: an empty database, `prisma migrate deploy`, then the seed.
@@ -191,9 +193,11 @@ export async function createIsolatedDatabase(
       env['REDIS_URL'] = redis.toString();
     }
     // `migrate deploy`, as CI and production run it: committed migrations only.
-    await execFileAsync('npx', ['prisma', 'migrate', 'deploy'], { cwd: BACKEND, env, shell: process.platform === 'win32' });
+    // The CLIs through `nodeCli`, with no shell on any platform (`npx` is
+    // `npx.cmd` on Windows; `shell: true` with arguments is DEP0190).
+    await execFileAsync(...nodeCli('prisma', ['migrate', 'deploy']), { cwd: BACKEND, env });
     // The same seed CI runs on medora_test (reference rows the specs read).
-    await execFileAsync('npx', ['tsx', 'prisma/seed.ts'], { cwd: BACKEND, env, shell: process.platform === 'win32' });
+    await execFileAsync(...nodeCli('tsx', ['prisma/seed.ts']), { cwd: BACKEND, env });
   } catch (error) {
     await drop();
     throw error;

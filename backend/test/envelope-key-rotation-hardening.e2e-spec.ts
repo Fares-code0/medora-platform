@@ -24,6 +24,8 @@ import {
 } from '../src/shared/crypto/reencryption.lock';
 import { PrismaService } from '../src/shared/database';
 
+import { nodeCli } from './support/node-cli';
+
 /**
  * Regressions for the independent review of `DATA_ENCRYPTION_KEY`
  * rotation, findings F1–F7. Each block reproduces the failure the review
@@ -213,7 +215,8 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE "${DB_NAME}"`);
   await admin.end();
 
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+  // Prisma's CLI through `nodeCli`: `npx` is `npx.cmd` on Windows and cannot be started without a shell.
+  execFileSync(...nodeCli('prisma', ['migrate', 'deploy']), {
     cwd: BACKEND,
     env: { ...process.env, DATABASE_URL: FRESH_URL },
     stdio: 'pipe',

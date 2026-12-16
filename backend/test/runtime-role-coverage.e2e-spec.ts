@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { join, relative, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -20,11 +20,17 @@ import { DATABASE_CLIENT_FILES, OWNER_CONNECTION_SPECS } from './support/runtime
 const ROOT = __dirname;
 const SELF = 'runtime-role-coverage.e2e-spec.ts';
 
+/**
+ * Every `.ts` file under `test/`, keyed by its path relative to `test/` with
+ * `/` separators on every platform: the allow-lists in `support/runtime-role.ts`
+ * and `HARNESS` are written that way, and Windows' backslash form would match none of
+ * them. Files are still read through `join`, so native paths are kept there.
+ */
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
     const full = join(dir, name);
     if (statSync(full).isDirectory()) return sources(full);
-    return name.endsWith('.ts') ? [relative(ROOT, full)] : [];
+    return name.endsWith('.ts') ? [relative(ROOT, full).split(sep).join('/')] : [];
   });
 }
 

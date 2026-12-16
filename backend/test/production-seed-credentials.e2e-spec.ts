@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
@@ -88,11 +88,12 @@ function sourceFiles(directory: string): string[] {
   });
 }
 
+/** Each finding names its file relative to `backend/`, with `/` separators on every platform. */
 function violations(files: readonly string[]): string[] {
   return files.flatMap((file) => {
     const text = readFileSync(file, 'utf8');
     return FORBIDDEN.filter(({ pattern }) => pattern.test(text)).map(
-      ({ name }) => `${relative(BACKEND, file)}: ${name}`,
+      ({ name }) => `${relative(BACKEND, file).split(sep).join('/')}: ${name}`,
     );
   });
 }

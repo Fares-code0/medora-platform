@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   blockingWarnings,
+  LEGACY_MARK,
   screenPrescription,
   warningsNeedingAcknowledgment,
   type CurrentMedication,
@@ -625,5 +626,121 @@ describe('the selectors M13.3 signs against', () => {
 
   it('reports no blocking warnings on a clear screen', () => {
     expect(blockingWarnings(screenPrescription(subject()).warnings)).toEqual([]);
+  });
+});
+
+describe('H2 — a legacy row is consulted, shown and marked, never hidden', () => {
+  // Legacy rows (`hospital_id IS NULL`, source hospital unknown) take part
+  // in every rule exactly as current rows do. The mark only names them; it
+  // changes no severity, no blocking decision and no match.
+  it('marks a legacy allergy in the detail and on its own `against` line, and still blocks', () => {
+    const result = screenPrescription(
+      subject({
+        allergies: [
+          { allergen: 'Penicillin', severity: 'moderate', legacy: true },
+          { allergen: 'Amoxicillin', severity: 'mild' },
+        ],
+      }),
+    );
+
+    expect(result.blocking).toBe(true);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]?.kind).toBe('allergy');
+    expect(result.warnings[0]?.severity).toBe('warning');
+    expect(result.warnings[0]?.blocking).toBe(true);
+    expect(result.warnings[0]?.detail).toContain(
+      `At least one matching allergy is a ${LEGACY_MARK}.`,
+    );
+    expect(result.warnings[0]?.against).toEqual([
+      `Recorded allergy: Penicillin (${LEGACY_MARK})`,
+      'Recorded allergy: Amoxicillin',
+    ]);
+  });
+
+  it('carries no legacy sentence when no matching allergy is legacy', () => {
+    const result = screenPrescription(
+      subject({
+        allergies: [
+          { allergen: 'Penicillin', severity: 'severe', legacy: false },
+          // A legacy row that does not match is not named in the warning.
+          { allergen: 'Latex', severity: 'mild', legacy: true },
+        ],
+      }),
+    );
+
+    expect(result.warnings[0]?.severity).toBe('critical');
+    expect(result.warnings[0]?.detail).not.toContain(LEGACY_MARK);
+    expect(result.warnings[0]?.against).toEqual(['Recorded allergy: Penicillin']);
+  });
+
+  it('names a legacy interaction partner as legacy, with the pair’s own grading', () => {
+    const result = screenPrescription(
+      subject({
+        currentMedications: [medication({ legacy: true })],
+        interactions: [
+          {
+            partnerMedicationId: 'med-warfarin',
+            severity: 'critical',
+            title: 'Bleeding risk',
+            detail: 'Amoxicillin can raise the INR.',
+            management: null,
+          },
+        ],
+      }),
+    );
+
+    expect(result.blocking).toBe(false);
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]?.severity).toBe('critical');
+    expect(result.warnings[0]?.against).toEqual([`Coumadin (Warfarin) — ${LEGACY_MARK}`]);
+    expect(result.warnings[0]?.detail).toBe(
+      `Amoxicillin can raise the INR. The patient is currently taking Coumadin (Warfarin) — ${LEGACY_MARK}, a high-alert medication.`,
+    );
+  });
+
+  it('names a legacy same-drug prescription as legacy and still grades it critical', () => {
+    const result = screenPrescription(
+      subject({
+        currentMedications: [
+          medication({
+            prescriptionId: 'RX-200009',
+            medicationId: 'med-other-amox',
+            name: 'Trimox',
+            genericName: 'Amoxicillin',
+            category: 'Antibiotics',
+            isHighRisk: false,
+            legacy: true,
+          }),
+        ],
+      }),
+    );
+
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]?.kind).toBe('duplicate');
+    expect(result.warnings[0]?.severity).toBe('critical');
+    expect(result.warnings[0]?.blocking).toBe(false);
+    expect(result.warnings[0]?.against).toEqual([`Trimox · RX-200009 — ${LEGACY_MARK}`]);
+  });
+
+  it('names a legacy same-class prescription as legacy and still grades it warning', () => {
+    const result = screenPrescription(
+      subject({
+        currentMedications: [
+          medication({
+            medicationId: 'med-other-antibiotic',
+            name: 'Zithromax',
+            genericName: 'Azithromycin',
+            category: 'Antibiotics',
+            isHighRisk: false,
+            legacy: true,
+          }),
+        ],
+      }),
+    );
+
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]?.severity).toBe('warning');
+    expect(result.warnings[0]?.blocking).toBe(false);
+    expect(result.warnings[0]?.against).toEqual([`Zithromax (Azithromycin) — ${LEGACY_MARK}`]);
   });
 });

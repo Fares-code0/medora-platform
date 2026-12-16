@@ -29,6 +29,7 @@ import { join } from 'node:path';
 import { Client } from 'pg';
 
 import { installContextKey } from './context-key';
+import { nodeCli } from './node-cli';
 import {
   OWNER_CONNECTION_SPECS,
   REPORT_FILE_ENV,
@@ -165,26 +166,31 @@ async function main(): Promise<number> {
 
     // Named files narrow the run; with none, the whole e2e directory.
     const targets = process.argv.slice(2);
-    const result = spawnSync(
-      'npx',
-      ['vitest', 'run', ...(targets.length > 0 ? targets : ['test'])],
-      {
-        cwd: join(__dirname, '../..'),
-        stdio: 'inherit',
-        // npx is npx.cmd on Windows, which Node 24 refuses to spawn without a shell (EINVAL).
-        shell: process.platform === 'win32',
-        env: {
-          ...process.env,
-          CI: 'true',
-          DATABASE_URL: OWNER_URL,
-          [RUNTIME_URL_ENV]: runtime.toString(),
-          // Fail closed (#136): an application that is not this role, and has no
-          // declared reason, fails its suite instead of passing as the owner.
-          [REQUIRE_RUNTIME_ROLE_ENV]: 'true',
-          [REPORT_FILE_ENV]: reportFile,
-        },
+    // Vitest's own CLI through this Node binary, with no shell on any platform:
+    // `npx` is `npx.cmd` on Windows, which cannot be spawned without a shell,
+    // and a shell with an argument array is deprecated (DEP0190) because the
+    // arguments reach it unescaped.
+    const [command, args] = nodeCli('vitest', [
+      'run',
+      ...(targets.length > 0 ? targets : ['test']),
+    ]);
+    const result = spawnSync(command, args, {
+      cwd: join(__dirname, '../..'),
+      stdio: 'inherit',
+      env: {
+        ...process.env,
+        CI: 'true',
+        DATABASE_URL: OWNER_URL,
+        [RUNTIME_URL_ENV]: runtime.toString(),
+        // Fail closed (#136): an application that is not this role, and has no
+        // declared reason, fails its suite instead of passing as the owner.
+        [REQUIRE_RUNTIME_ROLE_ENV]: 'true',
+        [REPORT_FILE_ENV]: reportFile,
       },
-    );
+    });
+    // A vitest that could not be started, or was killed, has no status: a failure.
+    if (result.error !== undefined)
+      console.error(`[runtime-role] vitest could not be run: ${result.error.message}`);
     const proved = printSummary(reportFile, targets.length === 0);
     if (!proved)
       console.error(

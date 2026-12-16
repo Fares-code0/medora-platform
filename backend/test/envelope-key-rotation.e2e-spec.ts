@@ -26,6 +26,8 @@ import {
   sessionRefreshSuccessorAad,
 } from '../src/shared/crypto';
 
+import { nodeCli } from './support/node-cli';
+
 /**
  * Rotating `DATA_ENCRYPTION_KEY` end to end (M37; PRODUCTION_SETUP §2).
  *
@@ -168,7 +170,8 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE "${DB_NAME}"`);
   await admin.end();
 
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+  // Prisma's CLI through `nodeCli`: `npx` is `npx.cmd` on Windows and cannot be started without a shell.
+  execFileSync(...nodeCli('prisma', ['migrate', 'deploy']), {
     cwd: BACKEND,
     env: { ...process.env, DATABASE_URL: FRESH_URL },
     stdio: 'pipe',

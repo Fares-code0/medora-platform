@@ -11,6 +11,7 @@ import { runBootstrapCommand } from '../src/cli/bootstrap-admin.command';
 import { AdminBootstrapService } from '../src/modules/auth/services/admin-bootstrap.service';
 import { UserStatus } from '../src/generated/prisma/enums';
 import { type AuthHarness, createAuthHarness, dataOf, tokenFromLink } from './support/auth-app';
+import { nodeCli } from './support/node-cli';
 import { body as mailBody } from './support/smtp-sink';
 
 /**
@@ -102,7 +103,8 @@ beforeAll(async () => {
   await admin.end();
 
   // `migrate deploy`, as production runs it: committed migrations only.
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+  // Prisma's CLI through `nodeCli`: `npx` is `npx.cmd` on Windows and cannot be started without a shell.
+  execFileSync(...nodeCli('prisma', ['migrate', 'deploy']), {
     cwd: BACKEND,
     env: { ...process.env, DATABASE_URL: FRESH_URL },
     stdio: 'pipe',
