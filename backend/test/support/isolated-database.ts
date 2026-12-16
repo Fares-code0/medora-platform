@@ -147,6 +147,14 @@ export async function closeThenDrop(
 export async function createIsolatedDatabase(
   sharedUrl: string,
   prefix: string,
+  options: {
+    /**
+     * Runs on the server connection after the empty database exists and
+     * before `migrate deploy`, with its name (e.g. to give it a non-UTC
+     * database-level time zone, G-9).
+     */
+    readonly beforeDeploy?: (admin: Client, name: string) => Promise<void>;
+  } = {},
 ): Promise<IsolatedDatabase> {
   const family = familyOf(prefix);
   if (new URL(sharedUrl).pathname !== '/medora_test') {
@@ -158,6 +166,7 @@ export async function createIsolatedDatabase(
   await onServer(sharedUrl, async (admin) => {
     await dropStaleDatabases(admin, prefix);
     await admin.query(`CREATE DATABASE "${name}"`);
+    if (options.beforeDeploy !== undefined) await options.beforeDeploy(admin, name);
   });
 
   let dropped = false;

@@ -329,6 +329,11 @@ Rehearsed 2026-11-28 (WS-F): both paths preserved catalog and rows.
    `pg_hba.conf`), `password_encryption = scram-sha-256`.
 2. `ALTER DATABASE medora SET timezone = 'UTC'` **before** the first `db:deploy` (F1, H1, and the
    adapter timestamp shift of §9.1); the application's own connections also pin `TimeZone=UTC`.
+   The Prisma CLI (`db:deploy`, `migrate status`, `db:check`) pins `-c TimeZone=UTC` on its own
+   connections too (`withUtcSession`, G-9), so migration-created audit partitions are bounded at
+   UTC month starts even if this step was missed; a URL whose `options` asks for another zone is
+   refused. The database-level pin is still required for every other client (psql, cron, BI), and
+   preflight warns about partitions already bounded off UTC (`test/audit-partition-utc-bounds`).
    `fsync`, `full_page_writes` on.
 3. Owner role not SUPERUSER; runtime role per §4; audit maintenance role; harden-database.sql.
 4. Backups per §2/§3 configured and one restore drill passed **before** go-live.
