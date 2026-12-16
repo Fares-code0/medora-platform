@@ -1,6 +1,12 @@
 import { lazy, Suspense, type ReactNode } from 'react';
 
-import { createBrowserRouter, Navigate, RouterProvider, type RouteObject } from 'react-router-dom';
+import {
+  createBrowserRouter,
+  Navigate,
+  Outlet,
+  RouterProvider,
+  type RouteObject,
+} from 'react-router-dom';
 
 import { Spinner } from '@/components/feedback';
 import { adminRoutes, clinicOperationsLoaders } from '@/features/admin/routes';
@@ -21,6 +27,7 @@ import {
   hospitalAdminDoctorEmploymentsRoute,
   hospitalAdminHomeRoute,
   hospitalAdminManagementRoutes,
+  hospitalAdminReportsRoute,
   hospitalAdminStaffingRoute,
 } from '@/features/hospital-admin';
 import { StaffHomePage, type StaffRole } from '@/features/staff';
@@ -331,6 +338,41 @@ const hospitalAdminWorkspace: RouteObject = {
                 return { Component: LiveWaitingRoomSection };
               },
             },
+            // Appointments (#120 journey 5): the admin oversight screen, unchanged.
+            // `/admin/appointments` is `can:appointments.reassign` +
+            // `@HospitalScope()` (list, summary, nudge, reassign), so the deep
+            // link needs the same capability. Administrative cancel also needs
+            // `appointments.cancelAdministratively`, which the screen checks
+            // itself. Reassign is withheld when the doctor roster
+            // (`GET /doctors`, platform-tier) is refused; the book still loads.
+            // Patient identifiers on its rows go through the ADM-10 gate, as on
+            // reception's mount, so they render masked rather than unguarded.
+            {
+              element: <RequirePermission permission="appointments.reassign" />,
+              children: [
+                {
+                  element: (
+                    <Suspense fallback={<AreaFallback />}>
+                      <AdminPhiAccessProvider>
+                        <Outlet />
+                      </AdminPhiAccessProvider>
+                    </Suspense>
+                  ),
+                  children: [
+                    {
+                      path: 'appointments',
+                      handle: { titleKey: 'nav.appointments' } satisfies RouteHandle,
+                      lazy: async () => {
+                        const { AppointmentOversightSection } = await import(
+                          '@/features/admin/appointments/AppointmentOversightSection'
+                        );
+                        return { Component: AppointmentOversightSection };
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
             // Staffing (#120 Part B): employments and affiliations at this hospital.
             hospitalAdminStaffingRoute,
             // Audit (#120): this hospital's slice of the ledger. `GET /audit-events`
@@ -356,6 +398,8 @@ const hospitalAdminWorkspace: RouteObject = {
               element: <RequirePermission permission="doctors.manage" />,
               children: [hospitalAdminDoctorEmploymentsRoute],
             },
+            // Reports (#120 journey 6): unavailable until #289; calls no API.
+            hospitalAdminReportsRoute,
             hospitalAdminPreferencesRoute,
             { path: '*', element: <NotFoundPage /> },
           ],

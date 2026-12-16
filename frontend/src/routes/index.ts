@@ -244,6 +244,16 @@ export const routes = {
     queue: '/hospital-admin/queue',
     waitingRoom: '/hospital-admin/waiting-room',
     /**
+     * This hospital's appointment book (#120 journey 5): the admin oversight
+     * screen over `/admin/appointments`, which is `@HospitalScope()`.
+     */
+    appointments: '/hospital-admin/appointments',
+    /**
+     * Hospital reports (#120 journey 6). Shown as unavailable: no
+     * administrator-level report endpoint exists yet (#289).
+     */
+    reports: '/hospital-admin/reports',
+    /**
      * Patient account linking at this hospital's desk (#125, ADR-048). The
      * selected patient is screen state only, never part of the path.
      */
