@@ -1,6 +1,20 @@
 /**
- * The patient assistant (ADR-050, contract §6): two experiences, one
- * service, no shared prompt with the clinician assistant.
+ * The patient assistant, Medora AI (ADR-050, contract §6, amended
+ * 2026-12-12): one identity, one service, no shared prompt with the
+ * clinician assistant.
+ *
+ * ## Thread modes
+ *
+ * - **`unified`** — every thread created since the amendment (and the
+ *   default when `mode` is omitted). Per message, `classifyPatientIntent`
+ *   decides which approved categories the message asks about; only those
+ *   are read, audited and attached. A general question attaches nothing;
+ *   an ambiguous own-data question attaches nothing and the model is told
+ *   to ask which; an unlinked account gets an honest "not linked" answer
+ *   instead of a 409.
+ * - **`general`** / **`personal`** — legacy threads, unchanged: general is
+ *   never given patient data, personal reads all three categories and
+ *   needs a linked account (409 `patient_not_linked`).
  *
  * ## Who may call it
  *
@@ -18,8 +32,10 @@
  *    This runs even with no provider configured.
  * 3. Unconfigured gateway → 503 `service_unavailable`, nothing persisted —
  *    the model is never faked.
- * 4. Personal mode only: the patient-facing context is re-read from the
- *    session and audited (`patient_ai.context.read`).
+ * 4. Personal mode, or a unified message that asks about the patient's own
+ *    data: the patient-facing context (only the asked-for categories, for
+ *    unified) is re-read from the session and audited
+ *    (`patient_ai.context.read`).
  * 5. The question is persisted (or, on a retry of a failed turn, reused),
  *    then the answer streams (`delta` frames,
  *    then `done`), finishing as `complete` | `stopped` | `error` exactly as
@@ -54,9 +70,11 @@ import {
 import { titleFromMessage } from './ai-prompt.builder';
 import { AiSettingsService } from './ai-settings.service';
 import { PatientAiContextService } from './patient-ai-context.service';
+import { classifyPatientIntent, type PatientIntent } from './patient-ai-intent';
 import {
   buildGeneralPatientPrompt,
   buildPersonalPatientPrompt,
+  buildUnifiedPatientPrompt,
   PATIENT_PLACEHOLDER_TITLE,
   type PatientAiLocale,
 } from './patient-ai-prompt.builder';
@@ -121,13 +139,15 @@ export class PatientAiService {
   ): Promise<PatientAiConversationCreated> {
     requirePatient(user);
 
-    // Personal mode needs a linked record to have anything to say; refusing
-    // now lets the app show its linking screen instead of an empty thread.
-    if (input.mode === 'personal') await this.context.requireLinkedPatient(user);
+    // A legacy personal thread needs a linked record to have anything to
+    // say; refusing now lets an older app show its linking screen. Unified
+    // threads need no link: an unlinked account is answered honestly.
+    const mode = input.mode ?? 'unified';
+    if (mode === 'personal') await this.context.requireLinkedPatient(user);
 
     const row = await this.conversations.create({
       ownerId: user.id,
-      mode: input.mode,
+      mode,
       title: PATIENT_PLACEHOLDER_TITLE,
     });
 
@@ -136,7 +156,7 @@ export class PatientAiService {
       actor: { userId: user.id, role: user.role, sessionId: user.sessionId },
       entityType: 'ai_conversation',
       entityId: row.id,
-      metadata: { mode: input.mode },
+      metadata: { mode },
     });
 
     return {
@@ -216,11 +236,23 @@ export class PatientAiService {
     // 3. No provider → an honest 503 before anything is written.
     if (!this.gateway.describe().configured) throw unconfigured();
 
-    // 4. Personal context: re-read from the session, every turn.
-    const system =
-      mode === 'personal'
-        ? buildPersonalPatientPrompt(await this.context.load(user, conversationId), locale)
-        : buildGeneralPatientPrompt(locale);
+    // 4. Context: legacy personal re-reads all of it every turn; unified
+    //    reads only what this message asks for (and the classification
+    //    grants nothing — `load` still resolves the caller's own record
+    //    from the session first); legacy general reads nothing, ever.
+    let patientBound = mode === 'personal';
+    let system: string;
+    if (mode === 'personal') {
+      system = buildPersonalPatientPrompt(await this.context.load(user, conversationId), locale);
+    } else if (mode === 'unified') {
+      const previous = await this.conversations.lastUserMessage(conversationId);
+      const intent = classifyPatientIntent(input.content, previous ?? undefined);
+      const built = await this.unifiedPrompt(user, conversationId, intent, locale);
+      system = built.system;
+      patientBound = built.patientBound;
+    } else {
+      system = buildGeneralPatientPrompt(locale);
+    }
 
     // 5. Persist the question, then stream.
     //    A retry of a failed turn reuses the stored question and answer row
@@ -312,7 +344,7 @@ export class PatientAiService {
       this.transcript.record({
         conversationId,
         userId: user.id,
-        patientBound: mode === 'personal',
+        patientBound,
         contextMode: `patient_${mode}`,
         promptChars: input.content.length,
         completionChars: text.length,
@@ -333,6 +365,44 @@ export class PatientAiService {
       error: superseded ? 'This answer was replaced. Reload the conversation.' : error,
       escalated: false,
     };
+  }
+
+  /**
+   * The unified prompt for one message. Reads (and audits) only the
+   * categories the intent names; an unlinked account is told it is not
+   * linked rather than refused, because a unified thread is also the
+   * general assistant.
+   */
+  private async unifiedPrompt(
+    user: AuthenticatedUser,
+    conversationId: string,
+    intent: PatientIntent,
+    locale: PatientAiLocale,
+  ): Promise<{ readonly system: string; readonly patientBound: boolean }> {
+    if (intent.categories.length === 0) {
+      const kind = intent.ambiguous ? 'ambiguous' : 'general';
+      return { system: buildUnifiedPatientPrompt({ kind }, locale), patientBound: false };
+    }
+
+    try {
+      const context = await this.context.load(user, conversationId, intent.categories);
+      return {
+        system: buildUnifiedPatientPrompt(
+          { kind: 'context', categories: intent.categories, context },
+          locale,
+        ),
+        patientBound: true,
+      };
+    } catch (cause) {
+      if (!(cause instanceof AppException) || cause.code !== 'patient_not_linked') throw cause;
+      return {
+        system: buildUnifiedPatientPrompt(
+          { kind: 'not_linked', categories: intent.categories },
+          locale,
+        ),
+        patientBound: false,
+      };
+    }
   }
 
   /**
@@ -399,7 +469,10 @@ export function requirePatient(user: AuthenticatedUser): void {
 }
 
 function modeOf(row: { readonly patientMode: string | null }): PatientAiMode {
-  return row.patientMode === 'personal' ? 'personal' : 'general';
+  if (row.patientMode === 'personal' || row.patientMode === 'unified') return row.patientMode;
+  // `general`, and — defensively — anything unrecognised: the mode that
+  // reads no patient data.
+  return 'general';
 }
 
 function toView(row: PatientThreadRow): PatientAiConversationView {

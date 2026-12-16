@@ -3,7 +3,8 @@
  *
  * The same `ai_conversations` / `ai_messages` tables as the clinician
  * assistant, told apart by `patient_mode`: NULL on every clinician thread,
- * `general` | `personal` on a patient's. Every read and write here is keyed
+ * `general` | `personal` (legacy) or `unified` (Medora AI, since
+ * 2026-12-12) on a patient's. Every read and write here is keyed
  * on **both** the owner and `patientMode: { not: null }`, and the clinician
  * repository filters `patientMode: null` — so neither surface can list or
  * open the other's threads even if ownership were somehow shared.
@@ -22,7 +23,7 @@ import { PrismaService } from '../../../shared/database';
 
 import { messageCounts, withLoadedCount } from './ai-message-counts';
 
-export type PatientAiMode = 'general' | 'personal';
+export type PatientAiMode = 'general' | 'personal' | 'unified';
 
 const PATIENT_LIVE = { deletedAt: null, patientMode: { not: null } } as const;
 
@@ -359,6 +360,20 @@ export class PatientAiConversationRepository {
    * current turn: it is left out, and the current question (now without a
    * following answer) is kept. Escalation turns are included as said.
    */
+  /**
+   * The patient's most recent message in a thread, or `null` — what a
+   * unified turn's short follow-up may refer back to. The caller has
+   * already checked ownership (`header`).
+   */
+  async lastUserMessage(conversationId: string): Promise<string | null> {
+    const row = await this.prisma.db.aiMessage.findFirst({
+      where: { conversationId, role: 'USER' },
+      select: { content: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return row?.content ?? null;
+  }
+
   async turnsFor(
     conversationId: string,
     limit: number,

@@ -1,0 +1,267 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { AppException } from '../../../common/errors/app.exception';
+import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
+import type { AiGatewayPort, AiGenerationRequest } from '../../../shared/ai';
+import type { PatientAiMode } from '../repositories/patient-ai-conversation.repository';
+
+import type { PatientDataCategory } from './patient-ai-intent';
+import type { PatientFacingContext } from './patient-ai-prompt.builder';
+import { PatientAiService } from './patient-ai.service';
+
+/**
+ * Medora AI's routing, without a database (ADR-050 amendment, 2026-12-12).
+ *
+ * The e2e spec (`test/patient-ai.e2e-spec.ts`) proves the same rules
+ * against PostgreSQL. This one pins the decisions the service makes —
+ * which categories reach `context.load`, what reaches the model, and that
+ * legacy threads are untouched — with in-memory fakes.
+ */
+
+const PATIENT: AuthenticatedUser = {
+  id: '00000000-0000-4000-8000-000000000001',
+  role: 'patient',
+  sessionId: 'session-1',
+} as unknown as AuthenticatedUser;
+
+const THREAD_ID = '00000000-0000-4000-8000-0000000000aa';
+
+const CONTEXT: PatientFacingContext = {
+  readAt: '2026-12-12T09:00:00.000Z',
+  appointments: [
+    {
+      id: 'APT-7001',
+      startsAt: '2026-12-20T10:00:00.000Z',
+      durationMin: 30,
+      status: 'confirmed',
+      visitType: 'Consultation',
+      department: 'Cardiology',
+      doctorName: 'Dr Omar Haddad',
+      specialty: 'Cardiology',
+      hospital: 'Medora General',
+    },
+  ],
+  labOrders: [
+    {
+      id: 'LAB-7001',
+      testName: 'Lipid Panel',
+      category: 'Chemistry',
+      specimenType: 'Serum',
+      status: 'completed',
+      requestedAt: '2026-12-01T08:00:00.000Z',
+      collectedAt: '2026-12-02T08:00:00.000Z',
+      completedAt: '2026-12-03T08:00:00.000Z',
+      hospital: 'Medora General',
+    },
+  ],
+  insurance: {
+    providerName: 'Nile Health',
+    plan: 'Gold',
+    validUntil: '2027-06-30',
+    isActive: true,
+    updatedAt: '2026-01-10T00:00:00.000Z',
+  },
+};
+
+interface Harness {
+  readonly service: PatientAiService;
+  readonly calls: AiGenerationRequest[];
+  readonly loads: (readonly PatientDataCategory[] | undefined)[];
+  readonly creates: PatientAiMode[];
+  readonly requireLinked: ReturnType<typeof vi.fn>;
+}
+
+function harness(options: {
+  readonly mode?: PatientAiMode;
+  readonly linked?: boolean;
+  readonly previous?: string | null;
+}): Harness {
+  const calls: AiGenerationRequest[] = [];
+  const loads: (readonly PatientDataCategory[] | undefined)[] = [];
+  const creates: PatientAiMode[] = [];
+  const linked = options.linked ?? true;
+  const message = (role: 'USER' | 'ASSISTANT', content: string) => ({
+    id: `${role}-1`,
+    role,
+    content,
+    status: 'COMPLETE',
+    error: null,
+    escalated: false,
+    createdAt: new Date(),
+  });
+
+  const conversations = {
+    header: vi.fn(async () => ({
+      id: THREAD_ID,
+      title: 'New conversation',
+      patientMode: options.mode ?? 'unified',
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      _count: { messages: 0 },
+    })),
+    lastUserMessage: vi.fn(async () => options.previous ?? null),
+    beginTurn: vi.fn(async ({ content }: { content: string }) => ({
+      user: message('USER', content),
+      assistant: message('ASSISTANT', ''),
+      reused: false,
+      inFlight: false,
+    })),
+    turnsFor: vi.fn(async () => []),
+    finishMessage: vi.fn(async ({ content, status }: { content: string; status: string }) => ({
+      ...message('ASSISTANT', content),
+      status,
+    })),
+    rename: vi.fn(async () => undefined),
+    appendMessage: vi.fn(async ({ role, content }: { role: 'USER' | 'ASSISTANT'; content: string }) =>
+      message(role, content),
+    ),
+    create: vi.fn(async ({ mode }: { mode: PatientAiMode }) => {
+      creates.push(mode);
+      return { id: THREAD_ID, title: 'New conversation', patientMode: mode, createdAt: new Date() };
+    }),
+  };
+
+  const notLinked = () =>
+    AppException.conflict('This account is not linked to a patient record yet', 'patient_not_linked');
+  const requireLinked = vi.fn(async () => {
+    if (!linked) throw notLinked();
+    return 'PT-1';
+  });
+  const context = {
+    requireLinkedPatient: requireLinked,
+    load: vi.fn(async (_user: unknown, _id: string, categories?: readonly PatientDataCategory[]) => {
+      if (!linked) throw notLinked();
+      loads.push(categories);
+      return CONTEXT;
+    }),
+  };
+
+  const gateway: AiGatewayPort = {
+    async *generate(request: AiGenerationRequest) {
+      calls.push(request);
+      await Promise.resolve();
+      yield { text: 'An answer.' };
+    },
+    describe: () => ({ name: 'Fake', version: 'test', configured: true }),
+  } as AiGatewayPort;
+
+  const service = new PatientAiService(
+    conversations as never,
+    context as never,
+    { effective: vi.fn(async () => ({ language: 'en' })) } as never,
+    { record: vi.fn() } as never,
+    { record: vi.fn(async () => undefined) } as never,
+    gateway,
+  );
+
+  return { service, calls, loads, creates, requireLinked };
+}
+
+async function ask(h: Harness, content: string): Promise<string> {
+  for await (const _frame of h.service.send(PATIENT, THREAD_ID, { content }, new AbortController().signal)) {
+    // drain
+  }
+  expect(h.calls).toHaveLength(1);
+  return h.calls[0]!.system;
+}
+
+describe('creating a thread', () => {
+  it('defaults to unified, and needs no linked record', async () => {
+    const h = harness({ linked: false });
+    const created = await h.service.create(PATIENT, {});
+
+    expect(created.mode).toBe('unified');
+    expect(h.creates).toEqual(['unified']);
+    expect(h.requireLinked).not.toHaveBeenCalled();
+  });
+
+  it('still refuses a legacy personal thread on an unlinked account (older apps)', async () => {
+    const h = harness({ linked: false });
+
+    await expect(h.service.create(PATIENT, { mode: 'personal' })).rejects.toMatchObject({
+      code: 'patient_not_linked',
+    });
+  });
+});
+
+describe('a unified thread reads only what the message asks for', () => {
+  it('a general question reads nothing', async () => {
+    const h = harness({});
+    const system = await ask(h, 'What is a CBC test?');
+
+    expect(h.loads).toEqual([]);
+    expect(system).not.toContain('patient_facing_data');
+    expect(system).not.toContain('APT-7001');
+  });
+
+  it.each([
+    ['When is my next appointment?', ['appointments'], 'APT-7001', ['LAB-7001', 'Nile Health']],
+    ['هل نتيجة تحليلي جاهزة؟', ['tests'], 'LAB-7001', ['APT-7001', 'Nile Health']],
+    ['Is my insurance still active?', ['insurance'], 'Nile Health', ['APT-7001', 'LAB-7001']],
+  ] as const)('%j reads %j only', async (question, categories, present, absent) => {
+    const h = harness({});
+    const system = await ask(h, question);
+
+    expect(h.loads).toEqual([categories]);
+    expect(system).toContain(present);
+    for (const fact of absent) expect(system).not.toContain(fact);
+  });
+
+  it('an ambiguous question reads nothing and asks which', async () => {
+    const h = harness({});
+    const system = await ask(h, 'شو عندي؟');
+
+    expect(h.loads).toEqual([]);
+    expect(system).toMatch(/not clear which/);
+  });
+
+  it('a follow-up reuses the previous question’s category only', async () => {
+    const h = harness({ previous: 'Do I have an appointment tomorrow?' });
+    const system = await ask(h, 'What time is it?');
+
+    expect(h.loads).toEqual([['appointments']]);
+    expect(system).toContain('APT-7001');
+  });
+
+  it('an unlinked account gets an honest "not linked" prompt, not a 409', async () => {
+    const h = harness({ linked: false });
+    const system = await ask(h, 'When is my next appointment?');
+
+    expect(system).toMatch(/not linked to a clinic patient record/);
+    expect(system).not.toContain('patient_facing_data');
+  });
+});
+
+describe('legacy threads are unchanged', () => {
+  it('a legacy general thread reads nothing, even for an own-data question', async () => {
+    const h = harness({ mode: 'general' });
+    const system = await ask(h, 'When is my next appointment?');
+
+    expect(h.loads).toEqual([]);
+    expect(system).not.toContain('patient_facing_data');
+  });
+
+  it('a legacy personal thread reads all three categories, as before', async () => {
+    const h = harness({ mode: 'personal' });
+    const system = await ask(h, 'What is a CBC test?');
+
+    expect(h.loads).toEqual([undefined]);
+    for (const fact of ['APT-7001', 'LAB-7001', 'Nile Health']) expect(system).toContain(fact);
+  });
+
+  it('a legacy personal thread on an unlinked account is still refused with 409', async () => {
+    const h = harness({ mode: 'personal', linked: false });
+    const run = async () => {
+      for await (const _frame of h.service.send(
+        PATIENT,
+        THREAD_ID,
+        { content: 'hello' },
+        new AbortController().signal,
+      )) {
+        // drain
+      }
+    };
+
+    await expect(run()).rejects.toMatchObject({ code: 'patient_not_linked' });
+  });
+});
