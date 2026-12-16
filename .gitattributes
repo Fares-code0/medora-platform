@@ -1,0 +1,32 @@
+# One line ending everywhere (G-6, database readiness audit 2026-12-16).
+#
+# Every text file is stored with LF in the repository already; this makes
+# every checkout LF too, whatever the platform's core.autocrlf. Windows
+# checkouts used to turn LF into CRLF, which then reached the database:
+#   - Prisma stores the checksum of a migration file's BYTES, so a migration
+#     applied from a Windows checkout carried a different checksum;
+#   - PL/pgSQL bodies keep their carriage returns in pg_proc.prosrc, so the
+#     same function differed between Windows- and Linux-deployed databases;
+#   - generated files compared byte-for-byte (docs/openapi.json,
+#     docs/DATA_DICTIONARY.md) failed their drift checks locally.
+# Applied migration history is not rewritten: databases already deployed from
+# CRLF files keep their checksums (`migrate deploy`/`status` do not re-check
+# applied migrations), and prisma/ops/catalog-fingerprint.sql hashes function
+# bodies with carriage returns removed.
+* text=auto eol=lf
+
+# Binary assets: never converted (git's detection already agrees; explicit
+# so a new format is not mistaken for text).
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.webp binary
+*.pdf binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.zip binary
+*.dump binary
