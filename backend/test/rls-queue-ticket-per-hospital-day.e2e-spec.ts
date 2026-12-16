@@ -31,6 +31,9 @@ const east = randomUUID(); // UTC+14
 const west = randomUUID(); // UTC-11
 const offset = randomUUID(); // '+03:00': POSIX offset, not an IANA zone
 const stamp = randomUUID(); // unrecognised ICU-style name
+// G-1 boundary oracle: zones with DST, half- and quarter-hour offsets.
+const ORACLE_ZONES = ['Africa/Cairo', 'America/New_York', 'Europe/London', 'Asia/Kolkata', 'Pacific/Chatham', 'America/St_Johns'] as const;
+const oracle = new Map<string, string>(ORACLE_ZONES.map((zone) => [zone, randomUUID()]));
 const ctx = (hospitalId: string): { scope: TenantScope; hospitalId: string } => ({ scope: 'hospital', hospitalId });
 
 let owner: Client;
@@ -99,6 +102,7 @@ beforeAll(async () => {
       [west, 'Pacific/Pago_Pago'],
       [offset, '+03:00'],
       [stamp, 'Not/AZone'],
+      ...[...oracle].map(([zone, id]) => [id, zone] as const),
     ] as const) {
       await owner.query(
         `INSERT INTO hospitals (id, public_id, name, timezone, updated_at) VALUES ($1, $2, $3, $4, now())`,
@@ -118,10 +122,10 @@ afterAll(async () => {
   await pool?.end();
   if (owner === undefined) return;
   await owner.query('DELETE FROM queue_entries WHERE hospital_id = ANY($1::uuid[]) OR ticket LIKE $2', [
-    [east, west, offset, stamp],
+    [east, west, offset, stamp, ...oracle.values()],
     `${TAG}%`,
   ]);
-  await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[east, west, offset, stamp]]);
+  await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[east, west, offset, stamp, ...oracle.values()]]);
   await withRoleProvisioningLock(owner, async () => {
     await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
     await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
@@ -237,5 +241,85 @@ describe('queue ticket uniqueness per hospital and local day (#275)', () => {
     expect((await run(ctx(east), 'SELECT id FROM queue_entries WHERE ticket = $1', [t])).rows).toHaveLength(1);
     // west cannot write a row owned by east
     expect((await run(ctx(west), INSERT, [ticket(), '2026-03-14T00:00:00Z', east])).code).toBe('42501');
+  });
+
+  it('does not scan pg_timezone_names per row: the trigger validates through the cached check (G-1)', async () => {
+    const body = await owner.query<{ src: string }>(
+      "SELECT pg_get_functiondef('public.set_queue_entry_service_day()'::regprocedure) AS src",
+    );
+    const src = body.rows[0]?.src ?? '';
+    expect(src).toContain('app_rls.is_iana_timezone(tz)');
+    // The comment may still name the rule; the per-row scan must be gone.
+    expect(src).not.toMatch(/FROM\s+pg_catalog\.pg_timezone_names/i);
+  });
+
+  it('caches only zones it proved valid, never a refused one (G-1)', async () => {
+    expect((await issue(offset, ticket(), '2026-06-02T10:00:00Z')).code).toBe('22023');
+    expect((await issue(stamp, ticket(), '2026-06-02T10:00:00Z')).code).toBe('22023');
+    expect((await issue(east, ticket(), '2026-06-02T10:00:00Z')).code).toBe('ok');
+    const cached = await owner.query<{ name: string }>(
+      'SELECT name FROM app_rls_private.iana_timezone_cache WHERE name = ANY($1::text[])',
+      [['Pacific/Kiritimati', '+03:00', 'Not/AZone']],
+    );
+    expect(cached.rows.map((row) => row.name)).toEqual(['Pacific/Kiritimati']);
+    // A refused name is re-checked (and refused again) every time, not remembered.
+    expect((await issue(offset, ticket(), '2026-06-02T11:00:00Z')).code).toBe('22023');
+  });
+
+  it('keeps the zone cache out of reach of the runtime role (G-1)', async () => {
+    expect((await run(ctx(east), 'SELECT count(*) FROM app_rls_private.iana_timezone_cache')).code).toBe('42501');
+    expect(
+      (await run(ctx(east), "INSERT INTO app_rls_private.iana_timezone_cache (name) VALUES ('+03:00')")).code,
+    ).toBe('42501');
+    // The checker itself answers with the unchanged rule.
+    const answers = await run(
+      ctx(east),
+      "SELECT app_rls.is_iana_timezone('Europe/London') AS iana, app_rls.is_iana_timezone('+03:00') AS posix, app_rls.is_iana_timezone('europe/london') AS lower",
+    );
+    expect(answers.rows[0]).toEqual({ iana: true, posix: false, lower: false });
+  });
+
+  it('stores the same local day an independent clock computes, across midnight, DST and fractional offsets (G-1)', async () => {
+    const instants = [
+      '2026-03-08T04:59:00Z', '2026-03-08T05:00:00Z', '2026-03-08T06:59:00Z', '2026-03-08T07:00:00Z', // New York DST start
+      '2026-03-29T00:59:00Z', '2026-03-29T01:00:00Z', '2026-10-25T00:30:00Z', '2026-10-25T23:30:00Z', // London DST
+      '2026-04-23T21:59:00Z', '2026-04-23T22:00:00Z', '2026-10-29T20:59:00Z', '2026-10-29T21:00:00Z', // Cairo DST edges
+      '2026-06-01T18:29:00Z', '2026-06-01T18:30:00Z', // Kolkata midnight (+05:30)
+      '2026-06-01T11:14:00Z', '2026-06-01T11:15:00Z', // Chatham midnight (+12:45 winter)
+      '2026-06-01T02:29:00Z', '2026-06-01T02:30:00Z', // St John's midnight (-02:30 summer)
+      '2026-12-31T23:59:59Z', '2027-01-01T00:00:00Z',
+    ];
+    const localDay = (zone: string, at: string): string =>
+      new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at));
+    for (const [zone, hospital] of oracle) {
+      for (const at of instants) {
+        const result = await issue(hospital, ticket(), at);
+        expect({ zone, at, day: result.rows[0]?.['day'] }).toEqual({ zone, at, day: localDay(zone, at) });
+      }
+    }
+  });
+
+  it('computes the day for a bulk insert in one statement without per-row zone scans (G-1)', async () => {
+    const hospital = oracle.get('Africa/Cairo')!;
+    const started = Date.now();
+    const bulk = await run(
+      ctx(hospital),
+      `INSERT INTO queue_entries (ticket, patient_name, reason, estimated_minutes, enqueued_at, hospital_id, updated_at)
+       SELECT $1 || g, 'Q Patient', 'Check', 10, timestamptz '2026-04-20 00:00Z' + g * interval '7 minutes', $2::uuid, now()
+         FROM generate_series(1, 500) g
+       RETURNING enqueued_at, service_day::text AS day`,
+      [`${TAG}B`, hospital],
+    );
+    const elapsed = Date.now() - started;
+    expect(bulk.code).toBe('ok');
+    expect(bulk.rows).toHaveLength(500);
+    for (const row of bulk.rows) {
+      const at = (row['enqueued_at'] as Date).toISOString();
+      expect(row['day']).toBe(
+        new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(at)),
+      );
+    }
+    // One pg_timezone_names scan costs ~0.3 s; 500 of them would take minutes.
+    expect(elapsed).toBeLessThan(10_000);
   });
 });

@@ -8,7 +8,7 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 116 (latest `20261213100000_record_clinical_lists_soft_delete`).
+Migrations: 117 (latest `20261216100000_queue_service_day_timezone_cache`).
 
 | | Count |
 |---|---|
