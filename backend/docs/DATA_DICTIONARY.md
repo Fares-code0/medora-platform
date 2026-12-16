@@ -8,7 +8,7 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 116 (latest `20261213100000_record_clinical_lists_soft_delete`).
+Migrations: 117 (latest `20261216110000_reference_catalogue_read_only`).
 
 | | Count |
 |---|---|
@@ -293,7 +293,7 @@ Indexes:
 
 The AI prompt library (DB §H4).  `context_mode` is the affinity the frontend uses for *ranking* only — its own comment says "never a gate". Nullable, because a prompt with no affinity is general-purpose rather than mis-tagged.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -709,7 +709,7 @@ Indexes:
 
 The canonical chronic-condition vocabulary (DB §5, §B5) — 10 rows.  `code`, `description` and the 200-character `name` come from `database/medora.dbml`; `code` is nullable for the reason `VisitType` gives.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -1106,7 +1106,7 @@ Triggers:
 
 A doctor's specialties, with one flagged primary (ADR-010 group 4).  `doctors.specialty` carries the display string DB §B1 specifies; this table carries the identity. API §5.10 requires reassignment to a **same-specialty** doctor — a comparison that has to run on ids, because "Paediatrics" and "Pediatrics" are two strings and one specialty, and the frontend fixtures contain both.
 
-Tenant class: **Global/reference** · Sensitivity: **PII** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **PII** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -1379,7 +1379,7 @@ Triggers:
 
 Pairwise interaction reference (ADR-010 group 8 — IN).  IN because RM M13.2 specifies a **severity-graded** screen, and one canned note per drug cannot grade anything: it says the same thing whatever the other drug is.  The pair is stored **once**, ordered, with a CHECK forcing `medication_a_id < medication_b_id`. Storing both directions would let the two rows disagree about severity, which for an interaction check is the worst possible failure — the answer would depend on which drug the caller happened to name first.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -1880,7 +1880,7 @@ Triggers:
 
 ICD-10 concepts (DB §5, §D2).  Seeded with the 14 the frontend `DIAGNOSES` vocabulary carries. DB §5 recommends a full ICD-10 import; the table shape does not change when that happens, only the row count.  `description` and the 20/255-character widths come from `database/medora.dbml`, which names `label` `title`: a naming conflict with the dictionary left for the owners (reconciliation §7).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2119,7 +2119,7 @@ Indexes:
 
 Per-test analytes with reference ranges and critical thresholds (DB §E2).  The critical thresholds are what turn a number into an alert, so the CHECKs on them are clinical: a `critical_low` above `ref_low` would mark ordinary results critical and bury the real ones.  `ref_low` and `ref_high` both null means a qualitative analyte, whose possible values are in `qualitative_options` with index 0 the normal result. That convention comes straight from `AnalyteSpec`.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2352,7 +2352,7 @@ Triggers:
 
 Orderable test definitions (DB §E1).  The frontend's `TEST_CATALOGUE` carries a comment saying it is "replaced by the catalogue endpoint when the API lands"; this is the table behind that endpoint.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2597,7 +2597,7 @@ Triggers:
 
 Prescribing reference (ADR-010 group 9 — IN).  IN because "API §7.2 has no other data source" — the pharmacy database tab renders indications, contraindications, standard dosing and pregnancy category, and nothing else holds them.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2631,7 +2631,7 @@ Triggers:
 
 Dispensable strengths (DB §F2).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2662,7 +2662,7 @@ Triggers:
 
 The medication formulary (DB §F1).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -4971,7 +4971,7 @@ Triggers:
 
 Specialty taxonomy (ADR-010 group 4 — IN).  IN because API §3.4 filters doctors by specialty and API §5.10 requires reassignment to a **same-specialty** doctor — a rule free text cannot enforce. `parent_id` carries the subspecialties UX 2.11 asks the taxonomy select to show.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -5398,7 +5398,7 @@ Indexes:
 
 Appointment visit types (DB §5) — `VISIT_TYPES` ∪ `RECORD_VISIT_TYPES`.  Eight rows. `appointments.visit_type_id` references this with RESTRICT (DB §9); `medical_records.visit_type` is a varchar by its own specification (DB §D1) and is left as the dictionary defines it.  `code`, `description`, `default_duration_min` and the 120-character `name` come from the Database branch's design (`database/medora.dbml`). `code` is nullable until every row has one: that design names codes for three of the eight types only (DATABASE_BRANCH_RECONCILIATION §7).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
