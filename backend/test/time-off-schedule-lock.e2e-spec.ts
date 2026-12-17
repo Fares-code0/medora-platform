@@ -13,6 +13,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { defaultTestDatabaseUrl } from './support/test-database-guard';
 
 /**
  * #76 (residual) — creating time off takes the doctor's schedule lock, the
@@ -27,9 +28,7 @@ let harness: AuthHarness;
 let availability: AvailabilityRepository;
 let doctorId = '';
 
-const OWNER_URL = (
-  process.env['DATABASE_URL'] ?? 'postgresql://medora:medora@localhost:5432/medora_test'
-).replace(/\?.*$/, '');
+const OWNER_URL = (process.env['DATABASE_URL'] ?? defaultTestDatabaseUrl()).replace(/\?.*$/, '');
 
 beforeAll(async () => {
   harness = await createAuthHarness('time-off-schedule-lock');

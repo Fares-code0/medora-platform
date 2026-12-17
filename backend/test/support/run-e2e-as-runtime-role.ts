@@ -35,10 +35,13 @@ import {
   REQUIRE_RUNTIME_ROLE_ENV,
   RUNTIME_URL_ENV,
 } from './runtime-role';
+import { assertSafeTestDatabaseUrl, defaultTestDatabaseUrl } from './test-database-guard';
 
-const OWNER_URL =
-  process.env['DATABASE_URL'] ??
-  'postgresql://medora:medora@localhost:5432/medora_test?schema=public';
+const OWNER_URL = process.env['DATABASE_URL'] ?? defaultTestDatabaseUrl();
+// Checked here, before the owner connection provisions anything, with this
+// process's own CI value: the vitest run below is spawned with CI=true, so the
+// guard in test/setup-env.ts cannot protect this path.
+assertSafeTestDatabaseUrl('DATABASE_URL', OWNER_URL);
 // Roles are cluster-wide: a per-run suffix keeps two runs against different
 // databases of one server (a developer machine, a shared CI service) from
 // dropping each other's role. Cleanup below drops exactly this one.
