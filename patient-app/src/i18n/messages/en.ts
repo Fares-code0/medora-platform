@@ -1214,7 +1214,6 @@ export const en = {
   'ai.personal.control': 'Use my appointments, tests & insurance',
   'ai.personal.control.hint':
     'Asks you to confirm, then starts a new chat that can use your appointments, test status and insurance.',
-  'ai.personal.indicator': 'This chat uses your appointments, tests & insurance',
   'ai.personal.confirm.title': 'Share your appointments, tests and insurance?',
   'ai.personal.confirm.body':
     'In a new chat, Medora AI will be able to see your appointments (dates, doctors, departments, hospitals), your tests (test names, hospitals and progress, not results) and your insurance on file (provider, plan, validity), so it can answer questions about them. It does not see your test results or your medical record. This applies to that chat only. Your other chats are not changed, and you can start a regular chat at any time.',
@@ -1245,12 +1244,6 @@ export const en = {
     'Medora AI has not been switched on yet, so it cannot answer. Nothing is wrong with your phone or your account, and trying again will not change it.',
   'ai.unavailable.instead':
     'For anything about your health, contact your care team or book an appointment. For an emergency, use the button below.',
-  'ai.chat.empty.general.title': 'Ask a general health question',
-  'ai.chat.empty.general.body':
-    'It gives general information only. Please do not type your name or other personal details.',
-  'ai.chat.empty.personal.title': 'Ask about your care',
-  'ai.chat.empty.personal.body':
-    'For example, when your next appointment is, or where a test has got to. It cannot tell you any result.',
   'ai.chat.replyArrived': 'The assistant has replied.',
   'ai.chat.failed': 'That did not go through, or the reply was cut short.',
   'ai.chat.rateLimited': 'Too many messages just now. You can try again in {seconds}s.',

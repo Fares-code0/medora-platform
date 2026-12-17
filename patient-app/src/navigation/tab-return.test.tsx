@@ -1,6 +1,7 @@
 import {
   createNavigationContainerRef,
   NavigationContainer,
+  StackActions,
   type ParamListBase,
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
@@ -73,8 +74,23 @@ function stackOf(app: App, tab: string): readonly string[] | undefined {
   return tabs?.routes.find((route) => route.name === tab)?.state?.routes.map((r) => r.name);
 }
 
-/** The tab bar renders last, so the last match for a label is the tab. */
+/**
+ * Presses a tab. The tab bar is not drawn on the Medora AI chat
+ * (`AppTabs`), so from there the same tab switch is made through the
+ * navigation ref, as a deep link or a notification would: the current
+ * tab's label pops its stack to the root, any other one switches tabs. *
+ * The tab bar renders last, so the last match for a label is the tab.
+ */
 async function pressTab(app: App, label: string) {
+  if (app.queryByTestId('floating-tab-bar') === null) {
+    const tabs = app.navigationRef.getRootState()?.routes[0]?.state;
+    const current = tabs?.routes[tabs.index ?? 0]?.name;
+    await act(async () => {
+      if (current === `${label}Tab`) app.navigationRef.dispatch(StackActions.popToTop());
+      else app.navigationRef.navigate('Tabs', { screen: `${label}Tab` });
+    });
+    return;
+  }
   const matches = app.getAllByText(label);
   await act(async () => {
     fireEvent.press(matches[matches.length - 1]);
@@ -114,6 +130,21 @@ describe('leaving a tab and returning shows its root', () => {
     await waitFor(() => expect(app.queryByTestId('ai-chat-screen')).toBeNull(), WAIT);
     expect(stackOf(app, 'HomeTab')).toEqual(['HomeRoot']);
     expect(app.getByTestId('home-screen')).toBeTruthy();
+    expect(app.getByTestId('tab-HomeTab').props.accessibilityState).toEqual({ selected: true });
+  });
+
+  it('hides the tab bar on the assistant chat and brings it back on leaving', async () => {
+    const app = await start();
+    expect(app.getByTestId('floating-tab-bar')).toBeTruthy();
+    await press(app, 'home-assistant-card');
+    await waitFor(() => expect(app.getByTestId('ai-chat-screen')).toBeTruthy(), WAIT);
+    await waitFor(() => expect(app.queryByTestId('floating-tab-bar')).toBeNull(), WAIT);
+
+    await act(async () => {
+      app.navigationRef.goBack();
+    });
+    await waitFor(() => expect(app.getByTestId('home-screen')).toBeTruthy(), WAIT);
+    await waitFor(() => expect(app.getByTestId('floating-tab-bar')).toBeTruthy(), WAIT);
     expect(app.getByTestId('tab-HomeTab').props.accessibilityState).toEqual({ selected: true });
   });
 

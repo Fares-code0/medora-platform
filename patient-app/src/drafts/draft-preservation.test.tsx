@@ -1,4 +1,9 @@
-import { NavigationContainer } from '@react-navigation/native';
+import {
+  createNavigationContainerRef,
+  NavigationContainer,
+  StackActions,
+  type ParamListBase,
+} from '@react-navigation/native';
 import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
@@ -55,23 +60,25 @@ const SIGNED_IN: SignInResult = {
 };
 
 function renderShell(withLinkProbe = false) {
+  const navigationRef = createNavigationContainerRef<ParamListBase>();
   const authService = {
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
   } as unknown as AuthService;
-  return renderWithProviders(
+  const view = renderWithProviders(
     <SessionProvider
       authService={authService}
       tokenStorage={createTokenStorage(createInMemorySecureStore())}
     >
       {withLinkProbe ? <PatientLinkProbe /> : null}
-      <NavigationContainer>
+      <NavigationContainer ref={navigationRef}>
         <RootStack.Navigator screenOptions={{ headerShown: false }}>
           <RootStack.Screen name="Tabs" component={AppTabs} />
         </RootStack.Navigator>
       </NavigationContainer>
     </SessionProvider>,
   );
+  return { ...view, navigationRef };
 }
 type Shell = ReturnType<typeof renderShell>;
 
@@ -81,7 +88,22 @@ async function start(withLinkProbe = false) {
   return shell;
 }
 
+/**
+ * Presses a tab. The tab bar is not drawn on the Medora AI chat
+ * (`AppTabs`), so from there the same tab switch is made through the
+ * navigation ref, as a deep link or a notification would: the current
+ * tab's label pops its stack to the root, any other one switches tabs.
+ */
 async function pressTab(shell: Shell, label: string) {
+  if (shell.queryByTestId('floating-tab-bar') === null) {
+    const tabs = shell.navigationRef.getRootState()?.routes[0]?.state;
+    const current = tabs?.routes[tabs.index ?? 0]?.name;
+    await act(async () => {
+      if (current === `${label}Tab`) shell.navigationRef.dispatch(StackActions.popToTop());
+      else shell.navigationRef.navigate('Tabs', { screen: `${label}Tab` });
+    });
+    return;
+  }
   const matches = shell.getAllByText(label);
   await act(async () => {
     fireEvent.press(matches[matches.length - 1]);

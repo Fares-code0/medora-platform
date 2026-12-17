@@ -12,12 +12,17 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { headingA11y } from '@/accessibility/a11y';
 import { useAnnounceOnChange } from '@/accessibility/useAnnounceOnChange';
 import { abortAllAiTurns } from '@/api/ai-turns';
-import { Button, ConfirmSheet, EmptyState, ErrorState, SkeletonList, Text } from '@/components';
-import { useBottomOverlayInset, useKeyboardAvoidance } from '@/components/layout/screen-content';
+import { Button, ConfirmSheet, ErrorState, SkeletonList, Text } from '@/components';
+import {
+  useBottomOverlayInset,
+  useKeyboardAvoidance,
+  useKeyboardVisible,
+} from '@/components/layout/screen-content';
 import {
   clearDraft,
   draftGeneration,
@@ -36,12 +41,10 @@ import { isApiError } from '@/types/api';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { AiComposer } from '../components/AiComposer';
-import { AiDisclaimer } from '../components/AiDisclaimer';
 import { AiEscalationCard } from '../components/AiEscalationCard';
 import { AiMessageBubble } from '../components/AiMessageBubble';
 import { AiPersonalControl } from '../components/AiPersonalControl';
 import { AiPrivacyLink } from '../components/AiPrivacyLink';
-import { AiSafetyCard } from '../components/AiSafetyCard';
 import { AiTypingIndicator } from '../components/AiTypingIndicator';
 import { AiUnavailableNotice } from '../components/AiUnavailableNotice';
 import { useAiConversation, useResumeConversation } from '../hooks';
@@ -78,8 +81,8 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * that personal data is wanted. With an account that is not linked, the
  * control shows the link guidance instead and creates nothing.
  *
- * A personal conversation, started now or resumed, carries a persistent
- * indicator under the disclaimer.
+ * A personal conversation, started now or resumed, shows no opt-in; no
+ * banner is drawn for it.
  *
  * Three header actions: **New chat** (a fresh, empty general session — a
  * reply still being written in the one left is not cancelled),
@@ -88,9 +91,10 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  *
  * ── What is on screen, top to bottom ────────────────────────────────
  *
- * The disclaimer (outside the scroll, so it is never scrolled away —
- * K-03); the header actions; the transcript; the safety card; the
- * composer. Which of five things replaces the composer or sits above it
+ * The header actions; the transcript; the composer. No disclaimer
+ * banner, safety card or empty-state text: the chat is a plain messaging
+ * surface, and the tab bar is hidden while it is open (`AppTabs`). The
+ * Emergency button stays in the stack header. Which of five things replaces the composer or sits above it
  * depends on what the server said:
  *
  * - **503** → `AiUnavailableNotice` in place of the composer. No fake
@@ -260,33 +264,36 @@ function requestKey(openedId: string | undefined, fresh: boolean, nonce: number 
 }
 
 /**
- * While the most recent conversation is being looked up: the same frame as
- * the chat (disclaimer, heading), with a placeholder where the transcript
- * goes. The composer is not there yet — nothing can be sent into a
+ * While the most recent conversation is being looked up: a placeholder
+ * where the transcript goes. The composer is not there yet — nothing can be sent into a
  * conversation that has not been chosen.
  */
 function AiChatResolving() {
   const theme = useTheme();
   const t = useT();
   const keyboardAvoidance = useKeyboardAvoidance();
-  const title = t('ai.home.title');
   return (
     <KeyboardAvoidingView
       testID="ai-chat-screen"
       style={[styles.fill, { backgroundColor: theme.colors.background }]}
       {...keyboardAvoidance}
     >
-      <View style={{ padding: theme.screenGutter, paddingBottom: 0 }}>
-        <AiDisclaimer />
-      </View>
+      <ScreenReaderHeading label={t('ai.home.title')} />
       <View style={{ padding: theme.screenGutter, rowGap: theme.space[3] }}>
-        <Text variant="h2" {...headingA11y(title)}>
-          {title}
-        </Text>
         <SkeletonList count={2} testID="ai-chat-resolving" />
       </View>
     </KeyboardAvoidingView>
   );
+}
+
+/**
+ * The screen's heading, for a screen reader only (S-02): the visible name
+ * is the stack header's "Medora AI", and the chat draws no title of its
+ * own. A transparent 1pt strip along the top, outside the layout, so it
+ * takes no space yet still has a frame VoiceOver and TalkBack can focus.
+ */
+function ScreenReaderHeading({ label }: { readonly label: string }) {
+  return <View {...headingA11y(label)} style={styles.srHeading} />;
 }
 
 /** True while the latest message is an assistant reply the server has not finished. */
@@ -322,6 +329,12 @@ function AiChatSession({
   // The floating tab bar draws over the bottom of the screen; the composer
   // sits above it rather than under it.
   const bottomOverlay = useBottomOverlayInset();
+  // The shell hides its tab bar on this screen (`AppTabs`), so nothing
+  // overlays the bottom: the composer keeps clear of the home indicator
+  // itself, and sits on the keyboard while that is up.
+  const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
+  const bottomSpace = Math.max(bottomOverlay, keyboardVisible ? 0 : insets.bottom);
   const scroll = useRef<ScrollViewInstance | null>(null);
   const linkedId = useLinkedPatientId();
 
@@ -432,7 +445,6 @@ function AiChatSession({
       : null;
   const waiting = useRetryWait(rateLimited ? chat.error : null, waitSeconds);
   const showReplyStatus = arrived > 0 && last?.author === 'assistant' && last.escalated !== true;
-  const title = t('ai.home.title');
   // Definitely not linked: personal data cannot be shared, so no personal
   // conversation is created — the link guidance is shown instead.
   const needsLink = wantsLink && linkedId === null;
@@ -490,14 +502,11 @@ function AiChatSession({
       style={[styles.fill, { backgroundColor: theme.colors.background }]}
       {...keyboardAvoidance}
     >
-      <View style={{ padding: theme.screenGutter, paddingBottom: 0 }}>
-        <AiDisclaimer mode={modeKnown ? mode : 'neutral'} />
-      </View>
-
+      <ScreenReaderHeading label={t('ai.home.title')} />
       <View
         style={{
           paddingHorizontal: theme.screenGutter,
-          paddingTop: theme.space[2],
+          paddingTop: theme.screenGutter,
           rowGap: theme.space[2],
         }}
       >
@@ -532,10 +541,6 @@ function AiChatSession({
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
       >
-        <Text variant="h2" {...headingA11y(title)}>
-          {title}
-        </Text>
-
         {openedId !== undefined && history.isError && !notLinked ? (
           <ErrorState
             testID="ai-chat-history-error"
@@ -552,12 +557,9 @@ function AiChatSession({
         !history.isError &&
         !awaiting &&
         !loadingDetail ? (
-          <EmptyState
-            testID="ai-chat-empty"
-            icon="message"
-            title={t(personal ? 'ai.chat.empty.personal.title' : 'ai.chat.empty.general.title')}
-            body={t(personal ? 'ai.chat.empty.personal.body' : 'ai.chat.empty.general.body')}
-          />
+          // Nothing is drawn for an empty chat: the composer is the
+          // invitation. The marker says the transcript is ready and empty.
+          <View testID="ai-chat-empty" />
         ) : null}
 
         {chat.messages.map((message) =>
@@ -621,16 +623,6 @@ function AiChatSession({
 
         {notLinked || needsLink ? <NotLinkedNotice /> : null}
         {unavailable ? <AiUnavailableNotice /> : null}
-
-        <AiSafetyCard
-          onEmergency={emergency}
-          onFindCare={() =>
-            navigation.navigate('Tabs', {
-              screen: 'DiscoverTab',
-              params: { screen: 'DiscoverRoot' },
-            })
-          }
-        />
       </ScrollView>
 
       <AiComposer
@@ -654,7 +646,7 @@ function AiChatSession({
                   : 'idle'
         }
       />
-      {bottomOverlay > 0 ? <View style={{ height: bottomOverlay }} /> : null}
+      {bottomSpace > 0 ? <View style={{ height: bottomSpace }} /> : null}
 
       <ConfirmSheet
         visible={confirming}
@@ -684,4 +676,5 @@ function lastPatient<T extends { readonly author: string }>(messages: readonly T
 const styles = StyleSheet.create({
   actions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap' },
   fill: { flex: 1 },
+  srHeading: { end: 0, height: 1, position: 'absolute', start: 0, top: 0 },
 });

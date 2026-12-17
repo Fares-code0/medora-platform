@@ -267,7 +267,8 @@ describe('the floating assistant button (2026-12-11)', () => {
     await waitFor(() => expect(view.getByTestId('ai-chat-screen')).toBeTruthy(), {
       timeout: 10_000,
     });
-    expect(view.getByTestId('tab-HomeTab').props.accessibilityState).toEqual({ selected: true });
+    // The chat is full-screen: the tab bar is not drawn while it is open.
+    await waitFor(() => expect(view.queryByTestId('floating-tab-bar')).toBeNull());
     await waitFor(() => expect(view.queryByTestId('assistant-fab')).toBeNull());
     // There is no assistant chooser to land on first.
     expect(view.queryByTestId('ai-home-screen')).toBeNull();
