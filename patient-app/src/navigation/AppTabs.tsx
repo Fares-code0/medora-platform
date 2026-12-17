@@ -295,6 +295,18 @@ function ProfileNavigator() {
 
 const Tabs = createBottomTabNavigator<AppTabsParamList>();
 
+/**
+ * Screens that are a full-screen experience of their own: the tab bar is
+ * not drawn while one is focused, and screens reserve no room for it.
+ * Medora AI's chat is one — a messaging surface whose composer owns the
+ * bottom edge. Leaving it (back, or any other screen) brings the bar back.
+ */
+const TAB_BAR_HIDDEN_ON: ReadonlySet<string> = new Set(['AiChat']);
+
+function isTabBarHidden(focusedRouteName: string | undefined): boolean {
+  return focusedRouteName !== undefined && TAB_BAR_HIDDEN_ON.has(focusedRouteName);
+}
+
 export function AppTabs() {
   const theme = useTheme();
   const t = useT();
@@ -323,9 +335,10 @@ export function AppTabs() {
   // `useScreenContentStyle` already pads for — plus the assistant button's
   // while it shows. Both hide with the keyboard, and so does the clearance.
   const insets = useSafeAreaInsets();
-  const bottomClearance = keyboardVisible
-    ? 0
-    : Math.max(tabBarFootprint - insets.bottom, 0) + (fabVisible ? ASSISTANT_FAB_CLEARANCE : 0);
+  const bottomClearance =
+    keyboardVisible || isTabBarHidden(focusedScreen)
+      ? 0
+      : Math.max(tabBarFootprint - insets.bottom, 0) + (fabVisible ? ASSISTANT_FAB_CLEARANCE : 0);
   const openAssistant = useCallback(() => {
     // `pop` re-aims an AiChat already in the Home stack (dropping History
     // above it) instead of pushing a second one; `initial: false` keeps the
@@ -456,6 +469,7 @@ function ShellTabBar({
     onFocusedScreen(focused);
   }, [focused, onFocusedScreen]);
 
+  if (isTabBarHidden(focused)) return null;
   return <FloatingTabBar {...props} />;
 }
 

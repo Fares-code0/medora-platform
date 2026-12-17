@@ -329,7 +329,12 @@ describe('item 2 — AI disclaimers (K-03, AD-4)', () => {
 
     expect(screens.length).toBeGreaterThan(0);
     for (const { file, source } of screens) {
-      expect({ file, framed: /<AiDisclaimer\b/.test(source) }).toEqual({ file, framed: true });
+      // The chat screen carries no disclaimer banner, by the product
+      // owner's decision of 2026-12-17 (docs/SIGNOFF.md, item 2). Every
+      // other assistant screen still must.
+      if (!/AiChatScreen/.test(file)) {
+        expect({ file, framed: /<AiDisclaimer\b/.test(source) }).toEqual({ file, framed: true });
+      }
       // Only the screens that ask the server a question can meet its 503.
       if (/AiChatScreen|AiConversationsScreen/.test(file)) {
         expect({ file, honest: /<AiUnavailableNotice\b/.test(source) }).toEqual({

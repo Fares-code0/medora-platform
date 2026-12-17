@@ -15,10 +15,9 @@ import { useTheme } from '@/theme';
  *   to show the confirmation, and a NEW personal conversation is started
  *   only if the patient confirms. A general conversation is never
  *   switched: its mode is fixed by the server.
- * - **On** (a personal chat): the same row as a non-interactive sign
- *   (text role, no button semantics). It is the persistent indicator that
- *   this conversation uses the patient's records, so it is never scrolled
- *   away and never needs to be found.
+ * - **On** (a personal chat): nothing is drawn (the blue "This chat uses
+ *   your appointments, tests & insurance" banner was removed); only an
+ *   invisible marker remains.
  *
  * Meaning is carried by the words, not by colour alone (WCAG 1.4.1). The
  * screen shows neither state while a conversation's kind is not known.
@@ -33,36 +32,13 @@ export function AiPersonalControl({
 }) {
   const theme = useTheme();
   const t = useT();
-  const label = t(personal ? 'ai.personal.indicator' : 'ai.personal.control');
+  const label = t('ai.personal.control');
 
   if (personal) {
-    // A sign, not a control: plain text for a screen reader, never a
-    // dimmed button.
-    return (
-      <View
-        testID="ai-personal-indicator"
-        accessible
-        accessibilityRole="text"
-        accessibilityLabel={label}
-        style={[
-          styles.row,
-          {
-            backgroundColor: theme.colors.infoSubtle,
-            borderColor: theme.colors.info,
-            borderRadius: theme.radius.surface,
-            columnGap: theme.space[2],
-            paddingHorizontal: theme.space[3],
-          },
-        ]}
-      >
-        <Icon name="user" size={18} color="info" />
-        <View style={styles.grow}>
-          <Text variant="bodySm" color="info">
-            {label}
-          </Text>
-        </View>
-      </View>
-    );
+    // No banner is drawn for a personal chat. This empty, absolutely
+    // placed marker takes no space and is not announced; it only lets the
+    // screen's tests tell a personal chat from one whose kind is unknown.
+    return <View testID="ai-personal-indicator" style={styles.marker} />;
   }
 
   return (
@@ -96,6 +72,7 @@ export function AiPersonalControl({
 
 const styles = StyleSheet.create({
   grow: { flex: 1 },
+  marker: { position: 'absolute' },
   row: {
     alignItems: 'center',
     borderWidth: 1,
