@@ -67,6 +67,8 @@ const POST_PROPOSAL_TABLES = new Set([
   'legal_holds',
   'retention_evaluations',
   'retention_evaluation_items',
+  // #261 (D-02): hospital-owned by 20261218100000, after the proposal.
+  'holidays',
 ]);
 
 const PROPOSAL = readFileSync(
