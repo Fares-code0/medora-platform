@@ -114,7 +114,7 @@ Legend — **H** `hospital_id` column, **R** `hospital_medical_record_id`, **P**
 ### 3.5 Global, identity and platform data (no hospital policy) — 52 tables
 Reference catalogues (`chronic_conditions`, `icd_codes`, `lab_test_catalogue`, `lab_analyte_specs`,
 `medications`, `medication_monographs`, `medication_strengths`, `drug_interactions`, `insurance_providers`,
-`specialties`, `visit_types`, `departments`, `holidays`, `clinic_working_days`, `permissions`, `roles`,
+`specialties`, `visit_types`, `departments`, `holidays`, `clinic_working_days` (hospital-owned with RLS since `20261218110000`, #261; see Appendix A), `permissions`, `roles`,
 `role_permissions`, `permission_matrix_state`, `ai_prompt_templates`, `document_templates`, `policies`,
 `announcements`, `platform_settings`, `platform_integrations`, `_conventions_reference`), identity and
 per-user data (`users`, `user_*`, `sessions`, `trusted_devices`, `otp_codes`, `verification_tokens`,
@@ -247,7 +247,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `backups` | Internal/system | id | — | users | Secret | ALL: `system`, or `platform` scope for a user with an active `platform_admin_grants` row (`app_rls.platform_operator_ctx`); never a hospital scope, never a hospital admin (`20261206102000`, ADR-053) | Yes |
 | `chronic_conditions` | Global/reference | id | — | — | Reference | Read-only for the runtime role: `chronic_conditions_read` (SELECT, all rows) + `signed_tenant_context`; no write policy (G-7, 20261216110000) | Yes |
 | `clinic_operating_hours` | Indirect | id | clinics | clinics, users | Operational | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
-| `clinic_working_days` | Global/reference | day | — | — | Reference | No policy; read-only reference for the runtime role | No |
+| `clinic_working_days` | Direct | id | hospital_id | hospitals | Operational | SELECT: hospital_id = context or hospital_id IS NULL (the platform-wide default week); INSERT/UPDATE/DELETE: hospital_id = context; system/platform all rows; legacy NULL rows per #17 (#261, 20261218110000) | Yes |
 | `clinics` | Direct | id | hospital_id | hospitals | Operational | ALL for staff: hospital_id = context; plus patient discovery SELECT (active hospitals only) | Yes |
 | `communication_access_requests` | Indirect | id | conversations | conversations, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |
 | `conversation_participants` | Indirect | conversation_id,user_id | conversations | conversations, users | PHI | ALL: EXISTS parent row in context hospital (USING and WITH CHECK) | Yes |

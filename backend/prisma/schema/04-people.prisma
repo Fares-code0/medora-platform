@@ -348,7 +348,11 @@ model Resource {
 /// independent. The weekday is the primary key, so an eighth row or a
 /// duplicate Tuesday is not representable.
 model ClinicWorkingDay {
-  day        Weekday   @id
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// #261 (D-02): the hospital whose week this is. NULL = the platform-wide
+  /// default week (never inferred onto a hospital, #17); set once, never changed.
+  hospitalId String?   @map("hospital_id") @db.Uuid
+  day        Weekday
   open       Boolean
   startTime  DateTime  @map("start_time") @db.Time(0)
   endTime    DateTime  @map("end_time") @db.Time(0)
@@ -359,6 +363,12 @@ model ClinicWorkingDay {
   createdBy String?  @map("created_by") @db.Uuid
   updatedBy String?  @map("updated_by") @db.Uuid
 
+  hospital Hospital? @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+
+  /// The platform-wide default week: one row per day among hospital-less rows.
+  @@unique([day], where: raw("hospital_id IS NULL"), map: "clinic_working_days_legacy_day_key")
+  /// Each hospital's week (NULLs are distinct, so the default rows are not constrained here).
+  @@unique([hospitalId, day], map: "clinic_working_days_hospital_day_key")
   @@map("clinic_working_days")
 }
 

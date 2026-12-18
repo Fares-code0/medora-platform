@@ -4,11 +4,13 @@
  *
  * ## The seven weekday rows are updated, never created or deleted
  *
- * `clinic_working_days` is keyed by the `Weekday` enum, so the table has
- * exactly seven possible rows by construction. The repository offers an
- * upsert per day and no delete — M23.3's verify step asks for precisely
- * that shape, and a schema that made it possible to delete Wednesday
- * would leave the clinic with a week that has a hole in it.
+ * `clinic_working_days` is unique on `(hospital_id, day)` (#261, D-02), so
+ * each hospital has at most seven rows by construction, and the hospital-less
+ * rows — the platform-wide default week — at most seven more (unique on `day`
+ * among themselves). The repository offers an upsert per day and no delete —
+ * M23.3's verify step asks for precisely that shape, and a schema that made it
+ * possible to delete Wednesday would leave the clinic with a week that has a
+ * hole in it.
  */
 
 import { Injectable } from '@nestjs/common';
@@ -18,6 +20,17 @@ import { Weekday, type WaitingStatus } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const SHIFT_SELECT = { id: true, staffId: true, kind: true, days: true } as const;
+
+/** One weekday row of a week being saved. */
+export interface WorkingDayWrite {
+  readonly day: Weekday;
+  readonly open: boolean;
+  readonly startTime: Date;
+  readonly endTime: Date;
+  readonly breakLabel: string | null;
+}
 
 /** Exported for the ADR-054 exposure contract test. */
 export const QUEUE_SELECT = {
@@ -52,35 +65,37 @@ export class OperationsRepository {
 
   /* ── Working days ──────────────────────────────────────────── */
 
-  workingDays() {
-    return this.prisma.db.clinicWorkingDay.findMany({ orderBy: { day: 'asc' } });
+  /**
+   * One week: a hospital's own rows (`hospitalId`), or the platform-wide
+   * default (`null`, the hospital-less rows). Never a mix of the two.
+   */
+  workingDays(hospitalId: string | null) {
+    return this.prisma.db.clinicWorkingDay.findMany({ where: { hospitalId }, orderBy: { day: 'asc' } });
   }
 
   /**
-   * Writes all seven rows in one transaction.
+   * Writes all seven rows of one week in one transaction: a hospital's own
+   * (`hospitalId`) or the platform-wide default (`null`).
    *
    * A partial week is not a state the clinic can be in — a save that
    * committed Monday through Thursday and then failed would leave the
    * schedule half-changed with no record of which half.
+   *
+   * Each day is updated in place and created only when that week has no row
+   * for it yet. Not a native upsert: PostgreSQL cannot infer an `ON CONFLICT`
+   * target here (the table has two unique keys over `day`, one partial), and
+   * the default rows have no hospital for a key to match. The unique keys
+   * still refuse a concurrent duplicate (`clinic_working_days_hospital_day_key`,
+   * `clinic_working_days_legacy_day_key`), which the caller answers 409.
    */
-  replaceWorkingWeek(
-    rows: readonly {
-      day: Weekday;
-      open: boolean;
-      startTime: Date;
-      endTime: Date;
-      breakLabel: string | null;
-    }[],
-  ) {
-    return this.prisma.$transaction(
-      rows.map((row) =>
-        this.prisma.db.clinicWorkingDay.upsert({
-          where: { day: row.day },
-          create: row,
-          update: row,
-        }),
-      ),
-    );
+  replaceWorkingWeek(hospitalId: string | null, rows: readonly WorkingDayWrite[]) {
+    return this.prisma.$transaction(async (tx) => {
+      for (const row of rows) {
+        const { day, ...values } = row;
+        const updated = await tx.clinicWorkingDay.updateMany({ where: { hospitalId, day }, data: values });
+        if (updated.count === 0) await tx.clinicWorkingDay.create({ data: { ...row, hospitalId } });
+      }
+    });
   }
 
   /* ── Holidays ──────────────────────────────────────────────── */
@@ -106,35 +121,49 @@ export class OperationsRepository {
 
   /* ── Shifts ────────────────────────────────────────────────── */
 
-  shifts() {
+  /**
+   * Rota rows: one hospital's (`hospitalId`), or every row including the
+   * hospital-less legacy ones (`null`, a Platform Admin's read of all).
+   */
+  shifts(hospitalId: string | null) {
     return this.prisma.db.staffShiftAssignment.findMany({
-      select: { id: true, staffId: true, kind: true, days: true },
+      where: hospitalId === null ? {} : { hospitalId },
+      select: SHIFT_SELECT,
       orderBy: { createdAt: 'asc' },
     });
   }
 
   createShift(data: Prisma.StaffShiftAssignmentUncheckedCreateInput) {
-    return this.prisma.db.staffShiftAssignment.create({
-      data,
-      select: { id: true, staffId: true, kind: true, days: true },
-    });
+    return this.prisma.db.staffShiftAssignment.create({ data, select: SHIFT_SELECT });
   }
 
-  async deleteShift(id: string): Promise<number> {
+  /** Soft-deletes one of the hospital's own rows; another hospital's or a legacy row is not found (0). */
+  async deleteShift(id: string, hospitalId: string): Promise<number> {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.staffShiftAssignment.updateMany({
-      where: { id, deletedAt: null },
+      where: { id, hospitalId, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
     return result.count;
   }
 
-  staffExists(id: string): Promise<number> {
-    if (!UUID.test(id)) return Promise.resolve(0);
+  /**
+   * The staff member's active affiliation at this hospital (D-02: staff
+   * identity is platform-level, the hospital link is the affiliation), or
+   * null — for an unknown staff member, one not affiliated here, and one
+   * whose affiliation here has ended alike.
+   */
+  async activeAffiliation(staffId: string, hospitalId: string): Promise<string | null> {
+    if (!UUID.test(staffId)) return null;
 
-    return this.prisma.db.staffMember.count({ where: { id } });
+    const row = await this.prisma.db.hospitalStaffAffiliation.findFirst({
+      where: { staffId, hospitalId, endedAt: null, staff: { deletedAt: null } },
+      select: { id: true },
+    });
+
+    return row?.id ?? null;
   }
 
   /* ── Queue ─────────────────────────────────────────────────── */

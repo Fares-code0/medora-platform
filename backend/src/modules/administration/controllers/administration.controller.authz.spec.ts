@@ -224,6 +224,12 @@ describe('AdministrationController hospital tier', () => {
     'POST resources',
     'PATCH resources/:id',
     'DELETE resources/:id',
+    // #261 (D-02): the working week and the rota are hospital-owned.
+    'GET working-days',
+    'PUT working-days',
+    'GET shifts',
+    'POST shifts',
+    'DELETE shifts/:id',
   ];
 
   it('admits a Hospital Admin to exactly the hospital-tier routes', async () => {
