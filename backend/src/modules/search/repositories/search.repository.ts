@@ -239,9 +239,10 @@ export class SearchRepository {
     return rows.map((row) => ({ id: row.id, name: row.name, detail: row.category }));
   }
 
-  async announcements(term: string, limit: number): Promise<NamedHit[]> {
+  /** `hospitalId` null = a Platform Admin's every-hospital index; otherwise that hospital's own (#261, D-261-01). */
+  async announcements(term: string, limit: number, hospitalId: string | null): Promise<NamedHit[]> {
     const rows = await this.prisma.db.announcement.findMany({
-      where: { title: { contains: term, mode: 'insensitive' } },
+      where: { title: { contains: term, mode: 'insensitive' }, ...(hospitalId === null ? {} : { hospitalId }) },
       select: { id: true, title: true },
       orderBy: { createdAt: 'desc' },
       take: limit,
@@ -250,9 +251,11 @@ export class SearchRepository {
     return rows.map((row) => ({ id: row.id, name: row.title, detail: 'Announcement' }));
   }
 
-  async policies(term: string, limit: number): Promise<NamedHit[]> {
+  /** `hospitalId` null = a Platform Admin's every-hospital index; otherwise that hospital's own (#261, D-261-02). */
+  async policies(term: string, limit: number, hospitalId: string | null): Promise<NamedHit[]> {
     const rows = await this.prisma.db.policy.findMany({
       where: {
+        ...(hospitalId === null ? {} : { hospitalId }),
         OR: [
           { title: { contains: term, mode: 'insensitive' } },
           { category: { contains: term, mode: 'insensitive' } },
