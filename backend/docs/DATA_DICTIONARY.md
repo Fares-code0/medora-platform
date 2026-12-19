@@ -8,12 +8,12 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 118 (latest `20261216110000_reference_catalogue_read_only`).
+Migrations: 119 (latest `20261218100000_holidays_hospital_ownership`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1621 |
+| Columns | 1622 |
 | Tables without a documented meaning | 8 |
 | Columns without a documented meaning | 1447 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
@@ -1530,13 +1530,13 @@ Triggers:
 
 Public and clinic holidays (DB §K7).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
-| `name` | character varying(120) | NOT NULL |  | part of a UNIQUE key | ⚑ definition needed (owner) |
-| `date` | date | NOT NULL |  | part of a UNIQUE key | ⚑ definition needed (owner) |
+| `name` | character varying(120) | NOT NULL |  | part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
+| `date` | date | NOT NULL |  | part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `kind` | holiday_kind | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `recurring` | boolean | NOT NULL | `false` |  | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
@@ -1544,21 +1544,25 @@ Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
 | `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `created_by` | uuid | null |  |  | ⚑ definition needed (owner) |
 | `updated_by` | uuid | null |  |  | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals, part of a UNIQUE key (partial) | #261 (D-02): the hospital that owns this holiday. NULL = legacy row with no recorded owner (never inferred, #17); set once, never changed. |
 
 Constraints:
 
+- FK `holidays_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `holidays_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
 - `CREATE INDEX holidays_date_idx ON public.holidays USING btree (date)`
 - `CREATE INDEX holidays_deleted_at_idx ON public.holidays USING btree (deleted_at)`
-- `CREATE UNIQUE INDEX holidays_name_date_key ON public.holidays USING btree (name, date)`
+- `CREATE UNIQUE INDEX holidays_hospital_name_date_key ON public.holidays USING btree (hospital_id, name, date) WHERE (hospital_id IS NOT NULL)`
+- `CREATE UNIQUE INDEX holidays_name_date_key ON public.holidays USING btree (name, date) WHERE (hospital_id IS NULL)`
 - `CREATE UNIQUE INDEX holidays_pkey ON public.holidays USING btree (id)`
 
 Triggers:
 
 - `holidays_set_updated_at`: `CREATE TRIGGER holidays_set_updated_at BEFORE UPDATE ON holidays FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `hospitalscope_holiday_trg`: `CREATE TRIGGER hospitalscope_holiday_trg BEFORE UPDATE OF hospital_id ON holidays FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id')`
 
 ### `hospital_departments`
 
