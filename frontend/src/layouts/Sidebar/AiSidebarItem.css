@@ -100,6 +100,15 @@ a.medora-ai-nav[aria-label] {
   border-radius: 9999px;
 }
 
+/* DEC-008: on a coarse pointer the other collapsed rows are 44px (`touch:h-11`);
+   the selector above outranks that utility, so restate the 44px target here. */
+@media (pointer: coarse) {
+  a.medora-ai-nav[aria-label] {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
 /* ── The sphere ────────────────────────────────────────────────────── */
 
 .medora-ai-orb {

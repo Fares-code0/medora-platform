@@ -964,6 +964,28 @@ describe('OverviewPage · arrange and reset', () => {
     expect(arrangedTitles(drawer)).toEqual(DEFAULT_TITLES());
   });
 
+  it('cancels a drag on Escape without closing the drawer', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const drawer = await openCustomize(user);
+    const handle = within(drawer).getByTestId(`arrange-handle-${DEFAULT_DASHBOARD_WIDGET_IDS[0]}`);
+
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientY: 0 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 500 });
+    // Focus is not in the list during a pointer drag. A browser turns an
+    // Escape keydown whose default is not prevented into the dialog's cancel;
+    // jsdom does not, so assert the default was prevented.
+    const notPrevented = fireEvent.keyDown(document.body, { key: 'Escape' });
+
+    expect(notPrevented).toBe(false);
+    expect(within(drawer).queryByTestId('arrange-drop-line')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Customize dashboard' })).toBeInTheDocument();
+    expect(arrangedTitles(drawer)).toEqual(DEFAULT_TITLES());
+
+    // With no drag, Escape is left to the dialog as before.
+    expect(fireEvent.keyDown(document.body, { key: 'Escape' })).toBe(true);
+  });
+
   it('resets to the five defaults on Done, from a dashboard the doctor changed', async () => {
     const user = userEvent.setup();
     window.localStorage.setItem(STORED_KEY, JSON.stringify(['notifications', 'quick-actions']));

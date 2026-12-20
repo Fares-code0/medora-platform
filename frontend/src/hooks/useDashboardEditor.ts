@@ -98,6 +98,19 @@ export function useDashboardEditor<TId extends string>(
   const isEmpty = activeIds.length === 0;
 
   /*
+   * The customize control that is mounted now. `isEmpty` says which one to
+   * prefer, but a page can render the empty state while the saved list still
+   * holds widgets it does not show (ids the user lacks permission for), so
+   * fall back to whichever ref is attached rather than focusing nothing.
+   */
+  const focusCustomize = useCallback(() => {
+    const [first, second] = isEmpty
+      ? [emptyCustomizeRef, headerCustomizeRef]
+      : [headerCustomizeRef, emptyCustomizeRef];
+    (first.current ?? second.current)?.focus();
+  }, [isEmpty]);
+
+  /*
    * A widget removed from its own ⋯ menu takes the focused menu trigger with
    * it, and focus would fall back to <body>. Send it to the customize control
    * instead — the header button, or the empty state's once nothing is left —
@@ -106,8 +119,8 @@ export function useDashboardEditor<TId extends string>(
   useEffect(() => {
     if (!refocusAfterRemoval.current) return;
     refocusAfterRemoval.current = false;
-    (isEmpty ? emptyCustomizeRef : headerCustomizeRef).current?.focus();
-  }, [activeIds, isEmpty]);
+    focusCustomize();
+  }, [activeIds, focusCustomize]);
 
   /*
    * The drawer is opened from whichever customize button is on screen, and
@@ -124,8 +137,8 @@ export function useDashboardEditor<TId extends string>(
     }
     if (!wasCustomizing.current) return;
     wasCustomizing.current = false;
-    (isEmpty ? emptyCustomizeRef : headerCustomizeRef).current?.focus();
-  }, [customizing, isEmpty]);
+    focusCustomize();
+  }, [customizing, focusCustomize]);
 
   const removeFromMenu = useCallback(
     (id: TId) => {

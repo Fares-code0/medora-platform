@@ -501,6 +501,32 @@ describe('Hospital Admin: landing page', () => {
     expect(within(drawer).getByRole('checkbox', { name: 'Clinics' })).toBeChecked();
   });
 
+  it('keeps focus on a control when the last widget it may see is removed', async () => {
+    // The saved layout still holds active-doctors, which this account may not
+    // see: removing Clinics empties the page while the list is not empty.
+    window.localStorage.setItem(
+      'medora.hospital-admin-1.hospitalAdminDashboardWidgets',
+      JSON.stringify(['active-doctors', 'total-clinics']),
+    );
+    stubApi({ [`GET /hospitals/${HOSPITAL_ID}/clinics`]: () => page([], 0) });
+    renderAt('/hospital-admin');
+    const user = userEvent.setup();
+
+    await user.click(await screen.findByRole('button', { name: 'Clinics options' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Remove from dashboard' }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Customize' })).toHaveFocus();
+    });
+    // The hidden widget is not dropped from the saved layout.
+    expect(
+      JSON.parse(
+        window.localStorage.getItem('medora.hospital-admin-1.hospitalAdminDashboardWidgets') ??
+          'null',
+      ),
+    ).toEqual(['active-doctors']);
+  });
+
   it('explains a missing capability and makes no request', () => {
     can.permissions = [];
     const api = stubApi({});

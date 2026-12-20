@@ -3,7 +3,6 @@ import {
   useEffect,
   useRef,
   useState,
-  type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 
@@ -160,24 +159,32 @@ export function ArrangeWidgetList<TId extends string, TGroup extends string>({
     if (drop) commit(moved(ids, drag.id, drag.over), drag.id);
   };
 
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLUListElement>) => {
-    if (event.key === 'Escape' && drag !== null) {
-      // Cancels the drag, not the drawer.
+  /*
+   * Escape cancels a drag, not the drawer. During a pointer drag focus is not
+   * inside this list, so a handler on it never sees the key, and the dialog's
+   * native `cancel` (the default action of an Escape keydown) would close the
+   * whole drawer and discard the draft. Catch the key on the window in the
+   * capture phase, before anything else, and only while a drag is live.
+   */
+  const dragActive = drag !== null;
+  useEffect(() => {
+    if (!dragActive) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
       event.stopPropagation();
       setDrag(null);
-    }
-  };
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [dragActive]);
 
   // The rows other than the dragged one, so the drop line can be placed.
   const others = drag === null ? ids : ids.filter((id) => id !== drag.id);
 
   return (
     <>
-      <ul
-        className="flex flex-col gap-1.5"
-        onKeyDown={onKeyDown}
-        data-dragging={drag === null ? undefined : 'true'}
-      >
+      <ul className="flex flex-col gap-1.5" data-dragging={drag === null ? undefined : 'true'}>
         {widgets.map((widget, index) => {
           const Icon = widget.icon;
           const dragging = drag?.id === widget.id;
