@@ -66,6 +66,26 @@ model HospitalStaffAffiliation {
   hospitalDepartmentId String? @map("hospital_department_id") @db.Uuid
   startedAt DateTime @default(now()) @map("started_at") @db.Timestamptz(3)
   endedAt DateTime? @map("ended_at") @db.Timestamptz(3)
+  /// #383 Part A (D-261-05): the staff member's job title at this
+  /// hospital. NULL means "not set for this hospital yet": readers fall back
+  /// to `staff_members.title`. Nothing writes it yet, and no existing value
+  /// is copied here (no backfill; Part B is blocked).
+  title String? @db.VarChar(80)
+  /// #383 Part A: presence at this hospital (owner decision D6: presence is
+  /// hospital-specific). NULL means "not set for this hospital yet": readers
+  /// fall back to `staff_members.status`. Same enum as the global column.
+  presenceStatus PresenceStatus? @map("presence_status")
+  /// #383 Part A: working hours at this hospital, the same free-text shape as
+  /// `staff_members.working_hours`. NULL means "not set for this hospital
+  /// yet": readers fall back to `staff_members.working_hours`.
+  workingHours String? @map("working_hours") @db.VarChar(80)
+  /// #383 Part A: DISPLAY-ONLY labels shown on the staff record at this
+  /// hospital, the per-hospital form of `staff_members.permissions`. They are
+  /// not `permissions.code` values and must never be read for authorization:
+  /// authorization runs off `user_permissions` and hospital role assignments
+  /// only. NULL means "not set for this hospital yet": readers fall back to
+  /// `staff_members.permissions`; an empty array means "set, no labels".
+  permissionLabels String[] @map("permission_labels")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   staff StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)
