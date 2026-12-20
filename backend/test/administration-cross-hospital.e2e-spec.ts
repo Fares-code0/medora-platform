@@ -272,13 +272,13 @@ describe('#56 item 2 — a Hospital Admin is refused the platform-tier /administ
   // left it with #261 (administration-shifts-working-days-hospital.e2e-spec);
   // announcements and policies left it with #261, D-261-01/02
   // (administration-announcements-hospital and administration-policies-hospital
-  // e2e specs). The groups still here have no
+  // e2e specs); holidays left it with the owner decisions of 2026-12-20
+  // (administration-holidays-hospital.e2e-spec). The groups still here have no
   // hospital_id column yet, so they stay platform-tier (fail-closed) until the
   // Database team gives them one.
   const creates: readonly [string, object][] = [
     ['/staff', {}],
     ['/departments', { name: `${PREFIX}denied` }],
-    ['/holidays', {}],
     ['/document-templates', {}],
   ];
 

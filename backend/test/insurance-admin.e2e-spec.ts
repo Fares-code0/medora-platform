@@ -238,10 +238,11 @@ describe('hospital insurance coverage', () => {
     const platform = await seedAdminToken(harness, 'platform5', { platform: true });
     const insurer = await provider(platform.token);
     const adminA = await seedAdminToken(harness, 'hospitaladmin3', { hospitalId: a });
+    const adminB = await seedAdminToken(harness, 'hospitaladmin4', { hospitalId: b });
     const body = { providerId: insurer.id, planCode: 'SILVER', planName: 'Silver' };
 
     const foreign = dataOf<Coverage>(
-      await request(harness.server).post(`${API}/hospitals/${b}/insurance-coverage`).set(as(platform.token)).send(body),
+      await request(harness.server).post(`${API}/hospitals/${b}/insurance-coverage`).set(as(adminB.token)).send(body),
     );
     // The same plan is free at another hospital (unique per hospital).
     expect((await request(harness.server).post(`${API}/hospitals/${a}/insurance-coverage`).set(as(adminA.token)).send(body)).status).toBe(201);
@@ -259,9 +260,45 @@ describe('hospital insurance coverage', () => {
     // B's row survived.
     expect((await request(harness.server).get(`${onB}/${foreign.id}`).set(as(platform.token))).status).toBe(200);
 
-    // A Platform Admin manages either hospital.
-    expect((await request(harness.server).patch(`${onA}/${foreign.id}`).set(as(platform.token)).send({ active: false })).status).toBe(404);
-    expect((await request(harness.server).patch(`${onB}/${foreign.id}`).set(as(platform.token)).send({ active: false })).status).toBe(200);
+  });
+
+  // #261, D-261-04 (owner decision 2026-12-20, ADR-062 §8a): a Platform
+  // Admin manages the shared provider catalogue, not a hospital's coverage.
+  // Removal is not covered by the decision and keeps its existing rule.
+  it('lets a Platform Admin read a hospital’s coverage, refuses its creation and updates (403), and keeps removal as before', async () => {
+    const a = await hospital('Coverage Platform');
+    const platform = await seedAdminToken(harness, 'platform8', { platform: true });
+    const insurer = await provider(platform.token);
+    const admin = await seedAdminToken(harness, 'hospitaladmin5', { hospitalId: a });
+    const base = `${API}/hospitals/${a}/insurance-coverage`;
+    const row = dataOf<Coverage>(
+      await request(harness.server).post(base).set(as(admin.token)).send({ providerId: insurer.id, planCode: 'BRONZE', planName: 'Bronze' }),
+    );
+
+    expect((await request(harness.server).get(base).set(as(platform.token))).status).toBe(200);
+    expect((await request(harness.server).get(`${base}/${row.id}`).set(as(platform.token))).status).toBe(200);
+
+    const add = await request(harness.server).post(base).set(as(platform.token)).send({ providerId: insurer.id, planCode: 'P', planName: 'P' });
+    expect(add.status, JSON.stringify(add.body)).toBe(403);
+    expect(errorBody(add).code).toBe('forbidden');
+    expect((await request(harness.server).patch(`${base}/${row.id}`).set(as(platform.token)).send({ planName: 'Changed' })).status).toBe(403);
+
+    const stored = dataOf<Coverage>(await request(harness.server).get(`${base}/${row.id}`).set(as(admin.token)));
+    expect(stored).toMatchObject({ id: row.id, planCode: 'BRONZE', planName: 'Bronze', active: true });
+    expect(dataOf<Page<Coverage>>(await request(harness.server).get(base).set(as(admin.token))).totalItems).toBe(1);
+    const platformEvents = await harness.prisma.auditEvent.count({
+      where: { hospitalId: a, actorId: platform.userId, eventType: { startsWith: 'hospital.insurance_coverage_' } },
+    });
+    expect(platformEvents).toBe(0);
+
+    // Removal: unchanged, a Platform Admin may still remove a hospital's coverage (audited).
+    expect((await request(harness.server).delete(`${base}/${row.id}`).set(as(platform.token))).status).toBe(204);
+    expect((await request(harness.server).get(`${base}/${row.id}`).set(as(admin.token))).status).toBe(404);
+    expect(
+      await harness.prisma.auditEvent.count({
+        where: { hospitalId: a, actorId: platform.userId, eventType: 'hospital.insurance_coverage_removed' },
+      }),
+    ).toBe(1);
   });
 
   it('validates providers and plans: unknown or inactive provider, bad dates, missing fields (422)', async () => {
@@ -269,8 +306,9 @@ describe('hospital insurance coverage', () => {
     const platform = await seedAdminToken(harness, 'platform6', { platform: true });
     const inactive = await provider(platform.token, false);
     const active = await provider(platform.token);
+    const admin = await seedAdminToken(harness, 'hospitaladmin6', { hospitalId: a });
     const base = `${API}/hospitals/${a}/insurance-coverage`;
-    const post = (body: object) => request(harness.server).post(base).set(as(platform.token)).send(body);
+    const post = (body: object) => request(harness.server).post(base).set(as(admin.token)).send(body);
 
     const unknown = await post({ providerId: '00000000-0000-4000-8000-000000000000', planCode: 'A', planName: 'A' });
     expect(unknown.status).toBe(422);

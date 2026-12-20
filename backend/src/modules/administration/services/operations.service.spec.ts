@@ -450,3 +450,124 @@ describe('OperationsService working week is hospital-owned (#261)', () => {
     expect((await failureOf(service.replaceWorkingWeek(actor, WEEK_BODY))).getStatus()).toBe(409);
   });
 });
+
+/* ── #261, owner decisions 2026-12-20 (ADR-062 §8a): holidays are hospital-owned ── */
+
+describe('OperationsService holidays are hospital-owned (#261)', () => {
+  const ROW = {
+    id: 'ho-1',
+    hospitalId: HOSPITAL_A,
+    name: 'n',
+    date: new Date('2031-05-01T00:00:00Z'),
+    kind: 'PUBLIC',
+    recurring: false,
+  };
+  const BODY = { name: 'n', date: '2031-05-01', kind: 'public', recurring: false } as never;
+
+  function setupHolidays(access: { readFilter?: ReturnType<typeof vi.fn>; writeHospital?: ReturnType<typeof vi.fn> }) {
+    const repo = {
+      holidays: vi.fn().mockResolvedValue([ROW]),
+      createHoliday: vi.fn().mockResolvedValue(ROW),
+      deleteHoliday: vi.fn().mockResolvedValue(1),
+    };
+    const service = new OperationsService(
+      repo as unknown as OperationsRepository,
+      {} as unknown as TenantContextResolver,
+      {
+        readFilter: access.readFilter ?? vi.fn().mockResolvedValue({ kind: 'hospital', hospitalId: HOSPITAL_A }),
+        writeHospital: access.writeHospital ?? vi.fn().mockResolvedValue(HOSPITAL_A),
+      } as unknown as HospitalOperationalAccess,
+      {} as unknown as AdminScopeService,
+    );
+    return { service, repo };
+  }
+
+  it('lists through the audited filter, confined to its hospital; an empty filter reads nothing', async () => {
+    const readFilter = vi.fn().mockResolvedValue({ kind: 'hospital', hospitalId: HOSPITAL_A });
+    const { service, repo } = setupHolidays({ readFilter });
+    expect(await service.holidays(actor, { hospitalId: HOSPITAL_A })).toEqual([
+      { id: 'ho-1', name: 'n', date: '2031-05-01', kind: 'public', recurring: false },
+    ]);
+    expect(readFilter).toHaveBeenCalledWith(actor, HOSPITAL_A, 'holiday');
+    expect(repo.holidays).toHaveBeenCalledWith(HOSPITAL_A);
+
+    const empty = setupHolidays({ readFilter: vi.fn().mockResolvedValue({ kind: 'empty' }) });
+    expect(await empty.service.holidays(actor)).toEqual([]);
+    expect(empty.repo.holidays).not.toHaveBeenCalled();
+  });
+
+  it('gives a Platform Admin’s unfiltered read (null) every row, legacy included', async () => {
+    const { service, repo } = setupHolidays({ readFilter: vi.fn().mockResolvedValue({ kind: 'hospital', hospitalId: null }) });
+    await service.holidays(actor);
+    expect(repo.holidays).toHaveBeenCalledWith(null);
+  });
+
+  it('creates at the caller’s own hospital, and answers a duplicate within it 409', async () => {
+    const { service, repo } = setupHolidays({});
+    await service.createHoliday(actor, BODY);
+    expect(repo.createHoliday).toHaveBeenCalledWith(expect.objectContaining({ hospitalId: HOSPITAL_A, name: 'n' }));
+
+    repo.createHoliday.mockRejectedValue(uniqueViolation());
+    expect((await failureOf(service.createHoliday(actor, BODY))).getStatus()).toBe(409);
+  });
+
+  it('removes only within the caller’s hospital; anything else is 404', async () => {
+    const { service, repo } = setupHolidays({});
+    await service.deleteHoliday(actor, 'ho-1');
+    expect(repo.deleteHoliday).toHaveBeenCalledWith('ho-1', HOSPITAL_A);
+    repo.deleteHoliday.mockResolvedValue(0);
+    expect((await failureOf(service.deleteHoliday(actor, 'ho-1'))).getStatus()).toBe(404);
+  });
+
+  it('refuses a writer without a hospital (Platform Admin) before any write', async () => {
+    const { service, repo } = setupHolidays({ writeHospital: vi.fn().mockRejectedValue(AppException.forbidden()) });
+    expect((await failureOf(service.createHoliday(actor, BODY))).getStatus()).toBe(403);
+    expect((await failureOf(service.deleteHoliday(actor, 'ho-1'))).getStatus()).toBe(403);
+    expect(repo.createHoliday).not.toHaveBeenCalled();
+    expect(repo.deleteHoliday).not.toHaveBeenCalled();
+  });
+});
+
+/* ── #261, owner decision 2026-12-20 (ADR-062 §8a item 6): duplicate policy → 409 ── */
+
+describe('OperationsService answers a duplicate policy 409, not 500 (#261)', () => {
+  const ROW = {
+    id: 'po-1',
+    hospitalId: HOSPITAL_A,
+    title: 't',
+    category: 'c',
+    summary: 's',
+    version: '1',
+    updatedAt: new Date(0),
+  };
+
+  function setupPolicyWrites() {
+    const repo = {
+      policyById: vi.fn().mockResolvedValue(ROW),
+      createPolicy: vi.fn().mockRejectedValue(uniqueViolation()),
+      updatePolicy: vi.fn().mockRejectedValue(uniqueViolation()),
+    };
+    const service = new OperationsService(
+      repo as unknown as OperationsRepository,
+      {} as unknown as TenantContextResolver,
+      { writeHospital: vi.fn().mockResolvedValue(HOSPITAL_A) } as unknown as HospitalOperationalAccess,
+      {} as unknown as AdminScopeService,
+    );
+    return { service, repo };
+  }
+
+  it('maps a unique violation on publish and on revision to 409 conflict', async () => {
+    const { service } = setupPolicyWrites();
+    const published = await failureOf(service.createPolicy(actor, { title: 't', category: 'c', summary: 's' }));
+    expect(published.getStatus()).toBe(409);
+    const revised = await failureOf(service.updatePolicy(actor, 'po-1', { summary: 'x' }));
+    expect(revised.getStatus()).toBe(409);
+  });
+
+  it('rethrows any other failure unchanged', async () => {
+    const { service, repo } = setupPolicyWrites();
+    const boom = new Error('connection lost');
+    repo.createPolicy.mockRejectedValue(boom);
+    await expect(service.createPolicy(actor, { title: 't', category: 'c', summary: 's' })).rejects.toBe(boom);
+  });
+});

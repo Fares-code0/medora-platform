@@ -5,7 +5,8 @@
  * | --- | --- |
  * | create / update an insurance provider | Platform Admin only (a platform lookup) |
  * | list / read providers | any administrator with a scope (needed to configure coverage) |
- * | list / add / update / remove a hospital's coverage | Platform Admin, or the Hospital Admin of that hospital |
+ * | list / read / remove a hospital's coverage | Platform Admin, or the Hospital Admin of that hospital |
+ * | add / update a hospital's coverage | the Hospital Admin of that hospital only (#261, D-261-04) |
  *
  * A provider is never deleted (patients' policies reference it): it is
  * deactivated with `active`. Coverage rows are configuration; removing one
@@ -153,7 +154,7 @@ export class InsuranceAdminService {
     hospitalId: string,
     input: CreateCoverageInput,
   ): Promise<CoverageView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedWrite(actor, hospitalId);
     const provider = await this.insurance.provider(input.providerId);
     if (provider === null) throw AppException.validation({ providerId: ['Unknown insurance provider'] });
     if (!provider.active) throw AppException.validation({ providerId: ['The insurance provider is inactive'] });
@@ -183,7 +184,7 @@ export class InsuranceAdminService {
     coverageId: string,
     input: UpdateCoverageInput,
   ): Promise<CoverageView> {
-    await this.scoped(actor, hospitalId);
+    await this.scopedWrite(actor, hospitalId);
     const current = await this.requireCoverage(hospitalId, coverageId);
     // The window is checked against the stored side of a one-sided change.
     const startsOn = input.startsOn === undefined ? day(current.startsOn) : input.startsOn;
@@ -216,8 +217,20 @@ export class InsuranceAdminService {
 
   /* ── shared ── */
 
+  /** Reads and removal: the hospital's own Hospital Admin, or a Platform Admin (unchanged). */
   private async scoped(actor: AuthenticatedUser, hospitalId: string): Promise<void> {
     await this.scopes.requireHospital(actor, hospitalId);
+    if ((await this.hospitals.hospital(hospitalId)) === null) throw AppException.notFound('Hospital not found');
+  }
+
+  /**
+   * Creation and updates of coverage: the Hospital Admin of that hospital
+   * only. A Platform Admin manages the shared provider catalogue, not a
+   * hospital's coverage, and is refused with 403 (#261, D-261-04; owner
+   * decision 2026-12-20, ADR-062 §8a). Removal keeps its existing rule.
+   */
+  private async scopedWrite(actor: AuthenticatedUser, hospitalId: string): Promise<void> {
+    await this.scopes.requireHospitalAdminOf(actor, hospitalId);
     if ((await this.hospitals.hospital(hospitalId)) === null) throw AppException.notFound('Hospital not found');
   }
 

@@ -278,23 +278,37 @@ export class AdministrationController {
     return this.operations.replaceWorkingWeek(user, body);
   }
 
+  /*
+   * Holidays are hospital-owned (#261, D-02; owner decisions 2026-12-20,
+   * ADR-062 §8), with the same access as announcements and policies: a
+   * Hospital Admin manages its own hospital's; a Platform Admin reads across
+   * hospitals (audited, `?hospitalId=`) and every write answers 403. Legacy
+   * holidays (no hospital) are visible to a Platform Admin only.
+   */
+
+  @HospitalScope()
   @NotPhi('hospital configuration')
 
   @Get('holidays')
-  holidays() {
-    return this.operations.holidays();
+  holidays(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(operationalListQuerySchema)) query: OperationalListQuery,
+  ) {
+    return this.operations.holidays(user, query);
   }
 
+  @HospitalScope()
   @Post('holidays')
   @HttpCode(HttpStatus.CREATED)
-  createHoliday(@Body(zodBody(holidaySchema)) body: HolidayBody) {
-    return this.operations.createHoliday(body);
+  createHoliday(@CurrentUser() user: AuthenticatedUser, @Body(zodBody(holidaySchema)) body: HolidayBody) {
+    return this.operations.createHoliday(user, body);
   }
 
+  @HospitalScope()
   @Delete('holidays/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  deleteHoliday(@Param('id') id: string): Promise<void> {
-    return this.operations.deleteHoliday(id);
+  deleteHoliday(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<void> {
+    return this.operations.deleteHoliday(user, id);
   }
 
   @HospitalScope()

@@ -14454,6 +14454,18 @@
     "/api/v1/administration/holidays": {
       "get": {
         "operationId": "Administration_holidays",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -48593,10 +48605,10 @@
   ],
   "x-medora-coverage": {
     "operations": 386,
-    "withAnyRequestSchema": 230,
-    "withoutRequestSchema": 156,
-    "withQuery": 70,
-    "withQuerySchema": 67,
+    "withAnyRequestSchema": 231,
+    "withoutRequestSchema": 155,
+    "withQuery": 71,
+    "withQuerySchema": 68,
     "withQueryWithoutSchema": 3,
     "withRequestBody": 163,
     "withRequestBodySchema": 163,

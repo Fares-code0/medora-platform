@@ -189,6 +189,7 @@ afterAll(async () => {
   }
   if (hospitalId !== '') {
     await harness.prisma.resource.deleteMany({ where: { hospitalId } });
+    await harness.prisma.holiday.deleteMany({ where: { hospitalId } });
   }
   await harness.reset();
   await harness.close();
@@ -494,26 +495,32 @@ describe('M23.3 verify — the working week, holidays and shifts', () => {
     expect((await del('/working-days/Mon')).status).toBe(404);
   });
 
+  // #261 (D-02): a holiday is its hospital's own, written by that hospital's
+  // admin (owner decisions 2026-12-20, ADR-062 §8a).
   it('creates and deletes a holiday', async () => {
-    // `holidays_name_date_key` is unique on (name, date) and a
-    // soft-deleted row still occupies it, so the name is unique per run.
+    // `holidays_hospital_name_date_key` is unique on (hospital, name, date)
+    // and a soft-deleted row still occupies it, so the name is unique per run.
     const holidayName = `Revolution Day ${Math.random().toString(36).slice(2, 8)}`;
     const id = dataOf<{ id: string; date: string }>(
-      await post('/holidays', {
-        name: holidayName,
-        date: '2026-07-23',
-        kind: 'public',
-        recurring: true,
-      }).expect(201),
+      await post(
+        '/holidays',
+        {
+          name: holidayName,
+          date: '2026-07-23',
+          kind: 'public',
+          recurring: true,
+        },
+        hospitalAdminToken,
+      ).expect(201),
     ).id;
 
     expect(
-      dataOf<{ id: string; date: string }[]>(await get('/holidays').expect(200)).find(
+      dataOf<{ id: string; date: string }[]>(await get('/holidays', hospitalAdminToken).expect(200)).find(
         (row) => row.id === id,
       )?.date,
     ).toBe('2026-07-23');
 
-    await del(`/holidays/${id}`).expect(204);
+    await del(`/holidays/${id}`, hospitalAdminToken).expect(204);
   });
 
   it('refuses a malformed holiday date', async () => {
@@ -528,8 +535,8 @@ describe('M23.3 verify — the working week, holidays and shifts', () => {
   it('answers 409 for a holiday that already exists on that date', async () => {
     const name = `National Day ${Math.random().toString(36).slice(2, 8)}`;
 
-    await post('/holidays', { name, date: '2026-10-06', kind: 'public' }).expect(201);
-    const response = await post('/holidays', { name, date: '2026-10-06', kind: 'clinic' });
+    await post('/holidays', { name, date: '2026-10-06', kind: 'public' }, hospitalAdminToken).expect(201);
+    const response = await post('/holidays', { name, date: '2026-10-06', kind: 'clinic' }, hospitalAdminToken);
 
     expect(response.status).toBe(409);
   });

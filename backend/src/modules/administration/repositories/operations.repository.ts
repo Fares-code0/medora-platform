@@ -100,19 +100,24 @@ export class OperationsRepository {
 
   /* ── Holidays ──────────────────────────────────────────────── */
 
-  holidays() {
-    return this.prisma.db.holiday.findMany({ orderBy: { date: 'asc' } });
+  /** `null` is a Platform Admin's unfiltered read: every hospital's rows and the legacy ones. */
+  holidays(hospitalId: string | null) {
+    return this.prisma.db.holiday.findMany({
+      where: hospitalId === null ? {} : { hospitalId },
+      orderBy: { date: 'asc' },
+    });
   }
 
   createHoliday(data: Prisma.HolidayUncheckedCreateInput) {
     return this.prisma.db.holiday.create({ data });
   }
 
-  async deleteHoliday(id: string): Promise<number> {
+  /** Only the caller's hospital's live row: another hospital's, or a legacy one, counts 0 (404). */
+  async deleteHoliday(id: string, hospitalId: string): Promise<number> {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.holiday.updateMany({
-      where: { id, deletedAt: null },
+      where: { id, hospitalId, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 

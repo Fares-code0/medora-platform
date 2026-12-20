@@ -240,6 +240,10 @@ describe('AdministrationController hospital tier', () => {
     'POST policies',
     'PATCH policies/:id',
     'DELETE policies/:id',
+    // #261 (owner decisions 2026-12-20, ADR-062 §8a): holidays are hospital-owned.
+    'GET holidays',
+    'POST holidays',
+    'DELETE holidays/:id',
   ];
 
   it('admits a Hospital Admin to exactly the hospital-tier routes', async () => {

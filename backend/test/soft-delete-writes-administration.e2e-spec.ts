@@ -223,13 +223,14 @@ const SUBJECTS: readonly Subject[] = [
   {
     label: 'holiday',
     path: '/holidays',
-    token: () => adminToken,
+    // #261 (D-02): a holiday is its hospital's own (ADR-062 §8a).
+    token: () => hospitalAdminToken,
     delegate: () => harness.prisma.holiday,
     create: () =>
       create(
         '/holidays',
         { name: unique('SD Writes'), date: nextHolidayDate(), kind: 'public' },
-        adminToken,
+        hospitalAdminToken,
       ),
   },
   {
