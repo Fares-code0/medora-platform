@@ -94,6 +94,21 @@ export const ADMIN_WIDGET_IDS = [
 
 export type AdminWidgetId = (typeof ADMIN_WIDGET_IDS)[number];
 
+/**
+ * What an administrator who has never customized sees: exactly five widgets,
+ * in this order (the catalogue test pins the count). The platform's headline
+ * figures (doctors, patients, users active now, today's appointments), then
+ * the activity chart that puts them over time. The catalogue has no
+ * hospital-count figure, and none is invented to fill the slot.
+ */
+export const DEFAULT_ADMIN_WIDGET_IDS = [
+  'metric-total-doctors',
+  'metric-total-patients',
+  'metric-active-users',
+  'metric-appointments-today',
+  'platform-activity',
+] as const satisfies readonly AdminWidgetId[];
+
 /** Drawer grouping, in the order the drawer shows the groups. */
 export const ADMIN_WIDGET_GROUPS = [
   withLocalizedLabel({

@@ -95,9 +95,14 @@ export function DashboardWidgetGrid<TId extends string, TProps extends object>({
               index={firstPaint.current.has(id) ? position : 0}
               className="flex w-full min-w-0"
             >
+              {/*
+                A border-only hover: it marks the widget under the pointer
+                without the lift and shadow DS reserves for a card that is
+                itself a link (Card's interactive variant).
+              */}
               <Widget
                 {...widgetProps}
-                className="w-full"
+                className="w-full transition-colors duration-base ease-out hover:border-border-strong"
                 menu={[
                   {
                     id: 'remove',

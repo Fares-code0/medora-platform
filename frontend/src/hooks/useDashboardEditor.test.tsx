@@ -12,8 +12,13 @@ import type { DashboardWidgetSelection } from './useDashboardWidgetSelection';
 type Id = 'a' | 'b' | 'c';
 
 /** A saved selection whose `replace` is observable and never touches storage. */
-function savedSelection(ids: readonly Id[], saves = true): DashboardWidgetSelection<Id> {
+function savedSelection(
+  ids: readonly Id[],
+  saves = true,
+  defaults: readonly Id[] = [],
+): DashboardWidgetSelection<Id> {
   return {
+    defaults,
     activeIds: ids,
     isActive: (id) => ids.includes(id),
     add: vi.fn(),
@@ -99,5 +104,71 @@ describe('useDashboardEditor · draft and commit', () => {
 
     expect(result.current.customizing).toBe(false);
     expect(selection.replace).not.toHaveBeenCalled();
+  });
+});
+
+describe('useDashboardEditor · arrange and reset', () => {
+  it('reorders the draft only, and commits the new order on Done', () => {
+    const selection = savedSelection(['a', 'b', 'c']);
+    const { result } = renderEditor(selection);
+
+    act(() => result.current.openCustomize());
+    act(() => result.current.reorderDraft(['c', 'a', 'b']));
+
+    expect(result.current.draftIds).toEqual(['c', 'a', 'b']);
+    expect(selection.replace).not.toHaveBeenCalled();
+
+    act(() => result.current.commitCustomize());
+    expect(selection.replace).toHaveBeenCalledWith(['c', 'a', 'b']);
+  });
+
+  it('keeps an id the arrange list does not show in its slot', () => {
+    // 'b' is in the draft but hidden from the list (say, a widget the user
+    // may not see): the shown ids swap around it, and it stays second.
+    const selection = savedSelection(['a', 'b', 'c']);
+    const { result } = renderEditor(selection);
+
+    act(() => result.current.openCustomize());
+    act(() => result.current.reorderDraft(['c', 'a']));
+
+    expect(result.current.draftIds).toEqual(['c', 'b', 'a']);
+  });
+
+  it('refuses an order that is not a permutation of the draft', () => {
+    const selection = savedSelection(['a', 'b']);
+    const { result } = renderEditor(selection);
+
+    act(() => result.current.openCustomize());
+    act(() => result.current.reorderDraft(['a', 'c']));
+    act(() => result.current.reorderDraft(['a', 'a']));
+
+    expect(result.current.draftIds).toEqual(['a', 'b']);
+  });
+
+  it('resets the draft to the role defaults, and says when it already is them', () => {
+    const selection = savedSelection(['c'], true, ['a', 'b']);
+    const { result } = renderEditor(selection);
+
+    act(() => result.current.openCustomize());
+    expect(result.current.draftIsDefault).toBe(false);
+
+    act(() => result.current.resetDraft());
+    expect(result.current.draftIds).toEqual(['a', 'b']);
+    expect(result.current.draftIsDefault).toBe(true);
+    // Only Done saves it.
+    expect(selection.replace).not.toHaveBeenCalled();
+    act(() => result.current.commitCustomize());
+    expect(selection.replace).toHaveBeenCalledWith(['a', 'b']);
+  });
+
+  it('ignores reorder and reset when no draft is open', () => {
+    const selection = savedSelection(['a', 'b'], true, ['b']);
+    const { result } = renderEditor(selection);
+
+    act(() => result.current.reorderDraft(['b', 'a']));
+    act(() => result.current.resetDraft());
+
+    expect(result.current.customizing).toBe(false);
+    expect(result.current.draftIds).toEqual([]);
   });
 });

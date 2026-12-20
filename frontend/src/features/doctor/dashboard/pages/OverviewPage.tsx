@@ -165,6 +165,10 @@ export function OverviewPage() {
         activeCount={editor.draftCount}
         onToggle={editor.toggle}
         onClear={editor.clearDraft}
+        order={editor.draftIds}
+        onReorder={editor.reorderDraft}
+        onReset={editor.resetDraft}
+        isDefault={editor.draftIsDefault}
       />
     </PageContainer>
   );

@@ -43,6 +43,7 @@ import { SecurityAlertsBanner } from './SecurityAlertsBanner';
 import {
   ADMIN_WIDGET_GROUPS,
   ADMIN_WIDGETS,
+  DEFAULT_ADMIN_WIDGET_IDS,
   getAdminWidget,
   isAdminWidgetId,
   type AdminOverviewData,
@@ -113,7 +114,11 @@ export function AdminOverviewSection() {
   const can = useCan();
   const { user } = useAuth();
   const profile = useAdminProfile();
-  const selection = useDashboardWidgetSelection('adminDashboardWidgets', isAdminWidgetId);
+  const selection = useDashboardWidgetSelection(
+    'adminDashboardWidgets',
+    isAdminWidgetId,
+    DEFAULT_ADMIN_WIDGET_IDS,
+  );
   const { activeIds } = selection;
   const editor = useDashboardEditor(selection, titleOf);
   const isEmpty = activeIds.length === 0;
@@ -396,6 +401,10 @@ export function AdminOverviewSection() {
         activeCount={editor.draftCount}
         onToggle={editor.toggle}
         onClear={editor.clearDraft}
+        order={editor.draftIds}
+        onReorder={editor.reorderDraft}
+        onReset={editor.resetDraft}
+        isDefault={editor.draftIsDefault}
       />
     </PageContainer>
   );

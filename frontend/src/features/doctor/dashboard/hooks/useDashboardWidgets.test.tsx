@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { AuthProvider, useAuth } from '@/app/providers/AuthProvider';
 import { QueryProvider } from '@/app/providers/QueryProvider';
 import type { SessionUser } from '@/types/auth';
+
+import { DEFAULT_DASHBOARD_WIDGET_IDS } from '../model/widgets';
 
 import { useDashboardWidgets } from './useDashboardWidgets';
 
@@ -32,13 +34,31 @@ const DOCTOR: SessionUser = {
   permissions: [],
 };
 
+/*
+ * Each case below builds a selection from nothing, so it starts from a
+ * dashboard the doctor emptied (a stored empty list). The first-visit cases
+ * take the seed away.
+ */
+beforeEach(() => {
+  window.localStorage.setItem(ANONYMOUS_KEY, '[]');
+});
+
 afterEach(() => {
   window.localStorage.clear();
   window.sessionStorage.clear();
 });
 
 describe('useDashboardWidgets', () => {
-  it('starts empty — no widget is chosen for the doctor', () => {
+  it('starts on the five defaults for a doctor who never saved a layout, without saving them', () => {
+    window.localStorage.removeItem(ANONYMOUS_KEY);
+    const { result } = renderHook(() => useDashboardWidgets(), { wrapper });
+
+    expect(result.current.activeIds).toEqual([...DEFAULT_DASHBOARD_WIDGET_IDS]);
+    expect(result.current.activeIds).toHaveLength(5);
+    expect(window.localStorage.getItem(ANONYMOUS_KEY)).toBeNull();
+  });
+
+  it('keeps a dashboard the doctor emptied empty, rather than refilling it', () => {
     const { result } = renderHook(() => useDashboardWidgets(), { wrapper });
 
     expect(result.current.activeIds).toEqual([]);
@@ -116,11 +136,11 @@ describe('useDashboardWidgets', () => {
     expect(result.current.activeIds).toEqual([]);
   });
 
-  it('falls back to empty when the stored value is corrupt or the wrong shape', () => {
+  it('falls back to the defaults when the stored value is unreadable, and to empty when it is the wrong shape', () => {
     window.localStorage.setItem(ANONYMOUS_KEY, '{not json');
-    expect(renderHook(() => useDashboardWidgets(), { wrapper }).result.current.activeIds).toEqual(
-      [],
-    );
+    expect(renderHook(() => useDashboardWidgets(), { wrapper }).result.current.activeIds).toEqual([
+      ...DEFAULT_DASHBOARD_WIDGET_IDS,
+    ]);
 
     window.localStorage.setItem(ANONYMOUS_KEY, JSON.stringify({ analytics: true }));
     expect(renderHook(() => useDashboardWidgets(), { wrapper }).result.current.activeIds).toEqual(
@@ -140,6 +160,8 @@ describe('useDashboardWidgets', () => {
   });
 
   it("namespaces a signed-in doctor's selection under their own key", async () => {
+    window.localStorage.removeItem(ANONYMOUS_KEY);
+    window.localStorage.setItem('medora.doctor-42.dashboardWidgets', '[]');
     // The shape AuthProvider's boot restore reads, as `persistSession`
     // writes it on a real login. Inlined because a doctor-feature test may
     // not import the auth feature's session store (import/no-restricted-paths).

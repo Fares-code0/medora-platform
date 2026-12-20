@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { ADMIN_WIDGET_GROUPS, ADMIN_WIDGET_IDS, ADMIN_WIDGETS, getAdminWidget } from './widgets';
+import {
+  ADMIN_WIDGET_GROUPS,
+  ADMIN_WIDGET_IDS,
+  ADMIN_WIDGETS,
+  DEFAULT_ADMIN_WIDGET_IDS,
+  getAdminWidget,
+} from './widgets';
 
 /**
  * The catalogue is the Admin dashboard's single source of truth, so its
@@ -28,5 +34,11 @@ describe('admin widget catalogue', () => {
 
   it('finds every id it ships', () => {
     for (const id of ADMIN_WIDGET_IDS) expect(getAdminWidget(id).id).toBe(id);
+  });
+
+  it('defaults to exactly five distinct widgets it ships', () => {
+    expect(DEFAULT_ADMIN_WIDGET_IDS).toHaveLength(5);
+    expect(new Set(DEFAULT_ADMIN_WIDGET_IDS).size).toBe(5);
+    for (const id of DEFAULT_ADMIN_WIDGET_IDS) expect(ADMIN_WIDGET_IDS).toContain(id);
   });
 });
