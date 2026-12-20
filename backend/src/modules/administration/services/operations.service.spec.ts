@@ -8,7 +8,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
-import type { HospitalOperationalAccess, TenantContextResolver } from '../../../shared/authz';
+import { Prisma } from '../../../generated/prisma/client';
+import type { AdminScopeService, HospitalOperationalAccess, TenantContextResolver } from '../../../shared/authz';
 import type { OperationsRepository } from '../repositories/operations.repository';
 import { OperationsService } from './operations.service';
 
@@ -25,6 +26,7 @@ function setupShifts(readFilter: ReturnType<typeof vi.fn>) {
     repo as unknown as OperationsRepository,
     {} as unknown as TenantContextResolver,
     { readFilter } as unknown as HospitalOperationalAccess,
+    {} as unknown as AdminScopeService,
   );
   return { service, repo };
 }
@@ -42,6 +44,7 @@ function setup(entryExists: boolean, roomInHospital: boolean) {
     repo as unknown as OperationsRepository,
     tenants as unknown as TenantContextResolver,
     {} as unknown as HospitalOperationalAccess,
+    {} as unknown as AdminScopeService,
   );
   return { service, repo };
 }
@@ -99,5 +102,180 @@ describe('OperationsService.shifts audit (OD-07, #283)', () => {
     const { service, repo } = setupShifts(vi.fn().mockRejectedValue(AppException.forbidden()));
     await expect(service.shifts(actor)).rejects.toBeInstanceOf(AppException);
     expect(repo.shifts).not.toHaveBeenCalled();
+  });
+});
+
+/* ── #261 (D-02): shifts and the working week are hospital-owned ── */
+
+const HOSPITAL_B = '22222222-2222-4222-8222-222222222222';
+const STAFF = '55555555-5555-4555-8555-555555555555';
+const AFFILIATION = '66666666-6666-4666-8666-666666666666';
+const WEEK_ROW = {
+  id: 'wd-1',
+  hospitalId: null,
+  day: 'MON',
+  open: true,
+  startTime: new Date(Date.UTC(1970, 0, 1, 8, 0)),
+  endTime: new Date(Date.UTC(1970, 0, 1, 17, 0)),
+  breakLabel: null,
+};
+const uniqueViolation = () =>
+  new Prisma.PrismaClientKnownRequestError('Unique constraint failed', { code: 'P2002', clientVersion: 'test' });
+
+function setupOwned(options: {
+  scope?: { kind: 'platform' } | { kind: 'hospital'; hospitalId: string } | { kind: 'none' };
+  readFilter?: ReturnType<typeof vi.fn>;
+  writeHospital?: ReturnType<typeof vi.fn>;
+  affiliation?: string | null;
+  createShift?: ReturnType<typeof vi.fn>;
+  weeks?: Record<string, unknown[]>;
+}) {
+  const repo = {
+    shifts: vi.fn().mockResolvedValue([]),
+    activeAffiliation: vi.fn().mockResolvedValue(options.affiliation ?? null),
+    createShift:
+      options.createShift ??
+      vi.fn().mockResolvedValue({ id: 'sh-2', staffId: STAFF, kind: 'MORNING', days: [true] }),
+    deleteShift: vi.fn().mockResolvedValue(1),
+    workingDays: vi.fn((hospitalId: string | null) => Promise.resolve(options.weeks?.[String(hospitalId)] ?? [])),
+    replaceWorkingWeek: vi.fn().mockResolvedValue(undefined),
+  };
+  const access = {
+    readFilter: options.readFilter ?? vi.fn().mockResolvedValue({ kind: 'hospital', hospitalId: HOSPITAL_A }),
+    writeHospital: options.writeHospital ?? vi.fn().mockResolvedValue(HOSPITAL_A),
+  };
+  const scopes = { scopeOf: vi.fn().mockResolvedValue(options.scope ?? { kind: 'hospital', hospitalId: HOSPITAL_A }) };
+  const service = new OperationsService(
+    repo as unknown as OperationsRepository,
+    {} as unknown as TenantContextResolver,
+    access as unknown as HospitalOperationalAccess,
+    scopes as unknown as AdminScopeService,
+  );
+  return { service, repo, access };
+}
+
+const SHIFT_BODY = { staffId: STAFF, kind: 'morning', days: [true, true, true, true, true, false, false] } as const;
+const WEEK_BODY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => ({
+  day,
+  open: true,
+  startTime: '08:00',
+  endTime: '17:00',
+  breakLabel: null,
+})) as never;
+
+describe('OperationsService shifts are hospital-owned (#261)', () => {
+  it('lists only the filtered hospital’s rows, and reads nothing for an empty filter', async () => {
+    const { service, repo } = setupOwned({});
+    await service.shifts(actor, { hospitalId: HOSPITAL_A });
+    expect(repo.shifts).toHaveBeenCalledWith(HOSPITAL_A);
+
+    const empty = setupOwned({ readFilter: vi.fn().mockResolvedValue({ kind: 'empty' }) });
+    expect(await empty.service.shifts(actor, { hospitalId: HOSPITAL_B })).toEqual([]);
+    expect(empty.repo.shifts).not.toHaveBeenCalled();
+  });
+
+  it('creates the shift at the caller’s own hospital under its active affiliation', async () => {
+    const { service, repo } = setupOwned({ affiliation: AFFILIATION });
+    const view = await service.createShift(actor, SHIFT_BODY as never);
+
+    expect(repo.activeAffiliation).toHaveBeenCalledWith(STAFF, HOSPITAL_A);
+    expect(repo.createShift).toHaveBeenCalledWith(
+      expect.objectContaining({ hospitalId: HOSPITAL_A, hospitalStaffAffiliationId: AFFILIATION, staffId: STAFF }),
+    );
+    expect(view).toEqual({ id: 'sh-2', staffId: STAFF, kind: 'morning', days: [true] });
+  });
+
+  it('refuses a staff member without an active affiliation here with 422 staffId, writing nothing', async () => {
+    const { service, repo } = setupOwned({ affiliation: null });
+    const error = await failureOf(service.createShift(actor, SHIFT_BODY as never));
+    expect(error.getStatus()).toBe(422);
+    expect(repo.createShift).not.toHaveBeenCalled();
+  });
+
+  it('answers a duplicate kind 409, not 500', async () => {
+    const { service } = setupOwned({
+      affiliation: AFFILIATION,
+      createShift: vi.fn().mockRejectedValue(uniqueViolation()),
+    });
+    expect((await failureOf(service.createShift(actor, SHIFT_BODY as never))).getStatus()).toBe(409);
+  });
+
+  it('refuses a caller without a hospital (Platform Admin) before any lookup or write', async () => {
+    const { service, repo } = setupOwned({ writeHospital: vi.fn().mockRejectedValue(AppException.forbidden()) });
+    expect((await failureOf(service.createShift(actor, SHIFT_BODY as never))).getStatus()).toBe(403);
+    expect((await failureOf(service.deleteShift(actor, 'sh-1'))).getStatus()).toBe(403);
+    expect(repo.activeAffiliation).not.toHaveBeenCalled();
+    expect(repo.createShift).not.toHaveBeenCalled();
+    expect(repo.deleteShift).not.toHaveBeenCalled();
+  });
+
+  it('deletes only within the caller’s hospital; anything else is 404', async () => {
+    const { service, repo } = setupOwned({});
+    await service.deleteShift(actor, 'sh-1');
+    expect(repo.deleteShift).toHaveBeenCalledWith('sh-1', HOSPITAL_A);
+
+    repo.deleteShift.mockResolvedValue(0);
+    expect((await failureOf(service.deleteShift(actor, 'sh-1'))).getStatus()).toBe(404);
+  });
+});
+
+describe('OperationsService working week is hospital-owned (#261)', () => {
+  it('gives a Hospital Admin its own week', async () => {
+    const own = { ...WEEK_ROW, hospitalId: HOSPITAL_A, open: false };
+    const { service, repo } = setupOwned({ weeks: { [HOSPITAL_A]: [own], null: [WEEK_ROW] } });
+    expect(await service.workingDays(actor)).toEqual([
+      { day: 'Mon', open: false, startTime: '08:00', endTime: '17:00', breakLabel: null },
+    ]);
+    expect(repo.workingDays).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the platform-wide default while the hospital has no week of its own', async () => {
+    const { service, repo } = setupOwned({ weeks: { null: [WEEK_ROW] } });
+    expect(await service.workingDays(actor)).toHaveLength(1);
+    expect(repo.workingDays.mock.calls).toEqual([[HOSPITAL_A], [null]]);
+  });
+
+  it('gives a Platform Admin the default without a cross-hospital audit, and a hospital’s week through the audited filter', async () => {
+    const readFilter = vi.fn().mockResolvedValue({ kind: 'hospital', hospitalId: HOSPITAL_B });
+    const { service, repo } = setupOwned({ scope: { kind: 'platform' }, readFilter, weeks: { null: [WEEK_ROW] } });
+
+    await service.workingDays(actor);
+    expect(readFilter).not.toHaveBeenCalled();
+    expect(repo.workingDays).toHaveBeenCalledWith(null);
+
+    await service.workingDays(actor, { hospitalId: HOSPITAL_B });
+    expect(readFilter).toHaveBeenCalledWith(actor, HOSPITAL_B, 'clinic_working_day');
+    expect(repo.workingDays).toHaveBeenCalledWith(HOSPITAL_B);
+  });
+
+  it('refuses an administrator without scope', async () => {
+    const { service } = setupOwned({ scope: { kind: 'none' } });
+    expect((await failureOf(service.workingDays(actor))).getStatus()).toBe(403);
+  });
+
+  it('saves a Hospital Admin’s week to its own hospital and a Platform Admin’s to the default', async () => {
+    const hospital = setupOwned({});
+    await hospital.service.replaceWorkingWeek(actor, WEEK_BODY);
+    expect(hospital.repo.replaceWorkingWeek).toHaveBeenCalledWith(HOSPITAL_A, expect.any(Array));
+
+    const platform = setupOwned({ scope: { kind: 'platform' } });
+    await platform.service.replaceWorkingWeek(actor, WEEK_BODY);
+    expect(platform.repo.replaceWorkingWeek).toHaveBeenCalledWith(null, expect.any(Array));
+    expect(platform.access.writeHospital).not.toHaveBeenCalled();
+  });
+
+  it('refuses a save without a hospital or platform scope, writing nothing', async () => {
+    const { service, repo } = setupOwned({
+      scope: { kind: 'none' },
+      writeHospital: vi.fn().mockRejectedValue(AppException.forbidden()),
+    });
+    expect((await failureOf(service.replaceWorkingWeek(actor, WEEK_BODY))).getStatus()).toBe(403);
+    expect(repo.replaceWorkingWeek).not.toHaveBeenCalled();
+  });
+
+  it('answers a concurrent first save 409', async () => {
+    const { service, repo } = setupOwned({});
+    repo.replaceWorkingWeek.mockRejectedValue(uniqueViolation());
+    expect((await failureOf(service.replaceWorkingWeek(actor, WEEK_BODY))).getStatus()).toBe(409);
   });
 });

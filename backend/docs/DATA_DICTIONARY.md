@@ -8,14 +8,14 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 119 (latest `20261218100000_holidays_hospital_ownership`).
+Migrations: 120 (latest `20261218110000_clinic_working_days_hospital_ownership`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1622 |
+| Columns | 1624 |
 | Tables without a documented meaning | 8 |
-| Columns without a documented meaning | 1447 |
+| Columns without a documented meaning | 1448 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
 | Enums | 80 |
 
@@ -780,11 +780,11 @@ Triggers:
 
 The clinic's opening hours (DB §K6) — seven rows, keyed by weekday.  Distinct from `doctor_availability` (ADR-005 §8): this is the building's hours, admin-owned; a doctor's grid is personal and independent. The weekday is the primary key, so an eighth row or a duplicate Tuesday is not representable.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 5 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
-| `day` | weekday | NOT NULL |  | PK | ⚑ definition needed (owner) |
+| `day` | weekday | NOT NULL |  | part of a UNIQUE key, UNIQUE (partial) | ⚑ definition needed (owner) |
 | `open` | boolean | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `start_time` | time(0) without time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `end_time` | time(0) without time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
@@ -793,19 +793,25 @@ Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `created_by` | uuid | null |  |  | ⚑ definition needed (owner) |
 | `updated_by` | uuid | null |  |  | ⚑ definition needed (owner) |
+| `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals, part of a UNIQUE key | #261 (D-02): the hospital whose week this is. NULL = the platform-wide default week (never inferred onto a hospital, #17); set once, never changed. |
 
 Constraints:
 
 - CHECK `clinic_working_days_end_after_start`: `CHECK (end_time > start_time)`
-- PK `clinic_working_days_pkey`: `PRIMARY KEY (day)`
+- FK `clinic_working_days_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
+- PK `clinic_working_days_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
-- `CREATE UNIQUE INDEX clinic_working_days_pkey ON public.clinic_working_days USING btree (day)`
+- `CREATE UNIQUE INDEX clinic_working_days_hospital_day_key ON public.clinic_working_days USING btree (hospital_id, day)`
+- `CREATE UNIQUE INDEX clinic_working_days_legacy_day_key ON public.clinic_working_days USING btree (day) WHERE (hospital_id IS NULL)`
+- `CREATE UNIQUE INDEX clinic_working_days_pkey ON public.clinic_working_days USING btree (id)`
 
 Triggers:
 
 - `clinic_working_days_set_updated_at`: `CREATE TRIGGER clinic_working_days_set_updated_at BEFORE UPDATE ON clinic_working_days FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `hospitalscope_working_day_trg`: `CREATE TRIGGER hospitalscope_working_day_trg BEFORE UPDATE OF hospital_id ON clinic_working_days FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id')`
 
 ### `clinics`
 

@@ -180,6 +180,9 @@ afterAll(async () => {
   // header. `Empty ` is this suite's own prefix.
   await harness.prisma.department.deleteMany({ where: { name: { startsWith: 'Empty ' } } });
   if (departmentId !== '') {
+    // Shifts and affiliations reference staff with RESTRICT (#261): drop them first.
+    await harness.prisma.staffShiftAssignment.deleteMany({ where: { staff: { departmentId } } });
+    await harness.prisma.hospitalStaffAffiliation.deleteMany({ where: { staff: { departmentId } } });
     await harness.prisma.staffMember.deleteMany({ where: { departmentId } });
     await harness.prisma.room.deleteMany({ where: { departmentId } });
     await harness.prisma.department.deleteMany({ where: { id: departmentId } });
@@ -531,29 +534,37 @@ describe('M23.3 verify — the working week, holidays and shifts', () => {
     expect(response.status).toBe(409);
   });
 
+  // #261 (D-02): a shift is its hospital's own, written by that hospital's
+  // admin for a staff member affiliated there (staff identity stays
+  // platform-level, created by the Platform Admin).
   it('creates a shift with seven day flags and refuses another length', async () => {
     const staffId = dataOf<{ id: string }>(await post('/staff', staffBody()).expect(201)).id;
+    await harness.prisma.hospitalStaffAffiliation.create({ data: { staffId, hospitalId } });
 
     const created = dataOf<{ id: string; days: boolean[] }>(
-      await post('/shifts', {
-        staffId,
-        kind: 'morning',
-        days: [true, true, true, true, true, false, false],
-      }).expect(201),
+      await post(
+        '/shifts',
+        { staffId, kind: 'morning', days: [true, true, true, true, true, false, false] },
+        hospitalAdminToken,
+      ).expect(201),
     );
 
     expect(created.days).toHaveLength(7);
 
-    await post('/shifts', { staffId, kind: 'morning', days: [true, false] }).expect(422);
-    await del(`/shifts/${created.id}`).expect(204);
+    await post('/shifts', { staffId, kind: 'morning', days: [true, false] }, hospitalAdminToken).expect(422);
+    await del(`/shifts/${created.id}`, hospitalAdminToken).expect(204);
   });
 
   it('refuses a shift for a staff member that does not exist', async () => {
-    await post('/shifts', {
-      staffId: '00000000-0000-4000-8000-000000000000',
-      kind: 'evening',
-      days: [false, false, false, false, false, true, true],
-    }).expect(422);
+    await post(
+      '/shifts',
+      {
+        staffId: '00000000-0000-4000-8000-000000000000',
+        kind: 'evening',
+        days: [false, false, false, false, false, true, true],
+      },
+      hospitalAdminToken,
+    ).expect(422);
   });
 });
 
