@@ -230,6 +230,16 @@ describe('AdministrationController hospital tier', () => {
     'GET shifts',
     'POST shifts',
     'DELETE shifts/:id',
+    // #261, D-261-01 (ADR-062): announcements are hospital-owned.
+    'GET announcements',
+    'POST announcements',
+    'PATCH announcements/:id',
+    'DELETE announcements/:id',
+    // #261, D-261-02 (ADR-062): policies are hospital-owned.
+    'GET policies',
+    'POST policies',
+    'PATCH policies/:id',
+    'DELETE policies/:id',
   ];
 
   it('admits a Hospital Admin to exactly the hospital-tier routes', async () => {

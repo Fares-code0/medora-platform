@@ -43,6 +43,8 @@ model Hospital {
   informationRequestsTargeted InformationRequest[] @relation("InformationTargetHospital")
   informationRequestsFrom     InformationRequest[] @relation("InformationRequesterHospital")
   ownershipAssignments OwnershipAssignment[]
+  announcements Announcement[]
+  policies Policy[]
 
   @@map("hospitals")
 }

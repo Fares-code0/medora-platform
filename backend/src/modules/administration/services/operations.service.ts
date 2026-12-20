@@ -401,16 +401,38 @@ export class OperationsService {
 
   /* ── M23.5 — announcements, policies, templates ────────────── */
 
-  async announcements(includeExpired: boolean, now: Date = new Date()) {
-    return (await this.operations.announcements(includeExpired, now)).map(toAnnouncementView);
+  /*
+   * #261, D-261-01 (ADR-062): announcements are hospital-owned, with the D-02
+   * access pattern of rooms and resources (`HospitalOperationalAccess`). A
+   * Hospital Admin lists and writes its own hospital's, the hospital taken
+   * from its server-side assignment; a Platform Admin lists every hospital's
+   * (audited, narrowed by `?hospitalId=`) and never writes. Another
+   * hospital's announcement, and a legacy one with no hospital, are answered
+   * exactly as an unknown id is. The lifecycle — expiry, archive, pin,
+   * priority, soft delete — is unchanged.
+   */
+
+  async announcements(
+    actor: AuthenticatedUser,
+    includeExpired: boolean,
+    query: OperationalListQuery = {},
+    now: Date = new Date(),
+  ) {
+    const filter = await this.access.readFilter(actor, query.hospitalId, 'announcement');
+    if (filter.kind === 'empty') return [];
+
+    return (await this.operations.announcements(filter.hospitalId, includeExpired, now)).map(toAnnouncementView);
   }
 
-  async createAnnouncement(authorId: string, body: AnnouncementBody) {
+  async createAnnouncement(actor: AuthenticatedUser, body: AnnouncementBody) {
+    const hospitalId = await this.access.writeHospital(actor);
+
     return toAnnouncementView(
       await this.operations.createAnnouncement({
+        hospitalId,
         title: body.title,
         body: body.body,
-        authorId,
+        authorId: actor.id,
         priority: body.priority.toUpperCase() as never,
         pinned: body.pinned,
         ...(body.expiresAt === null ? {} : { expiresAt: new Date(body.expiresAt) }),
@@ -418,8 +440,9 @@ export class OperationsService {
     );
   }
 
-  async updateAnnouncement(id: string, body: AnnouncementPatchBody) {
-    const row = await this.operations.updateAnnouncement(id, {
+  async updateAnnouncement(actor: AuthenticatedUser, id: string, body: AnnouncementPatchBody) {
+    const hospitalId = await this.access.writeHospital(actor);
+    const row = await this.operations.updateAnnouncement(id, hospitalId, {
       ...(body.title === undefined ? {} : { title: body.title }),
       ...(body.body === undefined ? {} : { body: body.body }),
       ...(body.priority === undefined ? {} : { priority: body.priority.toUpperCase() as never }),
@@ -435,19 +458,39 @@ export class OperationsService {
     return toAnnouncementView(row);
   }
 
-  async deleteAnnouncement(id: string): Promise<void> {
-    if ((await this.operations.deleteAnnouncement(id)) === 0) {
+  async deleteAnnouncement(actor: AuthenticatedUser, id: string): Promise<void> {
+    const hospitalId = await this.access.writeHospital(actor);
+
+    if ((await this.operations.deleteAnnouncement(id, hospitalId)) === 0) {
       throw AppException.notFound('Announcement not found');
     }
   }
 
-  async policies() {
-    return (await this.operations.policies()).map(toPolicyView);
+  /*
+   * #261, D-261-02 (ADR-062): policies are hospital-owned, with the same D-02
+   * access pattern as announcements. A Hospital Admin lists, publishes,
+   * revises and retires its own hospital's policies; a Platform Admin lists
+   * every hospital's (audited, narrowed by `?hospitalId=`) and never writes.
+   * Another hospital's policy, and a legacy one with no hospital, are answered
+   * exactly as an unknown id is. The lifecycle below — version 1 on publish,
+   * a server-side version bump and `updatedAt` on each revision, a soft
+   * delete on retire — is unchanged. (title, version) is unique per hospital
+   * (owner-approved, ADR-062 Q-1).
+   */
+
+  async policies(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
+    const filter = await this.access.readFilter(actor, query.hospitalId, 'policy');
+    if (filter.kind === 'empty') return [];
+
+    return (await this.operations.policies(filter.hospitalId)).map(toPolicyView);
   }
 
-  async createPolicy(body: PolicyBody) {
+  async createPolicy(actor: AuthenticatedUser, body: PolicyBody) {
+    const hospitalId = await this.access.writeHospital(actor);
+
     return toPolicyView(
       await this.operations.createPolicy({
+        hospitalId,
         title: body.title,
         category: body.category,
         summary: body.summary,
@@ -468,13 +511,14 @@ export class OperationsService {
    * set it could also freeze it, and a policy whose version never moved
    * would be indistinguishable from one nobody had edited.
    */
-  async updatePolicy(id: string, body: PolicyPatchBody) {
-    const existing = await this.operations.policyById(id);
+  async updatePolicy(actor: AuthenticatedUser, id: string, body: PolicyPatchBody) {
+    const hospitalId = await this.access.writeHospital(actor);
+    const existing = await this.operations.policyById(id, hospitalId);
 
     if (existing === null) throw AppException.notFound('Policy not found');
 
     const next = Number.parseInt(existing.version, 10);
-    const row = await this.operations.updatePolicy(id, {
+    const row = await this.operations.updatePolicy(id, hospitalId, {
       ...(body.title === undefined ? {} : { title: body.title }),
       ...(body.category === undefined ? {} : { category: body.category }),
       ...(body.summary === undefined ? {} : { summary: body.summary }),
@@ -489,8 +533,10 @@ export class OperationsService {
     return toPolicyView(row);
   }
 
-  async deletePolicy(id: string): Promise<void> {
-    if ((await this.operations.deletePolicy(id)) === 0) {
+  async deletePolicy(actor: AuthenticatedUser, id: string): Promise<void> {
+    const hospitalId = await this.access.writeHospital(actor);
+
+    if ((await this.operations.deletePolicy(id, hospitalId)) === 0) {
       throw AppException.notFound('Policy not found');
     }
   }

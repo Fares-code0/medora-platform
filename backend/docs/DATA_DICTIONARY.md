@@ -8,12 +8,12 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 120 (latest `20261218110000_clinic_working_days_hospital_ownership`).
+Migrations: 122 (latest `20261219110000_policies_hospital_ownership`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1624 |
+| Columns | 1626 |
 | Tables without a documented meaning | 8 |
 | Columns without a documented meaning | 1448 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
@@ -359,7 +359,7 @@ Triggers:
 
 A clinic announcement (DB §K10).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -374,22 +374,26 @@ Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `expires_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals | #261, D-261-01 (ADR-062): the hospital that owns this announcement. NULL = legacy row with no recorded owner (never inferred, #17); set once, never changed. |
 
 Constraints:
 
 - CHECK `announcements_expires_after_creation`: `CHECK (expires_at IS NULL OR expires_at > created_at)`
 - FK `announcements_author_id_fkey`: `FOREIGN KEY (author_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- FK `announcements_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `announcements_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
 - `CREATE INDEX announcements_deleted_at_idx ON public.announcements USING btree (deleted_at)`
+- `CREATE INDEX announcements_hospital_idx ON public.announcements USING btree (hospital_id)`
 - `CREATE INDEX announcements_pinned_created_at_idx ON public.announcements USING btree (pinned, created_at DESC)`
 - `CREATE UNIQUE INDEX announcements_pkey ON public.announcements USING btree (id)`
 
 Triggers:
 
 - `announcements_set_updated_at`: `CREATE TRIGGER announcements_set_updated_at BEFORE UPDATE ON announcements FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `hospitalscope_announcement_trg`: `CREATE TRIGGER hospitalscope_announcement_trg BEFORE UPDATE OF hospital_id ON announcements FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id')`
 
 ### `api_keys`
 
@@ -3843,15 +3847,15 @@ Triggers:
 
 A versioned clinic policy (DB §K11).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
-| `title` | character varying(200) | NOT NULL |  | part of a UNIQUE key | ⚑ definition needed (owner) |
+| `title` | character varying(200) | NOT NULL |  | part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `category` | character varying(80) | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `summary` | text | NOT NULL |  |  | ⚑ definition needed (owner) |
-| `version` | character varying(20) | NOT NULL |  | part of a UNIQUE key | ⚑ definition needed (owner) |
+| `version` | character varying(20) | NOT NULL |  | part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
@@ -3859,20 +3863,24 @@ Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
 | `author_id` | uuid | null |  | FK → users | ⚑ definition needed (owner) |
 | `body` | text | null |  |  | From `database/medora.dbml`. `body` and `effective_date` are NOT NULL there; they are optional here because no policy written through the API so far has either, and the API contract does not carry them yet (reconciliation §7). |
 | `effective_date` | date | null |  |  | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals, part of a UNIQUE key (partial) | #261, D-261-02 (ADR-062): the hospital that owns this policy. NULL = legacy row with no recorded owner (never inferred, #17); set once, never changed. |
 
 Constraints:
 
 - FK `policies_author_id_fkey`: `FOREIGN KEY (author_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- FK `policies_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `policies_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
 - `CREATE INDEX policies_deleted_at_idx ON public.policies USING btree (deleted_at)`
+- `CREATE UNIQUE INDEX policies_hospital_title_version_key ON public.policies USING btree (hospital_id, title, version) WHERE (hospital_id IS NOT NULL)`
 - `CREATE UNIQUE INDEX policies_pkey ON public.policies USING btree (id)`
-- `CREATE UNIQUE INDEX policies_title_version_key ON public.policies USING btree (title, version)`
+- `CREATE UNIQUE INDEX policies_title_version_key ON public.policies USING btree (title, version) WHERE (hospital_id IS NULL)`
 
 Triggers:
 
+- `hospitalscope_policy_trg`: `CREATE TRIGGER hospitalscope_policy_trg BEFORE UPDATE OF hospital_id ON policies FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id')`
 - `policies_set_updated_at`: `CREATE TRIGGER policies_set_updated_at BEFORE UPDATE ON policies FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 
 ### `prescription_history_entries`

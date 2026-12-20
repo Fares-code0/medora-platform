@@ -251,18 +251,20 @@ const SUBJECTS: readonly Subject[] = [
   {
     label: 'announcement',
     path: '/announcements',
-    token: () => adminToken,
+    // #261, D-261-01: an announcement is its hospital's own.
+    token: () => hospitalAdminToken,
     delegate: () => harness.prisma.announcement,
-    create: () => create('/announcements', { title: unique('SD Writes'), body: 'Original' }, adminToken),
+    create: () => create('/announcements', { title: unique('SD Writes'), body: 'Original' }, hospitalAdminToken),
     edit: { body: { body: 'Edited' }, column: 'body' },
   },
   {
     label: 'policy',
     path: '/policies',
-    token: () => adminToken,
+    // #261, D-261-02: a policy is its hospital's own.
+    token: () => hospitalAdminToken,
     delegate: () => harness.prisma.policy,
     create: () =>
-      create('/policies', { title: unique('SD Writes'), category: 'Clinical', summary: 'Original' }, adminToken),
+      create('/policies', { title: unique('SD Writes'), category: 'Clinical', summary: 'Original' }, hospitalAdminToken),
     edit: { body: { summary: 'Edited' }, column: 'summary' },
   },
   {

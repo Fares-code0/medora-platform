@@ -253,16 +253,24 @@ export class OperationsRepository {
 
   /* ── Announcements, policies, templates ────────────────────── */
 
-  announcements(includeExpired: boolean, now: Date) {
+  /**
+   * One hospital's announcements (`hospitalId`), or every row including the
+   * hospital-less legacy ones (`null`, a Platform Admin's read of all) —
+   * #261, D-261-01.
+   */
+  announcements(hospitalId: string | null, includeExpired: boolean, now: Date) {
     return this.prisma.db.announcement.findMany({
-      where: includeExpired
-        ? {}
-        : {
-            archived: false,
-            // An expired announcement drops out of the active list —
-            // M23.5's verify step. `null` never expires.
-            OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
-          },
+      where: {
+        ...(hospitalId === null ? {} : { hospitalId }),
+        ...(includeExpired
+          ? {}
+          : {
+              archived: false,
+              // An expired announcement drops out of the active list —
+              // M23.5's verify step. `null` never expires.
+              OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+            }),
+      },
       orderBy: [{ pinned: 'desc' }, { createdAt: 'desc' }],
     });
   }
@@ -271,52 +279,65 @@ export class OperationsRepository {
     return this.prisma.db.announcement.create({ data });
   }
 
-  async updateAnnouncement(id: string, data: Prisma.AnnouncementUncheckedUpdateInput) {
+  /** Edits one of the hospital's own rows; another hospital's or a legacy row is not found (null). */
+  async updateAnnouncement(id: string, hospitalId: string, data: Prisma.AnnouncementUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.announcement.updateMany({ where: { id, deletedAt: null }, data });
+    const moved = await this.prisma.db.announcement.updateMany({ where: { id, hospitalId, deletedAt: null }, data });
 
     return moved.count === 0 ? null : this.prisma.db.announcement.findUnique({ where: { id } });
   }
 
-  async deleteAnnouncement(id: string): Promise<number> {
+  /** Soft-deletes one of the hospital's own rows; another hospital's or a legacy row is not found (0). */
+  async deleteAnnouncement(id: string, hospitalId: string): Promise<number> {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.announcement.updateMany({
-      where: { id, deletedAt: null },
+      where: { id, hospitalId, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 
     return result.count;
   }
 
-  policies() {
-    return this.prisma.db.policy.findMany({ orderBy: { title: 'asc' } });
+  /**
+   * One hospital's policies (`hospitalId`), or every row including the
+   * hospital-less legacy ones (`null`, a Platform Admin's read of all) —
+   * #261, D-261-02.
+   */
+  policies(hospitalId: string | null) {
+    return this.prisma.db.policy.findMany({
+      where: hospitalId === null ? {} : { hospitalId },
+      orderBy: { title: 'asc' },
+    });
   }
 
-  policyById(id: string) {
+  /** One of the hospital's own policies; another hospital's or a legacy row is not found (null). */
+  policyById(id: string, hospitalId: string) {
     if (!UUID.test(id)) return Promise.resolve(null);
 
-    return this.prisma.db.policy.findUnique({ where: { id } });
+    return this.prisma.db.policy.findFirst({ where: { id, hospitalId } });
   }
 
   createPolicy(data: Prisma.PolicyUncheckedCreateInput) {
     return this.prisma.db.policy.create({ data });
   }
 
-  async updatePolicy(id: string, data: Prisma.PolicyUncheckedUpdateInput) {
+  /** Revises one of the hospital's own rows; another hospital's or a legacy row is not found (null). */
+  async updatePolicy(id: string, hospitalId: string, data: Prisma.PolicyUncheckedUpdateInput) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.policy.updateMany({ where: { id, deletedAt: null }, data });
+    const moved = await this.prisma.db.policy.updateMany({ where: { id, hospitalId, deletedAt: null }, data });
 
     return moved.count === 0 ? null : this.prisma.db.policy.findUnique({ where: { id } });
   }
 
-  async deletePolicy(id: string): Promise<number> {
+  /** Retires (soft-deletes) one of the hospital's own rows; another hospital's or a legacy row is not found (0). */
+  async deletePolicy(id: string, hospitalId: string): Promise<number> {
     if (!UUID.test(id)) return 0;
 
     const result = await this.prisma.db.policy.updateMany({
-      where: { id, deletedAt: null },
+      where: { id, hospitalId, deletedAt: null },
       data: { deletedAt: new Date() },
     });
 

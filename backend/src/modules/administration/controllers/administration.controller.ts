@@ -390,58 +390,92 @@ export class AdministrationController {
 
   /* ── M23.5 — announcements, policies, templates ────────────── */
 
+  /*
+   * Announcements are hospital-owned (#261, D-261-01, ADR-062): a Hospital
+   * Admin reads and writes its own hospital's, taken from its server-side
+   * assignment; a Platform Admin reads across hospitals (audited, narrowed
+   * by `?hospitalId=`) and every write answers 403 (D-02).
+   */
+
+  @HospitalScope()
   @NotPhi('hospital announcements')
 
   @Get('announcements')
-  announcements(@Query('includeExpired') includeExpired?: string) {
-    return this.operations.announcements(includeExpired === 'true');
+  announcements(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(operationalListQuerySchema)) query: OperationalListQuery,
+    @Query('includeExpired') includeExpired?: string,
+  ) {
+    return this.operations.announcements(user, includeExpired === 'true', query);
   }
 
+  @HospitalScope()
   @Post('announcements')
   @HttpCode(HttpStatus.CREATED)
   createAnnouncement(
     @CurrentUser() user: AuthenticatedUser,
     @Body(zodBody(announcementSchema)) body: AnnouncementBody,
   ) {
-    return this.operations.createAnnouncement(user.id, body);
+    return this.operations.createAnnouncement(user, body);
   }
 
+  @HospitalScope()
   @Patch('announcements/:id')
   updateAnnouncement(
+    @CurrentUser() user: AuthenticatedUser,
     @Param('id') id: string,
     @Body(zodBody(announcementPatchSchema)) body: AnnouncementPatchBody,
   ) {
-    return this.operations.updateAnnouncement(id, body);
+    return this.operations.updateAnnouncement(user, id, body);
   }
 
+  @HospitalScope()
   @Delete('announcements/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  deleteAnnouncement(@Param('id') id: string): Promise<void> {
-    return this.operations.deleteAnnouncement(id);
+  deleteAnnouncement(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<void> {
+    return this.operations.deleteAnnouncement(user, id);
   }
 
+  /*
+   * Policies are hospital-owned (#261, D-261-02, ADR-062), with the same
+   * access as announcements: a Hospital Admin manages its own hospital's; a
+   * Platform Admin reads across hospitals (audited, `?hospitalId=`) and every
+   * write answers 403 (D-02).
+   */
+
+  @HospitalScope()
   @NotPhi('hospital policies')
 
   @Get('policies')
-  policies() {
-    return this.operations.policies();
+  policies(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(operationalListQuerySchema)) query: OperationalListQuery,
+  ) {
+    return this.operations.policies(user, query);
   }
 
+  @HospitalScope()
   @Post('policies')
   @HttpCode(HttpStatus.CREATED)
-  createPolicy(@Body(zodBody(policySchema)) body: PolicyBody) {
-    return this.operations.createPolicy(body);
+  createPolicy(@CurrentUser() user: AuthenticatedUser, @Body(zodBody(policySchema)) body: PolicyBody) {
+    return this.operations.createPolicy(user, body);
   }
 
+  @HospitalScope()
   @Patch('policies/:id')
-  updatePolicy(@Param('id') id: string, @Body(zodBody(policyPatchSchema)) body: PolicyPatchBody) {
-    return this.operations.updatePolicy(id, body);
+  updatePolicy(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('id') id: string,
+    @Body(zodBody(policyPatchSchema)) body: PolicyPatchBody,
+  ) {
+    return this.operations.updatePolicy(user, id, body);
   }
 
+  @HospitalScope()
   @Delete('policies/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  deletePolicy(@Param('id') id: string): Promise<void> {
-    return this.operations.deletePolicy(id);
+  deletePolicy(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<void> {
+    return this.operations.deletePolicy(user, id);
   }
 
   @NotPhi('document templates')
