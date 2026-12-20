@@ -114,7 +114,7 @@ Legend — **H** `hospital_id` column, **R** `hospital_medical_record_id`, **P**
 ### 3.5 Global, identity and platform data (no hospital policy) — 52 tables
 Reference catalogues (`chronic_conditions`, `icd_codes`, `lab_test_catalogue`, `lab_analyte_specs`,
 `medications`, `medication_monographs`, `medication_strengths`, `drug_interactions`, `insurance_providers`,
-`specialties`, `visit_types`, `departments`, `holidays`, `clinic_working_days`, `permissions`, `roles`,
+`specialties`, `visit_types`, `departments`, `holidays` (hospital-owned with RLS since `20261218100000`, #261; see Appendix A), `clinic_working_days`, `permissions`, `roles`,
 `role_permissions`, `permission_matrix_state`, `ai_prompt_templates`, `document_templates`, `policies` (hospital-owned with RLS since `20261219110000`, #261 D-261-02; see Appendix A),
 `announcements` (hospital-owned with RLS since `20261219100000`, #261 D-261-01; see Appendix A), `platform_settings`, `platform_integrations`, `_conventions_reference`), identity and
 per-user data (`users`, `user_*`, `sessions`, `trusted_devices`, `otp_codes`, `verification_tokens`,
@@ -124,8 +124,9 @@ per-user data (`users`, `user_*`, `sessions`, `trusted_devices`, `otp_codes`, `v
 platform operations (`backups` — platform operators only since `20261206102000`) and per-owner reports (`saved_reports`, `scheduled_reports`, `scheduled_report_runs` — owner-only RLS since `20261206102000`; `report_exports` gains an owner boundary).
 
 - No hospital policy. Per-user tables could later get `user_id = current user` policies; that is a
-  separate, user-scoped design. `departments` and `holidays` are global today; per-hospital variants
-  already exist (`hospital_departments`).
+  separate, user-scoped design. `departments` is global today; a per-hospital variant
+  already exists (`hospital_departments`). `holidays` gained a nullable `hospital_id` and the rooms
+  policy shape in `20261218100000` (#261); its existing rows stay hospital-less legacy rows (#17).
 
 ## 4. Proposed policy shapes (proven in tests)
 
@@ -264,7 +265,7 @@ Generated from a fresh `db:deploy` of 42 migrations (incl. `20261123130000_queue
 | `domain_events` | Internal/system | id | hospital_id (nullable attribution) | hospitals | Audit | INSERT by request scopes with the hospital stamped from context; read/claim/update/delete by the relay under system only (D-09, `20261205124000`) | Yes |
 | `drug_interactions` | Global/reference | id | — | medications | Reference | Read-only for the runtime role: `drug_interactions_read` (SELECT, all rows) + `signed_tenant_context`; no write policy (G-7, 20261216110000) | Yes |
 | `files` | Direct | id | hospital_id | hospitals, users | Operational | ALL: hospital_id = context; legacy NULL files need a policy decision (#17) | Yes |
-| `holidays` | Global/reference | id | — | — | Reference | No policy; read-only reference for the runtime role | No |
+| `holidays` | Direct | id | hospital_id | hospitals | Operational | ALL: hospital_id = context (USING and WITH CHECK); system/platform all rows; legacy NULL rows per #17 (#261, 20261218100000) | Yes |
 | `hospital_departments` | Direct | id | hospital_id | departments, hospitals | Operational | ALL for staff: hospital_id = context; plus patient discovery SELECT (active hospitals only) | Yes |
 | `hospital_insurance_coverage` | Direct | id | hospital_id | hospitals, insurance_providers | Operational | ALL for staff: hospital_id = context; plus patient discovery SELECT (active hospitals only) | Yes |
 | `hospital_locations` | Direct | id | hospital_id | hospitals | Operational | ALL for staff: hospital_id = context; plus patient discovery SELECT (active hospitals only) | Yes |
