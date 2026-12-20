@@ -16,6 +16,7 @@ import {
   DASHBOARD_WIDGET_GROUPS,
   DASHBOARD_WIDGET_IDS,
   DASHBOARD_WIDGETS,
+  DEFAULT_DASHBOARD_WIDGET_IDS,
   type DashboardOverviewState,
 } from './widgets';
 
@@ -55,6 +56,12 @@ describe('dashboard widget catalogue', () => {
   it('has a unique title for every widget', () => {
     const titles = DASHBOARD_WIDGETS.map((widget) => widget.title);
     expect(new Set(titles).size).toBe(titles.length);
+  });
+
+  it('defaults to exactly five distinct widgets it ships', () => {
+    expect(DEFAULT_DASHBOARD_WIDGET_IDS).toHaveLength(5);
+    expect(new Set(DEFAULT_DASHBOARD_WIDGET_IDS).size).toBe(5);
+    for (const id of DEFAULT_DASHBOARD_WIDGET_IDS) expect(DASHBOARD_WIDGET_IDS).toContain(id);
   });
 
   it.each(DASHBOARD_WIDGETS.map((widget) => [widget.title, widget] as const))(

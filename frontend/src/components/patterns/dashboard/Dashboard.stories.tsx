@@ -136,6 +136,10 @@ function Interactive({ initial }: { initial: readonly WidgetId[] }) {
           )
         }
         onClear={() => setDraft((current) => (current === null ? current : []))}
+        order={draft ?? []}
+        onReorder={(order) => setDraft(order)}
+        onReset={() => setDraft(initial)}
+        isDefault={draft !== null && draft.join() === initial.join()}
       />
     </div>
   );
@@ -182,6 +186,10 @@ export const CustomizeDrawer: Story = {
       activeCount={3}
       onToggle={() => {}}
       onClear={() => {}}
+      order={ALL.filter((id) => id !== 'messages')}
+      onReorder={() => {}}
+      onReset={() => {}}
+      isDefault={false}
     />
   ),
 };

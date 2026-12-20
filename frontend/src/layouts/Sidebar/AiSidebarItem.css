@@ -1,0 +1,178 @@
+/*
+ * The sidebar's Medora AI entry — the one sidebar row restyled as the Medora
+ * AI button. Its look is the circular launcher's (MedoraAiLauncher.css) and
+ * the mobile sphere's (AiSphere.css): the same ocean-blue radial glass, rim,
+ * inner shadow and blue glow, stretched to a row; collapsed, the row becomes
+ * that circle. Only its presentation changes: it is still the same link, to
+ * the same route, behind the same permission and availability checks.
+ *
+ * Selectors are `a.medora-ai-nav` so they outrank the single-class Tailwind
+ * utilities the row already carries (fill, text colour, hover fill) without
+ * !important.
+ *
+ * Colours are the palette primitives the two buttons use (blue-200/400/600/
+ * 700, navy-800/950, ink-950, white) written as rgba() for their alpha, so
+ * palette.test.ts reads them. Motion is transform and box-shadow only, and
+ * the transforms stop under prefers-reduced-motion and the in-app
+ * reduce-motion setting.
+ */
+
+a.medora-ai-nav {
+  isolation: isolate;
+  border: 1px solid rgba(216, 234, 251, 0.3);
+  color: #ffffff;
+  font-weight: 600;
+  background: radial-gradient(
+    140% 220% at 12% 0%,
+    rgba(22, 119, 200, 0.95) 0%,
+    rgba(18, 104, 173, 0.95) 45%,
+    rgba(14, 39, 64, 0.97) 100%
+  );
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.35),
+    inset 0 -5px 9px rgba(6, 17, 31, 0.45),
+    0 0 10px rgba(90, 166, 234, 0.32);
+  transition-property: transform, box-shadow, border-color;
+  transition-duration: 200ms;
+  transition-timing-function: ease-out;
+}
+
+/* Glass sheen across the upper half, as on the launcher's disc. */
+a.medora-ai-nav::before {
+  content: '';
+  position: absolute;
+  inset: 1px 3px 50% 3px;
+  z-index: -1;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.2), rgba(255, 255, 255, 0));
+  pointer-events: none;
+}
+
+a.medora-ai-nav:hover {
+  color: #ffffff;
+  background: radial-gradient(
+    140% 220% at 12% 0%,
+    rgba(22, 119, 200, 1) 0%,
+    rgba(18, 104, 173, 0.95) 45%,
+    rgba(14, 39, 64, 0.97) 100%
+  );
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.4),
+    inset 0 -5px 9px rgba(6, 17, 31, 0.4),
+    0 0 14px rgba(90, 166, 234, 0.48);
+  transform: translateY(-1px);
+}
+
+a.medora-ai-nav:active {
+  transform: translateY(0) scale(0.98);
+}
+
+/* The current page: a brighter rim and glow instead of the row's tint. */
+a.medora-ai-nav[aria-current='page'] {
+  color: #ffffff;
+  border-color: rgba(216, 234, 251, 0.6);
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.45),
+    inset 0 -5px 9px rgba(6, 17, 31, 0.4),
+    0 0 16px rgba(90, 166, 234, 0.55);
+}
+
+/* The active bar is the primary blue, which vanishes on this fill: white. */
+a.medora-ai-nav[aria-current='page'] > span:first-child:not(.medora-ai-orb) {
+  background: rgba(255, 255, 255, 0.9);
+}
+
+/* Keep the app's keyboard focus ring (a box-shadow too) on top of the glow. */
+a.medora-ai-nav:focus-visible {
+  box-shadow:
+    var(--shadow-focus),
+    0 0 10px rgba(90, 166, 234, 0.32);
+}
+
+/*
+ * Collapsed rail: the row is an icon alone, named by its aria-label (the
+ * expanded row has none). It becomes the circular AI button itself.
+ */
+a.medora-ai-nav[aria-label] {
+  width: 2.25rem;
+  height: 2.25rem;
+  margin-inline: auto;
+  border-radius: 9999px;
+}
+
+/* ── The sphere ────────────────────────────────────────────────────── */
+
+.medora-ai-orb {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 9999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: radial-gradient(
+    circle at 32% 26%,
+    rgba(90, 166, 234, 1) 0%,
+    rgba(22, 119, 200, 1) 34%,
+    rgba(18, 104, 173, 1) 58%,
+    rgba(14, 39, 64, 1) 100%
+  );
+  box-shadow:
+    inset 0 -3px 5px rgba(6, 17, 31, 0.45),
+    inset 0 1px 2px rgba(255, 255, 255, 0.45),
+    0 0 8px rgba(90, 166, 234, 0.45);
+  transition: transform 200ms ease-out;
+}
+
+/* Specular highlight on the upper left, as on the mobile sphere. */
+.medora-ai-orb::before {
+  content: '';
+  position: absolute;
+  top: 9%;
+  left: 20%;
+  width: 46%;
+  height: 26%;
+  border-radius: 50%;
+  background: radial-gradient(
+    ellipse at 50% 40%,
+    rgba(255, 255, 255, 0.75),
+    rgba(255, 255, 255, 0) 70%
+  );
+  transform: rotate(-24deg);
+  pointer-events: none;
+}
+
+.medora-ai-orb .mal-float {
+  width: 13px;
+}
+
+a.medora-ai-nav[aria-label] .medora-ai-orb {
+  width: 26px;
+  height: 26px;
+}
+
+a.medora-ai-nav[aria-label] .medora-ai-orb .mal-float {
+  width: 15px;
+}
+
+a.medora-ai-nav:hover .medora-ai-orb {
+  transform: scale(1.08);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  a.medora-ai-nav,
+  a.medora-ai-nav:hover,
+  a.medora-ai-nav:active,
+  a.medora-ai-nav:hover .medora-ai-orb {
+    transform: none;
+  }
+}
+
+html[data-reduce-motion='on'] a.medora-ai-nav,
+html[data-reduce-motion='on'] a.medora-ai-nav:hover,
+html[data-reduce-motion='on'] a.medora-ai-nav:active,
+html[data-reduce-motion='on'] a.medora-ai-nav:hover .medora-ai-orb {
+  transform: none;
+}

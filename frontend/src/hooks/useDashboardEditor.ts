@@ -45,6 +45,19 @@ export interface DashboardEditor<TId extends string> {
   readonly toggle: (id: TId, active: boolean) => void;
   /** The drawer's "Remove all" — empties the draft only. */
   readonly clearDraft: () => void;
+  /** The draft's widgets in their arranged order (empty while closed). */
+  readonly draftIds: readonly TId[];
+  /**
+   * The drawer's arrange list — drag or Move up / Move down — hands back the
+   * order of the widgets it shows. Those ids take the slots they held in the
+   * draft, in the new order; any draft id the list does not show (a widget
+   * the user may not see) keeps its slot. Edits the draft only.
+   */
+  readonly reorderDraft: (order: readonly TId[]) => void;
+  /** "Reset to default" — sets the draft to the role's defaults. Edits the draft only. */
+  readonly resetDraft: () => void;
+  /** The draft is exactly the role's defaults, in the default order. */
+  readonly draftIsDefault: boolean;
   /** The ⋯ menu's "Remove from dashboard": removes, toasts, offers Undo. */
   readonly removeFromMenu: (id: TId) => void;
   /** Attach to the header's customize button (rendered while not empty). */
@@ -53,11 +66,13 @@ export interface DashboardEditor<TId extends string> {
   readonly emptyCustomizeRef: RefObject<HTMLButtonElement>;
 }
 
+const EMPTY: readonly never[] = [];
+
 export function useDashboardEditor<TId extends string>(
   selection: DashboardWidgetSelection<TId>,
   titleOf: (id: TId) => string,
 ): DashboardEditor<TId> {
-  const { activeIds, remove, restore, replace } = selection;
+  const { activeIds, remove, restore, replace, defaults } = selection;
   const { toast } = useToast();
   const t = useT();
 
@@ -149,6 +164,26 @@ export function useDashboardEditor<TId extends string>(
     setDraft([]);
   }, [setDraft]);
 
+  const reorderDraft = useCallback(
+    (order: readonly TId[]) => {
+      const current = draftRef.current;
+      if (current === null) return;
+      const shown = new Set(order);
+      // Only a permutation of what the draft holds is accepted.
+      if (order.length !== shown.size || order.some((id) => !current.includes(id))) return;
+      const queue = [...order];
+      const next = current.map((id) => (shown.has(id) ? (queue.shift() ?? id) : id));
+      if (next.every((id, index) => id === current[index])) return;
+      setDraft(next);
+    },
+    [setDraft],
+  );
+
+  const resetDraft = useCallback(() => {
+    if (draftRef.current === null) return;
+    setDraft([...defaults]);
+  }, [defaults, setDraft]);
+
   const openCustomize = useCallback(() => {
     if (draftRef.current !== null) return;
     setDraft([...activeIds]);
@@ -176,6 +211,11 @@ export function useDashboardEditor<TId extends string>(
 
   const isDraftActive = useCallback((id: TId) => draft?.includes(id) ?? false, [draft]);
   const draftCount = draft?.length ?? 0;
+  const draftIds = draft ?? EMPTY;
+  const draftIsDefault =
+    draft !== null &&
+    draft.length === defaults.length &&
+    draft.every((id, index) => id === defaults[index]);
 
   return {
     customizing,
@@ -186,6 +226,10 @@ export function useDashboardEditor<TId extends string>(
     draftCount,
     toggle,
     clearDraft,
+    draftIds,
+    reorderDraft,
+    resetDraft,
+    draftIsDefault,
     removeFromMenu,
     headerCustomizeRef,
     emptyCustomizeRef,

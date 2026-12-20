@@ -37,6 +37,8 @@ vi.mock('@/hooks/useAdminScope', () => ({
 vi.mock('@/app/providers', () => ({
   useCan: () => (permission: Permission) => can.permissions.includes(permission),
   useToast: () => ({ toast }),
+  // The landing page's widget layout is saved under the signed-in user.
+  useAuth: () => ({ user: { id: 'hospital-admin-1' } }),
 }));
 
 beforeAll(() => {
@@ -419,6 +421,84 @@ describe('Hospital Admin: landing page', () => {
     expect(screen.getByTestId('hospital-admin-total-locations')).toHaveTextContent('0');
     // The profile is read-only: editing it is platform-tier on the API.
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('opens on the five default widgets the account may see, and saves nothing until a change', async () => {
+    can.permissions = ['settings.manageSystem', 'doctors.manage'];
+    const api = stubApi({
+      [`GET /hospitals/${HOSPITAL_ID}`]: () =>
+        envelope({
+          id: HOSPITAL_ID,
+          publicId: 'HSP-001',
+          name: 'Al Noor Hospital',
+          legalName: null,
+          status: 'ACTIVE',
+          timezone: 'Asia/Amman',
+          phone: null,
+          email: null,
+          ...STAMP,
+        }),
+      [`GET /hospitals/${HOSPITAL_ID}/clinics`]: () => page([], 3),
+      [`GET /hospitals/${HOSPITAL_ID}/locations`]: () => page([], 1),
+      [`GET /hospitals/${HOSPITAL_ID}/departments`]: () => page([], 4),
+      [`GET /hospitals/${HOSPITAL_ID}/doctor-employments`]: () => page([], 9),
+    });
+    renderAt('/hospital-admin');
+
+    const list = screen.getByRole('list', { name: 'Dashboard widgets' });
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((item) => item.getAttribute('data-widget-id'))
+        .filter((id) => id !== null),
+    ).toEqual([
+      'hospital-profile',
+      'total-clinics',
+      'total-locations',
+      'total-departments',
+      'active-doctors',
+    ]);
+    await waitFor(() =>
+      expect(screen.getByTestId('hospital-admin-total-employments')).toHaveTextContent('9'),
+    );
+    // Only active employments are counted, and only this hospital's.
+    expect(
+      api.requests.some(
+        (request) =>
+          request.path === `/hospitals/${HOSPITAL_ID}/doctor-employments` &&
+          request.query.get('status') === 'active',
+      ),
+    ).toBe(true);
+    expect(
+      window.localStorage.getItem('medora.hospital-admin-1.hospitalAdminDashboardWidgets'),
+    ).toBeNull();
+  });
+
+  it('neither shows nor requests a widget whose capability the account lacks', async () => {
+    // settings.manageSystem but not doctors.manage: the active-doctors default
+    // is dropped, and its roster is never asked for.
+    const api = stubApi({
+      [`GET /hospitals/${HOSPITAL_ID}`]: () => json({}, 404),
+      [`GET /hospitals/${HOSPITAL_ID}/clinics`]: () => page([], 0),
+      [`GET /hospitals/${HOSPITAL_ID}/locations`]: () => page([], 0),
+      [`GET /hospitals/${HOSPITAL_ID}/departments`]: () => page([], 0),
+    });
+    renderAt('/hospital-admin');
+
+    await waitFor(() =>
+      expect(screen.getByTestId('hospital-admin-total-clinics')).toHaveTextContent('0'),
+    );
+    expect(screen.queryByTestId('hospital-admin-total-employments')).not.toBeInTheDocument();
+    expect(paths(api.requests).some((path) => path.includes('doctor-employments'))).toBe(false);
+
+    // Nor is it offered in Customize.
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Customize' }));
+    const drawer = screen.getByRole('dialog', { name: 'Customize dashboard' });
+    expect(
+      within(drawer).queryByRole('checkbox', { name: 'Active doctors' }),
+    ).not.toBeInTheDocument();
+    expect(within(drawer).getByRole('checkbox', { name: 'Clinics' })).toBeChecked();
   });
 
   it('explains a missing capability and makes no request', () => {

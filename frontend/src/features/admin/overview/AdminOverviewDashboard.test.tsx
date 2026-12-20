@@ -12,7 +12,7 @@ import { doctorsService } from '../doctors/api/service';
 import { PhiAccessProvider } from '../phi';
 
 import { AdminOverviewSection } from './AdminOverviewSection';
-import { ADMIN_WIDGETS } from './widgets';
+import { ADMIN_WIDGETS, DEFAULT_ADMIN_WIDGET_IDS } from './widgets';
 
 /**
  * The Admin Overview as a dashboard the administrator composes — the same
@@ -44,8 +44,17 @@ beforeAll(() => {
   };
 });
 
+/*
+ * An administrator who has never customized sees the five defaults (see
+ * "first visit"). Every other suite here starts from a dashboard they
+ * emptied — a stored empty list, which stays empty — so it can build a
+ * selection from nothing.
+ */
+const STORED_KEY = 'medora.u1.adminDashboardWidgets';
+
 beforeEach(() => {
   window.localStorage.clear();
+  window.localStorage.setItem(STORED_KEY, '[]');
   toast.mockClear();
 });
 
@@ -126,7 +135,26 @@ async function widgetsSettled() {
 }
 
 describe('Admin Overview · first visit', () => {
-  it('opens with no widgets and invites the administrator to customize', () => {
+  beforeEach(() => {
+    window.localStorage.removeItem(STORED_KEY);
+  });
+
+  it('opens on exactly the five default widgets, in their default order, without saving them', () => {
+    renderOverview();
+
+    expect(DEFAULT_ADMIN_WIDGET_IDS).toHaveLength(5);
+    const list = screen.getByRole('list', { name: 'Dashboard widgets' });
+    const ids = within(list)
+      .getAllByRole('listitem')
+      .map((item) => item.getAttribute('data-widget-id'))
+      .filter((id) => id !== null);
+    expect(ids).toEqual([...DEFAULT_ADMIN_WIDGET_IDS]);
+    expect(window.localStorage.getItem(STORED_KEY)).toBeNull();
+  });
+});
+
+describe('Admin Overview · a dashboard the administrator emptied', () => {
+  it('stays empty rather than refilling with the defaults, and invites the administrator to customize', () => {
     renderOverview();
 
     expect(

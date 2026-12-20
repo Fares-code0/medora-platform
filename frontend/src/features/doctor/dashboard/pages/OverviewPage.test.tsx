@@ -1,14 +1,19 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppProviders } from '@/app/providers';
 
 import type { CriticalAlert } from '../model/critical-alerts';
 import type { DashboardOverview } from '../model/dashboard-service';
 import { MOCK_KPIS, MOCK_NOTIFICATIONS, MOCK_SCHEDULE } from '../model/mock-data';
-import { DASHBOARD_WIDGETS } from '../model/widgets';
+import {
+  DASHBOARD_WIDGETS,
+  DEFAULT_DASHBOARD_WIDGET_IDS,
+  getDashboardWidget,
+  type DashboardWidgetId,
+} from '../model/widgets';
 import { dashboardService } from '../service';
 
 import { OverviewPage } from './OverviewPage';
@@ -25,6 +30,18 @@ beforeAll(() => {
   proto['close'] = function close(this: HTMLDialogElement) {
     this.open = false;
   };
+});
+
+/*
+ * A doctor who has never customized sees the five defaults (see "first
+ * visit"). Every other suite here starts from a dashboard the doctor emptied
+ * — a stored empty list, which stays empty — so it can build a selection
+ * from nothing, the way these suites always have.
+ */
+const STORED_KEY = 'medora.anonymous.dashboardWidgets';
+
+beforeEach(() => {
+  window.localStorage.setItem(STORED_KEY, '[]');
 });
 
 afterEach(() => {
@@ -75,7 +92,32 @@ async function setWidget(
 }
 
 describe('OverviewPage · first visit', () => {
-  it('opens with no widgets and invites the doctor to customize', () => {
+  beforeEach(() => {
+    window.localStorage.removeItem(STORED_KEY);
+  });
+
+  it('opens on exactly the five default widgets, in their default order', () => {
+    renderPage();
+
+    expect(DEFAULT_DASHBOARD_WIDGET_IDS).toHaveLength(5);
+    expect(dashboardTitles()).toEqual(
+      DEFAULT_DASHBOARD_WIDGET_IDS.map((id) => getDashboardWidget(id).title),
+    );
+    // Shown, not saved: nothing is written until the doctor changes something.
+    expect(window.localStorage.getItem(STORED_KEY)).toBeNull();
+  });
+
+  it('keeps one h1 — the greeting — above the default widgets', () => {
+    renderPage();
+
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0]).toHaveTextContent(/^Good (morning|afternoon|evening), /);
+  });
+});
+
+describe('OverviewPage · a dashboard the doctor emptied', () => {
+  it('stays empty rather than refilling with the defaults, and invites the doctor to customize', () => {
     renderPage();
 
     expect(
@@ -803,5 +845,169 @@ describe('OverviewPage · Row 0 critical alerts', () => {
 
     await waitFor(() => expect(getCriticalAlerts).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+});
+
+/**
+ * The arrange list ("On your dashboard") and Reset, over the five defaults a
+ * first visit shows. Every change edits the draft; Done applies and saves it.
+ */
+describe('OverviewPage · arrange and reset', () => {
+  beforeEach(() => {
+    window.localStorage.removeItem(STORED_KEY);
+  });
+
+  const DEFAULT_TITLES = () =>
+    DEFAULT_DASHBOARD_WIDGET_IDS.map((id) => getDashboardWidget(id).title);
+
+  function arrangedTitles(drawer: HTMLElement): string[] {
+    const section = within(drawer).getByRole('region', { name: 'On your dashboard' });
+    return within(section)
+      .getAllByRole('listitem')
+      .map((item) => item.getAttribute('data-arrange-id') ?? '')
+      .map((id) => getDashboardWidget(id as DashboardWidgetId).title);
+  }
+
+  it('lists the dashboard in its order, moves a widget with the arrows, and saves the order on Done', async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderPage();
+    const drawer = await openCustomize(user);
+    expect(arrangedTitles(drawer)).toEqual(DEFAULT_TITLES());
+
+    const [first, second, third] = DEFAULT_TITLES();
+    // The first widget cannot go further up; the last cannot go further down.
+    expect(within(drawer).getByRole('button', { name: `Move ${first!} up` })).toBeDisabled();
+    await user.click(within(drawer).getByRole('button', { name: `Move ${third!} up` }));
+
+    const moved = [first!, third!, second!, ...DEFAULT_TITLES().slice(3)];
+    expect(arrangedTitles(drawer)).toEqual(moved);
+    // Focus stays on the moved widget, and the move is announced.
+    expect(within(drawer).getByRole('button', { name: `Move ${third!} up` })).toHaveFocus();
+    expect(within(drawer).getByText(`${third!} moved to position 2 of 5`)).toBeInTheDocument();
+    // Only the draft changed.
+    expect(dashboardTitles()).toEqual(DEFAULT_TITLES());
+
+    await user.click(within(drawer).getByRole('button', { name: 'Done' }));
+    expect(dashboardTitles()).toEqual(moved);
+
+    // A reload (remount) opens on the saved order, not the defaults.
+    unmount();
+    renderPage();
+    expect(dashboardTitles()).toEqual(moved);
+  });
+
+  /*
+   * jsdom has no PointerEvent, and fireEvent falls back to a bare Event that
+   * carries no button, pointer id or coordinates. A MouseEvent carries the
+   * first and last; the id is added on top.
+   */
+  beforeAll(() => {
+    if (typeof window.PointerEvent === 'function') return;
+    class TestPointerEvent extends MouseEvent {
+      readonly pointerId: number;
+      constructor(type: string, init: PointerEventInit = {}) {
+        super(type, init);
+        this.pointerId = init.pointerId ?? 0;
+      }
+    }
+    vi.stubGlobal('PointerEvent', TestPointerEvent);
+  });
+
+  afterAll(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('drops a widget where the pointer releases it, dragged by its grip', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const drawer = await openCustomize(user);
+    const ids = [...DEFAULT_DASHBOARD_WIDGET_IDS];
+
+    // jsdom lays nothing out: give each row a 40px slot, top to bottom.
+    for (const [index, id] of ids.entries()) {
+      const row = drawer.querySelector(`[data-arrange-id="${id}"]`)!;
+      vi.spyOn(row, 'getBoundingClientRect').mockReturnValue({
+        top: index * 40,
+        height: 40,
+        bottom: index * 40 + 40,
+        left: 0,
+        right: 300,
+        width: 300,
+        x: 0,
+        y: index * 40,
+        toJSON: () => ({}),
+      });
+    }
+
+    const handle = within(drawer).getByTestId(`arrange-handle-${ids[0]!}`);
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientY: 20 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 150 });
+    expect(within(drawer).getByTestId('arrange-drop-line')).toBeInTheDocument();
+    fireEvent.pointerUp(handle, { pointerId: 1, clientY: 150 });
+
+    // Past the midpoints of the next three rows: it lands fourth.
+    const titles = DEFAULT_TITLES();
+    expect(arrangedTitles(drawer)).toEqual([titles[1], titles[2], titles[3], titles[0], titles[4]]);
+    expect(within(drawer).queryByTestId('arrange-drop-line')).not.toBeInTheDocument();
+  });
+
+  it('puts a dragged widget back when the pointer is cancelled', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const drawer = await openCustomize(user);
+    const handle = within(drawer).getByTestId(`arrange-handle-${DEFAULT_DASHBOARD_WIDGET_IDS[0]}`);
+
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientY: 0 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 500 });
+    fireEvent.pointerCancel(handle, { pointerId: 1 });
+
+    expect(arrangedTitles(drawer)).toEqual(DEFAULT_TITLES());
+  });
+
+  it('resets to the five defaults on Done, from a dashboard the doctor changed', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem(STORED_KEY, JSON.stringify(['notifications', 'quick-actions']));
+    renderPage();
+    expect(dashboardTitles()).toEqual(['Notifications', 'Quick actions']);
+
+    const drawer = await openCustomize(user);
+    const reset = within(drawer).getByRole('button', { name: 'Reset to default' });
+    await user.click(reset);
+
+    expect(arrangedTitles(drawer)).toEqual(DEFAULT_TITLES());
+    // Already the defaults: nothing more to reset.
+    expect(reset).toBeDisabled();
+    // The dashboard waits for Done.
+    expect(dashboardTitles()).toEqual(['Notifications', 'Quick actions']);
+
+    await user.click(within(drawer).getByRole('button', { name: 'Done' }));
+    expect(dashboardTitles()).toEqual(DEFAULT_TITLES());
+    expect(JSON.parse(window.localStorage.getItem(STORED_KEY) ?? 'null')).toEqual([
+      ...DEFAULT_DASHBOARD_WIDGET_IDS,
+    ]);
+  });
+
+  it('resets only the dashboard layout — other preferences are untouched', async () => {
+    const user = userEvent.setup();
+    window.localStorage.setItem('medora.anonymous.sidebarCollapsed', 'true');
+    window.localStorage.setItem(STORED_KEY, '[]');
+    renderPage();
+
+    const drawer = await openCustomize(user);
+    await user.click(within(drawer).getByRole('button', { name: 'Reset to default' }));
+    await user.click(within(drawer).getByRole('button', { name: 'Done' }));
+
+    expect(window.localStorage.getItem('medora.anonymous.sidebarCollapsed')).toBe('true');
+  });
+
+  it('adds a widget from the catalogue to the end of the arrange list, and never twice', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const drawer = await openCustomize(user);
+
+    await setWidget(user, drawer, 'Notifications', true);
+    expect(arrangedTitles(drawer)).toEqual([...DEFAULT_TITLES(), 'Notifications']);
+    // A widget has one checkbox: it is either on the dashboard or not.
+    expect(within(drawer).getAllByRole('checkbox', { name: 'Notifications' })).toHaveLength(1);
   });
 });
