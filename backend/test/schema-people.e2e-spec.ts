@@ -270,6 +270,10 @@ describe('people and clinic master data (RM M5.3)', () => {
     });
 
     it('keys clinic hours by weekday, so a duplicate day is impossible', async () => {
+      // The platform-wide default Monday may already exist (seeded, or saved
+      // by another spec in this database). Remove it afterwards only if this
+      // test created it, so later specs still see the full default week.
+      const existing = await prisma.clinicWorkingDay.findUnique({ where: { day: 'MON' } });
       const monday = await prisma.clinicWorkingDay.upsert({
         where: { day: 'MON' },
         create: {
@@ -294,7 +298,9 @@ describe('people and clinic master data (RM M5.3)', () => {
         }),
       ).rejects.toThrow();
 
-      await prisma.clinicWorkingDay.delete({ where: { day: 'MON' } });
+      if (existing === null) {
+        await prisma.clinicWorkingDay.delete({ where: { day: 'MON' } });
+      }
     });
 
     it('refuses a room with no capacity and negative stock', async () => {
