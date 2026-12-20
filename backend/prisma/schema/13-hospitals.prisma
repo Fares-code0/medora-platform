@@ -33,6 +33,7 @@ model Hospital {
   waitingRoomEntries WaitingRoomEntry[]
   resources Resource[]
   workingDays ClinicWorkingDay[]
+  holidays Holiday[]
 
   /// Hospital security policy (§2.11): exceptional PHI access at this
   /// hospital needs an independent approver before it starts.

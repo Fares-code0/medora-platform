@@ -385,8 +385,15 @@ model Holiday {
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
   createdBy String?   @map("created_by") @db.Uuid
   updatedBy String?   @map("updated_by") @db.Uuid
+  /// #261 (D-02): the hospital that owns this holiday. NULL = legacy row with
+  /// no recorded owner (never inferred, #17); set once, never changed.
+  hospitalId String?  @map("hospital_id") @db.Uuid
 
-  @@unique([name, date])
+  hospital Hospital? @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
+
+  /// Legacy rows keep the original rule (a soft-deleted holiday still holds its key).
+  @@unique([name, date], where: raw("hospital_id IS NULL"), map: "holidays_name_date_key")
+  @@unique([hospitalId, name, date], where: raw("hospital_id IS NOT NULL"), map: "holidays_hospital_name_date_key")
   @@index([date])
   @@index([deletedAt])
   @@map("holidays")
