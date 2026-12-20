@@ -189,8 +189,23 @@ export class OperationsService {
     return toWeekView(own.length > 0 ? own : await this.operations.workingDays(null));
   }
 
-  async holidays() {
-    return (await this.operations.holidays()).map((row) => ({
+  /*
+   * #261 (D-02; owner decisions 2026-12-20, ADR-062 §8): a holiday is a
+   * hospital's own row, the same access pattern as announcements and policies
+   * (`HospitalOperationalAccess`). A Hospital Admin lists and writes its own
+   * hospital's; a Platform Admin lists every hospital's (audited, optionally
+   * narrowed by `?hospitalId=`) and never writes. Legacy holidays (no
+   * hospital) appear only in a Platform Admin's unfiltered list: they are not
+   * assigned to any hospital without verified ownership evidence (#17), and
+   * nothing here edits or removes them. Another hospital's row, and a legacy
+   * row, answer a Hospital Admin's delete exactly as an unknown id does.
+   */
+
+  async holidays(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
+    const filter = await this.access.readFilter(actor, query.hospitalId, 'holiday');
+    if (filter.kind === 'empty') return [];
+
+    return (await this.operations.holidays(filter.hospitalId)).map((row) => ({
       id: row.id,
       name: row.name,
       date: row.date.toISOString().slice(0, 10),
@@ -200,7 +215,9 @@ export class OperationsService {
   }
 
   /**
-   * `holidays_name_date_key` is unique on `(name, date)`.
+   * A hospital's holidays are unique on `(hospital_id, name, date)`
+   * (`holidays_hospital_name_date_key`, #375): two hospitals may each record
+   * the same holiday, but one hospital cannot record it twice.
    *
    * Caught rather than pre-checked: a pre-check cannot see an
    * uncommitted row, so under two administrators saving the same public
@@ -212,11 +229,13 @@ export class OperationsService {
    * re-adding one that was removed answers 409 rather than silently
    * creating a second row the unique index would then hide.
    */
-  async createHoliday(body: HolidayBody) {
+  async createHoliday(actor: AuthenticatedUser, body: HolidayBody) {
+    const hospitalId = await this.access.writeHospital(actor);
     let row;
 
     try {
       row = await this.operations.createHoliday({
+        hospitalId,
         name: body.name,
         date: new Date(`${body.date}T00:00:00Z`),
         kind: HOLIDAY_KIND_FROM_WIRE[body.kind]!,
@@ -239,8 +258,10 @@ export class OperationsService {
     };
   }
 
-  async deleteHoliday(id: string): Promise<void> {
-    if ((await this.operations.deleteHoliday(id)) === 0) {
+  async deleteHoliday(actor: AuthenticatedUser, id: string): Promise<void> {
+    const hospitalId = await this.access.writeHospital(actor);
+
+    if ((await this.operations.deleteHoliday(id, hospitalId)) === 0) {
       throw AppException.notFound('Holiday not found');
     }
   }
@@ -485,20 +506,31 @@ export class OperationsService {
     return (await this.operations.policies(filter.hospitalId)).map(toPolicyView);
   }
 
+  /*
+   * A hospital's policies are unique on `(hospital_id, title, version)`
+   * (`policies_hospital_title_version_key`, #377). A duplicate is a
+   * well-formed request the data refuses, so it answers **409**, not 500
+   * (owner decision 2026-12-20, ADR-062 §8). Caught rather than pre-checked,
+   * as for holidays: only the constraint sees a concurrent write.
+   */
   async createPolicy(actor: AuthenticatedUser, body: PolicyBody) {
     const hospitalId = await this.access.writeHospital(actor);
 
-    return toPolicyView(
-      await this.operations.createPolicy({
-        hospitalId,
-        title: body.title,
-        category: body.category,
-        summary: body.summary,
-        // Every policy starts at 1; the client cannot choose, so a
-        // policy cannot be published already claiming to be at v7.
-        version: '1',
-      }),
-    );
+    try {
+      return toPolicyView(
+        await this.operations.createPolicy({
+          hospitalId,
+          title: body.title,
+          category: body.category,
+          summary: body.summary,
+          // Every policy starts at 1; the client cannot choose, so a
+          // policy cannot be published already claiming to be at v7.
+          version: '1',
+        }),
+      );
+    } catch (error) {
+      throw duplicatePolicyOr(error, body.title);
+    }
   }
 
   /**
@@ -518,15 +550,21 @@ export class OperationsService {
     if (existing === null) throw AppException.notFound('Policy not found');
 
     const next = Number.parseInt(existing.version, 10);
-    const row = await this.operations.updatePolicy(id, hospitalId, {
-      ...(body.title === undefined ? {} : { title: body.title }),
-      ...(body.category === undefined ? {} : { category: body.category }),
-      ...(body.summary === undefined ? {} : { summary: body.summary }),
-      // A non-numeric stored version restarts at 1 rather than becoming
-      // `NaN`: the column is a varchar and a hand-edited value must not
-      // be able to poison every later edit.
-      version: String(Number.isFinite(next) ? next + 1 : 1),
-    });
+    let row;
+
+    try {
+      row = await this.operations.updatePolicy(id, hospitalId, {
+        ...(body.title === undefined ? {} : { title: body.title }),
+        ...(body.category === undefined ? {} : { category: body.category }),
+        ...(body.summary === undefined ? {} : { summary: body.summary }),
+        // A non-numeric stored version restarts at 1 rather than becoming
+        // `NaN`: the column is a varchar and a hand-edited value must not
+        // be able to poison every later edit.
+        version: String(Number.isFinite(next) ? next + 1 : 1),
+      });
+    } catch (error) {
+      throw duplicatePolicyOr(error, body.title ?? existing.title);
+    }
 
     if (row === null) throw AppException.notFound('Policy not found');
 
@@ -672,6 +710,13 @@ function toPolicyView(row: {
     version: row.version,
     updatedAt: row.updatedAt.toISOString(),
   };
+}
+
+/** A unique violation on a policy write becomes 409; anything else is rethrown unchanged. */
+function duplicatePolicyOr(error: unknown, title: string): unknown {
+  return isUniqueViolation(error)
+    ? AppException.conflict(`A policy titled "${title}" already exists at that version in this hospital.`)
+    : error;
 }
 
 function toTemplateView(row: {

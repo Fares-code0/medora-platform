@@ -161,6 +161,28 @@ describe('#261 D-261-02 — policies are each hospital’s own', () => {
     expect(inA.id).not.toBe(inB.id);
   });
 
+  // Owner decision 2026-12-20 (ADR-062 §8a item 6): a duplicate within one
+  // hospital is a 409 Conflict, not a 500.
+  it('answers a duplicate (title, version) within one hospital 409, on publish and on revision', async () => {
+    const first = dataOf<PolicyView>(await publish(adminA, 'Duplicate').expect(201));
+    const again = await publish(adminA, 'Duplicate');
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
+    expect(errorBody(again).code).toBe('conflict');
+    expect(
+      await harness.prisma.policy.count({ where: { title: `${TAG}Duplicate`, hospitalId: hospitalA } }),
+    ).toBe(1);
+
+    // `first` moves to v2; a second policy with the same title can then be
+    // published at v1, and revising it would bump it onto (title, v2).
+    expect(dataOf<PolicyView>(await revise(adminA, first.id, { summary: 'v2' }).expect(200)).version).toBe('2');
+    const second = dataOf<PolicyView>(await publish(adminA, 'Duplicate').expect(201));
+    const collided = await revise(adminA, second.id, { summary: 'would be v2' });
+    expect(collided.status, JSON.stringify(collided.body)).toBe(409);
+    const unchanged = await harness.prisma.policy.findUniqueOrThrow({ where: { id: second.id } });
+    expect(unchanged.version).toBe('1');
+    expect(unchanged.summary).not.toBe('would be v2');
+  });
+
   it('confines each hospital’s list to its own policies and hides legacy ones from every Hospital Admin', async () => {
     const inA = dataOf<PolicyView>(await publish(adminA, 'list-a').expect(201)).id;
     const inB = dataOf<PolicyView>(await publish(adminB, 'list-b').expect(201)).id;

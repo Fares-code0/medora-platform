@@ -41,7 +41,7 @@ This ADR records decisions; it does not authorise merging, deployment, or any wo
 | Document templates | Platform (D-261-03) | `document_templates` | `/administration/document-templates`, Platform Admin only | Platform-tier routes; Hospital Admins 403 |
 | Insurance companies | Platform (D-261-04) | `insurance_providers` | `POST/PATCH /insurance-providers`, Platform Admin only (`requirePlatform`) | Backend tier; no RLS (global table) |
 | Insurance plans | Platform (D-261-04) | none (a plan is `plan_code` + `plan_name` on a coverage row) | — | — |
-| Hospital coverage | Hospital (D-261-04) | `hospital_insurance_coverage` (`hospital_id NOT NULL`) | `/hospitals/:hospitalId/insurance-coverage` | `requireHospital`; hospital RLS policy |
+| Hospital coverage | Hospital (D-261-04) | `hospital_insurance_coverage` (`hospital_id NOT NULL`) | `/hospitals/:hospitalId/insurance-coverage` | Read and remove `requireHospital`; create and update `requireHospitalAdminOf` (§8a); hospital RLS policy |
 | Hospital insurance contracts | Hospital (D-261-04) | none exists | — | — |
 | Staff identity | Platform (D-261-05) | `staff_members` | `/administration/staff`, platform-tier | Hospital Admins 403 |
 | Staff affiliation | Hospital (D-261-05) | `hospital_staff_affiliations` | `/hospitals/:hospitalId/staff-affiliations` | `@HospitalScope` + `requireHospital`; hospital RLS policy |
@@ -147,8 +147,7 @@ Implemented in **#376** (`20261218110000_clinic_working_days_hospital_ownership`
 - Insurance contracts and plan entities (none exist).
 - Template versioning.
 - Multiple active staff affiliations.
-- Moving staff employment fields.
-- Platform Admin coverage write tier.
+- Moving staff employment fields: decided by the owner on 2026-12-20 (§8a, Q-4) but stopped on a conflict with the existing data and model; not implemented.
 - Any change to deletion, retention or uniqueness rules.
 - Backfill of legacy rows (#17).
 - Database-level write restriction on the platform catalogues `insurance_providers` and `document_templates`. The backend tier enforces them today; database enforcement is audit item G-7a, which is not decided.
@@ -156,9 +155,20 @@ Implemented in **#376** (`20261218110000_clinic_working_days_hospital_ownership`
 ## 8. Owner approval required
 
 - **Q-1 (D-261-02 × D-261-07): answered 2026-12-19: per hospital.** Hospital rows are unique per hospital, and existing hospital-less rows keep the platform-wide rule (§5.2).
-- **Q-2 (D-261-07, retrospective):** #375 changes `holidays_name_date_key` from platform-wide `(name, date)` to the same rule per hospital, plus the original rule for hospital-less rows. Soft-deleted holidays still hold their key. Confirm this counts as preserving the existing rule within the approved ownership change, or revise #375.
-- **Q-3 (D-261-04):** should a Platform Admin keep writing a hospital's insurance coverage (current `ADM-03` behaviour), or be refused as D-02 requires for hospital-owned records?
-- **Q-4 (D-261-05):** move hospital-specific employment information (department, presence status, working hours, title, display permissions) from `staff_members` to the hospital affiliation? It needs a per-row ownership decision for existing data.
+- **Q-2 (D-261-07, retrospective): answered 2026-12-20: confirmed (§8a).** #375 changes `holidays_name_date_key` from platform-wide `(name, date)` to the same rule per hospital, plus the original rule for hospital-less rows. Soft-deleted holidays still hold their key. Confirm this counts as preserving the existing rule within the approved ownership change, or revise #375.
+- **Q-3 (D-261-04): answered 2026-12-20: refused (§8a).** Should a Platform Admin keep writing a hospital's insurance coverage (current `ADM-03` behaviour), or be refused as D-02 requires for hospital-owned records?
+- **Q-4 (D-261-05): answered 2026-12-20: move them (§8a); stopped on a conflict, not implemented.** Move hospital-specific employment information (department, presence status, working hours, title, display permissions) from `staff_members` to the hospital affiliation? It needs a per-row ownership decision for existing data.
+
+## 8a. Owner decisions, 2026-12-20
+
+Recorded as given by the owner, final and authorised for #261.
+
+1. **Rooms, name reuse:** keep the current rule. A deleted room's name cannot be reused (`rooms_hospital_name_key` and `rooms_legacy_name_key` stay as they are, not partial on `deleted_at`). No change to deletion or name-reuse behaviour. This settles #261's "rooms unique index decision" as no change.
+2. **Insurance coverage (Q-3):** only the Hospital Admin of the hospital creates or updates that hospital's coverage. A Platform Admin manages the shared provider catalogue, not hospital coverage, and is refused creation and updates with 403. Reads and removal are unchanged (the decision does not cover removal): a Platform Admin and the hospital's own Hospital Admin may read or remove a coverage row.
+3. **Staff employment details (Q-4):** move department, job title, working hours, presence status and display permissions to `hospital_staff_affiliations`, keeping the global identity in `staff_members`. **Not implemented:** this conflicts with the existing data and model (reported to the owner 2026-12-20). The existing `department_id` points at the global `departments` catalogue, while an affiliation's department is a `hospital_departments` row. The only link between them, `hospital_departments.catalogue_department_id`, is optional and not unique per hospital, so a staff member's department can match no, one or several departments at the affiliated hospital. A staff member's values can't be assigned to an affiliation without inferring ownership: a staff member may have no affiliation, or only ended ones. Removing the columns from `staff_members` would be destructive, and `/administration/staff` reads and writes them.
+4. **Legacy holidays:** existing holidays with no `hospital_id` stay visible only to Platform Admins (a Platform Admin's unfiltered list). They are not assigned to any hospital without verified ownership evidence (#17), and the records are kept. A Hospital Admin sees and writes only its own hospital's holidays; a Platform Admin reads across hospitals (audited) and never writes (D-02).
+5. **Holiday uniqueness (Q-2):** confirmed as `(hospital_id, name, date)`, as #375 built it. Different hospitals may record the same holiday name and date; a duplicate within one hospital is refused (409). Hospital-less rows keep `(name, date)`.
+6. **Duplicate policy:** a duplicate `(hospital_id, title, version)` answers 409 Conflict, not 500 (resolves §9a).
 
 ## 9. Validation
 
@@ -172,10 +182,11 @@ All of it runs on the disposable PostgreSQL 19 database (port 5433).
 
 ## 9a. Reported, not changed
 
-- **Duplicate policy error:** a duplicate policy `(title, version)` answers 500, not 409. This is the case before and after #261. The rooms, holidays and shifts services map the same unique violation to 409; the policy service never did. Fixing it is a small backend change, left for separate approval.
+- **Duplicate policy error (fixed by owner decision 2026-12-20, §8a item 6):** a duplicate policy `(title, version)` answered 500, not 409. This is the case before and after #261. The rooms, holidays and shifts services map the same unique violation to 409; the policy service never did. Fixing it is a small backend change, left for separate approval.
 
 ## 10. Implementation references
 
 - #375: holidays, database (D-02).
 - #376: shifts and working week (D-02, D-261-06).
-- Branch `claude/issue-261-owner-decisions`: this ADR, announcements (D-261-01) and policies (D-261-02). Not pushed.
+- #377: this ADR, announcements (D-261-01) and policies (D-261-02).
+- Branch `claude/issue-261-final-decisions`: §8a items 2, 4, 5 and 6 (holidays backend scoping, coverage writes, duplicate policy 409).
