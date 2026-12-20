@@ -32,6 +32,7 @@ model Hospital {
   queueEntries QueueEntry[]
   waitingRoomEntries WaitingRoomEntry[]
   resources Resource[]
+  workingDays ClinicWorkingDay[]
   holidays Holiday[]
 
   /// Hospital security policy (§2.11): exceptional PHI access at this

@@ -16642,6 +16642,18 @@
     "/api/v1/administration/shifts": {
       "get": {
         "operationId": "Administration_shifts",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -17780,6 +17792,18 @@
     "/api/v1/administration/working-days": {
       "get": {
         "operationId": "Administration_workingDays",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "hospitalId",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -48569,10 +48593,10 @@
   ],
   "x-medora-coverage": {
     "operations": 386,
-    "withAnyRequestSchema": 228,
-    "withoutRequestSchema": 158,
-    "withQuery": 68,
-    "withQuerySchema": 65,
+    "withAnyRequestSchema": 230,
+    "withoutRequestSchema": 156,
+    "withQuery": 70,
+    "withQuerySchema": 67,
     "withQueryWithoutSchema": 3,
     "withRequestBody": 163,
     "withRequestBodySchema": 163,

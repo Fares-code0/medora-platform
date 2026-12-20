@@ -243,11 +243,23 @@ export class AdministrationController {
 
   /* ── M23.3 — schedule ──────────────────────────────────────── */
 
+  /*
+   * The working week and the rota are hospital-owned (#261, D-02). A Hospital
+   * Admin reads and writes its own hospital's, taken from its server-side
+   * assignment. A Platform Admin reads across hospitals (audited, narrowed by
+   * `?hospitalId=`) and writes no hospital's: it keeps only the platform-wide
+   * default week, and every shift write answers 403.
+   */
+
+  @HospitalScope()
   @NotPhi('hospital configuration')
 
   @Get('working-days')
-  workingDays() {
-    return this.operations.workingDays();
+  workingDays(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(operationalListQuerySchema)) query: OperationalListQuery,
+  ) {
+    return this.operations.workingDays(user, query);
   }
 
   /**
@@ -257,9 +269,13 @@ export class AdministrationController {
    * created or deleted", so there is no `POST` and no `DELETE` here —
    * the shape of the route is the guarantee.
    */
+  @HospitalScope()
   @Put('working-days')
-  replaceWorkingWeek(@Body(zodBody(workingWeekSchema)) body: WorkingWeekBody) {
-    return this.operations.replaceWorkingWeek(body);
+  replaceWorkingWeek(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(zodBody(workingWeekSchema)) body: WorkingWeekBody,
+  ) {
+    return this.operations.replaceWorkingWeek(user, body);
   }
 
   @NotPhi('hospital configuration')
@@ -281,23 +297,29 @@ export class AdministrationController {
     return this.operations.deleteHoliday(id);
   }
 
+  @HospitalScope()
   @NotPhi('staff rota')
 
   @Get('shifts')
-  shifts(@CurrentUser() user: AuthenticatedUser) {
-    return this.operations.shifts(user);
+  shifts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query(zodQuery(operationalListQuerySchema)) query: OperationalListQuery,
+  ) {
+    return this.operations.shifts(user, query);
   }
 
+  @HospitalScope()
   @Post('shifts')
   @HttpCode(HttpStatus.CREATED)
-  createShift(@Body(zodBody(shiftSchema)) body: ShiftBody) {
-    return this.operations.createShift(body);
+  createShift(@CurrentUser() user: AuthenticatedUser, @Body(zodBody(shiftSchema)) body: ShiftBody) {
+    return this.operations.createShift(user, body);
   }
 
+  @HospitalScope()
   @Delete('shifts/:id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  deleteShift(@Param('id') id: string): Promise<void> {
-    return this.operations.deleteShift(id);
+  deleteShift(@CurrentUser() user: AuthenticatedUser, @Param('id') id: string): Promise<void> {
+    return this.operations.deleteShift(user, id);
   }
 
   /* ── M23.4 — queue and waiting room ────────────────────────── */

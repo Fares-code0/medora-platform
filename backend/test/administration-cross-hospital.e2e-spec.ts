@@ -268,16 +268,17 @@ describe('#56 D-02 — assign-room takes only a room of the caller’s own hospi
 
 describe('#56 item 2 — a Hospital Admin is refused the platform-tier /administration CRUD', () => {
   // Rooms and resources left this list with D-02 (ADR-061 §10 item 40): they
-  // are hospital-owned now and covered below. Announcements and policies left
-  // it with #261, D-261-01/02 (administration-announcements-hospital and
-  // administration-policies-hospital e2e specs). The groups still here have no
+  // are hospital-owned now and covered below. Shifts and the working week
+  // left it with #261 (administration-shifts-working-days-hospital.e2e-spec);
+  // announcements and policies left it with #261, D-261-01/02
+  // (administration-announcements-hospital and administration-policies-hospital
+  // e2e specs). The groups still here have no
   // hospital_id column yet, so they stay platform-tier (fail-closed) until the
   // Database team gives them one.
   const creates: readonly [string, object][] = [
     ['/staff', {}],
     ['/departments', { name: `${PREFIX}denied` }],
     ['/holidays', {}],
-    ['/shifts', {}],
     ['/document-templates', {}],
   ];
 
@@ -287,7 +288,7 @@ describe('#56 item 2 — a Hospital Admin is refused the platform-tier /administ
     expect(errorBody(response).code).toBe('forbidden');
   });
 
-  it.each(['/overview', '/staff', '/departments', '/shifts'])(
+  it.each(['/overview', '/staff', '/departments'])(
     'refuses a Hospital Admin GET %s with 403 (platform-tier list)',
     async (path) => {
       expect((await request(harness.server).get(`${ADMIN}${path}`).set(as(adminA))).status).toBe(403);
@@ -297,7 +298,6 @@ describe('#56 item 2 — a Hospital Admin is refused the platform-tier /administ
   it('refuses a Hospital Admin the platform-tier update and delete routes', async () => {
     expect((await request(harness.server).patch(`${ADMIN}/departments/${MISSING}`).set(as(adminA)).send({})).status).toBe(403);
     expect((await request(harness.server).delete(`${ADMIN}/departments/${MISSING}`).set(as(adminA))).status).toBe(403);
-    expect((await request(harness.server).put(`${ADMIN}/working-days`).set(as(adminA)).send([])).status).toBe(403);
   });
 
   it('creates nothing for the refused Hospital Admin, while a Platform Admin succeeds (positive control)', async () => {

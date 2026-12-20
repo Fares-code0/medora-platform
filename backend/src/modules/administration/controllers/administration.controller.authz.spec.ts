@@ -224,6 +224,12 @@ describe('AdministrationController hospital tier', () => {
     'POST resources',
     'PATCH resources/:id',
     'DELETE resources/:id',
+    // #261 (D-02): the working week and the rota are hospital-owned.
+    'GET working-days',
+    'PUT working-days',
+    'GET shifts',
+    'POST shifts',
+    'DELETE shifts/:id',
     // #261, D-261-01 (ADR-062): announcements are hospital-owned.
     'GET announcements',
     'POST announcements',

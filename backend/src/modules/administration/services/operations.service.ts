@@ -31,7 +31,7 @@ import { Injectable } from '@nestjs/common';
 import { AppException } from '../../../common/errors/app.exception';
 import { WaitingStatus } from '../../../generated/prisma/enums';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
-import { HospitalOperationalAccess, TenantContextResolver } from '../../../shared/authz';
+import { AdminScopeService, HospitalOperationalAccess, TenantContextResolver } from '../../../shared/authz';
 import { isUniqueViolation, runAsSystem } from '../../../shared/database';
 import { maskMrn } from '../../../shared/phi';
 import {
@@ -63,6 +63,7 @@ import {
   type QueueRow,
   type WaitingRow,
 } from '../repositories/operations.repository';
+import type { ClinicWorkingDay } from '../../../generated/prisma/client';
 
 /** `waiting → called → in-room`. Terminal at `in-room`. */
 const NEXT: Partial<Record<WaitingStatus, WaitingStatus>> = {
@@ -80,6 +81,21 @@ function toTimeString(value: Date): string {
   return `${String(value.getUTCHours()).padStart(2, '0')}:${String(value.getUTCMinutes()).padStart(2, '0')}`;
 }
 
+function toWeekView(rows: readonly ClinicWorkingDay[]) {
+  return rows.map((row) => ({
+    day: WEEKDAY_TO_WIRE[row.day],
+    open: row.open,
+    startTime: toTimeString(row.startTime),
+    endTime: toTimeString(row.endTime),
+    breakLabel: row.breakLabel,
+  }));
+}
+
+/** The documented shape (`id`, `staffId`, `kind`, `days`), as before #261: the hospital is never echoed. */
+function toShiftView(row: { id: string; staffId: string; kind: keyof typeof SHIFT_KIND_TO_WIRE; days: boolean[] }) {
+  return { id: row.id, staffId: row.staffId, kind: SHIFT_KIND_TO_WIRE[row.kind], days: row.days };
+}
+
 function minutesSince(at: Date, now: Date): number {
   return Math.max(0, Math.floor((now.getTime() - at.getTime()) / 60_000));
 }
@@ -90,6 +106,7 @@ export class OperationsService {
     private readonly operations: OperationsRepository,
     private readonly tenants: TenantContextResolver,
     private readonly access: HospitalOperationalAccess,
+    private readonly scopes: AdminScopeService,
   ) {}
 
   /**
@@ -105,28 +122,71 @@ export class OperationsService {
 
   /* ── M23.3 — schedule ──────────────────────────────────────── */
 
-  async workingDays() {
-    return (await this.operations.workingDays()).map((row) => ({
-      day: WEEKDAY_TO_WIRE[row.day],
-      open: row.open,
-      startTime: toTimeString(row.startTime),
-      endTime: toTimeString(row.endTime),
-      breakLabel: row.breakLabel,
-    }));
+  /*
+   * #261 (D-02, ADR-061 §10): the working week is a hospital's own schedule.
+   *
+   * | Caller | GET | PUT |
+   * | --- | --- | --- |
+   * | Hospital Admin of H | H's week, else the platform-wide default | H's week |
+   * | Platform Admin | the default; `?hospitalId=` H's week (audited) | the default |
+   * | anyone else | 403 | 403 |
+   *
+   * The hospital always comes from the caller's server-side assignment, never
+   * from the request. The platform-wide default is the hospital-less rows
+   * (never assigned to a hospital, #17): a hospital that has not saved its own
+   * week reads the default, and its first save creates its own seven rows.
+   */
+
+  async workingDays(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
+    const scope = await this.scopes.scopeOf(actor);
+    if (scope.kind === 'none') throw AppException.forbidden();
+    // The platform-wide default is not a hospital's data: no cross-hospital read to audit.
+    if (scope.kind === 'platform' && query.hospitalId === undefined) {
+      return toWeekView(await this.operations.workingDays(null));
+    }
+
+    const filter = await this.access.readFilter(actor, query.hospitalId, 'clinic_working_day');
+    if (filter.kind === 'empty' || filter.hospitalId === null) return [];
+
+    return this.effectiveWeek(filter.hospitalId);
   }
 
-  async replaceWorkingWeek(body: WorkingWeekBody) {
-    await this.operations.replaceWorkingWeek(
-      body.map((row) => ({
-        day: WEEKDAY_FROM_WIRE[row.day]!,
-        open: row.open,
-        startTime: timeOfDay(row.startTime),
-        endTime: timeOfDay(row.endTime),
-        breakLabel: row.breakLabel,
-      })),
-    );
+  async replaceWorkingWeek(actor: AuthenticatedUser, body: WorkingWeekBody) {
+    const scope = await this.scopes.scopeOf(actor);
+    // A Platform Admin keeps the platform-wide default; every other write is
+    // the caller's own hospital's (403 without one).
+    const hospitalId = scope.kind === 'platform' ? null : await this.access.writeHospital(actor);
 
-    return this.workingDays();
+    try {
+      await this.operations.replaceWorkingWeek(
+        hospitalId,
+        body.map((row) => ({
+          day: WEEKDAY_FROM_WIRE[row.day]!,
+          open: row.open,
+          startTime: timeOfDay(row.startTime),
+          endTime: timeOfDay(row.endTime),
+          breakLabel: row.breakLabel,
+        })),
+      );
+    } catch (error) {
+      // Two first saves of the same week at once: one creates the rows, the
+      // other meets the unique key. The request was well-formed; reload.
+      if (isUniqueViolation(error)) {
+        throw AppException.conflict('The working week was changed by someone else. Reload and try again.');
+      }
+      throw error;
+    }
+
+    return hospitalId === null
+      ? toWeekView(await this.operations.workingDays(null))
+      : this.effectiveWeek(hospitalId);
+  }
+
+  /** A hospital's own week, or the platform-wide default while it has none. */
+  private async effectiveWeek(hospitalId: string) {
+    const own = await this.operations.workingDays(hospitalId);
+
+    return toWeekView(own.length > 0 ? own : await this.operations.workingDays(null));
   }
 
   async holidays() {
@@ -185,34 +245,62 @@ export class OperationsService {
     }
   }
 
-  /** Every hospital's rota rows: a Platform Admin's audited cross-hospital read (OD-07, #283). */
-  async shifts(actor: AuthenticatedUser) {
-    await this.access.readFilter(actor, undefined, 'staff_shift_assignment');
+  /*
+   * #261 (D-02): a shift is a hospital's own rota row, the same access
+   * pattern as rooms and resources (`HospitalOperationalAccess`). A Hospital
+   * Admin lists and writes its own hospital's; a Platform Admin lists every
+   * hospital's (audited, optionally narrowed by `?hospitalId=`) and never
+   * writes. Another hospital's row, and a legacy row with no hospital, are
+   * answered exactly as an unknown id is.
+   */
 
-    return (await this.operations.shifts()).map((row) => ({
-      id: row.id,
-      staffId: row.staffId,
-      kind: SHIFT_KIND_TO_WIRE[row.kind],
-      days: row.days,
-    }));
+  async shifts(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
+    const filter = await this.access.readFilter(actor, query.hospitalId, 'staff_shift_assignment');
+    if (filter.kind === 'empty') return [];
+
+    return (await this.operations.shifts(filter.hospitalId)).map(toShiftView);
   }
 
-  async createShift(body: ShiftBody) {
-    if ((await this.operations.staffExists(body.staffId)) === 0) {
+  /**
+   * The staff member must be affiliated with the caller's hospital now (D-02:
+   * identity is platform-level, the hospital link is the affiliation). An
+   * unknown staff member, one affiliated elsewhere and one whose affiliation
+   * here ended are refused alike, before anything is written. The row
+   * records the hospital and the affiliation it was made under.
+   *
+   * `staff_shift_assignments_hospital_unique` allows one shift of each kind
+   * per staff member and hospital; a soft-deleted row still holds its key
+   * (an owner question, see 20261212100000), so a duplicate is a 409.
+   */
+  async createShift(actor: AuthenticatedUser, body: ShiftBody) {
+    const hospitalId = await this.access.writeHospital(actor);
+    const affiliationId = await this.operations.activeAffiliation(body.staffId, hospitalId);
+    if (affiliationId === null) {
       throw AppException.validation({ staffId: ['No such staff member'] }, 'No such staff member');
     }
 
-    const row = await this.operations.createShift({
-      staffId: body.staffId,
-      kind: SHIFT_KIND_FROM_WIRE[body.kind]!,
-      days: body.days,
-    });
-
-    return { id: row.id, staffId: row.staffId, kind: SHIFT_KIND_TO_WIRE[row.kind], days: row.days };
+    try {
+      return toShiftView(
+        await this.operations.createShift({
+          hospitalId,
+          hospitalStaffAffiliationId: affiliationId,
+          staffId: body.staffId,
+          kind: SHIFT_KIND_FROM_WIRE[body.kind]!,
+          days: body.days,
+        }),
+      );
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw AppException.conflict(`This staff member already has a ${body.kind} shift at this hospital.`);
+      }
+      throw error;
+    }
   }
 
-  async deleteShift(id: string): Promise<void> {
-    if ((await this.operations.deleteShift(id)) === 0) {
+  async deleteShift(actor: AuthenticatedUser, id: string): Promise<void> {
+    const hospitalId = await this.access.writeHospital(actor);
+
+    if ((await this.operations.deleteShift(id, hospitalId)) === 0) {
       throw AppException.notFound('Shift assignment not found');
     }
   }

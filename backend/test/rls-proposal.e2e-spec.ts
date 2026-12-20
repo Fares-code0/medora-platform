@@ -63,6 +63,8 @@ const POST_PROPOSAL_TABLES = new Set([
   'appointment_reschedule_requests',
   'satisfaction_surveys',
   'patient_access_grants',
+  // #261 (D-02): hospital-owned by 20261218110000, after the proposal.
+  'clinic_working_days',
   // #261, D-261-01 (ADR-062): hospital-owned by 20261219100000, after the proposal.
   'announcements',
   // #261, D-261-02 (ADR-062): hospital-owned by 20261219110000, after the proposal.

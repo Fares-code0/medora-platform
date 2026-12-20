@@ -128,6 +128,7 @@ afterAll(async () => {
   await harness.prisma.resource.deleteMany({ where: { hospitalId } });
   await harness.prisma.room.deleteMany({ where: { departmentId } });
   await harness.prisma.staffShiftAssignment.deleteMany({ where: { staff: { departmentId } } });
+  await harness.prisma.hospitalStaffAffiliation.deleteMany({ where: { staff: { departmentId } } });
   await harness.prisma.staffMember.deleteMany({ where: { departmentId } });
   await harness.prisma.department.deleteMany({ where: { name: { startsWith: 'E2E SD Writes ' } } });
   await harness.prisma.holiday.deleteMany({ where: { name: { startsWith: 'SD Writes ' } } });
@@ -234,14 +235,16 @@ const SUBJECTS: readonly Subject[] = [
   {
     label: 'shift',
     path: '/shifts',
-    token: () => adminToken,
+    // #261 (D-02): a shift is its hospital's own, for staff affiliated there.
+    token: () => hospitalAdminToken,
     delegate: () => harness.prisma.staffShiftAssignment,
     create: async () => {
       const staffId = await SUBJECTS[0]!.create();
+      await harness.prisma.hospitalStaffAffiliation.create({ data: { staffId, hospitalId } });
       return create(
         '/shifts',
         { staffId, kind: 'morning', days: [true, true, true, true, true, false, false] },
-        adminToken,
+        hospitalAdminToken,
       );
     },
   },

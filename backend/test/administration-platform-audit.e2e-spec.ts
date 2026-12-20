@@ -89,11 +89,12 @@ describe('OD-07 — platform-tier aggregate reads are audited', () => {
     for (const row of shifts) expect(Object.keys(row).sort()).toEqual(['days', 'id', 'kind', 'staffId']);
   });
 
-  it.each(routes)('refuses a Hospital Admin, an unscoped administrator and a doctor on GET $path, with no audit row', async ({ path }) => {
+  it.each(routes)('refuses an unscoped administrator and a doctor on GET $path, with no audit row', async ({ path }) => {
     const none = await seedAdminToken(harness, `xh283p-none${path.slice(1)}`, 'none');
     const doctor = await seedDoctorToken(harness, `xh283p-doc${path.slice(1)}`);
     const since = new Date();
-    for (const token of [hospitalAdmin, none.token, doctor]) {
+    // /overview also refuses a Hospital Admin; /shifts is its own hospital's since #261 (D-02).
+    for (const token of [...(path === '/overview' ? [hospitalAdmin] : []), none.token, doctor]) {
       const response = await request(harness.server).get(`${ADMIN}${path}`).set(as(token));
       expect(response.status, JSON.stringify(response.body)).toBe(403);
       expect(errorBody(response).code).toBeDefined();
