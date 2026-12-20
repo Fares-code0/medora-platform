@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -93,5 +96,23 @@ describe('AppSidebar — Medora AI entry', () => {
     state.available = false;
     nav = renderSidebar();
     expect(within(nav).queryByRole('link', { name: 'Medora AI' })).not.toBeInTheDocument();
+  });
+});
+
+describe('the collapsed AI circle on a touch screen (DEC-008)', () => {
+  // Read from disk: Vitest stubs CSS, so `?raw` would come back blank.
+  const css = readFileSync(
+    join(process.cwd(), 'src/layouts/Sidebar/AiSidebarItem.css'),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('is 44px on a coarse pointer, like the other collapsed rows', () => {
+    // The collapsed-circle selector outranks `touch:h-11`, so it must restate
+    // the 44px target itself.
+    const coarse =
+      /@media \(pointer: coarse\)\s*\{\s*a\.medora-ai-nav\[aria-label\]\s*\{([^}]*)\}/.exec(css);
+    expect(coarse).not.toBeNull();
+    expect(coarse![1]).toMatch(/width:\s*2\.75rem/);
+    expect(coarse![1]).toMatch(/height:\s*2\.75rem/);
   });
 });
