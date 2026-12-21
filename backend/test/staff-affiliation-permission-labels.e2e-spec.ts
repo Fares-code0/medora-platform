@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 
-import { PrismaPg } from '@prisma/adapter-pg';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { Prisma, PrismaClient } from '../src/generated/prisma/client';
+import { Prisma } from '../src/generated/prisma/client';
+import type { PrismaService } from '../src/shared/database';
+
+import { connectOwnerPrisma } from './support/runtime-role';
 
 /**
  * #383 Part A: `hospital_staff_affiliations.permission_labels` must keep
@@ -39,7 +41,13 @@ if (
   throw new Error('Refusing: expected the disposable loopback medora_test database.');
 }
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: rawDatabaseUrl }) });
+// The owner fixture client (connectOwnerPrisma): this spec pins a column's
+// type, Prisma Client's mapping of it and a CHECK constraint. It asserts no
+// RLS behaviour, and its synthetic fixtures are always rolled back.
+let prisma: PrismaService;
+beforeAll(async () => {
+  prisma = await connectOwnerPrisma();
+});
 afterAll(async () => prisma.$disconnect());
 
 type Tx = Prisma.TransactionClient;
