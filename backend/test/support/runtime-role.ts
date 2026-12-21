@@ -106,6 +106,30 @@ export function runtimeRoleRequired(): boolean {
   return process.env[REQUIRE_RUNTIME_ROLE_ENV] === 'true';
 }
 
+/**
+ * The environment of the vitest run that `run-e2e-as-runtime-role.ts` spawns
+ * (#372). The caller's own `CI` passes through unchanged and is never
+ * invented: under GitHub Actions (which sets CI=true) the run is CI, and on a
+ * developer machine it is not, so the port guards expect the disposable 5433
+ * cluster and keep requiring their opt-ins, and test/setup-env.ts refuses
+ * 5432 in the child as well. The runner's own values win over anything the
+ * caller set under the same names.
+ */
+export function runtimeRoleChildEnv(
+  parent: NodeJS.ProcessEnv,
+  run: { ownerUrl: string; runtimeUrl: string; reportFile: string },
+): NodeJS.ProcessEnv {
+  return {
+    ...parent,
+    DATABASE_URL: run.ownerUrl,
+    [RUNTIME_URL_ENV]: run.runtimeUrl,
+    // Fail closed (#136): an application that is not this role, and has no
+    // declared reason, fails its suite instead of passing as the owner.
+    [REQUIRE_RUNTIME_ROLE_ENV]: 'true',
+    [REPORT_FILE_ENV]: run.reportFile,
+  };
+}
+
 function report(line: string): void {
   const file = process.env[REPORT_FILE_ENV];
   if (file !== undefined && file !== '') appendFileSync(file, `${line}\n`);
