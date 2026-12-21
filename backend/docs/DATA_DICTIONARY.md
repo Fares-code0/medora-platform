@@ -8,12 +8,12 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 122 (latest `20261219110000_policies_hospital_ownership`).
+Migrations: 123 (latest `20261220120000_staff_affiliation_employment_columns`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1626 |
+| Columns | 1630 |
 | Tables without a documented meaning | 8 |
 | Columns without a documented meaning | 1448 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
@@ -1824,10 +1824,15 @@ Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 2 policies
 | `ended_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `permission_labels` | jsonb | null |  |  | #383 Part A: DISPLAY-ONLY labels shown on the staff record at this hospital, the per-hospital form of `staff_members.permissions`. They are not `permissions.code` values and must never be read for authorization: authorization runs off `user_permissions` and hospital role assignments only. SQL NULL means "not set for this hospital yet": readers fall back to `staff_members.permissions`; an empty array `[]` means "set, no labels". jsonb, not text[], because Prisma Client reads a NULL text[] as [] and cannot write NULL to a list, which would erase that distinction (pinned by test/staff-affiliation-permission-labels.e2e-spec.ts). A CHECK constraint admits only NULL or a JSON array of strings; write NULL with `Prisma.DbNull` (the JSON literal null is refused). |
+| `presence_status` | presence_status | null |  |  | #383 Part A: presence at this hospital (owner decision D6: presence is hospital-specific). NULL means "not set for this hospital yet": readers fall back to `staff_members.status`. Same enum as the global column. |
+| `title` | character varying(80) | null |  |  | #383 Part A (D-261-05): the staff member's job title at this hospital. NULL means "not set for this hospital yet": readers fall back to `staff_members.title`. Nothing writes it yet, and no existing value is copied here (no backfill; Part B is blocked). |
+| `working_hours` | character varying(80) | null |  |  | #383 Part A: working hours at this hospital, the same free-text shape as `staff_members.working_hours`. NULL means "not set for this hospital yet": readers fall back to `staff_members.working_hours`. |
 
 Constraints:
 
 - CHECK `hospital_staff_affiliations_dates_check`: `CHECK (ended_at IS NULL OR ended_at >= started_at)`
+- CHECK `hospital_staff_affiliations_permission_labels_check`: `CHECK (permission_labels IS NULL OR jsonb_typeof(permission_labels) = 'array'::text AND NOT jsonb_path_exists(permission_labels, 'strict $[*]?(@.type() != "string")'::jsonpath))`
 - FK `hospital_staff_affiliations_department_hospital_fkey`: `FOREIGN KEY (hospital_department_id, hospital_id) REFERENCES hospital_departments(id, hospital_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `hospital_staff_affiliations_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `hospital_staff_affiliations_staff_id_fkey`: `FOREIGN KEY (staff_id) REFERENCES staff_members(id) ON UPDATE CASCADE ON DELETE RESTRICT`
