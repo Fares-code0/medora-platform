@@ -83,9 +83,14 @@ model HospitalStaffAffiliation {
   /// hospital, the per-hospital form of `staff_members.permissions`. They are
   /// not `permissions.code` values and must never be read for authorization:
   /// authorization runs off `user_permissions` and hospital role assignments
-  /// only. NULL means "not set for this hospital yet": readers fall back to
-  /// `staff_members.permissions`; an empty array means "set, no labels".
-  permissionLabels String[] @map("permission_labels")
+  /// only. SQL NULL means "not set for this hospital yet": readers fall back
+  /// to `staff_members.permissions`; an empty array `[]` means "set, no
+  /// labels". jsonb, not text[], because Prisma Client reads a NULL text[] as
+  /// [] and cannot write NULL to a list, which would erase that distinction
+  /// (pinned by test/staff-affiliation-permission-labels.e2e-spec.ts). A CHECK
+  /// constraint admits only NULL or a JSON array of strings; write NULL with
+  /// `Prisma.DbNull` (the JSON literal null is refused).
+  permissionLabels Json? @map("permission_labels")
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
   staff StaffMember @relation(fields: [staffId], references: [id], onDelete: Restrict)

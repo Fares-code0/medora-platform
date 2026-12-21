@@ -5,9 +5,10 @@
 -- runs it as the owner with `psql -v ON_ERROR_STOP=1` and then records the
 -- change (see docs/multi-hospital/DATABASE_ROLES.md §5).
 --
--- Drops the four per-hospital employment columns. It REFUSES while any
--- affiliation (ended included) has a value in one of them: dropping the
--- column would erase a hospital's own data. Resolve those rows first.
+-- Drops the permission_labels CHECK and the four per-hospital employment
+-- columns. It REFUSES while any affiliation (ended included) has a value in
+-- one of them: dropping the column would erase a hospital's own data.
+-- Resolve those rows first.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -25,6 +26,7 @@ BEGIN
 END
 $guard$;
 
+ALTER TABLE public.hospital_staff_affiliations DROP CONSTRAINT IF EXISTS hospital_staff_affiliations_permission_labels_check;
 ALTER TABLE public.hospital_staff_affiliations DROP COLUMN IF EXISTS permission_labels;
 ALTER TABLE public.hospital_staff_affiliations DROP COLUMN IF EXISTS working_hours;
 ALTER TABLE public.hospital_staff_affiliations DROP COLUMN IF EXISTS presence_status;
