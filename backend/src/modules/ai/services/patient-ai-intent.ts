@@ -20,6 +20,8 @@
  *   counts only when a first-person or own-record cue sits near it ("my
  *   test", "do I have an appointment", "am I covered", "موعدي",
  *   "عندي تحليل", "next appointment", "results ready").
+ * - A relative's or a friend's record ("my son's test", "موعد ابني")
+ *   attaches **nothing**: the caller's own record does not answer it.
  * - Ambiguous own-data requests ("what's my status?", "شو عندي؟") attach
  *   **nothing**; the prompt tells the model to ask which category is meant.
  * - A short follow-up ("when is it?", "ومتى؟") reuses only the categories
@@ -239,7 +241,10 @@ const LATIN_OWN_PAIRS = new Set([
   'for me',
   'for us',
 ]);
-/** Words that say "a record exists": next appointment, results ready, booked tomorrow. */
+/**
+ * Words that say "a record exists": next appointment, results ready. A bare
+ * date is not one: "is the lab open today?" is a general question.
+ */
 const LATIN_RECORD_TOKENS = new Set([
   'next',
   'upcoming',
@@ -247,9 +252,6 @@ const LATIN_RECORD_TOKENS = new Set([
   'pending',
   'status',
   'ready',
-  'tomorrow',
-  'today',
-  'tonight',
 ]);
 /** Generic-advice openers whose "I" is anyone ("how do I book…", "should I fast…"). */
 const LATIN_GENERIC_OPENERS = /\b(how|what|when|where|why) (do|can|should|would|could) i\b|\b(do i need|should i|can i|could i)\b/g;
@@ -272,12 +274,37 @@ const ARABIC_RECORD_TOKENS_SOURCE = [
   'طلع',
   'صدرت',
   'ظهرت',
-  'بكرة',
-  'بكرا',
-  'غدا',
-  'اليوم',
 ];
 const ARABIZI_OWN_TOKENS = new Set(['3andi', '3ndy', '3andy', '3ndi']);
+
+/**
+ * Relatives and friends. "My son's test" is about someone else, so the
+ * caller's own record is not what it asks for (and is all the reader can
+ * ever return): that mention of a category never counts.
+ */
+const LATIN_OTHER_PERSON =
+  /^(mother|mom|mum|mama|father|dad|parents?|wife|husband|spouse|partner|son|daughter|child|children|kids?|baby|brother|sister|friend|grandmother|grandma|grandfather|grandpa|aunt|uncle|cousin|neighbou?r)('?s)?'?$/;
+const ARABIC_OTHER_PERSON_SOURCE = [
+  'أمي',
+  'والدتي',
+  'أبي',
+  'أبوي',
+  'والدي',
+  'زوجي',
+  'زوجتي',
+  'مرتي',
+  'ابني',
+  'ولدي',
+  'ابنتي',
+  'بنتي',
+  'طفلي',
+  'طفلتي',
+  'أخي',
+  'أخوي',
+  'أختي',
+  'صديقي',
+  'صديقتي',
+];
 
 // ── Ambiguity and follow-up cues ─────────────────────────────────────
 
@@ -381,6 +408,7 @@ const ARABIC_OWN_TOKENS = new Set(ARABIC_OWN_TOKENS_SOURCE.map(norm));
 const ARABIC_WEAK_OWN_TOKENS = new Set(ARABIC_WEAK_OWN_TOKENS_SOURCE.map(norm));
 const ARABIC_OWN_VERBS = new Set(ARABIC_OWN_VERBS_SOURCE.map(norm));
 const ARABIC_RECORD_TOKENS = new Set(ARABIC_RECORD_TOKENS_SOURCE.map(norm));
+const ARABIC_OTHER_PERSON = new Set(ARABIC_OTHER_PERSON_SOURCE.map(norm));
 const ARABIC_AMBIGUOUS = ARABIC_AMBIGUOUS_SOURCE.map(norm);
 const ARABIC_FOLLOW_UP = new Set(ARABIC_FOLLOW_UP_SOURCE.map(norm));
 
@@ -508,6 +536,36 @@ interface Analysis {
   readonly weakCues: readonly number[];
   /** Categories whose own token carried a first-person suffix. */
   readonly suffixed: ReadonlySet<PatientDataCategory>;
+  /** A category was named, but as someone else's ("my son's test"). */
+  readonly aboutOther: boolean;
+}
+
+/**
+ * Whether the category word at `at` belongs to someone else: "my son's
+ * [test]", "[results] for my son", "[نتيجة] تحليل ابني", "[موعد] لابني".
+ * A nearer "my" wins ("my wife and my [appointment]").
+ */
+function isAnotherPersons(tokens: readonly string[], at: number): boolean {
+  for (let i = at - 1; i >= Math.max(1, at - CUE_WINDOW); i--) {
+    if (LATIN_OWN_TOKENS.has(tokens[i]!)) break;
+    if (LATIN_OTHER_PERSON.test(tokens[i]!) && isPossessive(tokens[i - 1])) return true;
+  }
+  for (let i = at + 1; i <= Math.min(tokens.length - 1, at + CUE_WINDOW); i++) {
+    if (tokens[i] === 'for' && isPossessive(tokens[i + 1])) {
+      return LATIN_OTHER_PERSON.test(tokens[i + 2] ?? '');
+    }
+  }
+  // Arabic puts the owner after the noun, at most one noun apart.
+  return [tokens[at + 1], tokens[at + 2]].some(
+    (token, offset) =>
+      token !== undefined &&
+      (ARABIC_OTHER_PERSON.has(token) || ARABIC_OTHER_PERSON.has(token.replace(/^ل/, ''))) &&
+      (offset === 0 || readToken(tokens[at + 1]!).categories.size > 0),
+  );
+}
+
+function isPossessive(token: string | undefined): boolean {
+  return token === 'my' || token === 'our';
 }
 
 function analyse(message: string): Analysis {
@@ -522,7 +580,13 @@ function analyse(message: string): Analysis {
 
   const hits = new Map<PatientDataCategory, number[]>();
   const suffixed = new Set<PatientDataCategory>();
-  const add = (category: PatientDataCategory, index: number) => {
+  let aboutOther = false;
+  const add = (category: PatientDataCategory, index: number, ownSuffix = false) => {
+    // A first-person suffix ("تحليلي") settles whose it is.
+    if (!ownSuffix && isAnotherPersons(tokens, index)) {
+      aboutOther = true;
+      return;
+    }
     const list = hits.get(category) ?? [];
     list.push(index);
     hits.set(category, list);
@@ -531,7 +595,7 @@ function analyse(message: string): Analysis {
   tokens.forEach((token, index) => {
     const reading = readToken(token);
     for (const category of reading.categories) {
-      add(category, index);
+      add(category, index, reading.ownSuffix);
       if (reading.ownSuffix) suffixed.add(category);
     }
     const next = tokens[index + 1];
@@ -576,7 +640,7 @@ function analyse(message: string): Analysis {
     }
   });
 
-  return { tokens, text, hits, cues, weakCues, suffixed };
+  return { tokens, text, hits, cues, weakCues, suffixed, aboutOther };
 }
 
 /**
@@ -640,6 +704,9 @@ export function classifyPatientIntent(message: string, previous?: string): Patie
   const analysis = analyse(message);
   const own = ownCategories(analysis);
   if (own.length > 0) return { categories: own, ambiguous: false, carriedOver: false };
+
+  // "And my son's appointment?" is not a follow-up about the caller's own.
+  if (analysis.aboutOther) return GENERAL;
 
   // A category named without an own-record cue in a short follow-up
   // ("and the blood test?") counts when the previous question was personal.

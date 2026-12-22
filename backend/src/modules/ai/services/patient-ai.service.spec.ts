@@ -91,7 +91,7 @@ function harness(options: {
   });
 
   const conversations = {
-    header: vi.fn(async () => ({
+    header: vi.fn(() => Promise.resolve({
       id: THREAD_ID,
       title: 'New conversation',
       patientMode: options.mode ?? 'unified',
@@ -99,40 +99,37 @@ function harness(options: {
       updatedAt: new Date(),
       _count: { messages: 0 },
     })),
-    lastUserMessage: vi.fn(async () => options.previous ?? null),
-    beginTurn: vi.fn(async ({ content }: { content: string }) => ({
+    previousQuestion: vi.fn(() => Promise.resolve(options.previous ?? null)),
+    beginTurn: vi.fn(({ content }: { content: string }) => Promise.resolve({
       user: message('USER', content),
       assistant: message('ASSISTANT', ''),
       reused: false,
       inFlight: false,
     })),
-    turnsFor: vi.fn(async () => []),
-    finishMessage: vi.fn(async ({ content, status }: { content: string; status: string }) => ({
+    turnsFor: vi.fn(() => Promise.resolve([])),
+    finishMessage: vi.fn(({ content, status }: { content: string; status: string }) => Promise.resolve({
       ...message('ASSISTANT', content),
       status,
     })),
-    rename: vi.fn(async () => undefined),
-    appendMessage: vi.fn(async ({ role, content }: { role: 'USER' | 'ASSISTANT'; content: string }) =>
-      message(role, content),
+    rename: vi.fn(() => Promise.resolve()),
+    appendMessage: vi.fn(({ role, content }: { role: 'USER' | 'ASSISTANT'; content: string }) =>
+      Promise.resolve(message(role, content)),
     ),
-    create: vi.fn(async ({ mode }: { mode: PatientAiMode }) => {
+    create: vi.fn(({ mode }: { mode: PatientAiMode }) => {
       creates.push(mode);
-      return { id: THREAD_ID, title: 'New conversation', patientMode: mode, createdAt: new Date() };
+      return Promise.resolve({ id: THREAD_ID, title: 'New conversation', patientMode: mode, createdAt: new Date() });
     }),
   };
 
   const notLinked = () =>
     AppException.conflict('This account is not linked to a patient record yet', 'patient_not_linked');
-  const requireLinked = vi.fn(async () => {
-    if (!linked) throw notLinked();
-    return 'PT-1';
-  });
+  const requireLinked = vi.fn(() => (linked ? Promise.resolve('PT-1') : Promise.reject(notLinked())));
   const context = {
     requireLinkedPatient: requireLinked,
-    load: vi.fn(async (_user: unknown, _id: string, categories?: readonly PatientDataCategory[]) => {
-      if (!linked) throw notLinked();
+    load: vi.fn((_user: unknown, _id: string, categories?: readonly PatientDataCategory[]) => {
+      if (!linked) return Promise.reject(notLinked());
       loads.push(categories);
-      return CONTEXT;
+      return Promise.resolve(CONTEXT);
     }),
   };
 
@@ -143,14 +140,14 @@ function harness(options: {
       yield { text: 'An answer.' };
     },
     describe: () => ({ name: 'Fake', version: 'test', configured: true }),
-  } as AiGatewayPort;
+  };
 
   const service = new PatientAiService(
     conversations as never,
     context as never,
-    { effective: vi.fn(async () => ({ language: 'en' })) } as never,
+    { effective: vi.fn(() => Promise.resolve({ language: 'en' })) } as never,
     { record: vi.fn() } as never,
-    { record: vi.fn(async () => undefined) } as never,
+    { record: vi.fn(() => Promise.resolve()) },
     gateway,
   );
 

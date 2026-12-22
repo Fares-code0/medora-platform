@@ -4,8 +4,9 @@
  * One identity, Medora AI. New threads are **unified**: the server picks,
  * per message, which approved categories (if any) to attach — see
  * `patient-ai-intent.ts` and `buildUnifiedPatientPrompt` below. Threads
- * created before the amendment keep their original prompt (`general` or
- * `personal`), so a conversation opened as "given nothing about you" is
+ * created before the amendment keep their original scope (`general` or
+ * `personal`; only the assistant's name and the pointer to a second
+ * assistant changed in their wording), so a conversation opened as "given nothing about you" is
  * never given anything.
  *
  * Pure functions, so the specs can prove the two properties that matter
@@ -24,7 +25,7 @@
  * last line and by the gateway request's `language`.
  */
 
-import { PATIENT_DATA_CATEGORIES, type PatientDataCategory, type PatientIntent } from './patient-ai-intent';
+import { PATIENT_DATA_CATEGORIES, type PatientDataCategory } from './patient-ai-intent';
 
 export type PatientAiLocale = 'en' | 'ar';
 
@@ -134,12 +135,6 @@ export type UnifiedPromptInput =
       readonly categories: readonly PatientDataCategory[];
       readonly context: PatientFacingContext;
     };
-
-/** The prompt input for an intent, before any data is read. */
-export function unifiedPromptKind(intent: PatientIntent): 'general' | 'ambiguous' | 'data' {
-  if (intent.categories.length > 0) return 'data';
-  return intent.ambiguous ? 'ambiguous' : 'general';
-}
 
 const LANGUAGE_LINE: Readonly<Record<PatientAiLocale, string>> = {
   en: 'Answer in English.',

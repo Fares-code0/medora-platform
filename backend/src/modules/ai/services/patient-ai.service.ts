@@ -245,7 +245,7 @@ export class PatientAiService {
     if (mode === 'personal') {
       system = buildPersonalPatientPrompt(await this.context.load(user, conversationId), locale);
     } else if (mode === 'unified') {
-      const previous = await this.conversations.lastUserMessage(conversationId);
+      const previous = await this.conversations.previousQuestion(conversationId, input.content);
       const intent = classifyPatientIntent(input.content, previous ?? undefined);
       const built = await this.unifiedPrompt(user, conversationId, intent, locale);
       system = built.system;

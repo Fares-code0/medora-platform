@@ -93,6 +93,12 @@ const OWN_DATA: readonly (readonly [string, Expect])[] = [
   ['هل عندي appointment بكرة؟', A],
   ['is my تأمين active?', I],
   ['نتائج my blood test', T],
+  // The caller's own record, with someone else mentioned
+  ['my wife and my appointment', A],
+  ['my appointment with my husband', A],
+  ["my doctor's appointment", A],
+  ['هل عندي موعد مع ابني؟', A],
+  ['متى نتيجة تحليلي وتحليل ابني؟', T],
   // Arabizi
   ['3andi maw3ed bukra?', A],
   ['ta2meeni sare?', I],
@@ -112,6 +118,10 @@ const GENERAL: readonly string[] = [
   'What happens at a consultation with a cardiologist?',
   'Can my doctor order a blood test for vitamin D?',
   'I have a question about blood tests in general',
+  // A date is not an own-record cue.
+  'Is the lab open today?',
+  'Should I fast before a blood test tomorrow?',
+  'هل المختبر مفتوح اليوم؟',
   // No category at all.
   'What are the symptoms of diabetes?',
   'How much water should I drink a day?',
@@ -127,6 +137,19 @@ const GENERAL: readonly string[] = [
   'اشرح لي ما هو فحص الغدة الدرقية',
   'ما هي أعراض فقر الدم؟',
   'شكرا',
+];
+
+/** Someone else's record: the caller's own does not answer it, so nothing is read. */
+const ANOTHER_PERSON: readonly string[] = [
+  "Is my son's test ready?",
+  "When is my mother's next appointment?",
+  'my husband has an appointment tomorrow',
+  'Are the test results for my son ready?',
+  "my wife's insurance status",
+  'هل نتيجة ابني جاهزة؟',
+  'هل نتيجة تحليل ابني جاهزة؟',
+  'حجزت موعد لأمي',
+  'موعد بنتي القادم',
 ];
 
 const AMBIGUOUS: readonly string[] = [
@@ -158,6 +181,31 @@ describe('classifyPatientIntent — general questions attach nothing', () => {
       ambiguous: false,
       carriedOver: false,
     });
+  });
+});
+
+describe("classifyPatientIntent — another person's record attaches nothing", () => {
+  it.each(ANOTHER_PERSON)('%j, alone or after an own question', (message) => {
+    expect(classifyPatientIntent(message).categories).toEqual(NONE);
+    expect(classifyPatientIntent(message, 'When is my next appointment?').categories).toEqual(NONE);
+  });
+});
+
+describe('classifyPatientIntent — bounded time on adversarial input', () => {
+  // The request schema caps a message at 2 000 characters.
+  it.each([
+    ['repeated cues and categories', 'my test '],
+    ['near-miss long words', 'appointmxxx '],
+    ['generic openers', 'how do i '],
+    ['Arabic prefixes', 'والمواعيد '],
+    ['one unbroken token', 'a'],
+    ['compatibility ligatures that expand', 'ﷺ'],
+    ['whitespace', ' '],
+  ])('%s', (_name, unit) => {
+    const message = unit.repeat(2_000).slice(0, 2_000);
+    const startedAt = performance.now();
+    classifyPatientIntent(message, message);
+    expect(performance.now() - startedAt).toBeLessThan(500);
   });
 });
 

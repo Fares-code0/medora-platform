@@ -58,12 +58,18 @@ const SECRET_INDICATION = 'SECRET-INDICATION-7731';
 const SECRET_INTERPRETATION = 'SECRET-INTERPRETATION-7731';
 
 let configured = true;
+/** Makes the next generation fail before its first delta. */
+let failNext = false;
 let calls: AiGenerationRequest[] = [];
 
 const fakeGateway: AiGatewayPort = {
   async *generate(req: AiGenerationRequest): AsyncIterable<AiDelta> {
     calls.push(req);
     await Promise.resolve();
+    if (failNext) {
+      failNext = false;
+      throw new Error('injected provider failure');
+    }
     yield { text: 'General ' };
     yield { text: 'information.' };
   },
@@ -660,6 +666,32 @@ describe('unified threads attach only what a message asks for', () => {
     expect(calls).toHaveLength(2);
     expect(calls[1]!.system).toContain(appointmentA);
     expect(calls[1]!.system).not.toContain(labA);
+  });
+
+  it('a retried follow-up attaches what it attached the first time', async () => {
+    const id = await thread(patientA.token);
+
+    await send(patientA.token, id, { content: 'Do I have an appointment soon?' });
+    failNext = true;
+    await send(patientA.token, id, { content: 'What time is it?' });
+    // The app retries by sending the same text; the question is stored already.
+    await send(patientA.token, id, { content: 'What time is it?' });
+
+    expect(calls).toHaveLength(3);
+    for (const call of calls.slice(1)) {
+      expect(call.system).toContain(appointmentA);
+      expect(call.system).not.toContain(labA);
+    }
+  });
+
+  it('a question about a relative attaches nothing of mine', async () => {
+    const before = (await contextReads(patientA.userId)).length;
+    const id = await thread(patientA.token);
+
+    await send(patientA.token, id, { content: "Are my son's test results ready?" });
+
+    expect(onlyCall().system).not.toContain('patient_facing_data');
+    expect((await contextReads(patientA.userId)).length).toBe(before);
   });
 
   it('another patient’s unified thread sees only their own record', async () => {

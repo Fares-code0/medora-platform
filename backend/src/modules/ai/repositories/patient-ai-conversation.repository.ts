@@ -352,6 +352,23 @@ export class PatientAiConversationRepository {
   }
 
   /**
+   * The question before `content` in a thread, or `null` — what a unified
+   * turn's short follow-up may refer back to. The newest stored question
+   * that is not `content` itself: a retry (or a double submit) of a failed
+   * turn finds its own question already stored, and must be classified
+   * exactly as it was the first time. The caller has already checked
+   * ownership (`header`).
+   */
+  async previousQuestion(conversationId: string, content: string): Promise<string | null> {
+    const row = await this.prisma.db.aiMessage.findFirst({
+      where: { conversationId, role: 'USER', content: { not: content } },
+      select: { content: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return row?.content ?? null;
+  }
+
+  /**
    * The newest `limit` turns, oldest first, as the provider should see them:
    * only turns that were answered. An assistant row that is not `COMPLETE`
    * (or is empty) is dropped, and so is the USER question it was meant to
@@ -360,20 +377,6 @@ export class PatientAiConversationRepository {
    * current turn: it is left out, and the current question (now without a
    * following answer) is kept. Escalation turns are included as said.
    */
-  /**
-   * The patient's most recent message in a thread, or `null` — what a
-   * unified turn's short follow-up may refer back to. The caller has
-   * already checked ownership (`header`).
-   */
-  async lastUserMessage(conversationId: string): Promise<string | null> {
-    const row = await this.prisma.db.aiMessage.findFirst({
-      where: { conversationId, role: 'USER' },
-      select: { content: true },
-      orderBy: { createdAt: 'desc' },
-    });
-    return row?.content ?? null;
-  }
-
   async turnsFor(
     conversationId: string,
     limit: number,
