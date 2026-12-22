@@ -7,6 +7,7 @@ const previousEnvironment = {
   disposable: process.env['MEDORA_DISPOSABLE_DB'],
   databaseUrl: process.env['DATABASE_URL'],
   ci: process.env['CI'],
+  pgPort: process.env['PGPORT'],
 };
 
 function setSeedEnvironment(databaseUrl: string, ci: boolean): void {
@@ -27,6 +28,7 @@ afterEach(() => {
   restore('MEDORA_DISPOSABLE_DB', previousEnvironment.disposable);
   restore('DATABASE_URL', previousEnvironment.databaseUrl);
   restore('CI', previousEnvironment.ci);
+  restore('PGPORT', previousEnvironment.pgPort);
 });
 
 describe('multi-hospital seed environment guard', () => {
@@ -75,5 +77,31 @@ describe('multi-hospital seed environment guard', () => {
       setSeedEnvironment(`postgresql://medora:medora@localhost:${ci ? '5432' : '5433'}/medora`, ci);
       expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test/);
     }
+  });
+
+  // node-postgres prefers these to the URL's own host and port (#398).
+  it.each([
+    ['host', 'host=db.example.test'],
+    ['a percent-encoded host', '%68ost=db.example.test'],
+    ['the last of a repeated host', 'host=localhost&host=db.example.test'],
+    ['a socket directory', 'host=/var/run/postgresql'],
+    ['port', 'port=5432'],
+    ['host after an ordinary parameter', 'schema=public&host=db.example.test'],
+  ])('rejects a loopback URL that a query parameter redirects: %s', (_case, query) => {
+    setSeedEnvironment(`postgresql://medora:medora@localhost:5433/medora_test?${query}`, false);
+    expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test:5433/);
+  });
+
+  it('accepts parameters that name the same disposable target', () => {
+    const url = 'postgresql://medora:medora@localhost:5433/medora_test?host=127.0.0.1&port=5433&database=other';
+    setSeedEnvironment(url, false);
+    // `database` is not a redirect: the driver takes the database from the path.
+    expect(assertMultiHospitalSeedEnvironment()).toBe(url);
+  });
+
+  it('rejects a URL without a port when PGPORT sends the driver elsewhere', () => {
+    setSeedEnvironment('postgresql://medora:medora@localhost/medora_test', true);
+    process.env['PGPORT'] = '6000';
+    expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test:5432/);
   });
 });

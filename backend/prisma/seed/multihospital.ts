@@ -1,3 +1,5 @@
+import { Client } from 'pg';
+
 import type { HospitalStaffAffiliation, PrismaClient } from '../../src/generated/prisma/client';
 import { DEMO_ACCOUNTS } from './demo-accounts';
 /**
@@ -24,8 +26,19 @@ export function assertMultiHospitalSeedEnvironment(): string {
     throw new Error('Refusing multi-hospital seed because DATABASE_URL is invalid');
   }
 
+  // #398: node-postgres prefers the `host` and `port` query parameters, and falls
+  // back to PGHOST/PGPORT, so ask the driver where it will connect. Constructing
+  // a Client opens no connection.
+  let target: Client;
+  try {
+    target = new Client({ connectionString: rawDatabaseUrl });
+  } catch {
+    throw new Error('Refusing multi-hospital seed because DATABASE_URL is invalid');
+  }
+
+  const loopback = ['localhost', '127.0.0.1', '[::1]'];
   const databaseName = decodeURIComponent(databaseUrl.pathname.slice(1));
-  const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(databaseUrl.hostname);
+  const isLoopback = loopback.includes(databaseUrl.hostname) && loopback.includes(target.host);
   // G-8: the disposable test port, as the other guarded suites define it
   // (facility-foundation, multi-hospital-data-model, rls-proposal): CI's
   // service container listens on 5432; a local disposable test cluster runs
@@ -35,7 +48,9 @@ export function assertMultiHospitalSeedEnvironment(): string {
     !['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
     !isLoopback ||
     (databaseUrl.port || '5432') !== expectedPort ||
-    databaseName !== 'medora_test'
+    String(target.port) !== expectedPort ||
+    databaseName !== 'medora_test' ||
+    target.database !== 'medora_test'
   ) {
     throw new Error(
       `Refusing multi-hospital seed unless DATABASE_URL targets loopback PostgreSQL medora_test:${expectedPort}`,
