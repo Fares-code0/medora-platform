@@ -41,7 +41,7 @@ docker run -d --name medora-perf-redis -p 56379:6379 redis:7-alpine
 
 Then, from `backend/`, with an env file that points `DATABASE_URL` at
 `postgresql://perf:perf@localhost:55432/medora_perf_medium?schema=public`, `REDIS_URL` at
-`redis://localhost:56379`, `APP_ENV=staging`, `PORT=3200`, `JOBS_ENABLED=false`, and freshly
+`redis://localhost:56379`, `APP_ENV=test`, `PORT=3200`, `JOBS_ENABLED=false`, and freshly
 generated `JWT_SECRET`, `DATA_ENCRYPTION_KEY` (`openssl rand -base64 32`) and `PERF_PASSWORD`:
 
 ```bash
@@ -136,3 +136,19 @@ Configuration, all as `-e NAME=value`:
 A breached threshold makes k6 exit non-zero (99), which is what fails the nightly workflow.
 `summary-<profile>.txt` holds p50, p90, p95, p99, mean and max per request kind and per endpoint;
 `summary-<profile>.json` is k6's full summary.
+
+Before the scenarios start, `setup()` checks that the signed-in doctors see their lists and that
+the auditor sees the ledger. Row-Level Security answers a wrong tenant context with `200` and no
+rows, which the scenarios' status checks would accept, so an unexpectedly empty list stops the run.
+The dataset's last doctor has no appointments or prescriptions of their own, by construction.
+
+## What the nightly runs as (#246)
+
+`APP_ENV=test`, not `staging`: staging enforces the production boot rules (ADR-056, #342), which a
+runner's local values must not satisfy. The migrations, the seed and the generator use the
+container's owner role. The API uses a restricted role provisioned with
+[`provision-runtime-role.sql`](../prisma/roles/provision-runtime-role.sql) and a signed tenant
+context, so the budgets include the Row-Level Security cost. The job stops before k6 if the API's
+role is a superuser, has `BYPASSRLS` or owns a table, or if the context is not signed. Runs from
+before this change (to 2026-12-05) had neither, so their numbers are not comparable. The local
+recipe above runs the API as the owner; provision the role and the key the same way to compare.
