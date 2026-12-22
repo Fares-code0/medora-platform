@@ -32,10 +32,12 @@ export const DEFAULT_INTERFACE_SETTINGS: InterfaceSettings = {
 
 /**
  * A customizable Overview's widget selection: the ids of the widgets the user
- * chose, in the order they chose them. Empty by default — the Overview is a
- * dashboard the user composes, not a fixed set of cards — so a missing value
- * and an empty one mean the same thing. The Doctor and Admin Overviews keep
- * theirs under separate keys, since their catalogues share no widget.
+ * placed, in the order they arranged them. A MISSING value and an EMPTY one
+ * mean different things: missing is a user who has never saved a layout, and
+ * their Overview opens on their role's five default widgets; empty is a user
+ * who removed every widget, and their Overview stays empty. The Doctor, Admin
+ * and Hospital Admin Overviews keep theirs under separate keys, since their
+ * catalogues share no widget.
  *
  * Plain strings rather than the dashboard's widget-id union: this service may
  * not import a feature (FRONTEND_ARCHITECTURE §3.4), so the dashboard narrows
@@ -62,10 +64,13 @@ interface PreferenceSchema {
   dashboardWidgets: DashboardWidgetSelection;
   /** The widgets the administrator placed on their Overview, in order. */
   adminDashboardWidgets: DashboardWidgetSelection;
+  /** The widgets a hospital administrator placed on their hospital's Overview, in order. */
+  hospitalAdminDashboardWidgets: DashboardWidgetSelection;
 }
 
 /** The preference keys that hold a dashboard's widget selection. */
-export type DashboardSelectionKey = 'dashboardWidgets' | 'adminDashboardWidgets';
+export type DashboardSelectionKey =
+  'dashboardWidgets' | 'adminDashboardWidgets' | 'hospitalAdminDashboardWidgets';
 
 const GLOBAL_KEYS: readonly (keyof PreferenceSchema)[] = ['theme', 'locale', 'interface'];
 const PREFIX = 'medora';
@@ -115,6 +120,7 @@ export function setPreference<K extends keyof PreferenceSchema>(
 const KEPT_ON_LOGOUT: readonly DashboardSelectionKey[] = [
   'dashboardWidgets',
   'adminDashboardWidgets',
+  'hospitalAdminDashboardWidgets',
 ];
 
 /**

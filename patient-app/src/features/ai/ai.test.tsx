@@ -10,6 +10,7 @@ import { abortAllAiTurns } from '@/api/ai-turns';
 import { apiClient } from '@/api/client';
 import { patientAiEndpoints } from '@/api/endpoints/patient-ai';
 import { clearPhiCache } from '@/api/query-client';
+import { getDraft } from '@/drafts/draft-store';
 import * as consent from '@/features/auth/consent';
 import { patientLinkService } from '@/features/patient-link/service';
 import { ar, en } from '@/i18n/messages';
@@ -36,8 +37,7 @@ jest.mock('@react-navigation/native', () => ({
 }));
 
 type ChatParams =
-  | { conversationId?: string; mode?: string; fresh?: boolean; nonce?: number }
-  | undefined;
+  { conversationId?: string; mode?: string; fresh?: boolean; nonce?: number } | undefined;
 
 /**
  * The chat with a route whose params the screen itself can change
@@ -120,16 +120,24 @@ describe('one assistant: Medora AI', () => {
   it('has no chooser screen, no mode cards and no AiHome route', () => {
     expect(fs.existsSync(path.join(__dirname, 'screens', 'AiHomeScreen.tsx'))).toBe(false);
     expect(fs.existsSync(path.join(__dirname, 'components', 'AiModeCard.tsx'))).toBe(false);
-    const routes = fs.readFileSync(path.join(__dirname, '..', '..', 'navigation', 'routes.ts'), 'utf8');
+    const routes = fs.readFileSync(
+      path.join(__dirname, '..', '..', 'navigation', 'routes.ts'),
+      'utf8',
+    );
     expect(routes).not.toMatch(/\bAiHome\b/);
   });
 
-  it('names the assistant "Medora AI" on the chat, in English and Arabic', () => {
-    const view = renderWithProviders(chat());
-    expect(screen.getAllByText('Medora AI').length).toBeGreaterThan(0);
-    view.unmount();
-    renderWithProviders(chat(), { locale: 'ar' });
-    expect(screen.getAllByText('مساعد ميدورا الذكي').length).toBeGreaterThan(0);
+  it('names the assistant "Medora AI" in the chat header, in English and Arabic', () => {
+    // The chat draws no heading of its own; its stack header carries the name.
+    const tabs = fs.readFileSync(
+      path.join(__dirname, '..', '..', 'navigation', 'AppTabs.tsx'),
+      'utf8',
+    );
+    expect(tabs).toMatch(
+      /name="AiChat"\s+component=\{AiChatScreen\}\s+options=\{\{ title: t\('nav\.title\.assistant'\) \}\}/,
+    );
+    expect(en['nav.title.assistant']).toBe('Medora AI');
+    expect(ar['nav.title.assistant']).toBe('مساعد ميدورا الذكي');
   });
 
   it('keeps the old two-assistant vocabulary out of both catalogues', () => {
@@ -332,11 +340,8 @@ describe('personal data is an explicit opt-in', () => {
     expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith('personal');
     expect(send.mock.calls[0]?.[0]).toBe('p1');
-    // And the chat keeps saying so after the conversation exists.
+    // And the chat stays personal after the conversation exists.
     expect(screen.getByTestId('ai-personal-indicator')).toBeTruthy();
-    expect(screen.getByTestId('ai-disclaimer').props.accessibilityLabel).toMatch(
-      /does not see your results or your medical record/,
-    );
   });
 
   it('creates nothing when the patient declines, and the chat stays general', async () => {
@@ -374,7 +379,7 @@ describe('personal data is an explicit opt-in', () => {
     fireEvent.press(screen.getByTestId('not-linked-action'));
     expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
       screen: 'ProfileTab',
-      params: { screen: 'LinkRecord' },
+      params: { screen: 'LinkRecord', initial: false },
     });
     expect(create).not.toHaveBeenCalled();
   });
@@ -395,7 +400,7 @@ describe('personal data is an explicit opt-in', () => {
     fireEvent.press(await screen.findByTestId('not-linked-action'));
     expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
       screen: 'ProfileTab',
-      params: { screen: 'LinkRecord' },
+      params: { screen: 'LinkRecord', initial: false },
     });
     expect(create).toHaveBeenCalledWith('personal');
 
@@ -449,13 +454,9 @@ describe('personal data is an explicit opt-in', () => {
 
     fireEvent.press(control);
     fireEvent.press(await screen.findByTestId('ai-personal-confirm-confirm'));
-    const indicator = await screen.findByTestId('ai-personal-indicator');
-    expect(indicator.props.accessibilityLabel).toBe(
-      'This chat uses your appointments, tests & insurance',
-    );
-    expect(indicator.props.accessibilityRole).toBe('text');
-    expect(indicator.props.accessibilityState).toBeUndefined();
-    expect(indicator.props.onPress).toBeUndefined();
+    // No banner is drawn for a personal chat; the opt-in is gone.
+    await screen.findByTestId('ai-personal-indicator');
+    expect(screen.queryByText('This chat uses your appointments, tests & insurance')).toBeNull();
     expect(screen.queryByTestId('ai-personal-optin')).toBeNull();
   });
 
@@ -468,9 +469,8 @@ describe('personal data is an explicit opt-in', () => {
     fireEvent.press(screen.getByTestId('ai-personal-optin'));
     expect(await screen.findByText('هل تريد مشاركة مواعيدك وفحوصاتك وتأمينك؟')).toBeTruthy();
     fireEvent.press(screen.getByTestId('ai-personal-confirm-confirm'));
-    expect((await screen.findByTestId('ai-personal-indicator')).props.accessibilityLabel).toBe(
-      'تستخدم هذه المحادثة مواعيدك وفحوصاتك وتأمينك',
-    );
+    await screen.findByTestId('ai-personal-indicator');
+    expect(screen.queryByText('تستخدم هذه المحادثة مواعيدك وفحوصاتك وتأمينك')).toBeNull();
   });
 });
 
@@ -601,9 +601,6 @@ describe('an unknown mode from the server', () => {
     expect(await screen.findByText('Hello')).toBeTruthy();
     expect(screen.queryByTestId('ai-personal-indicator')).toBeNull();
     expect(screen.queryByTestId('ai-personal-optin')).toBeNull();
-    expect(screen.getByTestId('ai-disclaimer').props.accessibilityLabel).not.toMatch(
-      /general information only|appointments/,
-    );
   });
 });
 
@@ -621,18 +618,20 @@ describe('a reply that is still being written', () => {
   });
 
   it('is pending only when assistant, empty, error-free, and complete or without a status', async () => {
-    jest.spyOn(apiClient, 'get').mockResolvedValue(
-      wire([
-        user,
-        reply('a1', { status: 'complete' }),
-        reply('a2', {}),
-        reply('a3', { status: 'stopped' }),
-        reply('a4', { status: 'error' }),
-        reply('a5', { status: 'complete', error: 'boom' }),
-        reply('a6', { status: 'complete', content: 'Done.' }),
-        { ...reply('a7', { status: 'complete' }), role: 'ASSISTANT' },
-      ]),
-    );
+    jest
+      .spyOn(apiClient, 'get')
+      .mockResolvedValue(
+        wire([
+          user,
+          reply('a1', { status: 'complete' }),
+          reply('a2', {}),
+          reply('a3', { status: 'stopped' }),
+          reply('a4', { status: 'error' }),
+          reply('a5', { status: 'complete', error: 'boom' }),
+          reply('a6', { status: 'complete', content: 'Done.' }),
+          { ...reply('a7', { status: 'complete' }), role: 'ASSISTANT' },
+        ]),
+      );
     const conversation = await httpAiService.getConversation('c1');
     const pending = Object.fromEntries(
       conversation.messages.map((m) => [m.id, m.pending === true]),
@@ -702,10 +701,12 @@ describe('a reply that is still being written', () => {
 
 describe('History', () => {
   it('lists general and personal conversations in one list, personal ones labelled', async () => {
-    jest.spyOn(aiService, 'listConversations').mockResolvedValue([
-      summary('g1', 'general', { title: 'About sleep', updatedAt: '2026-11-02T00:00:00Z' }),
-      summary('p1', 'personal', { title: 'My next visit', updatedAt: '2026-11-04T00:00:00Z' }),
-    ]);
+    jest
+      .spyOn(aiService, 'listConversations')
+      .mockResolvedValue([
+        summary('g1', 'general', { title: 'About sleep', updatedAt: '2026-11-02T00:00:00Z' }),
+        summary('p1', 'personal', { title: 'My next visit', updatedAt: '2026-11-04T00:00:00Z' }),
+      ]);
     renderWithProviders(<AiConversationsScreen />);
     await waitFor(() => expect(screen.getByText('My next visit')).toBeTruthy());
     expect(screen.getByText('About sleep')).toBeTruthy();
@@ -814,6 +815,50 @@ describe('leaving the chat does not stop a reply; signing out does', () => {
     seen.release();
   });
 
+  it('keeps no text at all when the real sign-out sweep (abort and drafts) ends the turn', async () => {
+    const seen = holdReply();
+    const view = renderWithProviders(chat());
+    typeAndSend('private words');
+    await waitFor(() => expect(seen.signal).toBeDefined());
+
+    await act(async () => {
+      clearPhiCache(view.queryClient);
+    });
+
+    await waitFor(() => expect(screen.queryByTestId('ai-typing')).toBeNull());
+    expect(screen.queryByText('private words')).toBeNull();
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('');
+    expect(getDraft('ai:general:new')).toBeUndefined();
+    expect(getDraft('ai:general:c1')).toBeUndefined();
+    seen.release();
+  });
+
+  it('takes the sent text out of the draft store at once', async () => {
+    const seen = holdReply();
+    renderWithProviders(chat());
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'in flight');
+    expect(getDraft('ai:general:new')).toBe('in flight');
+    fireEvent.press(screen.getByTestId('ai-composer-send'));
+    expect(getDraft('ai:general:new')).toBeUndefined();
+    await waitFor(() => expect(seen.signal).toBeDefined());
+    seen.release();
+    await waitFor(() => expect(screen.getByText('late')).toBeTruthy());
+
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'unsent');
+    expect(getDraft('ai:general:c1')).toBe('unsent');
+  });
+
+  it('starts New chat empty from a chat that has not sent anything', () => {
+    renderWithProviders(chat());
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), 'half written');
+    expect(getDraft('ai:general:new')).toBe('half written');
+
+    fireEvent.press(screen.getByTestId('ai-new-chat'));
+
+    expect(getDraft('ai:general:new')).toBeUndefined();
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('');
+  });
+
   it('can send again right after a sweep ended the turn (not swallowed as busy)', async () => {
     const seen = holdReply();
     renderWithProviders(chat());
@@ -865,29 +910,28 @@ describe('leaving the chat does not stop a reply; signing out does', () => {
   });
 });
 
-describe('disclaimers', () => {
-  it('are persistent and differ by what the conversation uses', async () => {
-    const general = renderWithProviders(chat());
-    const label = screen.getByTestId('ai-disclaimer').props.accessibilityLabel as string;
-    expect(label).toMatch(/Medora AI gives general information only/);
-    expect(label).toMatch(/not a diagnosis/);
-    expect(label).toMatch(/not for emergencies/);
-    general.unmount();
+describe('a plain chat surface', () => {
+  it('draws no disclaimer banner, safety card, heading or empty-state text', async () => {
+    renderWithProviders(chat());
+    expect(await screen.findByTestId('ai-chat-empty')).toBeTruthy();
+    expect(screen.queryByTestId('ai-disclaimer')).toBeNull();
+    expect(screen.queryByTestId('ai-safety-card')).toBeNull();
+    expect(screen.queryByTestId('ai-safety-emergency')).toBeNull();
+    expect(screen.queryByText('Medora AI')).toBeNull();
+    expect(screen.queryByText('Ask a general health question')).toBeNull();
+    expect(screen.getByTestId('ai-composer-input')).toBeTruthy();
+  });
 
+  it('draws no banner for a personal conversation either', async () => {
     jest.spyOn(aiService, 'listConversations').mockResolvedValue([summary('p1', 'personal')]);
     jest
       .spyOn(aiService, 'getConversation')
       .mockResolvedValue(detail('p1', 'personal', [asked('p', 'Q')]));
     renderWithProviders(chat({}));
     await screen.findByText('Q');
-    await waitFor(() =>
-      expect(screen.getByTestId('ai-disclaimer').props.accessibilityLabel).toMatch(
-        /your appointments \(dates, doctors, departments, hospitals\).*your insurance on file/,
-      ),
-    );
-    expect(screen.getByTestId('ai-disclaimer').props.accessibilityLabel).toMatch(
-      /does not see your results or your medical record/,
-    );
+    expect(screen.queryByTestId('ai-disclaimer')).toBeNull();
+    expect(screen.queryByText('This chat uses your appointments, tests & insurance')).toBeNull();
+    expect(screen.queryByText('Ask about your care')).toBeNull();
   });
 });
 
@@ -1277,9 +1321,6 @@ describe('the kind of a conversation is known before anything can be sent into i
     renderWithProviders(chat({}));
     expect(await screen.findByTestId('ai-personal-indicator')).toBeTruthy();
     expect(screen.queryByTestId('ai-personal-optin')).toBeNull();
-    expect(screen.getByTestId('ai-disclaimer').props.accessibilityLabel).toMatch(
-      /does not see your results or your medical record/,
-    );
     expect(screen.getByTestId('ai-chat-loading')).toBeTruthy();
     expect(screen.queryByTestId('ai-chat-empty')).toBeNull();
     expect(screen.getByTestId('ai-composer-input').props.editable).toBe(false);
@@ -1288,21 +1329,20 @@ describe('the kind of a conversation is known before anything can be sent into i
     expect(send).not.toHaveBeenCalled();
   });
 
-  it('claims nothing while the kind is unknown: neutral disclaimer, no opt-in, no indicator', async () => {
+  it('claims nothing while the kind is unknown: no opt-in, no indicator', async () => {
     jest.spyOn(aiService, 'getConversation').mockImplementation(never);
     renderWithProviders(chat({ conversationId: 'x1' }));
-    const label = screen.getByTestId('ai-disclaimer').props.accessibilityLabel as string;
-    expect(label).toMatch(/software, not a doctor/);
-    expect(label).not.toMatch(/general information only|appointments/);
     expect(screen.queryByTestId('ai-personal-optin')).toBeNull();
     expect(screen.queryByTestId('ai-personal-indicator')).toBeNull();
     expect(screen.getByTestId('ai-composer-input').props.editable).toBe(false);
   });
 
   it('holds the composer, and offers retry, when the conversation cannot be read', async () => {
-    jest.spyOn(aiService, 'getConversation').mockRejectedValue(
-      Object.assign(new Error('x'), { kind: 'server', status: 500, code: 'boom', ref: 'r' }),
-    );
+    jest
+      .spyOn(aiService, 'getConversation')
+      .mockRejectedValue(
+        Object.assign(new Error('x'), { kind: 'server', status: 500, code: 'boom', ref: 'r' }),
+      );
     const send = jest.spyOn(aiService, 'sendMessage');
     renderWithProviders(chat({ conversationId: 'x1' }));
     expect(await screen.findByTestId('ai-chat-history-error')).toBeTruthy();

@@ -564,11 +564,16 @@ model Announcement {
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   expiresAt DateTime? @map("expires_at") @db.Timestamptz(3)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  /// #261, D-261-01 (ADR-062): the hospital that owns this announcement. NULL =
+  /// legacy row with no recorded owner (never inferred, #17); set once, never changed.
+  hospitalId String? @map("hospital_id") @db.Uuid
 
-  author User? @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  author   User?     @relation("AnnouncementAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  hospital Hospital? @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
 
   @@index([pinned, createdAt(sort: Desc)])
   @@index([deletedAt])
+  @@index([hospitalId], map: "announcements_hospital_idx")
   @@map("announcements")
 }
 
@@ -592,10 +597,17 @@ model Policy {
   createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(3)
+  /// #261, D-261-02 (ADR-062): the hospital that owns this policy. NULL = legacy
+  /// row with no recorded owner (never inferred, #17); set once, never changed.
+  hospitalId String? @map("hospital_id") @db.Uuid
 
-  author User? @relation("PolicyAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  author   User?     @relation("PolicyAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  hospital Hospital? @relation(fields: [hospitalId], references: [id], onDelete: Restrict)
 
-  @@unique([title, version])
+  /// Legacy rows keep the platform-wide rule; a hospital's rows the same rule per hospital (owner-approved, ADR-062 Q-1).
+  /// Neither excludes soft-deleted rows: a retired policy still holds its key.
+  @@unique([title, version], where: raw("hospital_id IS NULL"), map: "policies_title_version_key")
+  @@unique([hospitalId, title, version], where: raw("hospital_id IS NOT NULL"), map: "policies_hospital_title_version_key")
   @@index([deletedAt])
   @@map("policies")
 }

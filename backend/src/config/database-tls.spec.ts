@@ -9,7 +9,9 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
+  CLI_UTC_SESSION_OPTION,
   databaseConnectionTls,
+  DatabaseSessionError,
   DatabaseTlsError,
   prismaCliDatasource,
   prismaCliUrl,
@@ -17,6 +19,7 @@ import {
   stripTlsParams,
   urlTlsParams,
   URL_TLS_PARAMS,
+  withUtcSession,
 } from './database-tls';
 
 /**
@@ -354,9 +357,69 @@ describe('the Prisma CLI (migrations) URL, same policy (#342)', () => {
     );
   });
 
-  it('outside production and staging, the default leaves the CLI URLs unchanged', () => {
+  it('outside production and staging, the default leaves the CLI URLs unchanged apart from the UTC session (G-9)', () => {
     expect(prismaCliDatasource({ APP_ENV: 'test', DATABASE_URL: 'postgresql://u:p@localhost/x?sslmode=disable' })).toEqual({
-      url: 'postgresql://u:p@localhost/x?sslmode=disable',
+      url: 'postgresql://u:p@localhost/x?sslmode=disable&options=-c%20TimeZone%3DUTC',
     });
+  });
+});
+
+describe('the Prisma CLI session runs in UTC (G-9)', () => {
+  it('pins TimeZone=UTC on the main and the shadow URL', () => {
+    const out = prismaCliDatasource({
+      APP_ENV: 'test',
+      DATABASE_URL: 'postgresql://u:p@localhost:5433/medora_test?schema=public',
+      SHADOW_DATABASE_URL: 'postgresql://u:p@localhost:5433/shadow',
+    });
+    expect(new URL(out.url ?? '').searchParams.get('options')).toBe(CLI_UTC_SESSION_OPTION);
+    expect(new URL(out.url ?? '').searchParams.get('schema')).toBe('public');
+    expect(new URL(out.shadowDatabaseUrl ?? '').searchParams.get('options')).toBe(CLI_UTC_SESSION_OPTION);
+  });
+
+  it('keeps the verifying TLS form in production and adds the UTC session after it', () => {
+    const out = prismaCliDatasource({
+      APP_ENV: 'production',
+      DATABASE_URL: 'postgresql://u:p@db.example/db',
+      DATABASE_SSL_MODE: 'verify-full',
+      DATABASE_SSL_CA_FILE: file('trusted-ca.pem'),
+    });
+    const url = new URL(out.url ?? '');
+    expect(url.searchParams.get('sslaccept')).toBe('strict');
+    expect(url.searchParams.get('options')).toBe(CLI_UTC_SESSION_OPTION);
+  });
+
+  it('extends an existing options parameter instead of replacing it', () => {
+    expect(withUtcSession('postgresql://u:p@h/db?options=-c%20statement_timeout%3D0')).toBe(
+      'postgresql://u:p@h/db?options=-c%20statement_timeout%3D0%20-c%20TimeZone%3DUTC',
+    );
+    expect(withUtcSession('postgresql://u:p@h/db?options=-c+statement_timeout%3D0&schema=public')).toBe(
+      'postgresql://u:p@h/db?options=-c%20statement_timeout%3D0%20-c%20TimeZone%3DUTC&schema=public',
+    );
+  });
+
+  it('accepts a URL that already asks for UTC, unchanged', () => {
+    for (const url of [
+      'postgresql://u:p@h/db?options=-c%20TimeZone%3DUTC',
+      'postgresql://u:p@h/db?options=-c%20timezone%3DEtc%2FUTC',
+      'postgresql://u:p@h/db?options=--TimeZone%3DUTC',
+    ]) {
+      expect(withUtcSession(url)).toBe(url);
+    }
+  });
+
+  it('refuses a URL that asks for another time zone, without echoing the URL', () => {
+    for (const url of [
+      'postgresql://u:pw-SECRET@db.example/db?options=-c%20TimeZone%3DEurope%2FBucharest',
+      'postgresql://u:pw-SECRET@db.example/db?options=-cTimeZone%3DAsia%2FRiyadh',
+      'postgresql://u:pw-SECRET@db.example/db?options=--timezone%3D%27America%2FNew_York%27',
+    ]) {
+      expect(() => withUtcSession(url)).toThrow(DatabaseSessionError);
+      try {
+        withUtcSession(url);
+      } catch (error) {
+        expect((error as Error).message).not.toContain('pw-SECRET');
+        expect((error as Error).message).not.toContain('db.example');
+      }
+    }
   });
 });

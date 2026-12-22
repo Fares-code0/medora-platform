@@ -180,12 +180,16 @@ afterAll(async () => {
   // header. `Empty ` is this suite's own prefix.
   await harness.prisma.department.deleteMany({ where: { name: { startsWith: 'Empty ' } } });
   if (departmentId !== '') {
+    // Shifts and affiliations reference staff with RESTRICT (#261): drop them first.
+    await harness.prisma.staffShiftAssignment.deleteMany({ where: { staff: { departmentId } } });
+    await harness.prisma.hospitalStaffAffiliation.deleteMany({ where: { staff: { departmentId } } });
     await harness.prisma.staffMember.deleteMany({ where: { departmentId } });
     await harness.prisma.room.deleteMany({ where: { departmentId } });
     await harness.prisma.department.deleteMany({ where: { id: departmentId } });
   }
   if (hospitalId !== '') {
     await harness.prisma.resource.deleteMany({ where: { hospitalId } });
+    await harness.prisma.holiday.deleteMany({ where: { hospitalId } });
   }
   await harness.reset();
   await harness.close();
@@ -491,26 +495,32 @@ describe('M23.3 verify — the working week, holidays and shifts', () => {
     expect((await del('/working-days/Mon')).status).toBe(404);
   });
 
+  // #261 (D-02): a holiday is its hospital's own, written by that hospital's
+  // admin (owner decisions 2026-12-20, ADR-062 §8a).
   it('creates and deletes a holiday', async () => {
-    // `holidays_name_date_key` is unique on (name, date) and a
-    // soft-deleted row still occupies it, so the name is unique per run.
+    // `holidays_hospital_name_date_key` is unique on (hospital, name, date)
+    // and a soft-deleted row still occupies it, so the name is unique per run.
     const holidayName = `Revolution Day ${Math.random().toString(36).slice(2, 8)}`;
     const id = dataOf<{ id: string; date: string }>(
-      await post('/holidays', {
-        name: holidayName,
-        date: '2026-07-23',
-        kind: 'public',
-        recurring: true,
-      }).expect(201),
+      await post(
+        '/holidays',
+        {
+          name: holidayName,
+          date: '2026-07-23',
+          kind: 'public',
+          recurring: true,
+        },
+        hospitalAdminToken,
+      ).expect(201),
     ).id;
 
     expect(
-      dataOf<{ id: string; date: string }[]>(await get('/holidays').expect(200)).find(
+      dataOf<{ id: string; date: string }[]>(await get('/holidays', hospitalAdminToken).expect(200)).find(
         (row) => row.id === id,
       )?.date,
     ).toBe('2026-07-23');
 
-    await del(`/holidays/${id}`).expect(204);
+    await del(`/holidays/${id}`, hospitalAdminToken).expect(204);
   });
 
   it('refuses a malformed holiday date', async () => {
@@ -525,35 +535,43 @@ describe('M23.3 verify — the working week, holidays and shifts', () => {
   it('answers 409 for a holiday that already exists on that date', async () => {
     const name = `National Day ${Math.random().toString(36).slice(2, 8)}`;
 
-    await post('/holidays', { name, date: '2026-10-06', kind: 'public' }).expect(201);
-    const response = await post('/holidays', { name, date: '2026-10-06', kind: 'clinic' });
+    await post('/holidays', { name, date: '2026-10-06', kind: 'public' }, hospitalAdminToken).expect(201);
+    const response = await post('/holidays', { name, date: '2026-10-06', kind: 'clinic' }, hospitalAdminToken);
 
     expect(response.status).toBe(409);
   });
 
+  // #261 (D-02): a shift is its hospital's own, written by that hospital's
+  // admin for a staff member affiliated there (staff identity stays
+  // platform-level, created by the Platform Admin).
   it('creates a shift with seven day flags and refuses another length', async () => {
     const staffId = dataOf<{ id: string }>(await post('/staff', staffBody()).expect(201)).id;
+    await harness.prisma.hospitalStaffAffiliation.create({ data: { staffId, hospitalId } });
 
     const created = dataOf<{ id: string; days: boolean[] }>(
-      await post('/shifts', {
-        staffId,
-        kind: 'morning',
-        days: [true, true, true, true, true, false, false],
-      }).expect(201),
+      await post(
+        '/shifts',
+        { staffId, kind: 'morning', days: [true, true, true, true, true, false, false] },
+        hospitalAdminToken,
+      ).expect(201),
     );
 
     expect(created.days).toHaveLength(7);
 
-    await post('/shifts', { staffId, kind: 'morning', days: [true, false] }).expect(422);
-    await del(`/shifts/${created.id}`).expect(204);
+    await post('/shifts', { staffId, kind: 'morning', days: [true, false] }, hospitalAdminToken).expect(422);
+    await del(`/shifts/${created.id}`, hospitalAdminToken).expect(204);
   });
 
   it('refuses a shift for a staff member that does not exist', async () => {
-    await post('/shifts', {
-      staffId: '00000000-0000-4000-8000-000000000000',
-      kind: 'evening',
-      days: [false, false, false, false, false, true, true],
-    }).expect(422);
+    await post(
+      '/shifts',
+      {
+        staffId: '00000000-0000-4000-8000-000000000000',
+        kind: 'evening',
+        days: [false, false, false, false, false, true, true],
+      },
+      hospitalAdminToken,
+    ).expect(422);
   });
 });
 
@@ -707,9 +725,11 @@ describe('M23.5 verify — announcements, policies and templates', () => {
   beforeEach(wipe);
   afterAll(wipe);
 
+  // #261, D-261-01 (ADR-062): announcements are a hospital's own, written by
+  // its Hospital Admin. The lifecycle asserted here is unchanged.
   it('drops an expired announcement out of the active list', async () => {
     const live = dataOf<{ id: string }>(
-      await post('/announcements', { title: `${M235}Live`, body: 'Still current' }).expect(201),
+      await post('/announcements', { title: `${M235}Live`, body: 'Still current' }, hospitalAdminToken).expect(201),
     ).id;
     // `announcements_expires_after_creation` CHECKs
     // `expires_at > created_at` — DB §K10: "an announcement that expires
@@ -719,6 +739,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
     const expired = (
       await harness.prisma.db.announcement.create({
         data: {
+          hospitalId,
           title: `${M235}Old`,
           body: 'Gone',
           createdAt: new Date(Date.now() - 2 * 86_400_000),
@@ -728,7 +749,7 @@ describe('M23.5 verify — announcements, policies and templates', () => {
       })
     ).id;
 
-    const active = dataOf<{ id: string }[]>(await get('/announcements').expect(200)).map(
+    const active = dataOf<{ id: string }[]>(await get('/announcements', hospitalAdminToken).expect(200)).map(
       (r) => r.id,
     );
 
@@ -737,17 +758,17 @@ describe('M23.5 verify — announcements, policies and templates', () => {
 
     // Still retrievable when asked for — expiry is a filter, not a delete.
     const all = dataOf<{ id: string }[]>(
-      await get('/announcements?includeExpired=true').expect(200),
+      await get('/announcements?includeExpired=true', hospitalAdminToken).expect(200),
     ).map((r) => r.id);
     expect(all).toContain(expired);
   });
 
   it('refuses an announcement that would expire in the past', async () => {
-    const response = await post('/announcements', {
-      title: `${M235}Doomed`,
-      body: 'x',
-      expiresAt: new Date(Date.now() - 60_000).toISOString(),
-    });
+    const response = await post(
+      '/announcements',
+      { title: `${M235}Doomed`, body: 'x', expiresAt: new Date(Date.now() - 60_000).toISOString() },
+      hospitalAdminToken,
+    );
 
     // 422 naming the field, rather than a 500 from the CHECK.
     expect(response.status).toBe(422);
@@ -755,14 +776,14 @@ describe('M23.5 verify — announcements, policies and templates', () => {
 
   it('sorts pinned announcements first', async () => {
     const ordinary = dataOf<{ id: string }>(
-      await post('/announcements', { title: `${M235}Ordinary`, body: 'x' }).expect(201),
+      await post('/announcements', { title: `${M235}Ordinary`, body: 'x' }, hospitalAdminToken).expect(201),
     ).id;
     const pinned = dataOf<{ id: string }>(
-      await post('/announcements', { title: `${M235}Pinned`, body: 'y', pinned: true }).expect(201),
+      await post('/announcements', { title: `${M235}Pinned`, body: 'y', pinned: true }, hospitalAdminToken).expect(201),
     ).id;
 
     // Asserted on this suite's own rows: other files may hold announcements.
-    const rows = dataOf<{ id: string; pinned: boolean }[]>(await get('/announcements').expect(200));
+    const rows = dataOf<{ id: string; pinned: boolean }[]>(await get('/announcements', hospitalAdminToken).expect(200));
     const mine = rows.filter((row) => row.id === ordinary || row.id === pinned).map((row) => row.id);
     expect(mine).toEqual([pinned, ordinary]);
     // ...and every pinned row precedes every unpinned one.
@@ -770,23 +791,27 @@ describe('M23.5 verify — announcements, policies and templates', () => {
     expect(firstUnpinned === -1 || rows.slice(firstUnpinned).every((row) => !row.pinned)).toBe(true);
   });
 
-  /** The verify step: version increments and `updatedAt` is the server's. */
+  /**
+   * The verify step: version increments and `updatedAt` is the server's.
+   * #261, D-261-02 (ADR-062): a policy is its hospital's own, managed by its
+   * Hospital Admin; the lifecycle asserted here is unchanged.
+   */
   it('increments a policy’s version on every edit', async () => {
     const created = dataOf<{ id: string; version: string; updatedAt: string }>(
-      await post('/policies', {
-        title: `${M235}Infection control`,
-        category: 'Clinical',
-        summary: 'Hand hygiene and PPE.',
-      }).expect(201),
+      await post(
+        '/policies',
+        { title: `${M235}Infection control`, category: 'Clinical', summary: 'Hand hygiene and PPE.' },
+        hospitalAdminToken,
+      ).expect(201),
     );
 
     expect(created.version).toBe('1');
 
     const once = dataOf<{ version: string; updatedAt: string }>(
-      await patch(`/policies/${created.id}`, { summary: 'Revised.' }).expect(200),
+      await patch(`/policies/${created.id}`, { summary: 'Revised.' }, hospitalAdminToken).expect(200),
     );
     const twice = dataOf<{ version: string }>(
-      await patch(`/policies/${created.id}`, { summary: 'Revised again.' }).expect(200),
+      await patch(`/policies/${created.id}`, { summary: 'Revised again.' }, hospitalAdminToken).expect(200),
     );
 
     expect(once.version).toBe('2');
@@ -796,15 +821,14 @@ describe('M23.5 verify — announcements, policies and templates', () => {
 
   it('ignores a version a client tries to set', async () => {
     const id = dataOf<{ id: string }>(
-      await post('/policies', {
-        title: `${M235}Safety`,
-        category: 'Clinical',
-        summary: 'x',
-        version: '99',
-      }).expect(201),
+      await post(
+        '/policies',
+        { title: `${M235}Safety`, category: 'Clinical', summary: 'x', version: '99' },
+        hospitalAdminToken,
+      ).expect(201),
     ).id;
 
-    const listed = dataOf<{ id: string; version: string }[]>(await get('/policies').expect(200));
+    const listed = dataOf<{ id: string; version: string }[]>(await get('/policies', hospitalAdminToken).expect(200));
     expect(listed.find((row) => row.id === id)?.version).toBe('1');
   });
 

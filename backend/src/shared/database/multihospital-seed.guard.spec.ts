@@ -6,47 +6,74 @@ const previousEnvironment = {
   appEnv: process.env['APP_ENV'],
   disposable: process.env['MEDORA_DISPOSABLE_DB'],
   databaseUrl: process.env['DATABASE_URL'],
+  ci: process.env['CI'],
 };
 
-function setSeedEnvironment(databaseUrl: string): void {
+function setSeedEnvironment(databaseUrl: string, ci: boolean): void {
   process.env['APP_ENV'] = 'development';
   process.env['MEDORA_DISPOSABLE_DB'] = 'true';
   process.env['DATABASE_URL'] = databaseUrl;
+  if (ci) process.env['CI'] = 'true';
+  else delete process.env['CI'];
+}
+
+function restore(name: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[name];
+  else process.env[name] = value;
 }
 
 afterEach(() => {
-  if (previousEnvironment.appEnv === undefined) delete process.env['APP_ENV'];
-  else process.env['APP_ENV'] = previousEnvironment.appEnv;
-  if (previousEnvironment.disposable === undefined) delete process.env['MEDORA_DISPOSABLE_DB'];
-  else process.env['MEDORA_DISPOSABLE_DB'] = previousEnvironment.disposable;
-  if (previousEnvironment.databaseUrl === undefined) delete process.env['DATABASE_URL'];
-  else process.env['DATABASE_URL'] = previousEnvironment.databaseUrl;
+  restore('APP_ENV', previousEnvironment.appEnv);
+  restore('MEDORA_DISPOSABLE_DB', previousEnvironment.disposable);
+  restore('DATABASE_URL', previousEnvironment.databaseUrl);
+  restore('CI', previousEnvironment.ci);
 });
 
 describe('multi-hospital seed environment guard', () => {
-  it('accepts only an explicitly marked loopback medora_test database', () => {
+  it('in CI, accepts only an explicitly marked loopback medora_test database on 5432', () => {
     const url = 'postgresql://medora:medora@localhost:5432/medora_test?schema=public';
-    setSeedEnvironment(url);
+    setSeedEnvironment(url, true);
 
     expect(assertMultiHospitalSeedEnvironment()).toBe(url);
   });
 
+  it('outside CI, accepts the disposable local test cluster on 5433 (G-8)', () => {
+    const url = 'postgresql://medora:medora@localhost:5433/medora_test?schema=public';
+    setSeedEnvironment(url, false);
+
+    expect(assertMultiHospitalSeedEnvironment()).toBe(url);
+  });
+
+  it('outside CI, refuses 5432, the developer database port, explicit or default (G-8)', () => {
+    setSeedEnvironment('postgresql://medora:medora@localhost:5432/medora_test', false);
+    expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test:5433/);
+    setSeedEnvironment('postgresql://medora:medora@localhost/medora_test', false);
+    expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test:5433/);
+  });
+
+  it('in CI, refuses the local test port', () => {
+    setSeedEnvironment('postgresql://medora:medora@localhost:5433/medora_test', true);
+    expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test:5432/);
+  });
+
   it('rejects a development environment without the disposable marker', () => {
-    setSeedEnvironment('postgresql://medora:medora@localhost:5432/medora_test');
+    setSeedEnvironment('postgresql://medora:medora@localhost:5432/medora_test', true);
     delete process.env['MEDORA_DISPOSABLE_DB'];
 
     expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/MEDORA_DISPOSABLE_DB=true/);
   });
 
   it('rejects a non-loopback database host', () => {
-    setSeedEnvironment('postgresql://medora:medora@db.example.test:5432/medora_test');
-
-    expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test/);
+    for (const ci of [true, false]) {
+      setSeedEnvironment(`postgresql://medora:medora@db.example.test:${ci ? '5432' : '5433'}/medora_test`, ci);
+      expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test/);
+    }
   });
 
   it('rejects any database other than medora_test', () => {
-    setSeedEnvironment('postgresql://medora:medora@localhost:5432/medora');
-
-    expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test/);
+    for (const ci of [true, false]) {
+      setSeedEnvironment(`postgresql://medora:medora@localhost:${ci ? '5432' : '5433'}/medora`, ci);
+      expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test/);
+    }
   });
 });

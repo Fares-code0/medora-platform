@@ -136,7 +136,7 @@ export function HomeScreen() {
       onPress: () =>
         navigation.navigate('Tabs', {
           screen: 'ProfileTab',
-          params: { screen: 'HealthRecords' },
+          params: { screen: 'HealthRecords', initial: false },
         }),
     },
   ];
@@ -166,14 +166,20 @@ export function HomeScreen() {
       <AssistantBanner
         testID="home-assistant-card"
         onPress={() =>
-          navigation.navigate('Tabs', { screen: 'HomeTab', params: { screen: 'AiChat' } })
+          navigation.navigate('Tabs', {
+            screen: 'HomeTab',
+            params: { screen: 'AiChat', initial: false },
+          })
         }
       />
 
       {/* ADR-048: non-blocking, and only once the server says "not linked". */}
       <LinkRecordBanner
         onLink={() =>
-          navigation.navigate('Tabs', { screen: 'ProfileTab', params: { screen: 'LinkRecord' } })
+          navigation.navigate('Tabs', {
+            screen: 'ProfileTab',
+            params: { screen: 'LinkRecord', initial: false },
+          })
         }
       />
 
@@ -222,7 +228,11 @@ export function HomeScreen() {
                 onPress={() =>
                   navigation.navigate('Tabs', {
                     screen: 'AppointmentsTab',
-                    params: { screen: 'AppointmentDetail', params: { appointmentId: next.id } },
+                    params: {
+                      screen: 'AppointmentDetail',
+                      params: { appointmentId: next.id },
+                      initial: false,
+                    },
                   })
                 }
                 accessibilityLabel={
@@ -324,7 +334,7 @@ export function HomeScreen() {
         onOpenAppointment={(appointmentId) =>
           navigation.navigate('Tabs', {
             screen: 'AppointmentsTab',
-            params: { screen: 'AppointmentDetail', params: { appointmentId } },
+            params: { screen: 'AppointmentDetail', params: { appointmentId }, initial: false },
           })
         }
       />

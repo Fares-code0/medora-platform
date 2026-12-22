@@ -908,6 +908,8 @@ function criteriaFor(
     lastVisitFrom: query.lastVisitFrom === undefined ? undefined : new Date(query.lastVisitFrom),
     lastVisitTo: query.lastVisitTo === undefined ? undefined : new Date(query.lastVisitTo),
     hasUpcoming: query.hasUpcoming,
+    bloodType: query.bloodType === undefined ? undefined : BLOOD_TYPE_FROM_WIRE[query.bloodType],
+    allergy: query.allergy,
     sort: query.sort,
     page,
     pageSize,

@@ -1,9 +1,12 @@
+import { RotateCcw } from 'lucide-react';
+
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Checkbox } from '@/components/ui/Checkbox';
 import { Drawer } from '@/components/ui/Drawer';
 import { useT } from '@/i18n';
 
+import { ArrangeWidgetList } from './ArrangeWidgetList';
 import type { DashboardWidgetDefinition, DashboardWidgetGroupDefinition } from './types';
 
 /**
@@ -20,10 +23,20 @@ import type { DashboardWidgetDefinition, DashboardWidgetGroupDefinition } from '
  * A Drawer rather than a Modal because the page should stay in view while the
  * user decides (DS §8.15) — it shows what is saved until they choose Done.
  *
- * One list, not an "Available" list and an "Active" list. Each widget appears
- * exactly once, and its checkbox is the whole of its state. Two lists would
- * move a row out from under the keyboard focus on every toggle, sending a
- * user adding five widgets back up the drawer five times.
+ * The catalogue is one list, not an "Available" list and an "Active" list.
+ * Each widget appears in it exactly once, and its checkbox is the whole of
+ * its state. Two lists would move a row out from under the keyboard focus on
+ * every toggle, sending a user adding five widgets back up the drawer five
+ * times.
+ *
+ * Above it, "On your dashboard" shows the checked widgets in the order the
+ * dashboard will show them, to rearrange (`ArrangeWidgetList`). Ticking a
+ * widget appends it there; unticking takes it out. Focus never moves on a
+ * toggle, since the checkbox stays where it was in the catalogue.
+ *
+ * "Reset to default" puts the draft back to the role's default widgets in
+ * their default order. Like every other change here it waits for Done, and
+ * it touches no other setting.
  */
 
 /** What the drawer reads of a catalogue entry — never the component itself. */
@@ -50,6 +63,14 @@ export interface CustomizeDashboardDrawerProps<TId extends string, TGroup extend
   readonly onToggle: (id: TId, active: boolean) => void;
   /** "Remove all" — unchecks everything in the draft. */
   readonly onClear: () => void;
+  /** The draft's widgets in their arranged order. */
+  readonly order: readonly TId[];
+  /** The arrange list's new order for the widgets it shows. */
+  readonly onReorder: (order: readonly TId[]) => void;
+  /** "Reset to default": the draft becomes the role's defaults. */
+  readonly onReset: () => void;
+  /** The draft already is the defaults, so Reset has nothing to do. */
+  readonly isDefault: boolean;
 }
 
 function WidgetOption<TId extends string, TGroup extends string>({
@@ -116,9 +137,19 @@ export function CustomizeDashboardDrawer<TId extends string, TGroup extends stri
   activeCount,
   onToggle,
   onClear,
+  order,
+  onReorder,
+  onReset,
+  isDefault,
 }: CustomizeDashboardDrawerProps<TId, TGroup>) {
   const t = useT();
   const total = widgets.length;
+  const byId = new Map(widgets.map((widget) => [widget.id, widget]));
+  const toneById = new Map(groups.map((group) => [group.id, group.tone]));
+  const arranged = order.flatMap((id) => {
+    const widget = byId.get(id);
+    return widget === undefined ? [] : [widget];
+  });
 
   return (
     <Drawer
@@ -131,6 +162,9 @@ export function CustomizeDashboardDrawer<TId extends string, TGroup extends stri
       variant="floating"
       footer={
         <>
+          <Button variant="ghost" leadingIcon={RotateCcw} onClick={onReset} disabled={isDefault}>
+            {t('dashboard.resetDefault')}
+          </Button>
           <Button variant="ghost" onClick={onClear} disabled={activeCount === 0}>
             {t('ui.removeAll')}
           </Button>
@@ -149,9 +183,36 @@ export function CustomizeDashboardDrawer<TId extends string, TGroup extends stri
         {t('dashboard.widgetsSelected', { selected: activeCount, total })}
       </p>
 
-      <div className="mt-6 flex flex-col gap-6">
+      <section aria-labelledby="dashboard-arrange-heading" className="mt-6">
+        <h3
+          id="dashboard-arrange-heading"
+          className="mb-1 text-caption font-semibold uppercase tracking-wider text-text-secondary"
+        >
+          {t('dashboard.arrangeHeading')}
+        </h3>
+        {arranged.length === 0 ? (
+          <p className="rounded-surface border border-dashed border-border px-3 py-4 text-center text-caption text-text-secondary">
+            {t('dashboard.arrangeEmpty')}
+          </p>
+        ) : (
+          <>
+            <p className="mb-3 text-caption text-text-secondary">{t('dashboard.arrangeHint')}</p>
+            <ArrangeWidgetList
+              widgets={arranged}
+              toneOf={(widget) => toneById.get(widget.group) ?? ''}
+              onReorder={onReorder}
+            />
+          </>
+        )}
+      </section>
+
+      <h3 className="mb-1 mt-8 text-body-sm font-semibold text-text-primary">
+        {t('dashboard.addHeading')}
+      </h3>
+      <div className="mt-4 flex flex-col gap-6">
         {groups.map((group) => {
           const members = widgets.filter((widget) => widget.group === group.id);
+          if (members.length === 0) return null;
           const headingId = `dashboard-widget-group-${group.id}`;
           return (
             <section key={group.id} aria-labelledby={headingId}>

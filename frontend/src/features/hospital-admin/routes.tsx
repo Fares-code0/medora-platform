@@ -69,6 +69,20 @@ export const hospitalAdminStaffingRoute: RouteObject = {
 };
 
 /**
+ * Hospital reports (#120 journey 6): an explicit unavailable state. No
+ * administrator-level, hospital-scoped report endpoint exists (#289); the
+ * page calls no API. Gated only by the workspace (admin role, hospital scope).
+ */
+export const hospitalAdminReportsRoute: RouteObject = {
+  path: 'reports',
+  handle: { titleKey: 'nav.reports' } satisfies RouteHandle,
+  lazy: async () => {
+    const { HospitalReportsPage } = await import('./pages/HospitalReportsPage');
+    return { Component: HospitalReportsPage };
+  },
+};
+
+/**
  * One doctor's employment record. Composed by the app router inside a
  * `doctors.manage` guard — the capability `GET /doctors/{id}/employments`
  * requires — so a deep link does not outlive a withdrawn grant.

@@ -223,7 +223,62 @@ export function prismaCliDatasource(env: CliTlsEnv, cwd: string = process.cwd())
     DATABASE_SSL_CA_FILE: env.DATABASE_SSL_CA_FILE,
   };
   return {
-    ...(env.DATABASE_URL === undefined ? {} : { url: prismaCliUrl(tls, env.DATABASE_URL, cwd) }),
-    ...(env.SHADOW_DATABASE_URL === undefined ? {} : { shadowDatabaseUrl: prismaCliUrl(tls, env.SHADOW_DATABASE_URL, cwd) }),
+    ...(env.DATABASE_URL === undefined ? {} : { url: withUtcSession(prismaCliUrl(tls, env.DATABASE_URL, cwd)) }),
+    ...(env.SHADOW_DATABASE_URL === undefined
+      ? {}
+      : { shadowDatabaseUrl: withUtcSession(prismaCliUrl(tls, env.SHADOW_DATABASE_URL, cwd)) }),
   };
+}
+
+/* ── The Prisma CLI session time zone (G-9) ───────────────────────────── */
+
+export class DatabaseSessionError extends Error {
+  override readonly name = 'DatabaseSessionError';
+}
+
+/** The startup option every Prisma CLI connection carries. */
+export const CLI_UTC_SESSION_OPTION = '-c TimeZone=UTC';
+
+const UTC_NAMES = new Set(['UTC', 'ETC/UTC']);
+
+/**
+ * `url` with the libpq startup option `-c TimeZone=UTC` (G-9).
+ *
+ * Migrations run SQL whose result depends on the SESSION time zone: the first
+ * audit migration (20260826124528) bounds a year of `audit_events` partitions
+ * with `date_trunc('month', now())::date`, and `create_audit_events_partition`
+ * keeps later partitions contiguous with their neighbours. On a database or
+ * server that is not UTC those bounds land on local midnight (12 partitions at
+ * Europe/Bucharest midnight in the 2026-12-16 audit). The application and the
+ * seeds already pin UTC on their own connections; this pins it for the CLI.
+ * Prisma 7.10's schema engine honours the `options` URL parameter (measured:
+ * 12/12 partitions on UTC month starts with it on a Europe/Bucharest server,
+ * 0/12 without). The database-level `ALTER DATABASE … SET timezone = 'UTC'`
+ * stays required (preflight) for every other client.
+ *
+ * An existing `options` parameter is kept and extended. One that already sets
+ * a TimeZone other than UTC is refused: silently overriding it would hide a
+ * misconfiguration, and honouring it would build partitions on the wrong
+ * boundaries. Encoded by hand: URLSearchParams writes a space as `+`.
+ */
+export function withUtcSession(url: string): string {
+  const at = url.indexOf('?');
+  const base = at === -1 ? url : url.slice(0, at);
+  const params = at === -1 ? [] : url.slice(at + 1).split('&').filter((part) => part !== '');
+  const index = params.findIndex((part) => part.split('=')[0]?.toLowerCase() === 'options');
+  if (index === -1) {
+    params.push(`options=${encodeURIComponent(CLI_UTC_SESSION_OPTION)}`);
+  } else {
+    const raw = params[index] as string;
+    const value = decodeURIComponent(raw.slice(raw.indexOf('=') + 1).replace(/\+/g, ' '));
+    const zone = /(?:^|\s)(?:-c\s*|--)timezone=(\S+)/i.exec(value)?.[1]?.replace(/^['"]|['"]$/g, '');
+    if (zone === undefined) {
+      params[index] = `options=${encodeURIComponent(`${value} ${CLI_UTC_SESSION_OPTION}`.trim())}`;
+    } else if (!UTC_NAMES.has(zone.toUpperCase())) {
+      throw new DatabaseSessionError(
+        'The database URL sets a non-UTC TimeZone in its options parameter: Prisma CLI sessions must run in UTC (G-9).',
+      );
+    }
+  }
+  return `${base}?${params.join('&')}`;
 }

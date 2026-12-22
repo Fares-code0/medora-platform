@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 import type { LucideIcon } from 'lucide-react';
 
 import type { MenuEntry } from '@/components/ui/Dropdown';
+import type { Permission } from '@/types/auth';
 
 /**
  * The customizable-dashboard contract, shared by every role's Overview.
@@ -71,5 +72,12 @@ export interface DashboardWidgetDefinition<
   readonly size: DashboardWidgetSize;
   readonly group: TGroup;
   readonly source?: DashboardWidgetSource | undefined;
+  /**
+   * The capability whose endpoint feeds this widget. A user without it is not
+   * offered the widget and does not see it, even if a stored layout names it.
+   * This only spares them a widget that could show nothing but a refusal: the
+   * server decides what each request may read, whatever the catalogue says.
+   */
+  readonly requiredPermission?: Permission | undefined;
   readonly component: ComponentType<TProps & DashboardWidgetChrome>;
 }

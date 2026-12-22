@@ -31,8 +31,8 @@ export type SpaceToken = keyof typeof space;
  * ladder that never told you which to reach for (tokens.css, Wave 1b).
  */
 export const radius = {
-  control: 4,
-  surface: 8,
+  control: 20,
+  surface: 22,
   pill: 9999,
 } as const;
 

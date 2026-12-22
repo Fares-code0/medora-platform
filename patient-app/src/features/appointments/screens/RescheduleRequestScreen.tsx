@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { StyleSheet, View } from 'react-native';
@@ -17,6 +17,7 @@ import {
   useToast,
 } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
+import { useDraft } from '@/drafts/draft-store';
 import { useDateFormat, useT } from '@/i18n';
 import type { AppointmentsStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
@@ -33,6 +34,12 @@ type Props = NativeStackScreenProps<AppointmentsStackParamList, 'RescheduleReque
 const WINDOW_DAYS = 14;
 /** The server's limit on the optional note. */
 const NOTE_MAX = 300;
+
+interface RescheduleDraft {
+  readonly slotId: string | null;
+  readonly note: string;
+}
+const EMPTY_DRAFT: RescheduleDraft = { slotId: null, note: '' };
 
 /**
  * Ask the hospital to move an appointment.
@@ -60,6 +67,22 @@ export function RescheduleRequestScreen({ navigation, route }: Props) {
   const t = useT();
   const appointment = useAppointment(route.params.appointmentId);
 
+  // The request resolves later than the tap. If the patient has left in the
+  // meantime, to another tab (which pops this stack to its root) or to
+  // another screen, a `goBack()` now would not be this screen's back: it
+  // would reach the tab router and throw them to Home. Only go back from a
+  // screen that is still mounted and in front.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  const leave = () => {
+    if (mounted.current && navigation.isFocused()) navigation.goBack();
+  };
+
   return (
     <Screen
       testID="reschedule-screen"
@@ -72,7 +95,7 @@ export function RescheduleRequestScreen({ navigation, route }: Props) {
       <AsyncBoundary query={appointment} testID="reschedule-appointment" loading={<SkeletonCard />}>
         {(data) =>
           data.availableActions.includes('reschedule') ? (
-            <RescheduleForm appointment={data} onDone={() => navigation.goBack()} />
+            <RescheduleForm appointment={data} onDone={leave} />
           ) : (
             <Card tone="info" testID="reschedule-unavailable">
               <Text variant="body">{t('reschedule.unavailable')}</Text>
@@ -103,8 +126,16 @@ function RescheduleForm({
   const { formatDate, formatDateTime, formatTime } = useDateFormat();
   const timeZone = appointment.clinicTimezone;
 
-  const [slotId, setSlotId] = useState<string | null>(null);
-  const [note, setNote] = useState('');
+  // The picked time and the note, held in memory so they survive leaving
+  // the tab (`drafts/draft-store.ts`). A restored slot is only a candidate:
+  // it counts as picked once it has been checked against the slots offered now.
+  const [draft, setDraft, clearDraft] = useDraft<RescheduleDraft>(
+    `reschedule:${appointment.id}`,
+    EMPTY_DRAFT,
+  );
+  const { slotId, note } = draft;
+  const setSlotId = (next: string | null) => setDraft((current) => ({ ...current, slotId: next }));
+  const setNote = (next: string) => setDraft((current) => ({ ...current, note: next }));
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const inFlight = useRef(false);
   /** A 429's wait: Send stays disabled until it ends (issue #97). */
@@ -135,15 +166,35 @@ function RescheduleForm({
     () => groupByDay(offered, (iso) => formatDate(iso, timeZone)),
     [offered, formatDate, timeZone],
   );
-  const chosen = offered.find((slot) => slot.id === slotId);
+
+  // A slot restored from memory may have been taken since: once the offered
+  // slots are known, check it, and drop it quietly if it is not among them.
+  // The note stays. Only a RESTORED slot is checked: one picked in this
+  // visit is the patient's choice and a taken one is answered by the server
+  // (`slot_taken`, below), exactly as before drafts existed. Until the check
+  // has run the restored slot is not shown as picked, nor can it be sent.
+  const restoredSlotId = useRef(draft.slotId);
+  const [verified, setVerified] = useState(draft.slotId === null);
+  const slotsLoaded = slots.data !== undefined;
+  useEffect(() => {
+    if (verified || !slotsLoaded) return;
+    const restored = restoredSlotId.current;
+    if (restored !== null && !offered.some((slot) => slot.id === restored)) {
+      setDraft((current) => (current.slotId === restored ? { ...current, slotId: null } : current));
+    }
+    setVerified(true);
+  }, [verified, slotsLoaded, offered, setDraft]);
+  const pickedId = verified ? slotId : null;
+  const chosen = offered.find((slot) => slot.id === pickedId);
 
   const submit = async () => {
-    if (slotId === null || inFlight.current) return;
+    if (pickedId === null || inFlight.current) return;
     inFlight.current = true;
     setFailure(null);
     try {
       const trimmed = note.trim();
-      await request.mutateAsync({ slotId, ...(trimmed === '' ? {} : { note: trimmed }) });
+      await request.mutateAsync({ slotId: pickedId, ...(trimmed === '' ? {} : { note: trimmed }) });
+      clearDraft();
       toast.show(t('reschedule.submitted.toast'), 'success');
       announce(t('reschedule.submitted.a11y'));
       onDone();
@@ -223,7 +274,7 @@ function RescheduleForm({
                         testID={`reschedule-slot-${slot.id}`}
                         label={formatTime(slot.startsAt, timeZone)}
                         accessibilityLabel={formatDateTime(slot.startsAt, timeZone)}
-                        selected={slotId === slot.id}
+                        selected={pickedId === slot.id}
                         disabled={request.isPending}
                         onPress={() => setSlotId(slot.id)}
                       />
@@ -260,7 +311,7 @@ function RescheduleForm({
         label={t('reschedule.submit')}
         size="lg"
         fullWidth
-        disabled={slotId === null || waiting}
+        disabled={pickedId === null || waiting}
         loading={request.isPending}
         testID="reschedule-submit"
         onPress={() => void submit()}

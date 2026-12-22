@@ -8,14 +8,14 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 116 (latest `20261213100000_record_clinical_lists_soft_delete`).
+Migrations: 123 (latest `20261220120000_staff_affiliation_employment_columns`).
 
 | | Count |
 |---|---|
 | Tables | 138 |
-| Columns | 1621 |
+| Columns | 1630 |
 | Tables without a documented meaning | 8 |
-| Columns without a documented meaning | 1447 |
+| Columns without a documented meaning | 1448 |
 | Tables missing from the RLS inventory (unclassified) | 0 |
 | Enums | 80 |
 
@@ -293,7 +293,7 @@ Indexes:
 
 The AI prompt library (DB §H4).  `context_mode` is the affinity the frontend uses for *ranking* only — its own comment says "never a gate". Nullable, because a prompt with no affinity is general-purpose rather than mis-tagged.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -359,7 +359,7 @@ Triggers:
 
 A clinic announcement (DB §K10).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -374,22 +374,26 @@ Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `expires_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals | #261, D-261-01 (ADR-062): the hospital that owns this announcement. NULL = legacy row with no recorded owner (never inferred, #17); set once, never changed. |
 
 Constraints:
 
 - CHECK `announcements_expires_after_creation`: `CHECK (expires_at IS NULL OR expires_at > created_at)`
 - FK `announcements_author_id_fkey`: `FOREIGN KEY (author_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- FK `announcements_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `announcements_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
 - `CREATE INDEX announcements_deleted_at_idx ON public.announcements USING btree (deleted_at)`
+- `CREATE INDEX announcements_hospital_idx ON public.announcements USING btree (hospital_id)`
 - `CREATE INDEX announcements_pinned_created_at_idx ON public.announcements USING btree (pinned, created_at DESC)`
 - `CREATE UNIQUE INDEX announcements_pkey ON public.announcements USING btree (id)`
 
 Triggers:
 
 - `announcements_set_updated_at`: `CREATE TRIGGER announcements_set_updated_at BEFORE UPDATE ON announcements FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `hospitalscope_announcement_trg`: `CREATE TRIGGER hospitalscope_announcement_trg BEFORE UPDATE OF hospital_id ON announcements FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id')`
 
 ### `api_keys`
 
@@ -709,7 +713,7 @@ Indexes:
 
 The canonical chronic-condition vocabulary (DB §5, §B5) — 10 rows.  `code`, `description` and the 200-character `name` come from `database/medora.dbml`; `code` is nullable for the reason `VisitType` gives.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -780,11 +784,11 @@ Triggers:
 
 The clinic's opening hours (DB §K6) — seven rows, keyed by weekday.  Distinct from `doctor_availability` (ADR-005 §8): this is the building's hours, admin-owned; a doctor's grid is personal and independent. The weekday is the primary key, so an eighth row or a duplicate Tuesday is not representable.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 5 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
-| `day` | weekday | NOT NULL |  | PK | ⚑ definition needed (owner) |
+| `day` | weekday | NOT NULL |  | part of a UNIQUE key, UNIQUE (partial) | ⚑ definition needed (owner) |
 | `open` | boolean | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `start_time` | time(0) without time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `end_time` | time(0) without time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
@@ -793,19 +797,25 @@ Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `created_by` | uuid | null |  |  | ⚑ definition needed (owner) |
 | `updated_by` | uuid | null |  |  | ⚑ definition needed (owner) |
+| `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals, part of a UNIQUE key | #261 (D-02): the hospital whose week this is. NULL = the platform-wide default week (never inferred onto a hospital, #17); set once, never changed. |
 
 Constraints:
 
 - CHECK `clinic_working_days_end_after_start`: `CHECK (end_time > start_time)`
-- PK `clinic_working_days_pkey`: `PRIMARY KEY (day)`
+- FK `clinic_working_days_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
+- PK `clinic_working_days_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
-- `CREATE UNIQUE INDEX clinic_working_days_pkey ON public.clinic_working_days USING btree (day)`
+- `CREATE UNIQUE INDEX clinic_working_days_hospital_day_key ON public.clinic_working_days USING btree (hospital_id, day)`
+- `CREATE UNIQUE INDEX clinic_working_days_legacy_day_key ON public.clinic_working_days USING btree (day) WHERE (hospital_id IS NULL)`
+- `CREATE UNIQUE INDEX clinic_working_days_pkey ON public.clinic_working_days USING btree (id)`
 
 Triggers:
 
 - `clinic_working_days_set_updated_at`: `CREATE TRIGGER clinic_working_days_set_updated_at BEFORE UPDATE ON clinic_working_days FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `hospitalscope_working_day_trg`: `CREATE TRIGGER hospitalscope_working_day_trg BEFORE UPDATE OF hospital_id ON clinic_working_days FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id')`
 
 ### `clinics`
 
@@ -1106,7 +1116,7 @@ Triggers:
 
 A doctor's specialties, with one flagged primary (ADR-010 group 4).  `doctors.specialty` carries the display string DB §B1 specifies; this table carries the identity. API §5.10 requires reassignment to a **same-specialty** doctor — a comparison that has to run on ids, because "Paediatrics" and "Pediatrics" are two strings and one specialty, and the frontend fixtures contain both.
 
-Tenant class: **Global/reference** · Sensitivity: **PII** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **PII** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -1379,7 +1389,7 @@ Triggers:
 
 Pairwise interaction reference (ADR-010 group 8 — IN).  IN because RM M13.2 specifies a **severity-graded** screen, and one canned note per drug cannot grade anything: it says the same thing whatever the other drug is.  The pair is stored **once**, ordered, with a CHECK forcing `medication_a_id < medication_b_id`. Storing both directions would let the two rows disagree about severity, which for an interaction check is the worst possible failure — the answer would depend on which drug the caller happened to name first.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -1530,13 +1540,13 @@ Triggers:
 
 Public and clinic holidays (DB §K7).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
-| `name` | character varying(120) | NOT NULL |  | part of a UNIQUE key | ⚑ definition needed (owner) |
-| `date` | date | NOT NULL |  | part of a UNIQUE key | ⚑ definition needed (owner) |
+| `name` | character varying(120) | NOT NULL |  | part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
+| `date` | date | NOT NULL |  | part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `kind` | holiday_kind | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `recurring` | boolean | NOT NULL | `false` |  | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
@@ -1544,21 +1554,25 @@ Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
 | `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `created_by` | uuid | null |  |  | ⚑ definition needed (owner) |
 | `updated_by` | uuid | null |  |  | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals, part of a UNIQUE key (partial) | #261 (D-02): the hospital that owns this holiday. NULL = legacy row with no recorded owner (never inferred, #17); set once, never changed. |
 
 Constraints:
 
+- FK `holidays_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `holidays_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
 - `CREATE INDEX holidays_date_idx ON public.holidays USING btree (date)`
 - `CREATE INDEX holidays_deleted_at_idx ON public.holidays USING btree (deleted_at)`
-- `CREATE UNIQUE INDEX holidays_name_date_key ON public.holidays USING btree (name, date)`
+- `CREATE UNIQUE INDEX holidays_hospital_name_date_key ON public.holidays USING btree (hospital_id, name, date) WHERE (hospital_id IS NOT NULL)`
+- `CREATE UNIQUE INDEX holidays_name_date_key ON public.holidays USING btree (name, date) WHERE (hospital_id IS NULL)`
 - `CREATE UNIQUE INDEX holidays_pkey ON public.holidays USING btree (id)`
 
 Triggers:
 
 - `holidays_set_updated_at`: `CREATE TRIGGER holidays_set_updated_at BEFORE UPDATE ON holidays FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `hospitalscope_holiday_trg`: `CREATE TRIGGER hospitalscope_holiday_trg BEFORE UPDATE OF hospital_id ON holidays FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id')`
 
 ### `hospital_departments`
 
@@ -1810,10 +1824,15 @@ Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 2 policies
 | `ended_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
+| `permission_labels` | jsonb | null |  |  | #383 Part A: DISPLAY-ONLY labels shown on the staff record at this hospital, the per-hospital form of `staff_members.permissions`. They are not `permissions.code` values and must never be read for authorization: authorization runs off `user_permissions` and hospital role assignments only. SQL NULL means "not set for this hospital yet": readers fall back to `staff_members.permissions`; an empty array `[]` means "set, no labels". jsonb, not text[], because Prisma Client reads a NULL text[] as [] and cannot write NULL to a list, which would erase that distinction (pinned by test/staff-affiliation-permission-labels.e2e-spec.ts). A CHECK constraint admits only NULL or a JSON array of strings; write NULL with `Prisma.DbNull` (the JSON literal null is refused). |
+| `presence_status` | presence_status | null |  |  | #383 Part A: presence at this hospital (owner decision D6: presence is hospital-specific). NULL means "not set for this hospital yet": readers fall back to `staff_members.status`. Same enum as the global column. |
+| `title` | character varying(80) | null |  |  | #383 Part A (D-261-05): the staff member's job title at this hospital. NULL means "not set for this hospital yet": readers fall back to `staff_members.title`. Nothing writes it yet, and no existing value is copied here (no backfill; Part B is blocked). |
+| `working_hours` | character varying(80) | null |  |  | #383 Part A: working hours at this hospital, the same free-text shape as `staff_members.working_hours`. NULL means "not set for this hospital yet": readers fall back to `staff_members.working_hours`. |
 
 Constraints:
 
 - CHECK `hospital_staff_affiliations_dates_check`: `CHECK (ended_at IS NULL OR ended_at >= started_at)`
+- CHECK `hospital_staff_affiliations_permission_labels_check`: `CHECK (permission_labels IS NULL OR jsonb_typeof(permission_labels) = 'array'::text AND NOT jsonb_path_exists(permission_labels, 'strict $[*]?(@.type() != "string")'::jsonpath))`
 - FK `hospital_staff_affiliations_department_hospital_fkey`: `FOREIGN KEY (hospital_department_id, hospital_id) REFERENCES hospital_departments(id, hospital_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `hospital_staff_affiliations_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `hospital_staff_affiliations_staff_id_fkey`: `FOREIGN KEY (staff_id) REFERENCES staff_members(id) ON UPDATE CASCADE ON DELETE RESTRICT`
@@ -1880,7 +1899,7 @@ Triggers:
 
 ICD-10 concepts (DB §5, §D2).  Seeded with the 14 the frontend `DIAGNOSES` vocabulary carries. DB §5 recommends a full ICD-10 import; the table shape does not change when that happens, only the row count.  `description` and the 20/255-character widths come from `database/medora.dbml`, which names `label` `title`: a naming conflict with the dictionary left for the owners (reconciliation §7).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2119,7 +2138,7 @@ Indexes:
 
 Per-test analytes with reference ranges and critical thresholds (DB §E2).  The critical thresholds are what turn a number into an alert, so the CHECKs on them are clinical: a `critical_low` above `ref_low` would mark ordinary results critical and bury the real ones.  `ref_low` and `ref_high` both null means a qualitative analyte, whose possible values are in `qualitative_options` with index 0 the normal result. That convention comes straight from `AnalyteSpec`.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2352,7 +2371,7 @@ Triggers:
 
 Orderable test definitions (DB §E1).  The frontend's `TEST_CATALOGUE` carries a comment saying it is "replaced by the catalogue endpoint when the API lands"; this is the table behind that endpoint.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2597,7 +2616,7 @@ Triggers:
 
 Prescribing reference (ADR-010 group 9 — IN).  IN because "API §7.2 has no other data source" — the pharmacy database tab renders indications, contraindications, standard dosing and pregnancy category, and nothing else holds them.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2631,7 +2650,7 @@ Triggers:
 
 Dispensable strengths (DB §F2).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -2662,7 +2681,7 @@ Triggers:
 
 The medication formulary (DB §F1).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -3833,15 +3852,15 @@ Triggers:
 
 A versioned clinic policy (DB §K11).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Direct** · Sensitivity: **Operational** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
-| `title` | character varying(200) | NOT NULL |  | part of a UNIQUE key | ⚑ definition needed (owner) |
+| `title` | character varying(200) | NOT NULL |  | part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `category` | character varying(80) | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `summary` | text | NOT NULL |  |  | ⚑ definition needed (owner) |
-| `version` | character varying(20) | NOT NULL |  | part of a UNIQUE key | ⚑ definition needed (owner) |
+| `version` | character varying(20) | NOT NULL |  | part of a UNIQUE key (partial) | ⚑ definition needed (owner) |
 | `created_at` | timestamp(3) with time zone | NOT NULL | `CURRENT_TIMESTAMP` |  | ⚑ definition needed (owner) |
 | `updated_at` | timestamp(3) with time zone | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `deleted_at` | timestamp(3) with time zone | null |  |  | ⚑ definition needed (owner) |
@@ -3849,20 +3868,24 @@ Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
 | `author_id` | uuid | null |  | FK → users | ⚑ definition needed (owner) |
 | `body` | text | null |  |  | From `database/medora.dbml`. `body` and `effective_date` are NOT NULL there; they are optional here because no policy written through the API so far has either, and the API contract does not carry them yet (reconciliation §7). |
 | `effective_date` | date | null |  |  | ⚑ definition needed (owner) |
+| `hospital_id` | uuid | null |  | FK → hospitals, part of a UNIQUE key (partial) | #261, D-261-02 (ADR-062): the hospital that owns this policy. NULL = legacy row with no recorded owner (never inferred, #17); set once, never changed. |
 
 Constraints:
 
 - FK `policies_author_id_fkey`: `FOREIGN KEY (author_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE SET NULL`
+- FK `policies_hospital_id_fkey`: `FOREIGN KEY (hospital_id) REFERENCES hospitals(id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - PK `policies_pkey`: `PRIMARY KEY (id)`
 
 Indexes:
 
 - `CREATE INDEX policies_deleted_at_idx ON public.policies USING btree (deleted_at)`
+- `CREATE UNIQUE INDEX policies_hospital_title_version_key ON public.policies USING btree (hospital_id, title, version) WHERE (hospital_id IS NOT NULL)`
 - `CREATE UNIQUE INDEX policies_pkey ON public.policies USING btree (id)`
-- `CREATE UNIQUE INDEX policies_title_version_key ON public.policies USING btree (title, version)`
+- `CREATE UNIQUE INDEX policies_title_version_key ON public.policies USING btree (title, version) WHERE (hospital_id IS NULL)`
 
 Triggers:
 
+- `hospitalscope_policy_trg`: `CREATE TRIGGER hospitalscope_policy_trg BEFORE UPDATE OF hospital_id ON policies FOR EACH ROW EXECUTE FUNCTION prevent_tenant_scope_reassignment('hospital_id')`
 - `policies_set_updated_at`: `CREATE TRIGGER policies_set_updated_at BEFORE UPDATE ON policies FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
 
 ### `prescription_history_entries`
@@ -4971,7 +4994,7 @@ Triggers:
 
 Specialty taxonomy (ADR-010 group 4 — IN).  IN because API §3.4 filters doctors by specialty and API §5.10 requires reassignment to a **same-specialty** doctor — a rule free text cannot enforce. `parent_id` carries the subspecialties UX 2.11 asks the taxonomy select to show.
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|
@@ -5398,7 +5421,7 @@ Indexes:
 
 Appointment visit types (DB §5) — `VISIT_TYPES` ∪ `RECORD_VISIT_TYPES`.  Eight rows. `appointments.visit_type_id` references this with RESTRICT (DB §9); `medical_records.visit_type` is a varchar by its own specification (DB §D1) and is left as the dictionary defines it.  `code`, `description`, `default_duration_min` and the 120-character `name` come from the Database branch's design (`database/medora.dbml`). `code` is nullable until every row has one: that design names codes for three of the eight types only (DATABASE_BRANCH_RECONCILIATION §7).
 
-Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: off
+Tenant class: **Global/reference** · Sensitivity: **Reference** · RLS: on, 2 policies
 
 | Column | Type | Null | Default | Keys | Meaning |
 |---|---|---|---|---|---|

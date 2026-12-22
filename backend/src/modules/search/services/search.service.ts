@@ -194,9 +194,10 @@ export class SearchService {
     // F-08: the administration index is the caller's administrative scope.
     // A Platform Admin searches every hospital; a Hospital Admin only
     // their own (staff affiliated there, its departments, rooms and
-    // resources); an administrator with no scope gets the destinations
-    // and nothing else. Announcements, policies and templates carry no
-    // hospital — they are platform content every administrator reads.
+    // resources, and its announcements and policies — hospital-owned since
+    // #261, D-261-01/02); an administrator with no scope gets the
+    // destinations and nothing else. Templates carry no hospital — they are
+    // platform content every administrator reads (D-261-03).
     const scope = await this.adminScopes.scopeOf(user);
     if (scope.kind === 'none') {
       return [group('destinations', 'Go to', matchDestinations(ADMIN_DESTINATIONS, term, limit))];
@@ -214,8 +215,8 @@ export class SearchService {
         this.search.departments(term, limit, hospitalId),
         this.search.rooms(term, limit, hospitalId),
         this.search.resources(term, limit, hospitalId),
-        this.search.announcements(term, limit),
-        this.search.policies(term, limit),
+        this.search.announcements(term, limit, hospitalId),
+        this.search.policies(term, limit, hospitalId),
         this.search.templates(term, limit),
       ]);
 

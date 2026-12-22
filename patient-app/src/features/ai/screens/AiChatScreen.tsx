@@ -12,12 +12,25 @@ import {
   View,
   type ScrollViewInstance,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { headingA11y } from '@/accessibility/a11y';
 import { useAnnounceOnChange } from '@/accessibility/useAnnounceOnChange';
 import { abortAllAiTurns } from '@/api/ai-turns';
-import { Button, ConfirmSheet, EmptyState, ErrorState, SkeletonList, Text } from '@/components';
-import { useBottomOverlayInset, useKeyboardAvoidance } from '@/components/layout/screen-content';
+import { Button, ConfirmSheet, ErrorState, SkeletonList, Text } from '@/components';
+import {
+  useBottomOverlayInset,
+  useKeyboardAvoidance,
+  useKeyboardVisible,
+} from '@/components/layout/screen-content';
+import {
+  clearDraft,
+  draftGeneration,
+  getDraft,
+  restoreDraft,
+  setDraft as storeDraft,
+  useDraft,
+} from '@/drafts/draft-store';
 import { NotLinkedNotice } from '@/features/health/components/NotLinkedNotice';
 import { isPatientNotLinked } from '@/features/health/not-linked';
 import { useLinkedPatientId } from '@/features/patient-link/hooks';
@@ -28,12 +41,10 @@ import { isApiError } from '@/types/api';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { AiComposer } from '../components/AiComposer';
-import { AiDisclaimer } from '../components/AiDisclaimer';
 import { AiEscalationCard } from '../components/AiEscalationCard';
 import { AiMessageBubble } from '../components/AiMessageBubble';
 import { AiPersonalControl } from '../components/AiPersonalControl';
 import { AiPrivacyLink } from '../components/AiPrivacyLink';
-import { AiSafetyCard } from '../components/AiSafetyCard';
 import { AiTypingIndicator } from '../components/AiTypingIndicator';
 import { AiUnavailableNotice } from '../components/AiUnavailableNotice';
 import { useAiConversation, useResumeConversation } from '../hooks';
@@ -70,8 +81,8 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * that personal data is wanted. With an account that is not linked, the
  * control shows the link guidance instead and creates nothing.
  *
- * A personal conversation, started now or resumed, carries a persistent
- * indicator under the disclaimer.
+ * A personal conversation, started now or resumed, shows no opt-in; no
+ * banner is drawn for it.
  *
  * Three header actions: **New chat** (a fresh, empty general session — a
  * reply still being written in the one left is not cancelled),
@@ -80,9 +91,10 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  *
  * ── What is on screen, top to bottom ────────────────────────────────
  *
- * The disclaimer (outside the scroll, so it is never scrolled away —
- * K-03); the header actions; the transcript; the safety card; the
- * composer. Which of five things replaces the composer or sits above it
+ * The header actions; the transcript; the composer. No disclaimer
+ * banner, safety card or empty-state text: the chat is a plain messaging
+ * surface, and the tab bar is hidden while it is open (`AppTabs`). The
+ * Emergency button stays in the stack header. Which of five things replaces the composer or sits above it
  * depends on what the server said:
  *
  * - **503** → `AiUnavailableNotice` in place of the composer. No fake
@@ -115,10 +127,15 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * `announce` through `useAnnounceOnChange`, which is a no-op on Android
  * where the live region already speaks).
  *
- * The draft is `useState`: never persisted, never restored. What a
- * patient types about their own care is PHI and this client writes none
- * to disk (T-03); the transcript lives on the server (K-07). Starting a
- * personal chat carries the unsent draft into it, in memory only.
+ * The draft is held in memory only (`useDraft`), so it comes back when the
+ * patient leaves the tab and returns (the tab stack pops to its root and
+ * unmounts this screen), and is emptied on sign-out and on a link change.
+ * It is never written to disk and never restored from it: what a patient
+ * types about their own care is PHI and this client writes none to device
+ * storage (T-03); the transcript lives on the server (K-07). It is kept
+ * per kind and conversation, so a personal chat's draft never shows in a
+ * general one. Starting a personal chat carries the unsent draft into it
+ * (moved, not copied), in memory only.
  *
  * ── A link change while the screen is open ───────────────────────────
  *
@@ -130,6 +147,9 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * cleared by `useClearPhiOnLinkChange`; this is the in-memory half.
  */
 const POLL_INTERVAL_MS = 2000;
+/** Where a personal chat that has no conversation yet keeps its draft (see `useDraft` below). */
+const PERSONAL_NEW_DRAFT = 'ai:personal:new';
+const GENERAL_NEW_DRAFT = 'ai:general:new';
 const MAX_POLLS = 30;
 
 export function AiChatScreen({ route }: Props) {
@@ -155,10 +175,10 @@ export function AiChatScreen({ route }: Props) {
     readonly spent: string | null;
     /**
      * The patient opted in to a personal chat, for THAT route request
-     * only (`askedKey`); any other request opens a general one. `draft` is
-     * the unsent text they had typed, carried into the new chat.
+     * only (`askedKey`); any other request opens a general one. The unsent
+     * text they had typed is carried into it through the draft store.
      */
-    readonly personal: { readonly askedKey: string; readonly draft: string } | null;
+    readonly personal: { readonly askedKey: string } | null;
   }>({ linkedId, generation: 0, spent: null, personal: null });
 
   useEffect(() => {
@@ -192,12 +212,18 @@ export function AiChatScreen({ route }: Props) {
     // The params follow the session, so picking the same conversation in
     // History afterwards is a change the screen can see.
     const next = Date.now();
+    // The unsent text goes into the personal chat's own draft (memory only);
+    // any other new chat starts from what its own key holds.
+    if (draft !== null) {
+      if (draft === '') clearDraft(PERSONAL_NEW_DRAFT);
+      else storeDraft(PERSONAL_NEW_DRAFT, draft);
+    }
     stack.setParams({ conversationId: undefined, mode: undefined, fresh: true, nonce: next });
     setSession((current) => ({
       ...current,
       generation: current.generation + 1,
       spent: asked,
-      personal: draft === null ? null : { askedKey: requestKey(undefined, true, next), draft },
+      personal: draft === null ? null : { askedKey: requestKey(undefined, true, next) },
     }));
   };
   const newChat = () => startFresh(null);
@@ -227,7 +253,6 @@ export function AiChatScreen({ route }: Props) {
       openedId={target}
       knownMode={knownMode}
       startMode={optedIn === null ? 'general' : 'personal'}
-      initialDraft={optedIn?.draft ?? ''}
       onNewChat={newChat}
       onStartPersonal={startPersonal}
     />
@@ -239,33 +264,36 @@ function requestKey(openedId: string | undefined, fresh: boolean, nonce: number 
 }
 
 /**
- * While the most recent conversation is being looked up: the same frame as
- * the chat (disclaimer, heading), with a placeholder where the transcript
- * goes. The composer is not there yet — nothing can be sent into a
+ * While the most recent conversation is being looked up: a placeholder
+ * where the transcript goes. The composer is not there yet — nothing can be sent into a
  * conversation that has not been chosen.
  */
 function AiChatResolving() {
   const theme = useTheme();
   const t = useT();
   const keyboardAvoidance = useKeyboardAvoidance();
-  const title = t('ai.home.title');
   return (
     <KeyboardAvoidingView
       testID="ai-chat-screen"
       style={[styles.fill, { backgroundColor: theme.colors.background }]}
       {...keyboardAvoidance}
     >
-      <View style={{ padding: theme.screenGutter, paddingBottom: 0 }}>
-        <AiDisclaimer />
-      </View>
+      <ScreenReaderHeading label={t('ai.home.title')} />
       <View style={{ padding: theme.screenGutter, rowGap: theme.space[3] }}>
-        <Text variant="h2" {...headingA11y(title)}>
-          {title}
-        </Text>
         <SkeletonList count={2} testID="ai-chat-resolving" />
       </View>
     </KeyboardAvoidingView>
   );
+}
+
+/**
+ * The screen's heading, for a screen reader only (S-02): the visible name
+ * is the stack header's "Medora AI", and the chat draws no title of its
+ * own. A transparent 1pt strip along the top, outside the layout, so it
+ * takes no space yet still has a frame VoiceOver and TalkBack can focus.
+ */
+function ScreenReaderHeading({ label }: { readonly label: string }) {
+  return <View {...headingA11y(label)} style={styles.srHeading} />;
 }
 
 /** True while the latest message is an assistant reply the server has not finished. */
@@ -283,7 +311,6 @@ function AiChatSession({
   openedId,
   knownMode,
   startMode,
-  initialDraft,
   onNewChat,
   onStartPersonal,
 }: {
@@ -292,7 +319,6 @@ function AiChatSession({
   readonly knownMode: AiConversationMode | undefined;
   /** The mode a conversation created from this session gets. */
   readonly startMode: AiMode;
-  readonly initialDraft: string;
   readonly onNewChat: () => void;
   readonly onStartPersonal: (draft: string) => void;
 }) {
@@ -303,12 +329,17 @@ function AiChatSession({
   // The floating tab bar draws over the bottom of the screen; the composer
   // sits above it rather than under it.
   const bottomOverlay = useBottomOverlayInset();
+  // The shell hides its tab bar on this screen (`AppTabs`), so nothing
+  // overlays the bottom: the composer keeps clear of the home indicator
+  // itself, and sits on the keyboard while that is up.
+  const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
+  const bottomSpace = Math.max(bottomOverlay, keyboardVisible ? 0 : insets.bottom);
   const scroll = useRef<ScrollViewInstance | null>(null);
   const linkedId = useLinkedPatientId();
 
   const chat = useAiChat(startMode, openedId);
   const history = useAiConversation(openedId);
-  const [draft, setDraft] = useState(initialDraft);
   const [confirming, setConfirming] = useState(false);
   const [wantsLink, setWantsLink] = useState(false);
   const arrived = chat.completedReplies;
@@ -362,6 +393,43 @@ function AiChatSession({
     openedId !== undefined ? (loaded?.mode ?? knownMode) : startMode;
   const personal = mode === 'personal';
   const modeKnown = mode === 'general' || mode === 'personal';
+  // By kind and conversation. A new conversation is `new` until its first
+  // send gives it an id, and the draft moves with it (`useDraft`), so what
+  // was typed for this one never turns up in the next new chat, and a
+  // personal conversation's text never turns up in a general one.
+  const draftKey = `ai:${mode ?? 'unknown'}:${chat.conversationId ?? openedId ?? 'new'}`;
+  const [draft, setDraft] = useDraft(draftKey, '');
+  // What a send that outlives this screen needs to know when it ends, and
+  // what the screen leaves behind when it goes.
+  const live = useRef({ key: draftKey });
+  useEffect(() => {
+    live.current = { key: draftKey };
+  });
+  const gone = useRef(false);
+  // The sweep counter when the text under this key was last written (here,
+  // or carried in before the screen opened). Not read again at render: a
+  // sweep that has run since is what the check below must see.
+  const writtenAt = useRef(draftGeneration());
+  const type = (next: string) => {
+    writtenAt.current = draftGeneration();
+    setDraft(next);
+  };
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
+      // A personal chat that was opted into but never sent anything: its
+      // unsent text goes back to the general composer rather than stay
+      // under a key nothing opens again. Opting in stays explicit (the
+      // personal chat is not resumed). What is read is what the STORE holds,
+      // not what the last render showed: a sweep (sign-out, link change)
+      // has emptied it, and a send has taken its text out.
+      const text = getDraft<string>(PERSONAL_NEW_DRAFT);
+      if (live.current.key !== PERSONAL_NEW_DRAFT || text === undefined || text === '') return;
+      if (writtenAt.current !== draftGeneration()) return;
+      if (restoreDraft(GENERAL_NEW_DRAFT, text, writtenAt.current)) clearDraft(PERSONAL_NEW_DRAFT);
+    };
+  }, []);
   // Nothing may be sent into a conversation that has not been read (the
   // transcript would be overwritten, and its kind is unknown), or that
   // could not be.
@@ -377,15 +445,31 @@ function AiChatSession({
       : null;
   const waiting = useRetryWait(rateLimited ? chat.error : null, waitSeconds);
   const showReplyStatus = arrived > 0 && last?.author === 'assistant' && last.escalated !== true;
-  const title = t('ai.home.title');
   // Definitely not linked: personal data cannot be shared, so no personal
   // conversation is created — the link guidance is shown instead.
   const needsLink = wantsLink && linkedId === null;
 
   const send = () => {
     const text = draft;
+    if (text.trim() === '' || chat.isBusy()) return;
+    // The text leaves the draft store the moment it is handed off: a screen
+    // opened again while this turn is still running (tab switch) must not
+    // show a question that is already on its way, with a Send beside it.
+    // If the turn ends without the message being taken, it comes back —
+    // through the store, because this screen may be gone by then — unless a
+    // sweep (sign-out, link change) has run since.
+    const since = draftGeneration();
+    setDraft('');
     void chat.send(text).then((accepted) => {
-      if (accepted) setDraft((current) => (current === text ? '' : current));
+      if (accepted) return;
+      // A personal chat that was never created has nothing that reopens its
+      // key once the screen is gone: the text goes to the general composer,
+      // by the same rule as when the screen leaves with unsent text.
+      const key =
+        gone.current && live.current.key === PERSONAL_NEW_DRAFT
+          ? GENERAL_NEW_DRAFT
+          : live.current.key;
+      restoreDraft(key, text, since);
     });
   };
 
@@ -399,6 +483,15 @@ function AiChatSession({
   const confirmPersonal = () => {
     setConfirming(false);
     onStartPersonal(draft);
+    // Moved into the personal chat, not left behind in this one.
+    setDraft('');
+  };
+  // From a chat that has no conversation yet, New chat really starts empty.
+  const newChat = () => {
+    if (openedId === undefined && chat.conversationId === undefined) {
+      setDraft('');
+    }
+    onNewChat();
   };
 
   const emergency = () => navigation.navigate('Emergency');
@@ -409,14 +502,11 @@ function AiChatSession({
       style={[styles.fill, { backgroundColor: theme.colors.background }]}
       {...keyboardAvoidance}
     >
-      <View style={{ padding: theme.screenGutter, paddingBottom: 0 }}>
-        <AiDisclaimer mode={modeKnown ? mode : 'neutral'} />
-      </View>
-
+      <ScreenReaderHeading label={t('ai.home.title')} />
       <View
         style={{
           paddingHorizontal: theme.screenGutter,
-          paddingTop: theme.space[2],
+          paddingTop: theme.screenGutter,
           rowGap: theme.space[2],
         }}
       >
@@ -428,7 +518,7 @@ function AiChatSession({
             tone="secondary"
             size="sm"
             icon="plus"
-            onPress={onNewChat}
+            onPress={newChat}
           />
           <Button
             testID="ai-history"
@@ -451,10 +541,6 @@ function AiChatSession({
         keyboardShouldPersistTaps="handled"
         onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}
       >
-        <Text variant="h2" {...headingA11y(title)}>
-          {title}
-        </Text>
-
         {openedId !== undefined && history.isError && !notLinked ? (
           <ErrorState
             testID="ai-chat-history-error"
@@ -471,12 +557,9 @@ function AiChatSession({
         !history.isError &&
         !awaiting &&
         !loadingDetail ? (
-          <EmptyState
-            testID="ai-chat-empty"
-            icon="message"
-            title={t(personal ? 'ai.chat.empty.personal.title' : 'ai.chat.empty.general.title')}
-            body={t(personal ? 'ai.chat.empty.personal.body' : 'ai.chat.empty.general.body')}
-          />
+          // Nothing is drawn for an empty chat: the composer is the
+          // invitation. The marker says the transcript is ready and empty.
+          <View testID="ai-chat-empty" />
         ) : null}
 
         {chat.messages.map((message) =>
@@ -540,21 +623,11 @@ function AiChatSession({
 
         {notLinked || needsLink ? <NotLinkedNotice /> : null}
         {unavailable ? <AiUnavailableNotice /> : null}
-
-        <AiSafetyCard
-          onEmergency={emergency}
-          onFindCare={() =>
-            navigation.navigate('Tabs', {
-              screen: 'DiscoverTab',
-              params: { screen: 'DiscoverRoot' },
-            })
-          }
-        />
       </ScrollView>
 
       <AiComposer
         value={draft}
-        onChangeText={setDraft}
+        onChangeText={type}
         onSend={send}
         held={held}
         // During a 429 wait the composer is held like a running turn: a new
@@ -573,7 +646,7 @@ function AiChatSession({
                   : 'idle'
         }
       />
-      {bottomOverlay > 0 ? <View style={{ height: bottomOverlay }} /> : null}
+      {bottomSpace > 0 ? <View style={{ height: bottomSpace }} /> : null}
 
       <ConfirmSheet
         visible={confirming}
@@ -603,4 +676,5 @@ function lastPatient<T extends { readonly author: string }>(messages: readonly T
 const styles = StyleSheet.create({
   actions: { alignItems: 'center', flexDirection: 'row', flexWrap: 'wrap' },
   fill: { flex: 1 },
+  srHeading: { end: 0, height: 1, position: 'absolute', start: 0, top: 0 },
 });

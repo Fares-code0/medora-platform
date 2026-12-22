@@ -83,6 +83,22 @@ export const DASHBOARD_WIDGET_IDS = [
 
 export type DashboardWidgetId = (typeof DASHBOARD_WIDGET_IDS)[number];
 
+/**
+ * What a doctor who has never customized sees: exactly five widgets, in this
+ * order (the catalogue test pins the count). The figures a doctor reads first
+ * (today's appointments, requests awaiting a decision, active patients), then
+ * the day's timeline and the visit trend beside it. Every one reads the
+ * Overview document the page already fetches, so the defaults cost no extra
+ * request.
+ */
+export const DEFAULT_DASHBOARD_WIDGET_IDS = [
+  'metric-appointments-today',
+  'metric-pending-requests',
+  'metric-active-patients',
+  'todays-schedule',
+  'appointments-trend',
+] as const satisfies readonly DashboardWidgetId[];
+
 /** Sizes and sources are the shared dashboard's (`components/patterns/dashboard`). */
 export type { DashboardWidgetSize, DashboardWidgetSource };
 

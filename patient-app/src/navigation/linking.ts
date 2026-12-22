@@ -1,7 +1,15 @@
 import { getStateFromPath, type LinkingOptions } from '@react-navigation/native';
 
 import { isSafeLinkPath } from './link-guard';
-import type { AuthStackParamList, RootStackParamList } from './routes';
+import type {
+  AppointmentsStackParamList,
+  AuthStackParamList,
+  DiscoverStackParamList,
+  HomeStackParamList,
+  MessagesStackParamList,
+  ProfileStackParamList,
+  RootStackParamList,
+} from './routes';
 
 /**
  * The root table plus the one signed-out route a link may open.
@@ -13,6 +21,21 @@ import type { AuthStackParamList, RootStackParamList } from './routes';
  * table's own shape, not a check someone could forget.
  */
 type LinkableParamList = RootStackParamList & Pick<AuthStackParamList, 'ResetPassword'>;
+
+/**
+ * Each tab's root screen, as the `initialRouteName` of its nested config.
+ *
+ * A link into a tab's inner screen (a doctor, an appointment, a thread)
+ * must open with that tab's root underneath it, or Back from the link has
+ * nowhere to go and `popToTopOnBlur` has no root to return to. React
+ * Navigation's `PathConfig` types the name as `keyof` an empty param list
+ * for these nested tables, so it is passed through here, checked against the
+ * tab's own stack instead: a name that is not one of its screens fails to
+ * compile. `navigation.test.tsx` pins the resolved stacks.
+ */
+function rootOf<Stack extends object>(name: keyof Stack & string): never {
+  return name as never;
+}
 
 /**
  * Deep links.
@@ -66,8 +89,12 @@ const table: LinkingOptions<LinkableParamList> = {
       Booking: 'book',
       Tabs: {
         screens: {
-          HomeTab: { screens: { HomeRoot: 'home' } },
+          HomeTab: {
+            initialRouteName: rootOf<HomeStackParamList>('HomeRoot'),
+            screens: { HomeRoot: 'home' },
+          },
           DiscoverTab: {
+            initialRouteName: rootOf<DiscoverStackParamList>('DiscoverRoot'),
             screens: {
               DiscoverRoot: 'doctors',
               DoctorProfile: 'doctors/:doctorId',
@@ -77,15 +104,18 @@ const table: LinkingOptions<LinkableParamList> = {
             },
           },
           AppointmentsTab: {
+            initialRouteName: rootOf<AppointmentsStackParamList>('AppointmentsRoot'),
             screens: {
               AppointmentsRoot: 'appointments',
               AppointmentDetail: 'appointments/:appointmentId',
             },
           },
           MessagesTab: {
+            initialRouteName: rootOf<MessagesStackParamList>('MessagesRoot'),
             screens: { MessagesRoot: 'messages', Thread: 'messages/:conversationId' },
           },
           ProfileTab: {
+            initialRouteName: rootOf<ProfileStackParamList>('ProfileRoot'),
             screens: {
               ProfileRoot: 'profile',
               HealthRecords: 'records',

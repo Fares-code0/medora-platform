@@ -5,27 +5,35 @@ import { getPreference, setPreference, type DashboardSelectionKey } from '@/serv
 
 /**
  * A user's widget selection on a customizable dashboard: which widgets are on
- * their Overview, in the order they were added. The only place a dashboard
+ * their Overview, in the order they arranged them. The only place a dashboard
  * knows storage exists. Each role's Overview binds it to its own preference
- * key and its own catalogue's id guard.
+ * key, its own catalogue's id guard and its role's default widgets.
  *
- * Empty by default. The Overview is something the user composes, so a first
- * visit shows nothing but the invitation to compose it.
+ * A user who has never saved a layout sees their role's defaults (five per
+ * role, pinned by each catalogue's tests). Nothing is written for them until
+ * they change something, so a later build that revises the defaults reaches
+ * every user who never customized, and a user who did keeps their own. A user
+ * who removed every widget stored an empty list, which is respected: their
+ * Overview stays empty rather than refilling itself with the defaults.
  *
- * Reads are not trusted wholesale. Anything that is not an array yields the
- * empty default (getPreference already returns null for corrupt JSON), an id
- * this build no longer ships is dropped rather than rendered as a hole, and a
- * duplicate collapses to its first position — so a value written by an older
- * or newer build still produces a valid selection.
+ * Reads are not trusted wholesale. A missing or unreadable value yields the
+ * defaults (getPreference returns null for corrupt JSON); anything else that
+ * is not an array yields the empty list; an id this build no longer ships is
+ * dropped rather than rendered as a hole, and a duplicate collapses to its
+ * first position — so a value written by an older or newer build still
+ * produces a valid selection.
  *
  * Namespaced per user through `user?.id`, so one account never reads
  * another's selection. It survives logout (`clearUserPreferences` keeps it),
  * a refresh and a browser restart, and a returning user's Overview opens on
  * the widgets they left. The read is synchronous and storage is written only
- * by a user's own change, so the empty default shown before anything is read
- * can never overwrite a saved selection. Persistence is this browser only;
+ * by a user's own change, so the defaults shown before anything is read can
+ * never overwrite a saved selection. Persistence is this browser only;
  * following a user across devices needs a server-side preference, which does
- * not exist yet.
+ * not exist yet (`user_interface_preferences` has no column for it).
+ *
+ * The selection holds layout only — widget ids and their order — never the
+ * business data a widget shows. Removing a widget removes nothing else.
  */
 function sanitize<TId extends string>(
   stored: unknown,
@@ -37,6 +45,18 @@ function sanitize<TId extends string>(
     if (isId(value)) seen.add(value);
   }
   return [...seen];
+}
+
+function read<TId extends string>(
+  key: DashboardSelectionKey,
+  userId: string | undefined,
+  isId: (value: unknown) => value is TId,
+  defaults: readonly TId[],
+): readonly TId[] {
+  const stored = getPreference(key, userId);
+  // Never saved: the role's defaults, as a fresh array so the selection
+  // never aliases the catalogue's constant.
+  return stored === null ? sanitize(defaults, isId) : sanitize(stored, isId);
 }
 
 export interface DashboardWidgetSelection<TId extends string> {
@@ -57,11 +77,17 @@ export interface DashboardWidgetSelection<TId extends string> {
    * failed save is never reported as a saved one.
    */
   readonly replace: (ids: readonly TId[]) => boolean;
+  /** The role's default widgets, in their default order. */
+  readonly defaults: readonly TId[];
 }
+
+/** One shared empty list, so an omitted `defaults` is stable across renders. */
+const NO_DEFAULTS: readonly never[] = [];
 
 export function useDashboardWidgetSelection<TId extends string>(
   key: DashboardSelectionKey,
   isId: (value: unknown) => value is TId,
+  defaults: readonly TId[] = NO_DEFAULTS,
 ): DashboardWidgetSelection<TId> {
   const { user } = useAuth();
   const userId = user?.id;
@@ -76,10 +102,10 @@ export function useDashboardWidgetSelection<TId extends string>(
    */
   const [state, setState] = useState(() => ({
     userId,
-    ids: sanitize(getPreference(key, userId), isId),
+    ids: read(key, userId, isId, defaults),
   }));
   if (state.userId !== userId) {
-    setState({ userId, ids: sanitize(getPreference(key, userId), isId) });
+    setState({ userId, ids: read(key, userId, isId, defaults) });
   }
 
   const update = useCallback(
@@ -137,5 +163,5 @@ export function useDashboardWidgetSelection<TId extends string>(
   const activeIds = state.ids;
   const isActive = useCallback((id: TId) => activeIds.includes(id), [activeIds]);
 
-  return { activeIds, isActive, add, remove, restore, clear, replace };
+  return { activeIds, isActive, add, remove, restore, clear, replace, defaults };
 }

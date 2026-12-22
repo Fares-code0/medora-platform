@@ -244,7 +244,7 @@ describe('Tests screen', () => {
     fireEvent.press(await screen.findByTestId('not-linked-action'));
     expect(mockNavigate).toHaveBeenCalledWith('Tabs', {
       screen: 'ProfileTab',
-      params: { screen: 'LinkRecord' },
+      params: { screen: 'LinkRecord', initial: false },
     });
   });
 });

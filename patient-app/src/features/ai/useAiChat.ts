@@ -55,15 +55,29 @@ export interface AiChat {
   readonly conversationId: string | undefined;
   /** How many replies have finished this session; drives the "reply arrived" announcement. */
   readonly completedReplies: number;
-  /** False if a turn is already running or the text is empty. */
+  /**
+   * False if a turn is already running, the text is empty, or the turn was
+   * cancelled before the message was handed over.
+   */
   readonly send: (content: string) => Promise<boolean>;
   readonly retry: () => void;
+  /** True while a turn is running; read at the moment of a press, before anything is cleared. */
+  readonly isBusy: () => boolean;
   /**
    * Replaces the transcript with a fetched one, once, before anything is
    * sent. `again` allows a later replacement (the reply of a resumed
    * conversation that was still being written) — never while a turn runs.
    */
   readonly hydrate: (messages: readonly AiMessage[], again?: boolean) => void;
+}
+
+/** The server answered with an error status, so it did not take the message. */
+function refusedByServer(error: unknown): boolean {
+  if (!isApiError(error)) return false;
+  if (error.kind === 'network' || error.kind === 'timeout' || error.kind === 'cancelled') {
+    return false;
+  }
+  return error.kind !== 'server' || error.status !== undefined;
 }
 
 const FAILED_STATUSES = new Set(['FAILED', 'ERROR', 'failed', 'error']);
@@ -128,6 +142,13 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         at: new Date().toISOString(),
       };
 
+      // Whether the message has been handed to `sendMessage`. A detached
+      // turn that fails before that point did not take the patient's words
+      // anywhere, so it does not report them as accepted (the draft stays).
+      let started = false;
+      // Whether the stream has delivered anything: past that point the
+      // message was certainly taken.
+      let heard = false;
       // State is written only while the screen is there AND the turn has
       // not been ended; a detached turn still reads its stream to the end.
       const alive = () => mounted.current && !abort.signal.aborted;
@@ -155,7 +176,9 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
       };
       const endedByAbort = () => {
         recover();
-        return !mounted.current || controller.current !== abort;
+        // Mounted: the text went back to the composer. Detached or replaced:
+        // only a message that was already handed over counts as accepted.
+        return recovered ? false : started;
       };
       // At the moment of the abort itself, not when the stream next yields:
       // a stream that does not react to the signal must not keep the
@@ -180,6 +203,7 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
           if (alive()) setConversationId(id);
           void queryClient.invalidateQueries({ queryKey: aiKeys.lists() });
         }
+        started = true;
 
         let body = '';
         let escalated = false;
@@ -204,6 +228,7 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
 
         for await (const event of aiService.sendMessage(id, content, abort.signal, locale)) {
           if (abort.signal.aborted) return endedByAbort();
+          heard = true;
           if (event.type === 'delta') {
             body += event.text;
             if (alive()) setTurn('responding');
@@ -241,7 +266,15 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
         return true;
       } catch (caught) {
         if (abort.signal.aborted) return endedByAbort();
-        if (isCancelled(caught) || !mounted.current) return true;
+        if (isCancelled(caught)) return started;
+        // Detached, with a real failure: if the server answered with a
+        // refusal (an HTTP error status) the text was not taken and the
+        // caller puts it back. A network drop or timeout after the request
+        // went out may have been stored already, so it counts as handed
+        // over: restoring it could send the same question twice. If the
+        // message never reached `sendMessage` (the conversation could not
+        // be created), nothing was sent and the text is always given back.
+        if (!mounted.current) return started && (heard || !refusedByServer(caught));
         setError(caught);
         if (isAssistantUnavailable(caught)) {
           dropUnsent();
@@ -285,5 +318,17 @@ export function useAiChat(mode: AiMode, initialConversationId?: string): AiChat 
     void run(text);
   }, [run]);
 
-  return { messages, turn, error, conversationId, completedReplies, send: run, retry, hydrate };
+  const isBusy = useCallback(() => busy.current, []);
+
+  return {
+    messages,
+    turn,
+    error,
+    conversationId,
+    completedReplies,
+    send: run,
+    retry,
+    isBusy,
+    hydrate,
+  };
 }
