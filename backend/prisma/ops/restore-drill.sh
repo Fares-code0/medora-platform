@@ -62,6 +62,8 @@ for arg in ${PREFLIGHT_ARGS:-}; do
     *) tls_refuse "PREFLIGHT_ARGS may only hold psql variables (-v name=value)." ;;
   esac
 done
+# A trailing -v would swallow the preflight's own -f, and nothing would be checked.
+[ -z "$expect_variable" ] || tls_refuse "PREFLIGHT_ARGS ends with -v but no name=value."
 
 mkdir -p "$OUT"
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$OUT/drill.log"; }

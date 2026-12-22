@@ -94,6 +94,7 @@ describe('restore-drill.sh', () => {
     ['a connection string as SRC_DB', { SRC_DB: 'host=db.example.test password=pw-SECRET' }, 'plain database names'],
     ['a URL as DST_DB', { DST_DB: 'postgresql://u:pw-SECRET@db.example.test' }, 'plain database names'],
     ['a host in PREFLIGHT_ARGS', { PREFLIGHT_ARGS: '-v target_major=19 -h db.example.test' }, 'PREFLIGHT_ARGS may only hold'],
+    ['a PREFLIGHT_ARGS ending in a bare -v', { PREFLIGHT_ARGS: '-v target_major=19 -v' }, 'PREFLIGHT_ARGS ends with -v'],
   ] as [string, Record<string, string>, string][])('refuses %s before any tool runs', (_case, vars, message) => {
     const result = drill(Object.fromEntries(Object.entries(vars).map(([k, v]) => [k, v === '@CA' ? ca : v])));
     expectRefused(result, message);
