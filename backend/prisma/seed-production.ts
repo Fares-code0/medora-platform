@@ -2,6 +2,7 @@ import 'dotenv/config';
 
 import { PrismaPg } from '@prisma/adapter-pg';
 
+import { databaseScriptConnection } from '../src/config/database-tls';
 import { PrismaClient } from '../src/generated/prisma/client';
 
 import { describeBust, invalidateReferenceCache } from './seed/cache-bust';
@@ -22,7 +23,9 @@ if (connectionString === undefined || connectionString.length === 0) {
   throw new Error('DATABASE_URL is not set');
 }
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString, options: '-c TimeZone=UTC', application_name: 'medora-seed' }) });
+// The application's TLS policy (#395): refuses here, before connecting, when it is not met.
+const tls = databaseScriptConnection(process.env, connectionString);
+const prisma = new PrismaClient({ adapter: new PrismaPg({ ...tls, options: '-c TimeZone=UTC', application_name: 'medora-seed' }) });
 
 async function run(): Promise<void> {
   await prisma.$connect();
