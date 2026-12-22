@@ -2,6 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import 'dotenv/config';
 
 import { ConfigService } from '../src/config/config.service';
+import { databaseScriptConnection } from '../src/config/database-tls';
 import { loadEnv } from '../src/config/env';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { PasswordService } from '../src/modules/auth/services/password.service';
@@ -77,7 +78,9 @@ if (process.env['APP_ENV'] === 'production') {
   throw new Error('Refusing to seed a production database (APP_ENV=production)');
 }
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString, options: '-c TimeZone=UTC', application_name: 'medora-seed' }) });
+// The application's TLS policy (#395): refuses here, before connecting, when it is not met.
+const tls = databaseScriptConnection(process.env, connectionString);
+const prisma = new PrismaClient({ adapter: new PrismaPg({ ...tls, options: '-c TimeZone=UTC', application_name: 'medora-seed' }) });
 
 async function seed(): Promise<void> {
   // Connect before doing anything, so a wrong `DATABASE_URL` fails here

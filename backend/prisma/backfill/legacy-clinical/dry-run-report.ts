@@ -15,6 +15,8 @@
  *   NODE_ENV=production also without `MEDORA_LEGACY_DRY_RUN_AUTHORIZED=<owner
  *   authorisation reference>` (recorded in the report). The import itself is a
  *   separate, still-blocked step (docs/multi-hospital/LEGACY_IMPORT_VALIDATION.md).
+ * - The connection follows the application's TLS policy (#395): in production
+ *   and staging it needs DATABASE_SSL_MODE=verify-full and DATABASE_SSL_CA_FILE.
  * - Requires migrations 20261205145000 and 20261206170000 (it checks).
  *
  * Rules and reason codes: `RULES` below (mirrors the SQL in migration
@@ -26,6 +28,8 @@ import 'dotenv/config';
 import { writeFileSync } from 'node:fs';
 
 import { Client } from 'pg';
+
+import { databaseScriptConnection } from '../../../src/config/database-tls';
 
 export type Effect = 'reject' | 'hold' | 'warn';
 export type Section = 'missing_patient' | 'validation' | 'duplicate' | 'conflict' | 'informational';
@@ -554,14 +558,20 @@ export function assertAcknowledged(env: NodeJS.ProcessEnv): string | null {
 async function main(): Promise<void> {
   const authorization = assertAcknowledged(process.env);
   const cli = parseArgs(process.argv.slice(2));
-  const raw = process.env['LEGACY_DRY_RUN_DATABASE_URL'] ?? process.env['DATABASE_URL'];
+  const name =
+    process.env['LEGACY_DRY_RUN_DATABASE_URL'] === undefined
+      ? 'DATABASE_URL'
+      : 'LEGACY_DRY_RUN_DATABASE_URL';
+  const raw = process.env[name];
   if (raw === undefined || raw === '')
     throw new Error(
       'Set DATABASE_URL (or LEGACY_DRY_RUN_DATABASE_URL), an owner/maintenance role.',
     );
-  const url = new URL(raw);
+  // The application's TLS policy (#395): refuses here, before connecting, when it is not met.
+  const tls = databaseScriptConnection(process.env, raw, name);
+  const url = new URL(tls.connectionString);
   url.searchParams.delete('schema');
-  const client = new Client({ connectionString: url.toString() });
+  const client = new Client({ ...tls, connectionString: url.toString() });
   await client.connect();
   try {
     const report = await buildReport(client, {

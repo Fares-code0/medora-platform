@@ -594,7 +594,7 @@ set in production.
 
 ## 5. Database transport TLS (#342)
 
-Every PostgreSQL connection is encrypted and verified in production and staging, under **one policy**: the application pool, the audit-retention CLI, the re-encryption lock **and the Prisma CLI that runs migrations** (`db:deploy`, `db:status`, `db:check`).
+Every PostgreSQL connection is encrypted and verified in production and staging, under **one policy**: the application pool, the audit-retention CLI, the re-encryption lock, **the Prisma CLI that runs migrations** (`db:deploy`, `db:status`, `db:check`) and the scripts that open their own connection (`db:seed:production`, `db:seed`, `legacy:dry-run`, `db:backfill:dry-run`; #395). The exceptions are listed at the end of this section.
 
 | Variable | Production / staging | Local / CI |
 |---|---|---|
@@ -644,6 +644,19 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     APP_ENV=production DATABASE_SSL_MODE=verify-full DATABASE_SSL_CA_FILE=/run/secrets/medora-db-ca.pem       DATABASE_URL='postgresql://<owner>@<host>:5432/<db>?schema=public'       PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm run db:deploy
     ```
   - **A CLI failure** is `P1011 Error opening a TLS connection: …` (untrusted certificate, host mismatch), or a `DatabaseTlsError` naming the setting. Neither ever shows the URL or the password.
+- **Standalone scripts (#395):** the four scripts above apply the same refusal rules before they connect, then connect as the application does.
+  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them, though not for the application or the Prisma CLI.
+  - An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused.
+  - With neither set, or with `APP_ENV=development` from a local `.env`, a script cannot know the target is production and uses `DATABASE_SSL_MODE` as given (`disable` by default). Always export `APP_ENV`.
+
+    ```bash
+    APP_ENV=production DATABASE_SSL_MODE=verify-full DATABASE_SSL_CA_FILE=/run/secrets/medora-db-ca.pem \
+      DATABASE_URL='postgresql://<owner>@<host>:5432/<db>?schema=public' REDIS_URL='<the deployment Redis>' \
+      npm run db:seed:production
+    ```
+- **Not covered by these variables:**
+  - `psql` and `pg_dump`, including `prisma/ops/restore-drill.sh`, `prisma/roles/verify-patient-scope-deploy.sh` and the `psql` commands in the runbooks. libpq does not verify the server by default: export `PGSSLMODE=verify-full` and `PGSSLROOTCERT=<CA>` first, and keep `sslmode` out of the URL, which would override them.
+  - `db:dictionary`, `db:seed:multihospital` and `perf/dataset/generate.ts`, which are for disposable databases only. Never point them at staging or production.
 
 ## Evidence
 
