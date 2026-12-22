@@ -29,6 +29,7 @@ import {
 import { AuditRetentionCliModule } from '../src/cli/audit-retention.module';
 import { resetEnvForTesting } from '../src/config/env';
 
+import { type ClusterRoleWindow, openClusterRoleWindow } from './support/cluster-role-window';
 import { createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import { contextStatement } from './support/context-key';
@@ -574,6 +575,10 @@ describe('the audit maintenance role and the retention command (H1)', () => {
   );
   let maintenance: Client;
   let isolated: IsolatedDatabase | undefined;
+  // `medora_audit_maintenance` is a fixed, cluster-wide name, and two migrations grant to it in any
+  // database migrated while it exists: no isolated database is migrated while this block holds it
+  // (test/support/cluster-role-window.ts), or its DROP ROLE would fail on their grants.
+  let window: ClusterRoleWindow | undefined;
 
   function urlFor(base: string, user: string, secret: string): string {
     const url = new URL(base);
@@ -599,25 +604,48 @@ describe('the audit maintenance role and the retention command (H1)', () => {
   }
 
   beforeAll(async () => {
+    // Created before the window opens: inside it, its migration would wait for this block itself. It
+    // receives this block's grants from the template, in the last case.
+    isolated = await createIsolatedDatabase(OWNER_URL, 'auditret');
+    window = await openClusterRoleWindow(OWNER_URL);
     await withRoleProvisioningLock(owner, async () => {
       await applyRoleStatement(owner, template);
       await owner.query(`ALTER ROLE ${login} LOGIN PASSWORD '${password}'`);
     });
     maintenance = new Client({ connectionString: urlFor(OWNER_URL, login, password) });
     await maintenance.connect();
-  });
+  }, 300_000);
 
   afterAll(async () => {
-    await maintenance.end();
-    await isolated?.drop();
-    await owner.query(`DROP TABLE IF EXISTS ${PAST_NAME}`);
-    await withRoleProvisioningLock(owner, async () => {
-      await applyRoleStatement(owner, `DROP OWNED BY ${login}`);
-      await owner.query(`DROP ROLE ${login}`);
-      await applyRoleStatement(owner, 'DROP OWNED BY medora_audit_maintenance');
-      await owner.query('DROP ROLE medora_audit_maintenance');
-    });
-  });
+    // Every step runs even when an earlier one failed (a beforeAll that stopped half-way leaves
+    // some of these undone), and every failure is reported. The window is closed last, after the
+    // fixed-name role is gone, and also when dropping it failed: that failure is reported here
+    // rather than again as a lock timeout in another file.
+    const errors: unknown[] = [];
+    const step = async (work: () => Promise<unknown>): Promise<void> => {
+      try {
+        await work();
+      } catch (error) {
+        errors.push(error);
+      }
+    };
+    await step(() => maintenance.end());
+    await step(async () => isolated?.drop());
+    await step(() => owner.query(`DROP TABLE IF EXISTS ${PAST_NAME}`));
+    await step(() =>
+      withRoleProvisioningLock(owner, async () => {
+        for (const role of [login, 'medora_audit_maintenance']) {
+          const exists = await owner.query<{ e: boolean }>('SELECT to_regrole($1) IS NOT NULL AS e', [role]);
+          if (exists.rows[0]?.e !== true) continue;
+          await applyRoleStatement(owner, `DROP OWNED BY ${role}`);
+          await owner.query(`DROP ROLE ${role}`);
+        }
+      }),
+    );
+    await step(async () => window?.close());
+    if (errors.length === 1) throw errors[0];
+    if (errors.length > 1) throw new AggregateError(errors, 'H1 teardown failed in more than one step');
+  }, 120_000);
 
   it('is a restricted role entitled to retention, holding nothing but the retention setting and the two partition functions', async () => {
     const facts = await owner.query<{ s: boolean; b: boolean }>(
@@ -725,7 +753,7 @@ describe('the audit maintenance role and the retention command (H1)', () => {
   it(
     'runs retention end to end as the maintenance role, with no startup work touching anything else (isolated database)',
     async () => {
-      isolated = await createIsolatedDatabase(OWNER_URL, 'auditret');
+      if (isolated === undefined) throw new Error('The isolated database of this block was not created.');
       const isolatedOwner = new Client({ connectionString: isolated.url.replace(/\?.*$/, '') });
       await isolatedOwner.connect();
       try {

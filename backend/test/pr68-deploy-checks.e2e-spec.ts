@@ -31,6 +31,7 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { withMigrationGate } from './support/cluster-role-window';
 
 const BACKEND = join(__dirname, '..');
 const MIGRATIONS = join(BACKEND, 'prisma/migrations');
@@ -151,16 +152,18 @@ beforeAll(async () => {
     await admin.query(`CREATE DATABASE "${DB_FULL}"`);
   });
 
+  // Gated (#257): these migrations, run while the H1 cluster-role window is
+  // open would grant to its fixed-name role (support/cluster-role-window.ts).
   pre = new Client({ connectionString: withDatabase(sharedUrl, DB_PRE) });
   pre.on('notice', (n) => notices.push(n.message ?? ''));
   await pre.connect();
   ownerRole = await superuserOwner(pre);
-  await migrate(pre, (name) => name <= R14_LAST_BEFORE);
+  await withMigrationGate(sharedUrl, () => migrate(pre, (name) => name <= R14_LAST_BEFORE));
 
   full = new Client({ connectionString: withDatabase(sharedUrl, DB_FULL) });
   full.on('notice', (n) => notices.push(n.message ?? ''));
   await full.connect();
-  await migrate(full, () => true);
+  await withMigrationGate(sharedUrl, () => migrate(full, () => true));
   await withRoleProvisioningLock(full, async () => {
     await applyRoleStatement(
       full,
