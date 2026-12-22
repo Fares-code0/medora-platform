@@ -9,6 +9,8 @@ import {
   readString,
 } from '@/api/http';
 
+import type { OperationalListQuery } from '../rooms/rooms';
+
 /**
  * Announcements over HTTP — API §18 (M23.5),
  * `backend/src/modules/administration/controllers/administration.controller.ts`.
@@ -64,7 +66,7 @@ export interface NewAnnouncement {
 export type AnnouncementChanges = Partial<NewAnnouncement & { readonly archived: boolean }>;
 
 export interface AnnouncementsService {
-  list(): Promise<readonly LiveAnnouncement[]>;
+  list(query?: OperationalListQuery): Promise<readonly LiveAnnouncement[]>;
   create(draft: NewAnnouncement): Promise<LiveAnnouncement>;
   update(id: string, changes: AnnouncementChanges): Promise<LiveAnnouncement>;
 }
@@ -97,14 +99,23 @@ export function toAnnouncementRow(body: unknown): LiveAnnouncement {
 const PATH = '/administration/announcements';
 
 export const httpAnnouncementsService: AnnouncementsService = {
-  list: async () => toAnnouncements(await apiClient.get(PATH, { includeExpired: 'true' })),
+  list: async (query = {}) =>
+    toAnnouncements(
+      await apiClient.get(PATH, {
+        includeExpired: 'true',
+        ...(query.hospitalId === undefined ? {} : { hospitalId: query.hospitalId }),
+      }),
+    ),
   create: async (draft) => toAnnouncementRow(await apiClient.post(PATH, draft)),
   update: async (id, changes) =>
     toAnnouncementRow(await apiClient.patch(`${PATH}/${encodeURIComponent(id)}`, changes)),
 };
 
 export const announcementKeys = {
+  /** Prefix of every announcements list; invalidating it refreshes each filter. */
   list: ['admin', 'announcements', 'live'] as const,
+  filtered: (hospitalId: string | null) =>
+    ['admin', 'announcements', 'live', hospitalId ?? 'all'] as const,
 };
 
 /** True once the notice's expiry has passed — the server stops serving it as active. */

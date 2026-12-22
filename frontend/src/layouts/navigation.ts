@@ -687,6 +687,41 @@ export const hospitalAdminNavigation: NavigationConfig = {
         },
         {
           /*
+           * Shifts, working week, holidays, announcements, policies (#120):
+           * hospital-owned since #261 (D-02). Like rooms, the API asks only
+           * for the admin role in the hospital scope.
+           */
+          id: 'shifts',
+          labelKey: 'nav.shifts',
+          icon: CalendarRange,
+          path: routes.hospitalAdmin.shifts,
+        },
+        {
+          id: 'schedule',
+          labelKey: 'nav.workingSchedule',
+          icon: Clock,
+          path: routes.hospitalAdmin.schedule,
+        },
+        {
+          id: 'holidays',
+          labelKey: 'nav.holidays',
+          icon: CalendarOff,
+          path: routes.hospitalAdmin.holidays,
+        },
+        {
+          id: 'announcements',
+          labelKey: 'nav.announcements',
+          icon: Megaphone,
+          path: routes.hospitalAdmin.announcements,
+        },
+        {
+          id: 'policies',
+          labelKey: 'nav.policies',
+          icon: ScrollText,
+          path: routes.hospitalAdmin.policies,
+        },
+        {
+          /*
            * Queue and waiting room (#120, #122): admin-only writes, all
            * `@HospitalScope()`, so this workspace is where they are made.
            */

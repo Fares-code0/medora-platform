@@ -11,6 +11,7 @@ import { cn } from '@/utils/cn';
 import { AsyncSection, Panel } from '../components/primitives';
 import { SectionShell } from '../components/SectionShell';
 import { adminRefusal } from '../refusal';
+import type { OperationalScope } from '../rooms/rooms';
 
 import {
   BREAK_LABEL_MAX,
@@ -32,6 +33,11 @@ import {
  * re-reads the week, replaces only this day's row and sends all seven, so
  * another administrator's change to the other six days is not undone by a
  * stale copy; a failed save re-reads the week instead of guessing.
+ *
+ * Whose week it is (#261, D-261-06) is the server's decision from the caller,
+ * not something this screen sends: a Hospital Admin reads and saves their own
+ * hospital's (the platform default until the first save), a Platform Admin
+ * the platform-wide default. `scope` only words that.
  */
 
 const DAY_KEY: Record<Weekday, MessageKey> = {
@@ -59,7 +65,7 @@ function without<T>(
   return copy;
 }
 
-export function LiveScheduleSection() {
+export function LiveScheduleSection({ scope }: { scope: OperationalScope }) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
@@ -134,11 +140,18 @@ export function LiveScheduleSection() {
         error={query.error}
         onRetry={() => void query.refetch()}
       >
+        <p className="mb-4 text-caption text-text-secondary">
+          {t(
+            scope === 'hospital'
+              ? 'admin.schedule.scope.hospital'
+              : 'admin.schedule.scope.platform',
+          )}
+        </p>
         <Panel
           title={t('admin.schedule.panel.title')}
           description={t('admin.schedule.panel.description')}
         >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {(query.data ?? []).map((row) => {
               const draft = drafts[row.day];
               const shown = draft ?? row;

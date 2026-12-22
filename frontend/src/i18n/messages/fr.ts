@@ -972,7 +972,8 @@ export const fr: PartialMessages = {
   'admin.shifts.empty.filtered': 'Aucune garde ne correspond à ces filtres.',
   'admin.shifts.planner.title': 'Planning hebdomadaire',
   'admin.shifts.planner.description': 'Affectations de toute l’équipe',
-  'admin.shifts.readOnlyNote': 'Une affectation ne peut pas être modifiée sur place. Pour changer ses jours, supprimez-la puis attribuez-la de nouveau.',
+  'admin.shifts.readOnlyNote':
+    'Les jours d’une affectation ne peuvent pas être modifiés ensuite, et une garde supprimée ne peut pas être réattribuée à la même personne avec le même type. Vérifiez les jours avant d’attribuer.',
   'admin.shifts.column.member': 'Membre de l’équipe',
   'admin.shifts.column.actions': 'Actions',
   'admin.shifts.staff.unknown': 'Membre inconnu',
@@ -987,7 +988,8 @@ export const fr: PartialMessages = {
   'admin.shifts.error.staffRequired': 'Choisissez un membre de l’équipe.',
   'admin.shifts.error.daysRequired': 'Sélectionnez au moins un jour.',
   'admin.shifts.delete.title': 'Retirer cette garde de {name} ?',
-  'admin.shifts.delete.description': 'Ses autres affectations ne sont pas modifiées.',
+  'admin.shifts.delete.description':
+    'Ses autres affectations ne sont pas modifiées. Ce type de garde ne pourra plus lui être attribué dans cet hôpital.',
   'admin.shifts.delete.confirm': 'Retirer la garde',
   'admin.shifts.toast.assigned': 'Garde attribuée à {name}',
   'admin.shifts.toast.removed': 'Garde retirée',

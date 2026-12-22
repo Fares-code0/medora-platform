@@ -12,7 +12,9 @@ import { cn } from '@/utils/cn';
 import { ANNOUNCEMENT_PRIORITY_VARIANT } from '../administration.meta';
 import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
+import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
+import type { OperationalScope } from '../rooms/rooms';
 
 import {
   ANNOUNCEMENT_PRIORITIES,
@@ -35,6 +37,15 @@ import {
  * there is no author on an announcement, so none is shown — and that the
  * server is the authority on every write: a refusal (403, 409, 422) is
  * reported in its own words and the drawer stays open with what was typed.
+ *
+ * Announcements are hospital-owned (#261, D-02), so the board has two scopes:
+ * - `hospital` (the Hospital Admin workspace): the hospital's own notices,
+ *   with every write above. The server assigns the hospital; nothing here
+ *   sends one.
+ * - `platform` (`/admin`): read-only. A Platform Admin may read every
+ *   hospital's notices but every write answers 403, so no write control is
+ *   offered. The rows carry no hospital; the hospital filter (`?hospitalId=`)
+ *   narrows the list to one.
  */
 
 const PRIORITY_KEY: Record<LiveAnnouncementPriority, MessageKey> = {
@@ -62,18 +73,21 @@ const FILTERS: readonly { value: Filter; labelKey: MessageKey }[] = [
   { value: 'all', labelKey: 'admin.announcements.filter.all' },
 ];
 
-export function LiveAnnouncementsSection() {
+export function LiveAnnouncementsSection({ scope }: { scope: OperationalScope }) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const canWrite = scope === 'hospital';
+  const [hospitalId, setHospitalId] = useState<string | null>(null);
+  const listKey = announcementKeys.filtered(hospitalId);
 
   const query = useQuery({
-    queryKey: announcementKeys.list,
-    queryFn: () => service.list(),
+    queryKey: listKey,
+    queryFn: () => service.list(hospitalId === null ? {} : { hospitalId }),
   });
 
   const store = (next: LiveAnnouncement, replace: boolean) =>
-    queryClient.setQueryData<readonly LiveAnnouncement[]>(announcementKeys.list, (current) => {
+    queryClient.setQueryData<readonly LiveAnnouncement[]>(listKey, (current) => {
       const rows = current ?? [];
       return replace ? rows.map((row) => (row.id === next.id ? next : row)) : [next, ...rows];
     });
@@ -216,12 +230,15 @@ export function LiveAnnouncementsSection() {
     <SectionShell
       slug="announcements"
       actions={
-        <Button leadingIcon={Plus} onClick={openCreate}>
-          {t('admin.announcements.new')}
-        </Button>
+        canWrite ? (
+          <Button leadingIcon={Plus} onClick={openCreate}>
+            {t('admin.announcements.new')}
+          </Button>
+        ) : undefined
       }
       toolbar={
         <>
+          {canWrite ? null : <PlatformHospitalFilter value={hospitalId} onChange={setHospitalId} />}
           <ToolbarGrow>
             <SearchInput
               value={search}
@@ -247,6 +264,11 @@ export function LiveAnnouncementsSection() {
         error={query.error}
         onRetry={() => void query.refetch()}
       >
+        {canWrite ? null : (
+          <p className="mb-4 text-caption text-text-secondary">
+            {t('admin.announcements.platformReadOnly')}
+          </p>
+        )}
         {visible.length === 0 ? (
           <p className="rounded-surface border border-dashed border-border px-4 py-10 text-center text-body-sm text-text-secondary">
             {t(
@@ -305,55 +327,57 @@ export function LiveAnnouncementsSection() {
                     ) : null}
                   </div>
 
-                  <div className="flex flex-wrap gap-2 border-t border-border pt-3">
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      leadingIcon={item.pinned ? PinOff : Pin}
-                      onClick={() =>
-                        change(
-                          item,
-                          { pinned: !item.pinned },
-                          item.pinned
-                            ? 'admin.announcements.toast.unpinned'
-                            : 'admin.announcements.toast.pinned',
-                        )
-                      }
-                      disabled={item.archived || update.isPending}
-                    >
-                      {t(item.pinned ? 'admin.announcements.unpin' : 'admin.announcements.pin')}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      leadingIcon={Pencil}
-                      onClick={() => openEdit(item)}
-                    >
-                      {t('admin.announcements.edit')}
-                    </Button>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      leadingIcon={item.archived ? ArchiveRestore : Archive}
-                      onClick={() =>
-                        change(
-                          item,
-                          // Archiving also unpins, as the demo screen does.
-                          { archived: !item.archived, pinned: false },
+                  {canWrite ? (
+                    <div className="flex flex-wrap gap-2 border-t border-border pt-3">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        leadingIcon={item.pinned ? PinOff : Pin}
+                        onClick={() =>
+                          change(
+                            item,
+                            { pinned: !item.pinned },
+                            item.pinned
+                              ? 'admin.announcements.toast.unpinned'
+                              : 'admin.announcements.toast.pinned',
+                          )
+                        }
+                        disabled={item.archived || update.isPending}
+                      >
+                        {t(item.pinned ? 'admin.announcements.unpin' : 'admin.announcements.pin')}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        leadingIcon={Pencil}
+                        onClick={() => openEdit(item)}
+                      >
+                        {t('admin.announcements.edit')}
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        leadingIcon={item.archived ? ArchiveRestore : Archive}
+                        onClick={() =>
+                          change(
+                            item,
+                            // Archiving also unpins, as the demo screen does.
+                            { archived: !item.archived, pinned: false },
+                            item.archived
+                              ? 'admin.announcements.toast.restored'
+                              : 'admin.announcements.toast.archived',
+                          )
+                        }
+                        disabled={update.isPending}
+                      >
+                        {t(
                           item.archived
-                            ? 'admin.announcements.toast.restored'
-                            : 'admin.announcements.toast.archived',
-                        )
-                      }
-                      disabled={update.isPending}
-                    >
-                      {t(
-                        item.archived
-                          ? 'admin.announcements.restore'
-                          : 'admin.announcements.archive',
-                      )}
-                    </Button>
-                  </div>
+                            ? 'admin.announcements.restore'
+                            : 'admin.announcements.archive',
+                        )}
+                      </Button>
+                    </div>
+                  ) : null}
                 </li>
               );
             })}

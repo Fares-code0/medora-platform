@@ -2625,6 +2625,8 @@ export const ar: Messages = {
   'admin.announcements.filter.pinned': 'المثبّتة',
   'admin.announcements.filter.archived': 'المؤرشفة',
   'admin.announcements.filter.all': 'الكل',
+  'admin.announcements.platformReadOnly':
+    'للعرض فقط. الإعلانات تابعة لمستشفى، ولا ينشرها أو يغيّرها إلا مسؤول ذلك المستشفى. لا تُظهر الإعلانات مستشفاها؛ صفِّ حسب المستشفى لعرض إعلانات مستشفى واحد.',
   'admin.announcements.new': 'إعلان جديد',
   'admin.announcements.empty.none': 'لم يُنشر أي إعلان بعد.',
   'admin.announcements.empty.filtered': 'لا توجد إعلانات تطابق هذه التصفية.',
@@ -2717,6 +2719,8 @@ export const ar: Messages = {
   'admin.holidays.kind.public': 'رسمية',
   'admin.holidays.kind.clinic': 'العيادة',
   'admin.holidays.new': 'إضافة عطلة',
+  'admin.holidays.platformReadOnly':
+    'للعرض فقط. العطلات تابعة لمستشفى، ولا يضيفها أو يزيلها إلا مسؤول ذلك المستشفى. لا تُظهر العطلات مستشفاها؛ صفِّ حسب المستشفى لعرض عطلات مستشفى واحد. لا تظهر العطلات القديمة غير المرتبطة بمستشفى إلا عند عرض كل المستشفيات.',
   'admin.holidays.empty.none': 'لم تتم إضافة أي عطلة بعد.',
   'admin.holidays.empty.filtered': 'لا توجد عطلات تطابق هذه التصفية.',
   'admin.holidays.recurring': 'تتكرر كل عام',
@@ -2744,6 +2748,8 @@ export const ar: Messages = {
   'admin.policies.search.label': 'البحث في السياسات',
   'admin.policies.filter.label': 'التصفية حسب الفئة',
   'admin.policies.filter.all': 'كل الفئات',
+  'admin.policies.platformReadOnly':
+    'للعرض فقط. السياسات تابعة لمستشفى، ولا ينشرها أو يعدّلها أو يُلغيها إلا مسؤول ذلك المستشفى. لا تُظهر السياسات مستشفاها؛ صفِّ حسب المستشفى لعرض سياسات مستشفى واحد.',
   'admin.policies.new': 'نشر سياسة',
   'admin.policies.empty.none': 'لم تُنشر أي سياسة بعد.',
   'admin.policies.empty.filtered': 'لا توجد سياسات تطابق هذه التصفية.',
@@ -2900,10 +2906,23 @@ export const ar: Messages = {
   'admin.shifts.empty.filtered': 'لا توجد مناوبات تطابق هذه المرشحات.',
   'admin.shifts.planner.title': 'المخطط الأسبوعي',
   'admin.shifts.planner.description': 'الإسنادات على مستوى الفريق',
-  'admin.shifts.readOnlyNote': 'لا يمكن تعديل الإسناد في مكانه. لتغيير أيامه، أزله ثم أسنده من جديد.',
+  'admin.shifts.readOnlyNote':
+    'لا يمكن تغيير أيام الإسناد لاحقًا، ولا يمكن إعادة إسناد مناوبة أُزيلت إلى الشخص نفسه بنوع المناوبة نفسه. تحقّق من الأيام قبل الإسناد.',
   'admin.shifts.column.member': 'عضو الفريق',
   'admin.shifts.column.actions': 'الإجراءات',
   'admin.shifts.staff.unknown': 'عضو فريق غير معروف',
+  'admin.shifts.staffFailed':
+    'تعذّر تحميل قائمة موظفي هذا المستشفى، لذا لا يمكن إسناد مناوبات والأسماء غير ظاهرة.',
+  'admin.shifts.namesFailed':
+    'تعذّر تحميل قائمة الموظفين، لذا الأسماء غير ظاهرة.',
+  'admin.shifts.staffRetry':
+    'إعادة تحميل قائمة الموظفين',
+  'admin.shifts.platformReadOnly':
+    'للعرض فقط. المناوبات تابعة لمستشفى، ولا يغيّرها إلا مسؤول ذلك المستشفى. لا تُظهر المناوبات مستشفاها؛ صفِّ حسب المستشفى لعرض جدول مستشفى واحد. لا تظهر المناوبات القديمة غير المرتبطة بمستشفى إلا عند عرض كل المستشفيات.',
+  'admin.shifts.staffUnavailable':
+    'لا يمكن إسناد مناوبات هنا حاليًا: تعذّرت قراءة قائمة موظفي هذا المستشفى بصلاحياتك. لا يزال بإمكانك إزالة المناوبات الحالية.',
+  'admin.shifts.noAssignableStaff':
+    'لا يوجد موظف منتسب حاليًا إلى هذا المستشفى، لذا لا يمكن إسناد أي مناوبة. أضف انتساب موظف من قسم شؤون الموظفين أولًا.',
   'admin.shifts.remove.aria': 'إزالة مناوبة {name}',
   'admin.shifts.drawer.new': 'إسناد مناوبة',
   'admin.shifts.drawer.description': 'اختر الشخص ونوع المناوبة ثم حدّد الأيام.',
@@ -2915,7 +2934,8 @@ export const ar: Messages = {
   'admin.shifts.error.staffRequired': 'اختر عضو فريق.',
   'admin.shifts.error.daysRequired': 'حدّد يومًا واحدًا على الأقل.',
   'admin.shifts.delete.title': 'إزالة هذه المناوبة لـ {name}؟',
-  'admin.shifts.delete.description': 'لا تتأثر إسناداته الأخرى.',
+  'admin.shifts.delete.description':
+    'لا تتأثر إسناداته الأخرى. لا يمكن إسناد نوع المناوبة هذا إليه مرة أخرى في هذا المستشفى.',
   'admin.shifts.delete.confirm': 'إزالة المناوبة',
   'admin.shifts.toast.assigned': 'تم إسناد المناوبة إلى {name}',
   'admin.shifts.toast.removed': 'تمت إزالة المناوبة',
@@ -3080,6 +3100,10 @@ export const ar: Messages = {
   'admin.templates.confirmDelete.confirm': 'حذف القالب',
   'admin.schedule.panel.title': 'هذا الأسبوع',
   'admin.schedule.panel.description': 'ساعات عمل العيادة',
+  'admin.schedule.scope.hospital':
+    'هذا أسبوع العمل الخاص بمستشفاك. يُعرض الأسبوع الافتراضي للمنصة إلى أن تحفظه؛ أول حفظ يحدّد الأيام السبعة كلها لهذا المستشفى، ولا تسري عليه بعد ذلك تغييرات الأسبوع الافتراضي.',
+  'admin.schedule.scope.platform':
+    'هذا هو الأسبوع الافتراضي على مستوى المنصة. يسري على كل مستشفى لم يحفظ أسبوعه الخاص، ويدير مسؤول كل مستشفى أسبوعه.',
   'admin.schedule.day.Mon': 'الاثنين',
   'admin.schedule.day.Tue': 'الثلاثاء',
   'admin.schedule.day.Wed': 'الأربعاء',
