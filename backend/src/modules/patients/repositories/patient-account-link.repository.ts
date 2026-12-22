@@ -343,10 +343,11 @@ export class PatientAccountLinkRepository {
    * to, in one transaction — so the device that held the patient's data
    * loses its access with the link, not at the next token expiry.
    *
-   * The same transaction hard-deletes the account's **personal** assistant
-   * threads (`patient_mode = 'personal'`, ADR-050) and their turns (audit
-   * R-04). A personal thread is owned by the account, not the record, and
-   * its turns were answered from the record being unlinked; kept, they
+   * The same transaction hard-deletes the account's assistant threads that
+   * can hold record data (`patient_mode` `personal` or `unified`, ADR-050)
+   * and their turns (audit R-04). Such a thread is owned by the account, not
+   * the record, and its turns were answered from the record being unlinked
+   * (a unified thread stores no mark of which turns were); kept, they
    * would stay readable and be replayed to the model next to whichever
    * record the account is linked to next. Soft-deleted threads go too —
    * `deleted_at` hides a row from the API, not from the table. General
@@ -403,9 +404,9 @@ export class PatientAccountLinkRepository {
       // R-04. Turns first, explicitly, rather than relying on the
       // `ai_messages` ON DELETE CASCADE alone: the intent reads in the code,
       // and the delete is subject to the same RLS as the parent.
-      const personal = { ownerId: userId, patientMode: 'personal' } as const;
+      const personal = { ownerId: userId, patientMode: { in: ['personal', 'unified'] } };
       await tx.aiMessage.deleteMany({ where: { conversation: personal } });
-      // eslint-disable-next-line local/soft-delete-write-where -- unlinking purges the account's personal AI threads, removed ones included, by design (R-04)
+      // eslint-disable-next-line local/soft-delete-write-where -- unlinking purges the account's personal and unified AI threads, removed ones included, by design (R-04)
       const purged = await tx.aiConversation.deleteMany({ where: personal });
 
       await input.audit(tx, { personalAiThreadsDeleted: purged.count });

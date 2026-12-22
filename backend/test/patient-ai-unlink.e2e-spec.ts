@@ -2,9 +2,9 @@
  * Personal assistant history does not survive an unlink (audit R-04;
  * ADR-048 unlink, ADR-050 personal mode).
  *
- * A personal thread is owned by the account, not the record, and its turns
- * were answered from the record it was linked to. On a staff unlink the
- * account's personal threads and their turns are deleted in the unlink's
+ * A personal or unified thread is owned by the account, not the record, and
+ * its turns were answered from the record it was linked to. On a staff unlink
+ * the account's personal and unified threads and their turns are deleted in the unlink's
  * own transaction, so:
  *
  * - the old thread ids answer 404 and the list no longer shows them;
@@ -58,6 +58,7 @@ const OLD_PLAN = 'OLD-RECORD-PLAN-4411';
 const NEW_PLAN = 'NEW-RECORD-PLAN-5522';
 const OLD_QUESTION = 'OLD-QUESTION-about-my-insurance';
 const OLD_DELETED_QUESTION = 'OLD-QUESTION-in-a-soft-deleted-thread';
+const OLD_UNIFIED_QUESTION = 'OLD-UNIFIED-QUESTION is my insurance still active';
 const GENERAL_QUESTION = 'GENERAL-QUESTION what is HbA1c';
 const OTHER_QUESTION = 'OTHER-PATIENT-QUESTION';
 const NEW_QUESTION = 'NEW-QUESTION after relink';
@@ -89,6 +90,7 @@ let y: Account;
 /** X's threads, created while linked to records[0]. */
 let personal = '';
 let personalSoftDeleted = '';
+let unified = '';
 let general = '';
 /** Y's thread, linked to records[2] throughout. */
 let otherPersonal = '';
@@ -155,7 +157,7 @@ function staffUnlink(record: PatientRecord): request.Test {
   return request(harness.server).delete(`${PREFIX}/patients/${record.publicId}/account-link`).set(as(adminToken));
 }
 
-async function thread(token: string, mode: 'general' | 'personal'): Promise<string> {
+async function thread(token: string, mode: 'general' | 'personal' | 'unified'): Promise<string> {
   const response = await request(harness.server).post(ME_AI).set(as(token)).send({ mode });
   expect(response.status).toBe(201);
   return dataOf<{ id: string }>(response).id;
@@ -262,6 +264,11 @@ describe('R-04: personal assistant history on unlink', () => {
     expect(await send(x.token, personalSoftDeleted, OLD_DELETED_QUESTION)).toBe(200);
     await request(harness.server).delete(`${ME_AI}/${personalSoftDeleted}`).set(as(x.token)).expect(204);
 
+    // A unified thread answers from the record too, so its history is equally at stake.
+    unified = await thread(x.token, 'unified');
+    expect(await send(x.token, unified, OLD_UNIFIED_QUESTION)).toBe(200);
+    expect(calls.at(-1)!.system).toContain(OLD_PLAN);
+
     general = await thread(x.token, 'general');
     expect(await send(x.token, general, GENERAL_QUESTION)).toBe(200);
     // General mode loads no record data: the prompt is built from the locale alone.
@@ -271,7 +278,7 @@ describe('R-04: personal assistant history on unlink', () => {
     otherPersonal = await thread(y.token, 'personal');
     expect(await send(y.token, otherPersonal, OTHER_QUESTION)).toBe(200);
 
-    expect((await threadsOf(x.userId)).map((t) => t.messages)).toEqual([2, 2, 2]);
+    expect((await threadsOf(x.userId)).map((t) => t.messages)).toEqual([2, 2, 2, 2]);
   });
 
   it('a failure inside the unlink rolls everything back: link, sessions and history all intact', async () => {
@@ -289,29 +296,29 @@ describe('R-04: personal assistant history on unlink', () => {
     }
 
     expect((await harness.prisma.patient.findUniqueOrThrow({ where: { id: records[0]!.id } })).userId).toBe(x.userId);
-    expect((await threadsOf(x.userId)).map((t) => t.messages)).toEqual([2, 2, 2]);
+    expect((await threadsOf(x.userId)).map((t) => t.messages)).toEqual([2, 2, 2, 2]);
     await request(harness.server).get(`${ME_AI}/${personal}`).set(as(x.token)).expect(200);
   });
 
-  it('unlink deletes the account’s personal threads and turns (soft-deleted too), keeps general and other patients’, and revokes the sessions', async () => {
+  it('unlink deletes the account’s personal and unified threads and turns (soft-deleted too), keeps general and other patients’, and revokes the sessions', async () => {
     const otherBefore = await threadsOf(y.userId);
 
     const response = await staffUnlink(records[0]!);
     expect(response.status).toBe(200);
     expect(dataOf<{ sessionsRevoked: number }>(response).sessionsRevoked).toBeGreaterThanOrEqual(1);
 
-    // Personal threads and their turns are gone from the table, not hidden.
+    // Personal and unified threads and their turns are gone from the table, not hidden.
     const remaining = await threadsOf(x.userId);
     expect(remaining).toEqual([{ id: general, patientMode: 'general', messages: 2 }]);
     expect(
-      await harness.prisma.aiConversation.count({ where: { id: { in: [personal, personalSoftDeleted] } } }),
+      await harness.prisma.aiConversation.count({ where: { id: { in: [personal, personalSoftDeleted, unified] } } }),
     ).toBe(0);
     expect(
-      await harness.prisma.aiMessage.count({ where: { conversationId: { in: [personal, personalSoftDeleted] } } }),
+      await harness.prisma.aiMessage.count({ where: { conversationId: { in: [personal, personalSoftDeleted, unified] } } }),
     ).toBe(0);
     expect(
       await harness.prisma.aiMessage.count({
-        where: { content: { in: [OLD_QUESTION, OLD_DELETED_QUESTION] } },
+        where: { content: { in: [OLD_QUESTION, OLD_DELETED_QUESTION, OLD_UNIFIED_QUESTION] } },
       }),
     ).toBe(0);
 
@@ -329,7 +336,7 @@ describe('R-04: personal assistant history on unlink', () => {
       orderBy: { occurredAt: 'desc' },
     });
     const payload = JSON.stringify(audit?.payload ?? null);
-    expect(payload).toContain('"personalAiThreadsDeleted":2');
+    expect(payload).toContain('"personalAiThreadsDeleted":3');
     expect(payload).not.toContain(OLD_QUESTION);
   });
 
@@ -350,7 +357,7 @@ describe('R-04: personal assistant history on unlink', () => {
   it('the old thread ids answer 404 after sign-in, and only the general thread is listed', async () => {
     x.token = await login(x.email);
 
-    for (const id of [personal, personalSoftDeleted]) {
+    for (const id of [personal, personalSoftDeleted, unified]) {
       await request(harness.server).get(`${ME_AI}/${id}`).set(as(x.token)).expect(404);
       expect(await send(x.token, id, 'anyone there?')).toBe(404);
     }

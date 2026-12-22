@@ -6518,7 +6518,8 @@
         "mode": {
           "enum": [
             "general",
-            "personal"
+            "personal",
+            "unified"
           ],
           "type": "string"
         },
@@ -6555,7 +6556,8 @@
         "mode": {
           "enum": [
             "general",
-            "personal"
+            "personal",
+            "unified"
           ],
           "type": "string"
         },
@@ -6592,7 +6594,8 @@
         "mode": {
           "enum": [
             "general",
-            "personal"
+            "personal",
+            "unified"
           ],
           "type": "string"
         },
