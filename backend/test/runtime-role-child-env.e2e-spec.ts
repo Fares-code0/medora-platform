@@ -120,6 +120,11 @@ describe('runtime-role runner child environment (#372)', () => {
     expect(runner).toMatch(/env: runtimeRoleChildEnv\(process\.env, \{/);
     expect(runner).not.toMatch(/\bCI: ?['"]/);
   });
+
+  it('the runner refuses a stray .only without CI too', () => {
+    const runner = readFileSync(join(__dirname, 'support', 'run-e2e-as-runtime-role.ts'), 'utf8');
+    expect(runner).toMatch(/\['vitest', 'run', '--allowOnly=false', /);
+  });
 });
 
 /**

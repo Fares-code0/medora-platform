@@ -174,7 +174,9 @@ async function main(): Promise<number> {
     const targets = process.argv.slice(2);
     const result = spawnSync(
       'npx',
-      ['vitest', 'run', ...(targets.length > 0 ? targets : ['test'])],
+      // A stray `.only` fails the run here as in CI, where vitest refuses it by
+      // default: a local run without CI would otherwise skip the rest and pass.
+      ['vitest', 'run', '--allowOnly=false', ...(targets.length > 0 ? targets : ['test'])],
       {
         cwd: join(__dirname, '../..'),
         stdio: 'inherit',
