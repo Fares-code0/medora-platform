@@ -11,6 +11,10 @@
 -- included. Do not rewrite those rows to `general`: their turns may hold
 -- record data, and a general thread survives an account unlink (R-04).
 -- What happens to them is a data decision to take first.
+--
+-- The older build deletes only `personal` threads on an account unlink. While it
+-- runs next to unified rows (after an application rollback, or during a rolling
+-- deploy), an unlink leaves them readable: hold unlinks for that window.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 

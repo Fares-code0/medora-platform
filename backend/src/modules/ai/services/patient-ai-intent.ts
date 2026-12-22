@@ -80,6 +80,8 @@ const GENERAL: PatientIntent = { categories: [], ambiguous: false, carriedOver: 
 const CUE_WINDOW = 3;
 /** A follow-up is short; a long message without a category is a new question. */
 const FOLLOW_UP_MAX_TOKENS = 8;
+/** A question word refers back only when almost nothing else is said ("when?", "which doctor?"). */
+const BARE_QUESTION_MAX_TOKENS = 2;
 
 // ── Vocabulary ────────────────────────────────────────────────────────
 
@@ -350,18 +352,18 @@ const LATIN_FOLLOW_UP = new Set([
   'also',
   'else',
   'again',
-  'when',
-  'where',
-  'what',
-  'which',
-  'why',
-  'how',
   'time',
   'date',
   'and',
   'then',
   'about',
 ]);
+/**
+ * Question words open new questions too ("How do I treat a fever?"), so on
+ * their own they are a follow-up only in a bare question.
+ */
+const LATIN_QUESTION = new Set(['when', 'where', 'what', 'which', 'why', 'how']);
+const ARABIC_QUESTION_SOURCE = ['متى', 'وين', 'أين', 'فين', 'كم', 'كيف', 'ليش', 'لماذا'];
 const ARABIC_FOLLOW_UP_SOURCE = [
   'هو',
   'هي',
@@ -370,14 +372,6 @@ const ARABIC_FOLLOW_UP_SOURCE = [
   'ذلك',
   'تلك',
   'ذاك',
-  'متى',
-  'وين',
-  'أين',
-  'فين',
-  'كم',
-  'كيف',
-  'ليش',
-  'لماذا',
   'الساعة',
   'الوقت',
   'التاريخ',
@@ -411,6 +405,7 @@ const ARABIC_RECORD_TOKENS = new Set(ARABIC_RECORD_TOKENS_SOURCE.map(norm));
 const ARABIC_OTHER_PERSON = new Set(ARABIC_OTHER_PERSON_SOURCE.map(norm));
 const ARABIC_AMBIGUOUS = ARABIC_AMBIGUOUS_SOURCE.map(norm);
 const ARABIC_FOLLOW_UP = new Set(ARABIC_FOLLOW_UP_SOURCE.map(norm));
+const ARABIC_QUESTION = new Set(ARABIC_QUESTION_SOURCE.map(norm));
 
 const ARABIC_LETTER = /[؀-ۿ]/;
 
@@ -686,10 +681,13 @@ function isAmbiguous(analysis: Analysis): boolean {
 
 function isFollowUp(analysis: Analysis): boolean {
   if (analysis.tokens.length === 0 || analysis.tokens.length > FOLLOW_UP_MAX_TOKENS) return false;
+  const bare = analysis.tokens.length <= BARE_QUESTION_MAX_TOKENS;
   return analysis.tokens.some((token) => {
-    if (LATIN_FOLLOW_UP.has(token)) return true;
+    if (LATIN_FOLLOW_UP.has(token) || (bare && LATIN_QUESTION.has(token))) return true;
     if (!ARABIC_LETTER.test(token)) return false;
-    return ARABIC_FOLLOW_UP.has(token) || ARABIC_FOLLOW_UP.has(token.replace(/^[وف]/, ''));
+    return [token, token.replace(/^[وف]/, '')].some(
+      (word) => ARABIC_FOLLOW_UP.has(word) || (bare && ARABIC_QUESTION.has(word)),
+    );
   });
 }
 

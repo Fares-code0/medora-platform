@@ -226,6 +226,7 @@ describe('classifyPatientIntent — follow-ups reuse only the previous question'
     ['Is it ready?', 'What is the status of my blood test?', T],
     ['ومتى؟', 'هل عندي موعد؟', A],
     ['وين؟', 'متى موعدي القادم؟', A],
+    ['Which doctor?', 'When is my next appointment?', A],
     ['طيب وكم الساعة؟', 'هل لدي موعد بكرة؟', A],
     // A category named in the follow-up replaces the carried one.
     ['and the blood test?', 'When is my next appointment?', T],
@@ -240,6 +241,19 @@ describe('classifyPatientIntent — follow-ups reuse only the previous question'
     expect(classifyPatientIntent('When should it be done?', 'What is a CBC test?').categories).toEqual(
       NONE,
     );
+  });
+
+  it.each([
+    'How do I treat a fever?',
+    'What is a CBC test?',
+    'What is insurance?',
+    'Why do people get headaches?',
+    'كيف أعالج الحمى؟',
+    'كم ساعة نوم أحتاج؟',
+  ])('carries nothing into a short new question: %j', (message) => {
+    const intent = classifyPatientIntent(message, 'When is my next appointment?');
+    expect(intent.categories).toEqual(NONE);
+    expect(intent.carriedOver).toBe(false);
   });
 
   it('carries nothing into a long new question', () => {

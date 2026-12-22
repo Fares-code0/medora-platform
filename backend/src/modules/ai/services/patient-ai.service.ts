@@ -286,6 +286,9 @@ export class PatientAiService {
 
     // Only answered turns reach the provider; the in-flight row is left out.
     const turns = await this.conversations.turnsFor(conversationId, TURN_WINDOW, answer.id);
+    // Earlier answers of a unified thread travel with this turn and may quote the
+    // record; the thread does not store which do, so the incident log assumes it.
+    if (mode === 'unified' && turns.some((turn) => turn.role === 'ASSISTANT')) patientBound = true;
 
     let text = '';
     let status: 'COMPLETE' | 'STOPPED' | 'ERROR' = 'COMPLETE';

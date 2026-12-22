@@ -69,12 +69,15 @@ interface Harness {
   readonly loads: (readonly PatientDataCategory[] | undefined)[];
   readonly creates: PatientAiMode[];
   readonly requireLinked: ReturnType<typeof vi.fn>;
+  readonly transcript: ReturnType<typeof vi.fn>;
 }
 
 function harness(options: {
   readonly mode?: PatientAiMode;
   readonly linked?: boolean;
   readonly previous?: string | null;
+  /** The thread already holds an answered turn. */
+  readonly answered?: boolean;
 }): Harness {
   const calls: AiGenerationRequest[] = [];
   const loads: (readonly PatientDataCategory[] | undefined)[] = [];
@@ -106,7 +109,7 @@ function harness(options: {
       reused: false,
       inFlight: false,
     })),
-    turnsFor: vi.fn(() => Promise.resolve([])),
+    turnsFor: vi.fn(() => Promise.resolve(options.answered ? [message('ASSISTANT', 'Tuesday at 10.')] : [])),
     finishMessage: vi.fn(({ content, status }: { content: string; status: string }) => Promise.resolve({
       ...message('ASSISTANT', content),
       status,
@@ -142,16 +145,17 @@ function harness(options: {
     describe: () => ({ name: 'Fake', version: 'test', configured: true }),
   };
 
+  const transcript = vi.fn();
   const service = new PatientAiService(
     conversations as never,
     context as never,
     { effective: vi.fn(() => Promise.resolve({ language: 'en' })) } as never,
-    { record: vi.fn() } as never,
+    { record: transcript } as never,
     { record: vi.fn(() => Promise.resolve()) },
     gateway,
   );
 
-  return { service, calls, loads, creates, requireLinked };
+  return { service, calls, loads, creates, requireLinked, transcript };
 }
 
 async function ask(h: Harness, content: string): Promise<string> {
@@ -202,6 +206,17 @@ describe('a unified thread reads only what the message asks for', () => {
     expect(h.loads).toEqual([categories]);
     expect(system).toContain(present);
     for (const fact of absent) expect(system).not.toContain(fact);
+  });
+
+  it.each([
+    ['a general question in a new thread', { mode: 'unified' }, false],
+    ['a general question after an earlier answer, which may quote the record', { mode: 'unified', answered: true }, true],
+    ['a legacy general thread', { mode: 'general', answered: true }, false],
+  ] as const)('the incident log marks %s as patient-bound: %j → %s', async (_label, options, bound) => {
+    const h = harness(options);
+    await ask(h, 'What is a CBC test?');
+
+    expect(h.transcript).toHaveBeenCalledWith(expect.objectContaining({ patientBound: bound }));
   });
 
   it('an ambiguous question reads nothing and asks which', async () => {
