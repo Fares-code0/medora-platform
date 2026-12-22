@@ -10,9 +10,13 @@ import {
 } from '@nestjs/common/constants';
 import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum';
 import { Reflector } from '@nestjs/core';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { z, type ZodType } from 'zod';
 
 import { IS_PUBLIC_KEY } from '../common/auth/public.decorator';
+import { AUTH_ERROR_CODES, COMMON_ERROR_CODES } from '../common/errors/error-codes';
 import { FILE_UPLOAD_FIELD_METADATA } from '../common/http/file-upload.decorator';
 import {
   ENTITY_TAG_METADATA,
@@ -320,6 +324,64 @@ export interface Coverage {
 
 export interface OpenApiOptions {
   readonly version: string;
+  /** G-2: response schemas derived from the handlers' return types (`docs/openapi-responses.json`). */
+  readonly responses?: ResponseCatalog | undefined;
+}
+
+/** The catalog `tools/openapi-responses.ts` writes. */
+export interface ResponseCatalog {
+  readonly operations: Readonly<Record<string, { readonly kind: 'json' | 'empty' | 'raw'; readonly schema?: Json }>>;
+  readonly components: Readonly<Record<string, Json>>;
+}
+
+/** `docs/openapi-responses.json` under the backend root, or undefined when it is absent. */
+export function loadResponseCatalog(backendRoot: string): ResponseCatalog | undefined {
+  const path = join(backendRoot, 'docs', 'openapi-responses.json');
+  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as ResponseCatalog) : undefined;
+}
+
+/**
+ * The error envelope `AllExceptionsFilter` sends (`ErrorEnvelope`,
+ * BACKEND_API_CONTRACT.md §0.3). `code` is an open vocabulary
+ * (`ErrorCode = … | (string & {})`): the known codes are examples, not an enum.
+ */
+const ERROR_ENVELOPE: Json = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['code', 'message'],
+  properties: {
+    message: { type: 'string' },
+    code: { type: 'string', examples: [...AUTH_ERROR_CODES, ...COMMON_ERROR_CODES] },
+    fieldErrors: { type: 'object', additionalProperties: { type: 'array', items: { type: 'string' } } },
+    detail: { type: 'string' },
+    ref: { type: 'string', description: 'Correlation id, on 5xx answers.' },
+  },
+};
+
+function successResponse(entry: ResponseCatalog['operations'][string] | undefined): Json {
+  if (entry === undefined) {
+    return {
+      description:
+        'Success status Nest answers with. The payload is the `{ "data": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.',
+    };
+  }
+  if (entry.kind === 'empty') return { description: 'Success, with no response body.' };
+  if (entry.kind === 'raw') {
+    return { description: 'Success. The handler writes the response itself (a file, a stream or a redirect); its body is not described here.' };
+  }
+  const schema = entry.schema ?? {};
+  const properties = schema['properties'] as Record<string, Json> | undefined;
+  // A handler that already returns `{ data }` is passed through unwrapped by the ResponseInterceptor.
+  const enveloped = properties !== undefined && Object.keys(properties).length === 1 && properties['data'] !== undefined;
+  return {
+    description:
+      'Success. The `{ "data": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites.',
+    content: {
+      'application/json': {
+        schema: enveloped ? schema : { type: 'object', additionalProperties: false, required: ['data'], properties: { data: schema } },
+      },
+    },
+  };
 }
 
 function toOpenApiPath(path: string): string {
@@ -455,8 +517,7 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
         : {}),
       responses: {
         [String(successStatus(route))]: {
-          description:
-            'Success status Nest answers with. The payload is the `{ "data": … }` envelope of BACKEND_API_CONTRACT.md §0.2; its shape is not derived from code.',
+          ...successResponse(options.responses?.operations[operationId]),
           ...(tagged === undefined
             ? {}
             : {
@@ -478,8 +539,8 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
             }
           : {}),
         default: {
-          description:
-            'Error envelope of BACKEND_API_CONTRACT.md §0.3. Not modelled here (RM M33.1b).',
+          description: 'Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it.',
+          content: { 'application/json': { schema: { $ref: '#/components/schemas/ErrorEnvelope' } } },
         },
       },
     };
@@ -516,17 +577,26 @@ export function buildOpenApiDocument(controllers: readonly Type[], options: Open
       title: 'Medora API',
       version: options.version,
       description:
-        'Generated from the NestJS controller metadata by `npm run openapi:generate`. Do not edit by hand: `test/openapi-contract.e2e-spec.ts` fails when this file differs from what the code generates. Request schemas are derived from Zod; response schemas are not derived (RM M33.1b).',
+        'Generated from the NestJS controller metadata by `npm run openapi:generate`. Do not edit by hand: `test/openapi-contract.e2e-spec.ts` fails when this file differs from what the code generates. Request schemas are derived from Zod; response schemas from the TypeScript return types of the handlers (`npm run openapi:responses`, G-2), and the e2e suites validate real responses against them.',
     },
     // Paths carry the global prefix themselves, so the server is the origin.
     servers: [{ url: '/' }],
     paths,
     components: {
       securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
-      ...(Object.keys(componentSchemas).length > 0 ? { schemas: componentSchemas } : {}),
+      schemas: mergeComponents(componentSchemas, options.responses?.components ?? {}),
     },
     'x-medora-coverage': coverage,
   });
+}
+
+function mergeComponents(request: Record<string, Json>, response: Readonly<Record<string, Json>>): Record<string, Json> {
+  const merged: Record<string, Json> = { ...request, ErrorEnvelope: ERROR_ENVELOPE };
+  for (const [name, schema] of Object.entries(response)) {
+    if (merged[name] !== undefined) throw new Error(`OpenAPI component name collision: ${name}`);
+    merged[name] = schema;
+  }
+  return merged;
 }
 
 /* ── Drift comparison ───────────────────────────────────────────── */

@@ -25,6 +25,10 @@ import { ThemeSwitch } from '../ThemeSwitch';
 import { useWorkspaceLinks } from '../workspace-links';
 
 import { ActiveHospital, ActiveHospitalMark } from './ActiveHospital';
+import { AiSidebarOrb } from './AiSidebarOrb';
+
+/** The navigation item that is the Medora AI entry (navigation.ts). */
+const AI_ITEM_ID = 'assistant';
 
 /**
  * AppSidebar — FRONTEND_ARCHITECTURE.md §4 (layouts/Sidebar).
@@ -247,15 +251,19 @@ export function AppSidebar({
                   </SidebarGroup>
                 );
               }
+              // The Medora AI entry wears the AI button's glass (AiSidebarOrb);
+              // its link, route and gates are every other item's.
+              const isAi = item.id === AI_ITEM_ID;
               return (
                 <SidebarItem
                   key={item.id}
-                  icon={item.icon}
+                  icon={isAi ? AiSidebarOrb : item.icon}
                   label={t(item.labelKey)}
                   href={item.path}
                   active={active}
                   badgeCount={item.badgeSource ? badgeCounts[item.badgeSource] : undefined}
                   onClick={onNavigate}
+                  className={isAi ? 'medora-ai-nav' : undefined}
                 />
               );
             })}

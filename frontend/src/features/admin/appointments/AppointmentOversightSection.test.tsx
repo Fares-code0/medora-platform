@@ -168,6 +168,23 @@ describe('capability gating', () => {
     expect(await openRowMenu(user, 'APT-2404')).toEqual(['View detail']);
   });
 
+  // The Hospital Admin workspace (#120) mounts this screen; the capabilities
+  // its administrators commonly hold elsewhere must not open an intervention.
+  it('opens no intervention for unrelated capabilities', async () => {
+    granted.push(
+      'doctors.manage',
+      'roles.manage',
+      'logs.view',
+      'settings.manageSystem',
+      'patients.manageAccounts',
+    );
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('APT-2404');
+
+    expect(await openRowMenu(user, 'APT-2404')).toEqual(['View detail']);
+  });
+
   it('adds reassign only with appointments.reassign', async () => {
     granted.push('appointments.reassign');
     const user = userEvent.setup();

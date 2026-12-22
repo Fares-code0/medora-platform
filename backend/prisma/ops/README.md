@@ -75,6 +75,12 @@ psql "$URL" -X -qAt -f backend/prisma/ops/row-fingerprint.sql > rows.txt        
 and its restore or upgrade. The catalog fingerprint excludes PostgreSQL 18+'s
 catalogued NOT NULL constraints (fingerprinted from `attnotnull` instead) and
 PostgreSQL 17+'s `MAINTAIN` privilege (separate class), and renders in UTC.
+Function bodies are hashed with carriage returns removed (G-6), so a database
+deployed from a Windows (CRLF) checkout and one deployed from LF compare equal
+on `functions`. The `migrations` line hashes the checksums Prisma stored, which
+are of the bytes actually applied: two databases deployed from checkouts with
+different line endings differ there, and only there. Since `.gitattributes`
+pins `eol=lf`, every new checkout applies the same bytes.
 
 ## restore-drill.sh
 

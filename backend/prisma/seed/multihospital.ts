@@ -26,14 +26,19 @@ export function assertMultiHospitalSeedEnvironment(): string {
 
   const databaseName = decodeURIComponent(databaseUrl.pathname.slice(1));
   const isLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(databaseUrl.hostname);
+  // G-8: the disposable test port, as the other guarded suites define it
+  // (facility-foundation, multi-hospital-data-model, rls-proposal): CI's
+  // service container listens on 5432; a local disposable test cluster runs
+  // on 5433, and 5432 is left to the developer's own database.
+  const expectedPort = process.env['CI'] === 'true' ? '5432' : '5433';
   if (
     !['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
     !isLoopback ||
-    databaseUrl.port !== '5432' ||
+    (databaseUrl.port || '5432') !== expectedPort ||
     databaseName !== 'medora_test'
   ) {
     throw new Error(
-      'Refusing multi-hospital seed unless DATABASE_URL targets loopback PostgreSQL medora_test:5432',
+      `Refusing multi-hospital seed unless DATABASE_URL targets loopback PostgreSQL medora_test:${expectedPort}`,
     );
   }
 

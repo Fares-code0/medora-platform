@@ -343,6 +343,33 @@ describe('GET hospitals/:id/staff-affiliations', () => {
     expect((await get(adminA.token, hospitalA, 'staff-affiliations', '?status=revoked')).status).toBe(422);
     expect((await get(adminA.token, hospitalA, 'staff-affiliations', '?pageSize=0')).status).toBe(422);
   });
+  /*
+   * #261, D-261-05 (ADR-062): staff identity is platform-wide and the
+   * affiliation is the hospital's. Ending an affiliation must not delete the
+   * global identity, and one hospital cannot end another hospital's.
+   */
+  it('ends an affiliation without touching the staff identity, and never ends another hospital’s', async () => {
+    const own = await seedStaff('Nurse Ends Here');
+    const ownAffiliation = dataOf<{ id: string }>(
+      await post(adminA.token, hospitalA, 'staff-affiliations', { staffId: own, departmentId, reason: REASON }).expect(201),
+    ).id;
+    const before = await harness.prisma.staffMember.findUniqueOrThrow({ where: { id: own } });
+
+    const ended = await post(adminA.token, hospitalA, `staff-affiliations/${ownAffiliation}/end`, { reason: REASON });
+    expect(ended.status, JSON.stringify(ended.body)).toBe(200);
+    expect((await harness.prisma.hospitalStaffAffiliation.findUniqueOrThrow({ where: { id: ownAffiliation } })).endedAt).not.toBeNull();
+    // The global identity is still there, unchanged and not soft-deleted.
+    expect(await harness.prisma.staffMember.findUniqueOrThrow({ where: { id: own } })).toEqual(before);
+
+    const elsewhere = await seedStaff('Nurse Other Hospital');
+    const foreignAffiliation = dataOf<{ id: string }>(
+      await post(platform.token, hospitalB, 'staff-affiliations', { staffId: elsewhere, reason: REASON }).expect(201),
+    ).id;
+    // Under B's path: refused. Under A's own path: not A's row.
+    expect((await post(adminA.token, hospitalB, `staff-affiliations/${foreignAffiliation}/end`, { reason: REASON })).status).toBe(403);
+    expect((await post(adminA.token, hospitalA, `staff-affiliations/${foreignAffiliation}/end`, { reason: REASON })).status).toBe(404);
+    expect((await harness.prisma.hospitalStaffAffiliation.findUniqueOrThrow({ where: { id: foreignAffiliation } })).endedAt).toBeNull();
+  });
 });
 
 describe('GET hospitals/:id/admins (platform tier, as the write routes)', () => {

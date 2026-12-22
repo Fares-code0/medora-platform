@@ -37,6 +37,7 @@
     "admin:bootstrap": "node dist/cli/bootstrap-admin.js",
     "openapi:generate": "nest build && node dist/cli/openapi-generate.js",
     "openapi:check": "nest build && node dist/cli/openapi-generate.js --check",
+    "openapi:responses": "tsx tools/openapi-responses.ts",
     "crypto:reencrypt": "node dist/cli/reencrypt-envelopes.js",
     "audit:retention": "node dist/cli/audit-retention.js",
     "retention:dry-run": "node dist/cli/retention-dry-run.js",

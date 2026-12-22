@@ -703,6 +703,20 @@ export const hospitalAdminNavigation: NavigationConfig = {
         },
         {
           /*
+           * This hospital's appointment book (#120): `/admin/appointments` is
+           * `can:appointments.reassign` + `@HospitalScope()`, the same
+           * capability the route guard checks. Cancel needs its own
+           * capability as well and is gated on screen.
+           */
+          id: 'appointments',
+          labelKey: 'nav.appointments',
+          shortLabelKey: 'nav.short.appointments',
+          icon: CalendarCheck,
+          path: routes.hospitalAdmin.appointments,
+          requiredPermission: 'appointments.reassign',
+        },
+        {
+          /*
            * Staffing (#120 Part B): doctor employments (`doctors.manage`) and
            * staff affiliations (`roles.manage`). No single capability gates
            * the page; it shows each part for its own and explains a missing one.
@@ -735,6 +749,17 @@ export const hospitalAdminNavigation: NavigationConfig = {
           icon: ScrollText,
           path: routes.hospitalAdmin.audit,
           requiredPermission: 'logs.view',
+        },
+        {
+          /*
+           * Hospital reports (#120, ADR-061 D9): unavailable. Every `/reports`
+           * route is doctor-own, so the page states the dependency (#289) and
+           * calls no API. No capability gates a page that reads nothing.
+           */
+          id: 'reports',
+          labelKey: 'nav.reports',
+          icon: ChartColumnBig,
+          path: routes.hospitalAdmin.reports,
         },
       ],
     },

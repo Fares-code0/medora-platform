@@ -45,7 +45,9 @@ const NOT_PHI = 'insurance configuration: provider and plan names, codes and dat
  * Insurance configuration (ADM-03). Providers are a platform lookup:
  * written by a Platform Admin, readable by any scoped administrator (a
  * Hospital Admin needs the list to configure coverage). Coverage rows
- * belong to one hospital: its Hospital Admin or a Platform Admin.
+ * belong to one hospital: its Hospital Admin or a Platform Admin reads or
+ * removes them; only its Hospital Admin creates or updates them (#261,
+ * D-261-04).
  */
 @Controller()
 export class InsuranceAdminController {

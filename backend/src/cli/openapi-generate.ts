@@ -7,6 +7,7 @@ import { AppModule } from '../app.module';
 import {
   buildOpenApiDocument,
   collectControllers,
+  loadResponseCatalog,
   renderDocument,
 } from '../openapi/openapi.generator';
 
@@ -25,7 +26,7 @@ const target = resolve(root, 'docs', 'openapi.json');
 const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { version: string };
 
 const rendered = renderDocument(
-  buildOpenApiDocument(collectControllers(AppModule), { version: pkg.version }),
+  buildOpenApiDocument(collectControllers(AppModule), { version: pkg.version, responses: loadResponseCatalog(root) }),
 );
 
 if (process.argv.includes('--check')) {

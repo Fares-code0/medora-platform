@@ -65,9 +65,11 @@ WITH ns AS (
          || ' using=' || coalesce(pg_get_expr(p.polqual, p.polrelid), '') || ' check=' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '')
     FROM pg_policy p JOIN rel r ON r.oid = p.polrelid
   UNION ALL
+  -- body_md5 ignores carriage returns (G-6): a body created from a Windows
+  -- checkout (CRLF) is the same function as one created from LF.
   SELECT 'functions', n.nspname || '.' || p.proname || '(' || pg_get_function_identity_arguments(p.oid) || ')'
          || ' secdef=' || p.prosecdef || ' volatile=' || p.provolatile::text || ' owner=' || p.proowner::regrole::text
-         || ' config=' || coalesce(array_to_string(p.proconfig, ','), '') || ' body_md5=' || md5(coalesce(p.prosrc, ''))
+         || ' config=' || coalesce(array_to_string(p.proconfig, ','), '') || ' body_md5=' || md5(replace(coalesce(p.prosrc, ''), chr(13), ''))
     FROM pg_proc p JOIN ns n ON n.oid = p.pronamespace
    WHERE NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')
   UNION ALL

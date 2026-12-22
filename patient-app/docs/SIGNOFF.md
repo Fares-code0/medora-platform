@@ -134,6 +134,13 @@ ordinary work.
 - `src/features/ai/components/AiSafetyCard.tsx` — the longer framing: not a
   doctor, can be wrong, a person should decide, and the unconditional route to
   Emergency that stands in for K-04's classifier.
+- **2026-12-17, product owner's decision:** the Medora AI chat screen
+  (`AiChatScreen.tsx`) no longer shows `AiDisclaimer`, `AiSafetyCard` or the
+  personal-data banner, and the tab bar is hidden there. The route to
+  Emergency on that screen is the header's `EmergencyHeaderButton` and, for a
+  server escalation, `AiEscalationCard`. The History screen still carries
+  `AiDisclaimer`; the guard in `src/test/signoff.test.ts` now exempts only the
+  chat screen.
 - `src/features/ai/components/AiUnavailableNotice.tsx` — what a patient is told
   instead, on every assistant screen.
 - `src/features/ai/components/AiEscalationCard.tsx` — how the server's

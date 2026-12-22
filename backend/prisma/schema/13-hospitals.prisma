@@ -32,6 +32,8 @@ model Hospital {
   queueEntries QueueEntry[]
   waitingRoomEntries WaitingRoomEntry[]
   resources Resource[]
+  workingDays ClinicWorkingDay[]
+  holidays Holiday[]
 
   /// Hospital security policy (§2.11): exceptional PHI access at this
   /// hospital needs an independent approver before it starts.
@@ -41,6 +43,8 @@ model Hospital {
   informationRequestsTargeted InformationRequest[] @relation("InformationTargetHospital")
   informationRequestsFrom     InformationRequest[] @relation("InformationRequesterHospital")
   ownershipAssignments OwnershipAssignment[]
+  announcements Announcement[]
+  policies Policy[]
 
   @@map("hospitals")
 }

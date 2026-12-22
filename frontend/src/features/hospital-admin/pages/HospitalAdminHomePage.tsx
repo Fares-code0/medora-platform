@@ -1,34 +1,70 @@
-import { Layers, MapPin, Stethoscope, type LucideIcon } from 'lucide-react';
+import { useMemo } from 'react';
 
 import { useCan } from '@/app/providers';
-import { Alert, ErrorState, Skeleton } from '@/components/feedback';
+import { Alert } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
-import { Fact, FactGrid } from '@/components/patterns';
-import { Card, LinkButton } from '@/components/ui';
-import { formatNumber, isolate, useT, type MessageKey } from '@/i18n';
+import {
+  CustomizeDashboardButton,
+  CustomizeDashboardDrawer,
+  DashboardEmptyState,
+  DashboardWidgetGrid,
+} from '@/components/patterns';
+import { useDashboardEditor } from '@/hooks/useDashboardEditor';
+import { useDashboardWidgetSelection } from '@/hooks/useDashboardWidgetSelection';
+import { isolate, useT } from '@/i18n';
 
-import { useEntityList, useHospitalProfile, useScopedHospital } from '../api/queries';
-import { StatusBadge } from '../components/StatusBadge';
-import { ENTITY } from '../model/entities';
-import { isRetryable, refusalKey } from '../model/errors';
-import type { EntityKind } from '../model/types';
+import { useScopedHospital } from '../api/queries';
+import {
+  DEFAULT_HOSPITAL_WIDGET_IDS,
+  HOSPITAL_WIDGET_GROUPS,
+  HOSPITAL_WIDGETS,
+  getHospitalWidget,
+  isHospitalWidgetId,
+  type HospitalWidgetId,
+} from '../model/widgets';
 
 /**
- * The Hospital Admin landing page (#120).
+ * The Hospital Admin landing page (#120) — a dashboard the administrator
+ * composes, on the same widget system as the Doctor and Admin Overviews.
  *
  * It names the hospital this administrator is confined to — the session's
  * `adminScope.hospital`, which the server enforces — and says plainly that
- * nothing here reaches another hospital. The profile is read-only: editing
- * a hospital's name, legal name or status is platform-tier on the API.
+ * nothing here reaches another hospital. The profile widget is read-only:
+ * editing a hospital's name, legal name or status is platform-tier on the API.
  *
- * The three totals are the server's (`totalItems` of a one-row page), not a
- * count of rows the client happens to hold.
+ * Every figure is the server's (`totalItems` of a one-row page), not a count
+ * of rows the client happens to hold (`model/widgets.ts`). A widget whose
+ * endpoint needs a capability the user lacks is neither offered nor shown;
+ * with none left, the page explains the missing capability and asks nothing
+ * of the API.
  */
+function titleOf(id: HospitalWidgetId): string {
+  return getHospitalWidget(id).title;
+}
+
 export function HospitalAdminHomePage() {
   const t = useT();
   const can = useCan();
   const hospital = useScopedHospital();
   const canManage = can('settings.manageSystem');
+
+  const selection = useDashboardWidgetSelection(
+    'hospitalAdminDashboardWidgets',
+    isHospitalWidgetId,
+    DEFAULT_HOSPITAL_WIDGET_IDS,
+  );
+  const editor = useDashboardEditor(selection, titleOf);
+
+  const permitted = useMemo(
+    () =>
+      HOSPITAL_WIDGETS.filter(
+        (widget) => widget.requiredPermission === undefined || can(widget.requiredPermission),
+      ),
+    [can],
+  );
+  const permittedIds = new Set(permitted.map((widget) => widget.id));
+  const visibleIds = selection.activeIds.filter((id) => permittedIds.has(id));
+  const isEmpty = visibleIds.length === 0;
 
   return (
     <PageContainer width="xl">
@@ -37,6 +73,15 @@ export function HospitalAdminHomePage() {
           title={hospital === null ? t('hospitalAdmin.nav.overview') : hospital.name}
           caption={t('hospitalAdmin.home.caption')}
           showCaption
+          actions={
+            permitted.length === 0 || isEmpty ? undefined : (
+              <CustomizeDashboardButton
+                buttonRef={editor.headerCustomizeRef}
+                onClick={editor.openCustomize}
+                widgetCount={visibleIds.length}
+              />
+            )
+          }
         />
 
         {hospital === null ? null : (
@@ -45,114 +90,44 @@ export function HospitalAdminHomePage() {
           </p>
         )}
 
-        {canManage ? (
-          <>
-            <ProfileCard />
-            <section aria-labelledby="hospital-admin-units">
-              <h2 id="hospital-admin-units" className="mb-3 text-h5 text-text-primary">
-                {t('hospitalAdmin.home.unitsHeading')}
-              </h2>
-              <ul className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                <UnitCard
-                  kind="clinics"
-                  icon={Stethoscope}
-                  descriptionKey="hospitalAdmin.clinics.caption"
-                />
-                <UnitCard
-                  kind="locations"
-                  icon={MapPin}
-                  descriptionKey="hospitalAdmin.locations.caption"
-                />
-                <UnitCard
-                  kind="departments"
-                  icon={Layers}
-                  descriptionKey="hospitalAdmin.departments.caption"
-                />
-              </ul>
-            </section>
-          </>
-        ) : (
+        {canManage ? null : (
           <Alert variant="info" title={t('hospitalAdmin.home.noCapabilityTitle')}>
             {t('hospitalAdmin.home.noCapability')}
           </Alert>
         )}
+
+        {permitted.length === 0 ? null : isEmpty ? (
+          <DashboardEmptyState
+            title={t('dashboard.emptyTitle')}
+            description={t('hospitalAdmin.home.emptyBody')}
+            customizeRef={editor.emptyCustomizeRef}
+            onCustomize={editor.openCustomize}
+          />
+        ) : (
+          <DashboardWidgetGrid
+            activeIds={visibleIds}
+            getWidget={getHospitalWidget}
+            onRemove={editor.removeFromMenu}
+            widgetProps={{}}
+          />
+        )}
       </PageSections>
+
+      <CustomizeDashboardDrawer
+        open={editor.customizing}
+        onClose={editor.cancelCustomize}
+        onDone={editor.commitCustomize}
+        widgets={permitted}
+        groups={HOSPITAL_WIDGET_GROUPS}
+        isActive={editor.isDraftActive}
+        activeCount={editor.draftIds.filter((id) => permittedIds.has(id)).length}
+        onToggle={editor.toggle}
+        onClear={editor.clearDraft}
+        order={editor.draftIds}
+        onReorder={editor.reorderDraft}
+        onReset={editor.resetDraft}
+        isDefault={editor.draftIsDefault}
+      />
     </PageContainer>
-  );
-}
-
-function ProfileCard() {
-  const t = useT();
-  const profile = useHospitalProfile();
-
-  return (
-    <Card title={t('hospitalAdmin.profile.title')} subtitle={t('hospitalAdmin.profile.readOnly')}>
-      {profile.isPending && profile.fetchStatus !== 'idle' ? (
-        <Skeleton className="h-24 w-full" />
-      ) : profile.isError ? (
-        <ErrorState
-          title={t('hospitalAdmin.profile.error')}
-          description={t(refusalKey(profile.error))}
-          onRetry={isRetryable(profile.error) ? () => void profile.refetch() : undefined}
-        />
-      ) : profile.data === undefined ? null : (
-        <FactGrid columns={2}>
-          <Fact label={t('hospitalAdmin.field.name')}>{profile.data.name}</Fact>
-          <Fact label={t('hospitalAdmin.field.legalName')}>
-            {profile.data.legalName ?? t('hospitalAdmin.notSet')}
-          </Fact>
-          <Fact label={t('hospitalAdmin.field.status')}>
-            <StatusBadge status={profile.data.status} />
-          </Fact>
-          <Fact label={t('hospitalAdmin.field.timezone')}>{profile.data.timezone}</Fact>
-          <Fact label={t('hospitalAdmin.field.phone')}>
-            {profile.data.phone ?? t('hospitalAdmin.notSet')}
-          </Fact>
-          <Fact label={t('hospitalAdmin.field.email')}>
-            {profile.data.email ?? t('hospitalAdmin.notSet')}
-          </Fact>
-          <Fact label={t('hospitalAdmin.field.reference')}>{profile.data.publicId}</Fact>
-        </FactGrid>
-      )}
-    </Card>
-  );
-}
-
-function UnitCard({
-  kind,
-  icon: Icon,
-  descriptionKey,
-}: {
-  kind: EntityKind;
-  icon: LucideIcon;
-  descriptionKey: MessageKey;
-}) {
-  const t = useT();
-  const meta = ENTITY[kind];
-  const total = useEntityList(kind, { page: 1, pageSize: 1 });
-
-  return (
-    <li>
-      <Card padding="compact" className="h-full">
-        <div className="flex h-full flex-col gap-3">
-          <div className="flex items-center gap-2">
-            <Icon aria-hidden="true" className="h-4 w-4 text-text-secondary" />
-            <h3 className="text-body-sm font-semibold text-text-primary">{t(meta.titleKey)}</h3>
-          </div>
-          <p
-            className="text-h4 font-semibold text-text-primary"
-            data-testid={`hospital-admin-total-${kind}`}
-          >
-            {total.data === undefined ? '—' : formatNumber(total.data.totalItems)}
-          </p>
-          <p className="flex-1 text-body-sm text-text-secondary">{t(descriptionKey)}</p>
-          <div>
-            <LinkButton href={meta.listPath} variant="secondary" size="sm">
-              {t('hospitalAdmin.home.open', { section: t(meta.titleKey) })}
-            </LinkButton>
-          </div>
-        </div>
-      </Card>
-    </li>
   );
 }

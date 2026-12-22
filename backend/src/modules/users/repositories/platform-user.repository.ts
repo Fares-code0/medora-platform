@@ -54,6 +54,21 @@ const LIST_SELECT = {
   role: { select: { code: true } },
 } as const;
 
+/**
+ * #352: one snapshot for a user and its role.
+ *
+ * Prisma loads `role` with a SECOND statement (`SELECT … FROM roles WHERE id
+ * IN (…)`); there is no `relationJoins`. Under the default READ COMMITTED each
+ * statement sees its own snapshot, so a role deleted between the two (its
+ * users removed first — `users.role_id` is ON DELETE RESTRICT) came back as
+ * `role: null` for a row the first statement had already returned, and
+ * `toView` failed on `row.role.code` with a 500. Reading inside one
+ * REPEATABLE READ transaction gives every statement the snapshot of the first:
+ * the user and its role are either both there or both gone. Read-only, so it
+ * cannot raise a serialization failure.
+ */
+const ONE_SNAPSHOT = { isolationLevel: 'RepeatableRead' } as const;
+
 @Injectable()
 export class PlatformUserRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -83,16 +98,19 @@ export class PlatformUserRepository {
           : { status: { not: UserStatus.ACTIVE } }),
     };
 
-    const [rows, totalItems] = await Promise.all([
-      this.prisma.db.user.findMany({
-        where,
-        select: LIST_SELECT,
-        orderBy: { createdAt: 'desc' },
-        skip: (criteria.page - 1) * criteria.pageSize,
-        take: criteria.pageSize,
-      }),
-      this.prisma.db.user.count({ where }),
-    ]);
+    const [rows, totalItems] = await this.prisma.db.$transaction(
+      [
+        this.prisma.db.user.findMany({
+          where,
+          select: LIST_SELECT,
+          orderBy: { createdAt: 'desc' },
+          skip: (criteria.page - 1) * criteria.pageSize,
+          take: criteria.pageSize,
+        }),
+        this.prisma.db.user.count({ where }),
+      ],
+      ONE_SNAPSHOT,
+    );
 
     return { rows, totalItems };
   }
@@ -105,7 +123,13 @@ export class PlatformUserRepository {
    * caller pass a uuid keeps the internal key off the wire entirely.
    */
   findByPublicId(publicId: string): Promise<PlatformUserRow | null> {
-    return this.prisma.db.user.findFirst({ where: { publicId }, select: LIST_SELECT });
+    // Interactive, not a one-element batch: Prisma runs a batch of ONE
+    // operation without a transaction, which would leave the relation read on
+    // its own snapshot again (measured by the #352 race spec).
+    return this.prisma.db.$transaction(
+      (tx) => tx.user.findFirst({ where: { publicId }, select: LIST_SELECT }),
+      ONE_SNAPSHOT,
+    );
   }
 
   /** The internal id and current role of an account, for the update path. */
