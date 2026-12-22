@@ -122,7 +122,12 @@ describe('clinical catalogues (RM M5.5)', () => {
 
   describe('the formulary', () => {
     it('seeds the five medications with their strengths', async () => {
-      const medications = await prisma.medication.findMany({ include: { strengths: true } });
+      // By natural key: `medications.e2e-spec.ts` commits its own rows to the
+      // shared table while it runs, so the whole table is not this case's to list.
+      const medications = await prisma.medication.findMany({
+        where: { genericName: { in: MEDICATIONS.map((row) => row.genericName) } },
+        include: { strengths: true },
+      });
 
       expect(medications.map((row) => row.genericName).sort()).toEqual(
         MEDICATIONS.map((row) => row.genericName).sort(),

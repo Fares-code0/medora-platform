@@ -503,7 +503,8 @@ describe('Phase 22 hospital-aware patient scope, shadow mode (PostgreSQL)', () =
           isolated,
         );
       }
-    });
+      // Closes an application and force-drops a database, like the setup it undoes.
+    }, 60_000);
 
     async function scopedFixture(): Promise<{ principal: Principal; publicId: string }> {
       const { principal, doctorId } = await doctor();
