@@ -5,6 +5,11 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 
 import { ConfigModule } from '../src/config';
 import { DatabaseModule, PrismaService } from '../src/shared/database';
+import {
+  acquirePermissionVocabularyLock,
+  PERMISSION_VOCABULARY_LOCK_TIMEOUT_MS,
+  type PermissionVocabularyLock,
+} from './support/permission-vocabulary-lock';
 
 /**
  * G4 (ADR-047) — `users.authz_version` is bumped by the database for
@@ -25,6 +30,7 @@ describe('authoritative permission version (G4, ADR-047)', () => {
   let roleB: string;
   let permissionId: string;
   let seededPermissionId: string;
+  let vocabularyLock: PermissionVocabularyLock | undefined;
   let counter = 0;
 
   async function newUser(roleId: string): Promise<string> {
@@ -72,6 +78,9 @@ describe('authoritative permission version (G4, ADR-047)', () => {
   });
 
   beforeEach(async () => {
+    // Held while this case's committed pv.spec.* permission exists; see
+    // permission-vocabulary-lock.ts (#257).
+    vocabularyLock = await acquirePermissionVocabularyLock();
     roleA = (
       await prisma.role.create({
         data: { code: `pv_a_${tag}`, label: 'PV role A', isSystem: false },
@@ -87,12 +96,17 @@ describe('authoritative permission version (G4, ADR-047)', () => {
         data: { code: `pv.spec.${tag}`, domain: 'Administration' },
       })
     ).id;
-  });
+  }, PERMISSION_VOCABULARY_LOCK_TIMEOUT_MS + 10_000);
 
   afterEach(async () => {
-    await prisma.user.deleteMany({ where: { email: { endsWith: `@${DOMAIN}` } } });
-    await prisma.permission.deleteMany({ where: { code: { startsWith: 'pv.spec.' } } });
-    await prisma.role.deleteMany({ where: { code: { in: [`pv_a_${tag}`, `pv_b_${tag}`] } } });
+    try {
+      await prisma.user.deleteMany({ where: { email: { endsWith: `@${DOMAIN}` } } });
+      await prisma.permission.deleteMany({ where: { code: { startsWith: 'pv.spec.' } } });
+      await prisma.role.deleteMany({ where: { code: { in: [`pv_a_${tag}`, `pv_b_${tag}`] } } });
+    } finally {
+      await vocabularyLock?.release();
+      vocabularyLock = undefined;
+    }
   });
 
   afterAll(async () => {

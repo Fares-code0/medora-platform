@@ -6,6 +6,10 @@ import type { Prisma } from '../src/generated/prisma/client';
 import { DatabaseModule, PrismaService } from '../src/shared/database';
 import { ROLES } from '../prisma/seed/permissions';
 import { seedReferenceData } from '../prisma/seed/reference-data';
+import {
+  acquirePermissionVocabularyLock,
+  PERMISSION_VOCABULARY_LOCK_TIMEOUT_MS,
+} from './support/permission-vocabulary-lock';
 
 /**
  * Re-running the seed never undoes an authorization decision (M38.4's
@@ -45,15 +49,21 @@ describe('seedReferenceData on an already-seeded database', () => {
   async function inRolledBackTransaction(
     body: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<void> {
-    await expect(
-      prisma.$transaction(
-        async (tx) => {
-          await body(tx);
-          throw new Rollback();
-        },
-        { timeout: 30_000 },
-      ),
-    ).rejects.toBeInstanceOf(Rollback);
+    // The seed checks the whole permissions table; see permission-vocabulary-lock.ts (#257).
+    const lock = await acquirePermissionVocabularyLock();
+    try {
+      await expect(
+        prisma.$transaction(
+          async (tx) => {
+            await body(tx);
+            throw new Rollback();
+          },
+          { timeout: 30_000 },
+        ),
+      ).rejects.toBeInstanceOf(Rollback);
+    } finally {
+      await lock.release();
+    }
   }
 
   async function grantsOf(tx: Prisma.TransactionClient, role: string): Promise<string[]> {
@@ -75,7 +85,7 @@ describe('seedReferenceData on an already-seeded database', () => {
 
       expect(await grantsOf(tx, 'pharmacy')).toEqual(['patients.view']);
     });
-  });
+  }, PERMISSION_VOCABULARY_LOCK_TIMEOUT_MS + 10_000);
 
   it('still grants a capability the database has never seen to every bundle naming it', async () => {
     const expected = ROLES.filter((role) => role.permissions.includes('logs.export'))
@@ -96,7 +106,7 @@ describe('seedReferenceData on an already-seeded database', () => {
       });
       expect(holders.map((row) => row.role.code).sort()).toEqual(expected);
     });
-  });
+  }, PERMISSION_VOCABULARY_LOCK_TIMEOUT_MS + 10_000);
 
   it('changes no grant on a database that already matches the bundles', async () => {
     await inRolledBackTransaction(async (tx) => {
@@ -113,5 +123,5 @@ describe('seedReferenceData on an already-seeded database', () => {
       });
       expect(after).toEqual(before);
     });
-  });
+  }, PERMISSION_VOCABULARY_LOCK_TIMEOUT_MS + 10_000);
 });
