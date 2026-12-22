@@ -422,8 +422,6 @@ describe('RM M16.3 verify — context binding is server-authoritative', () => {
       data: { deletedAt: new Date() },
     });
 
-    const before = await harness.prisma.aiConversation.count();
-
     const refused = await createThread(
       doctorToken,
       { mode: 'labs', patientId: patient.id, refId: order.id },
@@ -432,7 +430,8 @@ describe('RM M16.3 verify — context binding is server-authoritative', () => {
 
     expect(errorBody(refused).code).toBe('context_unresolved');
     // "409, no generation" in its strongest form: no thread at all.
-    expect(await harness.prisma.aiConversation.count()).toBe(before);
+    // Counted for this order: other spec files create threads at the same time.
+    expect(await harness.prisma.aiConversation.count({ where: { refPublicId: order.id } })).toBe(0);
   });
 
   it('stamps a reference-bound thread with the hospital the patient was reached at (AI-02)', async () => {
