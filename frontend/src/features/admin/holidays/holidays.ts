@@ -8,10 +8,17 @@ import {
   readString,
 } from '@/api/http';
 
+import type { OperationalListQuery } from '../rooms/rooms';
+
 /**
  * Holidays over HTTP: API section 18 (M23.3),
  * `backend/src/modules/administration/controllers/administration.controller.ts`
- * (class `@Roles('admin')`, no `@HospitalScope`).
+ * (class `@Roles('admin')`, `@HospitalScope()`).
+ *
+ * Holidays are hospital-owned (#382, D-02): a Hospital Admin manages their own
+ * hospital's; a Platform Admin may only read them (`?hospitalId=` narrows the
+ * list to one hospital), and every write answers 403. Legacy holidays with no
+ * hospital appear only in a Platform Admin's unfiltered list.
  *
  * | Port method | Endpoint                              |
  * | ----------- | ------------------------------------- |
@@ -21,7 +28,7 @@ import {
  *
  * There is **no PATCH**: a holiday cannot be edited, so the live screen offers
  * no Edit. A removal is soft on the server and the row still occupies the
- * unique `(name, date)` index, so re-adding a removed holiday answers 409.
+ * hospital's unique `(name, date)` index, so re-adding a removed holiday answers 409.
  */
 
 export const HOLIDAY_KINDS = ['public', 'clinic'] as const;
@@ -47,7 +54,7 @@ export interface NewHoliday {
 }
 
 export interface HolidaysService {
-  list(): Promise<readonly LiveHoliday[]>;
+  list(query?: OperationalListQuery): Promise<readonly LiveHoliday[]>;
   create(draft: NewHoliday): Promise<LiveHoliday>;
   remove(id: string): Promise<void>;
 }
@@ -86,7 +93,13 @@ export function isCalendarDay(value: string): boolean {
 const PATH = '/administration/holidays';
 
 export const httpHolidaysService: HolidaysService = {
-  list: async () => toHolidays(await apiClient.get(PATH)),
+  list: async (query = {}) =>
+    toHolidays(
+      await apiClient.get(
+        PATH,
+        query.hospitalId === undefined ? undefined : { hospitalId: query.hospitalId },
+      ),
+    ),
   create: async (draft) => toHolidayRow(await apiClient.post(PATH, draft)),
   remove: async (id) => {
     await apiClient.delete<unknown>(`${PATH}/${encodeURIComponent(id)}`);
@@ -94,5 +107,8 @@ export const httpHolidaysService: HolidaysService = {
 };
 
 export const holidayKeys = {
+  /** Prefix of every holidays list; invalidating it refreshes each filter. */
   list: ['admin', 'holidays', 'live'] as const,
+  filtered: (hospitalId: string | null) =>
+    ['admin', 'holidays', 'live', hospitalId ?? 'all'] as const,
 };

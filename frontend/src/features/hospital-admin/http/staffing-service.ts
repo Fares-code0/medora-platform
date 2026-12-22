@@ -1,6 +1,7 @@
 import { apiClient } from '@/api/client';
 import {
   asRecord,
+  fetchAllPages,
   malformedResponse,
   readBoolean,
   readData,
@@ -137,6 +138,28 @@ export const hospitalStaffingService = {
     );
     const page = readPage(body, ROSTER_PATH[kind]);
     return { ...page, items: page.items.map((item) => parseRosterEntry(item, kind)) };
+  },
+
+  /**
+   * Every staff affiliation of this hospital, active and ended. It names the
+   * people on the shift planner and offers the active ones for a new shift
+   * (#261). A roster past the `fetchAllPages` ceiling is an error, never a
+   * silently shortened list.
+   */
+  async listAllAffiliations(
+    hospitalId: string,
+    signal?: AbortSignal,
+  ): Promise<readonly RosterEntry[]> {
+    const rows = await fetchAllPages(
+      (page, pageSize) =>
+        apiClient.get<unknown>(
+          `${hospitalPath(hospitalId)}/${ROSTER_PATH.affiliations}`,
+          { page, pageSize, status: 'all' },
+          opts(signal),
+        ),
+      ROSTER_PATH.affiliations,
+    );
+    return rows.map((row) => parseRosterEntry(row, 'affiliations'));
   },
 
   async listEmployments(doctorId: string, signal?: AbortSignal): Promise<readonly Employment[]> {

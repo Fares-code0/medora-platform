@@ -7,6 +7,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
 
 import { LiveShiftsSection } from './LiveShiftsSection';
+import type { ShiftStaffDirectory } from './shifts';
 
 /**
  * Shifts live (API section 18, M23.3): states, create and delete against the
@@ -31,28 +32,24 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-const STAFF = {
-  id: 's1',
-  name: 'Amira Khalil',
-  role: 'nurse',
-  title: 'Charge nurse',
-  departmentId: 'd1',
-  department: 'Cardiology',
-  status: 'on-duty',
-  phone: '+1 555 0101',
-  email: 'amira@example.org',
-  workingHours: '08:00 – 16:00',
-  permissions: [],
+/** The directory the mounting workspace supplies (#261): here, one affiliated person. */
+const DIRECTORY: ShiftStaffDirectory = {
+  members: [{ id: 's1', name: 'Amira Khalil', assignable: true }],
+  problem: null,
+  retry: () => undefined,
 };
 
-const ROUTES = { 'GET /administration/staff': () => pageOf([STAFF]) };
+const ROUTES = {};
 
-function renderSection() {
+function renderSection(
+  scope: 'platform' | 'hospital' = 'hospital',
+  staff: ShiftStaffDirectory = DIRECTORY,
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveShiftsSection />
+        <LiveShiftsSection scope={scope} staff={staff} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -81,7 +78,7 @@ describe('LiveShiftsSection', () => {
     expect(screen.queryByRole('button', { pressed: true })).not.toBeInTheDocument();
     expect(
       screen.getByText(
-        'An assignment cannot be edited in place. To change its days, remove it and assign it again.',
+        /a removed shift cannot be assigned again to the same person/,
       ),
     ).toBeInTheDocument();
   });
@@ -141,7 +138,6 @@ describe('LiveShiftsSection', () => {
     });
     renderSection();
     await screen.findByText('No shifts have been assigned yet.', {}, LOAD);
-    await waitFor(() => expect(api.requests.some((r) => r.path === '/administration/staff')).toBe(true));
     await userEvent.click(screen.getAllByRole('button', { name: 'Assign shift' })[0]!);
     const drawer = await screen.findByRole('dialog', { name: 'Assign shift' });
     await userEvent.click(within(drawer).getByRole('button', { name: 'Mon' }));
@@ -221,6 +217,123 @@ describe('LiveShiftsSection', () => {
       expect(toast).toHaveBeenLastCalledWith(
         expect.objectContaining({ variant: 'error', title: 'Could not remove the shift' }),
       ),
+    );
+  });
+});
+
+describe('LiveShiftsSection in the hospital scope', () => {
+  it('sends no hospital of its own and offers no hospital filter', async () => {
+    const api = stubApi({ 'GET /administration/shifts': () => envelope([row()]) });
+    renderSection('hospital');
+    await screen.findByText('Amira Khalil', {}, LOAD);
+    const reads = api.requests.filter((request) => request.path === '/administration/shifts');
+    expect(reads.length).toBeGreaterThan(0);
+    for (const request of reads) expect(request.query.has('hospitalId')).toBe(false);
+    expect(api.requests.some((request) => request.path === '/hospitals')).toBe(false);
+  });
+
+  it('names a person whose affiliation ended but offers only active ones for a new shift', async () => {
+    stubApi({ 'GET /administration/shifts': () => envelope([row({ staffId: 'old' })]) });
+    renderSection('hospital', {
+      ...DIRECTORY,
+      members: [
+        { id: 'old', name: 'Omar Haddad', assignable: false },
+        { id: 's1', name: 'Amira Khalil', assignable: true },
+      ],
+    });
+    expect(await screen.findByText('Omar Haddad', {}, LOAD)).toBeInTheDocument();
+    await userEvent.click(screen.getAllByRole('button', { name: 'Assign shift' })[0]!);
+    const drawer = await screen.findByRole('dialog', { name: 'Assign shift' });
+    await userEvent.click(within(drawer).getByRole('combobox', { name: 'Team member' }));
+    expect(await screen.findByRole('option', { name: 'Amira Khalil' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'Omar Haddad' })).not.toBeInTheDocument();
+  });
+
+  it('offers no assign and says why when the staff list cannot be read, and still removes', async () => {
+    stubApi({ 'GET /administration/shifts': () => envelope([row()]) });
+    renderSection('hospital', { ...DIRECTORY, members: undefined, problem: 'forbidden' });
+    expect(
+      await screen.findByText(/staff list cannot be read with your access/, {}, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Assign shift' })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Remove shift for Unknown team member' }),
+    ).toBeInTheDocument();
+  });
+
+  it('offers a reload, not an access message, when the staff list failed to load', async () => {
+    stubApi({ 'GET /administration/shifts': () => envelope([row()]) });
+    const retry = vi.fn();
+    renderSection('hospital', { members: undefined, problem: 'failed', retry });
+    expect(await screen.findByText(/could not be loaded/, {}, LOAD)).toBeInTheDocument();
+    expect(screen.queryByText(/with your access/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Reload staff list' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('warns before a removal that the shift type cannot be assigned again', async () => {
+    stubApi({ 'GET /administration/shifts': () => envelope([row()]) });
+    renderSection('hospital');
+    await userEvent.click(
+      await screen.findByRole('button', { name: 'Remove shift for Amira Khalil' }, LOAD),
+    );
+    expect(
+      await screen.findByText(/cannot be assigned to them again at this hospital/),
+    ).toBeInTheDocument();
+  });
+
+  it('offers no assign and says why when no one is affiliated', async () => {
+    stubApi({ 'GET /administration/shifts': () => envelope([]) });
+    renderSection('hospital', { ...DIRECTORY, members: [] });
+    expect(
+      await screen.findByText(/No staff member is currently affiliated/, {}, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Assign shift' })).not.toBeInTheDocument();
+  });
+});
+
+/**
+ * #261 (D-02): a Platform Admin reads every hospital's shifts and may filter
+ * by `?hospitalId=`, but every write answers 403. No write control is offered.
+ */
+describe('LiveShiftsSection on the platform tier', () => {
+  const NILE = {
+    id: '6f1c1f0e-1d0a-4b1e-9a51-0c1f3c0a0001',
+    publicId: 'hsp_nile',
+    name: 'Nile General',
+    legalName: null,
+    status: 'ACTIVE',
+    timezone: 'Africa/Cairo',
+    phone: null,
+    email: null,
+    createdAt: '2026-11-01T08:00:00.000Z',
+    updatedAt: '2026-12-01T08:00:00.000Z',
+  };
+
+  it('is read-only: no assign or remove control, and says why', async () => {
+    stubApi({ 'GET /administration/shifts': () => envelope([row()]) });
+    renderSection('platform');
+    await screen.findByText('Amira Khalil', {}, LOAD);
+    expect(screen.getByText(/Shifts belong to a hospital/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Assign shift' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Remove shift for Amira Khalil' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('narrows the list to one hospital with ?hospitalId=', async () => {
+    const api = stubApi({
+      'GET /administration/shifts': () => envelope([row()]),
+      'GET /hospitals': () => pageOf([NILE]),
+    });
+    renderSection('platform');
+    await screen.findByText('Amira Khalil', {}, LOAD);
+    const reads = () => api.requests.filter((request) => request.path === '/administration/shifts');
+    expect(reads()[0]?.query.get('hospitalId')).toBeNull();
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Filter by hospital' }, LOAD));
+    await userEvent.click(await screen.findByRole('option', { name: 'Nile General' }));
+    await waitFor(() =>
+      expect(reads().some((request) => request.query.get('hospitalId') === NILE.id)).toBe(true),
     );
   });
 });

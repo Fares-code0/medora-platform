@@ -937,7 +937,8 @@ export const fa: PartialMessages = {
   'admin.shifts.empty.filtered': 'شیفتی با این پالایه‌ها مطابقت ندارد.',
   'admin.shifts.planner.title': 'برنامه‌ریز هفتگی',
   'admin.shifts.planner.description': 'تخصیص‌های کل تیم',
-  'admin.shifts.readOnlyNote': 'یک تخصیص را نمی‌توان در جا ویرایش کرد. برای تغییر روزهای آن، تخصیص را حذف و دوباره ثبت کنید.',
+  'admin.shifts.readOnlyNote':
+    'روزهای یک تخصیص را بعداً نمی‌توان تغییر داد و شیفت حذف‌شده را نمی‌توان دوباره با همان نوع به همان فرد اختصاص داد. پیش از ثبت، روزها را بررسی کنید.',
   'admin.shifts.column.member': 'عضو تیم',
   'admin.shifts.column.actions': 'اقدامات',
   'admin.shifts.staff.unknown': 'عضو ناشناختهٔ تیم',
@@ -952,7 +953,8 @@ export const fa: PartialMessages = {
   'admin.shifts.error.staffRequired': 'یک عضو تیم انتخاب کنید.',
   'admin.shifts.error.daysRequired': 'دست‌کم یک روز انتخاب کنید.',
   'admin.shifts.delete.title': 'این شیفت برای {name} حذف شود؟',
-  'admin.shifts.delete.description': 'سایر تخصیص‌های او تغییری نمی‌کنند.',
+  'admin.shifts.delete.description':
+    'سایر تخصیص‌های او تغییری نمی‌کنند. این نوع شیفت را نمی‌توان دوباره در این بیمارستان به او اختصاص داد.',
   'admin.shifts.delete.confirm': 'حذف شیفت',
   'admin.shifts.toast.assigned': 'شیفت به {name} تخصیص داده شد',
   'admin.shifts.toast.removed': 'شیفت حذف شد',

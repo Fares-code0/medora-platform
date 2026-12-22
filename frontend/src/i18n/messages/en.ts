@@ -2475,6 +2475,8 @@ export const en = {
   'admin.announcements.filter.pinned': 'Pinned',
   'admin.announcements.filter.archived': 'Archived',
   'admin.announcements.filter.all': 'All',
+  'admin.announcements.platformReadOnly':
+    'Read-only. Announcements belong to a hospital, and only that hospital’s administrator can publish or change them. Announcements do not show their hospital; filter by hospital to see one hospital’s notices.',
   'admin.announcements.new': 'New announcement',
   'admin.announcements.empty.none': 'No announcements have been posted yet.',
   'admin.announcements.empty.filtered': 'No announcements match these filters.',
@@ -2567,6 +2569,8 @@ export const en = {
   'admin.holidays.kind.public': 'Public',
   'admin.holidays.kind.clinic': 'Clinic',
   'admin.holidays.new': 'Add holiday',
+  'admin.holidays.platformReadOnly':
+    'Read-only. Holidays belong to a hospital, and only that hospital’s administrator can add or remove them. Holidays do not show their hospital; filter by hospital to see one hospital’s holidays. Older holidays with no hospital appear only when all hospitals are shown.',
   'admin.holidays.empty.none': 'No holidays have been added yet.',
   'admin.holidays.empty.filtered': 'No holidays match these filters.',
   'admin.holidays.recurring': 'Repeats every year',
@@ -2594,6 +2598,8 @@ export const en = {
   'admin.policies.search.label': 'Search policies',
   'admin.policies.filter.label': 'Filter by category',
   'admin.policies.filter.all': 'All categories',
+  'admin.policies.platformReadOnly':
+    'Read-only. Policies belong to a hospital, and only that hospital’s administrator can publish, revise or retire them. Policies do not show their hospital; filter by hospital to see one hospital’s policies.',
   'admin.policies.new': 'Publish policy',
   'admin.policies.empty.none': 'No policies have been published yet.',
   'admin.policies.empty.filtered': 'No policies match these filters.',
@@ -2750,10 +2756,23 @@ export const en = {
   'admin.shifts.empty.filtered': 'No shifts match these filters.',
   'admin.shifts.planner.title': 'Weekly planner',
   'admin.shifts.planner.description': 'Assignments across the team',
-  'admin.shifts.readOnlyNote': 'An assignment cannot be edited in place. To change its days, remove it and assign it again.',
+  'admin.shifts.readOnlyNote':
+    'An assignment’s days cannot be changed later, and a removed shift cannot be assigned again to the same person with the same shift type. Check the days before you assign.',
   'admin.shifts.column.member': 'Team member',
   'admin.shifts.column.actions': 'Actions',
   'admin.shifts.staff.unknown': 'Unknown team member',
+  'admin.shifts.staffFailed':
+    'This hospital’s staff list could not be loaded, so no shift can be assigned and names are missing.',
+  'admin.shifts.namesFailed':
+    'The staff list could not be loaded, so names are missing.',
+  'admin.shifts.staffRetry':
+    'Reload staff list',
+  'admin.shifts.platformReadOnly':
+    'Read-only. Shifts belong to a hospital, and only that hospital’s administrator can change them. Shifts do not show their hospital; filter by hospital to see one hospital’s rota. Older shifts with no hospital appear only when all hospitals are shown.',
+  'admin.shifts.staffUnavailable':
+    'Shifts cannot be assigned here right now: this hospital’s staff list cannot be read with your access. You can still remove existing shifts.',
+  'admin.shifts.noAssignableStaff':
+    'No staff member is currently affiliated with this hospital, so no shift can be assigned. Add a staff affiliation under Staffing first.',
   'admin.shifts.remove.aria': 'Remove shift for {name}',
   'admin.shifts.drawer.new': 'Assign shift',
   'admin.shifts.drawer.description': 'Pick the person and shift type, then choose the days.',
@@ -2765,7 +2784,8 @@ export const en = {
   'admin.shifts.error.staffRequired': 'Choose a team member.',
   'admin.shifts.error.daysRequired': 'Select at least one day.',
   'admin.shifts.delete.title': 'Remove this shift for {name}?',
-  'admin.shifts.delete.description': 'Their other assignments are unaffected.',
+  'admin.shifts.delete.description':
+    'Their other assignments are unaffected. This shift type cannot be assigned to them again at this hospital.',
   'admin.shifts.delete.confirm': 'Remove shift',
   'admin.shifts.toast.assigned': 'Shift assigned to {name}',
   'admin.shifts.toast.removed': 'Shift removed',
@@ -2923,6 +2943,10 @@ export const en = {
   'admin.templates.confirmDelete.confirm': 'Delete template',
   'admin.schedule.panel.title': 'This week',
   'admin.schedule.panel.description': 'Clinic opening hours',
+  'admin.schedule.scope.hospital':
+    'This is your hospital’s own week. Until you save it, the platform default is shown; your first save sets all seven days for this hospital, and later changes to the default no longer apply to it.',
+  'admin.schedule.scope.platform':
+    'This is the platform-wide default. It applies to every hospital that has not saved its own week; each hospital’s administrator manages its own.',
   'admin.schedule.day.Mon': 'Monday',
   'admin.schedule.day.Tue': 'Tuesday',
   'admin.schedule.day.Wed': 'Wednesday',

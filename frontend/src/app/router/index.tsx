@@ -314,6 +314,59 @@ const hospitalAdminWorkspace: RouteObject = {
                 return { Component: () => <LiveResourcesSection scope="hospital" /> };
               },
             },
+            // Shifts, working week, holidays, announcements and policies (#120, #261):
+            // hospital-owned since D-02 (backend #376, #377, #382). Like rooms,
+            // the routes are `@Roles('admin')` + `@HospitalScope()` with no
+            // capability, so no guard beyond the admin role; the server takes
+            // the hospital from this administrator's assignment for every
+            // write. The shift planner names this hospital's staff
+            // affiliations (`roles.manage`) and explains it when it cannot.
+            {
+              path: 'shifts',
+              handle: { titleKey: 'admin.section.shifts' } satisfies RouteHandle,
+              lazy: async () => {
+                const { HospitalShiftsSection } = await import('./HospitalShiftsSection');
+                return { Component: HospitalShiftsSection };
+              },
+            },
+            {
+              // GET answers this hospital's week (or the platform default
+              // until its first save); PUT saves this hospital's own week.
+              path: 'schedule',
+              handle: { titleKey: 'admin.section.schedule' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveScheduleSection } =
+                  await import('@/features/admin/schedule/LiveScheduleSection');
+                return { Component: () => <LiveScheduleSection scope="hospital" /> };
+              },
+            },
+            {
+              path: 'holidays',
+              handle: { titleKey: 'admin.section.holidays' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveHolidaysSection } =
+                  await import('@/features/admin/holidays/LiveHolidaysSection');
+                return { Component: () => <LiveHolidaysSection scope="hospital" /> };
+              },
+            },
+            {
+              path: 'announcements',
+              handle: { titleKey: 'admin.section.announcements' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveAnnouncementsSection } =
+                  await import('@/features/admin/announcements/LiveAnnouncementsSection');
+                return { Component: () => <LiveAnnouncementsSection scope="hospital" /> };
+              },
+            },
+            {
+              path: 'policies',
+              handle: { titleKey: 'admin.section.policies' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LivePoliciesSection } =
+                  await import('@/features/admin/policies/LivePoliciesSection');
+                return { Component: () => <LivePoliciesSection scope="hospital" /> };
+              },
+            },
             // Queue and waiting room (#120, #122): a hospital's own (F-01,
             // OD-07). The reads admit admin and reception, the writes (advance,
             // remove, assign a room, call, seat) only admin, all

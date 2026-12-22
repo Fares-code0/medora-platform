@@ -951,7 +951,8 @@ export const tr: PartialMessages = {
   'admin.shifts.empty.filtered': 'Bu filtrelere uyan vardiya yok.',
   'admin.shifts.planner.title': 'Haftalık planlayıcı',
   'admin.shifts.planner.description': 'Ekibin tüm atamaları',
-  'admin.shifts.readOnlyNote': 'Bir atama yerinde düzenlenemez. Günlerini değiştirmek için atamayı kaldırıp yeniden atayın.',
+  'admin.shifts.readOnlyNote':
+    'Bir atamanın günleri sonradan değiştirilemez ve kaldırılan bir vardiya aynı kişiye aynı türde yeniden atanamaz. Atamadan önce günleri kontrol edin.',
   'admin.shifts.column.member': 'Ekip üyesi',
   'admin.shifts.column.actions': 'İşlemler',
   'admin.shifts.staff.unknown': 'Bilinmeyen ekip üyesi',
@@ -966,7 +967,8 @@ export const tr: PartialMessages = {
   'admin.shifts.error.staffRequired': 'Bir ekip üyesi seçin.',
   'admin.shifts.error.daysRequired': 'En az bir gün seçin.',
   'admin.shifts.delete.title': '{name} için bu vardiya kaldırılsın mı?',
-  'admin.shifts.delete.description': 'Diğer atamaları etkilenmez.',
+  'admin.shifts.delete.description':
+    'Diğer atamaları etkilenmez. Bu vardiya türü bu hastanede ona yeniden atanamaz.',
   'admin.shifts.delete.confirm': 'Vardiyayı kaldır',
   'admin.shifts.toast.assigned': 'Vardiya {name} kişisine atandı',
   'admin.shifts.toast.removed': 'Vardiya kaldırıldı',
