@@ -35,12 +35,12 @@ function week(overrides: Record<string, Partial<WorkingDay>> = {}): WorkingDay[]
   }));
 }
 
-function renderSection() {
+function renderSection(scope: 'platform' | 'hospital' = 'hospital') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveScheduleSection />
+        <LiveScheduleSection scope={scope} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -171,5 +171,17 @@ describe('LiveScheduleSection', () => {
     // Initial read, the read-modify-write read, and the refetch after the failure.
     await waitFor(() => expect(reads).toBeGreaterThanOrEqual(3));
     expect(screen.getByLabelText('Closing time on Thursday')).toHaveValue('18:00');
+  });
+});
+
+describe('whose week the screen says it edits (#261)', () => {
+  it.each([
+    ['hospital', /your hospital’s own week/, /platform-wide default/],
+    ['platform', /platform-wide default/, /your hospital’s own week/],
+  ] as const)('%s', async (scope, says, never) => {
+    stubApi({ 'GET /administration/working-days': () => envelope(week()) });
+    renderSection(scope);
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(screen.queryByText(never)).not.toBeInTheDocument();
   });
 });

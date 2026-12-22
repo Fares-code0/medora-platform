@@ -32,7 +32,13 @@ describe('clinical catalogues (RM M5.5)', () => {
 
   describe('the lab catalogue', () => {
     it('seeds the five tests with their LOINC codes', async () => {
-      const tests = await prisma.labTestCatalogue.findMany({ select: { code: true } });
+      // By natural key: every seeded code is stored, once. Not a whole-table
+      // listing: other spec files commit temporary lab tests while this one
+      // runs (#257), and those rows are theirs, not the seed's.
+      const tests = await prisma.labTestCatalogue.findMany({
+        where: { code: { in: LAB_TESTS.map((test) => test.code) } },
+        select: { code: true },
+      });
 
       expect(tests.map((test) => test.code).sort()).toEqual(
         LAB_TESTS.map((test) => test.code).sort(),
@@ -116,7 +122,12 @@ describe('clinical catalogues (RM M5.5)', () => {
 
   describe('the formulary', () => {
     it('seeds the five medications with their strengths', async () => {
-      const medications = await prisma.medication.findMany({ include: { strengths: true } });
+      // By natural key: `medications.e2e-spec.ts` commits its own rows to the
+      // shared table while it runs, so the whole table is not this case's to list.
+      const medications = await prisma.medication.findMany({
+        where: { genericName: { in: MEDICATIONS.map((row) => row.genericName) } },
+        include: { strengths: true },
+      });
 
       expect(medications.map((row) => row.genericName).sort()).toEqual(
         MEDICATIONS.map((row) => row.genericName).sort(),

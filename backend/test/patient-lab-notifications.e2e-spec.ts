@@ -147,11 +147,17 @@ beforeAll(async () => {
 }, 120_000);
 
 beforeEach(async () => {
+  // Other files' backlog first (#257): between this file's cases they publish
+  // hundreds of events that nobody else drains, and each case's drainAll()
+  // would otherwise process them all inside its own 5 s budget (it timed out
+  // under a full runtime-role run). Draining them here leaves each case only
+  // its own event and what arrives during it; the hook's bound is the backlog.
+  await drainAll();
   await harness.prisma.db.notification.deleteMany({
     where: { recipientId: { in: [patientUserId, doctorUserId] } },
   });
   await clearOwnEvents();
-});
+}, 60_000);
 
 afterAll(async () => {
   if (harness === undefined) return;

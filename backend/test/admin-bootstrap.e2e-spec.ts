@@ -12,6 +12,7 @@ import { AdminBootstrapService } from '../src/modules/auth/services/admin-bootst
 import { UserStatus } from '../src/generated/prisma/enums';
 import { type AuthHarness, createAuthHarness, dataOf, tokenFromLink } from './support/auth-app';
 import { body as mailBody } from './support/smtp-sink';
+import { withMigrationGate } from './support/cluster-role-window';
 
 /**
  * The first administrator of a deployment, end to end (RM M38.4).
@@ -102,10 +103,15 @@ beforeAll(async () => {
   await admin.end();
 
   // `migrate deploy`, as production runs it: committed migrations only.
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
-    cwd: BACKEND,
-    env: { ...process.env, DATABASE_URL: FRESH_URL },
-    stdio: 'pipe',
+  // Gated (#257): a migration that runs while the H1 cluster-role window is
+  // open would grant to its fixed-name role (support/cluster-role-window.ts).
+  await withMigrationGate(databaseUrl('medora_test'), () => {
+    execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+      cwd: BACKEND,
+      env: { ...process.env, DATABASE_URL: FRESH_URL },
+      stdio: 'pipe',
+    });
+    return Promise.resolve();
   });
 
   // `loadEnv()` is memoised on first read, so the application booted here

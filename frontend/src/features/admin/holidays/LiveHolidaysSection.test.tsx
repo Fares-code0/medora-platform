@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { envelope, json, stubApi } from '@/test/api-stub';
+import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
 
 import { LiveHolidaysSection } from './LiveHolidaysSection';
 
@@ -33,12 +33,12 @@ function row(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function renderSection() {
+function renderSection(scope: 'platform' | 'hospital' = 'hospital') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveHolidaysSection />
+        <LiveHolidaysSection scope={scope} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -230,5 +230,75 @@ describe('LiveHolidaysSection', () => {
       }),
     );
     expect(await screen.findByText('Founders Day')).toBeInTheDocument();
+  });
+});
+
+describe('LiveHolidaysSection in the hospital scope', () => {
+  // The same labels the platform tier must not show, so that test cannot pass on a typo.
+  it('offers every write control', async () => {
+    stubApi({ 'GET /administration/holidays': () => envelope([row()]) });
+    renderSection('hospital');
+    await screen.findByText('Founders Day', {}, LOAD);
+    expect(screen.getByRole('button', { name: 'Add holiday' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete Founders Day' })).toBeInTheDocument();
+  });
+
+  it('sends no hospital of its own and offers no hospital filter', async () => {
+    const api = stubApi({ 'GET /administration/holidays': () => envelope([row()]) });
+    renderSection('hospital');
+    await screen.findByText('Founders Day', {}, LOAD);
+    const reads = api.requests.filter((request) => request.path === '/administration/holidays');
+    expect(reads.length).toBeGreaterThan(0);
+    for (const request of reads) {
+      expect(request.query.has('hospitalId')).toBe(false);
+    }
+    expect(api.requests.some((request) => request.path === '/hospitals')).toBe(false);
+  });
+});
+
+/**
+ * #382 (D-02): a Platform Admin reads every hospital's rows and may filter by
+ * `?hospitalId=`, but every write answers 403. No write control is offered.
+ */
+describe('LiveHolidaysSection on the platform tier', () => {
+  const NILE = {
+    id: '6f1c1f0e-1d0a-4b1e-9a51-0c1f3c0a0001',
+    publicId: 'hsp_nile',
+    name: 'Nile General',
+    legalName: null,
+    status: 'ACTIVE',
+    timezone: 'Africa/Cairo',
+    phone: null,
+    email: null,
+    createdAt: '2026-11-01T08:00:00.000Z',
+    updatedAt: '2026-12-01T08:00:00.000Z',
+  };
+
+  it('is read-only: no write control, and says why', async () => {
+    stubApi({ 'GET /administration/holidays': () => envelope([row()]) });
+    renderSection('platform');
+    await screen.findByText('Founders Day', {}, LOAD);
+    expect(screen.getByText(/Holidays belong to a hospital/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add holiday' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete Founders Day' })).not.toBeInTheDocument();
+  });
+
+  it('narrows the list to one hospital with ?hospitalId=', async () => {
+    const api = stubApi({
+      'GET /administration/holidays': () => envelope([row()]),
+      'GET /hospitals': () => pageOf([NILE]),
+    });
+    renderSection('platform');
+    await screen.findByText('Founders Day', {}, LOAD);
+    const reads = () =>
+      api.requests.filter((request) => request.path === '/administration/holidays');
+    expect(reads()[0]?.query.get('hospitalId')).toBeNull();
+    await userEvent.click(
+      await screen.findByRole('combobox', { name: 'Filter by hospital' }, LOAD),
+    );
+    await userEvent.click(await screen.findByRole('option', { name: 'Nile General' }));
+    await waitFor(() =>
+      expect(reads().some((request) => request.query.get('hospitalId') === NILE.id)).toBe(true),
+    );
   });
 });

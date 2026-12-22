@@ -289,7 +289,8 @@ export const adminRoutes: readonly RouteObject[] = [
       },
     }),
   },
-  // Live: `/administration/shifts` (no PATCH, so planner cells are read-only).
+  // Live: `/administration/shifts`. Read-only on the platform tier:
+  // hospital-owned since #261 (D-02); a Hospital Admin manages them.
   {
     path: 'shifts',
     handle: { titleKey: 'admin.section.shifts' } satisfies RouteHandle,
@@ -300,7 +301,12 @@ export const adminRoutes: readonly RouteObject[] = [
       },
       http: async () => {
         const { LiveShiftsSection } = await import('./shifts/LiveShiftsSection');
-        return { Component: LiveShiftsSection };
+        const { usePlatformShiftStaff } = await import('./shifts/platform-staff');
+        return {
+          Component: function PlatformShiftsSection() {
+            return <LiveShiftsSection scope="platform" staff={usePlatformShiftStaff()} />;
+          },
+        };
       },
     }),
   },
@@ -318,7 +324,12 @@ export const adminRoutes: readonly RouteObject[] = [
       },
       http: async () => {
         const { LiveScheduleSection } = await import('./schedule/LiveScheduleSection');
-        return { Component: LiveScheduleSection };
+        // The platform-wide default week (#261, D-261-06): writable here.
+        return {
+          Component: function PlatformScheduleSection() {
+            return <LiveScheduleSection scope="platform" />;
+          },
+        };
       },
     }),
   },
@@ -333,7 +344,12 @@ export const adminRoutes: readonly RouteObject[] = [
       },
       http: async () => {
         const { LiveHolidaysSection } = await import('./holidays/LiveHolidaysSection');
-        return { Component: LiveHolidaysSection };
+        // Read-only on the platform tier: hospital-owned since #382 (D-02).
+        return {
+          Component: function PlatformHolidaysSection() {
+            return <LiveHolidaysSection scope="platform" />;
+          },
+        };
       },
     }),
   },
@@ -393,7 +409,12 @@ export const adminRoutes: readonly RouteObject[] = [
       http: async () => {
         const { LiveAnnouncementsSection } =
           await import('./announcements/LiveAnnouncementsSection');
-        return { Component: LiveAnnouncementsSection };
+        // Read-only on the platform tier: hospital-owned since #261 (D-02).
+        return {
+          Component: function PlatformAnnouncementsSection() {
+            return <LiveAnnouncementsSection scope="platform" />;
+          },
+        };
       },
     }),
   },
@@ -408,7 +429,12 @@ export const adminRoutes: readonly RouteObject[] = [
       },
       http: async () => {
         const { LivePoliciesSection } = await import('./policies/LivePoliciesSection');
-        return { Component: LivePoliciesSection };
+        // Read-only on the platform tier: hospital-owned since #261 (D-02).
+        return {
+          Component: function PlatformPoliciesSection() {
+            return <LivePoliciesSection scope="platform" />;
+          },
+        };
       },
     }),
   },

@@ -39,6 +39,8 @@ import 'dotenv/config';
 
 import { Client } from 'pg';
 
+import { databaseScriptConnection } from '../../src/config/database-tls';
+
 interface TableRule {
   readonly table: string;
   /** Column holding the row's timestamp for `employment_at_time`. */
@@ -155,7 +157,9 @@ async function main(): Promise<void> {
   const url = process.env['DATABASE_URL'];
   if (url === undefined) throw new Error('DATABASE_URL is not set');
 
-  const client = new Client({ connectionString: url, options: '-c TimeZone=UTC', application_name: 'medora-backfill' });
+  // The application's TLS policy (#395): refuses here, before connecting, when it is not met.
+  const tls = databaseScriptConnection(process.env, url);
+  const client = new Client({ ...tls, options: '-c TimeZone=UTC', application_name: 'medora-backfill' });
   await client.connect();
   const proposals: Proposal[] = [];
   try {

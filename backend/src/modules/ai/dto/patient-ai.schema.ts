@@ -7,11 +7,16 @@ import { z } from 'zod';
  * a system prompt into a patient thread — the server decides all of it.
  */
 
-export const PATIENT_AI_MODES = ['general', 'personal'] as const;
+/**
+ * `unified` is Medora AI (ADR-050 amendment, 2026-12-12) and the default
+ * when `mode` is omitted. `general` and `personal` are still accepted, so
+ * an older app keeps working, and behave exactly as before.
+ */
+export const PATIENT_AI_MODES = ['general', 'personal', 'unified'] as const;
 
 export const createPatientConversationSchema = z
   .object({
-    mode: z.enum(PATIENT_AI_MODES),
+    mode: z.enum(PATIENT_AI_MODES).optional(),
   })
   .strict();
 

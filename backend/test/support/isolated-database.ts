@@ -5,6 +5,8 @@ import { promisify } from 'node:util';
 
 import { Client } from 'pg';
 
+import { withMigrationGate } from './cluster-role-window';
+
 /**
  * A throwaway PostgreSQL database for one spec file, built the way CI builds
  * `medora_test`: an empty database, `prisma migrate deploy`, then the seed.
@@ -191,7 +193,11 @@ export async function createIsolatedDatabase(
       env['REDIS_URL'] = redis.toString();
     }
     // `migrate deploy`, as CI and production run it: committed migrations only.
-    await execFileAsync('npx', ['prisma', 'migrate', 'deploy'], { cwd: BACKEND, env, shell: process.platform === 'win32' });
+    // Two migrations grant to `medora_audit_maintenance` when that cluster-wide
+    // role exists; the gate keeps this run outside the window a spec holds it in.
+    await withMigrationGate(sharedUrl, () =>
+      execFileAsync('npx', ['prisma', 'migrate', 'deploy'], { cwd: BACKEND, env, shell: process.platform === 'win32' }),
+    );
     // The same seed CI runs on medora_test (reference rows the specs read).
     await execFileAsync('npx', ['tsx', 'prisma/seed.ts'], { cwd: BACKEND, env, shell: process.platform === 'win32' });
   } catch (error) {

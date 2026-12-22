@@ -20,8 +20,9 @@ import { cn } from '@/utils/cn';
 import { SHIFT_EMPHASIS, SHIFT_VARIANT } from '../administration.meta';
 import { AsyncSection, Overline, Panel } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
+import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
-import { httpStaffService, staffKeys } from '../staff/staff';
+import type { OperationalScope } from '../rooms/rooms';
 
 import {
   SHIFT_DAY_KEYS,
@@ -32,16 +33,31 @@ import {
   type LiveShift,
   type LiveShiftKind,
   type NewShift,
+  type ShiftStaffDirectory,
 } from './shifts';
 
 /**
  * Shifts, live: `GET/POST/DELETE /administration/shifts`.
  *
  * The server has no PATCH for an assignment, so the planner's day cells are
- * read-only (the demo screen toggles them): to change a week, remove the
- * assignment and assign it again. Staff names come from the staff roster
- * (every page); an assignment whose person is no longer on it reads
- * "Unknown team member".
+ * read-only (the demo screen toggles them). Nor can one be replaced: a
+ * removal is soft on the server and the row keeps its (person, hospital,
+ * kind) key, so assigning the same kind to the same person again answers 409.
+ * The screen says so before a shift is assigned and before one is removed.
+ *
+ * Shifts are hospital-owned (#261, D-02), so the board has two scopes:
+ * - `hospital` (the Hospital Admin workspace): the hospital's own rota, with
+ *   assign and remove. The server assigns the hospital; nothing here sends one.
+ * - `platform` (`/admin`): read-only. A Platform Admin may read every
+ *   hospital's rota but every write answers 403, so no write control is
+ *   offered; the hospital filter (`?hospitalId=`) narrows the list.
+ *
+ * Names come from `staff`, which the mounting workspace supplies (the
+ * platform roster, or the hospital's staff affiliations). An assignment whose
+ * person is not in it reads "Unknown team member". In the hospital scope the
+ * picker offers only people the server accepts (an active affiliation); if
+ * the directory cannot be read, no shift can be assigned, and the existing
+ * ones can still be removed.
  */
 
 const NO_DAYS: readonly boolean[] = [false, false, false, false, false, false, false];
@@ -54,13 +70,29 @@ interface FormState {
 
 type FieldErrors = Partial<Record<'staffId' | 'days', string>>;
 
-export function LiveShiftsSection() {
+export function LiveShiftsSection({
+  scope,
+  staff,
+}: {
+  scope: OperationalScope;
+  staff: ShiftStaffDirectory;
+}) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const canWrite = scope === 'hospital';
+  const [hospitalId, setHospitalId] = useState<string | null>(null);
 
-  const query = useQuery({ queryKey: shiftKeys.list, queryFn: () => service.list() });
-  const staff = useQuery({ queryKey: staffKeys.all, queryFn: () => httpStaffService.listAll() });
+  const query = useQuery({
+    queryKey: shiftKeys.filtered(hospitalId),
+    queryFn: () => service.list(hospitalId === null ? {} : { hospitalId }),
+  });
+  /** Who a new shift may name: only people the server will accept. */
+  const assignable = useMemo(
+    () => (staff.members ?? []).filter((member) => member.assignable),
+    [staff.members],
+  );
+  const canAssign = canWrite && staff.members !== undefined && assignable.length > 0;
 
   const create = useMutation({
     mutationFn: (draft: NewShift) => service.create(draft),
@@ -80,12 +112,12 @@ export function LiveShiftsSection() {
 
   const staffName = useMemo(() => {
     const map = new Map<string, string>();
-    for (const member of staff.data ?? []) map.set(member.id, member.name);
+    for (const member of staff.members ?? []) map.set(member.id, member.name);
     return (id: string) => map.get(id) ?? t('admin.shifts.staff.unknown');
-  }, [staff.data, t]);
+  }, [staff.members, t]);
 
   const openCreate = () => {
-    setForm({ staffId: staff.data?.[0]?.id ?? '', kind: 'morning', days: NO_DAYS });
+    setForm({ staffId: assignable[0]?.id ?? '', kind: 'morning', days: NO_DAYS });
     setErrors({});
     drawer.open();
   };
@@ -146,12 +178,15 @@ export function LiveShiftsSection() {
     <SectionShell
       slug="shifts"
       actions={
-        <Button leadingIcon={Plus} onClick={openCreate}>
-          {t('admin.shifts.new')}
-        </Button>
+        canAssign ? (
+          <Button leadingIcon={Plus} onClick={openCreate}>
+            {t('admin.shifts.new')}
+          </Button>
+        ) : undefined
       }
       toolbar={
         <>
+          {canWrite ? null : <PlatformHospitalFilter value={hospitalId} onChange={setHospitalId} />}
           <ToolbarGrow>
             <SearchInput
               value={search}
@@ -181,6 +216,25 @@ export function LiveShiftsSection() {
         onRetry={() => void query.refetch()}
       >
         <div className="flex flex-col gap-4">
+          {canWrite ? null : (
+            <p className="text-caption text-text-secondary">{t('admin.shifts.platformReadOnly')}</p>
+          )}
+          {canWrite && staff.problem === 'forbidden' ? (
+            <p className="text-caption text-text-secondary">{t('admin.shifts.staffUnavailable')}</p>
+          ) : null}
+          {staff.problem === 'failed' || (!canWrite && staff.problem !== null) ? (
+            <div role="alert" className="flex flex-wrap items-center gap-2">
+              <p className="text-caption text-text-secondary">
+                {t(canWrite ? 'admin.shifts.staffFailed' : 'admin.shifts.namesFailed')}
+              </p>
+              <Button variant="ghost" size="sm" onClick={staff.retry}>
+                {t('admin.shifts.staffRetry')}
+              </Button>
+            </div>
+          ) : null}
+          {canWrite && staff.members !== undefined && assignable.length === 0 ? (
+            <p className="text-caption text-text-secondary">{t('admin.shifts.noAssignableStaff')}</p>
+          ) : null}
           <div className="flex flex-wrap items-center gap-2">
             <Overline>{t('admin.shifts.legend')}</Overline>
             {SHIFT_KINDS.map((value) => (
@@ -221,9 +275,11 @@ export function LiveShiftsSection() {
                           <Overline>{t(dayKey)}</Overline>
                         </th>
                       ))}
-                      <th scope="col" className="px-2 py-3 text-end">
-                        <Overline>{t('admin.shifts.column.actions')}</Overline>
-                      </th>
+                      {canWrite ? (
+                        <th scope="col" className="px-2 py-3 text-end">
+                          <Overline>{t('admin.shifts.column.actions')}</Overline>
+                        </th>
+                      ) : null}
                     </tr>
                   </thead>
                   <tbody>
@@ -259,17 +315,19 @@ export function LiveShiftsSection() {
                             )}
                           </td>
                         ))}
-                        <td className="px-2 py-3 text-end">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            leadingIcon={Trash2}
-                            aria-label={t('admin.shifts.remove.aria', {
-                              name: staffName(shift.staffId),
-                            })}
-                            onClick={() => setPendingDelete(shift)}
-                          />
-                        </td>
+                        {canWrite ? (
+                          <td className="px-2 py-3 text-end">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              leadingIcon={Trash2}
+                              aria-label={t('admin.shifts.remove.aria', {
+                                name: staffName(shift.staffId),
+                              })}
+                              onClick={() => setPendingDelete(shift)}
+                            />
+                          </td>
+                        ) : null}
                       </tr>
                     ))}
                   </tbody>
@@ -277,7 +335,9 @@ export function LiveShiftsSection() {
               </div>
             </Panel>
           )}
-          <p className="text-caption text-text-secondary">{t('admin.shifts.readOnlyNote')}</p>
+          {canWrite ? (
+            <p className="text-caption text-text-secondary">{t('admin.shifts.readOnlyNote')}</p>
+          ) : null}
         </div>
       </AsyncSection>
 
@@ -303,7 +363,7 @@ export function LiveShiftsSection() {
           <p className="text-body-sm text-text-secondary">{t('admin.shifts.drawer.description')}</p>
           <Select
             label={t('admin.shifts.field.member')}
-            options={(staff.data ?? []).map((member) => ({
+            options={assignable.map((member) => ({
               value: member.id,
               label: member.name,
             }))}

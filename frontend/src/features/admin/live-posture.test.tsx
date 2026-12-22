@@ -1,13 +1,13 @@
 import type { ComponentType, ReactElement } from 'react';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider, type RouteObject } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { clinicOperationsApi } from '@/features/shared-domain/clinic-operations/store';
 import { adminNavigation } from '@/layouts';
-import { pageOf, stubApi } from '@/test/api-stub';
+import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
 
 import { adminRoutes, clinicOperationsLoaders } from './routes';
 import { AdminSettingsSection } from './sections/settings/AdminSettingsSection';
@@ -138,7 +138,8 @@ describe('sections connected to the API', () => {
     expect(names).toEqual([
       'LiveStaffSection',
       'LiveDepartmentsSection',
-      'LiveShiftsSection',
+      // Hospital-owned since #261 (D-02): the platform mounts it read-only.
+      'PlatformShiftsSection',
       // Hospital-owned since #260: the platform mounts them read-only.
       'PlatformRoomsSection',
       'PlatformResourcesSection',
@@ -149,12 +150,54 @@ describe('sections connected to the API', () => {
     for (const [path, live] of [
       ['rooms', 'LiveRoomsSection'],
       ['resources', 'LiveResourcesSection'],
+      // Hospital-owned since #261 (D-02).
+      ['announcements', 'LiveAnnouncementsSection'],
+      // Hospital-owned since #382; the schedule is the platform default, writable.
+      ['holidays', 'LiveHolidaysSection'],
+      ['schedule', 'LiveScheduleSection'],
+      ['policies', 'LivePoliciesSection'],
     ] as const) {
       const Wrapper = (await componentOf(findRoute(path))) as () => ReactElement;
       const element = Wrapper();
       expect((element.type as { name?: string }).name).toBe(live);
       expect((element.props as { scope?: string }).scope).toBe('platform');
     }
+  });
+
+  it('mounts Shifts read-only on the platform tier, named from the platform roster (#261)', async () => {
+    const api = stubApi({
+      'GET /administration/shifts': () =>
+        envelope([
+          {
+            id: 'sh1',
+            staffId: 's1',
+            kind: 'morning',
+            days: [true, false, false, false, false, false, false],
+          },
+        ]),
+      'GET /administration/staff': () => pageOf([]),
+    });
+    const Component = await componentOf(findRoute('shifts'));
+    renderAt(<Component />);
+    expect(await screen.findByText(/Shifts belong to a hospital/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Assign shift' })).not.toBeInTheDocument();
+    expect(api.requests.some((request) => request.path === '/administration/staff')).toBe(true);
+  });
+
+  it('says names are missing when the platform roster fails, and reloads it', async () => {
+    let calls = 0;
+    stubApi({
+      'GET /administration/shifts': () => envelope([]),
+      'GET /administration/staff': () => {
+        calls += 1;
+        return calls === 1 ? json({ code: 'server_error' }, 500) : pageOf([]);
+      },
+    });
+    const Component = await componentOf(findRoute('shifts'));
+    renderAt(<Component />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Reload staff list' }));
+    await waitFor(() => expect(screen.queryByText(/names are missing/)).not.toBeInTheDocument());
+    expect(calls).toBe(2);
   });
 
   it('loads the live audit-ledger screen for System Logs', async () => {

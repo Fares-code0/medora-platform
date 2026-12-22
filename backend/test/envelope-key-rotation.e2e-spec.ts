@@ -25,6 +25,7 @@ import {
   EnvelopeService,
   sessionRefreshSuccessorAad,
 } from '../src/shared/crypto';
+import { withMigrationGate } from './support/cluster-role-window';
 
 /**
  * Rotating `DATA_ENCRYPTION_KEY` end to end (M37; PRODUCTION_SETUP §2).
@@ -168,10 +169,15 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE "${DB_NAME}"`);
   await admin.end();
 
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
-    cwd: BACKEND,
-    env: { ...process.env, DATABASE_URL: FRESH_URL },
-    stdio: 'pipe',
+  // Gated (#257): a migration that runs while the H1 cluster-role window is
+  // open would grant to its fixed-name role (support/cluster-role-window.ts).
+  await withMigrationGate(databaseUrl('medora_test'), () => {
+    execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+      cwd: BACKEND,
+      env: { ...process.env, DATABASE_URL: FRESH_URL },
+      stdio: 'pipe',
+    });
+    return Promise.resolve();
   });
 
   // Step 1 of a rotation: the new key current, the old one previous.

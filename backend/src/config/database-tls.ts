@@ -119,7 +119,13 @@ export interface DatabaseConnectionTls {
 
 /** The host TLS must verify: the URL's `host` parameter if given (pg prefers it), else its hostname. */
 export function verifiedHost(url: string): string {
-  const parsed = new URL(url);
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    // Without the cause: Node's ERR_INVALID_URL carries the whole input, password included.
+    throw new DatabaseTlsError('The database URL is not a valid URL (percent-encode special characters in the password).');
+  }
   const host = parsed.searchParams.get('host') ?? decodeURIComponent(parsed.hostname).replace(/^\[(.*)\]$/, '$1');
   if (host === '' || host.startsWith('/')) {
     throw new DatabaseTlsError('DATABASE_SSL_MODE=verify-full needs a network host in DATABASE_URL (a name or an IP), not a socket path.');
@@ -187,27 +193,29 @@ export interface CliTlsEnv {
 }
 
 /**
- * The Prisma CLI's datasource URLs (`prisma.config.ts`), or a secret-free
- * `DatabaseTlsError`. Production and staging (the ADR-056 rule, as the
- * application applies it) refuse to migrate unless DATABASE_SSL_MODE is
- * verify-full, a CA file is set and readable, and DATABASE_URL carries no TLS
- * parameter. Elsewhere `disable` (the default) leaves the URLs as they are.
+ * The refusal rules every process outside the Nest application shares: the
+ * Prisma CLI and the standalone scripts. With `where` set (the environment that
+ * requires verified TLS), anything but verify-full, a missing CA setting or a
+ * TLS parameter in a URL throws a secret-free `DatabaseTlsError`.
  */
-export function prismaCliDatasource(env: CliTlsEnv, cwd: string = process.cwd()): { url?: string; shadowDatabaseUrl?: string } {
+function requiredTlsMode(
+  env: CliTlsEnv,
+  where: string | undefined,
+  what: string,
+  urls: readonly (readonly [name: string, url: string | undefined])[],
+): DatabaseSslMode {
   const mode = env.DATABASE_SSL_MODE ?? 'disable';
   if (!(DATABASE_SSL_MODES as readonly string[]).includes(mode)) {
     throw new DatabaseTlsError(`DATABASE_SSL_MODE must be one of ${DATABASE_SSL_MODES.join(', ')}.`);
   }
-  const strict = env.APP_ENV === 'production' || env.APP_ENV === 'staging';
-  if (strict) {
-    const where = env.APP_ENV as string;
+  if (where !== undefined) {
     if (mode !== 'verify-full') {
-      throw new DatabaseTlsError(`DATABASE_SSL_MODE must be verify-full in ${where}: migrations must use verified TLS.`);
+      throw new DatabaseTlsError(`DATABASE_SSL_MODE must be verify-full in ${where}: ${what} must use verified TLS.`);
     }
     if (env.DATABASE_SSL_CA_FILE === undefined || env.DATABASE_SSL_CA_FILE === '') {
       throw new DatabaseTlsError(`DATABASE_SSL_CA_FILE is required in ${where} (the PEM CA bundle that signs the server certificate).`);
     }
-    for (const [name, value] of [['DATABASE_URL', env.DATABASE_URL], ['SHADOW_DATABASE_URL', env.SHADOW_DATABASE_URL]] as const) {
+    for (const [name, value] of urls) {
       const params = value === undefined ? [] : urlTlsParams(value);
       if (params.length > 0) {
         // Parameter NAMES only: the URL carries the password.
@@ -217,9 +225,25 @@ export function prismaCliDatasource(env: CliTlsEnv, cwd: string = process.cwd())
       }
     }
   }
+  return mode as DatabaseSslMode;
+}
+
+/**
+ * The Prisma CLI's datasource URLs (`prisma.config.ts`), or a secret-free
+ * `DatabaseTlsError`. Production and staging (the ADR-056 rule, as the
+ * application applies it) refuse to migrate unless DATABASE_SSL_MODE is
+ * verify-full, a CA file is set and readable, and DATABASE_URL carries no TLS
+ * parameter. Elsewhere `disable` (the default) leaves the URLs as they are.
+ */
+export function prismaCliDatasource(env: CliTlsEnv, cwd: string = process.cwd()): { url?: string; shadowDatabaseUrl?: string } {
+  const where = env.APP_ENV === 'production' || env.APP_ENV === 'staging' ? env.APP_ENV : undefined;
+  const mode = requiredTlsMode(env, where, 'migrations', [
+    ['DATABASE_URL', env.DATABASE_URL],
+    ['SHADOW_DATABASE_URL', env.SHADOW_DATABASE_URL],
+  ]);
   const tls: DatabaseTlsEnv = {
     DATABASE_URL: env.DATABASE_URL ?? '',
-    DATABASE_SSL_MODE: mode as DatabaseSslMode,
+    DATABASE_SSL_MODE: mode,
     DATABASE_SSL_CA_FILE: env.DATABASE_SSL_CA_FILE,
   };
   return {
@@ -228,6 +252,41 @@ export function prismaCliDatasource(env: CliTlsEnv, cwd: string = process.cwd())
       ? {}
       : { shadowDatabaseUrl: withUtcSession(prismaCliUrl(tls, env.SHADOW_DATABASE_URL, cwd)) }),
   };
+}
+
+/* ── Standalone scripts (seeds, dry-run reports) ──────────────────────── */
+
+/** The APP_ENV values the application accepts (`APP_ENVS`, which this file cannot import: env.schema imports it). */
+export const SCRIPT_APP_ENVS: readonly string[] = ['development', 'test', 'staging', 'production'];
+
+/**
+ * The `pg` connection of a script that runs outside the Nest application and may
+ * be pointed at production or staging (#395): `prisma/seed-production.ts`,
+ * `prisma/seed.ts` and the `prisma/backfill/` dry runs. The Prisma CLI's refusal
+ * rules, then the application's own `databaseConnectionTls`. Call it before
+ * connecting; spread the result into the `Client`, `Pool` or `PrismaPg` options.
+ *
+ * NODE_ENV=production counts as production too: the dry runs recognise
+ * production by it, and an operator who sets only that one must not get an
+ * unverified connection. An APP_ENV the application would reject (`Production`,
+ * `prod`) is refused, not read as "not production". `name` is the variable `url` came from, for the message.
+ */
+export function databaseScriptConnection(
+  env: CliTlsEnv & { readonly NODE_ENV?: string | undefined },
+  url: string,
+  name = 'DATABASE_URL',
+): DatabaseConnectionTls {
+  if (env.APP_ENV !== undefined && !SCRIPT_APP_ENVS.includes(env.APP_ENV)) {
+    throw new DatabaseTlsError(`APP_ENV must be one of ${SCRIPT_APP_ENVS.join(', ')}: the TLS policy depends on it.`);
+  }
+  const where =
+    env.APP_ENV === 'production' || env.APP_ENV === 'staging'
+      ? env.APP_ENV
+      : env.NODE_ENV === 'production'
+        ? 'production (NODE_ENV)'
+        : undefined;
+  const mode = requiredTlsMode(env, where, 'this script', [[name, url]]);
+  return databaseConnectionTls({ DATABASE_URL: url, DATABASE_SSL_MODE: mode, DATABASE_SSL_CA_FILE: env.DATABASE_SSL_CA_FILE });
 }
 
 /* ── The Prisma CLI session time zone (G-9) ───────────────────────────── */

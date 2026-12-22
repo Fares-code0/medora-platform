@@ -21,6 +21,7 @@
 import { RequestMethod, type Type } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { ModulesContainer, Reflector } from '@nestjs/core';
+import { Client } from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -98,8 +99,18 @@ const phiReads = () =>
   });
 
 /*
- * The trigger DDL below runs while other spec files read and write the
- * ledger. `audit_events` is partitioned, and DROP TRIGGER on it removes each
+ * The ledger refusal is a BEFORE INSERT trigger on the shared `audit_events`,
+ * which every parallel spec file writes. Installing it takes SHARE ROW
+ * EXCLUSIVE and dropping it ACCESS EXCLUSIVE on the table and every
+ * partition: each waits for every in-flight audit write of every other file
+ * and, while it waits, holds up every new audit write and read behind it
+ * (#257). So the trigger is installed once, before the first case, and
+ * dropped once, after the last. Between them it is armed by a test-owned
+ * advisory lock (this file's key, one per event type), which locks nothing
+ * any other file uses and changes no catalog: unarmed, the trigger refuses
+ * nothing; armed, only this file's doctor's rows of that event type.
+ *
+ * `audit_events` is partitioned, and DROP TRIGGER on it removes each
  * partition's cloned trigger first, locking the partitions before the
  * parent. A concurrent ledger query takes the parent first, then the
  * partitions. The two orders deadlocked (40P01) in CI, with either side
@@ -109,14 +120,45 @@ const phiReads = () =>
  * uses. The DDL now waits for in-flight queries instead of deadlocking.
  */
 
+/** This file's advisory-lock key space (`phr1`); the second key is `hashtext(event_type)`. */
+const ARM_KEY = 0x70687231;
+let armed: Client | undefined;
+
 /** Makes the ledger refuse this doctor's `event_type` rows, as an outage would. */
 async function refuseLedger(eventType: string): Promise<void> {
+  armed = new Client({ connectionString: (process.env['DATABASE_URL'] ?? '').replace(/\?.*$/, '') });
+  await armed.connect();
+  await armed.query('SELECT pg_advisory_lock($1, hashtext($2))', [ARM_KEY, eventType]);
+}
+
+async function restoreLedger(): Promise<void> {
+  const client = armed;
+  armed = undefined;
+  if (client === undefined) return;
+  try {
+    // Released explicitly: a closed session's locks go only when its backend exits.
+    await client.query('SELECT pg_advisory_unlock_all()');
+  } finally {
+    await client.end();
+  }
+}
+
+/** Installs the (unarmed) refusal trigger, once for the file. */
+async function installLedgerTrigger(): Promise<void> {
+  await removeLedgerTrigger();
   await harness.prisma.$transaction([
     harness.prisma.$executeRawUnsafe(`
-    CREATE OR REPLACE FUNCTION test_phr_refuse_ledger() RETURNS trigger LANGUAGE plpgsql AS $$
+    CREATE FUNCTION test_phr_refuse_ledger() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
-      IF NEW.actor_id = '${doctorUserId}'::uuid AND NEW.event_type = '${eventType}' THEN
-        RAISE EXCEPTION 'ledger unavailable (test)';
+      IF NEW.actor_id = '${doctorUserId}'::uuid THEN
+        IF EXISTS (
+          SELECT 1 FROM pg_locks
+           WHERE locktype = 'advisory' AND granted AND objsubid = 2
+             AND classid = ${String(ARM_KEY)}::oid AND objid = hashtext(NEW.event_type)::oid
+             AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        ) THEN
+          RAISE EXCEPTION 'ledger unavailable (test)';
+        END IF;
       END IF;
       RETURN NEW;
     END $$`),
@@ -127,17 +169,25 @@ async function refuseLedger(eventType: string): Promise<void> {
   ]);
 }
 
-async function restoreLedger(): Promise<void> {
-  await harness.prisma.$transaction([
-    harness.prisma.$executeRawUnsafe('LOCK TABLE audit_events IN ACCESS EXCLUSIVE MODE'),
-    harness.prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS phr_refuse ON audit_events'),
-    harness.prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS test_phr_refuse_ledger()'),
-  ]);
+/**
+ * Drops the trigger and its function. The table lock is taken only when the
+ * trigger is there (this file's own, or one a killed run left behind).
+ */
+async function removeLedgerTrigger(): Promise<void> {
+  const installed = await harness.prisma.$queryRawUnsafe<unknown[]>(
+    `SELECT 1 FROM pg_trigger WHERE tgname = 'phr_refuse' AND tgrelid = 'public.audit_events'::regclass`,
+  );
+  if (installed.length > 0) {
+    await harness.prisma.$transaction([
+      harness.prisma.$executeRawUnsafe('LOCK TABLE audit_events IN ACCESS EXCLUSIVE MODE'),
+      harness.prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS phr_refuse ON audit_events'),
+    ]);
+  }
+  await harness.prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS test_phr_refuse_ledger()');
 }
 
 beforeAll(async () => {
   harness = await createAuthHarness('phi-read-audit');
-  await restoreLedger();
   const email = testEmail('phr-doctor');
   expect((await request(harness.server).post('/api/v1/auth/register').send(registrationBody({ email }))).status).toBe(
     201,
@@ -150,6 +200,7 @@ beforeAll(async () => {
     .send({ email, password: PASSWORD, rememberMe: false });
   expect(login.status, JSON.stringify(login.body)).toBe(200);
   token = dataOf<{ accessToken: string }>(login).accessToken;
+  await installLedgerTrigger();
 
   const [patient] = await createPatientRecords(harness.prisma, TAG, 1);
   if (patient === undefined) throw new Error('fixture patient missing');
@@ -159,7 +210,11 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (harness === undefined) return;
-  await restoreLedger();
+  try {
+    await restoreLedger();
+  } finally {
+    await removeLedgerTrigger();
+  }
   await destroyPatientRecords(harness.prisma, TAG);
   await harness.reset();
   await harness.close();

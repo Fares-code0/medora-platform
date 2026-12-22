@@ -8,7 +8,7 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 124 (latest `20261220120000_staff_affiliation_employment_columns`).
+Migrations: 125 (latest `20261222090000_patient_ai_unified_mode`).
 
 | | Count |
 |---|---|
@@ -234,13 +234,13 @@ Tenant class: **Direct** · Sensitivity: **PHI** · RLS: on, 5 policies
 | `deleted_at` | timestamp(3) with time zone | null |  |  | DB §7 — AI conversations soft-delete, because a patient-bound thread carries PHI. |
 | `hospital_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
 | `hospital_medical_record_id` | uuid | null |  | FK → hospital_medical_records | ⚑ definition needed (owner) |
-| `patient_mode` | character varying(16) | null |  |  | ADR-050 — NULL for a clinician thread; `general` \| `personal` for a patient's own thread under `/me/ai/conversations`. Fixed at creation. A CHECK (migration `20261126120000_patient_ai`) forbids a patient thread from binding a patient, chart or reference. |
+| `patient_mode` | character varying(16) | null |  |  | ADR-050 — NULL for a clinician thread; for a patient's own thread under `/me/ai/conversations`, `unified` (Medora AI, since 2026-12-12) or the legacy `general` \| `personal`. Fixed at creation. A CHECK (migrations `20261126120000_patient_ai`, `20261222090000_patient_ai_unified_mode`) forbids a patient thread from binding a patient, chart or reference. |
 
 Constraints:
 
 - CHECK `ai_conversations_context_requires_patient`: `CHECK (context_mode = 'general'::ai_context_mode OR patient_id IS NOT NULL)`
 - CHECK `ai_conversations_hospital_scope_pair_check`: `CHECK ((hospital_id IS NULL) = (hospital_medical_record_id IS NULL) AND (hospital_id IS NULL OR patient_id IS NOT NULL))`
-- CHECK `ai_conversations_patient_mode_check`: `CHECK (patient_mode IS NULL OR (patient_mode::text = ANY (ARRAY['general'::character varying, 'personal'::character varying]::text[])) AND context_mode = 'general'::ai_context_mode AND patient_id IS NULL AND hospital_id IS NULL AND hospital_medical_record_id IS NULL AND ref_public_id IS NULL)`
+- CHECK `ai_conversations_patient_mode_check`: `CHECK (patient_mode IS NULL OR (patient_mode::text = ANY (ARRAY['general'::character varying, 'personal'::character varying, 'unified'::character varying]::text[])) AND context_mode = 'general'::ai_context_mode AND patient_id IS NULL AND hospital_id IS NULL AND hospital_medical_record_id IS NULL AND ref_public_id IS NULL)`
 - FK `ai_conversations_hospital_medical_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `ai_conversations_owner_id_fkey`: `FOREIGN KEY (owner_id) REFERENCES users(id) ON UPDATE CASCADE ON DELETE CASCADE`
 - FK `ai_conversations_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE SET NULL`

@@ -14,17 +14,28 @@
  */
 
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { Test } from '@nestjs/testing';
 import { Logger, type INestApplication } from '@nestjs/common';
+import { Client } from 'pg';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { runAsSystem } from '../src/shared/database';
 import { asJob } from './support/auth-app';
+import { installContextKey } from './support/context-key';
+import {
+  closeThenDrop,
+  createIsolatedDatabase,
+  type IsolatedDatabase,
+} from './support/isolated-database';
+import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import {
   connectOwnerPrisma,
   proveRuntimeRole,
   runtimeRoleEnv,
+  runtimeUrlFor,
   withRuntimeRole,
 } from './support/runtime-role';
 import { ConfigModule, ConfigService } from '../src/config';
@@ -54,47 +65,56 @@ describe('Phase 22 hospital-aware patient scope, shadow mode (PostgreSQL)', () =
     hospitals: [] as string[],
   };
 
-  beforeAll(async () => {
+  /**
+   * Boots the shadow-enabled kernel, as the runtime role when the mode is on:
+   * on the shared database, or on C1's isolated one (`databaseUrl`, whose
+   * `runtime` is `undefined` when the app connects as the owner).
+   */
+  async function bootApp(
+    label: string,
+    isolatedDatabase?: string,
+  ): Promise<INestApplication> {
     // The shadow is opt-in (default off); this suite tests the enabled mode,
     // so it turns the switch on explicitly.
     const moduleRef = await withRuntimeRole(
-      Test.createTestingModule({
-        imports: [ConfigModule, AuthzKernelModule],
-      }),
-      'hospital-patient-scope app 1',
+      Test.createTestingModule({ imports: [ConfigModule, AuthzKernelModule] }),
+      label,
     )
       .overrideProvider(ConfigService)
       .useFactory({
         factory: () => {
           const real = new ConfigService(loadEnv());
-          return new ConfigService(
-            runtimeRoleEnv(
-              { ...real.env, HOSPITAL_SCOPE_SHADOW_COMPARISON: true },
-              'hospital-patient-scope app 1',
-            ),
-          );
+          const env = runtimeRoleEnv({ ...real.env, HOSPITAL_SCOPE_SHADOW_COMPARISON: true }, label);
+          if (isolatedDatabase === undefined) return new ConfigService(env);
+          // The same connection (runtime role or owner), on C1's isolated database.
+          const url = new URL(env.DATABASE_URL);
+          url.pathname = `/${isolatedDatabase}`;
+          return new ConfigService({ ...env, DATABASE_URL: url.toString() });
         },
       })
       .compile();
-    app = moduleRef.createNestApplication();
-    await app.init();
-    await proveRuntimeRole(app, 'hospital-patient-scope app 1');
-    // Fixtures and assertions through the owner; the code under test runs as
-    // the app's own (runtime-role) connection.
-    prisma = await connectOwnerPrisma();
-    scope = app.get(PatientScopeService);
-    const realShadow = app.get(HospitalPatientScopeShadow);
-    // KNOWN GAP (#136 review): production does NOT run the shadow in `system`
-    // scope. `PatientScopeService` wraps only `reachesPatient` in
-    // `runAsSystem` (patient-scope.service.ts); `observeShadow` then calls
-    // `compare` in the request's own scope. Running it as `system` here keeps
-    // the pre-existing assertions (which used to run as the owner) but does not
-    // prove the shadow's behaviour under request-scope RLS. The shadow is
-    // observation-only and decides nothing (ADR-047). Re-scoping this spec to
-    // the request scope is a recorded follow-up in DATABASE_ROLES.md. The
-    // synchronous `load()` and the spies pass straight through to the real
-    // object.
-    shadow = new Proxy(realShadow, {
+    const booted = moduleRef.createNestApplication();
+    await booted.init();
+    await proveRuntimeRole(booted, label);
+    return booted;
+  }
+
+  /**
+   * The app's shadow, with `compare` and `evaluate` run in `system` scope.
+   *
+   * KNOWN GAP (#136 review): production does NOT run the shadow in `system`
+   * scope. `PatientScopeService` wraps only `reachesPatient` in
+   * `runAsSystem` (patient-scope.service.ts); `observeShadow` then calls
+   * `compare` in the request's own scope. Running it as `system` here keeps
+   * the pre-existing assertions (which used to run as the owner) but does not
+   * prove the shadow's behaviour under request-scope RLS. The shadow is
+   * observation-only and decides nothing (ADR-047). Re-scoping this spec to
+   * the request scope is a recorded follow-up in DATABASE_ROLES.md. The
+   * synchronous `load()` and the spies pass straight through to the real
+   * object.
+   */
+  function systemScoped(realShadow: HospitalPatientScopeShadow): HospitalPatientScopeShadow {
+    return new Proxy(realShadow, {
       get: (target, key) =>
         key === 'compare'
           ? (...args: Parameters<HospitalPatientScopeShadow['compare']>) =>
@@ -104,6 +124,15 @@ describe('Phase 22 hospital-aware patient scope, shadow mode (PostgreSQL)', () =
                 runAsSystem(() => target.evaluate(...args))
             : (Reflect.get(target, key) as unknown),
     });
+  }
+
+  beforeAll(async () => {
+    app = await bootApp('hospital-patient-scope app 1');
+    // Fixtures and assertions through the owner; the code under test runs as
+    // the app's own (runtime-role) connection.
+    prisma = await connectOwnerPrisma();
+    scope = app.get(PatientScopeService);
+    shadow = systemScoped(app.get(HospitalPatientScopeShadow));
     repository = asJob(app.get<HospitalPatientScopeRepository>(HOSPITAL_PATIENT_SCOPE_REPOSITORY));
   });
 
@@ -398,11 +427,85 @@ describe('Phase 22 hospital-aware patient scope, shadow mode (PostgreSQL)', () =
   // transaction blocks it; PostgreSQL must cancel it, the legacy decision must
   // be unaffected, and the setting must not leak to pooled connections.
   //
-  // The lock is on `public.hospitals` only — the table the Database timeout
-  // suite already locks — and is held for well under a second: table locks
-  // on the busier clinical tables deadlocked the RLS-proposal DDL suites that
-  // run in parallel against the same database.
+  // The blocking lock is ACCESS EXCLUSIVE on `patient_doctor_assignments`: the
+  // shadow's query is a plain SELECT, and only that mode blocks one. On the
+  // shared `medora_test` it stalled every parallel spec file that read or
+  // wrote assignments (or deleted a patient, doctor or user, whose foreign-key
+  // check reads them) for as long as it was held; while it queued for up to
+  // its 2 s lock_timeout behind another file's open transaction, it stalled
+  // them for that long too, and then failed this suite with 55P03 (#257).
+  // Locks never cross databases, so these two cases run in their own
+  // database (test/support/isolated-database.ts), with the same app wiring,
+  // the same runtime role and the same lock.
   describe('shadow query resource bounds against PostgreSQL (C1)', () => {
+    const label = 'hospital-patient-scope app 4 (isolated C1)';
+    let isolated: IsolatedDatabase | undefined;
+    let isolatedApp: INestApplication | undefined;
+    let isolatedOwner: PrismaService | undefined;
+    let shared:
+      | {
+          prisma: PrismaService;
+          scope: PatientScopeService;
+          shadow: HospitalPatientScopeShadow;
+          repository: HospitalPatientScopeRepository;
+        }
+      | undefined;
+
+    beforeAll(async () => {
+      const sharedUrl = loadEnv().DATABASE_URL;
+      // The runtime-role URL of the shared database (undefined: the owner),
+      // resolved by the same rule as app 1 before anything is created.
+      const sharedRuntime = runtimeUrlFor(sharedUrl, label);
+      isolated = await createIsolatedDatabase(sharedUrl, 'hpsc');
+      const admin = new Client({ connectionString: isolated.url.replace(/\?.*$/, '') });
+      await admin.connect();
+      try {
+        // What the runtime-role runner does to medora_test, done to this one:
+        // the signing key, and the role's grants from the checked-in template.
+        await installContextKey(admin);
+        if (sharedRuntime !== undefined) {
+          const ownerRole =
+            (await admin.query<{ r: string }>('SELECT current_user AS r')).rows[0]?.r ?? '';
+          const template = readFileSync(
+            join(__dirname, '../prisma/roles/provision-runtime-role.sql'),
+            'utf8',
+          )
+            .replaceAll('__RUNTIME_ROLE__', decodeURIComponent(new URL(sharedRuntime).username))
+            .replaceAll('__OWNER_ROLE__', ownerRole);
+          await withRoleProvisioningLock(admin, async () => {
+            await applyRoleStatement(admin, template);
+          });
+        }
+      } finally {
+        await admin.end();
+      }
+      isolatedApp = await bootApp(label, isolated.name);
+      isolatedOwner = await connectOwnerPrisma(isolated.url);
+      // The fixture helpers and the outer afterEach use these bindings; the
+      // describe blocks of one file run in order, so swapping them is safe.
+      shared = { prisma, scope, shadow, repository };
+      prisma = isolatedOwner;
+      scope = isolatedApp.get(PatientScopeService);
+      shadow = systemScoped(isolatedApp.get(HospitalPatientScopeShadow));
+      repository = asJob(
+        isolatedApp.get<HospitalPatientScopeRepository>(HOSPITAL_PATIENT_SCOPE_REPOSITORY),
+      );
+    }, 240_000);
+
+    afterAll(async () => {
+      if (shared !== undefined) ({ prisma, scope, shadow, repository } = shared);
+      try {
+        await isolatedApp?.close();
+      } finally {
+        const owner = isolatedOwner;
+        await closeThenDrop(
+          owner === undefined ? undefined : { end: () => owner.$disconnect() },
+          isolated,
+        );
+      }
+      // Closes an application and force-drops a database, like the setup it undoes.
+    }, 60_000);
+
     async function scopedFixture(): Promise<{ principal: Principal; publicId: string }> {
       const { principal, doctorId } = await doctor();
       const h = await hospital('P22S C1 Hospital');

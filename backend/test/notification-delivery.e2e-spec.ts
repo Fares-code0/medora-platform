@@ -215,7 +215,13 @@ describe('RM M19.5 verify — an email goes out and the row records it', () => {
         priority: 'CRITICAL',
         kind: 'ALERT',
         sender: 'Medora',
-        deliveries: { create: [{ channel: 'EMAIL', status: 'pending' }] },
+        // Backdated for the same reason as `seedNotificationWithDeliveries`:
+        // stamped `now()`, this row sat behind every pending row another
+        // spec had queued, and a backlog of more than one batch left it
+        // unclaimed — no mail, and `mineOnly()[0]` undefined (#257).
+        deliveries: {
+          create: [{ channel: 'EMAIL', status: 'pending', createdAt: SEEDED_DELIVERY_CREATED_AT }],
+        },
       },
     });
 

@@ -200,9 +200,11 @@ export async function proveRuntimeRole(app: INestApplication, label: string): Pr
  * the application's own connection (the split `createAuthHarness` makes).
  * Always the owner, tenant context off. The caller disconnects it.
  */
-export async function connectOwnerPrisma(): Promise<PrismaService> {
+export async function connectOwnerPrisma(databaseUrl?: string): Promise<PrismaService> {
+  // `databaseUrl`: the owner on another disposable database (an isolated one, #257).
+  const env = loadEnv();
   const owner = new PrismaService(
-    new ConfigService({ ...loadEnv(), DATABASE_TENANT_CONTEXT: false }),
+    new ConfigService({ ...env, DATABASE_URL: databaseUrl ?? env.DATABASE_URL, DATABASE_TENANT_CONTEXT: false }),
   );
   await owner.$connect();
   return owner;

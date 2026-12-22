@@ -90,6 +90,7 @@ cd backend
 MEDORA_LEGACY_DRY_RUN=read-only DATABASE_URL="$OWNER_READONLY_URL" \
   npm run legacy:dry-run -- --label "<data set>" --format markdown --out legacy-dry-run.md
 # production additionally requires: NODE_ENV=production MEDORA_LEGACY_DRY_RUN_AUTHORIZED=<owner authorisation reference>
+# production and staging require verified TLS: APP_ENV=<target> DATABASE_SSL_MODE=verify-full DATABASE_SSL_CA_FILE=<CA bundle>
 ```
 
 It runs in a single `BEGIN READ ONLY ... ROLLBACK` (server-enforced), reports whether a transaction id was ever assigned (must

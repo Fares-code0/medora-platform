@@ -20,7 +20,9 @@ import { formatDate, useT } from '@/i18n';
 
 import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
+import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
+import type { OperationalScope } from '../rooms/rooms';
 
 import {
   HOLIDAY_NAME_MAX,
@@ -36,9 +38,17 @@ import {
  * Holidays, live: `GET/POST/DELETE /administration/holidays`.
  *
  * The server has no PATCH for a holiday, so there is no Edit here (the demo
- * screen has one): to change a holiday, delete it and add it again. Every
+ * screen has one). A removed holiday keeps its (hospital, name, date) key, so
+ * adding it again answers 409; the delete dialog says so. Every
  * write is the server's call: a refusal (403, 409, 422) is reported in its
  * own words and the drawer stays open with what was typed.
+ *
+ * Holidays are hospital-owned (#382, D-02), so the board has two scopes:
+ * - `hospital` (the Hospital Admin workspace): add and remove the hospital's
+ *   own holidays. The server assigns the hospital.
+ * - `platform` (`/admin`): read-only. A Platform Admin may read every
+ *   hospital's holidays, and the legacy ones with no hospital, but every
+ *   write answers 403, so no write control is offered.
  */
 
 interface FormState {
@@ -55,20 +65,24 @@ type Filter = 'all' | HolidayKind;
 const byDate = (a: LiveHoliday, b: LiveHoliday) =>
   a.date.localeCompare(b.date) || a.name.localeCompare(b.name);
 
-export function LiveHolidaysSection() {
+export function LiveHolidaysSection({ scope }: { scope: OperationalScope }) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
+  const canWrite = scope === 'hospital';
+  const [hospitalId, setHospitalId] = useState<string | null>(null);
+  const listKey = holidayKeys.filtered(hospitalId);
+
   const query = useQuery({
-    queryKey: holidayKeys.list,
-    queryFn: () => service.list(),
+    queryKey: listKey,
+    queryFn: () => service.list(hospitalId === null ? {} : { hospitalId }),
   });
 
   const create = useMutation({
     mutationFn: (draft: NewHoliday) => service.create(draft),
     onSuccess: (row) =>
-      queryClient.setQueryData<readonly LiveHoliday[]>(holidayKeys.list, (current) => [
+      queryClient.setQueryData<readonly LiveHoliday[]>(listKey, (current) => [
         ...(current ?? []),
         row,
       ]),
@@ -76,7 +90,7 @@ export function LiveHolidaysSection() {
   const remove = useMutation({
     mutationFn: (id: string) => service.remove(id),
     onSuccess: (_void, id) =>
-      queryClient.setQueryData<readonly LiveHoliday[]>(holidayKeys.list, (current) =>
+      queryClient.setQueryData<readonly LiveHoliday[]>(listKey, (current) =>
         (current ?? []).filter((row) => row.id !== id),
       ),
   });
@@ -153,12 +167,15 @@ export function LiveHolidaysSection() {
     <SectionShell
       slug="holidays"
       actions={
-        <Button leadingIcon={Plus} onClick={openCreate}>
-          {t('admin.holidays.new')}
-        </Button>
+        canWrite ? (
+          <Button leadingIcon={Plus} onClick={openCreate}>
+            {t('admin.holidays.new')}
+          </Button>
+        ) : undefined
       }
       toolbar={
         <>
+          {canWrite ? null : <PlatformHospitalFilter value={hospitalId} onChange={setHospitalId} />}
           <ToolbarGrow>
             <SearchInput
               value={search}
@@ -188,6 +205,11 @@ export function LiveHolidaysSection() {
         error={query.error}
         onRetry={() => void query.refetch()}
       >
+        {canWrite ? null : (
+          <p className="mb-4 text-caption text-text-secondary">
+            {t('admin.holidays.platformReadOnly')}
+          </p>
+        )}
         {visible.length === 0 ? (
           <p className="rounded-surface border border-dashed border-border px-4 py-10 text-center text-body-sm text-text-secondary">
             {t(
@@ -227,13 +249,15 @@ export function LiveHolidaysSection() {
                       : 'admin.holidays.kind.clinic',
                   )}
                 </Badge>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon={Trash2}
-                  aria-label={t('admin.holidays.remove.aria', { name: holiday.name })}
-                  onClick={() => setPendingDelete(holiday)}
-                />
+                {canWrite ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    leadingIcon={Trash2}
+                    aria-label={t('admin.holidays.remove.aria', { name: holiday.name })}
+                    onClick={() => setPendingDelete(holiday)}
+                  />
+                ) : null}
               </li>
             ))}
           </ul>
