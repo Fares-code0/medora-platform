@@ -16,6 +16,11 @@ import {
   testEmail,
   grantPlatformAdmin,
 } from './support/auth-app';
+import {
+  acquirePlatformSettingsLock,
+  PLATFORM_SETTINGS_LOCK_TIMEOUT_MS,
+  type PlatformSettingsLock,
+} from './support/platform-settings-lock';
 
 /**
  * Platform Settings — API §19, RM M24.
@@ -42,6 +47,12 @@ import {
  * at `beforeAll` rather than hard-coded, which keeps the restore correct
  * if the seed changes.
  *
+ * `audit-coverage.e2e-spec.ts` writes two of these slices too, and
+ * `schema-platform.e2e-spec.ts` reads them all, so from the snapshot to
+ * the end of `afterAll` this file holds the platform-settings lock — see
+ * `support/platform-settings-lock.ts` (#257). Those two hold it for one
+ * case each; nothing else waits.
+ *
  * ## The probe is substituted; the guard is not
  *
  * `INTEGRATION_PROBE` is replaced with a fake, because a test that made
@@ -62,6 +73,8 @@ let doctorToken = '';
 let probeAnswer: ProbeResult = { reachable: true, status: 204, durationMs: 12, detail: null };
 let probedUrls: string[] = [];
 const seededSlices = new Map<string, unknown>();
+/** Excludes the other slice writers — see `support/platform-settings-lock.ts`. */
+let settingsLock: PlatformSettingsLock | undefined;
 
 const SLICES = [
   'general',
@@ -185,32 +198,47 @@ beforeAll(async () => {
 
   adminToken = await signUpAdmin('platform-admin');
   doctorToken = await signUpDoctor('platform-doctor');
+}, 90_000);
+
+// After the harness, so the lock is not held while the application boots;
+// before the snapshot, so the snapshot is never another writer's
+// half-finished state and the restore below cannot overwrite theirs.
+beforeAll(async () => {
+  settingsLock = await acquirePlatformSettingsLock();
 
   for (const row of await harness.prisma.platformSetting.findMany()) {
     seededSlices.set(row.key, row.value);
   }
-}, 90_000);
+}, PLATFORM_SETTINGS_LOCK_TIMEOUT_MS + 10_000);
 
 afterAll(async () => {
-  if (harness === undefined) return;
+  try {
+    if (harness === undefined) return;
 
-  // Every slice this suite wrote, put back exactly as it was found —
-  // these rows are global and the next run reads them.
-  for (const [key, value] of seededSlices) {
-    await harness.prisma.platformSetting.update({
-      where: { key },
-      data: { value: value as never },
+    // Every slice this suite wrote, put back exactly as it was found —
+    // these rows are global and the next run reads them.
+    for (const [key, value] of seededSlices) {
+      await harness.prisma.platformSetting.update({
+        where: { key },
+        data: { value: value as never },
+      });
+    }
+
+    await harness.prisma.platformIntegration.deleteMany({
+      where: { name: { startsWith: 'M24 ' } },
     });
+    await harness.prisma.apiKey.deleteMany({ where: { label: { startsWith: 'M24 ' } } });
+    await harness.prisma.backup.deleteMany({ where: { label: { startsWith: 'M24 ' } } });
+
+    // Still a slice write: `platform_settings.updated_by` is `ON DELETE
+    // SET NULL` and its `set_updated_at` trigger stamps a new revision, so
+    // deleting this file's administrator — the slices' last updater —
+    // moves every revision it last wrote. Released after it, not before.
+    await harness.reset();
+    await harness.close();
+  } finally {
+    await settingsLock?.release();
   }
-
-  await harness.prisma.platformIntegration.deleteMany({
-    where: { name: { startsWith: 'M24 ' } },
-  });
-  await harness.prisma.apiKey.deleteMany({ where: { label: { startsWith: 'M24 ' } } });
-  await harness.prisma.backup.deleteMany({ where: { label: { startsWith: 'M24 ' } } });
-
-  await harness.reset();
-  await harness.close();
 });
 
 describe('the surface is capability-guarded, not merely authenticated', () => {

@@ -1,5 +1,5 @@
 import { Test } from '@nestjs/testing';
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 
 import { ConfigModule } from '../src/config';
 import { DatabaseModule, PrismaService } from '../src/shared/database';
@@ -11,6 +11,10 @@ import {
   createClinicFixture,
   destroyClinicFixture,
 } from './support/clinic-fixture';
+import {
+  acquirePlatformSettingsLock,
+  PLATFORM_SETTINGS_LOCK_TIMEOUT_MS,
+} from './support/platform-settings-lock';
 
 /**
  * The M5.10 verification — platform, audit, triggers, indexes, seed.
@@ -396,12 +400,21 @@ describe('platform, audit and triggers (RM M5.10)', () => {
     });
 
     it('keeps every seeded field name in the stored slices', async () => {
+      // `platform-settings.e2e-spec.ts` stores a malformed and then an
+      // empty `security` slice on purpose, and restores it only in its
+      // `afterAll`; read inside that window, this check failed on a
+      // state no deployment holds. It holds the lock from snapshot to
+      // restore, so this read waits for the restore — see
+      // `support/platform-settings-lock.ts` (#257).
+      const lock = await acquirePlatformSettingsLock();
+      onTestFinished(() => lock.release());
+
       for (const [key, seeded] of Object.entries(PLATFORM_SETTINGS)) {
         const row = await prisma.platformSetting.findUniqueOrThrow({ where: { key } });
 
         expect(Object.keys(row.value as object).sort(), key).toEqual(Object.keys(seeded).sort());
       }
-    });
+    }, PLATFORM_SETTINGS_LOCK_TIMEOUT_MS + 10_000);
   });
 
   describe('the demo dataset (DB §14.5, ADR-017)', () => {
