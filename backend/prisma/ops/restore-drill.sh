@@ -25,14 +25,20 @@
 #                  from the source cluster to the destination cluster first (default 0:
 #                  the destination must already have the roles — see the runbook §4)
 #   RUNTIME_ROLE   if set, preflight.sql runs on the restored database for this role
-#   PREFLIGHT_ARGS extra psql -v args for preflight (e.g. "-v target_major=19")
+#   PREFLIGHT_ARGS extra psql -v args for preflight (e.g. "-v target_major=19"); nothing else
 #   COUNTS_ONLY    1 = row fingerprint without content md5 (large databases)
 #   JOBS           >1 = parallel pg_restore -j N (drops --single-transaction)
 #   DUMP           reuse an existing dump file instead of dumping SRC
 #   Passwords: use ~/.pgpass or PGPASSWORD; nothing is written to argv.
+#
+# TLS (#398): a host other than localhost, 127.0.0.1, ::1 or a socket directory is refused,
+# before connecting, unless PGSSLMODE=verify-full and PGSSLROOTCERT=<PEM CA bundle> are
+# exported. They apply to BOTH sides: reach a local cluster without TLS by its socket
+# directory (DST_HOST=/var/run/postgresql). PGSERVICE is refused.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/require-verified-tls.sh"
 bin() { if [ -n "${PGBIN:-}" ]; then echo "$PGBIN/$1"; else echo "$1"; fi; }
 PSQL="$(bin psql)"; PG_DUMP="$(bin pg_dump)"; PG_RESTORE="$(bin pg_restore)"; PG_DUMPALL="$(bin pg_dumpall)"; VACUUMDB="$(bin vacuumdb)"
 
@@ -40,6 +46,23 @@ PSQL="$(bin psql)"; PG_DUMP="$(bin pg_dump)"; PG_RESTORE="$(bin pg_restore)"; PG
 : "${DST_HOST:=127.0.0.1}" "${DST_PORT:=5432}" "${DST_DB:?DST_DB is required}"
 : "${OWNER:=medora}" "${SUPERUSER:=postgres}" "${ROLES:=0}" "${COUNTS_ONLY:=0}" "${JOBS:=1}" "${DROP_DST:=0}"
 : "${OUT:=./restore-drill-$(date +%Y%m%dT%H%M%S)}"
+
+# Every connection below goes to one of these two hosts. Checked before anything is created.
+tls_require_host SRC_HOST "$SRC_HOST"
+tls_require_host DST_HOST "$DST_HOST"
+# libpq reads a database name holding `=` or a URL as a connection string, which overrides -h.
+case "$SRC_DB$DST_DB" in *=* | *://*) tls_refuse "SRC_DB and DST_DB must be plain database names." ;; esac
+# A later -h or -d would redirect the preflight; only variables may be added.
+expect_variable=
+for arg in ${PREFLIGHT_ARGS:-}; do
+  if [ -n "$expect_variable" ]; then expect_variable=; continue; fi
+  case "$arg" in
+    -v | --set | --variable) expect_variable=1 ;;
+    -v?* | --set=* | --variable=*) ;;
+    *) tls_refuse "PREFLIGHT_ARGS may only hold psql variables (-v name=value)." ;;
+  esac
+done
+
 mkdir -p "$OUT"
 log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*" | tee -a "$OUT/drill.log"; }
 fail() { log "FAIL: $*"; exit 1; }

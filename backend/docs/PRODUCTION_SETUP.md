@@ -606,7 +606,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
   - the **host in `DATABASE_URL`** (a DNS name or an IP) against the certificate's subjectAltName.
 
   An IP host is checked as the IP, not as `localhost`, which is what node-postgres alone would do (`src/config/database-tls.ts`).
-- **TLS goes in these variables, never in the URL.** Production and staging refuse a `DATABASE_URL` that carries `sslmode`, `ssl`, `sslrootcert`, `sslcert`, `sslkey`, `sslnegotiation` or `uselibpqcompat`. node-postgres lets URL parameters override the configured TLS, so `?sslmode=no-verify` would silently disable verification. With `verify-full`, such parameters are also stripped before connecting.
+- **TLS goes in these variables, never in the URL.** Production and staging refuse a `DATABASE_URL` that carries `sslmode`, `ssl`, `sslrootcert`, `sslcert`, `sslkey`, `sslnegotiation` or `uselibpqcompat`. node-postgres lets URL parameters override the configured TLS, so `?sslmode=no-verify` would silently disable verification. With `verify-full`, such parameters are also stripped before connecting, and a URL that repeats the `host` parameter is refused.
 - **CA provisioning:**
   - a managed database: its published CA bundle;
   - otherwise: the CA you issued the server certificate from.
@@ -637,7 +637,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     - the CA file is set and readable;
     - neither `DATABASE_URL` nor `SHADOW_DATABASE_URL` carries a TLS parameter.
 
-    Set `APP_ENV` to the target environment when running `db:deploy`.
+    Set `APP_ENV` to the target environment when running `db:deploy`. An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused; an unset one is treated as not production (`prisma generate` in `npm ci` and the image build has none), and `NODE_ENV=production` alone does not count.
   - The operator runs migrations with the **owner** URL in `DATABASE_URL` and the same two TLS variables:
 
     ```bash
@@ -654,9 +654,19 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
       DATABASE_URL='postgresql://<owner>@<host>:5432/<db>?schema=public' REDIS_URL='<the deployment Redis>' \
       npm run db:seed:production
     ```
+- **Shell scripts that use libpq (#398):** `prisma/ops/restore-drill.sh` and `prisma/roles/verify-patient-scope-deploy.sh` do not read these variables. libpq does not verify the server by default, so both refuse, before connecting, any host other than `localhost`, `127.0.0.1`, `::1` or a socket directory unless libpq's own settings are exported:
+
+    ```bash
+    export PGSSLMODE=verify-full PGSSLROOTCERT=/run/secrets/medora-db-ca.pem
+    ```
+
+  - `OWNER_URL` must be a `postgresql://` URL. For a remote host it must not carry a TLS parameter (`sslmode`, `sslrootcert`, …), which would override the two variables.
+  - `PGSERVICE` and `service=` are refused: a service file can change the host and the TLS mode.
+  - The two variables apply to both sides of a drill. Reach a local destination without TLS by its socket directory.
+  - A tunnel to a remote server on `localhost` looks local and is not refused. Export the two variables there too; the certificate must then name `localhost`, or set `PGHOSTADDR=127.0.0.1` and give the server's real name as the host.
 - **Not covered by these variables:**
-  - `psql` and `pg_dump`, including `prisma/ops/restore-drill.sh`, `prisma/roles/verify-patient-scope-deploy.sh` and the `psql` commands in the runbooks. libpq does not verify the server by default: export `PGSSLMODE=verify-full` and `PGSSLROOTCERT=<CA>` first, and keep `sslmode` out of the URL, which would override them.
-  - `db:dictionary`, `db:seed:multihospital` and `perf/dataset/generate.ts`, which are for disposable databases only. Never point them at staging or production.
+  - `psql` and `pg_dump` run by hand, including the commands in the runbooks. Nothing enforces verification there: export `PGSSLMODE=verify-full` and `PGSSLROOTCERT=<CA>` first, and keep `sslmode` out of the URL, which would override them.
+  - `db:dictionary`, `db:seed:multihospital` and `perf/dataset/generate.ts`, which are for disposable databases only (`db:seed:multihospital` refuses anything but the loopback test database the driver will really use). Never point them at staging or production.
 
 ## Evidence
 
