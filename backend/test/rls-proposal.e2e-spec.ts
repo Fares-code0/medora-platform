@@ -21,6 +21,7 @@ import {
   type IsolatedDatabase,
 } from './support/isolated-database';
 import { RESET_TO_PRE_ACTIVATION } from './support/pre-activation';
+import { CLUSTER_ROLE_LOCK_TIMEOUT_MS } from './support/cluster-role-window';
 
 const rawDatabaseUrl = process.env['DATABASE_URL'] ?? '';
 let databaseUrl: URL;
@@ -101,7 +102,8 @@ beforeAll(async () => {
   if (identity.rows[0]?.db !== isolated.name || Number(identity.rows[0]?.version ?? 0) < 160000) {
     throw new Error('Refusing RLS proposal tests: expected the isolated PostgreSQL 16 database.');
   }
-}, 120_000);
+  // createIsolatedDatabase may first wait for the cluster-role lock (#257).
+}, 120_000 + CLUSTER_ROLE_LOCK_TIMEOUT_MS);
 
 afterAll(async () => {
   // The drop is attempted even if closing the client throws (closeThenDrop).

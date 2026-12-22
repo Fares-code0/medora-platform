@@ -23,6 +23,7 @@ import {
   openClinicalDb,
   seedClinicalWorld,
 } from './db-clinical-support';
+import { CLUSTER_ROLE_LOCK_TIMEOUT_MS } from './support/cluster-role-window';
 
 let isolated: IsolatedDatabase;
 let db: ClinicalDb;
@@ -91,7 +92,8 @@ beforeAll(async () => {
     [admin2, `usr_ret2_${world.tag}`, `hold.admin2.${world.tag}@db-retention.e2e.test`],
   );
   await db.owner.query(`INSERT INTO platform_admin_grants (user_id, reason) VALUES ($1, 'retention e2e second')`, [admin2]);
-}, 120_000);
+  // createIsolatedDatabase may first wait for the cluster-role lock (#257).
+}, 120_000 + CLUSTER_ROLE_LOCK_TIMEOUT_MS);
 
 afterAll(async () => {
   if (db === undefined) return;

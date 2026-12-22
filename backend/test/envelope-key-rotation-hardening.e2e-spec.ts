@@ -23,6 +23,7 @@ import {
   REENCRYPTION_LOCK_OBJECT,
 } from '../src/shared/crypto/reencryption.lock';
 import { PrismaService } from '../src/shared/database';
+import { withMigrationGate } from './support/cluster-role-window';
 
 /**
  * Regressions for the independent review of `DATA_ENCRYPTION_KEY`
@@ -213,10 +214,15 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE "${DB_NAME}"`);
   await admin.end();
 
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
-    cwd: BACKEND,
-    env: { ...process.env, DATABASE_URL: FRESH_URL },
-    stdio: 'pipe',
+  // Gated (#257): a migration that runs while the H1 cluster-role window is
+  // open would grant to its fixed-name role (support/cluster-role-window.ts).
+  await withMigrationGate(databaseUrl('medora_test'), () => {
+    execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+      cwd: BACKEND,
+      env: { ...process.env, DATABASE_URL: FRESH_URL },
+      stdio: 'pipe',
+    });
+    return Promise.resolve();
   });
 
   prisma = new PrismaService(configOf(K2, [K1], 'legacy'));
