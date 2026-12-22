@@ -1,13 +1,15 @@
-# Backend dependency risk register
+# Dependency risk register
 
-Verified 2026-12-22 with `npm audit` against `backend/package-lock.json`. Tracking issue: #373.
+Verified 2026-12-22 with `npm audit` against the three lockfiles of `main` (`884faca`): `backend/`, `frontend/` and
+`patient-app/`. There are no other packages: the repository has no shared workspace, and `database/` and `scripts/`
+have no `package.json`. Tracking issue: #373 (backend). The client trees have no tracking issue yet.
 Re-run the commands at the end before relying on a row; advisories are published daily.
 
 **Owner decision (Fares, 2026-12-22):** the remaining NestJS and Prisma advisories are *temporarily
 deferred*. This is not a permanent risk acceptance. No untested override and no forced major upgrade.
 Deadlines below are **proposed** until the owner confirms them.
 
-## Current exposure
+## Current exposure: backend
 
 `main` does **not** have the fixes of #385 and #386: both are unmerged.
 
@@ -61,7 +63,52 @@ Accountable owner for both: the independent reviewer and the owner, who must rev
 | #385 (production) | `cross-spawn`: GHSA-ghv9-86vm-4v8m (**critical**), GHSA-m6qr-m48x-3xhh (high), GHSA-w3gc-668g-rf8f (high). `semver`: GHSA-rfgr-cjwv-66j6 (moderate). `ajv` GHSA-2g4f-4pwh-qvx6 on its production path only (the CLI path stays, table B) |
 | #386 (development) | `vite`: GHSA-p4f5-76q4-ffq7 (**critical**), GHSA-587h-7wmj-h5pm (high), GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22, GHSA-vfpm-58rq-9qcg (moderate), GHSA-9jrq-w75r-8gcw (low). `vitest`: GHSA-82fw-gwwq-j7x9, GHSA-qxg6-89mg-rqv8 (moderate). `brace-expansion`: GHSA-6j4f-fj2g-mc7p, GHSA-qhr7-859c-m2p7 (high), GHSA-q2hr-2g5m-vwhr (moderate). `js-yaml`: GHSA-2883-xcg3-v3hh (high). `source-map-js`: GHSA-68fv-2mgg-jv7q (high). `terser`: GHSA-6jpm-p5cq-9q44 (moderate). `fast-copy`: GHSA-jggr-w7fw-pc2j (moderate) |
 
-Nothing is recorded as already fixed on `main`.
+Nothing is recorded as already fixed on `main`. CVE numbers are on each advisory's page (`https://github.com/advisories/<GHSA id>`).
+
+## D. Frontend: production bundle
+
+Both packages ship to the browser. No Docker image is built from this tree. The owner's deferral above names NestJS and
+Prisma only, so these rows are **not deferred by any decision**: they are new here and need one.
+
+| `npm audit` on `main` | Vulnerable packages | Unique advisories |
+|---|---|---|
+| `frontend/`, all | 31 (5 critical, 11 high, 15 moderate) | 43 |
+| `frontend/`, `--omit=dev` | 3 (2 high, 1 moderate) | 5 |
+| `patient-app/`, all | 38 (18 high, 19 moderate, 1 low) | 10 |
+| `patient-app/`, `--omit=dev` | 19 (13 high, 5 moderate, 1 low) | 9 |
+
+| Advisory | Package | Severity | Version | Exposure and exploitability | Mitigation | Residual risk | Accountable owner | Follow-up deadline | Status |
+|---|---|---|---|---|---|---|---|---|---|
+| GHSA-mrhx-c7xc-m3w5 | `zod` (direct) | High | 3.25.76, affected < 4.6.6 | Memory exhaustion while validating an oversized collection. The schemas validate the user's own form input, so an attacker would exhaust only their own tab | Input comes from the same user | Low | OWNER ASSIGNMENT REQUIRED (proposed: frontend lead) | Proposed 2027-01-31 | Fix is zod 4, a major upgrade: needs approval |
+| GHSA-x8j4-g9rr-8j87 | `react-router` through `react-router-dom` | High | 6.30.6, affected < 7.18.3 | ReDoS in path matching. It runs in the browser of whoever opens a crafted link and freezes that tab only | None specific | Low | Same | Same | Fix is React Router 7, a major upgrade: needs approval |
+| GHSA-wrjc-x8rr-h8h6, GHSA-7m2v-44vx-v55w | same | Moderate | same | Open redirect when an untrusted path reaches `navigate`, `<Link>` or `redirect()` | `resolveDestination` screens `returnTo`; `useInternalLinkNavigation` refuses `//` and backslash links. The newer tab-character variant is not screened by either; the `returnTo` callers use replace navigation, which browsers refuse across origins (read from the code, not tested) | Low | Same | Same | Same |
+| GHSA-337j-9hxr-rhxg | same | Moderate | same | Needs server-side rendering hydration. This is a client-only SPA | Not used | Very low | Same | Same | Same |
+
+## E. Frontend: build and development tooling
+
+None of these is in the bundle. They run on developer machines and CI, on this repository's own files. Accountable owner:
+OWNER ASSIGNMENT REQUIRED (proposed: frontend lead).
+
+| Group | Advisories | Exposure | Status and proposed deadline |
+|---|---|---|---|
+| **Fix available without a major upgrade. Do first** | `vite` 6.4.3: GHSA-p4f5-76q4-ffq7 (**critical**), GHSA-587h-7wmj-h5pm (high), GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22 (moderate), GHSA-9jrq-w75r-8gcw (low). `storybook` 10.5.10: GHSA-f2ph-cmg5-wxc8 (**critical**), GHSA-px85-f4q5-jh77 (high). `cross-spawn` 7.0.6: GHSA-ghv9-86vm-4v8m (**critical**), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (high) | Development servers and Windows process spawning. Vite listens on localhost unless started with `--host`, so do not use `--host` on a shared network. A Storybook server left running can be reached by a malicious page in the same browser | Not started: no PR covers `frontend/`. Proposed 2026-12-29 |
+| Fix available without a major upgrade | `brace-expansion`: GHSA-mh99-v99m-4gvg, GHSA-rgw5-rvv9-x895, GHSA-qhr7-859c-m2p7, GHSA-6j4f-fj2g-mc7p (high), GHSA-q2hr-2g5m-vwhr (moderate). `browserslist`: GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g. `js-yaml`: GHSA-5p4m-2wfm-xmqj, GHSA-2883-xcg3-v3hh. `nanoid`: GHSA-28wg-ghj8-5hjv, GHSA-2v37-7h3g-55p8. `postcss`: GHSA-r28c-9q8g-f849 (high), GHSA-fxqj-rqcc-2cmp (moderate). `source-map-js`: GHSA-68fv-2mgg-jv7q. `ws`: GHSA-37g9-w4hg-h9qr (high). `baseline-browser-mapping`: GHSA-w5vr-8v7q-w6rv. `postcss-selector-parser`: GHSA-rj75-hqrm-r3gf. `semver`: GHSA-rfgr-cjwv-66j6 (moderate) | Denial of service or file reads on our own source files | Not started. Proposed 2026-12-29, same PR |
+| Needs a major upgrade (vitest 5, jsdom 31) | `tinypool` 1.1.1: GHSA-5gmw-xhrv-c9v3, GHSA-85c8-ppgw-ccpr (**critical**). `vitest` / `@vitest/mocker` 3.2.7: GHSA-82fw-gwwq-j7x9, GHSA-qxg6-89mg-rqv8. `glob`: GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c. `minimatch`: GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 (moderate). `parse5`: GHSA-wp8c-jm64-5g84 (high) | Test runner only. `tinypool` needs attacker-controlled worker options | Needs major-upgrade approval. Proposed 2027-01-31 |
+
+## F. Patient app
+
+`npm audit --omit=dev` lists 19 packages because Expo's build tools are ordinary dependencies. Only `zod` is
+imported by application code. Accountable owner: OWNER ASSIGNMENT REQUIRED (proposed: patient-app lead).
+
+| Advisory | Package | Severity | Path | Exposure and exploitability | Status and proposed deadline |
+|---|---|---|---|---|---|
+| GHSA-mrhx-c7xc-m3w5 | `zod` 3.25.76 | High | direct, **in the app** | Validates responses of Medora's own API and the user's forms. A hostile response would need a compromised API or TLS session | Fix is zod 4 (major). Proposed 2027-01-31, together with the frontend |
+| GHSA-rwwr-mcmf-whxp | `plist` 3.1.1 | High | `simple-plist`, Expo config tooling | Parses the project's own iOS files at build time | npm offers only an Expo downgrade to 52: **do not apply**. Awaiting Expo |
+| GHSA-w73w-hhm4-q25p | `node-forge` 1.4.3 | Low | `@expo/cli`, `@expo/code-signing-certificates` | Local development certificates | Fix without a major upgrade. Proposed 2026-12-29 |
+| GHSA-6jpm-p5cq-9q44 | `terser` 5.51.2 | Moderate | `metro-minify-terser` | Source text can leak into an output source map at build time | Fix without a major upgrade. Proposed 2026-12-29 |
+| GHSA-rfgr-cjwv-66j6 | `semver` 6.3.1 | Moderate | `@babel/core` | Build only | Fix without a major upgrade. Proposed 2026-12-29 |
+| GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c, GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4 | `glob`, `minimatch` | Moderate | `@expo/cli`, `@expo/fingerprint`, `babel-plugin-module-resolver`, Jest | Build and test only, on our own patterns | npm offers only a downgrade of `babel-plugin-module-resolver`: do not apply. Awaiting upstream |
+| GHSA-wp8c-jm64-5g84 | `parse5` 7.3.0 | High | `jsdom` (Jest) | Tests only | npm offers only a downgrade of `jest-expo`: do not apply. Awaiting upstream |
 
 ## Follow-up work
 
@@ -72,11 +119,15 @@ Nothing is recorded as already fixed on `main`.
 2. **NestJS and Nest CLI.** One dedicated task with an ADR. npm proposes 12.x; the `11.x` line (11.2.15) is also outside
    the affected range. Nest 11 and later move to Express 5: check route patterns, query parsing, and the `express`,
    `body-parser`, `multer`, `qs` and `proxy-addr` overrides in `backend/package.json`.
-3. **Image contents.** Consider leaving the Prisma CLI out of the runtime image, which would remove `effect` and `mysql2`
+3. **Client trees.** One dependency PR per tree for the in-range fixes in E and F, each with that tree's full gate. zod 4 and
+   React Router 7 are separate, approved upgrades.
+4. **Image contents.** Consider leaving the Prisma CLI out of the runtime image, which would remove `effect` and `mysql2`
    from it. Not tested.
 
 ## How to re-run
 
 ```bash
 cd backend && npm ci && npm audit; npm audit --omit=dev; npm explain effect mysql2
+cd ../frontend && npm audit; npm audit --omit=dev
+cd ../patient-app && npm audit; npm audit --omit=dev
 ```
