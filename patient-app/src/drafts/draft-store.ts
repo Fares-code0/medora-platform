@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
  * Unsent text, held in memory only.
  *
  * A tab stack pops back to its root when the patient leaves the tab
- * (`popToTopOnBlur`), which unmounts the screens above it and with them
+ * (`AppTabs`, on blur), which unmounts the screens above it and with them
  * every `useState` they held. What a patient was half way through writing
  * (a message, a reschedule note, a changed phone number) must not vanish
  * because they glanced at another tab, so those few fields are held here
