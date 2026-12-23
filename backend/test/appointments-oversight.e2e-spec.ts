@@ -881,6 +881,34 @@ describe('who is told of an administrative move or cancellation (#416)', () => {
       }),
     ).toEqual({ patient: 1, receiving: 1, previous: 0 });
   }, 30_000);
+
+  it('tells the patient and the receiving doctor of every move, also back to a doctor who had it before (#436)', async () => {
+    const admin = await seedAdmin('notice-return-admin');
+    const first = await seedDoctor('notice-return-a', 'Cardiology');
+    const second = await seedDoctor('notice-return-b', 'Cardiology');
+    const { reference, userId } = await bookedPatient('notice-return-patient', first);
+    const people = { patient: userId, first: await userOf(first.email), second: await userOf(second.email) };
+    // This route does not replay by key: a repeat is refused on the appointment's own state.
+    const move = (doctor: Doctor) =>
+      request(harness.server)
+        .post(`${ADMIN_APPOINTMENTS}/${reference}/reassign`)
+        .set('Authorization', `Bearer ${admin}`)
+        .set('Idempotency-Key', `notice-return-${doctor.id}`)
+        .send({ doctorId: doctor.id, reason: 'Cover for leave' });
+
+    // All three before any delivery, then the notices of each together.
+    for (const doctor of [second, first, second]) {
+      await move(doctor).expect(200);
+      // The same request again finds the appointment moved, and announces nothing.
+      await move(doctor).expect(409);
+    }
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 3, first: 1, second: 2 });
+
+    // Sent twice at once: one move, one notice each.
+    const answers = await Promise.all([move(first), move(first)]);
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 4, first: 2, second: 2 });
+  }, 60_000);
 });
 
 describe('POST /me/time-off/{id}/resolve (§5.9) — the blast radius', () => {
