@@ -48946,11 +48946,11 @@
     }
   ],
   "x-medora-coverage": {
-    "operations": 387,
-    "withAnyRequestSchema": 232,
+    "operations": 388,
+    "withAnyRequestSchema": 233,
     "withoutRequestSchema": 155,
-    "withQuery": 72,
-    "withQuerySchema": 69,
+    "withQuery": 73,
+    "withQuerySchema": 70,
     "withQueryWithoutSchema": 3,
     "withRequestBody": 163,
     "withRequestBodySchema": 163,
