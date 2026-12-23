@@ -182,6 +182,12 @@ export class DirectoryService {
    * hospital, or a legacy row with no hospital, is answered exactly as an
    * unknown id is: the same 404 and the same body. The write refusal comes
    * first, before any validation or query.
+   *
+   * A room's department is a department of that hospital
+   * (`hospitalDepartmentId`, #287); the catalogue `departmentId` is derived
+   * from its link. Both columns are written in one statement, so the pair is
+   * never half-changed. A request naming only `departmentId` still works and
+   * leaves the room without a hospital department.
    */
 
   async listRooms(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
@@ -193,7 +199,7 @@ export class DirectoryService {
 
   async createRoom(actor: AuthenticatedUser, body: RoomBody) {
     const hospitalId = await this.access.writeHospital(actor);
-    await this.requireDepartment(body.departmentId);
+    const department = await this.roomDepartment(hospitalId, body);
 
     return toRoomView(
       await roomNameConflict(() =>
@@ -204,7 +210,7 @@ export class DirectoryService {
           status: ROOM_STATUS_FROM_WIRE[body.status]!,
           capacity: body.capacity,
           ...(body.note === undefined ? {} : { note: body.note }),
-          departmentId: body.departmentId,
+          ...department,
         }),
       ),
     );
@@ -212,7 +218,10 @@ export class DirectoryService {
 
   async updateRoom(actor: AuthenticatedUser, id: string, body: RoomPatchBody) {
     const hospitalId = await this.access.writeHospital(actor);
-    if (body.departmentId !== undefined) await this.requireDepartment(body.departmentId);
+    const department =
+      body.departmentId === undefined && body.hospitalDepartmentId === undefined
+        ? {}
+        : await this.roomDepartment(hospitalId, body, id);
 
     const row = await roomNameConflict(() =>
       this.directory.updateRoom(id, hospitalId, {
@@ -221,7 +230,7 @@ export class DirectoryService {
         ...(body.status === undefined ? {} : { status: ROOM_STATUS_FROM_WIRE[body.status]! }),
         ...(body.capacity === undefined ? {} : { capacity: body.capacity }),
         ...(body.note === undefined ? {} : { note: body.note }),
-        ...(body.departmentId === undefined ? {} : { departmentId: body.departmentId }),
+        ...department,
       }),
     );
 
@@ -298,6 +307,58 @@ export class DirectoryService {
     }
   }
 
+  /**
+   * Both department columns for a room write.
+   *
+   * - `hospitalDepartmentId` decides: `departmentId` is its catalogue link,
+   *   and a `departmentId` sent beside it must agree.
+   * - `departmentId` alone (the older request): the room keeps the hospital
+   *   department it has while its catalogue department is unchanged, and
+   *   loses it otherwise, because the two would no longer match.
+   *
+   * An unknown, removed or other hospital's department gets one answer.
+   */
+  private async roomDepartment(
+    hospitalId: string,
+    body: Pick<RoomBody, 'departmentId' | 'hospitalDepartmentId'>,
+    roomId?: string,
+  ): Promise<{ departmentId: string; hospitalDepartmentId: string | null }> {
+    if (body.hospitalDepartmentId === undefined) {
+      // Unreachable past `roomSchema`; the type cannot say so.
+      if (body.departmentId === undefined) {
+        throw AppException.validation({ departmentId: ['Send hospitalDepartmentId or departmentId'] });
+      }
+      await this.requireDepartment(body.departmentId);
+      const room = roomId === undefined ? null : await this.directory.roomById(roomId, hospitalId);
+
+      return {
+        departmentId: body.departmentId,
+        hospitalDepartmentId: room?.departmentId === body.departmentId.toLowerCase() ? room.hospitalDepartmentId : null,
+      };
+    }
+
+    const department = await this.directory.hospitalDepartment(body.hospitalDepartmentId, hospitalId);
+    if (department === null) {
+      throw AppException.validation({
+        hospitalDepartmentId: ['The department is not part of this hospital'],
+      });
+    }
+    const { catalogue } = department;
+    // `rooms.department_id` is NOT NULL, so there is nothing to store.
+    if (catalogue === null || catalogue.deletedAt !== null) {
+      throw AppException.validation({
+        hospitalDepartmentId: ['The department is not linked to a catalogue department'],
+      });
+    }
+    if (body.departmentId !== undefined && body.departmentId.toLowerCase() !== catalogue.id) {
+      throw AppException.validation({
+        departmentId: ['Does not match the hospital department’s catalogue department'],
+      });
+    }
+
+    return { departmentId: catalogue.id, hospitalDepartmentId: department.id };
+  }
+
   private async requireDepartment(id: string): Promise<void> {
     if ((await this.directory.departmentExists(id)) === 0) {
       throw AppException.validation(
@@ -369,6 +430,7 @@ function toRoomView(row: RoomRow) {
     capacity: row.capacity,
     note: row.note,
     departmentId: row.departmentId,
+    hospitalDepartmentId: row.hospitalDepartmentId,
   };
 }
 
