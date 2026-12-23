@@ -22,7 +22,7 @@ import { AsyncSection, Overline, Panel } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
-import type { OperationalScope } from '../rooms/rooms';
+import type { OwnedSectionProps } from '../rooms/rooms';
 
 import {
   SHIFT_DAY_KEYS,
@@ -70,21 +70,20 @@ interface FormState {
 
 type FieldErrors = Partial<Record<'staffId' | 'days', string>>;
 
-export function LiveShiftsSection({
-  scope,
-  staff,
-}: {
-  scope: OperationalScope;
-  staff: ShiftStaffDirectory;
-}) {
+export function LiveShiftsSection(
+  props: OwnedSectionProps & { readonly staff: ShiftStaffDirectory },
+) {
+  const { staff } = props;
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const canWrite = scope === 'hospital';
+  const canWrite = props.scope === 'hospital';
   const [hospitalId, setHospitalId] = useState<string | null>(null);
 
   const query = useQuery({
-    queryKey: shiftKeys.filtered(hospitalId),
+    queryKey: shiftKeys.filtered(
+      props.scope === 'hospital' ? props.ownHospitalId : hospitalId,
+    ),
     queryFn: () => service.list(hospitalId === null ? {} : { hospitalId }),
   });
   /** Who a new shift may name: only people the server will accept. */
@@ -323,6 +322,7 @@ export function LiveShiftsSection({
                               leadingIcon={Trash2}
                               aria-label={t('admin.shifts.remove.aria', {
                                 name: staffName(shift.staffId),
+                                kind: t(SHIFT_KIND_KEY[shift.kind]),
                               })}
                               onClick={() => setPendingDelete(shift)}
                             />
@@ -416,6 +416,7 @@ export function LiveShiftsSection({
         onConfirm={confirmDelete}
         title={t('admin.shifts.delete.title', {
           name: staffName(pendingDelete?.staffId ?? ''),
+          kind: pendingDelete === null ? '' : t(SHIFT_KIND_KEY[pendingDelete.kind]),
         })}
         description={t('admin.shifts.delete.description')}
         confirmLabel={t('admin.shifts.delete.confirm')}

@@ -2476,7 +2476,7 @@ export const en = {
   'admin.announcements.filter.archived': 'Archived',
   'admin.announcements.filter.all': 'All',
   'admin.announcements.platformReadOnly':
-    'Read-only. Announcements belong to a hospital, and only that hospital’s administrator can publish or change them. Announcements do not show their hospital; filter by hospital to see one hospital’s notices.',
+    'Read-only. Announcements belong to a hospital, and only that hospital’s administrator can publish or change them. Announcements do not show their hospital; filter by hospital to see one hospital’s notices. Older announcements with no hospital appear only when all hospitals are shown.',
   'admin.announcements.new': 'New announcement',
   'admin.announcements.empty.none': 'No announcements have been posted yet.',
   'admin.announcements.empty.filtered': 'No announcements match these filters.',
@@ -2599,7 +2599,7 @@ export const en = {
   'admin.policies.filter.label': 'Filter by category',
   'admin.policies.filter.all': 'All categories',
   'admin.policies.platformReadOnly':
-    'Read-only. Policies belong to a hospital, and only that hospital’s administrator can publish, revise or retire them. Policies do not show their hospital; filter by hospital to see one hospital’s policies.',
+    'Read-only. Policies belong to a hospital, and only that hospital’s administrator can publish, revise or retire them. Policies do not show their hospital; filter by hospital to see one hospital’s policies. Older policies with no hospital appear only when all hospitals are shown.',
   'admin.policies.new': 'Publish policy',
   'admin.policies.empty.none': 'No policies have been published yet.',
   'admin.policies.empty.filtered': 'No policies match these filters.',
@@ -2773,7 +2773,7 @@ export const en = {
     'Shifts cannot be assigned here right now: this hospital’s staff list cannot be read with your access. You can still remove existing shifts.',
   'admin.shifts.noAssignableStaff':
     'No staff member is currently affiliated with this hospital, so no shift can be assigned. Add a staff affiliation under Staffing first.',
-  'admin.shifts.remove.aria': 'Remove shift for {name}',
+  'admin.shifts.remove.aria': 'Remove {kind} shift for {name}',
   'admin.shifts.drawer.new': 'Assign shift',
   'admin.shifts.drawer.description': 'Pick the person and shift type, then choose the days.',
   'admin.shifts.cancel': 'Cancel',
@@ -2783,7 +2783,7 @@ export const en = {
   'admin.shifts.field.days': 'Days',
   'admin.shifts.error.staffRequired': 'Choose a team member.',
   'admin.shifts.error.daysRequired': 'Select at least one day.',
-  'admin.shifts.delete.title': 'Remove this shift for {name}?',
+  'admin.shifts.delete.title': 'Remove the {kind} shift for {name}?',
   'admin.shifts.delete.description':
     'Their other assignments are unaffected. This shift type cannot be assigned to them again at this hospital.',
   'admin.shifts.delete.confirm': 'Remove shift',

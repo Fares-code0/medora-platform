@@ -2626,7 +2626,7 @@ export const ar: Messages = {
   'admin.announcements.filter.archived': 'المؤرشفة',
   'admin.announcements.filter.all': 'الكل',
   'admin.announcements.platformReadOnly':
-    'للعرض فقط. الإعلانات تابعة لمستشفى، ولا ينشرها أو يغيّرها إلا مسؤول ذلك المستشفى. لا تُظهر الإعلانات مستشفاها؛ صفِّ حسب المستشفى لعرض إعلانات مستشفى واحد.',
+    'للعرض فقط. الإعلانات تابعة لمستشفى، ولا ينشرها أو يغيّرها إلا مسؤول ذلك المستشفى. لا تُظهر الإعلانات مستشفاها؛ صفِّ حسب المستشفى لعرض إعلانات مستشفى واحد. لا تظهر الإعلانات القديمة غير المرتبطة بمستشفى إلا عند عرض كل المستشفيات.',
   'admin.announcements.new': 'إعلان جديد',
   'admin.announcements.empty.none': 'لم يُنشر أي إعلان بعد.',
   'admin.announcements.empty.filtered': 'لا توجد إعلانات تطابق هذه التصفية.',
@@ -2749,7 +2749,7 @@ export const ar: Messages = {
   'admin.policies.filter.label': 'التصفية حسب الفئة',
   'admin.policies.filter.all': 'كل الفئات',
   'admin.policies.platformReadOnly':
-    'للعرض فقط. السياسات تابعة لمستشفى، ولا ينشرها أو يعدّلها أو يُلغيها إلا مسؤول ذلك المستشفى. لا تُظهر السياسات مستشفاها؛ صفِّ حسب المستشفى لعرض سياسات مستشفى واحد.',
+    'للعرض فقط. السياسات تابعة لمستشفى، ولا ينشرها أو يعدّلها أو يُلغيها إلا مسؤول ذلك المستشفى. لا تُظهر السياسات مستشفاها؛ صفِّ حسب المستشفى لعرض سياسات مستشفى واحد. لا تظهر السياسات القديمة غير المرتبطة بمستشفى إلا عند عرض كل المستشفيات.',
   'admin.policies.new': 'نشر سياسة',
   'admin.policies.empty.none': 'لم تُنشر أي سياسة بعد.',
   'admin.policies.empty.filtered': 'لا توجد سياسات تطابق هذه التصفية.',
@@ -2923,7 +2923,7 @@ export const ar: Messages = {
     'لا يمكن إسناد مناوبات هنا حاليًا: تعذّرت قراءة قائمة موظفي هذا المستشفى بصلاحياتك. لا يزال بإمكانك إزالة المناوبات الحالية.',
   'admin.shifts.noAssignableStaff':
     'لا يوجد موظف منتسب حاليًا إلى هذا المستشفى، لذا لا يمكن إسناد أي مناوبة. أضف انتساب موظف من قسم شؤون الموظفين أولًا.',
-  'admin.shifts.remove.aria': 'إزالة مناوبة {name}',
+  'admin.shifts.remove.aria': 'إزالة مناوبة {name} ({kind})',
   'admin.shifts.drawer.new': 'إسناد مناوبة',
   'admin.shifts.drawer.description': 'اختر الشخص ونوع المناوبة ثم حدّد الأيام.',
   'admin.shifts.cancel': 'إلغاء',
@@ -2933,7 +2933,7 @@ export const ar: Messages = {
   'admin.shifts.field.days': 'الأيام',
   'admin.shifts.error.staffRequired': 'اختر عضو فريق.',
   'admin.shifts.error.daysRequired': 'حدّد يومًا واحدًا على الأقل.',
-  'admin.shifts.delete.title': 'إزالة هذه المناوبة لـ {name}؟',
+  'admin.shifts.delete.title': 'إزالة مناوبة {name} ({kind})؟',
   'admin.shifts.delete.description':
     'لا تتأثر إسناداته الأخرى. لا يمكن إسناد نوع المناوبة هذا إليه مرة أخرى في هذا المستشفى.',
   'admin.shifts.delete.confirm': 'إزالة المناوبة',

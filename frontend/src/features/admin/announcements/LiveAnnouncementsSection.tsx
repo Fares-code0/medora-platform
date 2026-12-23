@@ -14,7 +14,7 @@ import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
-import type { OperationalScope } from '../rooms/rooms';
+import type { OwnedSectionProps } from '../rooms/rooms';
 
 import {
   ANNOUNCEMENT_PRIORITIES,
@@ -73,13 +73,15 @@ const FILTERS: readonly { value: Filter; labelKey: MessageKey }[] = [
   { value: 'all', labelKey: 'admin.announcements.filter.all' },
 ];
 
-export function LiveAnnouncementsSection({ scope }: { scope: OperationalScope }) {
+export function LiveAnnouncementsSection(props: OwnedSectionProps) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const canWrite = scope === 'hospital';
+  const canWrite = props.scope === 'hospital';
   const [hospitalId, setHospitalId] = useState<string | null>(null);
-  const listKey = announcementKeys.filtered(hospitalId);
+  const listKey = announcementKeys.filtered(
+    props.scope === 'hospital' ? props.ownHospitalId : hospitalId,
+  );
 
   const query = useQuery({
     queryKey: listKey,
