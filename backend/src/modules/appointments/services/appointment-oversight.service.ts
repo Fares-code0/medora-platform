@@ -43,12 +43,14 @@ import { appointmentStatusToWire, STATUS_FROM_WIRE } from '../dto/appointment-en
 import type {
   AppointmentAdminSummaryView,
   OversightAppointmentView,
+  ReassignmentCandidateView,
 } from '../dto/appointment.dto';
 import type {
   AdministrativeCancelInput,
   NudgeInput,
   OversightListQuery,
   ReassignInput,
+  ReassignmentCandidatesQuery,
 } from '../dto/appointment.schema';
 import {
   AppointmentRepository,
@@ -68,6 +70,14 @@ import { SlotConflictChecker } from './slot-conflict.checker';
 
 export interface PaginatedOversight {
   readonly items: readonly OversightAppointmentView[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalItems: number;
+  readonly totalPages: number;
+}
+
+export interface PaginatedReassignmentCandidates {
+  readonly items: readonly ReassignmentCandidateView[];
   readonly page: number;
   readonly pageSize: number;
   readonly totalItems: number;
@@ -283,6 +293,45 @@ export class AppointmentOversightService {
   }
 
   /**
+   * API §5.10 — who this appointment may be reassigned to (#309).
+   *
+   * Every doctor listed meets `reassign`'s own eligibility rules at the time
+   * of reading. A free slot is not promised: that is decided under the
+   * schedule lock, by `reassign`. A finished appointment is refused here with
+   * the code `reassign` would give.
+   */
+  async reassignmentCandidates(
+    user: AuthenticatedUser,
+    publicId: string,
+    query: ReassignmentCandidatesQuery,
+  ): Promise<PaginatedReassignmentCandidates> {
+    const hospitalId = await this.hospitalOf(user);
+    const subject = await this.appointments.reassignmentSubject(publicId, hospitalId);
+    if (subject === null) throw notFound();
+    assertReassignable(subject.status);
+
+    const { rows, totalItems } = await this.appointments.reassignmentCandidates(hospitalId, subject.doctor, {
+      skip: (query.page - 1) * query.pageSize,
+      take: query.pageSize,
+    });
+
+    return {
+      items: rows.map(({ doctorId, doctor, department }) => ({
+        doctorId,
+        displayName: doctor.fullName,
+        department:
+          department === null || department.deletedAt !== null
+            ? null
+            : { id: department.id, name: department.name },
+      })),
+      page: query.page,
+      pageSize: query.pageSize,
+      totalItems,
+      totalPages: Math.ceil(totalItems / query.pageSize),
+    };
+  }
+
+  /**
    * API §5.10 — reassign to another doctor of the same specialty.
    *
    * Three rules, all refused with a 409 that says which:
@@ -307,12 +356,7 @@ export class AppointmentOversightService {
     const overseerHospital = await this.hospitalOf(user);
     const row = await this.require(user, publicId);
 
-    if (appointmentStatusMachine.isTerminal(row.status)) {
-      throw AppException.conflict(
-        `An appointment that is ${appointmentStatusToWire(row.status)} cannot be reassigned`,
-        'invalid_status_transition',
-      );
-    }
+    assertReassignable(row.status);
 
     if (input.doctorId === row.doctor.id) {
       throw AppException.conflict(
@@ -615,4 +659,13 @@ function rate(numerator: number, denominator: number): number {
 
 function notFound(): AppException {
   return AppException.notFound('Appointment not found');
+}
+
+function assertReassignable(status: AppointmentStatus): void {
+  if (!appointmentStatusMachine.isTerminal(status)) return;
+
+  throw AppException.conflict(
+    `An appointment that is ${appointmentStatusToWire(status)} cannot be reassigned`,
+    'invalid_status_transition',
+  );
 }
