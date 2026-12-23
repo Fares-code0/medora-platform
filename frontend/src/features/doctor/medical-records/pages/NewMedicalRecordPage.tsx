@@ -3,12 +3,14 @@ import { useEffect, useState } from 'react';
 import { FilePlus2 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
+import { failureTitle, writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
 import { Breadcrumb, Button, Card, ConfirmationDialog } from '@/components/ui';
 import { usePatientDirectoryQuery } from '@/features/shared-domain/patient-identity';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import {
@@ -48,6 +50,7 @@ function partialRecordId(error: Error): string | null {
 }
 
 export function NewMedicalRecordPage() {
+  const t = useT();
   const navigate = useNavigate();
   const { toast } = useToast();
   const { profile } = useDoctorProfile();
@@ -131,18 +134,24 @@ export function NewMedicalRecordPage() {
             // The record exists without its note — say so, and go to it,
             // rather than invite a second record by retrying here.
             flow.markClean();
+            const noteUnconfirmed = 'noteUnconfirmed' in error && error.noteUnconfirmed === true;
             toast({
               variant: 'error',
-              title: `${partial} was created without its note`,
-              description: 'The note did not save. Add it from the record.',
+              title: noteUnconfirmed
+                ? t('records.create.noteUnconfirmed.title', { reference: partial })
+                : `${partial} was created without its note`,
+              description: noteUnconfirmed
+                ? t('records.create.noteUnconfirmed.body')
+                : 'The note did not save. Add it from the record.',
             });
             setLeaveTo(routes.doctor.medicalRecord(partial));
             return;
           }
           toast({
             variant: 'error',
-            title: 'Could not create the record',
-            description: 'Nothing was created. Your draft is unchanged.',
+            title: failureTitle(error, 'Could not create the record'),
+            description:
+              writeRefusal(error) ?? 'Nothing was created. Your draft is unchanged.',
           });
         },
       },
@@ -182,9 +191,14 @@ export function NewMedicalRecordPage() {
         <Card title={stepMeta?.label ?? 'Record'} subtitle={stepMeta?.caption} headingAs="h2">
           <Stack gap={5}>
             {createRecord.isError && partialRecordId(createRecord.error) === null ? (
-              <Alert variant="error" critical title="The record was not created">
-                Nothing was stored. Your draft is exactly as you left it — try again, or save it
-                as a draft and come back.
+              <Alert
+                variant="error"
+                critical
+                title={failureTitle(createRecord.error, 'The record was not created')}
+              >
+                {writeUnconfirmed(createRecord.error)
+                  ? t('records.create.unconfirmed')
+                  : 'Nothing was stored. Your draft is exactly as you left it — try again, or save it as a draft and come back.'}
               </Alert>
             ) : null}
 

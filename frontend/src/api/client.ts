@@ -101,7 +101,13 @@ async function isTokenFailure(response: Response): Promise<boolean> {
  * `ref` names no path, so no patient handle reaches an error report.
  */
 async function readJsonBody<T>(response: Response): Promise<T> {
-  const text = await response.text();
+  let text: string;
+  try {
+    text = await response.text();
+  } catch {
+    // Cut off mid-body: the server answered 2xx, so a write was applied.
+    throw malformedResponse('response body');
+  }
   if (text.trim() === '') return undefined as T;
   try {
     return JSON.parse(text) as T;
@@ -110,8 +116,29 @@ async function readJsonBody<T>(response: Response): Promise<T> {
   }
 }
 
+/**
+ * The answer to a request whose session has since ended: none. Resolving
+ * would let a save made before sign-out write its patient data into the cache
+ * after `AuthProvider` cleared it, and rejecting would tell whoever signs in
+ * next that someone else's change failed. The request itself is not aborted:
+ * the server may still be applying it.
+ */
+function abandoned(): Promise<never> {
+  return new Promise<never>(() => undefined);
+}
+
+/**
+ * Requests that start or end a session rather than belong to one. Their answer
+ * is always delivered: an older refresh landing beside them moves the session
+ * counter, and dropping theirs would leave the sign-in form, or a sign-out,
+ * waiting for good.
+ */
+const SESSION_BOUNDARY = /^\/auth\/(login|logout|otp\/)/;
+
 export class ApiClient {
   private accessToken: string | null = null;
+  /** Counts session ends, so a late answer is matched to the session that asked. */
+  private session = 0;
   private onUnauthorized: UnauthorizedHandler | null = null;
   private refreshInFlight: Promise<string | null> | null = null;
 
@@ -119,6 +146,9 @@ export class ApiClient {
 
   /** Called exclusively by the auth feature. */
   setAccessToken(token: string | null): void {
+    // Dropping a held token is how a session ends here (sign-out, a refused
+    // refresh); a rotated token is the same session continuing.
+    if (token === null && this.accessToken !== null) this.session += 1;
     this.accessToken = token;
   }
 
@@ -166,6 +196,8 @@ export class ApiClient {
     // M1: a mock-only build (the public demo) sends nothing, ever. Checked
     // before the URL exists, so no request — and no refresh replay — can start.
     assertMockTransportAllowed(method);
+    const { session } = this;
+    const outlived = () => session !== this.session && !SESSION_BOUNDARY.test(path);
     const url = new URL(path.replace(/^\//, ''), `${this.baseUrl.replace(/\/?$/, '/')}`);
     if (options.params) {
       for (const [key, value] of Object.entries(options.params)) {
@@ -219,11 +251,16 @@ export class ApiClient {
       });
     } catch (error) {
       if (signal?.aborted === true) throw error;
+      if (outlived()) return await abandoned();
       throw normalizeNetworkError();
     } finally {
       clearTimeout(timeout);
       signal?.removeEventListener('abort', cancel);
     }
+
+    // Before the 401 handling below, so that a late 401 neither refreshes nor
+    // replays under whichever account has signed in since.
+    if (outlived()) return abandoned();
 
     if (
       response.status === 401 &&
@@ -232,19 +269,25 @@ export class ApiClient {
       (await isTokenFailure(response))
     ) {
       const newToken = await this.refreshOnce();
+      // A refused refresh ends the session itself, and a token with another
+      // session means a new sign-in. Either way the screen that asked is gone.
+      if (outlived()) return abandoned();
       if (newToken) {
         return this.request<T>(method, path, options, true);
       }
     }
 
     if (!response.ok) {
-      throw await normalizeHttpError(response);
+      const failure = await normalizeHttpError(response);
+      if (outlived()) return abandoned();
+      throw failure;
     }
 
     if (response.status === 204) {
       return undefined as T;
     }
-    return readJsonBody<T>(response);
+    const body = await readJsonBody<T>(response);
+    return outlived() ? abandoned() : body;
   }
 
   /** Single-flight refresh: concurrent 401s share one refresh promise. */

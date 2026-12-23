@@ -4,6 +4,7 @@ import type { LucideIcon } from 'lucide-react';
 
 import { Alert } from '@/components/feedback';
 import { Button, Modal, Textarea } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { validateReason } from './doctors';
 
@@ -31,6 +32,7 @@ export function ReasonDialog({
   consequence,
   submitting,
   error,
+  outcomeUnknown = false,
   onClose,
   onConfirm,
 }: {
@@ -44,9 +46,12 @@ export function ReasonDialog({
   consequence?: React.ReactNode;
   submitting: boolean;
   error: string | null;
+  /** The change may have been applied, so the alert must not say it was not. */
+  outcomeUnknown?: boolean;
   onClose: () => void;
   onConfirm: (reason: string) => void;
 }) {
+  const t = useT();
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | undefined>(undefined);
 
@@ -100,7 +105,7 @@ export function ReasonDialog({
         }}
       >
         {error ? (
-          <Alert variant="error" title="Nothing was changed">
+          <Alert variant="error" title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'Nothing was changed'}>
             {error}
           </Alert>
         ) : null}

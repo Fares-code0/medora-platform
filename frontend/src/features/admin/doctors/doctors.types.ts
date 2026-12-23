@@ -161,6 +161,11 @@ export interface DoctorRecord {
   readonly statistics: DoctorStatistics | null;
   /** Every administrative action taken on this doctor, newest first. */
   readonly audit: readonly AdminAuditEntry[];
+  /**
+   * Upcoming appointments a suspension would strand, as the live detail
+   * counts them. Absent wherever it was not served — never a zero.
+   */
+  readonly affectedAppointments?: number;
 }
 
 /** An onboarding invitation that has not been accepted yet (§3.2). */

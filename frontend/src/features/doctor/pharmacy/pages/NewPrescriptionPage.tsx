@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FilePlus2 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
@@ -85,7 +86,7 @@ function refusalOf(error: Error): string {
     const first = Object.values(error.fieldErrors)[0]?.[0];
     if (first !== undefined) return first;
   }
-  return 'Nothing was issued. Please try again.';
+  return writeRefusal(error) ?? 'Nothing was issued. Please try again.';
 }
 
 export function NewPrescriptionPage() {

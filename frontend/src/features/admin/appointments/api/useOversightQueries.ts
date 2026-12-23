@@ -24,22 +24,37 @@ export const oversightKeys = {
   all: ['admin', 'appointment-oversight'] as const,
   document: () => [...oversightKeys.all, 'document'] as const,
   summary: () => [...oversightKeys.all, 'summary'] as const,
+  /** One hospital's book and strip: a scope that moves never reads another's. */
+  hospitalBook: (hospitalId: string) =>
+    [...oversightKeys.all, 'hospital', hospitalId, 'book'] as const,
+  hospitalSummary: (hospitalId: string) =>
+    [...oversightKeys.all, 'hospital', hospitalId, 'summary'] as const,
 } as const;
 
 /** What this build's oversight service can show. */
 export const oversightCapabilities = oversightService.capabilities;
 
-export function useOversightDocument() {
-  return useQuery({
-    queryKey: oversightKeys.document(),
-    queryFn: () => oversightService.list(),
+/**
+ * The book, with the roster `list()` reads. Given a hospital (the Hospital
+ * Admin workspace), the book alone: that tier's roster comes from the
+ * hospital's employment list instead.
+ */
+export function useOversightDocument(hospitalId?: string) {
+  return useQuery<OversightDocument>({
+    queryKey:
+      hospitalId === undefined ? oversightKeys.document() : oversightKeys.hospitalBook(hospitalId),
+    queryFn: async () =>
+      hospitalId === undefined
+        ? oversightService.list()
+        : { appointments: await oversightService.book(), doctors: [] },
     staleTime: STALE_MS,
   });
 }
 
-export function useOversightSummary() {
+export function useOversightSummary(hospitalId?: string) {
   return useQuery({
-    queryKey: oversightKeys.summary(),
+    queryKey:
+      hospitalId === undefined ? oversightKeys.summary() : oversightKeys.hospitalSummary(hospitalId),
     queryFn: () => oversightService.summary(),
     staleTime: STALE_MS,
   });

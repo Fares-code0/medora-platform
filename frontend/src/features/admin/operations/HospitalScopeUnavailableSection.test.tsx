@@ -18,6 +18,7 @@ describe('HospitalScopeUnavailableSection', () => {
   it.each([
     ['queue', 'Queue Management', /no platform-wide queue/],
     ['waiting-room', 'Waiting Room', /no platform-wide waiting room/],
+    ['appointments', 'Appointment Oversight', /no platform-wide book/],
     ['clinic', 'Hospital Overview', /every figure would read as zero/],
   ] as const)('%s: header, explicit unavailable state, no request', (slug, heading, reason) => {
     const api = stubApi({});

@@ -25,7 +25,7 @@ type SectionLoader = () => Promise<{ Component: ComponentType }>;
 
 /*
  * The sections a live build serves from the Medora API (FE-10.10) are
- * declared with `liveSection()` (Appointment Oversight), or as a literal
+ * declared with `liveSection()` (Jobs, Hospitals), or as a literal
  * `selectService({ mock, http })` where a seeded demo screen remains for the
  * demo build (Overview, Profile, Announcements, Schedule, Holidays, Policies,
  * Templates, System Logs).
@@ -232,8 +232,12 @@ export const adminRoutes: readonly RouteObject[] = [
    * `sections/`: it is a screen with a service, a store and four dialogs of
    * its own, the same shape `phi/` took for ADM-10, not another
    * clinic-management section.
+   *
+   * A hospital function: `GET /admin/appointments` and its summary answer a
+   * Platform Admin with 403 `hospital_scope_required`, so a live build says so.
+   * Reception and the Hospital Admin workspace mount the live screen.
    */
-  liveSection('appointments', 'admin.section.appointments', async () => {
+  platformUnavailable('appointments', 'admin.section.appointments', async () => {
     const { AppointmentOversightSection } =
       await import('./appointments/AppointmentOversightSection');
     return { Component: AppointmentOversightSection };
@@ -256,6 +260,14 @@ export const adminRoutes: readonly RouteObject[] = [
   liveSection('hospitals', 'admin.section.hospitals', async () => {
     const { HospitalsSection } = await import('./hospitals/HospitalsSection');
     return { Component: HospitalsSection };
+  }),
+  /*
+   * Insurance providers (ADR-062 D-261-04): the platform's insurer list.
+   * Live, with the demo build saying "Not connected yet", like Hospitals.
+   */
+  liveSection('insurance', 'admin.section.insurance', async () => {
+    const { InsuranceProvidersSection } = await import('./insurance/InsuranceProvidersSection');
+    return { Component: InsuranceProvidersSection };
   }),
   platformUnavailable('queue', 'admin.section.queue', loadQueue),
   platformUnavailable('waiting-room', 'admin.section.waitingRoom', loadWaitingRoom),

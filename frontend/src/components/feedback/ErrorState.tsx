@@ -1,28 +1,24 @@
 import { AlertCircle } from 'lucide-react';
 
 import { isNotConnected } from '@/api/http';
-import { useT, type MessageKey } from '@/i18n';
+import { contextRefusalOf, type ContextRefusal } from '@/api/write-refusal';
+import { useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 import { cn } from '@/utils/cn';
 
 /**
  * The 403 refusals that say *why* in a stable code, not just "forbidden"
- * (#37, #33). Each names a state of the account's hospital or clinical
- * context that Retry alone does not change, so the generic "Couldn't load
- * this section" would send the reader nowhere.
- *
- * - `hospital_scope_required` (`@HospitalScope()` routes): the data belongs
- *   to one hospital and the session is not scoped to one — a Platform Admin
- *   on a hospital function, or an account between hospitals.
- * - `clinical_standing_required` (`authorization.guard.ts`, F-09): the
- *   account does not currently hold clinical standing, so clinical routes
- *   are closed to it.
+ * (#37, #33) — `ContextRefusal` in `api/write-refusal.ts` says what each one
+ * is. Retry alone does not change either, so the generic "Couldn't load this
+ * section" would send the reader nowhere.
  *
  * Any other code, and any code this client does not know, keeps the
  * default wording. The wording states what the server answered, not why the
  * account is in that state, which the client does not know.
  */
-const HOSPITAL_REFUSALS: Readonly<Record<string, { title: MessageKey; body: MessageKey }>> = {
+const HOSPITAL_REFUSALS: {
+  readonly [C in ContextRefusal]: { readonly title: MessageKey; readonly body: MessageKey };
+} = {
   hospital_scope_required: {
     title: 'ui.refusal.hospitalScope.title',
     body: 'ui.refusal.hospitalScope.body',
@@ -33,11 +29,12 @@ const HOSPITAL_REFUSALS: Readonly<Record<string, { title: MessageKey; body: Mess
   },
 };
 
-function hospitalRefusal(error: unknown): { title: MessageKey; body: MessageKey } | undefined {
-  if (!isApiError(error) || error.kind !== 'forbidden' || error.code === undefined) return undefined;
-  return Object.prototype.hasOwnProperty.call(HOSPITAL_REFUSALS, error.code)
-    ? HOSPITAL_REFUSALS[error.code]
-    : undefined;
+/** A 429's wait, as the server gave it: pressing Retry sooner only fails again. */
+function rateLimit(t: TranslateFn, error: unknown): string | undefined {
+  if (!isApiError(error) || error.kind !== 'rate_limited') return undefined;
+  return error.retryAfterSeconds > 0
+    ? t('admin.refusal.rateLimited', { seconds: error.retryAfterSeconds })
+    : t('admin.refusal.rateLimitedShortly');
 }
 
 /**
@@ -60,7 +57,7 @@ interface ErrorStateProps {
   description?: string;
   onRetry?: (() => void) | undefined;
   /**
-   * The failure itself, when the caller has it. Two cases read it:
+   * The failure itself, when the caller has it. Three cases read it:
    *
    * - a feature with no backend in a live build (`notConnected`), which is
    *   not a failure to retry and must not read as one — it gets its own
@@ -69,7 +66,8 @@ interface ErrorStateProps {
    * - a 403 whose code names the hospital or clinical context
    *   (`HOSPITAL_REFUSALS`). Its wording is used only where the caller gave
    *   none, so a screen that already explains the code keeps its own words.
-   *   Retry stays: the account's context can change during the session.
+   *   Retry stays: the account's context can change during the session;
+   * - a 429, whose wait is shown the same way.
    */
   error?: unknown;
   /**
@@ -91,13 +89,14 @@ export function ErrorState({
 }: ErrorStateProps) {
   const t = useT();
   const unconnected = isNotConnected(error);
-  const refusal = unconnected ? undefined : hospitalRefusal(error);
+  const code = contextRefusalOf(error);
+  const refusal = code === undefined ? undefined : HOSPITAL_REFUSALS[code];
   const shownTitle = unconnected
     ? t('ui.notConnected')
     : (title ?? (refusal === undefined ? t('ui.sectionLoadError') : t(refusal.title)));
   const shownDescription = unconnected
     ? t('ui.notConnectedBody')
-    : (description ?? (refusal === undefined ? undefined : t(refusal.body)));
+    : (description ?? (refusal === undefined ? rateLimit(t, error) : t(refusal.body)));
   const retry = unconnected ? undefined : onRetry;
   return (
     <div

@@ -391,13 +391,14 @@ const hospitalAdminWorkspace: RouteObject = {
                 return { Component: LiveWaitingRoomSection };
               },
             },
-            // Appointments (#120 journey 5): the admin oversight screen, unchanged.
+            // Appointments (#120 journey 5): the admin oversight screen, given
+            // this hospital's own doctors (`HospitalAppointmentsSection`).
             // `/admin/appointments` is `can:appointments.reassign` +
             // `@HospitalScope()` (list, summary, nudge, reassign), so the deep
             // link needs the same capability. Administrative cancel also needs
             // `appointments.cancelAdministratively`, which the screen checks
-            // itself. Reassign is withheld when the doctor roster
-            // (`GET /doctors`, platform-tier) is refused; the book still loads.
+            // itself. Reassign offers the hospital's active employments and so
+            // needs `doctors.manage` too; without it the book still loads.
             // Patient identifiers on its rows go through the ADM-10 gate, as on
             // reception's mount, so they render masked rather than unguarded.
             {
@@ -416,10 +417,9 @@ const hospitalAdminWorkspace: RouteObject = {
                       path: 'appointments',
                       handle: { titleKey: 'nav.appointments' } satisfies RouteHandle,
                       lazy: async () => {
-                        const { AppointmentOversightSection } = await import(
-                          '@/features/admin/appointments/AppointmentOversightSection'
-                        );
-                        return { Component: AppointmentOversightSection };
+                        const { HospitalAppointmentsSection } =
+                          await import('./HospitalAppointmentsSection');
+                        return { Component: HospitalAppointmentsSection };
                       },
                     },
                   ],

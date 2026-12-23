@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type * as Providers from '@/app/providers';
 import { ThemeProvider } from '@/app/providers/ThemeProvider';
 import { LocaleProvider } from '@/i18n';
-import { AuthError, ReauthLockoutError, type AuthErrorCode } from '@/types/auth';
+import { AuthError, ReauthLockoutError, UnsupportedRoleError, type AuthErrorCode } from '@/types/auth';
 
 import LockScreenPage from './LockScreenPage';
 
@@ -56,6 +56,16 @@ async function unlockRefusedWith(error: unknown) {
 const INCORRECT = 'Incorrect password. Please try again.';
 
 describe('LockScreenPage refusals', () => {
+  it('does not call it a wrong password when the role is no longer supported', async () => {
+    await unlockRefusedWith(new UnsupportedRoleError('nurse'));
+
+    expect(await screen.findByText(/has no workspace in the Medora web app yet/)).toBeInTheDocument();
+    expect(screen.queryByText(INCORRECT)).not.toBeInTheDocument();
+    // The adapter has signed the session out: only signing in again is left.
+    expect(screen.queryByLabelText('Password', { selector: 'input' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign in again' })).toBeInTheDocument();
+  });
+
   it('still says a wrong password is wrong', async () => {
     await unlockRefusedWith(new AuthError('invalid_credentials'));
     expect(await screen.findByText(INCORRECT)).toBeInTheDocument();

@@ -14,6 +14,7 @@ import {
   readPage,
   readString,
 } from '@/api/http';
+import { registerSessionMemoryReset } from '@/api/session-memory';
 import {
   ME_ID,
   type AttachmentKind,
@@ -211,6 +212,17 @@ async function fetchThread(
 const draftTimers = new Map<string, ReturnType<typeof setTimeout>>();
 /** Threads this session saved a non-empty draft on, so a send knows to clear it. */
 const draftsWritten = new Set<string>();
+
+// A pending draft belongs to the session that typed it: sent after sign-out
+// it would be a request with no session behind it.
+registerSessionMemoryReset((sameAccount) => {
+  if (sameAccount) return;
+  draftTimers.forEach((timer) => {
+    clearTimeout(timer);
+  });
+  draftTimers.clear();
+  draftsWritten.clear();
+});
 
 function patchConversation(id: string, body: Record<string, unknown>): Promise<void> {
   return apiClient.patch<undefined>(conversationPath(id), body);

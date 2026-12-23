@@ -323,11 +323,8 @@ export const fa: PartialMessages = {
   'admin.waitingRoom.toast.seated': 'بیمار در اتاق نشانده شد',
   'admin.waitingRoom.toast.failed': 'بیمار به‌روز نشد',
   'admin.overviewLive.work.title': 'کارهای منتظر شما',
-  'admin.overviewLive.work.description':
-    'از روی پرونده‌های زندهٔ پزشکان، نوبت‌ها و گفتگوها شمرده می‌شود.',
   'admin.overviewLive.row.verifications': 'تأیید پزشکان در انتظار',
   'admin.overviewLive.row.licence': 'پروانه‌های نزدیک به انقضا',
-  'admin.overviewLive.row.stuck': 'نوبت‌های در انتظار بیش از 24 ساعت',
   'admin.overviewLive.row.flags': 'گزارش‌های ایمنی باز در گفتگوها',
   'admin.overviewLive.hospital.title': 'در سطح سکو نمایش داده نمی‌شود',
   'admin.overviewLive.hospital.body':
@@ -560,11 +557,7 @@ export const fa: PartialMessages = {
     'آزمایش‌هایی که آزمایشگاه ارائه می‌دهد، با نمونه، ظرف و شاخص‌های سنجیده‌شده.',
   'staffHome.catalogue.open': 'باز کردن فهرست آزمایش‌ها',
   'staffHome.booking.title': 'رزرو، تغییر و لغو نوبت از طرف پزشک',
-  'staffHome.booking.description':
-    'دفتر نوبت را فقط پزشکِ صاحب آن می‌تواند تغییر دهد. رزرو از طرف پزشک به قابلیتی در سرور نیاز دارد که هنوز وجود ندارد.',
   'staffHome.checkIn.title': 'پذیرش ورود و اتاق انتظار',
-  'staffHome.checkIn.description':
-    'صف و اتاق انتظار هنوز به داده‌ی زنده متصل نیستند؛ هر جا نمایش داده شوند، برای پذیرش فقط‌خواندنی‌اند. تغییر آن‌ها تنها در اختیار مدیر است.',
   'staffHome.labOrders.title': 'درخواست‌های آزمایش، ثبت نتایج و پیگیری درخواست',
   'staffHome.labOrders.description':
     'سرور هنوز به حساب‌های آزمایشگاه دسترسی به درخواست‌ها نمی‌دهد. تا زمانی که مشخص نکند تکنسین روی کدام درخواست‌ها می‌تواند کار کند، فهرست کار، ثبت نتایج و پیشبرد درخواست اینجا ارائه نمی‌شود.',

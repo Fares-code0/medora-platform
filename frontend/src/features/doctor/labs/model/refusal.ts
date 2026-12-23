@@ -1,4 +1,4 @@
-import { NETWORK_WRITE_OUTCOME_UNKNOWN } from '@/api/errors';
+import { writeRefusal } from '@/api/write-refusal';
 import { isApiError } from '@/types/api';
 
 /**
@@ -10,6 +10,8 @@ import { isApiError } from '@/types/api';
  */
 export function refusalOf(error: Error): string {
   if (!isApiError(error)) return error.message;
+  const shared = writeRefusal(error);
+  if (shared !== undefined) return shared;
   switch (error.kind) {
     case 'conflict':
       return error.detail;
@@ -19,8 +21,6 @@ export function refusalOf(error: Error): string {
       return 'This order is no longer available to you.';
     case 'forbidden':
       return 'You are not allowed to make this change.';
-    case 'network':
-      return NETWORK_WRITE_OUTCOME_UNKNOWN;
     case 'server':
       return error.code === 'not_connected'
         ? 'This is not available from the laboratory service yet.'

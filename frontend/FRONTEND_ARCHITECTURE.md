@@ -336,6 +336,20 @@ const can = useCan();            // can('communications.viewContent') → boolea
 
 Permissions arrive with the session payload and are static per session (re-login applies changes). UI hides or disables what the user cannot do — per UX: hide entire sections, disable-with-tooltip for contextual actions. Every permission string exists in one union type; guards, menus, and buttons all reference it.
 
+## 6.6 Accounts Without a Web Workspace
+
+A session carries a role code. `ROLES` (`types/auth`) lists the ones the web app has a workspace for; any other code, today `nurse`, `patient` and every custom role, is refused as `UnsupportedRoleError`. This is the interim strategy for #128: which capabilities a nurse or a custom role should have is an undecided product question (ADR-017 §6, DEC-013), so the client neither guesses a workspace nor maps a custom role to its base role, which the session does not name.
+
+| Path in | What happens |
+|---|---|
+| Password sign-in | Stays on the sign-in page, which names the reason (`login.error.unsupportedRole`; `login.error.patientRole` points a patient to the mobile app) |
+| Second factor or recovery code | Same message. The code field is replaced by "Back to sign in", because the challenge is spent |
+| Lock-screen unlock through the `/auth/login` fallback | Same message, with "Sign in again" in place of the password field |
+| Reload or direct URL | The restored session is refused and the browser lands on the sign-in page once |
+| Role changed during a session | The next token refresh ends the session: cached data is cleared and the sign-in page says the session has ended |
+
+On every path the adapter calls `POST /auth/logout` before it reports the refusal (`adoptOrRefuse`, `api/endpoints/auth.ts`). The call is best-effort: if it cannot reach the server, that session stays open there until it expires. Tests: `features/auth/unsupported-role.test.tsx`.
+
 ---
 
 # 7. State Management

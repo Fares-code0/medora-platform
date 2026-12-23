@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { Alert } from '@/components/feedback';
 import { Button, Modal, Select, Textarea } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import {
   ANNOTATION_BLOCKED_META,
@@ -35,6 +36,8 @@ export interface AnnotateResultDialogProps {
   submitting: boolean;
   /** Set when the last attempt failed; the dialog stays open and says so. */
   errorMessage?: string | null;
+  /** The note may have been saved, so the alert must not say it was not. */
+  outcomeUnknown?: boolean;
 }
 
 export function AnnotateResultDialog({
@@ -45,7 +48,9 @@ export function AnnotateResultDialog({
   onConfirm,
   submitting,
   errorMessage,
+  outcomeUnknown = false,
 }: AnnotateResultDialogProps) {
+  const t = useT();
   const [text, setText] = useState('');
   const [resultId, setResultId] = useState<string>('');
 
@@ -108,7 +113,7 @@ export function AnnotateResultDialog({
     >
       <div className="flex flex-col gap-3">
         {errorMessage !== null && errorMessage !== undefined ? (
-          <Alert variant="error" title="The note was not saved">
+          <Alert variant="error" title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'The note was not saved'}>
             {errorMessage}
           </Alert>
         ) : null}

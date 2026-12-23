@@ -128,10 +128,17 @@ describe('httpOversightService', () => {
     expect(book?.query.get('sort')).toBe('startsAt:asc');
   });
 
+  // A Hospital Admin's roster is its hospital's employment list, so the
+  // platform-tier one it would be refused is not asked for.
+  it('reads the book alone, without the platform roster', async () => {
+    const { requests } = stubApi({ 'GET /admin/appointments': () => pageOf([rowView()]) });
+    await expect(httpOversightService.book()).resolves.toHaveLength(1);
+    expect(requests.map((request) => request.path)).toEqual(['/admin/appointments']);
+  });
+
   // `GET /doctors` is `can:doctors.manage`, platform-tier. Reception lacks the
-  // permission and a Hospital Admin the tier, so both reach the book
-  // (`appointments.reassign`) but not the roster; refusing them the whole
-  // screen for it was the defect.
+  // permission but reaches the book (`appointments.reassign`); refusing it the
+  // whole screen for the roster was the defect.
   it('shows the book when only the roster is refused, and says the roster was refused', async () => {
     stubApi({
       'GET /admin/appointments': () => pageOf([rowView()]),
@@ -258,6 +265,9 @@ describe('httpOversightService', () => {
   });
 
   it('serves no history, and says so through its capabilities', () => {
-    expect(httpOversightService.capabilities).toEqual({ history: false });
+    expect(httpOversightService.capabilities).toEqual({
+      history: false,
+      nudgeReaches: 'patient',
+    });
   });
 });

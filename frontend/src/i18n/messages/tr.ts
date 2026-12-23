@@ -328,11 +328,8 @@ export const tr: PartialMessages = {
   'admin.waitingRoom.toast.seated': 'Hasta odaya alındı',
   'admin.waitingRoom.toast.failed': 'Hasta güncellenemedi',
   'admin.overviewLive.work.title': 'Sizi bekleyen işler',
-  'admin.overviewLive.work.description':
-    'Canlı doktor, randevu ve konuşma kayıtlarından hesaplanır.',
   'admin.overviewLive.row.verifications': 'Bekleyen doktor doğrulamaları',
   'admin.overviewLive.row.licence': 'Yakında sona erecek lisanslar',
-  'admin.overviewLive.row.stuck': '24 saati aşan bekleyen randevular',
   'admin.overviewLive.row.flags': 'Konuşmalardaki açık güvenlik bildirimleri',
   'admin.overviewLive.hospital.title': 'Platform düzeyinde gösterilmez',
   'admin.overviewLive.hospital.body':
@@ -574,11 +571,7 @@ export const tr: PartialMessages = {
     'Laboratuvarın sunduğu tetkikler; numune, kap ve analitlerle birlikte.',
   'staffHome.catalogue.open': 'Tetkik kataloğunu aç',
   'staffHome.booking.title': 'Bir doktor adına randevu alma, yeniden planlama ve iptal',
-  'staffHome.booking.description':
-    'Randevu defterini yalnızca sahibi olan doktor değiştirebilir. Bir doktor adına randevu almak, henüz var olmayan bir sunucu yetkisi gerektirir.',
   'staffHome.checkIn.title': 'Kabul ve bekleme odası',
-  'staffHome.checkIn.description':
-    'Sıra ve bekleme odası henüz canlı verilere bağlı değil; gösterildikleri yerde resepsiyon için salt okunurdur. Bunları yalnızca yöneticiler değiştirebilir.',
   'staffHome.labOrders.title': 'Tetkik istemleri, sonuç girişi ve istem takibi',
   'staffHome.labOrders.description':
     'Sunucu, laboratuvar hesaplarına henüz istemlere erişim vermiyor. Bir teknisyenin hangi istemler üzerinde çalışabileceğine karar verilene kadar iş listesi, sonuç girişi ve istemi ilerletme burada sunulamaz.',

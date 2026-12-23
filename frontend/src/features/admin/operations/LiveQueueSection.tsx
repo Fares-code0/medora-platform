@@ -5,7 +5,7 @@ import { AlertTriangle, CheckCheck, DoorOpen, Flag, ListOrdered, Timer, X } from
 
 import { useAuth, useToast } from '@/app/providers';
 import { StatisticCard } from '@/components/patterns';
-import { Badge, Button, ConfirmationDialog, Select } from '@/components/ui';
+import { Badge, Button, ConfirmationDialog, SearchInput, Select } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 
 import { QUEUE_PRIORITY_VARIANT } from '../administration.meta';
@@ -14,6 +14,7 @@ import { SectionShell } from '../components/SectionShell';
 import { adminRefusal } from '../refusal';
 import { ROOM_STATUS_KEY, httpRoomsService, roomKeys } from '../rooms/rooms';
 
+import { BoardStatus } from './BoardStatus';
 import { minutesLabel, waitingPhrase } from './format';
 import {
   httpOperationsService as service,
@@ -21,6 +22,8 @@ import {
   type LiveQueueEntry,
   type QueuePriority,
 } from './operations';
+import { matchesSearch } from './search';
+import { useLiveBoard } from './useLiveBoard';
 
 /**
  * The hospital queue, live: `GET /administration/queue` for admin and
@@ -59,7 +62,8 @@ export function LiveQueueSection() {
   // The writes are administrator-only on the server; reception is shown none.
   const canOperate = useAuth().user?.role === 'admin';
 
-  const query = useQuery({ queryKey: operationsKeys.queue, queryFn: () => service.queue() });
+  const board = useLiveBoard(operationsKeys.queue, () => service.queue());
+  const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [pending, setPending] = useState<Pending | null>(null);
   const [assigning, setAssigning] = useState<Assigning | null>(null);
@@ -77,24 +81,31 @@ export function LiveQueueSection() {
   }, [rooms.data]);
   const canAssign = canOperate && rooms.data !== undefined && rooms.data.length > 0;
 
+  // A read sent before the write would put the old row back when it answers.
+  const dropReadInFlight = () => queryClient.cancelQueries({ queryKey: operationsKeys.queue });
+
   const assign = useMutation({
     mutationFn: ({ entry, roomId }: Assigning) => service.assignRoom(entry.id, roomId),
-    onSuccess: (updated) =>
+    onSuccess: async (updated) => {
+      await dropReadInFlight();
       queryClient.setQueryData<readonly LiveQueueEntry[]>(operationsKeys.queue, (current) =>
         (current ?? []).map((row) => (row.id === updated.id ? updated : row)),
-      ),
+      );
+    },
   });
 
   const leave = useMutation({
     mutationFn: ({ kind, entry }: Pending) =>
       kind === 'advance' ? service.advance(entry.id) : service.remove(entry.id),
-    onSuccess: (_void, { entry }) =>
+    onSuccess: async (_void, { entry }) => {
+      await dropReadInFlight();
       queryClient.setQueryData<readonly LiveQueueEntry[]>(operationsKeys.queue, (current) =>
         (current ?? []).filter((row) => row.id !== entry.id),
-      ),
+      );
+    },
   });
 
-  const all = useMemo(() => query.data ?? [], [query.data]);
+  const all = useMemo(() => board.rows ?? [], [board.rows]);
   const next = all[0];
   const averageWait =
     all.length === 0
@@ -102,7 +113,11 @@ export function LiveQueueSection() {
       : Math.round(all.reduce((sum, row) => sum + row.waitingMinutes, 0) / all.length);
   const delayedCount = all.filter((row) => row.delayed).length;
   const priorityCount = all.filter((row) => row.priority !== 'routine').length;
-  const rows = all.filter((row) => filter === 'all' || row.priority === filter);
+  const rows = all.filter(
+    (row) =>
+      (filter === 'all' || row.priority === filter) &&
+      matchesSearch(search, [row.ticket, row.patientName, row.patientMrn]),
+  );
 
   const confirm = () => {
     const action = pending;
@@ -113,9 +128,7 @@ export function LiveQueueSection() {
         toast({
           variant: 'success',
           title: t(
-            action.kind === 'advance'
-              ? 'admin.queue.toast.advanced'
-              : 'admin.queue.toast.removed',
+            action.kind === 'advance' ? 'admin.queue.toast.advanced' : 'admin.queue.toast.removed',
             { ticket: action.entry.ticket },
           ),
         });
@@ -128,7 +141,7 @@ export function LiveQueueSection() {
           description: adminRefusal(error),
         });
         // A refusal can mean someone else already moved this ticket.
-        void query.refetch();
+        board.freshness.refresh();
       },
     });
   };
@@ -162,7 +175,7 @@ export function LiveQueueSection() {
           description: adminRefusal(error),
         });
         // The room list or the ticket may have changed under us: read both again.
-        void query.refetch();
+        board.freshness.refresh();
         void rooms.refetch();
       },
     });
@@ -172,25 +185,36 @@ export function LiveQueueSection() {
     <SectionShell
       slug="queue"
       toolbar={
-        <Select
-          options={[
-            { value: 'all', label: t('admin.queue.filter.all') },
-            { value: 'urgent', label: t(PRIORITY_KEY.urgent) },
-            { value: 'priority', label: t(PRIORITY_KEY.priority) },
-            { value: 'routine', label: t(PRIORITY_KEY.routine) },
-          ]}
-          value={filter}
-          onChange={(value) => setFilter(value as Filter)}
-          aria-label={t('admin.queue.filter.label')}
-          containerClassName="sm:w-48"
-        />
+        <>
+          <SearchInput
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onClear={() => setSearch('')}
+            aria-label={t('admin.queue.search.label')}
+            placeholder={t('admin.queue.search.placeholder')}
+            containerClassName="sm:w-72"
+          />
+          <Select
+            options={[
+              { value: 'all', label: t('admin.queue.filter.all') },
+              { value: 'urgent', label: t(PRIORITY_KEY.urgent) },
+              { value: 'priority', label: t(PRIORITY_KEY.priority) },
+              { value: 'routine', label: t(PRIORITY_KEY.routine) },
+            ]}
+            value={filter}
+            onChange={(value) => setFilter(value as Filter)}
+            aria-label={t('admin.queue.filter.label')}
+            containerClassName="sm:w-48"
+          />
+        </>
       }
     >
+      {board.isError ? null : <BoardStatus freshness={board.freshness} />}
       <AsyncSection
-        isLoading={query.isLoading}
-        isError={query.isError}
-        error={query.error}
-        onRetry={() => void query.refetch()}
+        isLoading={board.isLoading}
+        isError={board.isError}
+        error={board.error}
+        onRetry={board.freshness.refresh}
       >
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -234,7 +258,13 @@ export function LiveQueueSection() {
 
           {rows.length === 0 ? (
             <p className="rounded-surface border border-dashed border-border px-4 py-10 text-center text-body-sm text-text-secondary">
-              {t(all.length === 0 ? 'admin.queue.empty.none' : 'admin.queue.empty.filtered')}
+              {t(
+                all.length === 0
+                  ? 'admin.queue.empty.none'
+                  : search.trim() === ''
+                    ? 'admin.queue.empty.filtered'
+                    : 'admin.board.empty.search',
+              )}
             </p>
           ) : (
             <ul className="flex flex-col gap-2">
@@ -270,8 +300,12 @@ export function LiveQueueSection() {
                       {waitingPhrase(t, entry.waitingMinutes)}
                     </div>
                   </div>
-                  {entry.id === next?.id ? <Badge variant="info">{t('admin.queue.next')}</Badge> : null}
-                  {entry.delayed ? <Badge variant="warning">{t('admin.queue.delayed')}</Badge> : null}
+                  {entry.id === next?.id ? (
+                    <Badge variant="info">{t('admin.queue.next')}</Badge>
+                  ) : null}
+                  {entry.delayed ? (
+                    <Badge variant="warning">{t('admin.queue.delayed')}</Badge>
+                  ) : null}
                   <Badge variant={QUEUE_PRIORITY_VARIANT[entry.priority]} dot>
                     {t(PRIORITY_KEY[entry.priority])}
                   </Badge>
@@ -331,7 +365,9 @@ export function LiveQueueSection() {
             : 'admin.queue.remove.description',
         )}
         confirmLabel={t(
-          pending?.kind === 'advance' ? 'admin.queue.advance.confirm' : 'admin.queue.remove.confirm',
+          pending?.kind === 'advance'
+            ? 'admin.queue.advance.confirm'
+            : 'admin.queue.remove.confirm',
         )}
         tone={pending?.kind === 'advance' ? 'primary' : 'destructive'}
         loading={leave.isPending}

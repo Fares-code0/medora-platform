@@ -252,6 +252,16 @@ async function adoptOrRefuse(dto: AuthenticatedPayloadDto): Promise<AuthSession>
   }
 }
 
+/**
+ * A sign-in, as opposed to a refresh: one over a session that is still held (a
+ * locked one) ends it, so a late answer to the previous account's request
+ * reaches nobody.
+ */
+function startSession(dto: AuthenticatedPayloadDto): Promise<AuthSession> {
+  apiClient.setAccessToken(null);
+  return adoptOrRefuse(dto);
+}
+
 /** The shared in-flight refresh — see `restore` for why it must be shared. */
 let restoreInFlight: Promise<AuthSession | null> | null = null;
 
@@ -303,7 +313,7 @@ export const httpAuthService: AuthService = {
       if (isOtpChallenge(payload)) {
         return { kind: 'otp', otpToken: payload.otpToken };
       }
-      return { kind: 'session', session: await adoptOrRefuse(payload) };
+      return { kind: 'session', session: await startSession(payload) };
     });
   },
 
@@ -317,7 +327,7 @@ export const httpAuthService: AuthService = {
         otpToken: pending.otpToken,
         code,
       });
-      return adoptOrRefuse(unwrap(body));
+      return startSession(unwrap(body));
     });
   },
 
@@ -341,7 +351,7 @@ export const httpAuthService: AuthService = {
         otpToken: pending.otpToken,
         recoveryCode: recoveryCode.trim(),
       });
-      return adoptOrRefuse(unwrap(body));
+      return startSession(unwrap(body));
     });
   },
 

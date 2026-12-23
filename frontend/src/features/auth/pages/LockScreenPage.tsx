@@ -12,7 +12,7 @@ import { routes } from '@/routes';
 import { ReauthLockoutError, type AuthErrorCode } from '@/types/auth';
 
 import { AuthCard, AuthFormError } from '../components';
-import { authErrorKey } from '../error-message';
+import { authErrorKey, unsupportedRoleKey } from '../error-message';
 import { AuthBackdrop } from '../layout/AuthBackdrop';
 
 /**
@@ -64,7 +64,12 @@ export default function LockScreenPage() {
       await unlock(password);
       navigate(routes.root, { replace: true });
     } catch (error) {
-      if (error instanceof ReauthLockoutError) {
+      const unsupported = unsupportedRoleKey(error);
+      if (unsupported !== undefined) {
+        // Refused after the password was accepted, and already signed out.
+        setSignedOut(true);
+        setFormError(t(unsupported));
+      } else if (error instanceof ReauthLockoutError) {
         setSignedOut(true);
         setFormError(t('lock.error.lockedOut'));
       } else {

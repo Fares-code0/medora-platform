@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { failureTitle, writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
@@ -95,8 +96,9 @@ export function ReportRecordIssueDialog({ open, record, onClose }: ReportRecordI
     >
       <Stack gap={4}>
         {mutation.isError ? (
-          <Alert variant="error" critical title="The issue was not reported">
-            Nothing was recorded. Your description is kept below — try again.
+          <Alert variant="error" critical title={failureTitle(mutation.error, 'The issue was not reported')}>
+            {writeRefusal(mutation.error) ??
+              'Nothing was recorded. Your description is kept below — try again.'}
           </Alert>
         ) : null}
 

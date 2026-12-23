@@ -20,8 +20,9 @@ import {
  *
  * ## What the wire does and does not carry
  *
- * - Always **seven rows**, one per weekday, `day` being `Mon … Sun`. Rows can
- *   be changed but never created or deleted, so the screen has no add/remove.
+ * - **Seven rows**, one per weekday, `day` being `Mon … Sun`, or none at all
+ *   while neither the hospital nor the platform has saved a week. The first
+ *   `PUT` creates them; after that they change but are never added or removed.
  * - `PUT` takes the **whole week** (exactly seven rows, each weekday once) and
  *   answers with the stored week. There is no per-day route and no `If-Match`:
  *   concurrent edits are last-write-wins, so a save re-reads the week and
@@ -48,6 +49,7 @@ export interface WorkingDay {
 }
 
 export interface ScheduleService {
+  /** Empty where no week has been saved. */
   list(): Promise<readonly WorkingDay[]>;
   replace(week: readonly WorkingDay[]): Promise<readonly WorkingDay[]>;
 }
@@ -119,10 +121,29 @@ export function sameDay(a: WorkingDay, b: WorkingDay): boolean {
   );
 }
 
+/**
+ * What is edited where no week is stored: every day closed, so nothing is
+ * presented as opening hours. The times only fill the fields of a day that is
+ * opened; the server wants a valid pair on closed days too.
+ */
+export const UNSET_WEEK: readonly WorkingDay[] = WEEKDAYS.map((day) => ({
+  day,
+  open: false,
+  startTime: '08:00',
+  endTime: '16:00',
+  breakLabel: null,
+}));
+
+/** The stored week, or an empty list where none has been saved yet. */
+function toStoredWeek(body: unknown): readonly WorkingDay[] {
+  const data = readData(body, 'working-days');
+  return Array.isArray(data) && data.length === 0 ? [] : toWorkingWeek(body);
+}
+
 const PATH = '/administration/working-days';
 
 export const httpScheduleService: ScheduleService = {
-  list: async () => toWorkingWeek(await apiClient.get(PATH)),
+  list: async () => toStoredWeek(await apiClient.get(PATH)),
   replace: async (week) => toWorkingWeek(await apiClient.put(PATH, toPutBody(week))),
 };
 

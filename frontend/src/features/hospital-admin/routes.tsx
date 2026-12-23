@@ -52,6 +52,15 @@ export const hospitalAdminManagementRoutes: readonly RouteObject[] = [
   collection('clinics', 'hospitalAdmin.nav.clinics'),
   collection('locations', 'hospitalAdmin.nav.locations'),
   collection('departments', 'hospitalAdmin.nav.departments'),
+  // Insurance coverage (WEB-14, OD-14): the same capability as the rest of this list.
+  {
+    path: 'insurance',
+    handle: { titleKey: 'hospitalAdmin.nav.insurance' } satisfies RouteHandle,
+    lazy: async () => {
+      const { InsuranceCoveragePage } = await import('./pages/InsuranceCoveragePage');
+      return { Component: InsuranceCoveragePage };
+    },
+  },
 ];
 
 /**

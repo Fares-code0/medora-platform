@@ -234,6 +234,8 @@ export const routes = {
     location: (id: string) => `/hospital-admin/locations/${id}`,
     departments: '/hospital-admin/departments',
     department: (id: string) => `/hospital-admin/departments/${id}`,
+    /** The insurance this hospital accepts (WEB-14, OD-14). */
+    insurance: '/hospital-admin/insurance',
     /** This hospital's rooms and resources (#120; hospital-owned since backend #260). */
     rooms: '/hospital-admin/rooms',
     resources: '/hospital-admin/resources',
@@ -322,6 +324,7 @@ export type AdminSectionSlug =
   | 'logs'
   | 'jobs'
   | 'hospitals'
+  | 'insurance'
   | 'reports'
   | 'settings'
   | 'preferences'
