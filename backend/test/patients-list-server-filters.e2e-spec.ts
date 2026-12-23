@@ -169,6 +169,15 @@ beforeAll(async () => {
     severe,
     `${TAG}-%`,
   );
+
+  // #396: the load multiplies these tables several hundred times. Until
+  // autovacuum next visits (up to a minute), the planner still believes they
+  // are almost empty and may rescan every live patient or allergy once per
+  // care assignment: the same request then took 5 s instead of 20 ms. A bulk
+  // load refreshes its own statistics; what is timed below is the query.
+  await harness.prisma.$executeRawUnsafe(
+    `ANALYZE patients, hospital_medical_records, patient_doctor_assignments, patient_allergies`,
+  );
 }, 600_000);
 
 afterAll(async () => {
