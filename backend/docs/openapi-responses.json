@@ -11804,6 +11804,12 @@
           "departmentId": {
             "type": "string"
           },
+          "hospitalDepartmentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -11826,6 +11832,7 @@
         "required": [
           "capacity",
           "departmentId",
+          "hospitalDepartmentId",
           "id",
           "kind",
           "name",
@@ -12117,6 +12124,12 @@
             "departmentId": {
               "type": "string"
             },
+            "hospitalDepartmentId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },
@@ -12139,6 +12152,7 @@
           "required": [
             "capacity",
             "departmentId",
+            "hospitalDepartmentId",
             "id",
             "kind",
             "name",
@@ -12683,6 +12697,12 @@
           "departmentId": {
             "type": "string"
           },
+          "hospitalDepartmentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -12705,6 +12725,7 @@
         "required": [
           "capacity",
           "departmentId",
+          "hospitalDepartmentId",
           "id",
           "kind",
           "name",

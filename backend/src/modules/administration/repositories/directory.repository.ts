@@ -54,6 +54,7 @@ const ROOM_SELECT = {
   capacity: true,
   note: true,
   departmentId: true,
+  hospitalDepartmentId: true,
 } as const;
 
 const RESOURCE_SELECT = {
@@ -192,6 +193,20 @@ export class DirectoryRepository {
     return moved.count === 0
       ? null
       : this.prisma.db.room.findFirst({ where: { id, hospitalId }, select: ROOM_SELECT });
+  }
+
+  roomById(id: string, hospitalId: string) {
+    if (!UUID.test(id)) return Promise.resolve(null);
+
+    return this.prisma.db.room.findFirst({ where: { id, hospitalId }, select: ROOM_SELECT });
+  }
+
+  /** A live department of this hospital, with its catalogue link; `null` for any other id. */
+  hospitalDepartment(id: string, hospitalId: string) {
+    return this.prisma.db.hospitalDepartment.findFirst({
+      where: { id, hospitalId, deletedAt: null },
+      select: { id: true, catalogue: { select: { id: true, deletedAt: true } } },
+    });
   }
 
   async softDeleteRoom(id: string, hospitalId: string): Promise<number> {
