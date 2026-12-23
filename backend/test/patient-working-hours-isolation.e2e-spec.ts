@@ -232,7 +232,9 @@ describe('no patient-reachable GET route returns availability-derived times (AST
     // A sweep in which every route refused would also find no leak; the
     // patient surface must actually have answered.
     expect(answered).toBeGreaterThanOrEqual(5);
-    // One request per route in turn: 2 to 3 s on CI, more on a slow runner.
+    // Measured: 169 routes, about 7 ms each most of it CPU, so 1.2 s on
+    // a free core and 5.9 s on one shared with seven busy processes, past the 5 s
+    // default. Requests in parallel gained about 5% there. 30 s is five times that.
   }, 30_000);
 
   it('refuses the doctor-only grid and time-off routes to a patient with 404', async () => {
