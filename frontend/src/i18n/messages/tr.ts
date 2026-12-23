@@ -956,7 +956,7 @@ export const tr: PartialMessages = {
   'admin.shifts.column.member': 'Ekip üyesi',
   'admin.shifts.column.actions': 'İşlemler',
   'admin.shifts.staff.unknown': 'Bilinmeyen ekip üyesi',
-  'admin.shifts.remove.aria': '{name} için vardiyayı kaldır',
+  'admin.shifts.remove.aria': '{name} için vardiyayı kaldır ({kind})',
   'admin.shifts.drawer.new': 'Vardiya ata',
   'admin.shifts.drawer.description': 'Kişiyi ve vardiya türünü seçin, ardından günleri belirleyin.',
   'admin.shifts.cancel': 'İptal',
@@ -966,7 +966,7 @@ export const tr: PartialMessages = {
   'admin.shifts.field.days': 'Günler',
   'admin.shifts.error.staffRequired': 'Bir ekip üyesi seçin.',
   'admin.shifts.error.daysRequired': 'En az bir gün seçin.',
-  'admin.shifts.delete.title': '{name} için bu vardiya kaldırılsın mı?',
+  'admin.shifts.delete.title': '{name} için vardiya ({kind}) kaldırılsın mı?',
   'admin.shifts.delete.description':
     'Diğer atamaları etkilenmez. Bu vardiya türü bu hastanede ona yeniden atanamaz.',
   'admin.shifts.delete.confirm': 'Vardiyayı kaldır',

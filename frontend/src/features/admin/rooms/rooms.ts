@@ -82,6 +82,14 @@ export type RoomChanges = Partial<NewRoom>;
 /** Which workspace shows the board: the platform reads, a hospital manages. */
 export type OperationalScope = 'platform' | 'hospital';
 
+/**
+ * The same choice for a section whose cache is keyed by hospital. In the
+ * hospital scope it needs that hospital's id, as the session reports it, for
+ * the cache key only: it is never sent.
+ */
+export type OwnedSectionProps =
+  { readonly scope: 'platform' } | { readonly scope: 'hospital'; readonly ownHospitalId: string };
+
 /** Platform reads only: narrow the cross-hospital list to one hospital. */
 export interface OperationalListQuery {
   readonly hospitalId?: string;

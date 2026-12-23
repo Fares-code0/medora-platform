@@ -44,7 +44,9 @@ function renderSection(scope: 'platform' | 'hospital' = 'hospital') {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveAnnouncementsSection scope={scope} />
+        <LiveAnnouncementsSection
+          {...(scope === 'hospital' ? { scope, ownHospitalId: 'h1' } : { scope })}
+        />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -346,6 +348,7 @@ describe('LiveAnnouncementsSection on the platform tier', () => {
     renderSection('platform');
     await screen.findByText('Fire drill', {}, LOAD);
     expect(screen.getByText(/Announcements belong to a hospital/)).toBeInTheDocument();
+    expect(screen.getByText(/Older announcements with no hospital/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New announcement' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Pin' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();

@@ -1,6 +1,8 @@
 import { LiveShiftsSection } from '@/features/admin/shifts/LiveShiftsSection';
 import { useHospitalShiftStaff } from '@/features/hospital-admin/api/staffing-queries';
 
+import { OwnHospital } from './OwnHospital';
+
 /**
  * The Hospital Admin workspace's shift planner (#120, #261): the live board
  * of `/admin/shifts` in the scope that manages it, named from this
@@ -10,5 +12,9 @@ import { useHospitalShiftStaff } from '@/features/hospital-admin/api/staffing-qu
  */
 export function HospitalShiftsSection() {
   const staff = useHospitalShiftStaff();
-  return <LiveShiftsSection scope="hospital" staff={staff} />;
+  return (
+    <OwnHospital>
+      {(id) => <LiveShiftsSection scope="hospital" ownHospitalId={id} staff={staff} />}
+    </OwnHospital>
+  );
 }

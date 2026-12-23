@@ -942,7 +942,7 @@ export const fa: PartialMessages = {
   'admin.shifts.column.member': 'عضو تیم',
   'admin.shifts.column.actions': 'اقدامات',
   'admin.shifts.staff.unknown': 'عضو ناشناختهٔ تیم',
-  'admin.shifts.remove.aria': 'حذف شیفت {name}',
+  'admin.shifts.remove.aria': 'حذف شیفت {name} ({kind})',
   'admin.shifts.drawer.new': 'تخصیص شیفت',
   'admin.shifts.drawer.description': 'فرد و نوع شیفت را انتخاب کنید، سپس روزها را مشخص کنید.',
   'admin.shifts.cancel': 'انصراف',
@@ -952,7 +952,7 @@ export const fa: PartialMessages = {
   'admin.shifts.field.days': 'روزها',
   'admin.shifts.error.staffRequired': 'یک عضو تیم انتخاب کنید.',
   'admin.shifts.error.daysRequired': 'دست‌کم یک روز انتخاب کنید.',
-  'admin.shifts.delete.title': 'این شیفت برای {name} حذف شود؟',
+  'admin.shifts.delete.title': 'شیفت {name} ({kind}) حذف شود؟',
   'admin.shifts.delete.description':
     'سایر تخصیص‌های او تغییری نمی‌کنند. این نوع شیفت را نمی‌توان دوباره در این بیمارستان به او اختصاص داد.',
   'admin.shifts.delete.confirm': 'حذف شیفت',
