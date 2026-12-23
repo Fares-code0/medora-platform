@@ -25,6 +25,8 @@ import { isApiError } from '@/types/api';
  * | `limit_unavailable` | 503 `rate_limit_unavailable` (the limiter could not count; nothing was written) | say try again in `Retry-After` seconds; the action stays disabled until then, the idempotency key is kept |
  * | `limit_reached` | 409 `appointment_limit_reached` (the cap of open upcoming appointments) | say why; the form is kept |
  * | `request_expired` | 409 `request_expired` (a reschedule request lapsed before a decision) | say so; the cache is refreshed |
+ * | `in_progress` | 409 `idempotency_request_in_progress` (the first attempt under this key is still running) | say try again in a moment; the form and the idempotency key are kept |
+ * | `already_applied` | 409 `idempotency_request_committed` (the first attempt under this key went through) | treat it as the success it is |
  * | `not_linked` | 409 `patient_not_linked` | point at account linking |
  * | `offline` | network or timeout | offer a retry — never sign out |
  * | `generic` | anything else | say it did not go through |
@@ -45,6 +47,8 @@ export type ActionFailureKind =
   | 'limit_unavailable'
   | 'limit_reached'
   | 'request_expired'
+  | 'in_progress'
+  | 'already_applied'
   | 'not_linked'
   | 'offline'
   | 'generic';
@@ -77,6 +81,8 @@ const MESSAGE: Readonly<Record<ActionFailureKind, MessageKey>> = {
   limit_unavailable: 'appointment.error.limitUnavailable',
   limit_reached: 'appointment.error.limitReached',
   request_expired: 'appointment.error.requestExpired',
+  in_progress: 'appointment.error.inProgress',
+  already_applied: 'appointment.error.alreadyApplied',
   not_linked: 'appointment.error.notLinked',
   offline: 'appointment.error.offline',
   generic: 'appointment.action.failed',
@@ -151,6 +157,12 @@ function kindOf(error: unknown, target: ActionTarget): ActionFailureKind {
       return 'limit_reached';
     case 'request_expired':
       return 'request_expired';
+    // Both answer a retry under a key the server already knows, so neither
+    // says anything about the appointment having changed.
+    case 'idempotency_request_in_progress':
+      return 'in_progress';
+    case 'idempotency_request_committed':
+      return 'already_applied';
     // A lock wait gave up (`scheduleBusy`) or maintenance: nothing was
     // written, and the same request may succeed in a moment.
     case 'service_unavailable':

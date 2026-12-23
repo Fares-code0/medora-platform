@@ -120,6 +120,9 @@ export function useRescheduleRequests(appointmentId: string) {
  * whose first response was lost can meet a 429 instead of its stored 201
  * — and the retry after the wait must still carry the same key, or that
  * lost booking becomes two.
+ *
+ * So is a `409 idempotency_request_in_progress`: the first request under
+ * this key is still running, and a new key would run a second one beside it.
  */
 function useAttemptKey() {
   const held = useRef<{ readonly fingerprint: string; readonly key: string } | null>(null);
@@ -130,7 +133,7 @@ function useAttemptKey() {
       }
       return held.current.key;
     },
-    /** Releases the key unless the outcome is one the patient could not see, or a 429. */
+    /** Releases the key unless the outcome is not known yet, or a 429. */
     settle(error: unknown): void {
       if (error !== undefined && (isOutcomeUnknown(error) || isRateLimited(error))) return;
       held.current = null;
@@ -144,8 +147,9 @@ function isRateLimited(error: unknown): boolean {
 }
 
 /** True when the request may or may not have been applied. */
-function isOutcomeUnknown(error: unknown): boolean {
+export function isOutcomeUnknown(error: unknown): boolean {
   if (!isApiError(error)) return true;
+  if (error.code === 'idempotency_request_in_progress') return true;
   return error.kind === 'network' || error.kind === 'timeout' || error.kind === 'server';
 }
 

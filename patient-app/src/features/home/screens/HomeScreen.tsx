@@ -235,7 +235,9 @@ export function HomeScreen() {
                     },
                   })
                 }
-                accessibilityLabel={
+                // The label replaces the card's children for a screen
+                // reader, so the zone note is part of it when it is shown.
+                accessibilityLabel={[
                   next.hospital === null
                     ? t('home.nextAppointment.a11y', {
                         when: formatDateTime(next.startsAt, next.clinicTimezone),
@@ -245,8 +247,9 @@ export function HomeScreen() {
                         when: formatDateTime(next.startsAt, next.clinicTimezone),
                         doctor: isolate(doctorName),
                         hospital: isolate(next.hospital.name),
-                      })
-                }
+                      }),
+                  ...(isDeviceTimeZone(next.clinicTimezone) ? [] : [t('appointment.clinicTime')]),
+                ].join('. ')}
                 accessibilityHint={t('home.nextAppointment.hint')}
                 style={{
                   borderRadius: APPOINTMENT_RADIUS,

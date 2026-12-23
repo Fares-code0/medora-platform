@@ -4,6 +4,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { Text as RNText } from 'react-native';
 
+import { doctorService } from '@/features/doctors/service';
 import type { RootStackParamList } from '@/navigation/routes';
 import { renderWithProviders } from '@/test/render';
 import type { ApiError } from '@/types/api';
@@ -132,6 +133,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  jest.restoreAllMocks();
   queryClient?.unmount();
   queryClient?.clear();
   queryClient = null;
@@ -588,16 +590,144 @@ describe('the optional note (I-05)', () => {
     expect(screen.queryByTestId('booking-confirm-notes')).toBeNull();
   });
 
-  it('does not cap the note, because the contract states no limit', async () => {
-    // `reason` is truncated at 300 because `model/types.ts` states that
-    // limit. Nothing states one for `notes`, so a number here would be a
-    // client rule that disagrees with the server the day it picks one —
-    // the argument M-06 makes about the edit window, applied to a length.
+  it('caps the note at the 1000 characters the server accepts, and counts them', async () => {
+    // `patientBookSchema.notes` is `.max(1000)`. Uncapped, a longer note
+    // was refused at submit as a failure that did not say why.
+    const book = jest.spyOn(appointmentService, 'book');
+    renderBooking();
+    await walkToConfirm('Sore throat', 'x'.repeat(1200));
+
+    expect(screen.getByText('x'.repeat(1000))).toBeTruthy();
+    fireEvent.press(screen.getByTestId('booking-submit'));
+    await waitFor(() => expect(book).toHaveBeenCalled());
+    expect(book.mock.calls[0]?.[0]?.notes).toHaveLength(1000);
+  });
+
+  it('keeps a long note that is within the limit whole', async () => {
     renderBooking();
     const long = 'x'.repeat(900);
     await walkToConfirm('Sore throat', long);
 
     expect(screen.getByTestId('booking-confirm-notes')).toBeTruthy();
     expect(screen.getByText(long)).toBeTruthy();
+  });
+});
+
+describe('the doctor being booked', () => {
+  it('names a preselected doctor who is not on the first page of the search', async () => {
+    // The search answers one page; a doctor opened from a profile can be
+    // on any other, and the confirm card used to print their raw id.
+    jest
+      .spyOn(doctorService, 'search')
+      .mockResolvedValue({ items: [], totalItems: 40, hasMore: true });
+    renderBooking({ doctorId: 'DR-1001' });
+
+    fireEvent.press(await screen.findByTestId('booking-to-time'));
+    fireEvent.press((await screen.findAllByTestId(/^booking-slot-/))[0]);
+    fireEvent.press(screen.getByTestId('booking-to-reason'));
+    fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Sore throat');
+    fireEvent.press(screen.getByTestId('booking-to-confirm'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('booking-confirm-doctor').props.children).toBe('Layla Haddad'),
+    );
+    expect(screen.queryByText('DR-1001')).toBeNull();
+  });
+
+  it('never shows an id when the doctor cannot be read', async () => {
+    jest
+      .spyOn(doctorService, 'search')
+      .mockResolvedValue({ items: [], totalItems: 40, hasMore: true });
+    jest.spyOn(doctorService, 'getById').mockRejectedValue(new Error('x'));
+    renderBooking({ doctorId: 'DR-1001' });
+
+    fireEvent.press(await screen.findByTestId('booking-to-time'));
+    fireEvent.press((await screen.findAllByTestId(/^booking-slot-/))[0]);
+    fireEvent.press(screen.getByTestId('booking-to-reason'));
+    fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Sore throat');
+    fireEvent.press(screen.getByTestId('booking-to-confirm'));
+
+    expect((await screen.findByTestId('booking-confirm-doctor')).props.children).toBe(
+      'The doctor you chose',
+    );
+  });
+
+  it('can reach every doctor, not only the first page', async () => {
+    renderBooking();
+    const before = (await screen.findAllByTestId(/^booking-doctor-/)).length;
+
+    fireEvent.press(screen.getByTestId('booking-doctors-load-more'));
+    await waitFor(() =>
+      expect(screen.getAllByTestId(/^booking-doctor-/).length).toBeGreaterThan(before),
+    );
+  });
+});
+
+describe('times at more than one hospital, or in another zone (#41)', () => {
+  // UTC+14: no device a test runs on is in it.
+  const ZONE = 'Pacific/Kiritimati';
+
+  function slotAt(id: string, startsAt: string, hospital: string, timezone: string) {
+    return {
+      id,
+      startsAt,
+      durationMin: 30,
+      hospital: { id: `HOS-${hospital}`, name: hospital, timezone },
+    };
+  }
+
+  it('selects nothing when two hospitals offer the requested time', async () => {
+    const when = startOfTomorrow(1).toISOString();
+    jest
+      .spyOn(appointmentService, 'listSlots')
+      .mockResolvedValue([
+        slotAt('SL-A', when, 'East', 'Asia/Amman'),
+        slotAt('SL-B', when, 'West', 'Asia/Amman'),
+      ]);
+    renderBooking({ doctorId: 'DR-1001', startsAt: when });
+
+    await screen.findByTestId('booking-slot-SL-B');
+    expect(screen.getByTestId('booking-slot-SL-A').props.accessibilityState.selected).toBe(false);
+    expect(screen.getByTestId('booking-to-reason').props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('selects the one at the hospital the patient tapped', async () => {
+    const when = startOfTomorrow(1).toISOString();
+    jest
+      .spyOn(appointmentService, 'listSlots')
+      .mockResolvedValue([
+        slotAt('SL-A', when, 'East', 'Asia/Amman'),
+        slotAt('SL-B', when, 'West', 'Asia/Amman'),
+      ]);
+    renderBooking({ doctorId: 'DR-1001', startsAt: when, hospitalId: 'HOS-West' });
+
+    await waitFor(() =>
+      expect(screen.getByTestId('booking-slot-SL-B').props.accessibilityState.selected).toBe(true),
+    );
+    expect(screen.getByTestId('booking-slot-SL-A').props.accessibilityState.selected).toBe(false);
+  });
+
+  it("says the times are the hospital's, on the time step and on Confirm", async () => {
+    jest
+      .spyOn(appointmentService, 'listSlots')
+      .mockImplementation(async (_doctor, from) => [
+        slotAt('SL-Z', new Date(Date.parse(from) + 3_600_000).toISOString(), 'East', ZONE),
+      ]);
+    renderBooking({ doctorId: 'DR-1001' });
+
+    fireEvent.press(await screen.findByTestId('booking-to-time'));
+    fireEvent.press(await screen.findByTestId('booking-slot-SL-Z'));
+    expect(screen.getByTestId('booking-time-zone')).toBeTruthy();
+
+    fireEvent.press(screen.getByTestId('booking-to-reason'));
+    fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Sore throat');
+    fireEvent.press(screen.getByTestId('booking-to-confirm'));
+    expect(await screen.findByTestId('booking-confirm-zone')).toBeTruthy();
+  });
+
+  it("stays quiet when the hospital is in the phone's own zone", async () => {
+    renderBooking();
+    await walkToConfirm();
+    expect(screen.queryByTestId('booking-confirm-zone')).toBeNull();
   });
 });

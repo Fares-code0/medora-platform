@@ -40,6 +40,11 @@ import type { AiMessage } from '../model/types';
  * the patient wrote still in it and a retry beside it. Losing what
  * somebody just typed about their health is not an acceptable failure
  * mode — the same rule `features/messages` M-03 is held to.
+ *
+ * ── The unfinished state ────────────────────────────────────────────
+ *
+ * A reply that was stopped or cut off says so under its text, and in its
+ * spoken label. One with no text at all is that line on its own.
  */
 export interface AiMessageBubbleProps {
   readonly message: AiMessage;
@@ -59,9 +64,11 @@ export function AiMessageBubble({ message, failed = false, onRetry, testID }: Ai
 
   const author = fromPatient ? t('ai.chat.author.you') : t('ai.chat.author.assistant');
   const time = formatTime(message.at);
-  const label = failed
+  const incomplete = !fromPatient && message.incomplete === true;
+  const spoken = failed
     ? t('ai.chat.bubble.failedA11y', { author, body: isolate(message.body) })
     : t('ai.chat.bubble.a11y', { author, body: isolate(message.body), time });
+  const label = incomplete ? `${spoken}. ${t('ai.chat.bubble.incomplete')}` : spoken;
 
   const background = failed
     ? theme.colors.errorSubtle
@@ -73,6 +80,18 @@ export function AiMessageBubble({ message, failed = false, onRetry, testID }: Ai
     : fromPatient
       ? theme.colors.primary
       : theme.colors.border;
+
+  if (incomplete && message.body.trim() === '') {
+    return (
+      <Text
+        variant="caption"
+        color="textTertiary"
+        testID={testID ?? `ai-message-${message.id}`}
+      >
+        {t('ai.chat.bubble.incomplete')}
+      </Text>
+    );
+  }
 
   return (
     <View
@@ -103,6 +122,12 @@ export function AiMessageBubble({ message, failed = false, onRetry, testID }: Ai
         )}
 
         <Text variant="body">{message.body}</Text>
+
+        {incomplete ? (
+          <Text variant="caption" color="textSecondary">
+            {t('ai.chat.bubble.incomplete')}
+          </Text>
+        ) : null}
 
         {failed ? (
           <Text variant="caption" color="error" testID="ai-message-failed">

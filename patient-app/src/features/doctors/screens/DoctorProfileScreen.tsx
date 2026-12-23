@@ -144,10 +144,12 @@ export function DoctorProfileScreen({ route }: Props) {
 
               <AvailabilityPreview
                 doctorId={data.id}
-                onPick={(startsAt) =>
+                onPick={(slot) =>
                   rootNavigation.navigate('Booking', {
                     doctorId: data.id,
-                    ...(startsAt === undefined ? {} : { startsAt }),
+                    ...(slot === undefined
+                      ? {}
+                      : { startsAt: slot.startsAt, hospitalId: slot.hospital.id }),
                   })
                 }
               />
