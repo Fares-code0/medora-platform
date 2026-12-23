@@ -1,7 +1,8 @@
 import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { AppointmentRepository } from '../src/modules/appointments/repositories/appointment.repository';
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
 
 import {
@@ -908,6 +909,36 @@ describe('who is told of an administrative move or cancellation (#416)', () => {
     const answers = await Promise.all([move(first), move(first)]);
     expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
     expect(await noticesAbout(reference, people)).toEqual({ patient: 4, first: 2, second: 2 });
+  }, 60_000);
+
+  it('tells the doctor who has the appointment now when it is cancelled during a reassignment', async () => {
+    const admin = await seedAdmin('notice-race-admin');
+    const first = await seedDoctor('notice-race-a', 'Cardiology');
+    const second = await seedDoctor('notice-race-b', 'Cardiology');
+    const { reference, userId } = await bookedPatient('notice-race-patient', first);
+    const people = { patient: userId, first: await userOf(first.email), second: await userOf(second.email) };
+    const send = (path: string, body: object) =>
+      request(harness.server)
+        .post(`${ADMIN_APPOINTMENTS}/${reference}/${path}`)
+        .set('Authorization', `Bearer ${admin}`)
+        .send(body);
+
+    // The cancellation has read the appointment and is about to lock it; the
+    // reassignment commits in between.
+    const appointments = harness.app.get(AppointmentRepository);
+    const lock = appointments.underAppointmentDoctorLock.bind(appointments);
+    const spy = vi.spyOn(appointments, 'underAppointmentDoctorLock').mockImplementationOnce(async (id, work) => {
+      await send('reassign', { doctorId: second.id, reason: 'Cover for leave' }).expect(200);
+      return lock(id, work);
+    });
+    try {
+      await send('cancel-administratively', { category: 'clinic-closure', reason: 'Clinic closed' }).expect(200);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // The patient: moved, then cancelled. The second doctor: received, then lost it.
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 2, first: 0, second: 2 });
   }, 60_000);
 });
 

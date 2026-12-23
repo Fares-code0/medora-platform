@@ -537,13 +537,15 @@ export class AppointmentOversightService {
       );
       if (moved === null) return null;
 
+      // The doctor who has it now: it may have been reassigned since `row` was
+      // read, and the doctor to tell is the one who loses the appointment.
       for (const recipient of ['patient', 'doctor'] as const) {
         await this.outbox.publishWithin(tx, {
           topic: 'appointment.cancelled_administratively',
           payload: {
             appointmentId: row.publicId,
             patientId: row.patient.publicId,
-            doctorId: row.doctor.id,
+            doctorId: moved.row.doctor.id,
             category: input.category,
             recipient,
           },
