@@ -1,8 +1,8 @@
 # Dependency risk register
 
-Verified 2026-12-23 with `npm audit` against the three lockfiles of `main` (`2d33aef`): `backend/`, `frontend/` and
-`patient-app/`. There are no other packages: `database/` and `scripts/` have no `package.json`. Tracking issue: #373
-(backend). The client trees have no tracking issue yet. Advisories are published daily, so re-run the commands at the end
+Verified 2026-12-23 with `npm audit` against the three lockfiles of `main` (`a280c9c`): `backend/`, `frontend/` and
+`patient-app/`, and again after the compatible fixes in this pull request (F-1, F-3, P-1). There are no other packages:
+`database/` and `scripts/` have no `package.json`. Tracking issue: #373 (backend). The client trees have no tracking issue yet. Advisories are published daily, so re-run the commands at the end
 before relying on an entry.
 
 **Owner decision (Fares, 2026-12-22):** the remaining NestJS and Prisma advisories are *temporarily deferred*. This is not
@@ -14,26 +14,33 @@ names teams and lead roles, but no person for them.
 
 ## 1. Counts
 
-Vulnerable packages, as `npm audit` counts them:
+Vulnerable packages, as `npm audit` counts them (critical / high / moderate / low). "Before" is `main` at `a280c9c`;
+"after" is this branch. **Until this pull request is merged, `main` still has the "before" state.**
 
-| Tree | Scope | Critical | High | Moderate | Low | Total | Unique advisories | Register of 2026-12-22 |
-|---|---|---|---|---|---|---|---|---|
-| `backend/` | all | 0 | 8 | 9 | 3 | 20 | 14 | 38 packages (2 / 11 / 22 / 3), 34 advisories |
-| `backend/` | `--omit=dev` | 0 | 4 | 2 | 0 | 6 | 3 | 10 packages (1 / 4 / 5 / 0), 8 advisories |
-| `frontend/` | all | 5 | 11 | 15 | 0 | 31 | 44 | 31 packages (5 / 11 / 15 / 0), 43 advisories |
-| `frontend/` | `--omit=dev` | 0 | 2 | 1 | 0 | 3 | 5 | unchanged |
-| `patient-app/` | all | 0 | 6 | 20 | 1 | 27 | 9 | 38 packages (0 / 18 / 19 / 1), 10 advisories |
-| `patient-app/` | `--omit=dev` | 0 | 1 | 6 | 1 | 8 | 8 | 19 packages (0 / 13 / 5 / 1), 9 advisories |
+| Tree | Scope | Before | After | Unique advisories, before → after |
+|---|---|---|---|---|
+| `backend/` | all | 20 (0 / 8 / 9 / 3) | 20, unchanged | 14 → 14 |
+| `backend/` | `--omit=dev` | 6 (0 / 4 / 2 / 0) | 6, unchanged | 3 → 3 |
+| `frontend/` | all | 31 (5 / 11 / 15 / 0) | 18 (2 / 4 / 12 / 0) | 44 → 14 |
+| `frontend/` | `--omit=dev` | 3 (0 / 2 / 1 / 0) | 3, unchanged | 5 → 5 |
+| `patient-app/` | all | 27 (0 / 6 / 20 / 1) | 24 (0 / 6 / 18 / 0) | 9 → 6 |
+| `patient-app/` | `--omit=dev` | 8 (0 / 1 / 6 / 1) | 5 (0 / 1 / 4 / 0) | 8 → 5 |
+
+For comparison, the register of 2026-12-22 counted, for all / `--omit=dev`: `backend/` 38 / 10 packages, `frontend/` 31 / 3,
+`patient-app/` 38 / 19.
 
 One package can carry several advisories, and one advisory can mark several packages, so the two counts differ.
-**No critical advisory is in a production dependency tree.** All five critical ones are in frontend development tools.
+**No critical advisory is in a production dependency tree.** The critical ones are all in frontend
+development tools: five packages before, two after (`tinypool` and `vitest`, F-2).
 
 **Changed since 2026-12-22**
 
+- **Fixed on this branch:** 30 frontend advisories (F-1, F-3) and 3 patient-app advisories (P-1). See section 6.
+- **No new advisory** between `2d33aef` and `a280c9c`: the three trees report the same set.
 - **Closed, backend: 20 advisories**, by #385 and #386, both now on `main`. See section 6.
 - **No longer reported, patient app:** GHSA-rwwr-mcmf-whxp (`plist` 3.1.1). The lockfile did not change; the npm advisory
   service no longer matches this version. The reason (withdrawn or narrowed) was not established.
-- **New, frontend:** GHSA-67xj-gfww-g738 (`postcss-selector-parser`, moderate, development only). In entry F-3.
+- **New, frontend:** GHSA-67xj-gfww-g738 (`postcss-selector-parser`, moderate, development only). Fixed with F-3.
 - **New upstream release:** Prisma 8.0.1 became stable on 2026-12-22. See B-1.
 
 ## 2. Priorities
@@ -41,18 +48,23 @@ One package can carry several advisories, and one advisory can mark several pack
 Proposed rule: **7 days** for a critical or high advisory with a compatible fix; a **decision by 2027-01-08** for a critical
 one that needs a major upgrade; **2027-01-31** for everything else. Every entry is **reassessed by 2027-01-22 at the latest**.
 
+**30-day review cycle.** Every risk that stays open (F-2, B-1, C-1, F-4, B-2, C-2, B-3, C-3) is reviewed at least every
+30 days until it is closed: first by **2027-01-22**, then by **2027-02-21**, and so on. An earlier date in the table
+applies first; B-1 is also checked weekly. A review re-runs the commands at the end, and confirms or changes the severity,
+the exposure, the mitigation and the deadline. Passing a review does not extend a deadline by itself.
+
 | # | Entry | Highest severity | In production? | Fix | Team | Named owner | Proposed deadline | Reassess |
 |---|---|---|---|---|---|---|---|---|
-| 1 | **F-1** `vite`, `storybook`, `cross-spawn` | Critical | No | Compatible | Frontend | To be confirmed | **2026-12-29** | 2026-12-29 |
+| 1 | **F-1** `vite`, `storybook`, `cross-spawn` | Critical | No | **Fixed on this branch** | Frontend | To be confirmed | Merge by **2026-12-29** | 2026-12-29 |
 | 2 | **F-2** `tinypool`, `vitest` | Critical | No | Major: vitest 4 | Frontend | To be confirmed | Decide 2027-01-08, fix 2027-01-22 | 2027-01-08 |
 | 3 | **B-1** `effect`, `mysql2` (Prisma) | High | In the image, not loaded by the API | None compatible | Backend, with Database | To be confirmed | Review 2026-12-29, limit 2027-01-31 | 2026-12-29, then weekly |
-| 4 | **F-3** other build tools | High | No | Compatible | Frontend | To be confirmed | **2026-12-29**, with F-1 | 2026-12-29 |
+| 4 | **F-3** other build tools | High | No | **Fixed on this branch** | Frontend | To be confirmed | Merge by **2026-12-29**, with F-1 | 2026-12-29 |
 | 5 | **C-1** `zod` 3 in both clients | High | **Yes** | Major: zod 4 | Frontend; Patient app | To be confirmed | 2027-01-31 | 2027-01-22 |
 | 6 | **F-4** `react-router` | High | **Yes** | Major: version 7 | Frontend | To be confirmed | 2027-01-31 | 2027-01-22 |
 | 7 | **B-2** Nest CLI tools | High | No | Major: Nest CLI | Backend | To be confirmed | 2027-01-31 | 2027-01-22 |
 | 8 | **C-2** `parse5` (jsdom) | High | No | Major, or upstream | Frontend; Patient app | To be confirmed | 2027-01-31 | 2027-01-22 |
 | 9 | **B-3** `@nestjs/core` | Moderate | Yes, feature not used | Major: NestJS 11 | Backend | To be confirmed | Decide 2027-01-31 | 2027-01-22 |
-| 10 | **P-1** `semver`, `terser`, `node-forge` | Moderate | Build tools only | Compatible | Patient app | To be confirmed | 2027-01-31 (can go earlier) | 2027-01-22 |
+| 10 | **P-1** `semver`, `terser`, `node-forge` | Moderate | Build tools only | **Fixed on this branch** | Patient app | To be confirmed | Merge by 2027-01-31 (can go earlier) | 2027-01-22 |
 | 11 | **C-3** `glob`, `minimatch` in the clients | Moderate | Build tools only | Partly upstream | Frontend; Patient app | To be confirmed | 2027-01-31 | 2027-01-22 |
 
 ## 3. Critical and high
@@ -60,13 +72,13 @@ one that needs a major upgrade; **2027-01-31** for everything else. Every entry 
 "Exposure" says who loads the package and whether untrusted input reaches it. It was read from the lockfiles and the source,
 not tested by attack.
 
-### F-1. `vite`, `storybook`, `cross-spawn` — critical, compatible fix available
+### F-1. `vite`, `storybook`, `cross-spawn` — critical, fixed on this branch
 
-| Package | Installed | Path | Advisories | Fixed in |
+| Package | On `main` | Path | Advisories | Fixed in |
 |---|---|---|---|---|
-| `vite` | 6.4.3 | direct (dev) | GHSA-p4f5-76q4-ffq7 (**critical**), GHSA-587h-7wmj-h5pm (high), GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22 (moderate), GHSA-9jrq-w75r-8gcw (low) | 6.4.6 |
-| `storybook` | 10.5.10 | direct (dev) | GHSA-f2ph-cmg5-wxc8 (**critical**), GHSA-px85-f4q5-jh77 (high) | 10.6.2 |
-| `cross-spawn` | 7.0.6 | `eslint`, `foreground-child` | GHSA-ghv9-86vm-4v8m (**critical**), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (high) | 7.1.1 |
+| `vite` | 6.4.3 | direct (dev) | GHSA-p4f5-76q4-ffq7 (**critical**), GHSA-587h-7wmj-h5pm (high), GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22 (moderate), GHSA-9jrq-w75r-8gcw (low) | 6.4.6 (now 6.4.6) |
+| `storybook` | 10.5.10 | direct (dev) | GHSA-f2ph-cmg5-wxc8 (**critical**), GHSA-px85-f4q5-jh77 (high) | 10.6.2 (now 10.6.11) |
+| `cross-spawn` | 7.0.6 | `eslint`, `foreground-child` | GHSA-ghv9-86vm-4v8m (**critical**), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (high) | 7.1.1 (now 7.1.2) |
 
 - **Exposure:** developer machines. Not in the shipped bundle. CI builds with Vite but starts no development server, and
   runs no Storybook step.
@@ -74,10 +86,10 @@ not tested by attack.
   listens on localhost by default. `storybook` can be reached from the local network or by a malicious page while it runs.
   `cross-spawn` and most of the `vite` items concern Windows only; CI runs on Linux.
 - **Impact:** code execution on a developer's machine, and through it access to their credentials.
-- **Mitigation until fixed:** never start Vite with `--host`; stop Storybook when it is not in use, and do not run it on a
+- **Mitigation until merged:** never start Vite with `--host`; stop Storybook when it is not in use, and do not run it on a
   shared network.
-- **Status:** not started. No pull request covers `frontend/`. The compatible fix was resolved on a copy of the lockfile
-  only (section 5).
+- **Status:** fixed in `frontend/package-lock.json` on this branch, inside the ranges `package.json` already declares.
+  Closed once merged. Every developer must then run `npm ci` in `frontend/`.
 
 ### F-2. `tinypool` and `vitest` — critical, major upgrade
 
@@ -114,26 +126,26 @@ not tested by attack.
   it; not tested.
 - **Status:** temporarily deferred by the owner. Escalate if application code starts to load either package.
 
-### F-3. Other frontend build tools — high, compatible fix available
+### F-3. Other frontend build tools — high, fixed on this branch
 
-| Package | Installed | Path | Advisories |
-|---|---|---|---|
-| `brace-expansion` | 1.1.16, 2.1.4, 5.0.7, 5.0.9 | `minimatch` (ESLint, coverage, Storybook) | GHSA-mh99-v99m-4gvg, GHSA-rgw5-rvv9-x895, GHSA-qhr7-859c-m2p7, GHSA-6j4f-fj2g-mc7p (high), GHSA-q2hr-2g5m-vwhr (moderate) |
-| `browserslist` | 4.28.5 | `autoprefixer`, Babel | GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g (high) |
-| `js-yaml` | 4.3.0 | `@eslint/eslintrc` | GHSA-5p4m-2wfm-xmqj (CVE-2026-59870), GHSA-2883-xcg3-v3hh (high) |
-| `nanoid` | 3.3.15 | `postcss` | GHSA-28wg-ghj8-5hjv, GHSA-2v37-7h3g-55p8 (high) |
-| `postcss` | 8.5.16 | direct (dev), Tailwind | GHSA-r28c-9q8g-f849 (high), GHSA-fxqj-rqcc-2cmp (moderate) |
-| `source-map-js` | 1.2.1 | `postcss`, `magicast` | GHSA-68fv-2mgg-jv7q (high) |
-| `ws` | 8.21.3 | `storybook`, `jsdom` | GHSA-37g9-w4hg-h9qr (high) |
-| `postcss-selector-parser` | 6.1.4 | `tailwindcss`, `postcss-nested` | GHSA-rj75-hqrm-r3gf, **GHSA-67xj-gfww-g738 (new)** (moderate) |
-| `baseline-browser-mapping` | 2.10.42 | `browserslist` | GHSA-w5vr-8v7q-w6rv (moderate) |
-| `semver` | 6.3.1, 7.8.5 | Babel, ESLint, Storybook | GHSA-rfgr-cjwv-66j6 (moderate) |
+| Package | On `main` | Now | Path | Advisories |
+|---|---|---|---|---|
+| `brace-expansion` | 1.1.16, 2.1.4, 5.0.7, 5.0.9 | 1.1.22, 2.1.8, 5.1.6 | `minimatch` (ESLint, coverage, Storybook) | GHSA-mh99-v99m-4gvg, GHSA-rgw5-rvv9-x895, GHSA-qhr7-859c-m2p7, GHSA-6j4f-fj2g-mc7p (high), GHSA-q2hr-2g5m-vwhr (moderate) |
+| `browserslist` | 4.28.5 | 4.30.0 | `autoprefixer`, Babel | GHSA-c83g-rgw3-j3cx, GHSA-73wf-gq98-2v4g (high) |
+| `js-yaml` | 4.3.0 | 4.3.3 | `@eslint/eslintrc` | GHSA-5p4m-2wfm-xmqj (CVE-2026-59870), GHSA-2883-xcg3-v3hh (high) |
+| `nanoid` | 3.3.15 | 3.3.20 | `postcss` | GHSA-28wg-ghj8-5hjv, GHSA-2v37-7h3g-55p8 (high) |
+| `postcss` | 8.5.16 | 8.5.35 | direct (dev), Tailwind | GHSA-r28c-9q8g-f849 (high), GHSA-fxqj-rqcc-2cmp (moderate) |
+| `source-map-js` | 1.2.1 | 1.3.0 | `postcss`, `magicast` | GHSA-68fv-2mgg-jv7q (high) |
+| `ws` | 8.21.3 | 8.23.4 | `storybook`, `jsdom` | GHSA-37g9-w4hg-h9qr (high) |
+| `postcss-selector-parser` | 6.1.4 | 6.1.6 | `tailwindcss`, `postcss-nested` | GHSA-rj75-hqrm-r3gf, **GHSA-67xj-gfww-g738 (new)** (moderate) |
+| `baseline-browser-mapping` | 2.10.42 | 2.11.46 | `browserslist` | GHSA-w5vr-8v7q-w6rv (moderate) |
+| `semver` | 6.3.1, 7.8.5 | 6.3.2, 7.8.6 | Babel, ESLint, Storybook | GHSA-rfgr-cjwv-66j6 (moderate) |
 
 - **Exposure and exploitability:** build, lint and test tools that read this repository's own files. An attacker would need
   to change the source first. `ws` is the exception: the Storybook server uses it while it runs.
 - **Impact:** a hung or crashed build; for `postcss`, reading a local file named by a hostile stylesheet.
 - **Mitigation:** trusted input; pull requests are the only way in.
-- **Status:** not started. Do it in the same pull request as F-1.
+- **Status:** fixed on this branch together with F-1, by a lockfile-only update. Closed once merged.
 
 ### C-1. `zod` 3.25.76 — high, major upgrade, ships in both clients
 
@@ -203,20 +215,19 @@ All come through `@nestjs/cli` 10 (`devDependencies`), which pins exact versions
   query parsing and the `overrides` in `backend/package.json`.
 - **Status:** temporarily deferred by the owner.
 
-### P-1. Patient app build tools — moderate and low, compatible fix available
+### P-1. Patient app build tools — moderate and low, fixed on this branch
 
-| Package | Installed | Path | Advisory |
-|---|---|---|---|
-| `semver` | 6.3.1, 7.8.5 | Babel, ESLint, `react-native` | GHSA-rfgr-cjwv-66j6 (moderate) |
-| `terser` | 5.51.2 | `metro-minify-terser` | GHSA-6jpm-p5cq-9q44 (moderate) |
-| `node-forge` | 1.4.3 | `@expo/cli`, `@expo/code-signing-certificates` | GHSA-w73w-hhm4-q25p (low) |
+| Package | On `main` | Now | Path | Advisory |
+|---|---|---|---|---|
+| `semver` | 6.3.1, 7.8.5 | 6.3.2, 7.8.6 | Babel, ESLint, `react-native` | GHSA-rfgr-cjwv-66j6 (moderate) |
+| `terser` | 5.51.2 | 5.51.4 | `metro-minify-terser` | GHSA-6jpm-p5cq-9q44 (moderate) |
+| `node-forge` | 1.4.3 | 1.4.5 | `@expo/cli`, `@expo/code-signing-certificates` | GHSA-w73w-hhm4-q25p (low) |
 
 - **Exposure:** `npm audit --omit=dev` lists them because Expo's build tools are ordinary dependencies. No application code
   imports them. **Exploitability:** low. **Impact:** a slow build; for `terser`, source text left in an output source map.
 - **Mitigation:** trusted input; do not publish source maps.
-- **Fix:** compatible. On a lockfile copy `terser` and `node-forge` clear. One `semver` 7.8.5 copy stays under
-  `react-native`; its declared range allows 7.8.6, so a targeted update should reach it (not tried).
-- **Status:** not started. No pull request covers `patient-app/`.
+- **Status:** fixed in `patient-app/package-lock.json` on this branch, including the `semver` copy under `react-native`.
+  `package.json` is unchanged. Closed once merged.
 
 ### C-3. `glob` and `minimatch` in the clients — moderate
 
@@ -225,21 +236,31 @@ All come through `@nestjs/cli` 10 (`devDependencies`), which pins exact versions
 - **Installed, patient app:** `glob` 9.3.5, 10.5.0 and 13.0.6; `minimatch` 8.0.7, 9.0.9 and 10.2.6. Through `@expo/cli`,
   `@expo/fingerprint`, `babel-plugin-module-resolver` and Jest.
 - **Exposure:** build and test tools, on our own patterns. **Exploitability:** low. **Impact:** a slow or wrong file match.
-- **Fix:** partly compatible; F-2 removes the coverage copies on the web. The rest waits for upstream. npm proposes a
+- **Fix:** partly compatible, **not applied here**: `typescript-eslint` 8.77.0, inside the declared range, clears the
+  `minimatch` copies it brings in, in both trees (seen on a lockfile copy only). It changes the lint rules' version, so it
+  needs its own lint run. F-2 removes the coverage copies on the web. The rest waits for upstream. npm proposes a
   `babel-plugin-module-resolver` downgrade: **do not apply**.
-- **Mitigation:** trusted input. **Status:** awaiting upstream.
+- **Mitigation:** trusted input. **Status:** open. The `typescript-eslint` update is not started; the rest awaits upstream.
 
-## 5. Recommended work, not applied here
+## 5. Applied here, and still recommended
 
-**Compatible fixes: no major upgrade, one pull request per tree, each with that tree's full quality gate.** Plain
-`npm audit fix` was run on a *copy* of each lockfile, so these results show dependency resolution only. Nothing was
-installed, built or tested.
+**Compatible fixes: applied in this pull request.** `npm update` was run for the named packages only. Both `package.json`
+files are unchanged: no major upgrade, no override, no `npm audit fix`.
 
-| Tree | Before | After | What moves |
-|---|---|---|---|
-| `frontend/` | 31 packages, 5 critical, 11 high | 12 packages, 2 critical, 4 high | F-1 and F-3. `vite` 6.4.6, `storybook` 10.6.11, `cross-spawn` 7.1.2, `typescript-eslint` 8.77.0 and others; `package.json` unchanged |
-| `patient-app/` | 27 packages, 6 high | 18 packages, 5 high | P-1, except one `semver` copy; `package.json` unchanged |
-| `backend/` | 20 packages, 8 high | 20 packages, 8 high | Nothing: no compatible fix is left |
+| Tree | Checked on 2026-12-23 (Node 22) |
+|---|---|
+| `frontend/` | `npm ci`, typecheck, lint (0 errors, 19 warnings) and build pass. Full test run: 4,898 passed, 3 skipped |
+| `patient-app/` | `npm ci`, typecheck, lint and build (`expo export`) pass. Full test run: 3,088 passed, 3 skipped |
+
+- The full frontend test run was made just before a last lockfile clean-up, which put `react-docgen`, `is-core-module` and one
+  `resolve` copy back to the versions on `main`. After it, everything else was run again, with 377 of the tests.
+- **`build-storybook` fails, with this update and without it.** The `medora:mock-boundary` build check stops it, with the
+  lockfile of `main` too. With that check left out in a temporary copy of the configuration, Storybook 10.6.11 builds. The
+  defect is separate and is not fixed here.
+- Storybook 10.6 writes `.storybook/storybook.lock` on its first run and asks for it to be committed. It is not in this
+  pull request.
+
+No compatible fix is left for F-2, B-1, C-1, F-4, B-2, C-2 or B-3. C-3 has a partial one. `backend/` was not changed.
 
 **Major upgrades: each needs approval, a review and its own pull request.**
 
@@ -255,12 +276,21 @@ installed, built or tested.
 
 ## 6. Closed since 2026-12-22
 
+**Closed by this pull request, once merged**
+
+| Tree | Advisories |
+|---|---|
+| `frontend/` | All 11 in F-1 and all 19 in F-3 |
+| `patient-app/` | All 3 in P-1: GHSA-rfgr-cjwv-66j6, GHSA-6jpm-p5cq-9q44 (moderate), GHSA-w73w-hhm4-q25p (low) |
+
+**Already on `main`**
+
 | Merged | Advisories closed in `backend/` |
 |---|---|
 | #385 (production) | `cross-spawn`: GHSA-ghv9-86vm-4v8m (critical), GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f (high). `semver`: GHSA-rfgr-cjwv-66j6 (moderate). `ajv` GHSA-2g4f-4pwh-qvx6 on its production path only; the CLI path is in B-2 |
 | #386 (development) | `vite`: GHSA-p4f5-76q4-ffq7 (critical), GHSA-587h-7wmj-h5pm (high), GHSA-698v-4r3x-3vcv, GHSA-r825-w8mm-5pxw, GHSA-rq7h-c2jc-7f22, GHSA-vfpm-58rq-9qcg (moderate), GHSA-9jrq-w75r-8gcw (low). `vitest`: GHSA-82fw-gwwq-j7x9, GHSA-qxg6-89mg-rqv8 (moderate). `brace-expansion`: GHSA-6j4f-fj2g-mc7p, GHSA-qhr7-859c-m2p7 (high), GHSA-q2hr-2g5m-vwhr (moderate). `js-yaml`: GHSA-2883-xcg3-v3hh (high). `source-map-js`: GHSA-68fv-2mgg-jv7q (high). `terser`: GHSA-6jpm-p5cq-9q44 (moderate). `fast-copy`: GHSA-jggr-w7fw-pc2j (moderate) |
 
-Several of these are closed in `backend/` only and remain open in a client tree above.
+Several of these were closed in `backend/` first; the client copies are closed by this pull request.
 
 CVE numbers are given where the npm advisory title states one. The others are on each advisory's page
 (`https://github.com/advisories/<GHSA id>`), which was not reachable when this was verified.
