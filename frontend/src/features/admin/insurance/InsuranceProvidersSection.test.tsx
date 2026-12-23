@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react';
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -64,6 +64,12 @@ function show(node: ReactElement) {
 }
 
 const LIST = 'GET /insurance-providers';
+
+/** Two presses before React can render the first one's loading state. */
+function pressTwice(button: HTMLElement) {
+  fireEvent.click(button);
+  fireEvent.click(button);
+}
 
 describe('InsuranceProvidersSection', () => {
   it('lists insurers, searching and filtering on the server', async () => {
@@ -152,6 +158,43 @@ describe('InsuranceProvidersSection', () => {
     expect(api.requests.find((request) => request.method === 'PATCH')?.body).toEqual({
       active: false,
     });
+  });
+
+  it('sends one write when pressed twice before the loading state shows, and can retry', async () => {
+    let status = 503;
+    const api = stubApi({
+      [LIST]: () => pageOf([NILE]),
+      'POST /insurance-providers': () =>
+        status === 201 ? json(envelope(OLD), 201) : json({ code: 'service_unavailable' }, status),
+      'PATCH /insurance-providers/ins-1': () => envelope({ ...NILE, active: false }),
+    });
+    const sent = (method: string) => api.requests.filter((request) => request.method === method);
+    show(<InsuranceProvidersSection />);
+    await screen.findByText('Nile Insurance');
+    await userEvent.click(screen.getByRole('button', { name: 'Add insurer' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Add an insurer' });
+    await userEvent.type(within(dialog).getByLabelText(/Insurer/), 'Old Insurer');
+    const add = within(dialog).getByRole('button', { name: 'Add insurer' });
+    pressTwice(add);
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    expect(sent('POST')).toHaveLength(1);
+
+    // A failure frees the dialog: the next press is a new attempt.
+    status = 201;
+    await waitFor(() => expect(add).not.toHaveAttribute('aria-busy'));
+    pressTwice(add);
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Insurer added' }),
+    );
+    expect(sent('POST')).toHaveLength(2);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Deactivate Nile Insurance' }));
+    const confirm = await screen.findByRole('alertdialog', { name: 'Deactivate Nile Insurance?' });
+    pressTwice(within(confirm).getByRole('button', { name: 'Deactivate' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Insurer deactivated' }),
+    );
+    expect(sent('PATCH')).toHaveLength(1);
   });
 
   it('requests nothing without settings.manageSystem, and says why', async () => {

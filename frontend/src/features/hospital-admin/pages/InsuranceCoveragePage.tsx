@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Plus } from 'lucide-react';
 
@@ -55,6 +55,11 @@ function CoverageBoard() {
   const [page, setPage] = useState(1);
   const [form, setForm] = useState<{ readonly coverage: Coverage | null } | null>(null);
   const [removing, setRemoving] = useState<Coverage | null>(null);
+  /**
+   * One write per opening of a dialog, freed by a failure. `isPending` turns
+   * on only at the next render, too late to stop a quick second press.
+   */
+  const inFlight = useRef(false);
 
   const query = useMemo<CoverageQuery>(
     () => ({
@@ -94,7 +99,16 @@ function CoverageBoard() {
   const openForm = (coverage: Coverage | null) => {
     add.reset();
     update.reset();
+    inFlight.current = false;
     setForm({ coverage });
+  };
+  const send = (write: () => void) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    write();
+  };
+  const onError = () => {
+    inFlight.current = false;
   };
   const saved = (title: string) => {
     setForm(null);
@@ -151,6 +165,7 @@ function CoverageBoard() {
                   aria-label={t('hospitalAdmin.insurance.removeNamed', { plan: row.planName })}
                   onClick={() => {
                     remove.reset();
+                    inFlight.current = false;
                     setRemoving(row);
                   }}
                 >
@@ -287,13 +302,20 @@ function CoverageBoard() {
         error={editing === null ? add.error : update.error}
         onClose={() => setForm(null)}
         onAdd={(input) =>
-          add.mutate(input, { onSuccess: () => saved(t('hospitalAdmin.insurance.added')) })
+          send(() =>
+            add.mutate(input, {
+              onSuccess: () => saved(t('hospitalAdmin.insurance.added')),
+              onError,
+            }),
+          )
         }
         onUpdate={(changes) => {
           if (editing === null) return;
-          update.mutate(
-            { id: editing.id, changes },
-            { onSuccess: () => saved(t('hospitalAdmin.saved')) },
+          send(() =>
+            update.mutate(
+              { id: editing.id, changes },
+              { onSuccess: () => saved(t('hospitalAdmin.saved')), onError },
+            ),
           );
         }}
       />
@@ -302,13 +324,16 @@ function CoverageBoard() {
         open={removing !== null}
         onClose={() => setRemoving(null)}
         onConfirm={() => {
-          if (removing === null || remove.isPending) return;
-          remove.mutate(removing.id, {
-            onSuccess: () => {
-              setRemoving(null);
-              toast({ variant: 'success', title: t('hospitalAdmin.insurance.removed') });
-            },
-          });
+          if (removing === null) return;
+          send(() =>
+            remove.mutate(removing.id, {
+              onSuccess: () => {
+                setRemoving(null);
+                toast({ variant: 'success', title: t('hospitalAdmin.insurance.removed') });
+              },
+              onError,
+            }),
+          );
         }}
         title={t('hospitalAdmin.insurance.removeTitle', { plan: removing?.planName ?? '' })}
         description={t('hospitalAdmin.insurance.removeBody', {

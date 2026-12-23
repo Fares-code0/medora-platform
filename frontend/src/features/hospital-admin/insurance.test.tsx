@@ -114,6 +114,12 @@ async function fillAdd(dialog: HTMLElement) {
   await userEvent.type(within(dialog).getByLabelText(/Plan name/), 'Gold plan');
 }
 
+/** Two presses before React can render the first one's loading state. */
+function pressTwice(button: HTMLElement) {
+  fireEvent.click(button);
+  fireEvent.click(button);
+}
+
 describe('Insurance coverage: list', () => {
   it('shows this hospital’s rows with names from the insurer list and unshifted dates', async () => {
     const api = stubApi({
@@ -380,6 +386,52 @@ describe('Insurance coverage: edit and remove', () => {
     await userEvent.dblClick(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('No insurance coverage yet')).toBeInTheDocument();
     expect(api.requests.filter((request) => request.method === 'DELETE')).toHaveLength(1);
+  });
+
+  it('sends one write when pressed twice before the loading state shows, and can retry', async () => {
+    let status = 503;
+    const api = stubApi({
+      [`GET ${COVERAGE}`]: () => page([row('a', 'Gold plan')]),
+      [`POST ${COVERAGE}`]: () => json(envelope(row('n', 'New plan')), 201),
+      [`PATCH ${COVERAGE}/a`]: () => envelope(row('a', 'Gold plan', { active: false })),
+      [`DELETE ${COVERAGE}/a`]: () =>
+        status === 204
+          ? new Response(null, { status })
+          : json({ code: 'service_unavailable' }, status),
+      'GET /insurance-providers': () => pageOf(INSURERS),
+    });
+    const sent = (method: string) => api.requests.filter((request) => request.method === method);
+    const succeeded = (title: string) =>
+      waitFor(() => expect(toast).toHaveBeenCalledWith({ variant: 'success', title }));
+    render(tree(newClient()));
+    await screen.findByText('Nile Insurance');
+
+    const add = await openAdd();
+    await fillAdd(add);
+    pressTwice(within(add).getByRole('button', { name: 'Save' }));
+    await succeeded('Coverage added');
+    expect(sent('POST')).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit Gold plan' }));
+    const edit = await screen.findByRole('dialog', { name: 'Edit insurance coverage' });
+    await userEvent.click(within(edit).getByRole('checkbox', { name: 'Active' }));
+    pressTwice(within(edit).getByRole('button', { name: 'Save' }));
+    await succeeded('Changes saved');
+    expect(sent('PATCH')).toHaveLength(1);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Gold plan' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remove Gold plan?' });
+    const remove = within(dialog).getByRole('button', { name: 'Remove' });
+    pressTwice(remove);
+    expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+    expect(sent('DELETE')).toHaveLength(1);
+
+    // A failure frees the dialog: the next press is a new attempt.
+    status = 204;
+    await waitFor(() => expect(remove).not.toHaveAttribute('aria-busy'));
+    pressTwice(remove);
+    await succeeded('Coverage removed');
+    expect(sent('DELETE')).toHaveLength(2);
   });
 
   it('explains a removal the server refuses', async () => {

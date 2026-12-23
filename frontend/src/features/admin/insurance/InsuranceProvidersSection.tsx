@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
@@ -69,6 +69,11 @@ export function InsuranceProvidersSection() {
   const [page, setPage] = useState(1);
   const [form, setForm] = useState<{ readonly provider: InsuranceProvider | null } | null>(null);
   const [switching, setSwitching] = useState<InsuranceProvider | null>(null);
+  /**
+   * One write per opening of a dialog, freed by a failure. `isPending` turns
+   * on only at the next render, too late to stop a quick second press.
+   */
+  const inFlight = useRef(false);
 
   const q = useDebouncedValue(search.trim());
   const query: ProviderQuery = {
@@ -106,7 +111,10 @@ export function InsuranceProvidersSection() {
       await reread();
     },
     // It may still have been applied; not awaited, so the refusal shows at once.
-    onError: () => void reread(),
+    onError: () => {
+      inFlight.current = false;
+      void reread();
+    },
   });
 
   const setActive = useMutation({
@@ -122,11 +130,15 @@ export function InsuranceProvidersSection() {
       });
       await reread();
     },
-    onError: () => void reread(),
+    onError: () => {
+      inFlight.current = false;
+      void reread();
+    },
   });
 
   const openForm = (provider: InsuranceProvider | null) => {
     save.reset();
+    inFlight.current = false;
     setForm({ provider });
   };
 
@@ -203,6 +215,7 @@ export function InsuranceProvidersSection() {
                   )}
                   onClick={() => {
                     setActive.reset();
+                    inFlight.current = false;
                     setSwitching(provider);
                   }}
                 >
@@ -310,14 +323,19 @@ export function InsuranceProvidersSection() {
         submitting={save.isPending}
         error={save.error}
         onClose={() => setForm(null)}
-        onSubmit={(body) => save.mutate({ id: editing?.id ?? null, body })}
+        onSubmit={(body) => {
+          if (inFlight.current) return;
+          inFlight.current = true;
+          save.mutate({ id: editing?.id ?? null, body });
+        }}
       />
 
       <ConfirmationDialog
         open={switching !== null}
         onClose={() => setSwitching(null)}
         onConfirm={() => {
-          if (switching === null || setActive.isPending) return;
+          if (switching === null || inFlight.current) return;
+          inFlight.current = true;
           setActive.mutate({ id: switching.id, active: !switching.active });
         }}
         title={t(
