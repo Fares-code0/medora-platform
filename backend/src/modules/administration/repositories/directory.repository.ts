@@ -66,6 +66,9 @@ const RESOURCE_SELECT = {
   reorderLevel: true,
 } as const;
 
+/** The transaction a room and its department are read and written in (#287). */
+export type RoomTx = Prisma.TransactionClient;
+
 @Injectable()
 export class DirectoryRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -156,10 +159,13 @@ export class DirectoryRepository {
     return result.count;
   }
 
-  departmentExists(id: string): Promise<number> {
+  /** Inside a transaction, pass it: a second connection would be taken while the first is held. */
+  departmentExists(id: string, tx?: RoomTx): Promise<number> {
     if (!UUID.test(id)) return Promise.resolve(0);
 
-    return this.prisma.db.department.count({ where: { id } });
+    const where = { id, deletedAt: null };
+
+    return tx === undefined ? this.prisma.db.department.count({ where }) : tx.department.count({ where });
   }
 
   /* ── Rooms ─────────────────────────────────────────────────── */
@@ -181,29 +187,59 @@ export class DirectoryRepository {
     });
   }
 
-  createRoom(data: Prisma.RoomUncheckedCreateInput & { hospitalId: string }) {
-    return this.prisma.db.room.create({ data, select: ROOM_SELECT });
+  /**
+   * One transaction for a room write and the reads its department pair is
+   * derived from (#287). Locks are taken department first, then room, which is
+   * the order a relink of the department takes them in.
+   */
+  writeRoom<T>(work: (tx: RoomTx) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(work);
   }
 
-  async updateRoom(id: string, hospitalId: string, data: Prisma.RoomUncheckedUpdateInput) {
+  createRoom(data: Prisma.RoomUncheckedCreateInput & { hospitalId: string }, tx: RoomTx) {
+    return tx.room.create({ data, select: ROOM_SELECT });
+  }
+
+  async updateRoom(
+    id: string,
+    hospitalId: string,
+    data: Prisma.RoomUncheckedUpdateInput,
+    tx: RoomTx,
+  ) {
     if (!UUID.test(id)) return null;
 
-    const moved = await this.prisma.db.room.updateMany({ where: { id, hospitalId, deletedAt: null }, data });
+    const moved = await tx.room.updateMany({ where: { id, hospitalId, deletedAt: null }, data });
 
     return moved.count === 0
       ? null
-      : this.prisma.db.room.findFirst({ where: { id, hospitalId }, select: ROOM_SELECT });
+      : tx.room.findFirst({ where: { id, hospitalId, deletedAt: null }, select: ROOM_SELECT });
   }
 
-  roomById(id: string, hospitalId: string) {
-    if (!UUID.test(id)) return Promise.resolve(null);
+  /** The room, held until the transaction ends: its department pair cannot change under the caller. */
+  async lockRoom(id: string, hospitalId: string, tx: RoomTx) {
+    if (!UUID.test(id)) return null;
 
-    return this.prisma.db.room.findFirst({ where: { id, hospitalId }, select: ROOM_SELECT });
+    await tx.$queryRaw`
+      SELECT id FROM rooms
+       WHERE id = ${id}::uuid AND hospital_id = ${hospitalId}::uuid AND deleted_at IS NULL
+         FOR NO KEY UPDATE`;
+
+    return tx.room.findFirst({ where: { id, hospitalId, deletedAt: null }, select: ROOM_SELECT });
   }
 
-  /** A live department of this hospital, with its catalogue link; `null` for any other id. */
-  hospitalDepartment(id: string, hospitalId: string) {
-    return this.prisma.db.hospitalDepartment.findFirst({
+  /**
+   * A live department of this hospital, with its catalogue link; `null` for any
+   * other id. `FOR SHARE` keeps the link as read until the room is written: a
+   * relink waits, then finds the room and moves it; one already under way is
+   * waited for, and its result is what is read.
+   */
+  async lockHospitalDepartment(id: string, hospitalId: string, tx: RoomTx) {
+    await tx.$queryRaw`
+      SELECT id FROM hospital_departments
+       WHERE id = ${id}::uuid AND hospital_id = ${hospitalId}::uuid AND deleted_at IS NULL
+         FOR SHARE`;
+
+    return tx.hospitalDepartment.findFirst({
       where: { id, hospitalId, deletedAt: null },
       select: { id: true, catalogue: { select: { id: true, deletedAt: true } } },
     });

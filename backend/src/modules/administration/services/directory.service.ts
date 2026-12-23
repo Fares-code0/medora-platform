@@ -44,6 +44,7 @@ import type {
 } from '../dto/administration.schema';
 import {
   DirectoryRepository,
+  type RoomTx,
   type DepartmentRow,
   type ResourceRow,
   type RoomRow,
@@ -185,9 +186,11 @@ export class DirectoryService {
    *
    * A room's department is a department of that hospital
    * (`hospitalDepartmentId`, #287); the catalogue `departmentId` is derived
-   * from its link. Both columns are written in one statement, so the pair is
-   * never half-changed. A request naming only `departmentId` still works and
-   * leaves the room without a hospital department.
+   * from its link. Both columns are written in one statement, in the
+   * transaction that read the link under a lock, so the pair is never
+   * half-changed and never written from a link that has since moved. A request
+   * naming only `departmentId` still works and leaves the room without a
+   * hospital department.
    */
 
   async listRooms(actor: AuthenticatedUser, query: OperationalListQuery = {}) {
@@ -199,39 +202,47 @@ export class DirectoryService {
 
   async createRoom(actor: AuthenticatedUser, body: RoomBody) {
     const hospitalId = await this.access.writeHospital(actor);
-    const department = await this.roomDepartment(hospitalId, body);
 
     return toRoomView(
       await roomNameConflict(() =>
-        this.directory.createRoom({
-          hospitalId,
-          name: body.name,
-          kind: ROOM_KIND_FROM_WIRE[body.kind]!,
-          status: ROOM_STATUS_FROM_WIRE[body.status]!,
-          capacity: body.capacity,
-          ...(body.note === undefined ? {} : { note: body.note }),
-          ...department,
-        }),
+        this.directory.writeRoom(async (tx) =>
+          this.directory.createRoom(
+            {
+              hospitalId,
+              name: body.name,
+              kind: ROOM_KIND_FROM_WIRE[body.kind]!,
+              status: ROOM_STATUS_FROM_WIRE[body.status]!,
+              capacity: body.capacity,
+              ...(body.note === undefined ? {} : { note: body.note }),
+              ...(await this.roomDepartment(tx, hospitalId, body)),
+            },
+            tx,
+          ),
+        ),
       ),
     );
   }
 
   async updateRoom(actor: AuthenticatedUser, id: string, body: RoomPatchBody) {
     const hospitalId = await this.access.writeHospital(actor);
-    const department =
-      body.departmentId === undefined && body.hospitalDepartmentId === undefined
-        ? {}
-        : await this.roomDepartment(hospitalId, body, id);
+    const namesDepartment = body.departmentId !== undefined || body.hospitalDepartmentId !== undefined;
 
     const row = await roomNameConflict(() =>
-      this.directory.updateRoom(id, hospitalId, {
-        ...(body.name === undefined ? {} : { name: body.name }),
-        ...(body.kind === undefined ? {} : { kind: ROOM_KIND_FROM_WIRE[body.kind]! }),
-        ...(body.status === undefined ? {} : { status: ROOM_STATUS_FROM_WIRE[body.status]! }),
-        ...(body.capacity === undefined ? {} : { capacity: body.capacity }),
-        ...(body.note === undefined ? {} : { note: body.note }),
-        ...department,
-      }),
+      this.directory.writeRoom(async (tx) =>
+        this.directory.updateRoom(
+          id,
+          hospitalId,
+          {
+            ...(body.name === undefined ? {} : { name: body.name }),
+            ...(body.kind === undefined ? {} : { kind: ROOM_KIND_FROM_WIRE[body.kind]! }),
+            ...(body.status === undefined ? {} : { status: ROOM_STATUS_FROM_WIRE[body.status]! }),
+            ...(body.capacity === undefined ? {} : { capacity: body.capacity }),
+            ...(body.note === undefined ? {} : { note: body.note }),
+            ...(namesDepartment ? await this.roomDepartment(tx, hospitalId, body, id) : {}),
+          },
+          tx,
+        ),
+      ),
     );
 
     if (row === null) throw AppException.notFound('Room not found');
@@ -319,6 +330,7 @@ export class DirectoryService {
    * An unknown, removed or other hospital's department gets one answer.
    */
   private async roomDepartment(
+    tx: RoomTx,
     hospitalId: string,
     body: Pick<RoomBody, 'departmentId' | 'hospitalDepartmentId'>,
     roomId?: string,
@@ -328,8 +340,8 @@ export class DirectoryService {
       if (body.departmentId === undefined) {
         throw AppException.validation({ departmentId: ['Send hospitalDepartmentId or departmentId'] });
       }
-      await this.requireDepartment(body.departmentId);
-      const room = roomId === undefined ? null : await this.directory.roomById(roomId, hospitalId);
+      await this.requireDepartment(body.departmentId, tx);
+      const room = roomId === undefined ? null : await this.directory.lockRoom(roomId, hospitalId, tx);
 
       return {
         departmentId: body.departmentId,
@@ -337,7 +349,7 @@ export class DirectoryService {
       };
     }
 
-    const department = await this.directory.hospitalDepartment(body.hospitalDepartmentId, hospitalId);
+    const department = await this.directory.lockHospitalDepartment(body.hospitalDepartmentId, hospitalId, tx);
     if (department === null) {
       throw AppException.validation({
         hospitalDepartmentId: ['The department is not part of this hospital'],
@@ -359,8 +371,8 @@ export class DirectoryService {
     return { departmentId: catalogue.id, hospitalDepartmentId: department.id };
   }
 
-  private async requireDepartment(id: string): Promise<void> {
-    if ((await this.directory.departmentExists(id)) === 0) {
+  private async requireDepartment(id: string, tx?: RoomTx): Promise<void> {
+    if ((await this.directory.departmentExists(id, tx)) === 0) {
       throw AppException.validation(
         { departmentId: ['No such department'] },
         'No such department',
