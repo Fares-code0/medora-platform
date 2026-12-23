@@ -212,6 +212,14 @@ export const nudgeSchema = z.object({
 
 export type NudgeInput = z.infer<typeof nudgeSchema>;
 
+/** API §5.10 — the doctors an appointment may be reassigned to (#309). */
+export const reassignmentCandidatesSchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(100).default(20),
+});
+
+export type ReassignmentCandidatesQuery = z.infer<typeof reassignmentCandidatesSchema>;
+
 /** API §5.10 — reassign to another doctor of the same specialty. */
 export const reassignSchema = z.object({
   /** `doctors.id`. */

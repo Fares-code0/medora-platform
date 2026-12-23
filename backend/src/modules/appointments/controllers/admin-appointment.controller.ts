@@ -21,14 +21,17 @@ import {
   administrativeCancelSchema,
   nudgeSchema,
   oversightListSchema,
+  reassignmentCandidatesSchema,
   reassignSchema,
   type AdministrativeCancelInput,
   type NudgeInput,
   type OversightListQuery,
   type ReassignInput,
+  type ReassignmentCandidatesQuery,
 } from '../dto/appointment.schema';
 import {
   AppointmentOversightService,
+  type PaginatedReassignmentCandidates,
   type PaginatedOversight,
 } from '../services/appointment-oversight.service';
 
@@ -99,6 +102,17 @@ export class AdminAppointmentController {
     @Body(zodBody(nudgeSchema)) body: NudgeInput,
   ): Promise<OversightAppointmentView> {
     return this.oversight.nudge(user, appointmentId, body);
+  }
+
+  /** API §5.10 — the doctors this appointment may be reassigned to (#309). */
+  @NotPhi('eligible doctors: name and department; no patient data')
+  @Get(':appointmentId/reassignment-candidates')
+  reassignmentCandidates(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param('appointmentId') appointmentId: string,
+    @Query(zodQuery(reassignmentCandidatesSchema)) query: ReassignmentCandidatesQuery,
+  ): Promise<PaginatedReassignmentCandidates> {
+    return this.oversight.reassignmentCandidates(user, appointmentId, query);
   }
 
   /** API §5.10 — same specialty, live availability, both parties notified. */

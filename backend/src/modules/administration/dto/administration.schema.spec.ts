@@ -4,6 +4,7 @@ import {
   announcementPatchSchema,
   departmentPatchSchema,
   roomPatchSchema,
+  roomSchema,
   staffPatchSchema,
 } from './administration.schema';
 
@@ -25,5 +26,21 @@ describe('the Administration Center PATCH schemas', () => {
 
   it('still lets a department head be cleared with an explicit null', () => {
     expect(departmentPatchSchema.parse({ headStaffId: null })).toEqual({ headStaffId: null });
+  });
+});
+
+describe('roomSchema', () => {
+  const room = { name: 'Consult 1', kind: 'consultation', capacity: 2 };
+  const id = '44444444-4444-4444-8444-444444444444';
+
+  it('needs one department field, and either will do', () => {
+    expect(roomSchema.safeParse({ ...room, departmentId: id }).success).toBe(true);
+    expect(roomSchema.safeParse({ ...room, hospitalDepartmentId: id }).success).toBe(true);
+    expect(roomSchema.safeParse(null).success).toBe(false);
+  });
+
+  it('reports a missing department beside the other fields’ errors', () => {
+    const paths = roomSchema.safeParse({ ...room, capacity: 0 }).error?.issues.map((issue) => issue.path[0]);
+    expect(paths).toEqual(['capacity', 'departmentId']);
   });
 });

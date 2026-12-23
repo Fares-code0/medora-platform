@@ -53,7 +53,7 @@ export const listStaffingQuerySchema = z.object({
 });
 export type ListStaffingQuery = z.infer<typeof listStaffingQuerySchema>;
 
-/** Hospital administrators: `active` (default) hides revoked assignments. */
+/** Hospital and Platform administrators: `active` (default) hides revoked assignments and grants. */
 export const listAdminsQuerySchema = z.object({
   ...listPage,
   status: z.enum(['active', 'revoked', 'all']).default('active'),

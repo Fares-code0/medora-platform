@@ -106,6 +106,15 @@ export interface HospitalAdminListRow {
   readonly revokedAt: Date | null;
 }
 
+/** One Platform Admin grant (#288). */
+export interface PlatformAdminListRow {
+  readonly userPublicId: string;
+  readonly displayName: string;
+  readonly grantedAt: Date;
+  readonly revokedAt: Date | null;
+  readonly active: boolean;
+}
+
 /** `active` → no end date; `ended` → has one; `all` → no filter. */
 function endedFilter(status: 'active' | 'ended' | 'all'): { endedAt?: null | { not: null } } {
   if (status === 'active') return { endedAt: null };
@@ -256,6 +265,61 @@ export class HospitalStaffingRepository {
         displayName: row.user.displayName,
         grantedAt: row.grantedAt,
         revokedAt: row.revokedAt,
+      })),
+      totalItems,
+    };
+  }
+
+  /**
+   * Platform Admin grants, newest first (`grantedAt` desc, `id` asc). A grant
+   * is in force under the rule the database's `platform_admin_count()` uses:
+   * unrevoked, account ACTIVE and not deleted, role `admin`. `status=active`
+   * filters by that same rule, so the filter and the row's `active` agree; an
+   * unrevoked grant that is not in force appears only under `all`.
+   */
+  async platformAdmins(
+    query: ListAdminsQuery,
+  ): Promise<{ items: PlatformAdminListRow[]; totalItems: number }> {
+    const where: Prisma.PlatformAdminGrantWhereInput = {
+      ...(query.status === 'active' ? { revokedAt: null } : {}),
+      ...(query.status === 'revoked' ? { revokedAt: { not: null } } : {}),
+      // The revoke route resolves the user with `deletedAt: null`; match it.
+      user: {
+        is: {
+          deletedAt: null,
+          ...(query.status === 'active' ? { status: 'ACTIVE', role: { is: { code: 'admin' } } } : {}),
+          ...(query.q === undefined ? {} : { displayName: { contains: query.q, mode: 'insensitive' } }),
+        },
+      },
+    };
+    const [rows, totalItems] = await Promise.all([
+      this.prisma.db.platformAdminGrant.findMany({
+        where,
+        select: {
+          grantedAt: true,
+          revokedAt: true,
+          user: {
+            select: {
+              publicId: true,
+              displayName: true,
+              status: true,
+              role: { select: { code: true } },
+            },
+          },
+        },
+        orderBy: [{ grantedAt: 'desc' }, { id: 'asc' }],
+        skip: (query.page - 1) * query.pageSize,
+        take: query.pageSize,
+      }),
+      this.prisma.db.platformAdminGrant.count({ where }),
+    ]);
+    return {
+      items: rows.map((row) => ({
+        userPublicId: row.user.publicId,
+        displayName: row.user.displayName,
+        grantedAt: row.grantedAt,
+        revokedAt: row.revokedAt,
+        active: row.revokedAt === null && row.user.status === 'ACTIVE' && row.user.role.code === 'admin',
       })),
       totalItems,
     };

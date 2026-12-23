@@ -164,6 +164,16 @@ describe('the pg options', () => {
     );
   });
 
+  it.each(['host=localhost&host=db.example', 'host=db.example&host=db.example', 'host=localhost&%68ost=db.example'])(
+    'verify-full refuses a repeated host parameter: pg would use the last, the check the first (?%s)',
+    (query) => {
+      const url = `postgresql://u:pw-SECRET@localhost/db?${query}`;
+      for (const use of [databaseConnectionTls, prismaCliUrl]) {
+        expect(() => use(env(url, file('trusted-ca.pem')))).toThrow('The database URL must not repeat the host parameter.');
+      }
+    },
+  );
+
   it('disable keeps the URL as-is and sets no ssl (local development and CI)', () => {
     const url = 'postgresql://u:p@localhost:5432/db?schema=public';
     expect(databaseConnectionTls({ DATABASE_URL: url, DATABASE_SSL_MODE: 'disable' })).toEqual({ connectionString: url });
@@ -353,6 +363,15 @@ describe('the Prisma CLI (migrations) URL, same policy (#342)', () => {
     });
     expect(new URL(out.url ?? '').searchParams.get('sslaccept')).toBe('strict');
     expect(new URL(out.shadowDatabaseUrl ?? '').searchParams.get('sslaccept')).toBe('strict');
+  });
+
+  it('refuses an APP_ENV the application would reject, and allows none (npm ci, the image build)', () => {
+    for (const APP_ENV of ['Production', 'production ', 'prod', '']) {
+      expect(() => prismaCliDatasource({ APP_ENV, DATABASE_URL: 'postgresql://u:p@localhost/x' })).toThrow(/APP_ENV must be one of/);
+      // `prisma generate` has no database URL; it is refused as well.
+      expect(() => prismaCliDatasource({ APP_ENV })).toThrow(DatabaseTlsError);
+    }
+    expect(prismaCliDatasource({})).toEqual({});
   });
 
   it('refuses an unknown DATABASE_SSL_MODE in any environment', () => {

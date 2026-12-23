@@ -126,6 +126,10 @@ export function verifiedHost(url: string): string {
     // Without the cause: Node's ERR_INVALID_URL carries the whole input, password included.
     throw new DatabaseTlsError('The database URL is not a valid URL (percent-encode special characters in the password).');
   }
+  if (parsed.searchParams.getAll('host').length > 1) {
+    // pg connects to the last one; the first is what would be verified here.
+    throw new DatabaseTlsError('The database URL must not repeat the host parameter.');
+  }
   const host = parsed.searchParams.get('host') ?? decodeURIComponent(parsed.hostname).replace(/^\[(.*)\]$/, '$1');
   if (host === '' || host.startsWith('/')) {
     throw new DatabaseTlsError('DATABASE_SSL_MODE=verify-full needs a network host in DATABASE_URL (a name or an IP), not a socket path.');
@@ -196,7 +200,9 @@ export interface CliTlsEnv {
  * The refusal rules every process outside the Nest application shares: the
  * Prisma CLI and the standalone scripts. With `where` set (the environment that
  * requires verified TLS), anything but verify-full, a missing CA setting or a
- * TLS parameter in a URL throws a secret-free `DatabaseTlsError`.
+ * TLS parameter in a URL throws a secret-free `DatabaseTlsError`. An APP_ENV the
+ * application would reject (`Production`, `prod`) is refused, not read as "not
+ * production"; unset is allowed (`prisma generate` at install time has none).
  */
 function requiredTlsMode(
   env: CliTlsEnv,
@@ -204,6 +210,9 @@ function requiredTlsMode(
   what: string,
   urls: readonly (readonly [name: string, url: string | undefined])[],
 ): DatabaseSslMode {
+  if (env.APP_ENV !== undefined && !SCRIPT_APP_ENVS.includes(env.APP_ENV)) {
+    throw new DatabaseTlsError(`APP_ENV must be one of ${SCRIPT_APP_ENVS.join(', ')}: the TLS policy depends on it.`);
+  }
   const mode = env.DATABASE_SSL_MODE ?? 'disable';
   if (!(DATABASE_SSL_MODES as readonly string[]).includes(mode)) {
     throw new DatabaseTlsError(`DATABASE_SSL_MODE must be one of ${DATABASE_SSL_MODES.join(', ')}.`);
@@ -268,17 +277,13 @@ export const SCRIPT_APP_ENVS: readonly string[] = ['development', 'test', 'stagi
  *
  * NODE_ENV=production counts as production too: the dry runs recognise
  * production by it, and an operator who sets only that one must not get an
- * unverified connection. An APP_ENV the application would reject (`Production`,
- * `prod`) is refused, not read as "not production". `name` is the variable `url` came from, for the message.
+ * unverified connection. `name` is the variable `url` came from, for the message.
  */
 export function databaseScriptConnection(
   env: CliTlsEnv & { readonly NODE_ENV?: string | undefined },
   url: string,
   name = 'DATABASE_URL',
 ): DatabaseConnectionTls {
-  if (env.APP_ENV !== undefined && !SCRIPT_APP_ENVS.includes(env.APP_ENV)) {
-    throw new DatabaseTlsError(`APP_ENV must be one of ${SCRIPT_APP_ENVS.join(', ')}: the TLS policy depends on it.`);
-  }
   const where =
     env.APP_ENV === 'production' || env.APP_ENV === 'staging'
       ? env.APP_ENV

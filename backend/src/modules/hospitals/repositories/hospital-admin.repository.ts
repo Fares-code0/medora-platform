@@ -288,7 +288,17 @@ export class HospitalAdminRepository {
   }
 
   updateDepartment(id: string, data: Prisma.HospitalDepartmentUncheckedUpdateInput): Promise<DepartmentRow> {
-    // eslint-disable-next-line local/soft-delete-write-where -- hospitals, clinics, locations and departments are deactivated by status, never soft-deleted by the application, and the service resolves the row through a filtered read first
-    return this.prisma.db.hospitalDepartment.update({ where: { id }, data, select: DEPARTMENT });
+    return this.prisma.$transaction(async (tx) => {
+      // eslint-disable-next-line local/soft-delete-write-where -- hospitals, clinics, locations and departments are deactivated by status, never soft-deleted by the application, and the service resolves the row through a filtered read first
+      const row = await tx.hospitalDepartment.update({ where: { id }, data, select: DEPARTMENT });
+      // #287: a room's `department_id` is derived from this link, so the rooms follow it.
+      if (typeof data.catalogueDepartmentId === 'string') {
+        await tx.room.updateMany({
+          where: { hospitalDepartmentId: id, deletedAt: null },
+          data: { departmentId: data.catalogueDepartmentId },
+        });
+      }
+      return row;
+    });
   }
 }

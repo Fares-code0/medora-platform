@@ -145,6 +145,18 @@ export interface AppointmentAdminSummaryView extends AppointmentSummaryView {
   readonly window7dTotal: number;
 }
 
+/**
+ * API §5.10 — a doctor an appointment may be reassigned to (#309). A name and
+ * a department only: no contact, licence, account or practice-status field.
+ */
+export interface ReassignmentCandidateView {
+  /** `doctors.id`, as the reassign body takes it. */
+  readonly doctorId: string;
+  readonly displayName: string;
+  /** The hospital's own department for this doctor; null when none is set. */
+  readonly department: { readonly id: string; readonly name: string } | null;
+}
+
 /** API §5.10 — a row of the cross-doctor oversight table. */
 export interface OversightAppointmentView {
   readonly id: string;

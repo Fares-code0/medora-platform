@@ -62,18 +62,32 @@ export type DepartmentPatchBody = z.infer<typeof departmentPatchSchema>;
 export const ROOM_KINDS = ['consultation', 'lab', 'procedure', 'pharmacy', 'waiting'] as const;
 export const ROOM_STATUS = ['available', 'occupied', 'cleaning', 'maintenance'] as const;
 
-export const roomSchema = z.object({
+const roomFields = z.object({
   name: name(80),
   kind: z.enum(ROOM_KINDS),
   status: z.enum(ROOM_STATUS).default('available'),
   /** M23.2's verify step: `capacity ≤ 0 → 422`. */
   capacity: z.number().int().positive().max(500),
   note: z.string().trim().max(300).optional(),
-  departmentId: z.string().uuid(),
+  /** Catalogue department. Derived when `hospitalDepartmentId` is sent. */
+  departmentId: z.string().uuid().optional(),
+  /** A department of the caller's own hospital (#287). */
+  hospitalDepartmentId: z.string().uuid().optional(),
 });
 
+/** A new room names its department by either field; a PATCH may name neither. */
+export const roomSchema = roomFields.refine(
+  (room) => room.departmentId !== undefined || room.hospitalDepartmentId !== undefined,
+  {
+    path: ['departmentId'],
+    error: 'Send hospitalDepartmentId or departmentId',
+    // Reported beside the other fields' errors, as a missing field is.
+    when: ({ value }) => typeof value === 'object' && value !== null,
+  },
+);
+
 export type RoomBody = z.infer<typeof roomSchema>;
-export const roomPatchSchema = patchOf(roomSchema);
+export const roomPatchSchema = patchOf(roomFields);
 export type RoomPatchBody = z.infer<typeof roomPatchSchema>;
 
 /* ── Resources ───────────────────────────────────────────────────── */
