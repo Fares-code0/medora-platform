@@ -17,6 +17,8 @@ import { ConfigService } from '../src/config';
 import { loadEnv } from '../src/config/env';
 import { PrismaService, runWithTenantContext } from '../src/shared/database';
 
+import { runtimeUrlFor } from './support/runtime-role';
+
 const APPLICATION = `medora-pipeline-${randomUUID().slice(0, 8)}`;
 let prisma: PrismaService;
 
@@ -29,9 +31,11 @@ const readContext = (label: number) =>
   prisma.$queryRaw<Seen[]>`SELECT current_setting('app.hospital_id', true) AS hospital, ${label}::int AS label`;
 
 beforeAll(async () => {
+  const env = loadEnv();
   prisma = new PrismaService(
     new ConfigService({
-      ...loadEnv(),
+      ...env,
+      DATABASE_URL: runtimeUrlFor(env.DATABASE_URL, 'tenant-context-read-pipeline') ?? env.DATABASE_URL,
       DATABASE_TENANT_CONTEXT: true,
       DATABASE_POOL_MAX: 4,
       DATABASE_APPLICATION_NAME: APPLICATION,
