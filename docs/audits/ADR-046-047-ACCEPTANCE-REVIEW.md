@@ -9,6 +9,12 @@
 
 Paths are under `backend/`, except `docs/` and `.github/`, which are at the repository root.
 
+> **Owner decisions, 2026-12-23, after this review.** ADR-046 is accepted only after an independent,
+> qualified human review ([evidence sheet](ADR-046-EVIDENCE-SHEET.md)). ADR-047 rule 4 is to be replaced
+> by treatment-relationship access, and keeping it meanwhile needs Security Lead and Clinical Lead approval
+> ([proposal](../multi-hospital/TREATMENT_RELATIONSHIP_ACCESS.md)). Section 1 below is the reviewer's
+> earlier opinion.
+
 ## 1. Recommendation
 
 | ADR | Recommendation |

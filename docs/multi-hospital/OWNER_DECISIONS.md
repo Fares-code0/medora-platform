@@ -137,6 +137,7 @@ Platform
 | **Consequences** | `PatientScopeService`'s assignment anchor (M7.2, ADR-022) is redesigned. Read auditing becomes the compensating control for wider in-hospital access. |
 | **Dependencies** | DR-01, DR-02, DR-04 |
 | **Superseded assumptions** | ADR-022 / M7.2 "a doctor reaches a patient iff an assignment links them" (404-not-403 and RLS-before-production are kept). |
+| **Later decision** | The owner changed the access rule: O5 (2026-12-09, [ADR-054](../adr/ADR-054-clinical-exposure-boundaries.md)) and 2026-12-23. A treatment relationship is the preferred default, and hospital membership alone is not enough. Not built yet; the code still follows this row. See [the proposal](TREATMENT_RELATIONSHIP_ACCESS.md) |
 
 ## DR-06 — Cross-hospital access (two paths)
 

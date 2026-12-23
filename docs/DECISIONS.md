@@ -68,8 +68,8 @@ Applied whenever two documents disagree. Derived from the roadmap header, `PROJE
 | [ADR-042](#adr-042--hospital-is-the-isolation-boundary) | Hospital Is the Isolation Boundary | **Accepted** (2026-11-22) |
 | [ADR-044](#adr-044--discarding-an-unsigned-prescription-draft-is-a-soft-delete) | Discarding an Unsigned Prescription Draft Is a Soft Delete | **Accepted** (BR-DEC-002) |
 | [ADR-045](#adr-045--refresh-rotation-is-idempotent-for-30-seconds) | Refresh Rotation Is Idempotent for 30 Seconds | **Accepted** — owner decision, 2026-11-21 (amends ADR-026) |
-| [ADR-046](#adr-046--an-access-token-is-refused-once-its-role-claim-is-stale) | An Access Token Is Refused Once Its Role Claim Is Stale | **Proposed** (Backend, 2026-11-23) — implemented with audit F3 (#23); permission timing corrected 2026-12-23; awaiting owner acceptance |
-| [ADR-047](#adr-047--multi-hospital-authorization-is-enforced-standing-scope-dr-05-controlled-access-and-rls) | Multi-Hospital Authorization Is Enforced: Standing, Scope, DR-05, Controlled Access and RLS | **Proposed** (Backend + Database, 2026-11-23) — implemented (#61); [reviewed 2026-12-23](audits/ADR-046-047-ACCEPTANCE-REVIEW.md); awaiting owner acceptance |
+| [ADR-046](#adr-046--an-access-token-is-refused-once-its-role-claim-is-stale) | An Access Token Is Refused Once Its Role Claim Is Stale | **Proposed** (Backend, 2026-11-23) — implemented with audit F3 (#23); permission timing corrected 2026-12-23; acceptance needs an independent human review first (owner, 2026-12-23; [evidence sheet](audits/ADR-046-EVIDENCE-SHEET.md)) |
+| [ADR-047](#adr-047--multi-hospital-authorization-is-enforced-standing-scope-dr-05-controlled-access-and-rls) | Multi-Hospital Authorization Is Enforced: Standing, Scope, DR-05, Controlled Access and RLS | **Proposed** (Backend + Database, 2026-11-23) — implemented (#61); [reviewed 2026-12-23](audits/ADR-046-047-ACCEPTANCE-REVIEW.md); rule 4 to be replaced by treatment-relationship access (owner preference, 2026-12-23; [proposal](multi-hospital/TREATMENT_RELATIONSHIP_ACCESS.md)) |
 | [ADR-048](#adr-048--staff-mediated-patient-account-linking) | Staff-Mediated Patient Account Linking | **Accepted** — owner decision, 2026-11-26 (resolves the method of RA-030.1 / OQ-02) |
 | [ADR-049](#adr-049--patient-appointment-actions-booking-cancellation-reschedule-requests) | Patient Appointment Actions: Booking, Cancellation, Reschedule Requests | **Accepted** — owner decisions, 2026-11-26 (answers ADR-033 Q1/Q2) |
 | [ADR-050](#adr-050--patient-facing-information-layer-and-patient-ai) | Patient-Facing Information Layer and Patient AI | **Accepted** — owner decision, 2026-11-26 (ADR-031 stays proposed) |
@@ -4944,6 +4944,13 @@ Tests: `permission-resolver.service.spec.ts`, `redis-permission-cache.spec.ts` a
 `session-validation.e2e-spec.ts` cover these rows. No test covers the release row or a change that
 commits while a stream is open.
 
+### Owner decision (2026-12-23): how this ADR can be accepted
+
+It can be accepted only after an independent, qualified human reviewer confirms the correction above.
+This replaces "accepted when its pull request is approved" in the header. The
+[evidence sheet](audits/ADR-046-EVIDENCE-SHEET.md) lists each claim with its code and test, and what is
+not tested. Until then the ADR stays **Proposed**.
+
 ---
 
 ## ADR-047 — Multi-Hospital Authorization Is Enforced: Standing, Scope, DR-05, Controlled Access and RLS
@@ -5051,6 +5058,19 @@ Three limits this ADR did not state:
   valid therapeutic relationship and is not implemented.
 - **Custom roles.** `TenantContextResolver` matches system role codes only, so a custom-role account
   gets no hospital context and hospital rows stay hidden from it (#134). This fails closed.
+
+### Owner decision (2026-12-23): doctor reach
+
+- Access based on a treatment relationship is the preferred default. Hospital membership alone must not
+  give hospital-wide patient access. This confirms O5 and replaces the access rule of DR-05 in rule 4
+  once the new rule is approved and built. Rule 4 still describes the code.
+- Any interim broad-access exception needs explicit approval from both the Security Lead and the
+  Clinical Lead, with a justification, audit and a review period. None is recorded yet.
+- Isolation between hospitals does not change.
+
+The definition, today's inventory and the approval table are in
+[Doctor access based on a treatment relationship](multi-hospital/TREATMENT_RELATIONSHIP_ACCESS.md). The
+ADR stays **Proposed**.
 
 ---
 
