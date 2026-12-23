@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Lock, RotateCcw, ShieldAlert, Undo2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
+import { writeOutcomeUnknown } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Badge, Button, ConfirmationDialog, Modal, Switch, Tooltip } from '@/components/ui';
@@ -205,8 +206,12 @@ function PermissionMatrixEditor({
             return;
           }
           // A lock or an orphan is a 409 that names the cells; anything else
-          // is worded by kind. Either way nothing was written.
-          setSaveError(`${adminRefusal(error)} Nothing was changed.`);
+          // is worded by kind. A refusal wrote nothing; a lost answer may have.
+          setSaveError(
+            writeOutcomeUnknown(error)
+              ? adminRefusal(error)
+              : `${adminRefusal(error)} Nothing was changed.`,
+          );
           toast({ variant: 'error', title: 'Could not save permissions' });
         },
       );

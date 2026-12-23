@@ -435,6 +435,7 @@ export function LabsPage() {
         onConfirm={actions.confirmReview}
         submitting={actions.reviewSubmitting}
         errorMessage={actions.reviewError}
+        outcomeUnknown={actions.reviewOutcomeUnknown}
       />
 
       <BulkReviewDialog
@@ -445,6 +446,7 @@ export function LabsPage() {
         onConfirm={actions.confirmBulkReview}
         submitting={actions.bulkSubmitting}
         errorMessage={actions.bulkError}
+        outcomeUnknown={actions.bulkOutcomeUnknown}
       />
 
       <AnnotateResultDialog
@@ -455,6 +457,7 @@ export function LabsPage() {
         onConfirm={actions.confirmAnnotate}
         submitting={actions.annotateSubmitting}
         errorMessage={actions.annotateError}
+        outcomeUnknown={actions.annotateOutcomeUnknown}
       />
 
       <AttachToRecordDialog
@@ -466,6 +469,7 @@ export function LabsPage() {
         onConfirm={actions.confirmAttach}
         submitting={actions.attachSubmitting}
         errorMessage={actions.attachError}
+        outcomeUnknown={actions.attachOutcomeUnknown}
       />
 
       {actions.trending !== null ? (

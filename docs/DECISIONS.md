@@ -68,7 +68,8 @@ Applied whenever two documents disagree. Derived from the roadmap header, `PROJE
 | [ADR-042](#adr-042--hospital-is-the-isolation-boundary) | Hospital Is the Isolation Boundary | **Accepted** (2026-11-22) |
 | [ADR-044](#adr-044--discarding-an-unsigned-prescription-draft-is-a-soft-delete) | Discarding an Unsigned Prescription Draft Is a Soft Delete | **Accepted** (BR-DEC-002) |
 | [ADR-045](#adr-045--refresh-rotation-is-idempotent-for-30-seconds) | Refresh Rotation Is Idempotent for 30 Seconds | **Accepted** — owner decision, 2026-11-21 (amends ADR-026) |
-| [ADR-046](#adr-046--an-access-token-is-refused-once-its-role-claim-is-stale) | An Access Token Is Refused Once Its Role Claim Is Stale | **Proposed** (Backend, 2026-11-23) — implemented with audit F3 (#23); accepted when its pull request is approved |
+| [ADR-046](#adr-046--an-access-token-is-refused-once-its-role-claim-is-stale) | An Access Token Is Refused Once Its Role Claim Is Stale | **Proposed** (Backend, 2026-11-23) — implemented with audit F3 (#23); permission timing corrected 2026-12-23; awaiting owner acceptance |
+| [ADR-047](#adr-047--multi-hospital-authorization-is-enforced-standing-scope-dr-05-controlled-access-and-rls) | Multi-Hospital Authorization Is Enforced: Standing, Scope, DR-05, Controlled Access and RLS | **Proposed** (Backend + Database, 2026-11-23) — implemented (#61); [reviewed 2026-12-23](audits/ADR-046-047-ACCEPTANCE-REVIEW.md); awaiting owner acceptance |
 | [ADR-048](#adr-048--staff-mediated-patient-account-linking) | Staff-Mediated Patient Account Linking | **Accepted** — owner decision, 2026-11-26 (resolves the method of RA-030.1 / OQ-02) |
 | [ADR-049](#adr-049--patient-appointment-actions-booking-cancellation-reschedule-requests) | Patient Appointment Actions: Booking, Cancellation, Reschedule Requests | **Accepted** — owner decisions, 2026-11-26 (answers ADR-033 Q1/Q2) |
 | [ADR-050](#adr-050--patient-facing-information-layer-and-patient-ai) | Patient-Facing Information Layer and Patient AI | **Accepted** — owner decision, 2026-11-26 (ADR-031 stays proposed) |
@@ -83,6 +84,7 @@ Applied whenever two documents disagree. Derived from the roadmap header, `PROJE
 | [ADR-059](adr/ADR-059-break-glass-infrastructure.md) | Break-Glass Infrastructure | **Accepted in principle** — owner decision, 2026-12-05/06 (30-minute cap, post-event review within 24 h) · implementation in #197 (not yet on `main`) · not activated in production |
 | [ADR-061](adr/ADR-061-owner-product-and-operational-decisions.md) | Owner Product and Operational Decisions | **Owner-selected policy direction** — 2026-12-10 · clinical/legal/security approvals and implementation contracts remain explicitly gated |
 | [ADR-062](adr/ADR-062-issue-261-ownership-decisions.md) | Platform and Hospital Ownership of Administration Data (Issue #261) | **Accepted** — owner decisions D-261-01 to D-261-07, 2026-12-19 · announcements and policies implemented on `claude/issue-261-owner-decisions` (not pushed); policy uniqueness per hospital approved by the owner (ADR-062 §8 Q-1) |
+| [ADR-063](adr/ADR-063-staff-assignment-and-access-control.md) | Staff Assignment and Access Control | 🟠 **Proposed** (Backend, 2026-12-23) — no implementation before Clinical, Pharmacy and Database Lead review |
 
 **Numbering notes (swept 2026-11-22).** ADR-042 is registered below. ADR-040 and ADR-041 remain
 Accepted with their full text in [`backend/docs/PENDING_ADRS.md`](../backend/docs/PENDING_ADRS.md).
@@ -90,7 +92,7 @@ ADR-043 remains reserved by Phase 20 for a possible split of cross-hospital acce
 ADR-053 to ADR-059 are registered in the table above (2026-12-06); their texts are the files in `docs/adr/`, and those whose pull request has not merged are not yet on `main`. ADR-060 (legacy import) was not needed: the legacy import validation and dry run (#192, merged) is documented in `docs/multi-hospital/LEGACY_IMPORT_VALIDATION.md`; the number stays reserved.
 ADR-044 to ADR-052 are registered (ADR-048, ADR-049 and ADR-050 allocated 2026-11-26 by the Patient App end-to-end work after the `CLAUDE.md` sweep found them free on every remote branch).
 
-The next unallocated number is **ADR-063** (ADR-062 allocated 2026-12-19 to the Issue #261 ownership decisions). (ADR-053 to ADR-060 were reserved 2026-12-05 for the owner-approved decisions implemented in the PRs stacked on #181: ADR-053 Global Hospital Policy, ADR-054 Clinical exposure boundaries, ADR-055 If-Match/ETag, ADR-056 UTC and staging boot checks, ADR-057 Connection pooling and PgBouncer, ADR-058 Retention framework, ADR-059 Break-glass infrastructure, ADR-060 legacy import tooling if needed; each ADR text lives in `docs/adr/ADR-0NN-*.md` in its PR.) (ADR-052 was allocated 2026-12-04 to inline schedule slot leases, #138, after the sweep found it free on every remote branch. ADR-051 was allocated 2026-12-04 to durable dead letters, #137.) Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
+The next unallocated number is **ADR-064** (ADR-063 allocated 2026-12-23 to the proposed staff-assignment model, after the sweep found it free on `main`, every remote branch and every open pull request; ADR-062 allocated 2026-12-19 to the Issue #261 ownership decisions). (ADR-053 to ADR-060 were reserved 2026-12-05 for the owner-approved decisions implemented in the PRs stacked on #181: ADR-053 Global Hospital Policy, ADR-054 Clinical exposure boundaries, ADR-055 If-Match/ETag, ADR-056 UTC and staging boot checks, ADR-057 Connection pooling and PgBouncer, ADR-058 Retention framework, ADR-059 Break-glass infrastructure, ADR-060 legacy import tooling if needed; each ADR text lives in `docs/adr/ADR-0NN-*.md` in its PR.) (ADR-052 was allocated 2026-12-04 to inline schedule slot leases, #138, after the sweep found it free on every remote branch. ADR-051 was allocated 2026-12-04 to durable dead letters, #137.) Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
 authorization enforcement after the sweep below found it free on every remote branch; ADR-046 was allocated 2026-11-23 to the stale role
 claim, audit F3, after the sweep below found it free on every remote branch; ADR-045 was allocated
 2026-11-21 to the refresh grace window the same way; ADR-044 was allocated 2026-10-24 to BR-DEC-002
@@ -4818,8 +4820,10 @@ schema files are reverted too.
 **Status:** Proposed (Backend, 2026-11-23) — implemented with audit finding F3 (issue #23); accepted
 when its pull request is approved · **Corrected:** 2026-11-23 by the owner's approved multi-hospital
 decision (#16, §2.10): rule 2 now revokes sessions on a role change, rule 5 is replaced, and rule 6
-is new · **Interprets:** API §1.11 ("permissions are static per session
-(changes apply at next issue)") · **Preserves:** ADR-013, ADR-026, ADR-045, PRE-01 (I4, O-13)
+is new; 2026-12-23, permission timing only (see "Correction (2026-12-23)" below; no behaviour
+changed) · **Replaces for enforcement:** API §1.11 ("permissions are static per session
+(changes apply at next issue)"), which now describes only the token's display claim ·
+**Preserves:** ADR-013, ADR-026, ADR-045, PRE-01 (I4, O-13)
 
 ### Context
 
@@ -4855,9 +4859,10 @@ the next refresh was open.
 4. **`GET /auth/session` resolves the hospital context for the database role**, the role the payload
    reports, so `role`, `activeHospital` and `adminScope` always describe one role.
 5. **Permission changes apply on the next request, without revoking sessions** (corrected; §2.10).
-   Authorization never trusts the token's `permissions` claim: `AuthorizationGuard` resolves the
-   effective set from the database through `PermissionResolver`. Every change that can alter it (a
-   role-matrix save, a per-user override, a role or status change, a doctor's verification or
+   Authorization never trusts the token's `permissions` claim: `AuthorizationGuard` asks
+   `PermissionResolver`, which answers from the version-keyed cache of rule 6 or, on a miss, from the
+   database (corrected 2026-12-23). Every stored change to an account's permissions, role or standing
+   listed here (a role-matrix save, a per-user override, a role or status change, a doctor's verification or
    practice status, an invitation's activation) increments `users.authz_version` in the same
    transaction, and the access-token guard reads the live version with the session row it already
    reads. The token's claim remains display-only for the client's `useCan()`.
@@ -4888,10 +4893,56 @@ the next refresh was open.
 
 | Alternative | Why not |
 |---|---|
-| Keep the refresh family alive across a role change (this ADR's original rule 2) | Superseded by the owner's decision (§2.10): a role change is the one authorization change that must end every session |
+| Keep the refresh family alive across a role change (this ADR's original rule 2) | Superseded by the owner's decision (§2.10): a role change must end every session (corrected 2026-12-23: it is not the only change that does; see the timing table) |
 | Revoke sessions on an ordinary permission edit | The owner's decision applies those on the next request instead; rule 5 makes that safe without a sign-out |
 | Resolve context from the token role and report the token role | Keeps the 15-minute stale-privilege window open, which is the real defect |
-| Trust the token's `permissions` claim until the next issue | Not adopted (rule 5). The guard already resolved from the database; the claim is display-only, and `useCan()` may briefly show a control the server then refuses, which fails safe |
+| Trust the token's `permissions` claim until the next issue | Not adopted (rule 5). The guard resolves through the version-keyed cache or the database (corrected 2026-12-23); the claim is display-only, and `useCan()` may briefly show a control the server then refuses, which fails safe |
+
+### Correction (2026-12-23): when a change takes effect
+
+Evidence: `main` `fce4e1f`. Paths are under `backend/`. This corrects the description, not the
+decision or the code. The ADR stays **Proposed**.
+
+| Original statement | What is true |
+|---|---|
+| Header: the ADR "interprets" API §1.11, "changes apply at next issue" | Left over from the first version and contradicts rule 5. Enforcement changes on the **next request** with the same token. Only the token's `permissions` claim waits for the next issue |
+| Rule 5: the guard resolves the set "from the database"; "every change that can alter it" bumps the version | The guard reads a Redis entry first (5-minute TTL), keyed `user\|role\|vN`, where `N` is read from PostgreSQL on that request. Two changes do not bump `N`: a hospital's status (checked live instead) and a release that changes the ceilings or locks in code |
+| Context and rule 1: suspension and revocation "at once"; after a role change the client's next move is one refresh | "At once" means the first request whose session read follows the commit. After a role change that refresh also answers 401, because the family is revoked; the user signs in again |
+| Rule 2: `PlatformUserService` revokes "in the request that makes the change" | Stronger since migration `20261125103000`: a trigger revokes in the **same transaction**, for any writer |
+| Alternatives: a role change is "the one" change that ends every session | Ending or transferring an employment, ending an affiliation, granting or revoking an administrator scope, deactivation and patient unlinking also end every session |
+
+**Timing by event**
+
+| Event | Takes effect | Evidence |
+|---|---|---|
+| Logout, session revocation, account suspension or deletion | Next request: 401 | `src/modules/auth/services/session.service.ts` `liveAuthzVersion`; `test/session-validation.e2e-spec.ts` |
+| Role change | Same transaction ends all sessions; next request and refresh: 401 | trigger `users_role_change_revokes_sessions`; `test/account-security.e2e-spec.ts` |
+| Permission matrix, custom-role grant or per-user override | Next request, same token, session kept | triggers in `20261125103000`; `test/permission-version.e2e-spec.ts`, `test/roles-permissions.e2e-spec.ts` |
+| Employment or affiliation started | Next request, same token | `hospital-staffing.repository.ts` `startEmployment`, `startAffiliation`; `test/hospital-staffing.e2e-spec.ts` |
+| Employment or affiliation ended, transfer, administrator scope granted or revoked | Same transaction ends all sessions; next request and refresh: 401 | `hospital-staffing.repository.ts`; `test/hospital-staffing.e2e-spec.ts` |
+| Doctor verification or practice status | Next request, session kept | `admin-doctor.repository.ts`; standing is read per request in `authorization.guard.ts` |
+| Hospital suspended or reactivated | Next request, session kept, no version bump | `prisma-role.repository.ts` `standingOf`; `test/hospital-staffing.e2e-spec.ts` (F-20) |
+| Tenant context (`app.scope`, hospital) | Resolved again on every request, never cached across requests | `tenant-context.resolver.ts` |
+| Release that changes ceilings or locks in code | **Up to 5 minutes**: entries cached by the previous release keep their key | `redis-permission-cache.ts`; `in-memory-permission-cache.ts` `PERMISSION_CACHE_TTL_MS` |
+| Token `permissions` claim, `GET /auth/session` `permissions`, `useCan()` | Next token issue, **at most `JWT_ACCESS_TTL`** (900 s). Display only | `session-user.service.ts`; `env.schema.ts` |
+
+**Work already admitted.** Authorization runs once, when a request starts. A request in flight when a
+change commits finishes under its original decision. The long cases are bounded: an assistant stream
+by `AI_GATEWAY_DEADLINE_MS` (120 s by default, 600 s at most) and an issued file link by its 60 s
+lifetime. Background jobs hold no session, so revoking one does not cancel a queued job.
+
+**Failure modes**
+
+| Failure | Result |
+|---|---|
+| Redis unreachable or slow | A failed read is a miss: the set comes from PostgreSQL. A command is cut off after 250 ms, so requests may be slower but no stale set is used |
+| Eviction fails after a change | The change stands and the bumped version makes the old entry unreachable; it expires within 5 minutes |
+| PostgreSQL unavailable | No session or version can be read, so the request fails (5xx) with no data |
+| Overrides cannot be read | The request fails; the role bundle is never used in their place |
+
+Tests: `permission-resolver.service.spec.ts`, `redis-permission-cache.spec.ts` and
+`session-validation.e2e-spec.ts` cover these rows. No test covers the release row or a change that
+commits while a stream is open.
 
 ---
 
@@ -4973,6 +5024,36 @@ mapping), DR-05
 - Production steps (not run here): provision the runtime and audit maintenance roles and point the
   service and the retention schedule at them; delete the dev/test administrator accounts; review and
   apply the ownership backfill (owner approval required).
+
+### Correction (2026-12-23): facts that changed after this ADR was written
+
+Evidence: `main` `fce4e1f`, all 125 migrations applied to an empty PostgreSQL 19 database. The
+decision text above is unchanged, and the ADR stays **Proposed**. Full review:
+[ADR-046 and ADR-047 acceptance review](audits/ADR-046-047-ACCEPTANCE-REVIEW.md).
+
+| Statement above | Now |
+|---|---|
+| Rule 7: RLS on 74 tables | 134 of 139 `public` tables, partitions excluded; 133 have a permissive policy and none uses FORCE |
+| Rule 7: context is transaction-local settings | Also signed: a restrictive policy on each RLS table refuses a forged or expired context once a key is installed (`20261205190000`) |
+| Rule 7: refuses to start in production on a bypassing role | Staging too, and also without enforced context signing (`prisma.service.ts`) |
+| Limits: `satisfaction_surveys`, `patient_access_grants`, `domain_events` have no RLS | They have it since `20261205122000`, `20261205123000` and `20261205124000` |
+| Limits: "primary doctor per patient per hospital" is not decided | Decided (D-11) and enforced since `20261205140000`. Transfer across hospitals is still refused |
+| Production steps | Add: install the context-signing key (`prisma/roles/provision-context-key.sql`) |
+
+Three limits this ADR did not state:
+
+- **Staff categories.** RLS isolates hospitals. Inside one hospital it does not separate laboratory,
+  pharmacy and nurse accounts from doctors ([ADR-053](adr/ADR-053-global-hospital-policy.md),
+  "Blocked" item 1); the API refuses those roles instead. [ADR-063](adr/ADR-063-staff-assignment-and-access-control.md)
+  proposes the database rule.
+- **Doctor reach.** Rule 4 (DR-05) admits any doctor in standing at the patient's hospital. The
+  2026-12-09 owner decision O5 ([ADR-054](adr/ADR-054-clinical-exposure-boundaries.md)) requires a
+  valid therapeutic relationship and is not implemented.
+- **Custom roles.** `TenantContextResolver` matches system role codes only, so a custom-role account
+  gets no hospital context and hospital rows stay hidden from it (#134). This fails closed.
+
+---
+
 ## ADR-048 — Staff-Mediated Patient Account Linking
 
 **Status:** Accepted — owner decisions of 2026-11-26, relayed in the Patient App end-to-end implementation session; the implementation is accepted when its pull request is approved. Resolves the *method* of RA-030.1 / OQ-02.

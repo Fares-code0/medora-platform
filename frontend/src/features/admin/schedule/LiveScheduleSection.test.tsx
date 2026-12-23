@@ -35,12 +35,14 @@ function week(overrides: Record<string, Partial<WorkingDay>> = {}): WorkingDay[]
   }));
 }
 
-function renderSection() {
+function renderSection(scope: 'platform' | 'hospital' = 'hospital') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveScheduleSection />
+        <LiveScheduleSection
+          {...(scope === 'hospital' ? { scope, ownHospitalId: 'h1' } : { scope })}
+        />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -60,6 +62,36 @@ describe('LiveScheduleSection', () => {
     expect(screen.getByLabelText('Opening time on Monday')).toHaveValue('08:00');
     expect(screen.getByText('Clinic closed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Save/ })).not.toBeInTheDocument();
+  });
+
+  it('lets the first week be set where none has been saved, inventing no hours', async () => {
+    const user = userEvent.setup();
+    let saved: WorkingDay[] = [];
+    const { requests } = stubApi({
+      'GET /administration/working-days': () => envelope(saved),
+      'PUT /administration/working-days': (request) => {
+        saved = request.body as WorkingDay[];
+        return envelope(saved);
+      },
+    });
+    renderSection();
+
+    expect(
+      await screen.findByText('No working hours have been saved yet', {}, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText('Not set')).toHaveLength(7);
+    await user.click(screen.getByRole('switch', { name: 'Open on Monday' }));
+    fireEvent.change(screen.getByLabelText('Opening time on Monday'), { target: { value: '09:00' } });
+    await user.click(screen.getByRole('button', { name: 'Save Monday' }));
+
+    await waitFor(() => expect(toast).toHaveBeenCalled(), LOAD);
+    const body = requests.find((request) => request.method === 'PUT')?.body as WorkingDay[];
+    expect(body).toHaveLength(7);
+    expect(body.filter((day) => day.open)).toEqual([
+      expect.objectContaining({ day: 'Mon', startTime: '09:00' }),
+    ]);
+    expect(await screen.findAllByText('Clinic closed')).toHaveLength(6);
+    expect(screen.queryByText('No working hours have been saved yet')).toBeNull();
   });
 
   it('offers Retry after a failure and recovers', async () => {
@@ -171,5 +203,17 @@ describe('LiveScheduleSection', () => {
     // Initial read, the read-modify-write read, and the refetch after the failure.
     await waitFor(() => expect(reads).toBeGreaterThanOrEqual(3));
     expect(screen.getByLabelText('Closing time on Thursday')).toHaveValue('18:00');
+  });
+});
+
+describe('whose week the screen says it edits (#261)', () => {
+  it.each([
+    ['hospital', /your hospital’s own week/, /platform-wide default/],
+    ['platform', /platform-wide default/, /your hospital’s own week/],
+  ] as const)('%s', async (scope, says, never) => {
+    stubApi({ 'GET /administration/working-days': () => envelope(week()) });
+    renderSection(scope);
+    expect(await screen.findByText(says)).toBeInTheDocument();
+    expect(screen.queryByText(never)).not.toBeInTheDocument();
   });
 });

@@ -93,7 +93,7 @@ comment; the reason is the one stated here.
 | Site | Reason |
 |---|---|
 | `patients/…/patient-account-link.repository.ts` link (`patient.update`), unlink (`patient.update`) | patient row locked `FOR UPDATE … deleted_at IS NULL` earlier in the transaction |
-| same file, `user.update` (authzVersion), `aiConversation.deleteMany` | the bump must take effect whatever the row state; unlinking purges personal AI threads, removed ones included, by design (R-04) |
+| same file, `user.update` (authzVersion), `aiConversation.deleteMany` | the bump must take effect whatever the row state; unlinking purges personal and unified AI threads, removed ones included, by design (R-04) |
 | `patients/…/patient.repository.ts` `update`, `deactivate` | resolved through the filtered `requireReachable` first (a removed chart already 404s); the optimistic-lock variant was fixed instead |
 | `patients/…/patient-tabs.repository.ts` `file.update` | file read live earlier in the same transaction; adopts it into the chart's hospital |
 | `medical-records/…/record.repository.ts` `medicalRecord.update` | `lockForWrite` took the row `FOR NO KEY UPDATE … deleted_at IS NULL` in the transaction |

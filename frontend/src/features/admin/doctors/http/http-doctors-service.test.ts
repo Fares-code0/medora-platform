@@ -370,6 +370,7 @@ describe('httpDoctorsService — what the platform does not serve', () => {
       resetAccess: false,
       returnToReview: false,
       administrativeFields: false,
+      appointmentBook: false,
     });
   });
 });

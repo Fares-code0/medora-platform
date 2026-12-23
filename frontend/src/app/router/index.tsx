@@ -56,6 +56,7 @@ import { NotFoundPage, ForbiddenPage, RouteErrorPage } from '../error-boundary/E
 
 import { RequireAuth, RequirePermission, RequireRole } from './guards';
 import { LegacyAdministrationRoute } from './LegacyAdministrationRoute';
+import { OwnHospital } from './OwnHospital';
 import { RequireAdminScope } from './RequireAdminScope';
 import { RootRedirect } from './RootRedirect';
 import { ShellBadgesProvider } from './ShellBadgesProvider';
@@ -314,6 +315,83 @@ const hospitalAdminWorkspace: RouteObject = {
                 return { Component: () => <LiveResourcesSection scope="hospital" /> };
               },
             },
+            // Shifts, working week, holidays, announcements and policies (#120, #261):
+            // hospital-owned since D-02 (backend #376, #377, #382). Like rooms,
+            // the routes are `@Roles('admin')` + `@HospitalScope()` with no
+            // capability, so no guard beyond the admin role; the server takes
+            // the hospital from this administrator's assignment for every
+            // write. The shift planner names this hospital's staff
+            // affiliations (`roles.manage`) and explains it when it cannot.
+            {
+              path: 'shifts',
+              handle: { titleKey: 'admin.section.shifts' } satisfies RouteHandle,
+              lazy: async () => {
+                const { HospitalShiftsSection } = await import('./HospitalShiftsSection');
+                return { Component: HospitalShiftsSection };
+              },
+            },
+            {
+              // GET answers this hospital's week (or the platform default
+              // until its first save); PUT saves this hospital's own week.
+              path: 'schedule',
+              handle: { titleKey: 'admin.section.schedule' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveScheduleSection } =
+                  await import('@/features/admin/schedule/LiveScheduleSection');
+                return {
+                  Component: () => (
+                    <OwnHospital>
+                      {(id) => <LiveScheduleSection scope="hospital" ownHospitalId={id} />}
+                    </OwnHospital>
+                  ),
+                };
+              },
+            },
+            {
+              path: 'holidays',
+              handle: { titleKey: 'admin.section.holidays' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveHolidaysSection } =
+                  await import('@/features/admin/holidays/LiveHolidaysSection');
+                return {
+                  Component: () => (
+                    <OwnHospital>
+                      {(id) => <LiveHolidaysSection scope="hospital" ownHospitalId={id} />}
+                    </OwnHospital>
+                  ),
+                };
+              },
+            },
+            {
+              path: 'announcements',
+              handle: { titleKey: 'admin.section.announcements' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LiveAnnouncementsSection } =
+                  await import('@/features/admin/announcements/LiveAnnouncementsSection');
+                return {
+                  Component: () => (
+                    <OwnHospital>
+                      {(id) => <LiveAnnouncementsSection scope="hospital" ownHospitalId={id} />}
+                    </OwnHospital>
+                  ),
+                };
+              },
+            },
+            {
+              path: 'policies',
+              handle: { titleKey: 'admin.section.policies' } satisfies RouteHandle,
+              lazy: async () => {
+                const { LivePoliciesSection } =
+                  await import('@/features/admin/policies/LivePoliciesSection');
+                return {
+                  Component: () => (
+                    <OwnHospital>
+                      {(id) => <LivePoliciesSection scope="hospital" ownHospitalId={id} />}
+                    </OwnHospital>
+                  ),
+                };
+              },
+            },
             // Queue and waiting room (#120, #122): a hospital's own (F-01,
             // OD-07). The reads admit admin and reception, the writes (advance,
             // remove, assign a room, call, seat) only admin, all
@@ -338,13 +416,14 @@ const hospitalAdminWorkspace: RouteObject = {
                 return { Component: LiveWaitingRoomSection };
               },
             },
-            // Appointments (#120 journey 5): the admin oversight screen, unchanged.
+            // Appointments (#120 journey 5): the admin oversight screen, given
+            // this hospital's own doctors (`HospitalAppointmentsSection`).
             // `/admin/appointments` is `can:appointments.reassign` +
             // `@HospitalScope()` (list, summary, nudge, reassign), so the deep
             // link needs the same capability. Administrative cancel also needs
             // `appointments.cancelAdministratively`, which the screen checks
-            // itself. Reassign is withheld when the doctor roster
-            // (`GET /doctors`, platform-tier) is refused; the book still loads.
+            // itself. Reassign offers the hospital's active employments and so
+            // needs `doctors.manage` too; without it the book still loads.
             // Patient identifiers on its rows go through the ADM-10 gate, as on
             // reception's mount, so they render masked rather than unguarded.
             {
@@ -363,10 +442,9 @@ const hospitalAdminWorkspace: RouteObject = {
                       path: 'appointments',
                       handle: { titleKey: 'nav.appointments' } satisfies RouteHandle,
                       lazy: async () => {
-                        const { AppointmentOversightSection } = await import(
-                          '@/features/admin/appointments/AppointmentOversightSection'
-                        );
-                        return { Component: AppointmentOversightSection };
+                        const { HospitalAppointmentsSection } =
+                          await import('./HospitalAppointmentsSection');
+                        return { Component: HospitalAppointmentsSection };
                       },
                     },
                   ],

@@ -3,15 +3,21 @@ import { isValidElement, type ReactElement } from 'react';
 import type { RouteObject } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 
+import { LiveAnnouncementsSection } from '@/features/admin/announcements/LiveAnnouncementsSection';
+import { LiveHolidaysSection } from '@/features/admin/holidays/LiveHolidaysSection';
 import { LiveSystemLogsSection } from '@/features/admin/logs/live/LiveSystemLogsSection';
 import { LiveQueueSection } from '@/features/admin/operations/LiveQueueSection';
 import { LiveWaitingRoomSection } from '@/features/admin/operations/LiveWaitingRoomSection';
+import { LivePoliciesSection } from '@/features/admin/policies/LivePoliciesSection';
 import { LiveResourcesSection } from '@/features/admin/resources/LiveResourcesSection';
 import { LiveRoomsSection } from '@/features/admin/rooms/LiveRoomsSection';
+import { LiveScheduleSection } from '@/features/admin/schedule/LiveScheduleSection';
 import { adminNavigation, hospitalAdminNavigation } from '@/layouts';
 import { routes } from '@/routes';
 
 import { RequirePermission, RequireRole } from './guards';
+import { HospitalShiftsSection } from './HospitalShiftsSection';
+import { OwnHospital } from './OwnHospital';
 import { RequireAdminScope } from './RequireAdminScope';
 
 import { appRoutes } from './index';
@@ -100,6 +106,69 @@ describe.each([
       .find((entry) => entry.path === path);
     expect(item).toBeDefined();
     expect(item?.requiredPermission).toBeUndefined();
+  });
+});
+
+/**
+ * Shifts, working week, announcements and policies (#120): hospital-owned
+ * since #261 (D-02). Like rooms, the routes are `@Roles('admin')` +
+ * `@HospitalScope()` with no capability, and the server takes the hospital
+ * from the administrator's assignment on every write.
+ */
+async function loadedComponent(found: Found | null): Promise<unknown> {
+  const lazy = found?.route.lazy;
+  if (typeof lazy !== 'function') throw new Error('route is not lazy');
+  return ((await lazy()) as { Component?: unknown }).Component;
+}
+
+describe.each([
+  ['shifts', routes.hospitalAdmin.shifts],
+  ['working week', routes.hospitalAdmin.schedule],
+  ['holidays', routes.hospitalAdmin.holidays],
+  ['announcements', routes.hospitalAdmin.announcements],
+  ['policies', routes.hospitalAdmin.policies],
+] as const)('Hospital Admin %s (#120, #261)', (_name, path) => {
+  const found = find(appRoutes, path);
+
+  it('is mounted behind the admin role and the hospital scope, with no capability guard', () => {
+    expect(found?.path).toBe(path);
+    const guards = found?.guards ?? [];
+    const role = guards.find((element) => element.type === RequireRole);
+    expect((role?.props as { role?: string } | undefined)?.role).toBe('admin');
+    expect(scopes(found)).toEqual(['hospital']);
+    expect(guards.some((element) => element.type === RequirePermission)).toBe(false);
+  });
+
+  it('has a navigation entry open to every Hospital Admin', () => {
+    const item = hospitalAdminNavigation.sections
+      .flatMap((section) => section.items)
+      .find((entry) => entry.path === path);
+    expect(item).toBeDefined();
+    expect(item?.requiredPermission).toBeUndefined();
+  });
+});
+
+describe('what the Hospital Admin mounts for them', () => {
+  it('renders the week, holidays, announcements and policies in the writable hospital scope', async () => {
+    for (const [path, Section] of [
+      [routes.hospitalAdmin.schedule, LiveScheduleSection],
+      [routes.hospitalAdmin.holidays, LiveHolidaysSection],
+      [routes.hospitalAdmin.announcements, LiveAnnouncementsSection],
+      [routes.hospitalAdmin.policies, LivePoliciesSection],
+    ] as const) {
+      const wrapper = await mounted(find(appRoutes, path));
+      expect(wrapper.type).toBe(OwnHospital);
+      const { children } = wrapper.props as { children: (id: string) => ReactElement };
+      const element = children('h1');
+      expect(element.type).toBe(Section);
+      expect(element.props).toEqual({ scope: 'hospital', ownHospitalId: 'h1' });
+    }
+  });
+
+  it('renders the shift planner composed with this hospital’s staff', async () => {
+    expect(await loadedComponent(find(appRoutes, routes.hospitalAdmin.shifts))).toBe(
+      HospitalShiftsSection,
+    );
   });
 });
 

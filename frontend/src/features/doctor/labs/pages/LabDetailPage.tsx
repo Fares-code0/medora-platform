@@ -209,6 +209,7 @@ export function LabDetailPage() {
         onConfirm={actions.confirmReview}
         submitting={actions.reviewSubmitting}
         errorMessage={actions.reviewError}
+        outcomeUnknown={actions.reviewOutcomeUnknown}
       />
 
       <AnnotateResultDialog
@@ -219,6 +220,7 @@ export function LabDetailPage() {
         onConfirm={actions.confirmAnnotate}
         submitting={actions.annotateSubmitting}
         errorMessage={actions.annotateError}
+        outcomeUnknown={actions.annotateOutcomeUnknown}
       />
 
       <AttachToRecordDialog
@@ -230,6 +232,7 @@ export function LabDetailPage() {
         onConfirm={actions.confirmAttach}
         submitting={actions.attachSubmitting}
         errorMessage={actions.attachError}
+        outcomeUnknown={actions.attachOutcomeUnknown}
       />
 
       {actions.trending !== null ? (

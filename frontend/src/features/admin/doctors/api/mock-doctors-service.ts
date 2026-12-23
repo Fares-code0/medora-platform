@@ -14,6 +14,7 @@ export const mockDoctorsService: AdminDoctorsService = {
     resetAccess: true,
     returnToReview: true,
     administrativeFields: true,
+    appointmentBook: true,
   },
   list: () => doctorsApi.list(),
   detail: async (doctorId) =>

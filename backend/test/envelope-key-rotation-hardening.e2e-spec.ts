@@ -3,7 +3,7 @@ import { createDecipheriv, randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 
 import { Client } from 'pg';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { seedProduction } from '../prisma/seed/production';
 import { runReencryptCommand } from '../src/cli/reencrypt-envelopes.command';
@@ -23,6 +23,7 @@ import {
   REENCRYPTION_LOCK_OBJECT,
 } from '../src/shared/crypto/reencryption.lock';
 import { PrismaService } from '../src/shared/database';
+import { withMigrationGate } from './support/cluster-role-window';
 
 /**
  * Regressions for the independent review of `DATA_ENCRYPTION_KEY`
@@ -94,7 +95,7 @@ type Ledger = Pick<TransactionalAuditWriter, 'recordWithin'>;
 function service(
   current: string,
   previous: readonly string[],
-  options: { format?: EnvelopeFormat; db?: unknown; ledger?: Ledger } = {},
+  options: { format?: EnvelopeFormat; db?: unknown; ledger?: Ledger; lock?: ReencryptionLock } = {},
 ): EnvelopeReencryptionService {
   const format = options.format ?? 'legacy';
   const client =
@@ -108,7 +109,7 @@ function service(
     client,
     envelope(current, previous, format),
     (options.ledger ?? ledger) as TransactionalAuditWriter,
-    new ReencryptionLock(configOf(current, previous, format)),
+    options.lock ?? new ReencryptionLock(configOf(current, previous, format)),
   );
 }
 
@@ -213,10 +214,15 @@ beforeAll(async () => {
   await admin.query(`CREATE DATABASE "${DB_NAME}"`);
   await admin.end();
 
-  execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
-    cwd: BACKEND,
-    env: { ...process.env, DATABASE_URL: FRESH_URL },
-    stdio: 'pipe',
+  // Gated (#257): a migration that runs while the H1 cluster-role window is
+  // open would grant to its fixed-name role (support/cluster-role-window.ts).
+  await withMigrationGate(databaseUrl('medora_test'), () => {
+    execFileSync('npx', ['prisma', 'migrate', 'deploy'], {
+      cwd: BACKEND,
+      env: { ...process.env, DATABASE_URL: FRESH_URL },
+      stdio: 'pipe',
+    });
+    return Promise.resolve();
   });
 
   prisma = new PrismaService(configOf(K2, [K1], 'legacy'));
@@ -613,10 +619,22 @@ describe('F6 — one re-encryption at a time', () => {
     expect((await cli(service(K2, [K1]), '--dry-run')).code).toBe(0);
   });
 
+  /** The real lock, exposing when its session's client has noticed that the connection failed. */
+  class ObservedLock extends ReencryptionLock {
+    private noticed: () => void = () => undefined;
+    readonly sessionFailed = new Promise<void>((resolveFailed) => (this.noticed = resolveFailed));
+    protected override createClient(): ReturnType<ReencryptionLock['createClient']> {
+      const client = super.createClient();
+      client.on('error', () => this.noticed());
+      return client;
+    }
+  }
+
   it('a run whose lock session was killed fails closed and records the lost lock', async () => {
     for (let index = 0; index < 3; index++)
       await credentialUnder(envelope(K1).encrypt(`S${String(index)}`));
-    const target = service(K2, [K1]);
+    const lock = new ObservedLock(configOf(K2, [K1], 'legacy'));
+    const target = service(K2, [K1], { lock });
     const paused = pausedRun(target);
     const running = cli(target, '--confirm', '--batch-size', '1');
     await paused.inside;
@@ -630,6 +648,9 @@ describe('F6 — one re-encryption at a time', () => {
       [REENCRYPTION_LOCK_CLASS, REENCRYPTION_LOCK_OBJECT],
     );
     await admin.end();
+    // The case is about a session known to be dead before the write. Without this
+    // the write could be sent first, and its outcome would rightly be unknown (#392).
+    await lock.sessionFailed;
     paused.release();
 
     const result = await running;
@@ -645,6 +666,48 @@ describe('F6 — one re-encryption at a time', () => {
       resealed: 0,
       uncertainWrites: 0,
     });
+  });
+
+  it('a run whose lock session is killed while a write is in flight reports that write as uncertain', async () => {
+    for (let index = 0; index < 3; index++)
+      await credentialUnder(envelope(K1).encrypt(`S${String(index)}`));
+    // Another session holds the rows, so the first swap has been sent and is waiting when it is killed.
+    const blocker = new Client({ connectionString: FRESH_URL });
+    await blocker.connect();
+    try {
+      await blocker.query('BEGIN');
+      await blocker.query('SELECT 1 FROM user_credentials FOR UPDATE');
+      const running = cli(service(K2, [K1]), '--confirm', '--batch-size', '1');
+      const killed = await vi.waitFor(
+        async () => {
+          const { rows } = await blocker.query<{ killed: boolean }>(
+            `SELECT pg_terminate_backend(l.pid) AS killed FROM pg_locks l
+             WHERE l.locktype = 'advisory' AND l.classid = $1::int4::oid AND l.objid = $2::int4::oid
+             AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+             AND pg_backend_pid() = ANY (pg_blocking_pids(l.pid))`,
+            [REENCRYPTION_LOCK_CLASS, REENCRYPTION_LOCK_OBJECT],
+          );
+          expect(rows).toHaveLength(1);
+          return rows[0]?.killed;
+        },
+        { timeout: 10_000, interval: 20 },
+      );
+      expect(killed).toBe(true);
+
+      const result = await running;
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('at least 0 value(s) were re-sealed (1 more write(s) may have committed');
+    } finally {
+      await blocker.query('ROLLBACK');
+      await blocker.end();
+    }
+    const failure = (await auditRows()).find(
+      (row) => row.eventType === 'encryption_key.reencrypt_failed',
+    );
+    expect(failure?.payload).toMatchObject({ resealed: 0, uncertainWrites: 1, countsAreLowerBounds: true });
+    // Uncertain by contract; here the kill came first, so nothing was in fact written.
+    const rows = await prisma.userCredential.findMany();
+    expect(new Set(rows.map((row) => keyOf(row.totpSecretEnc)))).toEqual(new Set(['K1/legacy']));
   });
 
   it('assertHeld reports a lost lock', async () => {

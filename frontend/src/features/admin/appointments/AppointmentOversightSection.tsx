@@ -33,9 +33,10 @@ import type { ExportDataset } from '@/utils/export';
 
 import { AsyncSection, GridEmpty, Panel } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
-import { adminRefusal } from '../refusal';
 
+import { oversightFailure, reassignFailure, type OversightFailure } from './api/oversight-failure';
 import {
+  oversightCapabilities,
   useOversightDocument,
   useOversightMutations,
   useOversightSummary,
@@ -55,6 +56,7 @@ import {
   flagsFor,
   formatAge,
   formatSlot,
+  hospitalRoster,
   isTerminal,
   STATUS_LABEL,
   STATUS_KIND,
@@ -63,15 +65,20 @@ import {
 import type {
   CancelCategory,
   DateRangeKey,
+  HospitalOversight,
   OversightAppointment,
   OversightFilters,
   OversightFlag,
   OversightStatus,
   OversightSummary,
+  ReassignTarget,
 } from './oversight.types';
 import { PatientIdentity } from './PatientIdentity';
 import { ReassignDialog } from './ReassignDialog';
 import { UtilizationHeatmap } from './UtilizationHeatmap';
+
+/** The live reminder goes to the patient, so nothing here says the doctor is nudged. */
+const toPatient = oversightCapabilities.nudgeReaches === 'patient';
 
 /**
  * Appointment oversight (ADM-05 · UX §3.5) — the platform's scheduling
@@ -132,9 +139,14 @@ const RANGE_OPTIONS = (['today', '7d', '30d', 'all'] as const).map((range) => ({
   label: DATE_RANGE_LABEL[range],
 }));
 
-export function AppointmentOversightSection() {
-  const document = useOversightDocument();
-  const summaryQuery = useOversightSummary();
+/**
+ * `hospital` is given by the Hospital Admin workspace: the book is then keyed
+ * by that hospital and reassignment offers its own employed doctors. Without
+ * it (reception, the demo) the roster is the one the service reads.
+ */
+export function AppointmentOversightSection({ hospital }: { hospital?: HospitalOversight }) {
+  const document = useOversightDocument(hospital?.hospitalId);
+  const summaryQuery = useOversightSummary(hospital?.hospitalId);
   const { nudge, reassign, cancel } = useOversightMutations();
   const { user } = useAuth();
   const can = useCan();
@@ -180,19 +192,33 @@ export function AppointmentOversightSection() {
   const [nudging, setNudging] = useState<readonly OversightAppointment[] | null>(null);
   const [reassigning, setReassigning] = useState<OversightAppointment | null>(null);
   const [cancelling, setCancelling] = useState<OversightAppointment | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<OversightFailure | null>(null);
 
   const actor = user?.name ?? 'Administrator';
   // Reassign offers a doctor from the roster; without the roster there is
   // nobody to offer, so the action is withheld rather than shown empty.
-  const rosterRefused = document.data?.rosterRefused === true;
+  const rosterRefused =
+    hospital === undefined
+      ? document.data?.rosterRefused === true
+      : hospital.problem === 'forbidden';
+  const rosterReady = hospital === undefined ? !rosterRefused : hospital.doctors !== undefined;
+  // Waited for with the book, as `list()` does: a row menu never lacks Reassign
+  // merely because the roster is still on its way.
+  const rosterLoading = hospital !== undefined && !rosterReady && hospital.problem === null;
   const permissions = {
-    canReassign: can('appointments.reassign') && !rosterRefused,
+    canReassign: can('appointments.reassign') && rosterReady,
     canCancel: can('appointments.cancelAdministratively'),
   };
 
   const appointments = useMemo(() => document.data?.appointments ?? [], [document.data]);
-  const doctors = useMemo(() => document.data?.doctors ?? [], [document.data]);
+  const candidates = hospital?.doctors;
+  const doctors = useMemo<readonly ReassignTarget[]>(
+    () =>
+      candidates === undefined
+        ? (document.data?.doctors ?? [])
+        : hospitalRoster(candidates, appointments),
+    [candidates, document.data, appointments],
+  );
 
   // One clock per render, shared by every derived value — otherwise the KPI
   // strip and the table can disagree about what "24 hours" means.
@@ -212,13 +238,21 @@ export function AppointmentOversightSection() {
     [appointments, effectiveFilters, now],
   );
 
-  const doctorOptions = useMemo(
-    () => [
+  const inHospital = hospital !== undefined;
+  const doctorOptions = useMemo(() => {
+    const names = new Map(doctors.map((doctor) => [doctor.id, doctor.name]));
+    // A hospital's roster is its current doctors; the book also holds rows of
+    // doctors who have since left, and those stay findable.
+    if (inHospital) {
+      for (const row of appointments) {
+        if (!names.has(row.doctorId)) names.set(row.doctorId, row.doctorName);
+      }
+    }
+    return [
       { value: 'all', label: 'All doctors' },
-      ...doctors.map((doctor) => ({ value: doctor.id, label: doctor.name })),
-    ],
-    [doctors],
-  );
+      ...[...names].map(([id, name]) => ({ value: id, label: name })),
+    ];
+  }, [doctors, appointments, inHospital]);
 
   const departmentOptions = useMemo(() => {
     const names = [...new Set(appointments.map((a) => a.department))].sort();
@@ -247,7 +281,6 @@ export function AppointmentOversightSection() {
 
   /* ── Interventions ──────────────────────────────────────────── */
 
-  const failureMessage = adminRefusal;
 
   const runNudge = (message: string) => {
     const targets = nudging ?? [];
@@ -267,7 +300,7 @@ export function AppointmentOversightSection() {
             description: 'Recorded on each appointment history.',
           });
         },
-        onError: (error) => setActionError(failureMessage(error)),
+        onError: (error) => setActionError(oversightFailure(error)),
       },
     );
   };
@@ -285,15 +318,25 @@ export function AppointmentOversightSection() {
           toast({
             variant: 'success',
             title: `${appointment.reference} reassigned`,
-            description: `Now with ${receiving?.name ?? 'the receiving doctor'}. Patient and both doctors notified.`,
+            description:
+              receiving === undefined
+                ? t('oversight.reassign.doneUnnamed')
+                : t('oversight.reassign.done', { doctor: receiving.name }),
           });
         },
         onError: (error) => {
-          // §3.5: a failed reassign changes nothing and notifies no one. The
-          // dialog stays open holding the reason, so the attempt is not lost.
-          const message = failureMessage(error);
-          setActionError(message);
-          toast({ variant: 'error', title: 'Reassignment failed', description: message });
+          // §3.5: a refused reassign changes nothing and notifies no one; one
+          // whose answer was lost may have done both. The dialog stays open
+          // holding the reason, so the attempt is not lost.
+          const failure = reassignFailure(error);
+          setActionError(failure);
+          toast({
+            variant: 'error',
+            title: t(
+              failure.unknown ? 'ui.refusal.unknownTitle' : 'oversight.reassign.failed',
+            ),
+            description: failure.message,
+          });
         },
       },
     );
@@ -314,7 +357,7 @@ export function AppointmentOversightSection() {
             description: 'The patient has been notified with the apology template.',
           });
         },
-        onError: (error) => setActionError(failureMessage(error)),
+        onError: (error) => setActionError(oversightFailure(error)),
       },
     );
   };
@@ -470,7 +513,7 @@ export function AppointmentOversightSection() {
     if (actions.includes('nudge')) {
       entries.push({
         id: 'nudge',
-        label: 'Nudge doctor',
+        label: toPatient ? t('oversight.nudge.action') : 'Nudge doctor',
         icon: BellRing,
         onSelect: () => {
           setActionError(null);
@@ -536,7 +579,7 @@ export function AppointmentOversightSection() {
               setNudging(selectedRows);
             }}
           >
-            Nudge selected
+            {toPatient ? t('oversight.nudge.selected') : 'Nudge selected'}
             {selectedRows.length > 0 ? ` (${String(selectedRows.length)})` : ''}
           </Button>
           <ExportButton
@@ -614,7 +657,7 @@ export function AppointmentOversightSection() {
       }
     >
       <AsyncSection
-        isLoading={document.isLoading || summaryQuery.isLoading}
+        isLoading={document.isLoading || summaryQuery.isLoading || rosterLoading}
         isError={document.isError || summaryQuery.isError}
         error={document.error ?? summaryQuery.error}
         onRetry={() => {
@@ -626,6 +669,19 @@ export function AppointmentOversightSection() {
           {rosterRefused ? (
             <Alert variant="info" title={t('oversight.rosterRefused.title')}>
               {t('oversight.rosterRefused.body')}
+            </Alert>
+          ) : null}
+          {hospital?.problem === 'failed' ? (
+            <Alert
+              variant="warning"
+              title={t('oversight.rosterFailed.title')}
+              actions={
+                <Button variant="secondary" size="sm" onClick={hospital.retry}>
+                  {t('ui.retry')}
+                </Button>
+              }
+            >
+              {t('oversight.rosterFailed.body')}
             </Alert>
           ) : null}
           {summary === undefined ? null : <SummaryStrip summary={summary} />}
@@ -703,6 +759,7 @@ export function AppointmentOversightSection() {
         open={reassigning !== null}
         appointment={reassigning}
         doctors={doctors}
+        ownHospitalOnly={inHospital}
         submitting={reassign.isPending}
         error={actionError}
         onClose={() => {

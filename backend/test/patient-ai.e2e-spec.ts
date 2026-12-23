@@ -58,12 +58,18 @@ const SECRET_INDICATION = 'SECRET-INDICATION-7731';
 const SECRET_INTERPRETATION = 'SECRET-INTERPRETATION-7731';
 
 let configured = true;
+/** Makes the next generation fail before its first delta. */
+let failNext = false;
 let calls: AiGenerationRequest[] = [];
 
 const fakeGateway: AiGatewayPort = {
   async *generate(req: AiGenerationRequest): AsyncIterable<AiDelta> {
     calls.push(req);
     await Promise.resolve();
+    if (failNext) {
+      failNext = false;
+      throw new Error('injected provider failure');
+    }
     yield { text: 'General ' };
     yield { text: 'information.' };
   },
@@ -172,14 +178,14 @@ async function cleanup(): Promise<void> {
   });
 }
 
-function create(token: string, mode: string): request.Test {
+function create(token: string, mode?: string): request.Test {
   return request(harness.server)
     .post(ME_AI)
     .set('Authorization', `Bearer ${token}`)
-    .send({ mode });
+    .send(mode === undefined ? {} : { mode });
 }
 
-async function thread(token: string, mode: 'general' | 'personal'): Promise<string> {
+async function thread(token: string, mode?: 'general' | 'personal' | 'unified'): Promise<string> {
   const response = await create(token, mode);
   expect(response.status).toBe(201);
   return dataOf<{ id: string }>(response).id;
@@ -376,7 +382,7 @@ describe('owner-only isolation', () => {
       await request(harness.server).get(ME_AI).set('Authorization', `Bearer ${patientA.token}`).expect(200),
     );
     expect(mine.map((row) => row.id)).not.toContain(doctorThread);
-    expect(mine.every((row) => row.mode === 'general' || row.mode === 'personal')).toBe(true);
+    expect(mine.every((row) => ['general', 'personal', 'unified'].includes(row.mode))).toBe(true);
   });
 
   it('even the database refuses a patient thread that binds a patient', async () => {
@@ -540,5 +546,223 @@ describe('an unconfigured provider is an honest 503', () => {
         where: { eventType: 'patient_ai.context.read', actorId: patientA.userId },
       }),
     ).toBe(before);
+  });
+});
+
+/**
+ * Medora AI — the unified thread (ADR-050 amendment, 2026-12-12).
+ *
+ * The request the model receives is the thing under test: per message it
+ * carries only the categories the message asked about, for the caller
+ * only, and nothing for a general or ambiguous question. Each read is
+ * audited with the categories it read. Legacy threads keep their
+ * original behaviour.
+ */
+describe('unified threads attach only what a message asks for', () => {
+  async function contextReads(userId: string): Promise<{ payload: unknown }[]> {
+    return harness.prisma.auditEvent.findMany({
+      where: { eventType: 'patient_ai.context.read', actorId: userId },
+      orderBy: { occurredAt: 'desc' },
+      select: { payload: true },
+    });
+  }
+
+  it('creates a unified thread when no mode is given, linked or not', async () => {
+    const response = await create(patientA.token);
+    expect(response.status).toBe(201);
+    expect(dataOf<{ mode: string }>(response).mode).toBe('unified');
+    // A unified thread needs no linked record to exist.
+    expect((await create(unlinked.token)).status).toBe(201);
+  });
+
+  it('a general question attaches nothing and reads nothing', async () => {
+    const before = (await contextReads(patientA.userId)).length;
+    const id = await thread(patientA.token);
+
+    expect((await send(patientA.token, id, { content: 'What is a CBC test?' })).status).toBe(200);
+
+    const sent = JSON.stringify(onlyCall());
+    for (const fact of [appointmentA, labA, PROVIDER_NAME, 'patient_facing_data', SECRET_INDICATION]) {
+      expect(sent).not.toContain(fact);
+    }
+    expect(onlyCall().system).toContain('Medora AI');
+    expect((await contextReads(patientA.userId)).length).toBe(before);
+  });
+
+  it('an appointment question attaches my appointments only, and audits that', async () => {
+    const id = await thread(patientA.token);
+
+    expect((await send(patientA.token, id, { content: 'When is my next appointment?' })).status).toBe(200);
+
+    const { system } = onlyCall();
+    expect(system).toContain(appointmentA);
+    for (const absent of [appointmentB, labA, PROVIDER_NAME, 'lab_test_status', 'insurance_on_file']) {
+      expect(system).not.toContain(absent);
+    }
+    const payload = JSON.stringify((await contextReads(patientA.userId))[0]?.payload ?? null);
+    expect(payload).toContain('"categories":"appointments"');
+    expect(payload).toContain('"appointments":1');
+    expect(payload).not.toContain('labOrders');
+  });
+
+  it('an Arabic test-status question attaches my lab status only, never a result', async () => {
+    const id = await thread(patientA.token);
+
+    expect(
+      (await send(patientA.token, id, { content: 'هل نتيجة تحليلي جاهزة؟', locale: 'ar' })).status,
+    ).toBe(200);
+
+    const { system } = onlyCall();
+    expect(system).toContain(labA);
+    expect(system).toContain('not available: release policy pending');
+    for (const absent of [appointmentA, labB, PROVIDER_NAME, SECRET_INDICATION, SECRET_INTERPRETATION]) {
+      expect(system).not.toContain(absent);
+    }
+  });
+
+  it('an insurance question attaches my insurance on file only, without the policy number', async () => {
+    const id = await thread(patientA.token);
+
+    expect((await send(patientA.token, id, { content: 'Is my insurance still active?' })).status).toBe(200);
+
+    const { system } = onlyCall();
+    expect(system).toContain(PROVIDER_NAME);
+    for (const absent of [appointmentA, labA, 'POLICY-SECRET']) {
+      expect(system).not.toContain(absent);
+    }
+  });
+
+  it('a mixed question attaches exactly the categories it names', async () => {
+    const id = await thread(patientA.token);
+
+    await send(patientA.token, id, {
+      content: 'Do I have an appointment and are my lab results back?',
+    });
+
+    const { system } = onlyCall();
+    expect(system).toContain(appointmentA);
+    expect(system).toContain(labA);
+    expect(system).not.toContain(PROVIDER_NAME);
+  });
+
+  it('an ambiguous own-data question attaches nothing and asks which', async () => {
+    const before = (await contextReads(patientA.userId)).length;
+    const id = await thread(patientA.token);
+
+    await send(patientA.token, id, { content: "What's my status?" });
+
+    const { system } = onlyCall();
+    expect(system).not.toContain('patient_facing_data');
+    expect(system).toContain('not clear which');
+    expect((await contextReads(patientA.userId)).length).toBe(before);
+  });
+
+  it('a short follow-up reuses only the previous question’s category', async () => {
+    const id = await thread(patientA.token);
+
+    await send(patientA.token, id, { content: 'Do I have an appointment soon?' });
+    await send(patientA.token, id, { content: 'What time is it?' });
+
+    expect(calls).toHaveLength(2);
+    expect(calls[1]!.system).toContain(appointmentA);
+    expect(calls[1]!.system).not.toContain(labA);
+  });
+
+  it('a retried follow-up attaches what it attached the first time', async () => {
+    const id = await thread(patientA.token);
+
+    await send(patientA.token, id, { content: 'Do I have an appointment soon?' });
+    failNext = true;
+    await send(patientA.token, id, { content: 'What time is it?' });
+    // The app retries by sending the same text; the question is stored already.
+    await send(patientA.token, id, { content: 'What time is it?' });
+
+    expect(calls).toHaveLength(3);
+    for (const call of calls.slice(1)) {
+      expect(call.system).toContain(appointmentA);
+      expect(call.system).not.toContain(labA);
+    }
+  });
+
+  it('a question about a relative attaches nothing of mine', async () => {
+    const before = (await contextReads(patientA.userId)).length;
+    const id = await thread(patientA.token);
+
+    await send(patientA.token, id, { content: "Are my son's test results ready?" });
+
+    expect(onlyCall().system).not.toContain('patient_facing_data');
+    expect((await contextReads(patientA.userId)).length).toBe(before);
+  });
+
+  it('another patient’s unified thread sees only their own record', async () => {
+    const id = await thread(patientB.token);
+
+    await send(patientB.token, id, { content: 'When is my next appointment?' });
+
+    const { system } = onlyCall();
+    expect(system).toContain(appointmentB);
+    expect(system).not.toContain(appointmentA);
+  });
+
+  it('an unlinked account is told it is not linked — no 409, no read', async () => {
+    const before = (await contextReads(unlinked.userId)).length;
+    const id = await thread(unlinked.token);
+
+    const result = await send(unlinked.token, id, { content: 'When is my next appointment?' });
+
+    expect(result.status).toBe(200);
+    const { system } = onlyCall();
+    expect(system).toContain('not linked');
+    expect(system).not.toContain('patient_facing_data');
+    expect((await contextReads(unlinked.userId)).length).toBe(before);
+  });
+
+  it('even the database refuses a unified thread that binds a patient', async () => {
+    await expect(
+      harness.prisma.aiConversation.create({
+        data: {
+          ownerId: patientA.userId,
+          title: 'x',
+          contextMode: 'PATIENT',
+          patientId: records[0]!.id,
+          patientMode: 'unified',
+        },
+      }),
+    ).rejects.toThrow(/ai_conversations_patient_mode_check/);
+  });
+});
+
+describe('legacy threads keep their original behaviour', () => {
+  it('a legacy general thread never receives patient data, even for an own-data question', async () => {
+    const id = await thread(patientA.token, 'general');
+
+    await send(patientA.token, id, { content: 'When is my next appointment?' });
+
+    const sent = JSON.stringify(onlyCall());
+    for (const fact of [appointmentA, labA, PROVIDER_NAME, 'patient_facing_data']) {
+      expect(sent).not.toContain(fact);
+    }
+  });
+
+  it('a legacy personal thread still reads all three categories for a general question', async () => {
+    const id = await thread(patientA.token, 'personal');
+
+    await send(patientA.token, id, { content: 'What is a CBC test?' });
+
+    const { system } = onlyCall();
+    expect(system).toContain(appointmentA);
+    expect(system).toContain(labA);
+    expect(system).toContain(PROVIDER_NAME);
+  });
+
+  it('lists legacy and unified threads together, each with its own mode', async () => {
+    const legacy = await thread(patientA.token, 'general');
+    const unified = await thread(patientA.token);
+
+    const mine = dataOf<{ id: string; mode: string }[]>(
+      await request(harness.server).get(ME_AI).set('Authorization', `Bearer ${patientA.token}`).expect(200),
+    );
+    expect(mine.find((row) => row.id === legacy)?.mode).toBe('general');
+    expect(mine.find((row) => row.id === unified)?.mode).toBe('unified');
   });
 });

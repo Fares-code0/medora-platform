@@ -3,6 +3,7 @@ import { useRef, useState } from 'react';
 import { ArrowLeft, CalendarPlus, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import { failureTitle } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
@@ -283,7 +284,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
         setWithdrawing(null);
         toast({
           variant: 'error',
-          title: t('publishedSlots.toast.withdrawFailed'),
+          title: failureTitle(error, t('publishedSlots.toast.withdrawFailed')),
           description: t(withdrawRefusal(error)),
         });
       },
@@ -444,7 +445,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
               )}
 
               {refusal === null ? null : (
-                <Alert variant="error" title={t('publishedSlots.error.publishTitle')}>
+                <Alert variant="error" title={failureTitle(publish.error, t('publishedSlots.error.publishTitle'))}>
                   {refusalText(t, refusal, refusalTimes.current)}
                   {refusal.hint === undefined ? null : ` ${t(refusal.hint)}`}
                   {refusal.employmentEnded === true ? (

@@ -328,11 +328,8 @@ export const tr: PartialMessages = {
   'admin.waitingRoom.toast.seated': 'Hasta odaya alındı',
   'admin.waitingRoom.toast.failed': 'Hasta güncellenemedi',
   'admin.overviewLive.work.title': 'Sizi bekleyen işler',
-  'admin.overviewLive.work.description':
-    'Canlı doktor, randevu ve konuşma kayıtlarından hesaplanır.',
   'admin.overviewLive.row.verifications': 'Bekleyen doktor doğrulamaları',
   'admin.overviewLive.row.licence': 'Yakında sona erecek lisanslar',
-  'admin.overviewLive.row.stuck': '24 saati aşan bekleyen randevular',
   'admin.overviewLive.row.flags': 'Konuşmalardaki açık güvenlik bildirimleri',
   'admin.overviewLive.hospital.title': 'Platform düzeyinde gösterilmez',
   'admin.overviewLive.hospital.body':
@@ -574,11 +571,7 @@ export const tr: PartialMessages = {
     'Laboratuvarın sunduğu tetkikler; numune, kap ve analitlerle birlikte.',
   'staffHome.catalogue.open': 'Tetkik kataloğunu aç',
   'staffHome.booking.title': 'Bir doktor adına randevu alma, yeniden planlama ve iptal',
-  'staffHome.booking.description':
-    'Randevu defterini yalnızca sahibi olan doktor değiştirebilir. Bir doktor adına randevu almak, henüz var olmayan bir sunucu yetkisi gerektirir.',
   'staffHome.checkIn.title': 'Kabul ve bekleme odası',
-  'staffHome.checkIn.description':
-    'Sıra ve bekleme odası henüz canlı verilere bağlı değil; gösterildikleri yerde resepsiyon için salt okunurdur. Bunları yalnızca yöneticiler değiştirebilir.',
   'staffHome.labOrders.title': 'Tetkik istemleri, sonuç girişi ve istem takibi',
   'staffHome.labOrders.description':
     'Sunucu, laboratuvar hesaplarına henüz istemlere erişim vermiyor. Bir teknisyenin hangi istemler üzerinde çalışabileceğine karar verilene kadar iş listesi, sonuç girişi ve istemi ilerletme burada sunulamaz.',
@@ -951,11 +944,12 @@ export const tr: PartialMessages = {
   'admin.shifts.empty.filtered': 'Bu filtrelere uyan vardiya yok.',
   'admin.shifts.planner.title': 'Haftalık planlayıcı',
   'admin.shifts.planner.description': 'Ekibin tüm atamaları',
-  'admin.shifts.readOnlyNote': 'Bir atama yerinde düzenlenemez. Günlerini değiştirmek için atamayı kaldırıp yeniden atayın.',
+  'admin.shifts.readOnlyNote':
+    'Bir atamanın günleri sonradan değiştirilemez ve kaldırılan bir vardiya aynı kişiye aynı türde yeniden atanamaz. Atamadan önce günleri kontrol edin.',
   'admin.shifts.column.member': 'Ekip üyesi',
   'admin.shifts.column.actions': 'İşlemler',
   'admin.shifts.staff.unknown': 'Bilinmeyen ekip üyesi',
-  'admin.shifts.remove.aria': '{name} için vardiyayı kaldır',
+  'admin.shifts.remove.aria': '{name} için vardiyayı kaldır ({kind})',
   'admin.shifts.drawer.new': 'Vardiya ata',
   'admin.shifts.drawer.description': 'Kişiyi ve vardiya türünü seçin, ardından günleri belirleyin.',
   'admin.shifts.cancel': 'İptal',
@@ -965,8 +959,9 @@ export const tr: PartialMessages = {
   'admin.shifts.field.days': 'Günler',
   'admin.shifts.error.staffRequired': 'Bir ekip üyesi seçin.',
   'admin.shifts.error.daysRequired': 'En az bir gün seçin.',
-  'admin.shifts.delete.title': '{name} için bu vardiya kaldırılsın mı?',
-  'admin.shifts.delete.description': 'Diğer atamaları etkilenmez.',
+  'admin.shifts.delete.title': '{name} için vardiya ({kind}) kaldırılsın mı?',
+  'admin.shifts.delete.description':
+    'Diğer atamaları etkilenmez. Bu vardiya türü bu hastanede ona yeniden atanamaz.',
   'admin.shifts.delete.confirm': 'Vardiyayı kaldır',
   'admin.shifts.toast.assigned': 'Vardiya {name} kişisine atandı',
   'admin.shifts.toast.removed': 'Vardiya kaldırıldı',

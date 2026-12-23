@@ -234,9 +234,17 @@ export const routes = {
     location: (id: string) => `/hospital-admin/locations/${id}`,
     departments: '/hospital-admin/departments',
     department: (id: string) => `/hospital-admin/departments/${id}`,
+    /** The insurance this hospital accepts (WEB-14, OD-14). */
+    insurance: '/hospital-admin/insurance',
     /** This hospital's rooms and resources (#120; hospital-owned since backend #260). */
     rooms: '/hospital-admin/rooms',
     resources: '/hospital-admin/resources',
+    /** This hospital's shifts, working week, holidays, announcements and policies (#120; hospital-owned since #261). */
+    shifts: '/hospital-admin/shifts',
+    schedule: '/hospital-admin/schedule',
+    holidays: '/hospital-admin/holidays',
+    announcements: '/hospital-admin/announcements',
+    policies: '/hospital-admin/policies',
     /**
      * This hospital's queue and waiting room (#120, #122): the live boards
      * reception reads, with the writes the API keeps for an administrator.
@@ -316,6 +324,7 @@ export type AdminSectionSlug =
   | 'logs'
   | 'jobs'
   | 'hospitals'
+  | 'insurance'
   | 'reports'
   | 'settings'
   | 'preferences'

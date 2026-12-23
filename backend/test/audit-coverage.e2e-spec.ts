@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 
 import request from 'supertest';
 import { Secret, TOTP } from 'otpauth';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 
 import { AUDIT_DISPATCHER, classify, type AuditDispatcher } from '../src/shared/audit';
 import { runAsSystem } from '../src/shared/database';
@@ -19,6 +19,10 @@ import {
   grantPlatformAdmin,
 } from './support/auth-app';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
+import {
+  acquirePlatformSettingsLock,
+  PLATFORM_SETTINGS_LOCK_TIMEOUT_MS,
+} from './support/platform-settings-lock';
 
 /**
  * Audit coverage — RM M28.2.
@@ -304,6 +308,28 @@ describe('the flagged flows write their row, in the right category', () => {
   });
 
   it('records a platform-settings write as admin_activity, warning on the risky slice', async () => {
+    // `platform-settings.e2e-spec.ts` writes these slices across its
+    // whole run: a write of its between the read and a PATCH below turned
+    // this 200 into a 409, and these PATCHes overturned its own
+    // assertions. This case alone holds the lock — see
+    // `support/platform-settings-lock.ts` (#257).
+    const lock = await acquirePlatformSettingsLock();
+    onTestFinished(async () => {
+      try {
+        // These writes make this file's administrator the slices' last
+        // updater. `updated_by` is `ON DELETE SET NULL` and the
+        // `set_updated_at` trigger stamps a new revision, so the
+        // `afterAll` that deletes the account would move both revisions
+        // later, outside the lock. Detached here, inside it.
+        await harness.prisma.platformSetting.updateMany({
+          where: { updatedBy: adminUserId },
+          data: { updatedBy: null },
+        });
+      } finally {
+        await lock.release();
+      }
+    });
+
     const document = dataOf<{ revisions: Record<string, string>; security: Record<string, unknown> }>(
       await request(harness.server).get('/api/v1/platform-settings').set(as(adminToken)),
     );
@@ -344,7 +370,7 @@ describe('the flagged flows write their row, in the right category', () => {
     expect((securityRow?.payload as Record<string, unknown>)['consequence']).toBe(
       'Every signed-in user is affected',
     );
-  });
+  }, PLATFORM_SETTINGS_LOCK_TIMEOUT_MS + 10_000);
 
   it('records API-key issuance and revocation, without the key', async () => {
     const issued = dataOf<{ id: string; key: string; prefix: string }>(

@@ -323,11 +323,8 @@ export const fa: PartialMessages = {
   'admin.waitingRoom.toast.seated': 'بیمار در اتاق نشانده شد',
   'admin.waitingRoom.toast.failed': 'بیمار به‌روز نشد',
   'admin.overviewLive.work.title': 'کارهای منتظر شما',
-  'admin.overviewLive.work.description':
-    'از روی پرونده‌های زندهٔ پزشکان، نوبت‌ها و گفتگوها شمرده می‌شود.',
   'admin.overviewLive.row.verifications': 'تأیید پزشکان در انتظار',
   'admin.overviewLive.row.licence': 'پروانه‌های نزدیک به انقضا',
-  'admin.overviewLive.row.stuck': 'نوبت‌های در انتظار بیش از 24 ساعت',
   'admin.overviewLive.row.flags': 'گزارش‌های ایمنی باز در گفتگوها',
   'admin.overviewLive.hospital.title': 'در سطح سکو نمایش داده نمی‌شود',
   'admin.overviewLive.hospital.body':
@@ -560,11 +557,7 @@ export const fa: PartialMessages = {
     'آزمایش‌هایی که آزمایشگاه ارائه می‌دهد، با نمونه، ظرف و شاخص‌های سنجیده‌شده.',
   'staffHome.catalogue.open': 'باز کردن فهرست آزمایش‌ها',
   'staffHome.booking.title': 'رزرو، تغییر و لغو نوبت از طرف پزشک',
-  'staffHome.booking.description':
-    'دفتر نوبت را فقط پزشکِ صاحب آن می‌تواند تغییر دهد. رزرو از طرف پزشک به قابلیتی در سرور نیاز دارد که هنوز وجود ندارد.',
   'staffHome.checkIn.title': 'پذیرش ورود و اتاق انتظار',
-  'staffHome.checkIn.description':
-    'صف و اتاق انتظار هنوز به داده‌ی زنده متصل نیستند؛ هر جا نمایش داده شوند، برای پذیرش فقط‌خواندنی‌اند. تغییر آن‌ها تنها در اختیار مدیر است.',
   'staffHome.labOrders.title': 'درخواست‌های آزمایش، ثبت نتایج و پیگیری درخواست',
   'staffHome.labOrders.description':
     'سرور هنوز به حساب‌های آزمایشگاه دسترسی به درخواست‌ها نمی‌دهد. تا زمانی که مشخص نکند تکنسین روی کدام درخواست‌ها می‌تواند کار کند، فهرست کار، ثبت نتایج و پیشبرد درخواست اینجا ارائه نمی‌شود.',
@@ -937,11 +930,12 @@ export const fa: PartialMessages = {
   'admin.shifts.empty.filtered': 'شیفتی با این پالایه‌ها مطابقت ندارد.',
   'admin.shifts.planner.title': 'برنامه‌ریز هفتگی',
   'admin.shifts.planner.description': 'تخصیص‌های کل تیم',
-  'admin.shifts.readOnlyNote': 'یک تخصیص را نمی‌توان در جا ویرایش کرد. برای تغییر روزهای آن، تخصیص را حذف و دوباره ثبت کنید.',
+  'admin.shifts.readOnlyNote':
+    'روزهای یک تخصیص را بعداً نمی‌توان تغییر داد و شیفت حذف‌شده را نمی‌توان دوباره با همان نوع به همان فرد اختصاص داد. پیش از ثبت، روزها را بررسی کنید.',
   'admin.shifts.column.member': 'عضو تیم',
   'admin.shifts.column.actions': 'اقدامات',
   'admin.shifts.staff.unknown': 'عضو ناشناختهٔ تیم',
-  'admin.shifts.remove.aria': 'حذف شیفت {name}',
+  'admin.shifts.remove.aria': 'حذف شیفت {name} ({kind})',
   'admin.shifts.drawer.new': 'تخصیص شیفت',
   'admin.shifts.drawer.description': 'فرد و نوع شیفت را انتخاب کنید، سپس روزها را مشخص کنید.',
   'admin.shifts.cancel': 'انصراف',
@@ -951,8 +945,9 @@ export const fa: PartialMessages = {
   'admin.shifts.field.days': 'روزها',
   'admin.shifts.error.staffRequired': 'یک عضو تیم انتخاب کنید.',
   'admin.shifts.error.daysRequired': 'دست‌کم یک روز انتخاب کنید.',
-  'admin.shifts.delete.title': 'این شیفت برای {name} حذف شود؟',
-  'admin.shifts.delete.description': 'سایر تخصیص‌های او تغییری نمی‌کنند.',
+  'admin.shifts.delete.title': 'شیفت {name} ({kind}) حذف شود؟',
+  'admin.shifts.delete.description':
+    'سایر تخصیص‌های او تغییری نمی‌کنند. این نوع شیفت را نمی‌توان دوباره در این بیمارستان به او اختصاص داد.',
   'admin.shifts.delete.confirm': 'حذف شیفت',
   'admin.shifts.toast.assigned': 'شیفت به {name} تخصیص داده شد',
   'admin.shifts.toast.removed': 'شیفت حذف شد',

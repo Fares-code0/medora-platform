@@ -22,6 +22,7 @@ import {
   type IsolatedDatabase,
 } from './support/isolated-database';
 import { RESET_TO_PRE_ACTIVATION } from './support/pre-activation';
+import { CLUSTER_ROLE_LOCK_TIMEOUT_MS } from './support/cluster-role-window';
 
 const rawDatabaseUrl = process.env['DATABASE_URL'] ?? '';
 if (new URL(rawDatabaseUrl).pathname !== '/medora_test' || process.env['APP_ENV'] !== 'test') {
@@ -53,7 +54,8 @@ beforeAll(async () => {
   if (identity.rows[0]?.db !== isolated.name) {
     throw new Error('Refusing role-separation tests: not connected to the isolated database.');
   }
-}, 120_000);
+  // createIsolatedDatabase may first wait for the cluster-role lock (#257).
+}, 120_000 + CLUSTER_ROLE_LOCK_TIMEOUT_MS);
 
 afterAll(async () => {
   // The drop is attempted even if closing the client throws (closeThenDrop).

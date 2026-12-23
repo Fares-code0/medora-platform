@@ -21,7 +21,7 @@ const STAGING: Readonly<Record<string, string>> = {
   DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
   CORS_ORIGINS: 'https://staging.medora.health',
   DATABASE_URL: 'postgresql://medora_rt:an-unguessable-pw-9f3a@db.staging.medora.health:5432/medora?schema=public',
-  REDIS_URL: 'redis://redis.staging.medora.health:6379',
+  REDIS_URL: 'rediss://redis.staging.medora.health:6379',
   S3_ENDPOINT: 'https://s3.staging.medora.health',
   S3_REGION: 'eu-central-1',
   S3_BUCKET: 'medora-staging',
@@ -106,7 +106,7 @@ describe('APP_ENV=staging (ADR-056)', () => {
     ['COOKIE_DOMAIN', { COOKIE_DOMAIN: '127.0.0.1' }, 'loopback'],
     ['SMTP_HOST', { SMTP_HOST: 'mailhog' }, 'mail sink'],
     ['SMTP_HOST', { SMTP_HOST: '127.0.0.1' }, 'loopback'],
-    ['S3_ENDPOINT', { S3_ENDPOINT: 'http://127.0.0.1:9000' }, 'loopback'],
+    ['S3_ENDPOINT', { S3_ENDPOINT: 'https://127.0.0.1:9000' }, 'loopback'],
     ['AI_PROVIDER', { AI_PROVIDER: 'mock', AI_API_KEY: 'k' }, 'mock provider'],
     ['AI_API_KEY', { AI_PROVIDER: 'openai-compatible' }, 'required'],
     ['SMS_PROVIDER', { SMS_PROVIDER: 'fake' }, 'mock provider'],
@@ -140,12 +140,12 @@ describe('APP_ENV=staging (ADR-056)', () => {
   });
 
   it('leaves production untouched: staging-only rules do not apply there', () => {
-    // http / loopback-looking mail and S3 hosts are not refused in production
+    // http public URLs and loopback-looking mail and S3 hosts are not refused in production
     // by ADR-056 (production behaviour is unchanged).
     setEnv({
       APP_ENV: 'production',
       SMTP_HOST: 'mailhog',
-      S3_ENDPOINT: 'http://127.0.0.1:9000',
+      S3_ENDPOINT: 'https://127.0.0.1:9000',
       APP_PUBLIC_URL: 'http://app.medora.health',
       CORS_ORIGINS: 'http://app.medora.health',
       AI_PROVIDER: 'mock',
@@ -169,6 +169,37 @@ describe('APP_ENV=staging (ADR-056)', () => {
       JOBS_DRIVER: 'inline',
     });
     expect(loadEnv().APP_ENV).toBe('development');
+  });
+});
+
+describe('verified TLS to Redis and object storage (#341)', () => {
+  const PASSWORD = 'redis-pw-4417';
+
+  describe.each(['staging', 'production'])('APP_ENV=%s', (appEnv) => {
+    it('accepts rediss:// and https://', () => {
+      setEnv({ APP_ENV: appEnv, REDIS_URL: `rediss://default:${PASSWORD}@redis.medora.health:6380/1` });
+      expect(loadEnv().APP_ENV).toBe(appEnv);
+    });
+
+    it.each([
+      ['REDIS_URL', `redis://default:${PASSWORD}@redis.medora.health:6379`],
+      ['REDIS_URL', `REDISS://default:${PASSWORD}@redis.medora.health:6379`],
+      ['REDIS_URL', `rediss://default:${PASSWORD}@redis.medora.health:6379?tls=`],
+      ['S3_ENDPOINT', `http://key:${PASSWORD}@s3.medora.health`],
+      ['NODE_TLS_REJECT_UNAUTHORIZED', '0'],
+    ])('refuses %s=%s with a secret-free message', (variable, value) => {
+      setEnv({ APP_ENV: appEnv, [variable]: value });
+      const error = refusal();
+      expect(error.issues.map((issue) => issue.variable)).toEqual([variable]);
+      expect(error.message).toContain(`required in ${appEnv}`);
+      expect(error.message).not.toContain(PASSWORD);
+      expect(error.message).not.toContain('medora.health');
+    });
+  });
+
+  it.each(['development', 'test'])('APP_ENV=%s keeps cleartext Redis and MinIO', (appEnv) => {
+    setEnv({ APP_ENV: appEnv, REDIS_URL: 'redis://localhost:6379', S3_ENDPOINT: 'http://localhost:9000' });
+    expect(loadEnv().APP_ENV).toBe(appEnv);
   });
 });
 

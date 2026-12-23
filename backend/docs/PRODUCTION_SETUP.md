@@ -594,7 +594,7 @@ set in production.
 
 ## 5. Database transport TLS (#342)
 
-Every PostgreSQL connection is encrypted and verified in production and staging, under **one policy**: the application pool, the audit-retention CLI, the re-encryption lock **and the Prisma CLI that runs migrations** (`db:deploy`, `db:status`, `db:check`).
+Every PostgreSQL connection is encrypted and verified in production and staging, under **one policy**: the application pool, the audit-retention CLI, the re-encryption lock, **the Prisma CLI that runs migrations** (`db:deploy`, `db:status`, `db:check`) and the scripts that open their own connection (`db:seed:production`, `db:seed`, `legacy:dry-run`, `db:backfill:dry-run`; #395). The exceptions are listed at the end of this section.
 
 | Variable | Production / staging | Local / CI |
 |---|---|---|
@@ -606,7 +606,7 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
   - the **host in `DATABASE_URL`** (a DNS name or an IP) against the certificate's subjectAltName.
 
   An IP host is checked as the IP, not as `localhost`, which is what node-postgres alone would do (`src/config/database-tls.ts`).
-- **TLS goes in these variables, never in the URL.** Production and staging refuse a `DATABASE_URL` that carries `sslmode`, `ssl`, `sslrootcert`, `sslcert`, `sslkey`, `sslnegotiation` or `uselibpqcompat`. node-postgres lets URL parameters override the configured TLS, so `?sslmode=no-verify` would silently disable verification. With `verify-full`, such parameters are also stripped before connecting.
+- **TLS goes in these variables, never in the URL.** Production and staging refuse a `DATABASE_URL` that carries `sslmode`, `ssl`, `sslrootcert`, `sslcert`, `sslkey`, `sslnegotiation` or `uselibpqcompat`. node-postgres lets URL parameters override the configured TLS, so `?sslmode=no-verify` would silently disable verification. With `verify-full`, such parameters are also stripped before connecting, and a URL that repeats the `host` parameter is refused.
 - **CA provisioning:**
   - a managed database: its published CA bundle;
   - otherwise: the CA you issued the server certificate from.
@@ -637,13 +637,69 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
     - the CA file is set and readable;
     - neither `DATABASE_URL` nor `SHADOW_DATABASE_URL` carries a TLS parameter.
 
-    Set `APP_ENV` to the target environment when running `db:deploy`.
+    Set `APP_ENV` to the target environment when running `db:deploy`. An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused; an unset one is treated as not production (`prisma generate` in `npm ci` and the image build has none), and `NODE_ENV=production` alone does not count.
   - The operator runs migrations with the **owner** URL in `DATABASE_URL` and the same two TLS variables:
 
     ```bash
     APP_ENV=production DATABASE_SSL_MODE=verify-full DATABASE_SSL_CA_FILE=/run/secrets/medora-db-ca.pem       DATABASE_URL='postgresql://<owner>@<host>:5432/<db>?schema=public'       PGOPTIONS='-c lock_timeout=5s -c statement_timeout=0' npm run db:deploy
     ```
   - **A CLI failure** is `P1011 Error opening a TLS connection: …` (untrusted certificate, host mismatch), or a `DatabaseTlsError` naming the setting. Neither ever shows the URL or the password.
+- **Standalone scripts (#395):** the four scripts above apply the same refusal rules before they connect, then connect as the application does.
+  - Set `APP_ENV` to the target environment. `NODE_ENV=production` alone also counts as production for them, though not for the application or the Prisma CLI.
+  - An `APP_ENV` outside `development`, `test`, `staging` and `production` is refused.
+  - With neither set, or with `APP_ENV=development` from a local `.env`, a script cannot know the target is production and uses `DATABASE_SSL_MODE` as given (`disable` by default). Always export `APP_ENV`.
+
+    ```bash
+    APP_ENV=production DATABASE_SSL_MODE=verify-full DATABASE_SSL_CA_FILE=/run/secrets/medora-db-ca.pem \
+      DATABASE_URL='postgresql://<owner>@<host>:5432/<db>?schema=public' REDIS_URL='<the deployment Redis>' \
+      npm run db:seed:production
+    ```
+- **Shell scripts that use libpq (#398):** `prisma/ops/restore-drill.sh` and `prisma/roles/verify-patient-scope-deploy.sh` do not read these variables. libpq does not verify the server by default, so both refuse, before connecting, any host other than `localhost`, `127.0.0.1`, `::1` or a socket directory unless libpq's own settings are exported:
+
+    ```bash
+    export PGSSLMODE=verify-full PGSSLROOTCERT=/run/secrets/medora-db-ca.pem
+    ```
+
+  - `OWNER_URL` must be a `postgresql://` URL. For a remote host it must not carry a TLS parameter (`sslmode`, `sslrootcert`, …), which would override the two variables.
+  - `PGSERVICE` and `service=` are refused: a service file can change the host and the TLS mode.
+  - The two variables apply to both sides of a drill. Reach a local destination without TLS by its socket directory.
+  - A tunnel to a remote server on `localhost` looks local and is not refused. Export the two variables there too; the certificate must then name `localhost`, or set `PGHOSTADDR=127.0.0.1` and give the server's real name as the host.
+- **Not covered by these variables:**
+  - `psql` and `pg_dump` run by hand, including the commands in the runbooks. Nothing enforces verification there: export `PGSSLMODE=verify-full` and `PGSSLROOTCERT=<CA>` first, and keep `sslmode` out of the URL, which would override them.
+  - `db:dictionary`, `db:seed:multihospital` and `perf/dataset/generate.ts`, which are for disposable databases only (`db:seed:multihospital` refuses anything but the loopback test database the driver will really use). Never point them at staging or production.
+
+## 6. Redis and object storage TLS (#341)
+
+Production and staging refuse to start unless both connections use TLS with certificate and hostname
+verification (`src/config/service-tls.ts`). Development, test and CI keep cleartext Redis and MinIO.
+
+| Variable | Production / staging | Local / CI |
+|---|---|---|
+| `REDIS_URL` | **`rediss://…`**, lower case, no query parameter except `family` | `redis://localhost:6379` |
+| `S3_ENDPOINT` | **`https://…`** | `http://localhost:9000` |
+| `NODE_TLS_REJECT_UNAUTHORIZED` | unset; `0` is refused | unset |
+| `NODE_EXTRA_CA_CERTS` | only for a private CA: path to its PEM bundle | unset |
+
+- **What it covers:** the cache, the permission cache, the rate limiter, the job queue and its worker, the
+  health checks, uploads and downloads, and the cache invalidation at the end of `db:seed:production` and
+  `db:seed`. The seeds refuse before they write anything, and `NODE_ENV=production` alone counts as production
+  for them. The CLI commands (`admin:bootstrap`, `crypto:reencrypt`, `audit:retention`, `retention:dry-run`)
+  validate the whole environment, so they need these values too.
+- **The certificate must name the host** in the URL (DNS name, or IP address if the URL uses one). With
+  `S3_FORCE_PATH_STYLE=false` the client connects to `<bucket>.<endpoint host>`, so the storage certificate must
+  cover that name too.
+- **Private CA:** a certificate from a public CA needs nothing. For any other, mount the CA bundle read-only
+  and set `NODE_EXTRA_CA_CERTS` in the container environment. Node reads it once, at process start: it does
+  nothing in a `.env` file, and Node only prints a warning if the file is unreadable. Set it for the seeds and
+  the CLI commands as well. It adds to the public CAs; it does not replace them.
+- **Presigned downloads:** browsers use `S3_ENDPOINT` directly, so its certificate must be one they trust.
+- **Failure behaviour:**
+  - A wrong setting stops the boot. The message names the variable, never its value.
+  - An untrusted certificate, a wrong host or a server without TLS does **not** stop the boot: as with any
+    outage, the connection is refused, nothing is sent in cleartext, and `GET /api/v1/ready` reports `redis`
+    or `storage` as `down`. Check it before sending traffic.
+- **Order of a rollout:** enable TLS on Redis and the object store first, then change the URLs, then deploy
+  this version. A deployment still using `redis://` or `http://` does not start on it.
 
 ## Evidence
 

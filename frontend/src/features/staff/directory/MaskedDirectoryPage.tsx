@@ -3,11 +3,13 @@ import { useMemo, useState } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Search, Users } from 'lucide-react';
 
-import { Alert, EmptyState } from '@/components/feedback';
+import { contextRefusalOf } from '@/api/write-refusal';
+import { Alert, EmptyState, ErrorState } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
 import { DataTable, Input, Pagination, type DataTableColumn } from '@/components/ui';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useT, type TranslateFn } from '@/i18n';
+import { isApiError } from '@/types/api';
 
 import {
   DIRECTORY_PAGE_SIZE,
@@ -105,6 +107,10 @@ export function MaskedDirectoryPage({
   });
 
   const rows = query.data?.items ?? [];
+  // A refused read is not a transient fault: it says why, and offers Retry
+  // only where the account's hospital or standing can change meanwhile.
+  const refused = isApiError(query.error) && query.error.kind === 'forbidden';
+  const canChange = contextRefusalOf(query.error) !== undefined;
 
   return (
     <PageContainer width="2xl">
@@ -138,29 +144,41 @@ export function MaskedDirectoryPage({
           </p>
         )}
 
-        <DataTable
-          caption={t('staff.directory.tableCaption')}
-          columns={columns}
-          rows={rows}
-          getRowId={(row) => row.patientId}
-          // A placeholder page (the previous search, kept while the next
-          // loads) is not offered for selection.
-          onRowClick={query.isPlaceholderData ? undefined : onSelect}
-          loading={query.isPending}
-          error={
-            query.isError
-              ? { title: t('staff.directory.loadFailed'), onRetry: () => void query.refetch() }
-              : undefined
-          }
-          emptyState={
-            <EmptyState
-              title={t(q === '' ? 'staff.directory.empty.title' : 'staff.directory.noMatch.title')}
-              description={t(
-                q === '' ? 'staff.directory.empty.body' : 'staff.directory.noMatch.body',
+        {refused ? (
+          <ErrorState
+            error={query.error}
+            {...(canChange
+              ? { onRetry: () => void query.refetch() }
+              : {
+                  title: t('staff.directory.loadFailed'),
+                  description: t('admin.refusal.loadForbidden'),
+                })}
+          />
+        ) : (
+          <DataTable
+            caption={t('staff.directory.tableCaption')}
+            columns={columns}
+            rows={rows}
+            getRowId={(row) => row.patientId}
+            // A placeholder page (the previous search, kept while the next
+            // loads) is not offered for selection.
+            onRowClick={query.isPlaceholderData ? undefined : onSelect}
+            loading={query.isPending}
+            error={
+              query.isError
+                ? { title: t('staff.directory.loadFailed'), onRetry: () => void query.refetch() }
+                : undefined
+            }
+            emptyState={
+              <EmptyState
+                title={t(q === '' ? 'staff.directory.empty.title' : 'staff.directory.noMatch.title')}
+                description={t(
+                  q === '' ? 'staff.directory.empty.body' : 'staff.directory.noMatch.body',
               )}
             />
           }
         />
+        )}
 
         {query.data !== undefined && query.data.totalItems > DIRECTORY_PAGE_SIZE ? (
           <Pagination

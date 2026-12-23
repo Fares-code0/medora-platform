@@ -33,6 +33,7 @@ import type {
   Standing,
   StandingKind,
 } from './authz.types';
+import { type DoctorStaffing, readDoctorStaffing } from './doctor-staffing';
 import { ACTIVE_HOSPITAL_FILTER, CLINICAL_PRACTICE_STATUSES } from './prisma-hospital-context.repository';
 import { isPermission, type Permission } from './permission-catalogue';
 
@@ -47,7 +48,9 @@ interface DoctorStandingRow {
   readonly verificationStatus: string;
   readonly practiceStatus: string;
   readonly endedAt: Date | null;
+  readonly recent: boolean | null;
   readonly hospitalId: string | null;
+  readonly hospitalName: string | null;
   readonly hospitalStatus: string | null;
   readonly hospitalDeletedAt: Date | null;
 }
@@ -166,6 +169,10 @@ export class PrismaRoleRepository implements RoleRepository {
    * soft-delete filtered, so the check is explicit), and their two latest
    * employments by `started_at`, newest first, each with its hospital.
    *
+   * Any other open employment is read too, marked not `recent`: standing
+   * ignores it, but the guard's hospital context, answered from this same
+   * read (`doctor-staffing.ts`), must see every open one.
+   *
    * The two doctor enums are stored under lower-case labels (`@map`), and
    * `upper()` turns a label back into the Prisma enum name the checks below
    * compare against. A label that ever stopped following that convention
@@ -173,50 +180,57 @@ export class PrismaRoleRepository implements RoleRepository {
    * closed (restricted), never open; the standing e2e suites
    * would see every clinical doctor refused.
    */
-  private async doctorStanding(userId: string, hospitalId?: string): Promise<Standing> {
+  private async doctorStaffing(userId: string): Promise<DoctorStaffing | null> {
     const rows = await this.prisma.$queryRaw<DoctorStandingRow[]>`
       SELECT d.deleted_at AS "deletedAt",
              upper(d.verification_status::text) AS "verificationStatus",
              upper(d.practice_status::text) AS "practiceStatus",
              e.ended_at AS "endedAt",
+             e.recency <= 2 AS "recent",
              e.hospital_id::text AS "hospitalId",
+             h.name AS "hospitalName",
              h.status::text AS "hospitalStatus",
              h.deleted_at AS "hospitalDeletedAt"
         FROM doctors d
         LEFT JOIN LATERAL (
-          SELECT ended_at, hospital_id, started_at
+          SELECT ended_at, hospital_id, started_at,
+                 row_number() OVER (ORDER BY started_at DESC) AS recency
             FROM doctor_employments
            WHERE doctor_id = d.id
-           ORDER BY started_at DESC
-           LIMIT 2
-        ) e ON TRUE
+        ) e ON e.recency <= 2 OR e.ended_at IS NULL
         LEFT JOIN hospitals h ON h.id = e.hospital_id
        WHERE d.user_id = ${userId}::uuid
        ORDER BY e.started_at DESC`;
     const first = rows[0];
-    const doctor =
-      first === undefined
-        ? null
-        : {
-            deletedAt: first.deletedAt,
-            verificationStatus: first.verificationStatus,
-            practiceStatus: first.practiceStatus as DoctorPracticeStatus,
-            employments: rows
-              .filter(
-                (row): row is DoctorStandingRow & { hospitalId: string } => row.hospitalId !== null,
-              )
-              .map((row) => ({
-                endedAt: row.endedAt,
-                hospitalId: row.hospitalId,
-                hospital: { status: row.hospitalStatus, deletedAt: row.hospitalDeletedAt },
-              })),
-          };
+    if (first === undefined) return null;
+    return {
+      deletedAt: first.deletedAt,
+      verificationStatus: first.verificationStatus,
+      practiceStatus: first.practiceStatus as DoctorPracticeStatus,
+      employments: rows
+        .filter((row): row is DoctorStandingRow & { hospitalId: string } => row.hospitalId !== null)
+        .map((row) => ({
+          endedAt: row.endedAt,
+          recent: row.recent === true,
+          hospitalId: row.hospitalId,
+          hospital: {
+            name: row.hospitalName ?? '',
+            status: row.hospitalStatus ?? '',
+            deletedAt: row.hospitalDeletedAt,
+          },
+        })),
+    };
+  }
+
+  private async doctorStanding(userId: string, hospitalId?: string): Promise<Standing> {
+    const doctor = await readDoctorStaffing(userId, () => this.doctorStaffing(userId));
     if (doctor === null || doctor.deletedAt !== null) return 'restricted';
 
-    const active = doctor.employments.find((employment) => employment.endedAt === null);
+    const recent = doctor.employments.filter((employment) => employment.recent);
+    const active = recent.find((employment) => employment.endedAt === null);
     // Ever employed and nothing active: terminated (§2.6). Never employed
     // follows the unverified policy instead — restricted, not terminated.
-    if (active === undefined) return doctor.employments.length > 0 ? 'terminated' : 'restricted';
+    if (active === undefined) return recent.length > 0 ? 'terminated' : 'restricted';
 
     const hospitalActive =
       active.hospital.status === ACTIVE_HOSPITAL_FILTER.status && active.hospital.deletedAt === null;

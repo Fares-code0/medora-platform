@@ -335,11 +335,8 @@ export const fr: PartialMessages = {
   'admin.waitingRoom.toast.seated': 'Patient installé en salle',
   'admin.waitingRoom.toast.failed': 'Impossible de mettre à jour le patient',
   'admin.overviewLive.work.title': 'Travail qui vous attend',
-  'admin.overviewLive.work.description':
-    'Calculé à partir des dossiers en direct des médecins, des rendez-vous et des conversations.',
   'admin.overviewLive.row.verifications': 'Vérifications de médecins en attente',
   'admin.overviewLive.row.licence': 'Licences bientôt expirées',
-  'admin.overviewLive.row.stuck': 'Rendez-vous en attente depuis plus de 24 heures',
   'admin.overviewLive.row.flags': 'Signalements de sécurité ouverts dans les conversations',
   'admin.overviewLive.hospital.title': 'Non affiché au niveau de la plateforme',
   'admin.overviewLive.hospital.body':
@@ -589,11 +586,7 @@ export const fr: PartialMessages = {
     'Les analyses proposées par le laboratoire, avec prélèvement, contenant et paramètres.',
   'staffHome.catalogue.open': 'Ouvrir le catalogue des analyses',
   'staffHome.booking.title': 'Prise, report et annulation de rendez-vous pour un médecin',
-  'staffHome.booking.description':
-    'Seul le médecin titulaire de l’agenda peut le modifier. Prendre rendez-vous au nom d’un médecin exige une capacité serveur qui n’existe pas encore.',
   'staffHome.checkIn.title': 'Enregistrement et salle d’attente',
-  'staffHome.checkIn.description':
-    'La file et la salle d’attente ne sont pas encore reliées à des données en direct ; là où elles s’affichent, elles sont en lecture seule pour l’accueil. Seuls les administrateurs peuvent les modifier.',
   'staffHome.labOrders.title': 'Demandes d’analyse, saisie des résultats et suivi',
   'staffHome.labOrders.description':
     'Le serveur ne donne pas encore aux comptes du laboratoire l’accès aux demandes. Tant qu’il n’a pas défini sur quelles demandes un technicien peut travailler, la liste de travail, la saisie des résultats et l’avancement des demandes ne peuvent pas être proposés ici.',
@@ -972,11 +965,12 @@ export const fr: PartialMessages = {
   'admin.shifts.empty.filtered': 'Aucune garde ne correspond à ces filtres.',
   'admin.shifts.planner.title': 'Planning hebdomadaire',
   'admin.shifts.planner.description': 'Affectations de toute l’équipe',
-  'admin.shifts.readOnlyNote': 'Une affectation ne peut pas être modifiée sur place. Pour changer ses jours, supprimez-la puis attribuez-la de nouveau.',
+  'admin.shifts.readOnlyNote':
+    'Les jours d’une affectation ne peuvent pas être modifiés ensuite, et une garde supprimée ne peut pas être réattribuée à la même personne avec le même type. Vérifiez les jours avant d’attribuer.',
   'admin.shifts.column.member': 'Membre de l’équipe',
   'admin.shifts.column.actions': 'Actions',
   'admin.shifts.staff.unknown': 'Membre inconnu',
-  'admin.shifts.remove.aria': 'Retirer la garde de {name}',
+  'admin.shifts.remove.aria': 'Retirer la garde de {name} ({kind})',
   'admin.shifts.drawer.new': 'Attribuer une garde',
   'admin.shifts.drawer.description': 'Choisissez la personne et le type de garde, puis les jours.',
   'admin.shifts.cancel': 'Annuler',
@@ -986,8 +980,9 @@ export const fr: PartialMessages = {
   'admin.shifts.field.days': 'Jours',
   'admin.shifts.error.staffRequired': 'Choisissez un membre de l’équipe.',
   'admin.shifts.error.daysRequired': 'Sélectionnez au moins un jour.',
-  'admin.shifts.delete.title': 'Retirer cette garde de {name} ?',
-  'admin.shifts.delete.description': 'Ses autres affectations ne sont pas modifiées.',
+  'admin.shifts.delete.title': 'Retirer la garde de {name} ({kind}) ?',
+  'admin.shifts.delete.description':
+    'Ses autres affectations ne sont pas modifiées. Ce type de garde ne pourra plus lui être attribué dans cet hôpital.',
   'admin.shifts.delete.confirm': 'Retirer la garde',
   'admin.shifts.toast.assigned': 'Garde attribuée à {name}',
   'admin.shifts.toast.removed': 'Garde retirée',

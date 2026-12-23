@@ -4,6 +4,7 @@ import { isolate, isolateLtr } from '@/accessibility/bidi';
 import { Card, Icon, Text } from '@/components';
 import { useDateFormat, useT } from '@/i18n';
 import { useTheme } from '@/theme';
+import { isDeviceTimeZone } from '@/utils/datetime';
 
 import type { HospitalComparison } from './model';
 
@@ -44,6 +45,11 @@ export function ComparisonCard({ hospital, onPress }: ComparisonCardProps) {
           when: formatDateTime(hospital.nextSlot.startsAt, hospital.nextSlot.timezone),
           doctor: isolate(hospital.nextSlot.doctorName),
         });
+  // Hospitals in one list can be in different zones: say whose clock it is.
+  const zoneNote =
+    hospital.nextSlot === null || isDeviceTimeZone(hospital.nextSlot.timezone)
+      ? null
+      : t('appointment.clinicTime');
   const coverage =
     hospital.covered === null
       ? null
@@ -58,6 +64,7 @@ export function ComparisonCard({ hospital, onPress }: ComparisonCardProps) {
     isolate(hospital.name),
     place === null ? null : isolate(place),
     next,
+    zoneNote,
     coverage,
     distance,
     doctors,
@@ -88,6 +95,11 @@ export function ComparisonCard({ hospital, onPress }: ComparisonCardProps) {
           >
             {next}
           </Text>
+          {zoneNote === null ? null : (
+            <Text variant="caption" color="textTertiary">
+              {zoneNote}
+            </Text>
+          )}
           <View style={[styles.meta, { columnGap: theme.space[3], rowGap: theme.space[1] }]}>
             {coverage === null ? null : (
               <Text

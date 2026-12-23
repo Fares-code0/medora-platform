@@ -3,10 +3,23 @@ import { useEffect, useState } from 'react';
 import { ArrowRightLeft } from 'lucide-react';
 
 import { Alert } from '@/components/feedback';
-import { Badge, Button, Modal, Radio, RadioGroup, Textarea } from '@/components/ui';
+import {
+  Badge,
+  Button,
+  Modal,
+  Radio,
+  RadioGroup,
+  SearchInput,
+  Textarea,
+} from '@/components/ui';
+import { useT, type TranslateFn } from '@/i18n';
 
+import type { OversightFailure } from './api/oversight-failure';
 import { eligibleReassignTargets, formatSlot, validateReason } from './oversight';
-import type { OversightAppointment, PlatformDoctor } from './oversight.types';
+import type { OversightAppointment, ReassignTarget } from './oversight.types';
+
+/** Past this many doctors the list gets a name search. */
+const SEARCH_FROM = 8;
 
 /**
  * Move an appointment to another doctor (ADM-05 · UX §3.5).
@@ -17,14 +30,20 @@ import type { OversightAppointment, PlatformDoctor } from './oversight.types';
  * follow-up handed to an endocrinologist is not a reassignment, it is a new
  * clinical problem.
  *
- * A reason is mandatory. Both parties are notified, and only after the
- * service confirms the move: the dialog reports failure here and sends
- * nothing.
+ * A Hospital Admin's list is the hospital's active employments, which carry no
+ * specialty (#309). A doctor whose specialty is not known is still offered, and
+ * labelled as checked on submit; the server refuses a mismatch.
+ *
+ * A reason is mandatory. The patient is notified, and only after the service
+ * confirms the move. Nothing is claimed about the doctors: the server's
+ * `appointment.reassigned` notice does not reach them, so the dialog asks the
+ * administrator to tell them.
  */
 export function ReassignDialog({
   open,
   appointment,
   doctors,
+  ownHospitalOnly = false,
   submitting,
   error,
   onClose,
@@ -32,13 +51,17 @@ export function ReassignDialog({
 }: {
   open: boolean;
   appointment: OversightAppointment | null;
-  doctors: readonly PlatformDoctor[];
+  doctors: readonly ReassignTarget[];
+  /** `doctors` is one hospital's employed doctors, so an empty list says that. */
+  ownHospitalOnly?: boolean;
   submitting: boolean;
-  error: string | null;
+  error: OversightFailure | null;
   onClose: () => void;
   onConfirm: (doctorId: string, reason: string) => void;
 }) {
+  const t = useT();
   const [doctorId, setDoctorId] = useState('');
+  const [query, setQuery] = useState('');
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | undefined>(undefined);
 
@@ -47,6 +70,7 @@ export function ReassignDialog({
   useEffect(() => {
     if (open) {
       setDoctorId('');
+      setQuery('');
       setReason('');
       setReasonError(undefined);
     }
@@ -55,6 +79,11 @@ export function ReassignDialog({
   if (appointment === null) return null;
 
   const targets = eligibleReassignTargets(doctors, appointment);
+  const term = query.trim().toLocaleLowerCase();
+  // The chosen doctor stays in view whatever is typed: it is what will be sent.
+  const shown = targets.filter(
+    (doctor) => doctor.id === doctorId || doctor.name.toLocaleLowerCase().includes(term),
+  );
 
   const submit = () => {
     if (doctorId === '') {
@@ -101,12 +130,31 @@ export function ReassignDialog({
         }}
       >
         {error ? (
-          <Alert variant="error" title="Nothing was changed">
-            {error}
+          <Alert
+            variant="error"
+            title={error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was changed'}
+          >
+            {error.message}
           </Alert>
         ) : null}
 
-        {targets.length === 0 ? (
+        {targets.length > SEARCH_FROM ? (
+          <SearchInput
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onClear={() => setQuery('')}
+            placeholder={t('oversight.reassign.search')}
+            aria-label={t('oversight.reassign.search')}
+          />
+        ) : null}
+
+        {targets.length === 0 && ownHospitalOnly ? (
+          <Alert variant="info" title={t('oversight.reassign.none.title')}>
+            {doctors.some((doctor) => doctor.id !== appointment.doctorId)
+              ? t('oversight.reassign.none.specialty')
+              : t('oversight.reassign.none.alone')}
+          </Alert>
+        ) : targets.length === 0 ? (
           <Alert variant="info" title="No one available to take this">
             No other {appointment.specialty} doctor is available. Try again once the roster changes,
             or cancel administratively and rebook the patient.
@@ -118,16 +166,24 @@ export function ReassignDialog({
             value={doctorId}
             onChange={setDoctorId}
           >
-            {targets.map((doctor) => (
+            {shown.map((doctor) => (
               <Radio
                 key={doctor.id}
                 value={doctor.id}
                 label={doctor.name}
-                description={capacityLine(doctor)}
+                description={capacityLine(doctor, t)}
               />
             ))}
           </RadioGroup>
         )}
+        {targets.length > 0 && shown.length === 0 ? (
+          <p role="status" className="text-body-sm text-text-secondary">
+            {t('oversight.reassign.noMatch')}
+          </p>
+        ) : null}
+        {targets.some((doctor) => doctor.specialty === null) ? (
+          <p className="text-caption text-text-secondary">{t('oversight.reassign.unknownNote')}</p>
+        ) : null}
 
         {targets.length > 0 ? (
           <>
@@ -140,9 +196,8 @@ export function ReassignDialog({
               error={reasonError}
             />
             <div className="flex flex-wrap items-center gap-2 text-caption text-text-secondary">
-              <Badge variant="info">Patient notified</Badge>
-              <Badge variant="info">Both doctors notified</Badge>
-              <span>Sent only once the change is confirmed.</span>
+              <Badge variant="info">{t('oversight.reassign.patientNotified')}</Badge>
+              <span>{t('oversight.reassign.tellDoctors')}</span>
             </div>
           </>
         ) : null}
@@ -156,7 +211,15 @@ export function ReassignDialog({
  * the roster does not carry it — the live API checks it on submit instead,
  * and says so if the doctor is full (FE-10.10).
  */
-function capacityLine(doctor: PlatformDoctor): string {
+function capacityLine(doctor: ReassignTarget, t: TranslateFn): string {
+  if (doctor.specialty === null) {
+    return [
+      ...(doctor.department === null
+        ? []
+        : [t('oversight.reassign.department', { name: doctor.department })]),
+      t('oversight.reassign.checkedOnSubmit'),
+    ].join(' · ');
+  }
   const parts = [doctor.specialty];
   if (doctor.openSlotsToday !== null) {
     parts.push(

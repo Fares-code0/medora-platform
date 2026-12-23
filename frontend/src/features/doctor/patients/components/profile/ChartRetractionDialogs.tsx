@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { failureTitle, writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { ConfirmationDialog, Textarea } from '@/components/ui';
@@ -46,7 +47,7 @@ function failureOf(error: unknown): string {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return 'Nothing was changed. Please try again.';
+  return writeRefusal(error) ?? 'Nothing was changed. Please try again.';
 }
 
 /**
@@ -147,7 +148,7 @@ export function ResolveAlertDialog({
           {...why.field}
         />
         {resolve.isError ? (
-          <Alert variant="error" title="The alert was not resolved">
+          <Alert variant="error" title={failureTitle(resolve.error, 'The alert was not resolved')}>
             {failureOf(resolve.error)}
           </Alert>
         ) : null}
@@ -223,7 +224,7 @@ export function RemoveContactDialog({
           {...why.field}
         />
         {remove.isError ? (
-          <Alert variant="error" title="The contact was not removed">
+          <Alert variant="error" title={failureTitle(remove.error, 'The contact was not removed')}>
             {failureOf(remove.error)}
           </Alert>
         ) : null}
@@ -298,7 +299,7 @@ export function RemoveHistoryEventDialog({
           {...why.field}
         />
         {remove.isError ? (
-          <Alert variant="error" title="The event was not removed">
+          <Alert variant="error" title={failureTitle(remove.error, 'The event was not removed')}>
             {failureOf(remove.error)}
           </Alert>
         ) : null}

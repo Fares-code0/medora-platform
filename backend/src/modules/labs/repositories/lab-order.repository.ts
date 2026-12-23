@@ -629,9 +629,14 @@ export interface SpecimenInput {
  * neither is needed at H — the locum's critical potassium on a colleague's
  * patient is visible to every doctor of H. Still an `AND` operand, never
  * spread (see `whereFor`).
+ *
+ * Asked of the row's own hospital record rather than of its patient (#175):
+ * `lab_orders_hospital_scope_pair_check` and the (record, hospital,
+ * patient) foreign key make the two the same rows, and this way the list
+ * does not read the patient, and the patient's policies, for every row.
  */
 function visibleTo(hospitalId: string): Prisma.LabOrderWhereInput {
-  return { hospitalId, patient: { hospitalMedicalRecords: { some: { hospitalId } } } };
+  return { hospitalId, hospitalMedicalRecord: { is: { hospitalId } } };
 }
 
 /** Whose worklist, at which hospital. */
@@ -655,9 +660,11 @@ function onWorklist(worklist: LabWorklist): Prisma.LabOrderWhereInput {
         OR: [
           { orderedBy: worklist.doctorId },
           {
-            patient: {
-              careAssignments: {
-                some: { doctorId: worklist.doctorId, hospitalId: worklist.hospitalId, revokedAt: null },
+            hospitalMedicalRecord: {
+              is: {
+                assignments: {
+                  some: { doctorId: worklist.doctorId, hospitalId: worklist.hospitalId, revokedAt: null },
+                },
               },
             },
           },

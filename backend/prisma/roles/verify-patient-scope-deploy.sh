@@ -22,6 +22,10 @@
 #     of offending rows (PR-68 duplicate slots). Keep the output inside the environment's access
 #     boundary anyway, and attach it to the run record.
 #   * It never runs migrations. Applying is a separate, approved `db:deploy`.
+#   * TLS (#398): unless OWNER_URL points at localhost, 127.0.0.1, ::1 or a socket directory, it
+#     refuses to connect without PGSSLMODE=verify-full and PGSSLROOTCERT=<PEM CA bundle>, and
+#     refuses a URL that carries TLS parameters (they would override those two). PGSERVICE and
+#     `service` are always refused, and OWNER_URL must be a postgresql:// URL.
 set -euo pipefail
 MODE=${1:-}
 [[ "$MODE" == pre || "$MODE" == post ]] || { echo "usage: $0 pre|post" >&2; exit 2; }
@@ -33,6 +37,8 @@ export PGOPTIONS="-c default_transaction_read_only=on -c statement_timeout=60s -
 psql_q() { psql "$OWNER_URL" -X -qAt -v ON_ERROR_STOP=1 "$@"; }
 # Prisma's DATABASE_URL carries ?schema=public, which psql rejects: drop that one parameter, keep the rest.
 OWNER_URL=$(printf '%s' "$OWNER_URL" | sed -E 's/([?&])schema=[^&]*(&|$)/\1/; s/[?&]$//')
+. "$DIR/../ops/require-verified-tls.sh"
+tls_require_url OWNER_URL "$OWNER_URL"
 # Fail closed: if the database cannot be reached, stop here instead of reporting every migration as PENDING.
 if ! psql_q -c 'SELECT 1' >/dev/null; then echo "FAIL  cannot connect with OWNER_URL (nothing was checked)" >&2; exit 1; fi
 [[ "$(psql_q -c 'SHOW default_transaction_read_only')" == on ]] || { echo 'FAIL  session is not read-only (nothing was checked)' >&2; exit 1; }

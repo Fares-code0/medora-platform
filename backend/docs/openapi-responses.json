@@ -6180,6 +6180,37 @@
       ],
       "type": "object"
     },
+    "PaginatedReassignmentCandidates": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/ReassignmentCandidateView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
     "PaginatedRecordIssues": {
       "additionalProperties": false,
       "properties": {
@@ -6518,7 +6549,8 @@
         "mode": {
           "enum": [
             "general",
-            "personal"
+            "personal",
+            "unified"
           ],
           "type": "string"
         },
@@ -6555,7 +6587,8 @@
         "mode": {
           "enum": [
             "general",
-            "personal"
+            "personal",
+            "unified"
           ],
           "type": "string"
         },
@@ -6592,7 +6625,8 @@
         "mode": {
           "enum": [
             "general",
-            "personal"
+            "personal",
+            "unified"
           ],
           "type": "string"
         },
@@ -8172,6 +8206,37 @@
       ],
       "type": "object"
     },
+    "PlatformAdminItem": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "revokedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "active",
+        "displayName",
+        "revokedAt",
+        "startedAt",
+        "userId"
+      ],
+      "type": "object"
+    },
     "PlatformUserView": {
       "additionalProperties": false,
       "properties": {
@@ -9216,6 +9281,42 @@
         "x-medora-unresolved": "unknown"
       },
       "properties": {},
+      "type": "object"
+    },
+    "ReassignmentCandidateView": {
+      "additionalProperties": false,
+      "properties": {
+        "department": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "doctorId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "department",
+        "displayName",
+        "doctorId"
+      ],
       "type": "object"
     },
     "Record_backupemailnotificationsgeneralsecurityorganizationbrandinglocalizationsmsretentionprivacy_string": {
@@ -10422,6 +10523,37 @@
       ],
       "type": "object"
     },
+    "StaffingPage_PlatformAdminItem": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PlatformAdminItem"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
     "StaffingResult": {
       "additionalProperties": false,
       "properties": {
@@ -11224,6 +11356,12 @@
         "$ref": "#/components/schemas/OversightAppointmentView"
       }
     },
+    "AdminAppointment_reassignmentCandidates": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/PaginatedReassignmentCandidates"
+      }
+    },
     "AdminAppointment_summary": {
       "kind": "json",
       "schema": {
@@ -11801,6 +11939,12 @@
           "departmentId": {
             "type": "string"
           },
+          "hospitalDepartmentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -11823,6 +11967,7 @@
         "required": [
           "capacity",
           "departmentId",
+          "hospitalDepartmentId",
           "id",
           "kind",
           "name",
@@ -12114,6 +12259,12 @@
             "departmentId": {
               "type": "string"
             },
+            "hospitalDepartmentId": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "id": {
               "type": "string"
             },
@@ -12136,6 +12287,7 @@
           "required": [
             "capacity",
             "departmentId",
+            "hospitalDepartmentId",
             "id",
             "kind",
             "name",
@@ -12680,6 +12832,12 @@
           "departmentId": {
             "type": "string"
           },
+          "hospitalDepartmentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "id": {
             "type": "string"
           },
@@ -12702,6 +12860,7 @@
         "required": [
           "capacity",
           "departmentId",
+          "hospitalDepartmentId",
           "id",
           "kind",
           "name",
@@ -14917,6 +15076,12 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/StaffingPage_HospitalEmploymentItem"
+      }
+    },
+    "HospitalStaffing_listPlatformAdmins": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/StaffingPage_PlatformAdminItem"
       }
     },
     "HospitalStaffing_revokeHospitalAdmin": {

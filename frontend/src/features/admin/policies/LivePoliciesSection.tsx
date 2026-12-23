@@ -19,7 +19,9 @@ import { formatDate, useT } from '@/i18n';
 
 import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
+import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
+import type { OwnedSectionProps } from '../rooms/rooms';
 
 import {
   POLICY_LIMITS,
@@ -36,6 +38,13 @@ import {
  * Publish, revise and retire. The server owns the version (it starts at 1 and
  * moves on every edit) and the last-updated stamp, so neither is a field here
  * and neither is ever sent. A revision sends only what changed.
+ *
+ * Policies are hospital-owned (#261, D-02), so the board has two scopes:
+ * - `hospital` (the Hospital Admin workspace): publish, revise and retire the
+ *   hospital's own policies. The server assigns the hospital.
+ * - `platform` (`/admin`): read-only. A Platform Admin may read every
+ *   hospital's policies but every write answers 403, so no write control is
+ *   offered; the hospital filter (`?hospitalId=`) narrows the list.
  */
 
 interface FormState {
@@ -48,20 +57,25 @@ const EMPTY_FORM: FormState = { title: '', category: '', summary: '' };
 
 type FieldErrors = Partial<Record<keyof FormState, string>>;
 
-export function LivePoliciesSection() {
+export function LivePoliciesSection(props: OwnedSectionProps) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
+  const canWrite = props.scope === 'hospital';
+  const [hospitalId, setHospitalId] = useState<string | null>(null);
+  const listKey = policyKeys.filtered(
+    props.scope === 'hospital' ? props.ownHospitalId : hospitalId,
+  );
 
   const query = useQuery({
-    queryKey: policyKeys.list,
-    queryFn: () => service.list(),
+    queryKey: listKey,
+    queryFn: () => service.list(hospitalId === null ? {} : { hospitalId }),
   });
 
   const create = useMutation({
     mutationFn: (draft: NewPolicy) => service.create(draft),
     onSuccess: (row) =>
-      queryClient.setQueryData<readonly LivePolicy[]>(policyKeys.list, (current) => [
+      queryClient.setQueryData<readonly LivePolicy[]>(listKey, (current) => [
         ...(current ?? []),
         row,
       ]),
@@ -70,14 +84,14 @@ export function LivePoliciesSection() {
     mutationFn: ({ id, changes }: { id: string; changes: PolicyChanges }) =>
       service.update(id, changes),
     onSuccess: (row) =>
-      queryClient.setQueryData<readonly LivePolicy[]>(policyKeys.list, (current) =>
+      queryClient.setQueryData<readonly LivePolicy[]>(listKey, (current) =>
         (current ?? []).map((item) => (item.id === row.id ? row : item)),
       ),
   });
   const remove = useMutation({
     mutationFn: (id: string) => service.remove(id),
     onSuccess: (_void, id) =>
-      queryClient.setQueryData<readonly LivePolicy[]>(policyKeys.list, (current) =>
+      queryClient.setQueryData<readonly LivePolicy[]>(listKey, (current) =>
         (current ?? []).filter((item) => item.id !== id),
       ),
   });
@@ -193,12 +207,24 @@ export function LivePoliciesSection() {
     <SectionShell
       slug="policies"
       actions={
-        <Button leadingIcon={Plus} onClick={openCreate}>
-          {t('admin.policies.new')}
-        </Button>
+        canWrite ? (
+          <Button leadingIcon={Plus} onClick={openCreate}>
+            {t('admin.policies.new')}
+          </Button>
+        ) : undefined
       }
       toolbar={
         <>
+          {canWrite ? null : (
+            <PlatformHospitalFilter
+              value={hospitalId}
+              onChange={(next) => {
+                setHospitalId(next);
+                // Categories are the list's own: the next hospital may lack this one.
+                setCategory('all');
+              }}
+            />
+          )}
           <ToolbarGrow>
             <SearchInput
               value={search}
@@ -227,6 +253,11 @@ export function LivePoliciesSection() {
         error={query.error}
         onRetry={() => void query.refetch()}
       >
+        {canWrite ? null : (
+          <p className="mb-4 text-caption text-text-secondary">
+            {t('admin.policies.platformReadOnly')}
+          </p>
+        )}
         {visible.length === 0 ? (
           <p className="rounded-surface border border-dashed border-border px-4 py-10 text-center text-body-sm text-text-secondary">
             {t(
@@ -260,20 +291,24 @@ export function LivePoliciesSection() {
                     {t('admin.policies.updated', { date: formatDate(policy.updatedAt) })}
                   </span>
                 </div>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon={Pencil}
-                  aria-label={t('admin.policies.edit.aria', { title: policy.title })}
-                  onClick={() => openEdit(policy)}
-                />
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon={Trash2}
-                  aria-label={t('admin.policies.retire.aria', { title: policy.title })}
-                  onClick={() => setPendingDelete(policy)}
-                />
+                {canWrite ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leadingIcon={Pencil}
+                      aria-label={t('admin.policies.edit.aria', { title: policy.title })}
+                      onClick={() => openEdit(policy)}
+                    />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leadingIcon={Trash2}
+                      aria-label={t('admin.policies.retire.aria', { title: policy.title })}
+                      onClick={() => setPendingDelete(policy)}
+                    />
+                  </>
+                ) : null}
               </li>
             ))}
           </ul>

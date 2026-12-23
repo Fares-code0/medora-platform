@@ -1,3 +1,4 @@
+import { contextRefusalKey, writeUnconfirmed } from '@/api/write-refusal';
 import { wallClockIn, type MessageKey } from '@/i18n';
 import { isApiError } from '@/types/api';
 
@@ -260,11 +261,16 @@ export function publishRefusal(error: unknown): Refusal {
       // `requireEmployment`: no active clinical employment for this account.
       return { key: 'publishedSlots.error.noEmployment' };
     case 'forbidden':
-      return { key: 'publishedSlots.error.forbidden' };
+      return { key: contextRefusalKey(error) ?? 'publishedSlots.error.forbidden' };
     case 'network':
       return { key: 'publishedSlots.error.network' };
     default:
-      return { key: 'publishedSlots.error.publishGeneric' };
+      // A repeat of the same slots carries the same key, so it is safe.
+      return {
+        key: writeUnconfirmed(error)
+          ? 'publishedSlots.error.unconfirmed'
+          : 'publishedSlots.error.publishGeneric',
+      };
   }
 }
 
@@ -274,8 +280,10 @@ export function withdrawRefusal(error: unknown): MessageKey {
       return 'publishedSlots.error.booked';
     }
     if (error.kind === 'not_found') return 'publishedSlots.error.withdrawNotFound';
-    if (error.kind === 'forbidden') return 'publishedSlots.error.forbidden';
-    if (error.kind === 'network') return 'publishedSlots.error.network';
+    if (error.kind === 'forbidden') {
+      return contextRefusalKey(error) ?? 'publishedSlots.error.forbidden';
+    }
+    if (writeUnconfirmed(error)) return 'ui.refusal.unknownWrite';
   }
   return 'publishedSlots.error.withdrawGeneric';
 }

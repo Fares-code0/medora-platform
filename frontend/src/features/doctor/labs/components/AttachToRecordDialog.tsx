@@ -11,6 +11,7 @@ import {
   type AttachmentTarget,
   type LabReportAttachment,
 } from '@/features/shared-domain/record-attachments';
+import { useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import { abnormalResultCount, type LabTest } from '../model/types';
@@ -48,6 +49,8 @@ export interface AttachToRecordDialogProps {
   onConfirm: (attachable: AttachableReport) => void;
   submitting: boolean;
   errorMessage: string | null;
+  /** The write may have been applied, so the alert must not say it was not. */
+  outcomeUnknown?: boolean;
 }
 
 export function AttachToRecordDialog({
@@ -59,7 +62,9 @@ export function AttachToRecordDialog({
   onConfirm,
   submitting,
   errorMessage,
+  outcomeUnknown = false,
 }: AttachToRecordDialogProps) {
+  const t = useT();
   const [recordId, setRecordId] = useState('');
   const [confirmed, setConfirmed] = useState(false);
 
@@ -137,8 +142,9 @@ export function AttachToRecordDialog({
     >
       <Stack gap={4}>
         {errorMessage !== null ? (
-          <Alert variant="error" critical title="The report was not attached">
-            {errorMessage} Nothing was added to the record.
+          <Alert variant="error" critical title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'The report was not attached'}>
+            {errorMessage}
+            {outcomeUnknown ? null : ' Nothing was added to the record.'}
           </Alert>
         ) : null}
 

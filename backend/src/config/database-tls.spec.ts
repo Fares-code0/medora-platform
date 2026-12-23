@@ -4,6 +4,7 @@ import { createServer, type AddressInfo, type Server, type Socket } from 'node:n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { TLSSocket } from 'node:tls';
+import { inspect } from 'node:util';
 
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -13,7 +14,9 @@ import {
   databaseConnectionTls,
   DatabaseSessionError,
   DatabaseTlsError,
+  databaseScriptConnection,
   prismaCliDatasource,
+  SCRIPT_APP_ENVS,
   prismaCliUrl,
   readCa,
   stripTlsParams,
@@ -21,6 +24,7 @@ import {
   URL_TLS_PARAMS,
   withUtcSession,
 } from './database-tls';
+import { APP_ENVS } from './env.schema';
 
 /**
  * #342 — verified TLS for PostgreSQL. The handshake tests run the real `pg`
@@ -159,6 +163,16 @@ describe('the pg options', () => {
       /needs a network host/,
     );
   });
+
+  it.each(['host=localhost&host=db.example', 'host=db.example&host=db.example', 'host=localhost&%68ost=db.example'])(
+    'verify-full refuses a repeated host parameter: pg would use the last, the check the first (?%s)',
+    (query) => {
+      const url = `postgresql://u:pw-SECRET@localhost/db?${query}`;
+      for (const use of [databaseConnectionTls, prismaCliUrl]) {
+        expect(() => use(env(url, file('trusted-ca.pem')))).toThrow('The database URL must not repeat the host parameter.');
+      }
+    },
+  );
 
   it('disable keeps the URL as-is and sets no ssl (local development and CI)', () => {
     const url = 'postgresql://u:p@localhost:5432/db?schema=public';
@@ -351,6 +365,15 @@ describe('the Prisma CLI (migrations) URL, same policy (#342)', () => {
     expect(new URL(out.shadowDatabaseUrl ?? '').searchParams.get('sslaccept')).toBe('strict');
   });
 
+  it('refuses an APP_ENV the application would reject, and allows none (npm ci, the image build)', () => {
+    for (const APP_ENV of ['Production', 'production ', 'prod', '']) {
+      expect(() => prismaCliDatasource({ APP_ENV, DATABASE_URL: 'postgresql://u:p@localhost/x' })).toThrow(/APP_ENV must be one of/);
+      // `prisma generate` has no database URL; it is refused as well.
+      expect(() => prismaCliDatasource({ APP_ENV })).toThrow(DatabaseTlsError);
+    }
+    expect(prismaCliDatasource({})).toEqual({});
+  });
+
   it('refuses an unknown DATABASE_SSL_MODE in any environment', () => {
     expect(() => prismaCliDatasource({ DATABASE_URL: 'postgresql://u:p@db/x', DATABASE_SSL_MODE: 'prefer' })).toThrow(
       /must be one of disable, verify-full/,
@@ -422,4 +445,71 @@ describe('the Prisma CLI session runs in UTC (G-9)', () => {
       }
     }
   });
+});
+
+describe('standalone scripts (#395)', () => {
+  const URL_ = 'postgresql://u:pw-SECRET@localhost/x?schema=public';
+
+  it.each([
+    ['production', { APP_ENV: 'production' }],
+    ['staging', { APP_ENV: 'staging' }],
+    ['production (NODE_ENV)', { NODE_ENV: 'production' }],
+    ['production (NODE_ENV)', { NODE_ENV: 'production', APP_ENV: 'development' }],
+  ])('%s refuses each missing part of the policy, secret-free (%j)', (where, env) => {
+    const refusal = (vars: Record<string, string>, url = URL_): string => {
+      try {
+        databaseScriptConnection({ ...env, ...vars }, url, 'SOME_URL');
+      } catch (error) {
+        expect(error).toBeInstanceOf(DatabaseTlsError);
+        expect(String(error)).not.toContain('pw-SECRET');
+        return String(error);
+      }
+      throw new Error('accepted');
+    };
+    expect(refusal({})).toContain(`DATABASE_SSL_MODE must be verify-full in ${where}`);
+    expect(refusal({ DATABASE_SSL_MODE: 'disable' })).toContain('must be verify-full');
+    expect(refusal({ DATABASE_SSL_MODE: 'require' })).toContain('must be one of');
+    expect(refusal({ DATABASE_SSL_MODE: 'verify-full' })).toContain('DATABASE_SSL_CA_FILE is required');
+    expect(refusal({ DATABASE_SSL_MODE: 'verify-full', DATABASE_SSL_CA_FILE: file('none.pem') })).toContain('ENOENT');
+    expect(
+      refusal({ DATABASE_SSL_MODE: 'verify-full', DATABASE_SSL_CA_FILE: file('trusted-ca.pem') }, `${URL_}&sslmode=no-verify`),
+    ).toContain('SOME_URL must not carry TLS parameters (sslmode)');
+  });
+
+  it('knows the application\'s environments and refuses any other name', () => {
+    expect(SCRIPT_APP_ENVS).toEqual([...APP_ENVS]);
+    for (const APP_ENV of ['Production', 'production ', 'prod', '']) {
+      expect(() => databaseScriptConnection({ APP_ENV }, URL_)).toThrow(/APP_ENV must be one of/);
+    }
+  });
+
+  it('a URL that does not parse is refused without its password, in the message or in any property', () => {
+    let caught: unknown;
+    try {
+      databaseScriptConnection(
+        { APP_ENV: 'production', DATABASE_SSL_MODE: 'verify-full', DATABASE_SSL_CA_FILE: file('trusted-ca.pem') },
+        'postgresql://u:pw/SEC#RET@localhost/x',
+      );
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(DatabaseTlsError);
+    expect(inspect(caught, { depth: null, showHidden: true })).not.toContain('SEC');
+  });
+
+  it('with the policy met returns exactly what the application uses', () => {
+    const tls = databaseScriptConnection(
+      { APP_ENV: 'production', DATABASE_SSL_MODE: 'verify-full', DATABASE_SSL_CA_FILE: file('trusted-ca.pem') },
+      URL_,
+    );
+    expect(tls.connectionString).toBe(URL_);
+    expect(tls.ssl).toMatchObject({ rejectUnauthorized: true, ca: expect.stringContaining('BEGIN CERTIFICATE') as string });
+  });
+
+  it.each([{}, { APP_ENV: 'development' }, { APP_ENV: 'test', NODE_ENV: 'test', DATABASE_SSL_MODE: 'disable' }])(
+    'elsewhere the URL is used as before (%j)',
+    (env) => {
+      expect(databaseScriptConnection(env, `${URL_}&sslmode=disable`)).toEqual({ connectionString: `${URL_}&sslmode=disable` });
+    },
+  );
 });

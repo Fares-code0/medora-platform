@@ -197,6 +197,50 @@ describe('the request screen', () => {
     await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
     expect(send.mock.calls[1]?.[2]).toBe(send.mock.calls[0]?.[2]);
   });
+
+  it('treats an attempt the server already applied as sent (409 idempotency_request_committed)', async () => {
+    jest
+      .spyOn(appointmentService, 'requestReschedule')
+      .mockRejectedValue(conflict('idempotency_request_committed'));
+    const view = setup([slot('SL-2', 48)]);
+
+    fireEvent.press(await view.findByTestId('reschedule-slot-SL-2'));
+    await act(async () => {
+      fireEvent.press(view.getByTestId('reschedule-submit'));
+    });
+
+    await waitFor(() => expect(view.nav.goBack).toHaveBeenCalled());
+    expect(view.queryByTestId('reschedule-failure')).toBeNull();
+  });
+
+  it('keeps the key while the first attempt is still being processed', async () => {
+    const send = jest
+      .spyOn(appointmentService, 'requestReschedule')
+      .mockRejectedValueOnce(conflict('idempotency_request_in_progress'))
+      .mockResolvedValueOnce(request());
+    const view = setup([slot('SL-2', 48)]);
+
+    fireEvent.press(await view.findByTestId('reschedule-slot-SL-2'));
+    await act(async () => {
+      fireEvent.press(view.getByTestId('reschedule-submit'));
+    });
+    expect(await view.findByText(/still being processed/)).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(view.getByTestId('reschedule-submit'));
+    });
+
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1]?.[2]).toBe(send.mock.calls[0]?.[2]);
+  });
+
+  it("says the times are the hospital's when the phone is in another zone (#41)", async () => {
+    const zone = 'Pacific/Kiritimati';
+    const view = setup(
+      [slot('SL-2', 48, { ...HOSPITAL, timezone: zone })],
+      detail({ clinicTimezone: zone, hospital: { ...HOSPITAL, timezone: zone } }),
+    );
+    expect(await view.findByTestId('reschedule-zone')).toBeTruthy();
+  });
 });
 
 describe('status on the appointment detail', () => {

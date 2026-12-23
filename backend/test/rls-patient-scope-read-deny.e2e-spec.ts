@@ -34,6 +34,7 @@ import { contextStatement, installContextKey } from './support/context-key';
 import { closeThenDrop, createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import type { TenantScope } from '../src/shared/database';
+import { CLUSTER_ROLE_LOCK_TIMEOUT_MS } from './support/cluster-role-window';
 
 const SHARED_URL = process.env['DATABASE_URL'] ?? '';
 // The suite runs in a throwaway database of its own (created in beforeAll):
@@ -812,7 +813,8 @@ beforeAll(async () => {
   ).rows[0]?.id as string;
 
   pool = new Pool({ connectionString: runtimeUrl(), max: 1 });
-}, 120_000);
+  // createIsolatedDatabase may first wait for the cluster-role lock (#257).
+}, 120_000 + CLUSTER_ROLE_LOCK_TIMEOUT_MS);
 
 afterAll(async () => {
   await pool?.end();

@@ -302,3 +302,30 @@ These practices supplement the repository scope, authorization, branch, and qual
 - Give each subagent a bounded question, the exact paths or subsystem to inspect, an explicit read-only or implementation scope, and a required concise evidence-based output. Do not ask multiple agents to scan the whole repository or duplicate the same investigation.
 - The lead agent remains responsible for reconciling findings, checking cross-tree effects, deciding which tests to run, and reporting what was actually verified. A subagent's recommendation is not proof that a test passed.
 - Do not add project-wide Claude settings, MCP servers, permissions, hooks, or model overrides as part of ordinary task work. Such configuration changes require a separately approved proposal and must be reviewed for security and team impact.
+
+## Merge policy (owner decision, 2026-12-23)
+
+> No PR may be merged while applicable CI checks are failing or pending, or
+> without independent review.
+
+- Authors cannot independently approve their own changes.
+- Required review findings must be resolved before merging.
+- AI-agent review is supplementary and does not replace independent human
+  approval.
+- Successful local tests do not replace applicable GitHub CI checks.
+- A successful rerun must not conceal an unresolved flaky test. Record it in an
+  issue first.
+
+**This is policy, not enforcement.** GitHub does not block a merge that breaks
+it: `main` has no branch protection or ruleset, and the `CI` check is not
+required. The owner deferred protection on 2026-12-22 until independent
+reviewers are available, and GitHub requires a plan upgrade for it on a private
+repository (#315). Until then, whoever merges checks `CI` and the review by
+hand.
+
+"Applicable" means every check the pull request triggers. `CI` in
+`.github/workflows/ci.yml` aggregates them, the restricted-runtime-role suite
+(#136) included; a suite the path filter skipped does not apply.
+
+The repository was verified **private** on 2026-12-22. This replaces the
+"Visibility" item under "Verified repository state (2026-12-12)".

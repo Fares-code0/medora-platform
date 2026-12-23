@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, CalendarClock, Check, X } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 
+import { failureTitle, writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
@@ -160,7 +161,7 @@ function refusalMessage(
         : t('rescheduleRequests.error.notPending');
     }
   }
-  return t('rescheduleRequests.error.generic');
+  return writeRefusal(error) ?? t('rescheduleRequests.error.generic');
 }
 
 function patientLabel(
@@ -255,7 +256,7 @@ export function RescheduleRequestsPage({
           }
           toast({
             variant: 'error',
-            title: t('rescheduleRequests.toast.failed'),
+            title: failureTitle(error, t('rescheduleRequests.toast.failed')),
             description: refusalMessage(t, error, workspace),
           });
         },

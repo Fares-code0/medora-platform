@@ -1012,9 +1012,14 @@ export class RecordRepository {
  * Row-Level Security also has it. `PatientScopeService.reachAt` gates the
  * patient by the same hospital, so the list and the single-record paths
  * agree.
+ *
+ * Asked of the row's own hospital record rather than of its patient (#175):
+ * `medical_records_hospital_scope_pair_check` and the (record, hospital,
+ * patient) foreign key make the two the same rows, and this way the list
+ * does not read the patient, and the patient's policies, for every row.
  */
 function careScope(hospitalId: string): Prisma.MedicalRecordWhereInput {
-  return { hospitalId, patient: { hospitalMedicalRecords: { some: { hospitalId } } } };
+  return { hospitalId, hospitalMedicalRecord: { is: { hospitalId } } };
 }
 
 /** Whose worklist, at which hospital. */
@@ -1035,9 +1040,11 @@ function worklistScope(worklist: Worklist): Prisma.MedicalRecordWhereInput {
     AND: [
       careScope(worklist.hospitalId),
       {
-        patient: {
-          careAssignments: {
-            some: { doctorId: worklist.doctorId, hospitalId: worklist.hospitalId, revokedAt: null },
+        hospitalMedicalRecord: {
+          is: {
+            assignments: {
+              some: { doctorId: worklist.doctorId, hospitalId: worklist.hospitalId, revokedAt: null },
+            },
           },
         },
       },

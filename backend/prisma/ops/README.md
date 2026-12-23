@@ -10,6 +10,7 @@ are in [`docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md`](../../../docs/multi-hos
 | `catalog-fingerprint.sql` | One line per object class (count + md5) or, with `-v detail=1`, one line per object; comparable across PostgreSQL 16 → 19 | No |
 | `row-fingerprint.sql` | Per table / leaf partition: row count and content md5 (UTC rendering) | No |
 | `restore-drill.sh` | `pg_dump -Fc` → new database → `pg_restore --exit-on-error` under `PGTZ=UTC` → fingerprints compared → preflight | Creates the destination database only |
+| `require-verified-tls.sh` | Sourced by `restore-drill.sh` and `../roles/verify-patient-scope-deploy.sh`: refuses a remote target without verified TLS (#398) | No |
 
 ## preflight.sql
 
@@ -97,5 +98,13 @@ drops and recreates) `DST_DB`. Use client binaries of the newest server
 involved (dumping 16 for a restore into 19: use 19's `pg_dump`). Everything it
 produced (dump, TOC, fingerprints, diffs, preflight output, `drill.log`) is in
 `OUT`. Exit 0 only if restore, both fingerprints and preflight passed.
+
+Every `SRC_HOST`/`DST_HOST` other than `localhost`, `127.0.0.1`, `::1` or a
+socket directory is refused, before connecting, unless
+`PGSSLMODE=verify-full` and `PGSSLROOTCERT=<PEM CA bundle>` are exported. Both
+apply to both sides, so with a remote source reach a local destination that has
+no TLS by its socket directory (`DST_HOST=/var/run/postgresql`). `PGSERVICE` is
+refused, and `PREFLIGHT_ARGS` may only hold `-v name=value`.
+
 The dump contains every row, including `app_rls_private.context_key` (the
 tenant-context signing key) once installed: store and transfer it encrypted.

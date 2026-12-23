@@ -12,6 +12,7 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 
+import { failureTitle, writeUnconfirmed } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { ExportButton, StatusBadge } from '@/components/patterns';
 import { Avatar, Button, ConfirmationDialog, DataTable, type DataTableColumn, Dropdown, type MenuEntry, SearchInput, Select, Tabs } from '@/components/ui';
@@ -132,6 +133,8 @@ export function DoctorsSection() {
   const [reactivating, setReactivating] = useState<DoctorRecord | null>(null);
   const [resetting, setResetting] = useState<DoctorRecord | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  /** Whether that failure may have been applied all the same. */
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
 
   const actor = user?.name ?? 'Administrator';
   const now = Date.now();
@@ -149,6 +152,10 @@ export function DoctorsSection() {
   );
 
   const failureMessage = adminRefusal;
+  const failAction = (error: unknown) => {
+    setActionError(failureMessage(error));
+    setOutcomeUnknown(writeUnconfirmed(error));
+  };
 
   /* ── Actions ────────────────────────────────────────────────── */
 
@@ -164,10 +171,10 @@ export function DoctorsSection() {
           toast({
             variant: 'success',
             title: `${doctor.name} suspended`,
-            description: 'Their upcoming appointments still need reassigning.',
+            description: 'Any upcoming appointments still need reassigning.',
           });
         },
-        onError: (error) => setActionError(failureMessage(error)),
+        onError: failAction,
       },
     );
   };
@@ -210,7 +217,7 @@ export function DoctorsSection() {
         },
         onError: (error) => {
           setResetting(null);
-          toast({ variant: 'error', title: 'Nothing was sent', description: failureMessage(error) });
+          toast({ variant: 'error', title: failureTitle(error, 'Nothing was sent'), description: failureMessage(error) });
         },
       },
     );
@@ -229,7 +236,7 @@ export function DoctorsSection() {
             description: `${email} can now complete onboarding.`,
           });
         },
-        onError: (error) => setActionError(failureMessage(error)),
+        onError: failAction,
       },
     );
   };
@@ -595,6 +602,7 @@ export function DoctorsSection() {
         }
         submitting={suspend.isPending}
         error={actionError}
+        outcomeUnknown={outcomeUnknown}
         onClose={() => {
           setSuspending(null);
           setActionError(null);

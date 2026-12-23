@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Coffee } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
+import { Alert } from '@/components/feedback';
 import { Button, Input, Switch } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 import { cn } from '@/utils/cn';
@@ -11,6 +12,7 @@ import { cn } from '@/utils/cn';
 import { AsyncSection, Panel } from '../components/primitives';
 import { SectionShell } from '../components/SectionShell';
 import { adminRefusal } from '../refusal';
+import type { OwnedSectionProps } from '../rooms/rooms';
 
 import {
   BREAK_LABEL_MAX,
@@ -18,6 +20,7 @@ import {
   httpScheduleService as service,
   sameDay,
   scheduleKeys,
+  UNSET_WEEK,
   type DayProblem,
   type Weekday,
   type WorkingDay,
@@ -32,6 +35,11 @@ import {
  * re-reads the week, replaces only this day's row and sends all seven, so
  * another administrator's change to the other six days is not undone by a
  * stale copy; a failed save re-reads the week instead of guessing.
+ *
+ * Whose week it is (#261, D-261-06) is the server's decision from the caller,
+ * not something this screen sends: a Hospital Admin reads and saves their own
+ * hospital's (the platform default until the first save), a Platform Admin
+ * the platform-wide default. `scope` only words that.
  */
 
 const DAY_KEY: Record<Weekday, MessageKey> = {
@@ -59,13 +67,15 @@ function without<T>(
   return copy;
 }
 
-export function LiveScheduleSection() {
+export function LiveScheduleSection(props: OwnedSectionProps) {
+  const { scope } = props;
+  const weekKey = scheduleKeys.week(props.scope === 'hospital' ? props.ownHospitalId : null);
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const query = useQuery({
-    queryKey: scheduleKeys.week,
+    queryKey: weekKey,
     queryFn: () => service.list(),
   });
 
@@ -78,7 +88,8 @@ export function LiveScheduleSection() {
     mutationFn: async (draft: WorkingDay) => {
       // Read-modify-write: the other six rows come from the server as it is
       // now, not from what this screen loaded earlier.
-      const latest = await service.list();
+      const stored = await service.list();
+      const latest = stored.length === 0 ? UNSET_WEEK : stored;
       return service.replace(latest.map((row) => (row.day === draft.day ? draft : row)));
     },
   });
@@ -106,7 +117,7 @@ export function LiveScheduleSection() {
     }
     save.mutate(next, {
       onSuccess: (week) => {
-        queryClient.setQueryData(scheduleKeys.week, week);
+        queryClient.setQueryData(weekKey, week);
         discard(draft.day);
         toast({
           variant: 'success',
@@ -126,6 +137,8 @@ export function LiveScheduleSection() {
     });
   };
 
+  const unset = query.data?.length === 0;
+
   return (
     <SectionShell slug="schedule">
       <AsyncSection
@@ -134,12 +147,24 @@ export function LiveScheduleSection() {
         error={query.error}
         onRetry={() => void query.refetch()}
       >
+        <p className="mb-4 text-caption text-text-secondary">
+          {t(
+            scope === 'hospital'
+              ? 'admin.schedule.scope.hospital'
+              : 'admin.schedule.scope.platform',
+          )}
+        </p>
+        {unset ? (
+          <Alert variant="info" title={t('admin.schedule.unset.title')} className="mb-4">
+            {t('admin.schedule.unset.body')}
+          </Alert>
+        ) : null}
         <Panel
           title={t('admin.schedule.panel.title')}
           description={t('admin.schedule.panel.description')}
         >
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
-            {(query.data ?? []).map((row) => {
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+            {(unset ? UNSET_WEEK : (query.data ?? [])).map((row) => {
               const draft = drafts[row.day];
               const shown = draft ?? row;
               const dirty = draft !== undefined && !sameDay(draft, row);
@@ -198,7 +223,7 @@ export function LiveScheduleSection() {
                     </>
                   ) : (
                     <span className="text-caption text-text-secondary">
-                      {t('admin.schedule.closed')}
+                      {t(unset ? 'admin.schedule.unset.day' : 'admin.schedule.closed')}
                     </span>
                   )}
                   {problem === undefined ? null : (

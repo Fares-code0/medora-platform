@@ -5,6 +5,7 @@ import { ArrowLeft, SendHorizontal, SquarePen, UserRoundSearch } from 'lucide-re
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { isNotConnected } from '@/api/http';
+import { writeFailure } from '@/api/write-refusal';
 import { EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer } from '@/components/layout';
 import { SearchBar } from '@/components/patterns';
@@ -64,8 +65,7 @@ const ROLE_KEYS: Readonly<Record<ContactRole, MessageKey>> = {
 
 function messageOf(t: TranslateFn, error: unknown): string {
   if (isNotConnected(error)) return t('newMessage.error.notConnected');
-  if (error instanceof Error && error.message !== '') return error.message;
-  return t('newMessage.error.notSent');
+  return writeFailure(error, t('newMessage.error.notSent'));
 }
 
 type Recipient =
@@ -311,6 +311,11 @@ function ComposeStep({ recipient, onChangeRecipient }: ComposeStepProps) {
    * second copy, and never opens a second thread.
    */
   const opened = useRef<{ conversationId: string; attempts: number } | null>(null);
+  /**
+   * The `Idempotency-Key` of the body being sent (ADR-014). A retry of the
+   * same body reuses it; an edited body is another request and gets its own.
+   */
+  const intent = useRef<{ body: string; key: string } | null>(null);
 
   /*
    * Whether this page is still on screen when the send settles. The sidebar,
@@ -339,6 +344,8 @@ function ComposeStep({ recipient, onChangeRecipient }: ComposeStepProps) {
     setSubmitError(null);
 
     const prior = opened.current;
+    if (intent.current?.body !== body) intent.current = { body, key: crypto.randomUUID() };
+    const idempotencyKey = intent.current.key;
     const thread =
       prior !== null
         ? Promise.resolve(prior.conversationId)
@@ -350,7 +357,7 @@ function ComposeStep({ recipient, onChangeRecipient }: ComposeStepProps) {
       .then(async (conversationId) => {
         const attempt = prior?.attempts ?? 0;
         opened.current = { conversationId, attempts: attempt + 1 };
-        await messagingService.sendMessage({ conversationId, body, attempt });
+        await messagingService.sendMessage({ conversationId, body, attempt, idempotencyKey });
         return conversationId;
       })
       .then(

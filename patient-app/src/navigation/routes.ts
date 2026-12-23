@@ -243,9 +243,10 @@ export type RootStackParamList = {
    * `startsAt` is a *request* to start on that time, not a selection
    * (G-09). The flow re-reads the day from the server and pre-selects
    * only if the slot is still offered — a preview is a moment old and
-   * somebody else may have taken it.
+   * somebody else may have taken it. `hospitalId` is where that time was
+   * offered: a doctor can have the same time free at two hospitals.
    */
-  Booking: { doctorId?: string; startsAt?: string };
+  Booking: { doctorId?: string; startsAt?: string; hospitalId?: string };
 };
 
 declare global {

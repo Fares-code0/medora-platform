@@ -2,7 +2,8 @@
 
 export interface PatientAiConversationCreated {
   readonly id: string;
-  readonly mode: 'general' | 'personal';
+  /** `unified` for Medora AI threads; `general` / `personal` for threads opened before 2026-12-12. */
+  readonly mode: 'general' | 'personal' | 'unified';
   readonly createdAt: string;
   readonly title: string;
 }

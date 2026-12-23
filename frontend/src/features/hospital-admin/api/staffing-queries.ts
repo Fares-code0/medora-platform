@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { useCan } from '@/app/providers';
 import { useInvalidateAdminScope } from '@/hooks/useAdminScope';
 import { isApiError, type ApiError } from '@/types/api';
 
@@ -39,12 +40,14 @@ export const staffingKeys = {
       query.q ?? '',
       query.page,
     ] as const,
+  directory: (hospitalId: string) =>
+    [...hospitalAdminKeys.hospital(hospitalId), 'staffing', 'directory'] as const,
   departmentOptions: (hospitalId: string) =>
     [...hospitalAdminKeys.hospital(hospitalId), 'staffing', 'department-options'] as const,
 };
 
 /** The refusal a write gets when the session holds no hospital any more. */
-function noHospitalScope(): ApiError & Error {
+export function noHospitalScope(): ApiError & Error {
   const error: ApiError = { kind: 'forbidden', code: 'hospital_scope_required' };
   return Object.assign(new Error('API error: forbidden'), error);
 }
@@ -93,6 +96,59 @@ export function useStaffingRoster(kind: RosterKind, query: RosterQuery, enabled 
   });
   useRecheckScopeOnForbidden(roster.error);
   return roster;
+}
+
+/** A person the shift planner can name; see {@link useHospitalShiftStaff}. */
+export interface HospitalShiftStaffMember {
+  readonly id: string;
+  readonly name: string;
+  readonly assignable: boolean;
+}
+
+/**
+ * This hospital's staff, for the shift planner (#261): every affiliation,
+ * one entry per staff member. `assignable` is true for a person with an
+ * active affiliation, the only kind the server accepts on a new shift.
+ *
+ * The route needs `roles.manage`. Without it nothing is requested and the
+ * problem is `forbidden`, as it is when the read is refused; any other failure
+ * is `failed` and can be retried. Under the `staffing` key, so a staffing
+ * write re-reads it.
+ */
+export function useHospitalShiftStaff(): {
+  readonly members: readonly HospitalShiftStaffMember[] | undefined;
+  readonly problem: 'forbidden' | 'failed' | null;
+  readonly retry: () => void;
+} {
+  const can = useCan();
+  const allowed = can('roles.manage');
+  const hospital = useScopedHospital();
+  const hospitalId = hospital?.id ?? '';
+  const query = useQuery({
+    queryKey: staffingKeys.directory(hospitalId),
+    queryFn: ({ signal }) => hospitalStaffingService.listAllAffiliations(hospitalId, signal),
+    enabled: allowed && hospitalId !== '',
+    retry: false,
+  });
+  useRecheckScopeOnForbidden(query.error);
+
+  const retry = () => void query.refetch();
+  if (!allowed) return { members: undefined, problem: 'forbidden', retry: () => undefined };
+  if (query.data === undefined) {
+    const problem = !query.isError ? null : isForbidden(query.error) ? 'forbidden' : 'failed';
+    return { members: undefined, problem, retry };
+  }
+
+  const byStaff = new Map<string, HospitalShiftStaffMember>();
+  for (const entry of query.data) {
+    const known = byStaff.get(entry.subjectId);
+    byStaff.set(entry.subjectId, {
+      id: entry.subjectId,
+      name: known?.name ?? entry.displayName,
+      assignable: (known?.assignable ?? false) || entry.active,
+    });
+  }
+  return { members: [...byStaff.values()], problem: null, retry };
 }
 
 /**

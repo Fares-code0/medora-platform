@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { CalendarClock, Timer } from 'lucide-react';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { Button, ConfirmationDialog, Input, Select } from '@/components/ui';
@@ -199,7 +200,7 @@ function AvailabilityEditor({ saved }: { readonly saved: WeeklyAvailability }) {
       toast({
         variant: 'error',
         title: "Couldn't save your working hours",
-        description: 'Nothing was saved. Please try again.',
+        description: writeRefusal(error) ?? 'Nothing was saved. Please try again.',
       });
     }
   }

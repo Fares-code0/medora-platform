@@ -10,7 +10,7 @@ import { abortAllAiTurns } from '@/api/ai-turns';
 import { apiClient } from '@/api/client';
 import { patientAiEndpoints } from '@/api/endpoints/patient-ai';
 import { clearPhiCache } from '@/api/query-client';
-import { getDraft } from '@/drafts/draft-store';
+import { clearAllDrafts, getDraft } from '@/drafts/draft-store';
 import * as consent from '@/features/auth/consent';
 import { patientLinkService } from '@/features/patient-link/service';
 import { ar, en } from '@/i18n/messages';
@@ -1403,5 +1403,287 @@ describe('opening the assistant again resolves again', () => {
     });
     await waitFor(() => expect(get).toHaveBeenCalledWith('Y'));
     expect(get).not.toHaveBeenCalledWith('X');
+  });
+});
+
+/**
+ * What happens to the patient's words, and to a half-written reply, when a
+ * turn does not end normally (issue #127, the patient's half).
+ */
+describe('a turn that does not finish', () => {
+  const text = (value: string): AiTurnEvent => ({ type: 'delta', text: value });
+
+  /** A reply that yields `first` and then hangs until it is aborted. */
+  function stalled(first: AiTurnEvent[] = []) {
+    const seen: { signal?: AbortSignal } = {};
+    jest.spyOn(aiService, 'createConversation').mockResolvedValue(summary('c1'));
+    const send = jest
+      .spyOn(aiService, 'sendMessage')
+      .mockImplementation(async function* (_id, _content, signal) {
+        seen.signal = signal;
+        for (const event of first) yield event;
+        await new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve()));
+      });
+    return { seen, send };
+  }
+
+  it('gives the typed text back when the assistant is off (503)', async () => {
+    jest.spyOn(aiService, 'createConversation').mockRejectedValue(unavailable503());
+    renderWithProviders(chat());
+    typeAndSend('A long question');
+    expect(await screen.findByTestId('ai-unavailable')).toBeTruthy();
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('A long question');
+  });
+
+  it('gives the typed text back on 409 patient_not_linked', async () => {
+    jest.spyOn(aiService, 'createConversation').mockRejectedValue(notLinked409());
+    renderWithProviders(chat());
+    typeAndSend('When is my visit?');
+    expect(await screen.findByTestId('not-linked-notice')).toBeTruthy();
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('When is my visit?');
+  });
+
+  it('does not call a limiter outage "no assistant": it waits and can be retried', async () => {
+    const create = jest
+      .spyOn(aiService, 'createConversation')
+      .mockRejectedValueOnce(
+        Object.assign(new Error('x'), {
+          kind: 'server',
+          status: 503,
+          code: 'rate_limit_unavailable',
+          ref: 'r',
+          retryAfterSeconds: 1,
+        }),
+      )
+      .mockResolvedValue(summary('c1'));
+    jest.spyOn(aiService, 'sendMessage').mockReturnValue(stream([text('Here.'), done()]));
+    renderWithProviders(chat());
+    typeAndSend('one');
+
+    expect(
+      await screen.findByText(
+        'This cannot be done just now. Nothing was changed — try again in 1s.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByTestId('ai-unavailable')).toBeNull();
+    const retryDisabled = () =>
+      screen.getByTestId('ai-chat-retry').props.accessibilityState?.disabled === true;
+    expect(retryDisabled()).toBe(true);
+    await waitFor(() => expect(retryDisabled()).toBe(false), { timeout: 3000 });
+    fireEvent.press(screen.getByTestId('ai-chat-retry'));
+    expect(await screen.findByText('Here.')).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads a done frame it cannot parse as a failed turn, not a finished one', async () => {
+    for (const bad of ['{"messageId":', '{"status":7}']) {
+      jest.spyOn(apiClient, 'openStream').mockResolvedValue({
+        body: null,
+        text: () =>
+          Promise.resolve(`event: delta\ndata: {"text":"A"}\n\nevent: done\ndata: ${bad}\n\n`),
+      } as unknown as Response);
+      const events: AiTurnEvent[] = [];
+      for await (const e of patientAiEndpoints.sendMessage('c1', 'hi')) events.push(e);
+      expect(events.at(-1)).toMatchObject({ type: 'done', status: 'ERROR' });
+    }
+  });
+
+  it('marks a reply cut off half-way as unfinished, and does not call the question unsent', async () => {
+    jest.spyOn(aiService, 'createConversation').mockResolvedValue(summary('c1'));
+    jest.spyOn(aiService, 'sendMessage').mockReturnValue(stream([text('Take it with')]));
+    renderWithProviders(chat());
+    typeAndSend('one');
+
+    expect(await screen.findByTestId('ai-chat-retry')).toBeTruthy();
+    expect(screen.getByText('This reply was not finished.')).toBeTruthy();
+    expect(screen.queryByTestId('ai-message-failed')).toBeNull();
+  });
+
+  it('shows a stored stopped or failed reply as unfinished when it is opened again', async () => {
+    jest.spyOn(apiClient, 'get').mockResolvedValue({
+      data: {
+        id: 'c1',
+        mode: 'general',
+        createdAt: NOW,
+        title: null,
+        messages: [
+          { id: 'm0', role: 'user', content: 'Q', createdAt: NOW },
+          { id: 'm1', role: 'assistant', content: 'Take it', createdAt: NOW, status: 'stopped' },
+          { id: 'm2', role: 'user', content: 'Q2', createdAt: NOW },
+          { id: 'm3', role: 'assistant', content: '', createdAt: NOW, status: 'error', error: 'x' },
+          { id: 'm4', role: 'user', content: 'Q3', createdAt: NOW },
+          { id: 'm5', role: 'assistant', content: 'Whole.', createdAt: NOW, status: 'complete' },
+        ],
+      },
+    });
+    jest.spyOn(aiService, 'getConversation').mockImplementation(httpAiService.getConversation);
+    renderWithProviders(chat({ conversationId: 'c1' }));
+
+    expect(await screen.findByText('Take it')).toBeTruthy();
+    expect(screen.getAllByText('This reply was not finished.')).toHaveLength(2);
+    expect(screen.getByLabelText(/Take it.*This reply was not finished/)).toBeTruthy();
+    expect(screen.queryByLabelText(/Whole.*not finished/)).toBeNull();
+  });
+
+  it('Stop ends the reply, keeps the question and what was written, and frees the composer', async () => {
+    const { seen, send } = stalled([text('Part of')]);
+    renderWithProviders(chat());
+    expect(screen.queryByTestId('ai-chat-stop')).toBeNull();
+    typeAndSend('one');
+    expect(await screen.findByText('Part of')).toBeTruthy();
+
+    const stop = screen.getByTestId('ai-chat-stop');
+    expect(stop.props.accessibilityLabel).toBe('Stop reply');
+    await act(async () => {
+      fireEvent.press(stop);
+    });
+
+    expect(seen.signal?.aborted).toBe(true);
+    expect(screen.getByText('one')).toBeTruthy();
+    expect(screen.getByText('Part of')).toBeTruthy();
+    expect(screen.getByText('This reply was not finished.')).toBeTruthy();
+    expect(screen.queryByTestId('ai-typing')).toBeNull();
+    expect(screen.queryByTestId('ai-chat-stop')).toBeNull();
+    expect(screen.getByTestId('ai-composer-input').props.editable).toBe(true);
+    // The question was sent, so it is not put back to be sent twice.
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('');
+
+    send.mockReturnValueOnce(stream([text('Next.'), done()]));
+    typeAndSend('two');
+    expect(await screen.findByText('Next.')).toBeTruthy();
+  });
+
+  it('leaves the cached transcript stale, so opening it again shows the new turn', async () => {
+    jest
+      .spyOn(aiService, 'getConversation')
+      .mockResolvedValue(detail('c1', 'general', [asked('c1', 'Old')]));
+    jest.spyOn(aiService, 'sendMessage').mockReturnValue(stream([text('Fresh.'), done()]));
+    const view = renderWithProviders(chat({ conversationId: 'c1' }));
+    await screen.findByText('Old');
+    typeAndSend('new');
+    expect(await screen.findByText('Fresh.')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        view.queryClient.getQueryState(['ai-conversations', 'detail', 'c1'])?.isInvalidated,
+      ).toBe(true),
+    );
+  });
+
+  it('Stop before the message was sent gives the text back', async () => {
+    let create: (value: AiConversationSummary) => void = () => undefined;
+    jest
+      .spyOn(aiService, 'createConversation')
+      .mockReturnValue(new Promise((resolve) => (create = resolve)));
+    const send = jest.spyOn(aiService, 'sendMessage');
+    renderWithProviders(chat());
+    typeAndSend('one');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('ai-chat-stop'));
+    });
+    // At once, not when the conversation that was asked for arrives.
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('one');
+    await act(async () => create(summary('c1')));
+
+    expect(send).not.toHaveBeenCalled();
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('one');
+  });
+
+  it('gives the question back when its Retry is stopped, or the assistant is off by then', async () => {
+    const create = jest
+      .spyOn(aiService, 'createConversation')
+      .mockRejectedValueOnce(Object.assign(new Error('API error'), { kind: 'network' }));
+    renderWithProviders(chat());
+    typeAndSend('one');
+    await screen.findByTestId('ai-chat-retry');
+    fireEvent.changeText(screen.getByTestId('ai-composer-input'), '');
+
+    create.mockReturnValueOnce(new Promise(() => undefined));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('ai-chat-retry'));
+    });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('ai-chat-stop'));
+    });
+    expect(screen.getByTestId('ai-composer-input').props.value).toBe('one');
+  });
+
+  it('does not reuse a conversation that was asked for before a sweep', async () => {
+    const create = jest
+      .spyOn(aiService, 'createConversation')
+      .mockReturnValueOnce(new Promise(() => undefined))
+      .mockResolvedValueOnce(summary('c2'));
+    const send = jest
+      .spyOn(aiService, 'sendMessage')
+      .mockReturnValue(stream([text('Answer.'), done()]));
+    renderWithProviders(chat());
+    typeAndSend('one');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('ai-chat-stop'));
+    });
+    act(() => clearAllDrafts());
+    typeAndSend('two');
+
+    expect(await screen.findByText('Answer.')).toBeTruthy();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]?.[0]).toBe('c2');
+  });
+
+  it('the next question uses the conversation a stopped one had asked for', async () => {
+    let create: (value: AiConversationSummary) => void = () => undefined;
+    const created = jest
+      .spyOn(aiService, 'createConversation')
+      .mockReturnValue(new Promise((resolve) => (create = resolve)));
+    const send = jest
+      .spyOn(aiService, 'sendMessage')
+      .mockReturnValue(stream([text('Answer.'), done()]));
+    renderWithProviders(chat());
+    typeAndSend('one');
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('ai-chat-stop'));
+    });
+    typeAndSend('two');
+    await act(async () => create(summary('c1')));
+
+    expect(await screen.findByText('Answer.')).toBeTruthy();
+    expect(created).toHaveBeenCalledTimes(1);
+    expect(send.mock.calls[0]?.slice(0, 2)).toEqual(['c1', 'two']);
+  });
+});
+
+describe('deleting the conversation the chat has open', () => {
+  it('drops the deleted transcript from the chat under History', async () => {
+    jest.spyOn(aiService, 'listConversations').mockResolvedValue([summary('c1')]);
+    jest
+      .spyOn(aiService, 'getConversation')
+      .mockResolvedValue(detail('c1', 'general', [asked('c1', 'Private question')]));
+    const remove = jest.spyOn(aiService, 'deleteConversation').mockResolvedValue();
+    const view = renderWithProviders(
+      <>
+        {chat({ conversationId: 'c1' })}
+        <AiConversationsScreen />
+      </>,
+    );
+    expect(await screen.findByText('Private question')).toBeTruthy();
+
+    fireEvent.press(await screen.findByTestId('ai-conversation-delete-c1'));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('ai-delete-confirm-confirm'));
+    });
+
+    expect(remove).toHaveBeenCalledWith('c1');
+    await waitFor(() => expect(screen.queryByText('Private question')).toBeNull());
+    expect(screen.getByTestId('ai-chat-empty')).toBeTruthy();
+    expect(view.queryClient.getQueryData(['ai-conversations', 'detail', 'c1'])).toBeUndefined();
+  });
+});
+
+describe('History that cannot be read', () => {
+  it('shows one error with one Retry', async () => {
+    jest
+      .spyOn(aiService, 'listConversations')
+      .mockRejectedValue(Object.assign(new Error('x'), { kind: 'network' }));
+    renderWithProviders(<AiConversationsScreen />);
+    await screen.findByTestId('ai-conversations-list-error');
+    expect(screen.getAllByText('Try again')).toHaveLength(1);
   });
 });
