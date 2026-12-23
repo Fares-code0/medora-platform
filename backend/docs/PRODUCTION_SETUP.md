@@ -39,7 +39,7 @@ docker build -t medora-backend:<tag> backend
 - The build stage runs `npx prisma generate` again after copying the source: the client is
   generated into `src/generated/prisma` (gitignored, and excluded by `.dockerignore`), not
   into `node_modules`, so the deps stage's copy never reached `nest build`.
-- Node 20 (`node:20-alpine`), the lockfile (`npm ci`), and a non-root `node` user at
+- Node 24 (`node:24-alpine`), the lockfile (`npm ci`), and a non-root `node` user at
   runtime. The runtime stage holds `dist/`, production `node_modules/` and `package.json`
   only: no `prisma/`, no dev dependencies, and building or starting the image never runs a
   migration.
@@ -50,9 +50,34 @@ docker build -t medora-backend:<tag> backend
   `APP_ENV=staging` against a disposable migrated PostgreSQL 16, Redis, MinIO and MailHog,
   `GET /api/v1/ready` answered 200 (`db`, `redis`, `storage`, `mail` up) and the image's
   `HEALTHCHECK` reported `healthy`.
-- Known, not changed here: `npm ci` warns `EBADENGINE` because `file-type@22` (an
-  `overrides` pin) and `@prisma/streams-local` declare `node >=22`. The build and the
-  boot succeed on Node 20; moving the image to Node 22 is a separate, stack-level decision.
+
+### Node.js runtime: 24
+
+Node 24 is the baseline for the image, CI and `engines` in all three packages (owner-approved;
+it replaces Node 20, which is past its end of life). `file-type@22` and
+`@prisma/streams-local` declare `node >=22`, so Node 20 no longer satisfies the lockfile.
+
+**Operator checklist**
+
+1. Rebuild the image from this revision and deploy it to staging first. Check
+   `node -v` in the container (24.x), `GET /api/v1/health` and `GET /api/v1/ready` (200).
+2. Move every machine that runs `db:deploy`, the seeds or `admin:bootstrap` from a checkout to
+   Node 24, then run a fresh `npm ci` there. Do not reuse a `node_modules` from another major.
+3. If anything runs `node dist/main.js` outside the image, upgrade that host as well.
+4. Vercel (frontend): set the project's Node.js version to 24.x.
+5. EAS (patient app): `eas.json` pins no Node version. Confirm the build image provides
+   Node 24.3 or later, or pin `node` in the build profiles, before the next store build.
+6. Watch memory, latency and error rate against the previous image; the figures in
+   `docs/PERFORMANCE.md` were not measured on Node 24.
+
+**Rollback**
+
+1. Redeploy the previous image tag; keep it until Node 24 has run through a normal load
+   period. The runtime change carries no migration and no data format change, so nothing
+   needs to be undone in PostgreSQL, Redis or object storage.
+2. To return the repository to the old baseline, revert the commit that introduced this
+   section, in a pull request. It moves no package version.
+3. Run `npm ci` again in every checkout after switching Node back.
 
 ### Step 2 — `db:seed:production`
 

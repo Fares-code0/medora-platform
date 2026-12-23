@@ -77,7 +77,7 @@ the permission cache is per-process rather than Redis, `POST /patients/{id}/reve
 a durable audit write, and the §15 roles API waits on M8. `backend/README.md` says exactly
 what does and does not work.
 
-Stack: Node 20 · TypeScript strict · NestJS 10 · Prisma · PostgreSQL 19 ·
+Stack: Node 24 · TypeScript strict · NestJS 10 · Prisma · PostgreSQL 19 ·
 Redis 7 + BullMQ · Zod · Argon2id · S3-compatible storage · Docker.
 
 ```bash

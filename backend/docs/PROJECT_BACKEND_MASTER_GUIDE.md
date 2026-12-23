@@ -125,7 +125,7 @@ See §17 for the consolidated list (appointment/prescription enum unification, a
 | Concern | Choice |
 |---|---|
 | Framework | React 18.3, TypeScript 5.7 `strict` (+ `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`) |
-| Build | Vite 6, npm (package-lock.json), Node ≥ 20 |
+| Build | Vite 6, npm (package-lock.json), Node ≥ 24 |
 | Routing | React Router 6.28 (`createBrowserRouter`, layout-route guards, lazy feature chunks) |
 | Server state | TanStack Query 5 (query-key factory, invalidation by prefix) |
 | Forms/validation | React Hook Form 7 + Zod 3.24 (`@hookform/resolvers`) |
@@ -140,7 +140,7 @@ Chosen to preserve the project's TypeScript-first, Zod-validated, strict-typing 
 
 | Concern | Recommendation | Rationale |
 |---|---|---|
-| Runtime | Node.js 20 LTS, TypeScript strict | One language across the platform; shared validation vocabulary |
+| Runtime | Node.js 24 LTS, TypeScript strict | One language across the platform; shared validation vocabulary |
 | Framework | **NestJS 10** (Express adapter) | Module system mirrors the frontend's feature-module isolation; DI, guards, interceptors map 1:1 onto the required cross-cutting concerns (auth, RBAC, audit, correlation IDs) |
 | ORM | **Prisma** | Named in the project's own roadmap template; typed client matches the DTO-mirror philosophy |
 | Database | **PostgreSQL 16+** | Target engine declared in `DATABASE_SCHEMA_EXTRACTION.md`; needs `pgcrypto`, `citext`, `pg_trgm`; RLS for PHI scoping |
@@ -525,7 +525,7 @@ Add a machine `code` field (e.g. the auth error codes §7.1) — additive and ne
 # 14. Deployment
 
 - **Environments:** development (docker-compose: api + postgres + redis + minio + mailhog; API on `:3000` to match the frontend default), staging (production-shaped, seeded demo data), production.
-- **Docker:** multi-stage Node 20 build, non-root user, healthcheck endpoint (`/api/v1/health` — the System Health card expects service statuses).
+- **Docker:** multi-stage Node 24 build, non-root user, healthcheck endpoint (`/api/v1/health` — the System Health card expects service statuses).
 - **Reverse proxy:** nginx/Caddy — TLS termination, HTTP/2, compression, security headers, SPA static hosting + `/api` proxy.
 - **Config:** 12-factor env vars, validated at boot with Zod (mirror of `configs/env.ts` fail-fast philosophy).
 - **CI/CD:** GitHub Actions — typecheck, lint, unit/integration/API tests, prisma migrate diff check, docker build, deploy gate; migrations run as a release step, backward-compatible (expand→migrate→contract).

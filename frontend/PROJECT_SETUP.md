@@ -6,7 +6,7 @@ Read the three source-of-truth documents before contributing:
 
 ## Requirements
 
-- Node.js ≥ 20 (developed on Node 24)
+- Node.js ≥ 24
 - npm ≥ 10
 
 ## Installation

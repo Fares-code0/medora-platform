@@ -452,8 +452,8 @@ decision**: engineering can only state the behaviour.
       `src/common/logging/process-crash.spec.ts` (unit).
     - **Still outside the redaction:** Node's own output under a
       non-default `--unhandled-rejections=warn|none` (nothing sets it:
-      the image runs `node dist/main.js`, on Node 20, whose default is
-      `throw`, as on Node 22). The CLI commands' own `catch` blocks, which
+      the image runs `node dist/main.js`, on Node 24, whose default is
+      `throw`, as on Node 20 and 22). The CLI commands' own `catch` blocks, which
       print `error.message` raw. Nest's `ExceptionHandler` in the CLIs'
       `createApplicationContext`. `validateEnvironmentOrExit`'s
       `console.error` (variable names and validator messages). BullMQ's

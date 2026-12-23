@@ -27,7 +27,7 @@ This directory is the repository-wide, implementation-based description of Medor
 | `backend/prisma/` | Source of database truth: split Prisma schemas, migrations, seeds and database operations |
 | `docs/` | Architecture decisions, implementation plans, audits and handoffs |
 
-Key versions from manifests: Node 20+ for frontend/backend, Node 22.13+ for the patient app, React 18 web, React 19.3 mobile, Prisma 7.10.1, PostgreSQL 16+ runtime, Nest 10.4.15 and Expo 58.
+Key versions from manifests: Node 24+ for all three packages, React 18 web, React 19.3 mobile, Prisma 7.10.1, PostgreSQL 16+ runtime, Nest 10.4.15 and Expo 58.
 
 ## Applications
 
