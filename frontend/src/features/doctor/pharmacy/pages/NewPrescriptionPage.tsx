@@ -322,11 +322,11 @@ function AuthoringFlow({
             title: 'Could not sign the prescription',
             description: refusalOf(error),
           });
-          // The server's screen disagreed with the verdict on this page, so
-          // that verdict is dropped and the screen runs again (#439). An edit
-          // made while the signature was in flight has already dropped it.
-          const { verdict, runCheck } = latestFlow.current;
-          if (isSafetyRefusal(error) && verdict?.id === signable.verdict.id) runCheck();
+          // The server's screen disagreed, so any verdict or screen from before
+          // its answer is out of date and the screen runs again (#439). After an
+          // edit there is neither: signing already waits for a new screen.
+          const { safetyPhase, runCheck } = latestFlow.current;
+          if (isSafetyRefusal(error) && safetyPhase !== 'idle') runCheck();
         },
       });
     },

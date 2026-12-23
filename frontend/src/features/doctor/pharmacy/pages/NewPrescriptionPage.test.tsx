@@ -565,6 +565,38 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
     expectNoClearResultAndNoSigning();
   }, 20_000);
 
+  it('a late refusal also drops a newer clear result, screened before the refusal', async () => {
+    const user = userEvent.setup();
+    const check = vi
+      .spyOn(prescriptionService, 'checkSafety')
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([])
+      .mockResolvedValue([ALLERGY]);
+    let refuse: (error: Error) => void = () => undefined;
+    vi.spyOn(prescriptionService, 'sign').mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+    );
+    renderFlow('?patient=PT-1005');
+    await fillToDosage(user);
+    await runSafetyScreen(user);
+    await user.click(await screen.findByRole('button', { name: /Sign & issue/ }, CHECK_TIMEOUT));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    const quantity = await screen.findByRole('spinbutton', { name: /Quantity/ });
+    await user.clear(quantity);
+    await user.type(quantity, '90');
+    await runSafetyScreen(user);
+    await screen.findByText('No safety warnings', undefined, CHECK_TIMEOUT);
+    expect(check).toHaveBeenCalledTimes(2);
+
+    refuse(refusal('allergy_conflict'));
+    await screen.findByText(/Allergy conflict \(test\)/, undefined, CHECK_TIMEOUT);
+    expect(check).toHaveBeenCalledTimes(3);
+    expectNoClearResultAndNoSigning();
+  }, 20_000);
+
   it('a refusal that is not about safety does not re-run the screen', async () => {
     const { check } = await signAndBeRefused('invalid_status_transition', () =>
       Promise.resolve([ALLERGY]),
