@@ -28,7 +28,7 @@ const GOOD_STAGING: Record<string, string> = {
   APP_ENV: 'staging',
   CORS_ORIGINS: 'https://staging.medora.health',
   DATABASE_URL: `postgresql://medora_rt:${PASSWORD}@127.0.0.1:1/medora?schema=public`,
-  REDIS_URL: 'redis://redis.staging.medora.health:6379',
+  REDIS_URL: 'rediss://redis.staging.medora.health:6379',
   S3_ENDPOINT: 'https://s3.staging.medora.health',
   S3_REGION: 'eu-central-1',
   S3_BUCKET: 'medora-staging',

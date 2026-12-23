@@ -272,6 +272,9 @@ describe('production hardening (RM M3.1)', () => {
     // #342: verified TLS to PostgreSQL is required here.
     DATABASE_SSL_MODE: 'verify-full',
     DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
+    // #341: so is TLS to Redis and object storage.
+    REDIS_URL: 'rediss://redis.medora.health:6379',
+    S3_ENDPOINT: 'https://s3.medora.health',
     COOKIE_DOMAIN: 'medora.health',
     CORS_ORIGINS: 'https://app.medora.health',
     SMTP_USER: 'mailer',
@@ -407,6 +410,9 @@ describe('the hospital scope shadow switch (Phase 22, opt-in after the resource-
       // #342: verified TLS to PostgreSQL is required here.
       DATABASE_SSL_MODE: 'verify-full',
       DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
+      // #341: so is TLS to Redis and object storage.
+      REDIS_URL: 'rediss://redis.medora.health:6379',
+      S3_ENDPOINT: 'https://s3.medora.health',
       COOKIE_DOMAIN: 'medora.health',
       CORS_ORIGINS: 'https://app.medora.health',
       SMTP_USER: 'mailer',
@@ -474,6 +480,9 @@ describe('the link-code HMAC secret (R-18, #80)', () => {
       // #342: verified TLS to PostgreSQL is required here.
       DATABASE_SSL_MODE: 'verify-full',
       DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
+      // #341: so is TLS to Redis and object storage.
+      REDIS_URL: 'rediss://redis.medora.health:6379',
+      S3_ENDPOINT: 'https://s3.medora.health',
       COOKIE_DOMAIN: 'medora.health',
       CORS_ORIGINS: 'https://app.medora.health',
       SMTP_USER: 'mailer',
@@ -560,6 +569,9 @@ describe('the protected fallback partition (#100)', () => {
     // #342: verified TLS to PostgreSQL is required here.
     DATABASE_SSL_MODE: 'verify-full',
     DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
+    // #341: so is TLS to Redis and object storage.
+    REDIS_URL: 'rediss://redis.medora.health:6379',
+    S3_ENDPOINT: 'https://s3.medora.health',
     COOKIE_DOMAIN: 'medora.health',
     CORS_ORIGINS: 'https://app.medora.health',
     SMTP_USER: 'mailer',
@@ -788,6 +800,9 @@ describe('background-job topology guard (#138)', () => {
     // #342: verified TLS to PostgreSQL is required here.
     DATABASE_SSL_MODE: 'verify-full',
     DATABASE_SSL_CA_FILE: '/run/secrets/medora-db-ca.pem',
+    // #341: so is TLS to Redis and object storage.
+    REDIS_URL: 'rediss://redis.medora.health:6379',
+    S3_ENDPOINT: 'https://s3.medora.health',
     COOKIE_DOMAIN: 'medora.health',
     CORS_ORIGINS: 'https://app.medora.health',
     SMTP_USER: 'mailer',
