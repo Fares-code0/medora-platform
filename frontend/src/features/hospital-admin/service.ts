@@ -16,3 +16,7 @@ export type { HospitalAdminService } from './http/hospital-admin-service';
 /** The hospital-tier staffing routes (#120 Part B), live only for the same reason. */
 export { hospitalStaffingService } from './http/staffing-service';
 export type { HospitalStaffingService } from './http/staffing-service';
+
+/** The hospital's insurance coverage (#120, OD-14), live only for the same reason. */
+export { hospitalInsuranceService } from './http/insurance-service';
+export type { HospitalInsuranceService } from './http/insurance-service';

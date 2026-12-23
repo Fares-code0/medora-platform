@@ -47,6 +47,8 @@ export interface MarkReviewedDialogProps {
   submitting: boolean;
   /** Set when the last attempt failed; the dialog stays open and says so. */
   errorMessage: string | null;
+  /** The write may have been applied, so the alert must not say it was not. */
+  outcomeUnknown?: boolean;
 }
 
 export function MarkReviewedDialog({
@@ -57,6 +59,7 @@ export function MarkReviewedDialog({
   onConfirm,
   submitting,
   errorMessage,
+  outcomeUnknown = false,
 }: MarkReviewedDialogProps) {
   const t = useT();
   const [acknowledged, setAcknowledged] = useState<readonly string[]>([]);
@@ -118,8 +121,9 @@ export function MarkReviewedDialog({
     >
       <Stack gap={4}>
         {errorMessage !== null ? (
-          <Alert variant="error" critical title="The result was not marked reviewed">
-            {errorMessage} Nothing was recorded — this result is still awaiting review.
+          <Alert variant="error" critical title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'The result was not marked reviewed'}>
+            {errorMessage}
+            {outcomeUnknown ? null : ' Nothing was recorded — this result is still awaiting review.'}
           </Alert>
         ) : null}
 

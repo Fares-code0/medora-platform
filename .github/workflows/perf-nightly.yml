@@ -98,9 +98,17 @@ jobs:
     env:
       # Every value here addresses this runner. None is a credential for
       # anything that outlives the job.
+      # DATABASE_URL is the OWNER: it migrates, seeds and generates. The API
+      # runs as the restricted runtime role (see "Start the API").
       DATABASE_URL: postgresql://perf:perf@localhost:5432/medora_perf_ci?schema=public
       REDIS_URL: redis://localhost:6379
-      APP_ENV: staging
+      # Not `staging`: it enforces the production boot rules (ADR-056, #342:
+      # https origins, verified database TLS, a real relay), which local values
+      # must not satisfy (#246). `test` is what ci.yml's image job uses, and it
+      # keeps staging's request path: JSON logs at `info`.
+      APP_ENV: test
+      LOG_LEVEL: info
+      DATABASE_TENANT_CONTEXT: "true"
       PORT: "3200"
       CORS_ORIGINS: http://localhost:5173
       APP_PUBLIC_URL: http://localhost:5173
@@ -134,11 +142,15 @@ jobs:
       # never a constant in the repository.
       - name: Generate run secrets
         run: |
-          for name in JWT_SECRET DATA_ENCRYPTION_KEY PERF_PASSWORD; do
+          for name in JWT_SECRET DATA_ENCRYPTION_KEY PERF_PASSWORD DATABASE_CONTEXT_KEY; do
             value=$(openssl rand -base64 32)
             echo "::add-mask::$value"
             echo "$name=$value" >> "$GITHUB_ENV"
           done
+          # Hex: it goes into a URL.
+          value=$(openssl rand -hex 24)
+          echo "::add-mask::$value"
+          echo "RUNTIME_DB_PASSWORD=$value" >> "$GITHUB_ENV"
 
       - name: Apply migrations
         run: npm run db:deploy
@@ -149,20 +161,61 @@ jobs:
       - name: Generate the synthetic dataset (small)
         run: npx tsx perf/dataset/generate.ts --scale small
 
+      # The role and the context key production uses
+      # (docs/multi-hospital/DATABASE_ROLES.md), so the budgets include the
+      # Row-Level Security cost. After the migrations, which create both hooks.
+      - name: Provision the runtime role and the context key
+        run: |
+          owner=postgresql://perf:perf@localhost:5432/medora_perf_ci
+          sed -e 's/__RUNTIME_ROLE__/medora_perf_app/g' -e 's/__OWNER_ROLE__/perf/g' \
+            prisma/roles/provision-runtime-role.sql | psql "$owner" -q -v ON_ERROR_STOP=1
+          psql "$owner" -q -v ON_ERROR_STOP=1 -v pw="$RUNTIME_DB_PASSWORD" \
+            <<< "ALTER ROLE medora_perf_app LOGIN PASSWORD :'pw';"
+          psql "$owner" -v ON_ERROR_STOP=1 -v context_key="$DATABASE_CONTEXT_KEY" \
+            -f prisma/roles/provision-context-key.sql
+
       - name: Build
         run: npm run build
 
       - name: Start the API
         run: |
           mkdir -p "$RESULTS_DIR"
-          nohup node dist/main.js > "$RESULTS_DIR/api.log" 2>&1 &
+          DATABASE_URL="postgresql://medora_perf_app:$RUNTIME_DB_PASSWORD@localhost:5432/medora_perf_ci?schema=public" \
+            nohup node dist/main.js > "$RESULTS_DIR/api.log" 2>&1 &
+          api=$!
           for _ in $(seq 1 60); do
+            # Only this process may answer: a health check another one passes proves nothing.
+            kill -0 "$api" 2> /dev/null || break
             if curl -sf http://localhost:3200/api/v1/health > /dev/null; then exit 0; fi
             sleep 1
           done
           echo "::error::The API did not become healthy within 60 s"
           tail -50 "$RESULTS_DIR/api.log"
           exit 1
+
+      # Outside staging an unsafe role or an unsigned context only warns at
+      # boot, so this job refuses to measure one.
+      - name: Verify the API runs as the restricted role
+        run: |
+          owner=postgresql://perf:perf@localhost:5432/medora_perf_ci
+          runtime="postgresql://medora_perf_app:$RUNTIME_DB_PASSWORD@localhost:5432/medora_perf_ci"
+          fail() { echo "::error::$1"; exit 1; }
+          grep -q 'Signed tenant context enforced' "$RESULTS_DIR/api.log" || fail 'signed tenant context is not enforced'
+          ! grep -q 'bypasses Row-Level Security' "$RESULTS_DIR/api.log" || fail 'the API role bypasses RLS'
+          curl -sf http://localhost:3200/api/v1/health > /dev/null
+          users=$(psql "$owner" -Atc "SELECT string_agg(DISTINCT usename::text, ',') FROM pg_stat_activity WHERE datname = current_database() AND application_name = 'medora-api'")
+          [ "$users" = medora_perf_app ] || fail "API sessions run as '$users'"
+          flags=$(psql "$runtime" -Atc "SELECT rolsuper OR rolbypassrls OR EXISTS (SELECT 1 FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relowner = r.oid) FROM pg_roles r WHERE rolname = current_user")
+          [ "$flags" = f ] || fail 'the role is privileged or owns tables'
+          forged=$(psql "$runtime" -qAt -v ON_ERROR_STOP=1 -c "BEGIN" -c "SELECT set_config('app.scope', 'system', true)" -c "SELECT count(*) FROM patients" -c "ROLLBACK" | tail -1)
+          [ "$forged" = 0 ] || fail 'an unsigned context reads patients'
+          {
+            echo "api role: $users (no superuser, no BYPASSRLS, owns no table; signed context enforced)"
+            echo "node $(node --version) · $K6_IMAGE · $(nproc) CPUs · $(free -h | awk '/^Mem/ {print $2}') RAM"
+            psql "$owner" -Atc "SELECT 'postgres ' || current_setting('server_version')"
+            curl -s telnet://localhost:6379 <<< $'INFO server\r\nQUIT\r' | tr -d '\r' | sed -n 's/^redis_version:/redis /p'
+            psql "$owner" -Atc "SELECT 'dataset: ' || (SELECT count(*) FROM doctors) || ' doctors, ' || (SELECT count(*) FROM patients) || ' patients, ' || (SELECT count(*) FROM appointments) || ' appointments, ' || (SELECT count(*) FROM audit_events) || ' audit events'"
+          } | tee "$RESULTS_DIR/environment.txt"
 
       - name: Pull k6
         run: docker pull "$K6_IMAGE"
@@ -199,7 +252,7 @@ jobs:
         run: |
           {
             echo '## Medora k6'
-            for f in "$RESULTS_DIR"/summary-*.txt; do
+            for f in "$RESULTS_DIR"/environment.txt "$RESULTS_DIR"/summary-*.txt; do
               [ -f "$f" ] || continue
               echo
               echo '```text'

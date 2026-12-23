@@ -335,11 +335,8 @@ export const fr: PartialMessages = {
   'admin.waitingRoom.toast.seated': 'Patient installé en salle',
   'admin.waitingRoom.toast.failed': 'Impossible de mettre à jour le patient',
   'admin.overviewLive.work.title': 'Travail qui vous attend',
-  'admin.overviewLive.work.description':
-    'Calculé à partir des dossiers en direct des médecins, des rendez-vous et des conversations.',
   'admin.overviewLive.row.verifications': 'Vérifications de médecins en attente',
   'admin.overviewLive.row.licence': 'Licences bientôt expirées',
-  'admin.overviewLive.row.stuck': 'Rendez-vous en attente depuis plus de 24 heures',
   'admin.overviewLive.row.flags': 'Signalements de sécurité ouverts dans les conversations',
   'admin.overviewLive.hospital.title': 'Non affiché au niveau de la plateforme',
   'admin.overviewLive.hospital.body':
@@ -589,11 +586,7 @@ export const fr: PartialMessages = {
     'Les analyses proposées par le laboratoire, avec prélèvement, contenant et paramètres.',
   'staffHome.catalogue.open': 'Ouvrir le catalogue des analyses',
   'staffHome.booking.title': 'Prise, report et annulation de rendez-vous pour un médecin',
-  'staffHome.booking.description':
-    'Seul le médecin titulaire de l’agenda peut le modifier. Prendre rendez-vous au nom d’un médecin exige une capacité serveur qui n’existe pas encore.',
   'staffHome.checkIn.title': 'Enregistrement et salle d’attente',
-  'staffHome.checkIn.description':
-    'La file et la salle d’attente ne sont pas encore reliées à des données en direct ; là où elles s’affichent, elles sont en lecture seule pour l’accueil. Seuls les administrateurs peuvent les modifier.',
   'staffHome.labOrders.title': 'Demandes d’analyse, saisie des résultats et suivi',
   'staffHome.labOrders.description':
     'Le serveur ne donne pas encore aux comptes du laboratoire l’accès aux demandes. Tant qu’il n’a pas défini sur quelles demandes un technicien peut travailler, la liste de travail, la saisie des résultats et l’avancement des demandes ne peuvent pas être proposés ici.',

@@ -1,3 +1,4 @@
+import { failureTitle, writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
 import type { Patient } from '@/features/shared-domain/patient-identity';
 import { formatDateWith, formatLocale, isolateLtr, translate, wallClockIn } from '@/i18n';
 import { isApiError } from '@/types/api';
@@ -435,6 +436,9 @@ const SERVER_FIELD: Readonly<Record<string, BookingField>> = {
   reason: 'reason',
 };
 
+const BOOKING_UNCONFIRMED =
+  'We could not confirm whether the appointment was booked. Your entries are unchanged — trying this exact booking again will not create a second appointment.';
+
 /**
  * What a failed `POST /appointments` means for the form. Every branch keeps
  * the draft: the caller shows the failure and changes nothing else.
@@ -502,7 +506,8 @@ export function bookingFailureFrom(error: unknown, refusedTime: string | null): 
       return {
         kind: 'general',
         title: 'You cannot book appointments',
-        message: 'Your account does not have permission to book appointments.',
+        message:
+          writeRefusal(error) ?? 'Your account does not have permission to book appointments.',
       };
     case 'rate_limited':
       return {
@@ -517,10 +522,16 @@ export function bookingFailureFrom(error: unknown, refusedTime: string | null): 
       return {
         kind: 'general',
         title: 'The connection was lost',
-        message:
-          'We could not confirm whether the appointment was booked. Your entries are unchanged — trying this exact booking again will not create a second appointment.',
+        message: BOOKING_UNCONFIRMED,
       };
     default:
+      if (writeUnconfirmed(error)) {
+        return {
+          kind: 'general',
+          title: failureTitle(error, 'The appointment was not booked'),
+          message: BOOKING_UNCONFIRMED,
+        };
+      }
       return {
         kind: 'general',
         title: 'The appointment was not booked',

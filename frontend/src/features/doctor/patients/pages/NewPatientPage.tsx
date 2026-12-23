@@ -4,6 +4,7 @@ import type { FormEvent } from 'react';
 import { ArrowLeft, UserPlus } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
 import { Breadcrumb, Button, Card, Input, Select, Textarea } from '@/components/ui';
@@ -157,7 +158,7 @@ export function NewPatientPage() {
           toast({
             variant: 'error',
             title: 'Could not add patient',
-            description: 'Please try again.',
+            description: writeRefusal(error) ?? 'Please try again.',
           });
         },
         onSettled: () => {

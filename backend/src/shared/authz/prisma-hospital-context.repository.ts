@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 
 import { DoctorPracticeStatus } from '../../generated/prisma/enums';
 import { PrismaService } from '../database';
+import { type DoctorStaffing, knownDoctorStaffing } from './doctor-staffing';
 import type {
   HospitalContextHospital,
   HospitalContextRepository,
@@ -54,6 +55,19 @@ function clinicalDoctorFilter(): {
   return { deletedAt: null, practiceStatus: { in: [...CLINICAL_PRACTICE_STATUSES] } };
 }
 
+/** `activeDoctorEmploymentHospitals`, decided from rows already read. */
+export function contextHospitalsOf(doctor: DoctorStaffing | null): readonly HospitalContextHospital[] {
+  if (doctor === null || doctor.deletedAt !== null) return [];
+  if (!CLINICAL_PRACTICE_STATUSES.includes(doctor.practiceStatus)) return [];
+  return doctor.employments
+    .filter(
+      ({ endedAt, hospital }) =>
+        endedAt === null && hospital.status === ACTIVE_HOSPITAL_FILTER.status && hospital.deletedAt === null,
+    )
+    .slice(0, 2)
+    .map(({ hospitalId, hospital }) => ({ id: hospitalId, name: hospital.name }));
+}
+
 @Injectable()
 export class PrismaHospitalContextRepository implements HospitalContextRepository {
   constructor(private readonly prisma: PrismaService) {}
@@ -61,6 +75,11 @@ export class PrismaHospitalContextRepository implements HospitalContextRepositor
   async activeDoctorEmploymentHospitals(
     userId: string,
   ): Promise<readonly HospitalContextHospital[]> {
+    // Inside the guard, the standing check has just read these rows
+    // (doctor-staffing.ts): the same conditions as the query below.
+    const known = knownDoctorStaffing(userId);
+    if (known !== undefined) return contextHospitalsOf(await known);
+
     const rows = await this.prisma.db.doctorEmployment.findMany({
       where: {
         endedAt: null,

@@ -328,6 +328,35 @@ describe('Hospital profile and status (#121, settings.manageSystem)', () => {
   });
 });
 
+describe('Hospital insurance coverage in the detail panel (#129, ADR-062 §8a)', () => {
+  const path = `/hospitals/${NILE.id}/insurance-coverage`;
+  const routes = {
+    'GET /hospitals': () => page([NILE]),
+    [`GET /hospitals/${NILE.id}`]: () => envelope(NILE),
+    [`GET ${path}`]: () => page([]),
+  };
+
+  it('shows the open hospital’s coverage, with no way to add or change it', async () => {
+    granted.add('settings.manageSystem');
+    const api = stubApi(routes);
+    renderSection();
+    const drawer = await openNile();
+    expect(
+      await within(drawer).findByText('This hospital has recorded no insurance coverage'),
+    ).toBeInTheDocument();
+    expect(within(drawer).queryByRole('button', { name: /coverage/i })).toBeNull();
+    expect(api.unmatched).toEqual([]);
+  });
+
+  it('neither shows nor requests it without settings.manageSystem', async () => {
+    const api = stubApi(routes);
+    renderSection();
+    const drawer = await openNile();
+    expect(within(drawer).queryByText('Insurance coverage')).toBeNull();
+    expect(api.requests.some((request) => request.path === path)).toBe(false);
+  });
+});
+
 describe('Hospital administrators (#121, roles.manage)', () => {
   it('is not offered, and not requested, without roles.manage', async () => {
     granted.add('settings.manageSystem');

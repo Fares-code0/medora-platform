@@ -11,7 +11,6 @@ import {
   Button,
   Card,
   ConfirmSheet,
-  ErrorState,
   Screen,
   Text,
   useToast,
@@ -173,10 +172,6 @@ export function AiConversationsScreen() {
               )}
             </AsyncBoundary>
           </>
-        ) : null}
-
-        {refusal === null && conversations.isError ? (
-          <ErrorState error={conversations.error} onRetry={() => void conversations.refetch()} />
         ) : null}
       </Screen>
 

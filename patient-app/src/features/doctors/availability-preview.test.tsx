@@ -1,6 +1,6 @@
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { Text as RNText } from 'react-native';
 
 import { EndpointNotImplementedError } from '@/api/seam';
@@ -139,7 +139,7 @@ describe('the preview', () => {
     });
 
     const params = JSON.parse((await view.findByTestId('booking-stub')).props.children as string);
-    expect(params).toEqual({ doctorId: 'DR-1', startsAt: when });
+    expect(params).toEqual({ doctorId: 'DR-1', startsAt: when, hospitalId: 'HOS-1' });
   });
 
   it('opens the flow without a time from See all times', async () => {
@@ -153,6 +153,35 @@ describe('the preview', () => {
 
     const params = JSON.parse((await view.findByTestId('booking-stub')).props.children as string);
     expect(params).toEqual({ doctorId: 'DR-1' });
+  });
+});
+
+describe('times at more than one hospital, or in another zone (#41)', () => {
+  it('names the hospital on each time when there are several', async () => {
+    const west = { id: 'HOS-2', name: 'West Hospital', timezone: 'Asia/Amman' };
+    stub([slot('SL-1', 24), { ...slot('SL-2', 24), hospital: west }]);
+    const view = renderProfile();
+
+    expect(
+      within(await view.findByTestId('doctor-availability-SL-1')).getByText(/Medora Central/),
+    ).toBeTruthy();
+    expect(
+      within(view.getByTestId('doctor-availability-SL-2')).getByText(/West Hospital/),
+    ).toBeTruthy();
+  });
+
+  it('always speaks the hospital, and says when the zone is not the phone’s', async () => {
+    stub([
+      {
+        ...slot('SL-1', 24),
+        hospital: { id: 'HOS-1', name: 'Medora Central', timezone: 'Pacific/Kiritimati' },
+      },
+    ]);
+    const view = renderProfile();
+
+    const chip = await view.findByTestId('doctor-availability-SL-1');
+    expect(chip.props.accessibilityLabel).toContain('Medora Central');
+    expect(view.getByTestId('doctor-availability-zone')).toBeTruthy();
   });
 });
 

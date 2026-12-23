@@ -41,10 +41,11 @@ export function useDoctorSearch(params: Omit<DoctorSearchParams, 'page'>): Docto
   });
 }
 
-export function useDoctor(id: string) {
+export function useDoctor(id: string, enabled = true) {
   return useQuery({
     queryKey: doctorKeys.detail(id),
     queryFn: () => doctorService.getById(id),
+    enabled,
   });
 }
 

@@ -1,3 +1,4 @@
+import { writeRefusal } from '@/api/write-refusal';
 import { formatDate, formatTime, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 
@@ -19,5 +20,5 @@ export function timeOffErrorMessage(t: TranslateFn, error: unknown): string {
     const first = Object.values(error.fieldErrors)[0]?.[0];
     if (first !== undefined) return first;
   }
-  return t('timeOff.error.generic');
+  return writeRefusal(error) ?? t('timeOff.error.generic');
 }

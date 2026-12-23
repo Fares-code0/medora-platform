@@ -2,12 +2,14 @@ import { useMemo } from 'react';
 
 import { StyleSheet, View } from 'react-native';
 
+import { isolate } from '@/accessibility/bidi';
 import { Button, Card, Chip, Text } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
 import { useClinicTimezone, useSlots } from '@/features/appointments/hooks';
+import type { BookableSlot } from '@/features/appointments/model/types';
 import { useT, useDateFormat } from '@/i18n';
 import { useTheme } from '@/theme';
-import { startOfDayIn } from '@/utils/datetime';
+import { isDeviceTimeZone, startOfDayIn } from '@/utils/datetime';
 
 /** How far ahead the preview asks. A week is what "soon" means here. */
 const PREVIEW_DAYS = 7;
@@ -52,12 +54,12 @@ const PREVIEW_LIMIT = 3;
 export interface AvailabilityPreviewProps {
   readonly doctorId: string;
   /** Opens the booking flow on this time. `undefined` starts at the date step. */
-  readonly onPick: (startsAt?: string) => void;
+  readonly onPick: (slot?: BookableSlot) => void;
 }
 
 export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewProps) {
   const theme = useTheme();
-  const { formatDate, formatTime } = useDateFormat();
+  const { formatDate, formatDateTime, formatTime } = useDateFormat();
   const t = useT();
   /**
    * The platform zone (the device's when the server names none) bounds the
@@ -98,6 +100,15 @@ export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewPro
     .filter((slot) => new Date(slot.startsAt).getTime() > now)
     .slice(0, PREVIEW_LIMIT);
 
+  // A doctor can publish at several hospitals: each time then says where.
+  const severalHospitals = new Set(slots.data.map((slot) => slot.hospital.id)).size > 1;
+  const whenOf = (slot: BookableSlot) =>
+    t('doctor.availability.slot', {
+      // Each time in its own hospital's zone (issue #41).
+      date: formatDate(slot.startsAt, slot.hospital.timezone),
+      time: formatTime(slot.startsAt, slot.hospital.timezone),
+    });
+
   if (upcoming.length === 0) {
     return (
       <Card tone="sunken" testID="doctor-availability-empty">
@@ -119,15 +130,28 @@ export function AvailabilityPreview({ doctorId, onPick }: AvailabilityPreviewPro
           <Chip
             key={slot.id}
             testID={`doctor-availability-${slot.id}`}
-            label={t('doctor.availability.slot', {
-              // Each time in its own hospital's zone (issue #41).
-              date: formatDate(slot.startsAt, slot.hospital.timezone),
-              time: formatTime(slot.startsAt, slot.hospital.timezone),
+            label={
+              severalHospitals
+                ? t('booking.slot.a11y', {
+                    when: whenOf(slot),
+                    hospital: isolate(slot.hospital.name),
+                  })
+                : whenOf(slot)
+            }
+            accessibilityLabel={t('booking.slot.a11y', {
+              when: formatDateTime(slot.startsAt, slot.hospital.timezone),
+              hospital: isolate(slot.hospital.name),
             })}
-            onPress={() => onPick(slot.startsAt)}
+            onPress={() => onPick(slot)}
           />
         ))}
       </View>
+
+      {upcoming.every((slot) => isDeviceTimeZone(slot.hospital.timezone)) ? null : (
+        <Text variant="caption" color="textTertiary" testID="doctor-availability-zone">
+          {t('appointment.clinicTime')}
+        </Text>
+      )}
 
       {/*
         The times above are what the server said a moment ago, and

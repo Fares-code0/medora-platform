@@ -1,5 +1,6 @@
 import { apiClient, UPLOAD_TIMEOUT_MS } from '@/api/client';
 import { asRecord, readData, readNumber, readString } from '@/api/http';
+import { writeRefusal } from '@/api/write-refusal';
 import { isApiError, type ApiError } from '@/types/api';
 
 import {
@@ -126,7 +127,10 @@ async function resolve(patientId: string, documentId: string): Promise<ResolvedD
       return { kind: 'unavailable', reason: 'This document is no longer on the patient record.' };
     }
     if (error.kind === 'forbidden') {
-      return { kind: 'unavailable', reason: 'You do not have access to this patient’s documents.' };
+      return {
+        kind: 'unavailable',
+        reason: writeRefusal(error) ?? 'You do not have access to this patient’s documents.',
+      };
     }
     throw error;
   }
@@ -195,7 +199,8 @@ export const httpDocumentsService: PatientDocumentsService = {
         return { kind: 'rejected', reason: 'This upload is already filed on a record.' };
       }
       if (error.kind === 'not_found' || error.kind === 'forbidden') {
-        return { kind: 'rejected', reason: `${NOT_FILED} The chart is not in your care scope.` };
+        const why = writeRefusal(error) ?? 'The chart is not in your care scope.';
+        return { kind: 'rejected', reason: `${NOT_FILED} ${why}` };
       }
       throw error;
     }

@@ -1,4 +1,4 @@
-import { NETWORK_WRITE_OUTCOME_UNKNOWN } from '@/api/errors';
+import { contextRefusalOf, writeRefusal } from '@/api/write-refusal';
 import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { isApiError, type ApiError } from '@/types/api';
 
@@ -11,7 +11,7 @@ import { isApiError, type ApiError } from '@/types/api';
  * Translated in the active UI locale; these helpers are called outside React.
  */
 function isHospitalScopeRequired(error: ApiError): boolean {
-  return error.kind === 'forbidden' && error.code === 'hospital_scope_required';
+  return contextRefusalOf(error) === 'hospital_scope_required';
 }
 
 /** Every sentence here is in the active UI locale; these helpers run outside React. */
@@ -38,6 +38,9 @@ export function adminRefusal(error: unknown): string {
       ? error.message
       : say('admin.refusal.notAccepted');
   }
+  if (isHospitalScopeRequired(error)) return hospitalScopeRequired();
+  const shared = writeRefusal(error);
+  if (shared !== undefined) return shared;
   switch (error.kind) {
     case 'conflict':
       return sentence(error.detail);
@@ -48,22 +51,15 @@ export function adminRefusal(error: unknown): string {
         : sentence(first);
     }
     case 'forbidden':
-      if (isHospitalScopeRequired(error)) return hospitalScopeRequired();
       return say('admin.refusal.forbidden');
     case 'not_found':
       return say('admin.refusal.notFound');
-    case 'auth':
-      return say('admin.refusal.sessionEnded');
-    case 'rate_limited':
-      return error.retryAfterSeconds > 0
-        ? say('admin.refusal.rateLimited', { seconds: error.retryAfterSeconds })
-        : say('admin.refusal.rateLimitedShortly');
-    case 'network':
-      return NETWORK_WRITE_OUTCOME_UNKNOWN;
     case 'server':
       return error.code === 'not_connected'
         ? say('admin.refusal.notConnected')
         : say('admin.refusal.server', { ref: error.ref });
+    default:
+      return say('admin.refusal.notAccepted');
   }
 }
 
@@ -75,6 +71,11 @@ export function adminRefusal(error: unknown): string {
 export function loadFailureDescription(error: unknown): string | undefined {
   if (!isApiError(error)) return undefined;
   if (isHospitalScopeRequired(error)) return hospitalScopeRequired();
+  // Reception mounts admin screens too, and unlike an administrator's its
+  // account can be outside clinical standing.
+  if (contextRefusalOf(error) === 'clinical_standing_required') {
+    return say('ui.refusal.clinicalStanding.body');
+  }
   if (error.kind === 'forbidden') {
     return say('admin.refusal.loadForbidden');
   }

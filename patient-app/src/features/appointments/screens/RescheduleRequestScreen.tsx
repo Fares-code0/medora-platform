@@ -21,6 +21,7 @@ import { useDraft } from '@/drafts/draft-store';
 import { useDateFormat, useT } from '@/i18n';
 import type { AppointmentsStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
+import { isDeviceTimeZone } from '@/utils/datetime';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { ActionFailureCard } from '../components/ActionFailureCard';
@@ -191,15 +192,23 @@ function RescheduleForm({
     if (pickedId === null || inFlight.current) return;
     inFlight.current = true;
     setFailure(null);
-    try {
-      const trimmed = note.trim();
-      await request.mutateAsync({ slotId: pickedId, ...(trimmed === '' ? {} : { note: trimmed }) });
+    const finish = () => {
       clearDraft();
       toast.show(t('reschedule.submitted.toast'), 'success');
       announce(t('reschedule.submitted.a11y'));
       onDone();
+    };
+    try {
+      const trimmed = note.trim();
+      await request.mutateAsync({ slotId: pickedId, ...(trimmed === '' ? {} : { note: trimmed }) });
+      finish();
     } catch (error) {
       const classified = classifyActionError(error);
+      // An earlier attempt whose answer was lost did go through.
+      if (classified.kind === 'already_applied') {
+        finish();
+        return;
+      }
       setFailure(classified);
       announce(t(classified.messageKey, classified.messageParams));
       if (classified.kind === 'slot_taken') {
@@ -224,6 +233,11 @@ function RescheduleForm({
         {appointment.hospital === null ? null : (
           <Text variant="caption" color="textTertiary">
             {appointment.hospital.name}
+          </Text>
+        )}
+        {isDeviceTimeZone(timeZone) ? null : (
+          <Text variant="caption" color="textTertiary" testID="reschedule-zone">
+            {t('appointment.clinicTime')}
           </Text>
         )}
       </Card>

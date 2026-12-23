@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { MessageSquarePlus } from 'lucide-react';
 
+import { failureTitle, writeFailure } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Button, Textarea } from '@/components/ui';
@@ -37,7 +38,9 @@ export function PrescriptionNotesSection({ prescription }: { prescription: Presc
   };
 
   const save = () => {
-    if (trimmed === '') return;
+    // Enter can submit again before the button shows it is busy, and a note
+    // cannot be removed.
+    if (trimmed === '' || addNote.isPending) return;
     addNote.mutate(
       { prescriptionId: prescription.id, body: trimmed, author: profile.fullName || 'Doctor' },
       {
@@ -105,8 +108,8 @@ export function PrescriptionNotesSection({ prescription }: { prescription: Presc
             disabled={addNote.isPending}
           />
           {addNote.isError ? (
-            <Alert variant="error" title="The note was not saved">
-              {addNote.error.message || 'Please try again.'}
+            <Alert variant="error" title={failureTitle(addNote.error, 'The note was not saved')}>
+              {writeFailure(addNote.error, 'Nothing was saved. Please try again.')}
             </Alert>
           ) : null}
           <div className="flex flex-wrap justify-end gap-2">

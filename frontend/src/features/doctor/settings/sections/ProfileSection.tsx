@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { Building2, GraduationCap, Link2, Mail, Phone, UserRound } from 'lucide-react';
 import { Controller, useForm } from 'react-hook-form';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useDoctorProfile, useToast, type DoctorProfile } from '@/app/providers';
 import { Grid } from '@/components/layout';
 import { ProfilePhotoField, TagListField } from '@/components/patterns';
@@ -58,7 +59,7 @@ function saveFailure(error: unknown): string {
   if (isApiError(error) && error.kind === 'validation') {
     return Object.values(error.fieldErrors)[0]?.[0] ?? 'Some of the details were not accepted.';
   }
-  return 'Nothing was changed. Please try again.';
+  return writeRefusal(error) ?? 'Nothing was changed. Please try again.';
 }
 
 /**
@@ -76,7 +77,7 @@ function photoFailure(error: unknown): string {
   ) {
     return 'No file storage is connected to this deployment, so photos cannot be uploaded yet.';
   }
-  return 'The photo was not saved. Please try again.';
+  return writeRefusal(error) ?? 'The photo was not saved. Please try again.';
 }
 
 export function ProfileSection() {

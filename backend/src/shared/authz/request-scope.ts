@@ -81,6 +81,21 @@ export function memoizeInRequest<T>(key: string, lookup: () => Promise<T>): Prom
   return pending;
 }
 
+/** Runs `lookup` even when the key is held, and holds the new answer. */
+export function refreshInRequest<T>(key: string, lookup: () => Promise<T>): Promise<T> {
+  forgetInRequest(key);
+  return memoizeInRequest(key, lookup);
+}
+
+/** What the request holds under `key`, without looking anything up. */
+export function peekInRequest<T>(key: string): Promise<T> | undefined {
+  return storage.getStore()?.get(key) as Promise<T> | undefined;
+}
+
+export function forgetInRequest(key: string): void {
+  storage.getStore()?.delete(key);
+}
+
 /** Opens the per-request store before guards, interceptors and handlers run. */
 @Injectable()
 export class RequestScopeMiddleware implements NestMiddleware {

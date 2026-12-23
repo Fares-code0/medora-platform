@@ -15,6 +15,12 @@
  *    patient's public ids — and carries no request note, reason or any
  *    other free text.
  *
+ * A request whose appointment is **cancelled** is recorded under its own
+ * topic, which notifies nobody (#265 Q3/Q4, owner decision 2026-12-23): the
+ * patient either cancelled it themselves or receives the cancellation notice.
+ * The status is read here, in the caller's transaction, so every cancellation
+ * path is covered, and so is a request that was filed while one committed.
+ *
  * In-app only. The push channel has no adapter yet (#82); when it does, the
  * same rule routes there with no change here.
  */
@@ -25,6 +31,8 @@ import type { OutboxPort } from '../../../shared/outbox';
 export type RescheduleRequestTransitionTopic =
   | 'appointment.reschedule_request.expired'
   | 'appointment.reschedule_request.superseded';
+
+const CLOSED_BY_CANCELLATION = 'appointment.reschedule_request.closed_by_cancellation';
 
 export async function transitionPendingRequests(
   tx: Prisma.TransactionClient,
@@ -53,17 +61,18 @@ export async function transitionPendingRequests(
 
   const rows = await tx.appointmentRescheduleRequest.findMany({
     where: { id: { in: ids } },
-    select: { id: true, appointment: { select: { publicId: true, patient: { select: { publicId: true } } } } },
+    select: { id: true, appointment: { select: { publicId: true, status: true, patient: { select: { publicId: true } } } } },
   });
   for (const row of rows) {
+    const published = row.appointment.status === 'CANCELLED' ? CLOSED_BY_CANCELLATION : topic;
     await outbox.publishWithin(tx, {
-      topic,
+      topic: published,
       payload: {
         appointmentId: row.appointment.publicId,
         patientId: row.appointment.patient.publicId,
         requestId: row.id,
       },
-      dedupeKey: `${topic}:${row.id}`,
+      dedupeKey: `${published}:${row.id}`,
     });
   }
   return updated.count;

@@ -6,8 +6,12 @@ import { type AuthHarness, createAuthHarness, testEmail } from './support/auth-a
 import { seedDoctor } from './support/lab-fixture';
 import { AccessTokenService } from '../src/modules/auth/services/access-token.service';
 import { SessionService } from '../src/modules/auth/services/session.service';
-import { ConfigService } from '../src/config';
+import type { AuthenticatedUser } from '../src/common/auth/authenticated-user';
+import { forgetDoctorStaffing, knownDoctorStaffing, shareDoctorStaffing } from '../src/shared/authz/doctor-staffing';
 import { PermissionResolver } from '../src/shared/authz/permission-resolver.service';
+import { runInRequestScope } from '../src/shared/authz/request-scope';
+import { TenantContextResolver } from '../src/shared/authz/tenant-context.resolver';
+import { runAsSystem } from '../src/shared/database';
 
 /**
  * Issue #175 — the fixed cost every authenticated request pays.
@@ -24,7 +28,8 @@ import { PermissionResolver } from '../src/shared/authz/permission-resolver.serv
  *
  * This pins the reads at one statement each, and pins a warm
  * `GET /notifications/badge-counts` (served from the badge cache) at the
- * guards' reads plus the tenant resolution, and nothing more. It also
+ * guards' two reads (the tenant resolution is answered from the second),
+ * and nothing more. It also
  * re-proves the standing outcomes the single-statement read decides, so
  * the saving can never have been bought with a weaker check.
  *
@@ -236,10 +241,100 @@ describe('#175 — a doctor’s clinical standing (F-09) is one statement', () =
   });
 });
 
+describe('#175 — the guard decides the doctor’s hospital and verification from its one read', () => {
+  const inGuard = <T>(work: () => Promise<T>) => runInRequestScope(work);
+  const user = () => ({ id: userId, role: 'doctor' }) as AuthenticatedUser;
+  const resolver = () => harness.app.get(TenantContextResolver);
+  /** From the staffing read the standing check just made. */
+  const shared = () =>
+    inGuard(async () => {
+      shareDoctorStaffing(userId);
+      await harness.app.get(PermissionResolver).standingFor(userId, 'doctor');
+      expect(knownDoctorStaffing(userId)).toBeDefined();
+      return runAsSystem(() => resolver().resolve(user()));
+    });
+  /** From the resolver's own queries. */
+  const separate = () => inGuard(() => runAsSystem(() => resolver().resolve(user())));
+
+  it('answers exactly what the separate queries answer, in every state', async () => {
+    const { hospitalId } = await harness.prisma.doctorEmployment.findUniqueOrThrow({
+      where: { id: employmentId },
+      select: { hospitalId: true },
+    });
+    const doctor = (data: Record<string, unknown>) => harness.prisma.doctor.update({ where: { id: doctorId }, data });
+    const hospital = (data: Record<string, unknown>) =>
+      harness.prisma.hospital.update({ where: { id: hospitalId }, data });
+    const employment = (data: Record<string, unknown>) =>
+      harness.prisma.doctorEmployment.update({ where: { id: employmentId }, data });
+    const none = { scope: 'self', userId };
+    const own = { scope: 'hospital', hospitalId, userId };
+    const same = async (expected: object) => {
+      expect(await separate()).toEqual(expected);
+      expect(await shared()).toEqual(expected);
+    };
+
+    await same(own);
+    try {
+      await doctor({ practiceStatus: 'VACATION' });
+      await same(own);
+      await doctor({ practiceStatus: 'SUSPENDED' });
+      await same(none);
+      await doctor({ practiceStatus: 'ACTIVE', verificationStatus: 'PENDING' });
+      await same(none);
+      await doctor({ verificationStatus: 'VERIFIED', deletedAt: new Date() });
+      await same(none);
+      await doctor({ deletedAt: null });
+      await hospital({ status: 'SUSPENDED' });
+      await same(none);
+      await hospital({ status: 'ACTIVE', deletedAt: new Date() });
+      await same(none);
+      await hospital({ deletedAt: null });
+      await employment({ endedAt: new Date() });
+      await same(none);
+    } finally {
+      await doctor({ practiceStatus: 'ACTIVE', verificationStatus: 'VERIFIED', deletedAt: null });
+      await hospital({ status: 'ACTIVE', deletedAt: null });
+      await employment({ endedAt: null });
+    }
+    await same(own);
+  });
+
+  it('always reads the standing again, and keeps nothing once the guard has decided', async () => {
+    await inGuard(async () => {
+      const resolver = harness.app.get(PermissionResolver);
+      expect(await resolver.standingFor(userId, 'doctor')).toBe('clinical');
+      // Outside the guard (sign-in, for one) the read is not kept at all.
+      expect(knownDoctorStaffing(userId)).toBeUndefined();
+
+      shareDoctorStaffing(userId);
+      expect(await resolver.standingFor(userId, 'doctor')).toBe('clinical');
+      await harness.prisma.doctor.update({ where: { id: doctorId }, data: { practiceStatus: 'SUSPENDED' } });
+      try {
+        expect(await resolver.standingFor(userId, 'doctor')).toBe('restricted');
+      } finally {
+        await harness.prisma.doctor.update({ where: { id: doctorId }, data: { practiceStatus: 'ACTIVE' } });
+      }
+      forgetDoctorStaffing(userId);
+      expect(knownDoctorStaffing(userId)).toBeUndefined();
+    });
+  });
+
+  it('a request after a suspension is refused at once', async () => {
+    await get(FORMULARY).expect(200);
+    await harness.prisma.doctor.update({ where: { id: doctorId }, data: { practiceStatus: 'SUSPENDED' } });
+    try {
+      await get(FORMULARY).expect(403);
+    } finally {
+      await harness.prisma.doctor.update({ where: { id: doctorId }, data: { practiceStatus: 'ACTIVE' } });
+    }
+    await get(FORMULARY).expect(200);
+  });
+});
+
 describe('#175 — a warm authenticated read pays the guards’ reads and nothing more', () => {
-  // Session (1) + standing (1); with tenant context on, the RLS tenant
-  // resolution adds the doctor's hospital context (2) and verification (1).
-  const expected = () => (harness.app.get(ConfigService).databaseTenantContext ? 5 : 2);
+  // Session (1) + the doctor's staffing (1). With tenant context on, the RLS
+  // tenant resolution is answered from that same staffing read.
+  const expected = () => 2;
 
   for (const [name, path] of [
     ['badge counts (served from the badge cache)', BADGE],

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { ArrowLeft, Ban, BadgeCheck, FileWarning, KeyRound, UserRoundCheck, X } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
+import { failureTitle, writeUnconfirmed } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { PAGE_TITLE_CLASS, PageContainer, PageSections } from '@/components/layout';
@@ -77,11 +78,14 @@ function isProfileTab(value: string | null): value is ProfileTab {
  * The tabs this record can fill. Activity and Statistics read history the
  * live API does not serve (FE-10.10), so a live profile drops them rather
  * than drawing empty charts that would read as "this doctor did nothing".
+ * Appointments goes too: the live book refuses platform scope, so the tab
+ * could only ever show an error.
  */
 function tabsFor(doctor: DoctorRecord): readonly { value: ProfileTab; label: string }[] {
   return TABS.filter((tab) => {
     if (tab.value === 'activity') return doctor.activity !== null;
     if (tab.value === 'statistics') return doctor.statistics !== null;
+    if (tab.value === 'appointments') return doctorsCapabilities.appointmentBook;
     return true;
   });
 }
@@ -106,6 +110,8 @@ function DoctorProfilePageContent() {
   const [reactivating, setReactivating] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  /** Whether that failure may have been applied all the same. */
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false);
 
   const actor = user?.name ?? 'Administrator';
   const doctor = detail.data ?? undefined;
@@ -121,7 +127,8 @@ function DoctorProfilePageContent() {
   const fail = (title: string) => (error: unknown) => {
     const message = failureMessage(error);
     setActionError(message);
-    toast({ variant: 'error', title, description: message });
+    setOutcomeUnknown(writeUnconfirmed(error));
+    toast({ variant: 'error', title: failureTitle(error, title), description: message });
   };
 
   const succeed = (title: string, description?: string) => () => {
@@ -343,6 +350,7 @@ function DoctorProfilePageContent() {
         placeholder="e.g. The scan is cropped; page two of the certificate is missing."
         submitting={mutations.rejectDocument.isPending}
         error={actionError}
+        outcomeUnknown={outcomeUnknown}
         onClose={() => {
           setRejectingDocument(null);
           setActionError(null);
@@ -367,6 +375,7 @@ function DoctorProfilePageContent() {
         consequence={<DocumentKindPicker value={requestKinds} onChange={setRequestKinds} />}
         submitting={mutations.requestDocuments.isPending}
         error={actionError}
+        outcomeUnknown={outcomeUnknown}
         onClose={() => {
           setRequestingDocs(false);
           setActionError(null);
@@ -393,6 +402,7 @@ function DoctorProfilePageContent() {
         placeholder="e.g. The licence number does not match the national register."
         submitting={mutations.rejectApplication.isPending}
         error={actionError}
+        outcomeUnknown={outcomeUnknown}
         onClose={() => {
           setRejectingApplication(false);
           setActionError(null);
@@ -416,6 +426,7 @@ function DoctorProfilePageContent() {
         consequence={<SuspensionImpact doctorId={doctor.id} doctorName={doctor.name} />}
         submitting={mutations.suspend.isPending}
         error={actionError}
+        outcomeUnknown={outcomeUnknown}
         onClose={() => {
           setSuspending(false);
           setActionError(null);
@@ -426,7 +437,7 @@ function DoctorProfilePageContent() {
             {
               onSuccess: succeed(
                 `${doctor.name} suspended`,
-                'Their upcoming appointments still need reassigning.',
+                'Any upcoming appointments still need reassigning.',
               ),
               onError: fail('Nothing was changed'),
             },

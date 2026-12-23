@@ -120,6 +120,18 @@ describe('ApiClient', () => {
     expect(JSON.stringify(failure)).not.toContain('/patients');
   });
 
+  it('reports a success body cut off half-way as malformed_response, not a raw TypeError', async () => {
+    const cut = new ReadableStream({
+      start: (controller) => controller.error(new TypeError('network error')),
+    });
+    fetchMock.mockResolvedValue(new Response(cut, { status: 200 }));
+
+    await expect(new ApiClient(BASE).post('/medical-records', {})).rejects.toMatchObject({
+      kind: 'server',
+      code: 'malformed_response',
+    });
+  });
+
   it('reads an empty success body as undefined, the way it reads a 204', async () => {
     fetchMock.mockResolvedValue(new Response('', { status: 200 }));
 

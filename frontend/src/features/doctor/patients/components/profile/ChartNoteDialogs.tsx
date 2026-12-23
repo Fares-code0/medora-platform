@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { failureTitle, writeRefusal } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
@@ -40,7 +41,7 @@ function failureOf(error: unknown): string {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return 'Nothing was saved. Please try again.';
+  return writeRefusal(error) ?? 'Nothing was saved. Please try again.';
 }
 
 export function ChartNoteDialog({
@@ -152,7 +153,7 @@ export function ChartNoteDialog({
             error={showIssues ? issues.body : undefined}
           />
           {write.isError ? (
-            <Alert variant="error" title="The note was not saved">
+            <Alert variant="error" title={failureTitle(write.error, 'The note was not saved')}>
               {failureOf(write.error)}
             </Alert>
           ) : null}
@@ -216,7 +217,7 @@ export function SignChartNoteDialog({
           </p>
         )}
         {sign.isError ? (
-          <Alert variant="error" title="The note was not signed">
+          <Alert variant="error" title={failureTitle(sign.error, 'The note was not signed')}>
             {failureOf(sign.error)}
           </Alert>
         ) : null}

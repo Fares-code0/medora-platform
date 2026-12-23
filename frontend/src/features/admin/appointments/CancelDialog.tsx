@@ -4,7 +4,9 @@ import { Ban } from 'lucide-react';
 
 import { Alert } from '@/components/feedback';
 import { Button, Modal, Radio, RadioGroup, Textarea } from '@/components/ui';
+import { useT } from '@/i18n';
 
+import type { OversightFailure } from './api/oversight-failure';
 import { CANCEL_CATEGORIES, formatSlot, validateReason } from './oversight';
 import type { CancelCategory, OversightAppointment } from './oversight.types';
 
@@ -30,10 +32,11 @@ export function CancelDialog({
   open: boolean;
   appointment: OversightAppointment | null;
   submitting: boolean;
-  error: string | null;
+  error: OversightFailure | null;
   onClose: () => void;
   onConfirm: (category: CancelCategory, reason: string) => void;
 }) {
+  const t = useT();
   const [category, setCategory] = useState<CancelCategory>('doctor-unavailable');
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | undefined>(undefined);
@@ -86,8 +89,11 @@ export function CancelDialog({
         }}
       >
         {error ? (
-          <Alert variant="error" title="Nothing was cancelled">
-            {error}
+          <Alert
+            variant="error"
+            title={error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was cancelled'}
+          >
+            {error.message}
           </Alert>
         ) : null}
 

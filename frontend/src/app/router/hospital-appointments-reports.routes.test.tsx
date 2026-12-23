@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_DOCTOR_PROFILE } from '@/app/providers/DoctorProfileProvider';
 import { ThemeProvider } from '@/app/providers/ThemeProvider';
-import { AppointmentOversightSection } from '@/features/admin/appointments/AppointmentOversightSection';
 import { HospitalReportsPage } from '@/features/hospital-admin/pages/HospitalReportsPage';
 import { hospitalAdminNavigation } from '@/layouts';
 import { AppSidebar } from '@/layouts/Sidebar/AppSidebar';
@@ -14,6 +13,7 @@ import { routes } from '@/routes';
 import type { Permission } from '@/types/auth';
 
 import { RequirePermission, RequireRole } from './guards';
+import { HospitalAppointmentsSection } from './HospitalAppointmentsSection';
 import { RequireAdminScope } from './RequireAdminScope';
 
 import { appRoutes } from './index';
@@ -170,8 +170,10 @@ describe('Hospital Admin appointments (#120)', () => {
     expect(isValidElement(inner) && inner.type === Outlet).toBe(true);
   });
 
-  it('renders the existing oversight screen, not a copy', async () => {
-    expect(await componentOf(found)).toBe(AppointmentOversightSection);
+  // The oversight screen itself, composed with this hospital's doctors
+  // (`HospitalAppointmentsSection.test.tsx`).
+  it('renders the oversight screen composed with this hospital’s doctors', async () => {
+    expect(await componentOf(found)).toBe(HospitalAppointmentsSection);
   });
 
   it('refuses a direct visit without appointments.reassign, whatever else is held', () => {

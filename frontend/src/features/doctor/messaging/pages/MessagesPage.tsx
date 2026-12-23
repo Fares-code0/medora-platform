@@ -26,6 +26,7 @@ import { ChatWorkspace } from '../components/ChatWorkspace';
 import { ConversationDetailsDrawer } from '../components/ConversationDetailsDrawer';
 import { ConversationListPane } from '../components/ConversationListPane';
 import { FolderRail } from '../components/FolderRail';
+import { StaleNotice } from '../components/StaleNotice';
 import { useStartNewMessage } from '../hooks/useStartNewMessage';
 import {
   FOLDER_LABELS,
@@ -182,14 +183,24 @@ export function MessagesPage() {
     setSearchParams,
   ]);
 
+  const listRefresh = {
+    paused: conversationsQuery.fetchStatus === 'paused',
+    failed: conversationsQuery.isError,
+    refreshing: conversationsQuery.isFetching,
+    onRefresh: () => void conversationsQuery.refetch(),
+  };
+
   const chatPane =
     active !== null ? (
       <ChatWorkspace
+        // One pane per conversation: nothing of one carries into the next.
+        key={active.id}
         conversation={active}
         contacts={contactIndex}
         onOpenDetails={detailsDrawer.open}
         onBack={isLg ? null : backToList}
         onDeleted={backToList}
+        listRefresh={listRefresh}
       />
     ) : conversationsQuery.isPending && conversationId !== undefined ? (
       <div className="flex h-full flex-col gap-3 p-4" aria-hidden="true">
@@ -203,7 +214,7 @@ export function MessagesPage() {
         icon={MessagesSquare}
         tone="primary"
         title="Conversation not found"
-        description="It may have been deleted from this workspace."
+        description={t('messaging.thread.unavailableBody')}
         action={
           <Button variant="secondary" size="sm" onClick={backToList}>
             Back to inbox
@@ -231,10 +242,17 @@ export function MessagesPage() {
    * messaging to offer — and never an empty workspace that reads as "no
    * conversations".
    */
-  if (conversationsQuery.isError) {
-    // 403: this account has no `messages.send`. Retrying cannot change that.
-    const forbidden =
-      isApiError(conversationsQuery.error) && conversationsQuery.error.kind === 'forbidden';
+  // 403: this account has no `messages.send`. Retrying cannot change that.
+  const forbidden =
+    isApiError(conversationsQuery.error) && conversationsQuery.error.kind === 'forbidden';
+  const offlineBeforeLoad = conversationsQuery.isPending && listRefresh.paused;
+  // Once loaded, a failed refresh is a notice beside the conversations, not a
+  // replacement for them: that would take the message being typed with it.
+  if (
+    forbidden ||
+    offlineBeforeLoad ||
+    (conversationsQuery.isError && conversationsQuery.data === undefined)
+  ) {
     return (
       <div className="mx-auto max-w-container-2xl px-3 py-3 md:px-4">
         <h1 className="sr-only">Messages</h1>
@@ -246,6 +264,7 @@ export function MessagesPage() {
         ) : (
           <ErrorState
             title="Couldn't load your conversations"
+            {...(offlineBeforeLoad ? { description: t('messaging.stale.offlineEmpty') } : {})}
             error={conversationsQuery.error}
             onRetry={() => void conversationsQuery.refetch()}
           />
@@ -321,6 +340,7 @@ export function MessagesPage() {
             </Button>
           </div>
 
+          {active === null ? <StaleNotice {...listRefresh} /> : null}
           <ConversationListPane
             conversations={filtered}
             contacts={contactIndex}
