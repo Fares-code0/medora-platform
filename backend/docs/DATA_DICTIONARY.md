@@ -8,7 +8,7 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 125 (latest `20261222090000_patient_ai_unified_mode`).
+Migrations: 126 (latest `20261223100000_audit_actor_role_width`).
 
 | | Count |
 |---|---|
@@ -647,7 +647,7 @@ Tenant class: **Internal/system** · Sensitivity: **Audit** · RLS: on, 3 polici
 | `id` | uuid | NOT NULL | `gen_random_uuid()` | PK | ⚑ definition needed (owner) |
 | `occurred_at` | timestamp(3) with time zone | NOT NULL | `statement_timestamp()` | PK | Millisecond precision, per UX §3.7. D-03: filled by the database (`CURRENT_TIMESTAMP`), not by the client: Prisma omits a `dbgenerated` column it is not given, so the ledger's clock is the server's. Outside `system` scope a stated time more than two minutes off is refused (migration 20261205121000). |
 | `actor_id` | uuid | null |  |  | ⚑ definition needed (owner) |
-| `actor_role` | character varying(20) | null |  |  | Doctor / Admin / System — the role chip, snapshotted. ADR-003 §4: a historical fact, so a later role change cannot rewrite what this event says the actor was at the time. |
+| `actor_role` | character varying(30) | null |  |  | Doctor / Admin / System — the role chip, snapshotted. ADR-003 §4: a historical fact, so a later role change cannot rewrite what this event says the actor was at the time. As wide as `roles.code`, which it is copied from (#414). |
 | `category` | audit_category | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `event_type` | character varying(60) | NOT NULL |  |  | ⚑ definition needed (owner) |
 | `severity` | audit_severity | NOT NULL | `'info'::audit_severity` |  | ⚑ definition needed (owner) |

@@ -232,6 +232,37 @@ describe('the actor is the context user', () => {
     expect((await stored(eventId))?.actor_role).toBe('doctor');
   });
 
+  it('stamps a custom role code as long as `roles.code` allows (#414)', async () => {
+    const code = `${'r'.repeat(21)}_${tag}`;
+    expect(code).toHaveLength(30);
+    const role = id();
+    await owner.query(
+      `INSERT INTO roles (id, code, label, is_system, hospital_id, updated_at) VALUES ($1, $2, 'Long code', false, $3, now())`,
+      [role, code, ids.hospitalA],
+    );
+    await owner.query('UPDATE users SET role_id = $1 WHERE id = $2', [role, ids.doctorUserA]);
+    try {
+      const eventId = await append(doctorA(), { actorId: ids.doctorUserA, sessionId: ids.sessionA });
+      expect(eventId).toMatch(/^[0-9a-f-]{36}$/);
+      expect((await stored(eventId))?.actor_role).toBe(code);
+    } finally {
+      await owner.query(`UPDATE users SET role_id = (SELECT id FROM roles WHERE code = 'doctor') WHERE id = $1`, [
+        ids.doctorUserA,
+      ]);
+      await owner.query('DELETE FROM roles WHERE id = $1', [role]);
+    }
+  });
+
+  it('keeps every partition as wide as the role code it copies (#414)', async () => {
+    const widths = await owner.query<{ width: number }>(
+      `SELECT DISTINCT a.atttypmod - 4 AS width FROM pg_attribute a
+        WHERE a.attname = 'actor_role'
+          AND a.attrelid IN (SELECT relid FROM pg_partition_tree('public.audit_events'))
+       UNION SELECT atttypmod - 4 FROM pg_attribute WHERE attrelid = 'public.roles'::regclass AND attname = 'code'`,
+    );
+    expect(widths.rows).toEqual([{ width: 30 }]);
+  });
+
   it('keeps unauthenticated events (no user, no hospital) possible without a context', async () => {
     const eventId = await append({}, { actorRole: 'admin' });
     expect(eventId).toMatch(/^[0-9a-f-]{36}$/);
