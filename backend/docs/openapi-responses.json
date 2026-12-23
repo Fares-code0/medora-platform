@@ -8175,6 +8175,37 @@
       ],
       "type": "object"
     },
+    "PlatformAdminItem": {
+      "additionalProperties": false,
+      "properties": {
+        "active": {
+          "type": "boolean"
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "revokedAt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "startedAt": {
+          "type": "string"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "active",
+        "displayName",
+        "revokedAt",
+        "startedAt",
+        "userId"
+      ],
+      "type": "object"
+    },
     "PlatformUserView": {
       "additionalProperties": false,
       "properties": {
@@ -10400,6 +10431,37 @@
         "items": {
           "items": {
             "$ref": "#/components/schemas/HospitalEmploymentItem"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
+    "StaffingPage_PlatformAdminItem": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PlatformAdminItem"
           },
           "type": "array"
         },
@@ -14920,6 +14982,12 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/StaffingPage_HospitalEmploymentItem"
+      }
+    },
+    "HospitalStaffing_listPlatformAdmins": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/StaffingPage_PlatformAdminItem"
       }
     },
     "HospitalStaffing_revokeHospitalAdmin": {

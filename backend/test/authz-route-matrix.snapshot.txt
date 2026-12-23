@@ -179,6 +179,7 @@ GET /api/v1/platform-settings                                             A.....
 GET /api/v1/platform-settings/api-keys                                    A......  can:settings.manageSystem
 GET /api/v1/platform-settings/backups                                     A......  can:settings.manageSystem
 GET /api/v1/platform-settings/integrations                                A......  can:integrations.manage
+GET /api/v1/platform/admins                                               A......  can:roles.manage
 GET /api/v1/prescriptions                                                 .D.....  can:prescriptions.create
 GET /api/v1/prescriptions/:prescriptionId                                 .D.....  can:prescriptions.create
 GET /api/v1/prescriptions/export                                          .D.....  can:prescriptions.create

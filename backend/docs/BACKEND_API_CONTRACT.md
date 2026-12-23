@@ -510,6 +510,7 @@ Internal (not HTTP): `AuditService.write(event)` — the single choke point ever
 | 15.3 | `PUT /roles/matrix` | Full-grid update: body `{ grid, updatedAt, confirm: true }` — response to a dry run first: `POST /roles/matrix/preview` → `{ affectedUsers }`; concurrent edit → 409 with both change sets (merge dialog) — all changes audited | can:`roles.manage` |
 | 15.4 | `POST /roles` | Custom role from base template `{ code, label, baseRoleId }` | can:`roles.manage` |
 | 15.5 | `GET/PUT /users/{id}/permissions` | Per-user overrides | can:`roles.manage` |
+| 15.6 | `GET /platform/admins` **[BACKEND-ORIGINATED — #288]** | Who holds Platform Admin scope. Query `page` (default 1), `pageSize` (default 20, max 100), `status` = `active` (default) \| `revoked` \| `all`, `q` (display name); invalid → 422; a page past the end is empty. → `Paginated<{ userId, displayName, startedAt, revokedAt, active }>`, newest grant first; `userId` is the `usr_…` id the revoke route takes. One row per **grant**: a revoked grant is kept with `revokedAt`, so a re-granted account has several rows under `all`. `active` = the grant is in force: unrevoked, account `ACTIVE`, role still `admin`. An unrevoked grant on a deactivated or re-roled account is `active: false, revokedAt: null` and is listed only under `all`; soft-deleted accounts are never listed. Audited on every read as `hospital.operations_view` (resource `platform_admin_grant`, metadata only) | can:`roles.manage`, Platform Admin only (Hospital Admin → 403) |
 
 ---
 
