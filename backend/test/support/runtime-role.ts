@@ -98,6 +98,8 @@ export const DATABASE_CLIENT_FILES: Readonly<Record<string, string>> = {
     'a one-connection pool built from E2E_RUNTIME_DATABASE_URL (the runtime role, tenant context on) when the mode is on, the owner URL otherwise: it proves the cap count needs no second connection',
   'booking-concurrency-lock-holder.e2e-spec.ts':
     'a one-connection pool built from E2E_RUNTIME_DATABASE_URL (the runtime role, tenant context on) when the mode is on, the owner URL otherwise: it proves the schedule-lock holder needs no second connection (#281)',
+  'tenant-context-read-pipeline.e2e-spec.ts':
+    'a four-connection pool built from E2E_RUNTIME_DATABASE_URL (the runtime role, tenant context on) when the mode is on, the owner URL otherwise: it proves context reads sharing few connections never mix (#175)',
   'pgbouncer-context.e2e-spec.ts':
     'opt-in (PGBOUNCER_URL): an owner fixture client plus the runtime role through PgBouncer, whose role and signed-context probe run at boot (onModuleInit); asserts context isolation across pooled backends',
 };
