@@ -2,7 +2,10 @@ import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
+
 import {
+  asJob,
   type AuthHarness,
   createAuthHarness,
   dataOf,
@@ -799,6 +802,85 @@ describe('POST /admin/appointments/{id}/cancel-administratively (§5.10)', () =>
 
     expect(response.status).toBe(422);
   });
+});
+
+describe('who is told of an administrative move or cancellation (#416)', () => {
+  /** How many notices each person holds about one appointment, once its events are delivered. */
+  async function noticesAbout(reference: string, people: Record<string, string>): Promise<Record<string, number>> {
+    const waiting = () =>
+      harness.prisma.domainEvent.count({
+        where: { status: 'pending', payload: { path: ['appointmentId'], equals: reference } },
+      });
+    const dispatch = asJob(harness.app.get(NotificationDispatchService));
+    for (let round = 0; round < 60 && (await waiting()) > 0; round += 1) {
+      await dispatch.drain();
+    }
+    expect(await waiting()).toBe(0);
+
+    const counts: Record<string, number> = {};
+    for (const [name, recipientId] of Object.entries(people)) {
+      counts[name] = await harness.prisma.notification.count({
+        where: {
+          recipientId,
+          appointment: { publicId: reference },
+          title: { in: ['Appointment reassigned', 'Appointment cancelled by the clinic'] },
+        },
+      });
+    }
+    return counts;
+  }
+
+  const userOf = async (email: string) =>
+    (await harness.prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })).id;
+
+  /** A patient with an account, booked with `doctor`. */
+  async function bookedPatient(local: string, doctor: Doctor): Promise<{ reference: string; userId: string }> {
+    const patientId = await seedPatient(doctor.token);
+    const email = testEmail(local);
+    await request(harness.server).post(REGISTER).send(registrationBody({ email }));
+    const userId = await userOf(email);
+    await harness.prisma.doctor.deleteMany({ where: { userId } });
+    await harness.prisma.patient.update({ where: { publicId: patientId }, data: { userId } });
+    return { reference: await book(doctor.token, patientId), userId };
+  }
+
+  const act = (admin: string, reference: string, action: string, body: object) =>
+    request(harness.server)
+      .post(`${ADMIN_APPOINTMENTS}/${reference}/${action}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send(body)
+      .expect(200);
+
+  it('tells the patient and the doctor of a cancellation once each', async () => {
+    const admin = await seedAdmin('notice-cancel-admin');
+    const doctor = await seedDoctor('notice-cancel-doc');
+    const { reference, userId } = await bookedPatient('notice-cancel-patient', doctor);
+
+    await act(admin, reference, 'cancel-administratively', { category: 'clinic-closure', reason: 'Closed' });
+
+    expect(await noticesAbout(reference, { patient: userId, doctor: await userOf(doctor.email) })).toEqual({
+      patient: 1,
+      doctor: 1,
+    });
+  }, 30_000);
+
+  it('tells the patient and the receiving doctor of a reassignment once each', async () => {
+    const admin = await seedAdmin('notice-move-admin');
+    const from = await seedDoctor('notice-move-from', 'Cardiology');
+    const to = await seedDoctor('notice-move-to', 'Cardiology');
+    const { reference, userId } = await bookedPatient('notice-move-patient', from);
+
+    await act(admin, reference, 'reassign', { doctorId: to.id, reason: 'Original doctor on emergency leave' });
+
+    // The previous doctor is not told: whether they should be is not decided (#416).
+    expect(
+      await noticesAbout(reference, {
+        patient: userId,
+        receiving: await userOf(to.email),
+        previous: await userOf(from.email),
+      }),
+    ).toEqual({ patient: 1, receiving: 1, previous: 0 });
+  }, 30_000);
 });
 
 describe('POST /me/time-off/{id}/resolve (§5.9) — the blast radius', () => {

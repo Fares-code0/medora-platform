@@ -103,6 +103,7 @@ function harness(script: Script) {
   const recipients = {
     doctorUser: vi.fn(() => Promise.resolve('user-doctor')),
     patientRowId: vi.fn(() => Promise.resolve(null)),
+    patientUser: vi.fn(() => Promise.resolve('user-patient')),
     appointmentRowId: vi.fn(() => Promise.resolve(null)),
   };
   const cache = { invalidate: vi.fn(() => Promise.resolve()) };
@@ -117,7 +118,7 @@ function harness(script: Script) {
   vi.spyOn(logger, 'error').mockImplementation(() => undefined);
   vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 
-  return { service, events, tx, cache, logger, excluded };
+  return { service, events, tx, cache, logger, excluded, recipients };
 }
 
 /** `doctor.license_expiring` addresses one doctor: one write per event. */
@@ -234,5 +235,37 @@ describe('NotificationDispatchService.drain transitions', () => {
     await expect(service.drain(100, controller.signal)).rejects.toThrow('Tenant context revoked');
     expect(events.recordAttemptFailure).not.toHaveBeenCalled();
     expect(events.claimNext).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('an event that names its party reaches that party alone (#416)', () => {
+  const CANCELLED = 'appointment.cancelled_administratively';
+  const REASSIGNED = 'appointment.reassigned';
+
+  async function notified(topic: string, payload: Record<string, unknown>) {
+    const { service, tx, recipients } = harness({ queue: [event({ topic, payload: { patientId: 'PT-1', ...payload } })] });
+    await service.drain();
+    const writes = tx.notification.createMany.mock.calls as unknown as [{ data: { recipientId: string } }][];
+    return { users: writes.map(([{ data }]) => data.recipientId), recipients };
+  }
+
+  it('sends each half of a cancellation to one person', async () => {
+    expect((await notified(CANCELLED, { doctorId: 'd1', recipient: 'patient' })).users).toEqual(['user-patient']);
+    expect((await notified(CANCELLED, { doctorId: 'd1', recipient: 'doctor' })).users).toEqual(['user-doctor']);
+  });
+
+  it('sends the doctor’s half of a reassignment to the doctor receiving it', async () => {
+    const doctors = { fromDoctorId: 'd1', toDoctorId: 'd2' };
+    expect((await notified(REASSIGNED, { ...doctors, recipient: 'patient' })).users).toEqual(['user-patient']);
+
+    const { users, recipients } = await notified(REASSIGNED, { ...doctors, recipient: 'receiving-doctor' });
+    expect(users).toEqual(['user-doctor']);
+    expect(recipients.doctorUser).toHaveBeenCalledWith('d2');
+  });
+
+  it('keeps every audience when no party, or an unknown one, is named', async () => {
+    for (const party of [{}, { recipient: 'constructor' }, { recipient: 'someone' }]) {
+      expect((await notified(CANCELLED, { doctorId: 'd1', ...party })).users).toEqual(['user-patient', 'user-doctor']);
+    }
   });
 });
