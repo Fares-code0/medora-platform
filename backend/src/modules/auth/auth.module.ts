@@ -41,6 +41,7 @@ import { StepUpService } from './services/step-up.service';
 import { TotpService } from './services/totp.service';
 import { TwoFactorService } from './services/two-factor.service';
 import { VerificationTokenService } from './services/verification-token.service';
+import { jwtOptions } from './jwt-options';
 
 /**
  * Authentication (RM M6, API §1).
@@ -61,14 +62,7 @@ import { VerificationTokenService } from './services/verification-token.service'
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret: config.env.JWT_SECRET,
-        // HS256 is stated, not defaulted: `jsonwebtoken` will verify with
-        // whatever algorithm the token's own header names unless it is
-        // constrained, which is the `alg: none` family of attacks.
-        signOptions: { algorithm: 'HS256' },
-        verifyOptions: { algorithms: ['HS256'] },
-      }),
+      useFactory: (config: ConfigService) => jwtOptions(config.env.JWT_SECRET),
     }),
   ],
   controllers: [
