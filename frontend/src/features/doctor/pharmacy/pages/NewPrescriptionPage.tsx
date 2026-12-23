@@ -44,6 +44,7 @@ import type { Formulary } from '../model/catalogue';
 import { CURRENT_PRESCRIPTION_STATUSES } from '../model/prescription-service';
 import {
   isCompleted,
+  isSafetyRefusal,
   subjectKey,
   type CurrentMedication,
   type SafetyCheckRunner,
@@ -252,6 +253,12 @@ function AuthoringFlow({
     safetySource: prescriptionService.capabilities.safetySource,
   });
 
+  /** The flow as it is when a signature is answered, not when it was sent. */
+  const latestFlow = useRef(flow);
+  useEffect(() => {
+    latestFlow.current = flow;
+  }, [flow]);
+
   const selectedPatientId = flow.draft.patient?.id ?? null;
   useEffect(() => {
     setPatientId(selectedPatientId);
@@ -309,12 +316,18 @@ function AuthoringFlow({
           });
           navigate(routes.doctor.prescription(prescription.id));
         },
-        onError: (error) =>
+        onError: (error) => {
           toast({
             variant: 'error',
             title: 'Could not sign the prescription',
             description: refusalOf(error),
-          }),
+          });
+          // The server's screen disagreed with the verdict on this page, so
+          // that verdict is dropped and the screen runs again (#439). An edit
+          // made while the signature was in flight has already dropped it.
+          const { verdict, runCheck } = latestFlow.current;
+          if (isSafetyRefusal(error) && verdict?.id === signable.verdict.id) runCheck();
+        },
       });
     },
     [signPrescription, toast, navigate],

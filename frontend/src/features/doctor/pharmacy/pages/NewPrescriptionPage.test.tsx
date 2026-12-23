@@ -7,6 +7,7 @@ import { AppProviders } from '@/app/providers';
 import { expectSoundHeadingOutline } from '@/test/heading-outline';
 
 import { __resetPharmacyStore } from '../mock/mock-prescription-service';
+import type { AuthoringSafetyWarning } from '../model/safety-check';
 import { prescriptionService } from '../service';
 
 import { NewPrescriptionPage } from './NewPrescriptionPage';
@@ -397,5 +398,177 @@ describe('NewPrescriptionPage — what the services say', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Prescription detail' })).not.toBeInTheDocument();
+  }, 20_000);
+});
+
+/**
+ * #439 — the patient's record can change between the screen and the signature.
+ * The server refuses; the page must then screen again and show that result,
+ * never the outdated clear one beside a live signing control.
+ */
+describe('NewPrescriptionPage — a safety refusal at signing', () => {
+  const ALLERGY: AuthoringSafetyWarning = {
+    id: 'allergy-1',
+    kind: 'allergy',
+    severity: 'critical',
+    title: 'Allergy conflict (test)',
+    detail: 'Synthetic allergy finding.',
+    against: ['Recorded allergy (test)'],
+    blocking: true,
+    source: 'clinical-service',
+  };
+  const INTERACTION: AuthoringSafetyWarning = {
+    ...ALLERGY,
+    id: 'interaction-1',
+    kind: 'interaction',
+    title: 'Interaction (test)',
+    detail: 'Synthetic interaction finding.',
+    blocking: false,
+  };
+
+  const refusal = (code: string) =>
+    Object.assign(new Error('API error: conflict'), {
+      kind: 'conflict',
+      code,
+      detail: `Refused: ${code}`,
+    });
+
+  /** A clean first screen, then a signature refused with `code`. */
+  async function signAndBeRefused(
+    code: string,
+    recheck: () => Promise<readonly AuthoringSafetyWarning[]>,
+  ) {
+    const user = userEvent.setup();
+    const check = vi
+      .spyOn(prescriptionService, 'checkSafety')
+      .mockResolvedValueOnce([])
+      .mockImplementation(recheck);
+    const sign = vi.spyOn(prescriptionService, 'sign').mockRejectedValueOnce(refusal(code));
+    renderFlow('?patient=PT-1005');
+    await fillToDosage(user);
+    await runSafetyScreen(user);
+    const button = await screen.findByRole('button', { name: /Sign & issue/ }, CHECK_TIMEOUT);
+    expect(screen.getByText('No safety warnings')).toBeInTheDocument();
+    await user.click(button);
+    await screen.findByText(`Refused: ${code}`, undefined, CHECK_TIMEOUT);
+    return { user, check, sign };
+  }
+
+  function expectNoClearResultAndNoSigning() {
+    expect(screen.queryByText('No safety warnings')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No warnings were raised/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sign & issue/ })).not.toBeInTheDocument();
+  }
+
+  it('allergy_conflict: shows the new conflict and withdraws signing', async () => {
+    const { check, sign } = await signAndBeRefused('allergy_conflict', () =>
+      Promise.resolve([ALLERGY]),
+    );
+
+    expect(
+      await screen.findByText(/Allergy conflict \(test\)/, undefined, CHECK_TIMEOUT),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Cannot be overridden')).toBeInTheDocument();
+    expect(screen.getByText(/A blocking safety warning stands/)).toBeInTheDocument();
+    expectNoClearResultAndNoSigning();
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(sign).toHaveBeenCalledTimes(1);
+  }, 20_000);
+
+  it('withdraws the clear result and signing while the new screen is running', async () => {
+    await signAndBeRefused('allergy_conflict', () => new Promise(() => undefined));
+
+    expect(await screen.findByTestId('safety-blocking')).toBeInTheDocument();
+    expectNoClearResultAndNoSigning();
+  }, 20_000);
+
+  it('a new screen that fails is reported as failed, and signing waits for a retry', async () => {
+    let down = true;
+    const { user, check } = await signAndBeRefused('allergy_conflict', () =>
+      down ? Promise.reject(new Error('down')) : Promise.resolve([ALLERGY]),
+    );
+
+    await screen.findByText(/Interaction check unavailable/, undefined, CHECK_TIMEOUT);
+    expect(screen.getByText(/The safety screen could not complete/)).toBeInTheDocument();
+    expectNoClearResultAndNoSigning();
+
+    down = false;
+    await user.click(screen.getByRole('button', { name: 'Retry check' }));
+    await screen.findByText(/Allergy conflict \(test\)/, undefined, CHECK_TIMEOUT);
+    expectNoClearResultAndNoSigning();
+    expect(check).toHaveBeenCalledTimes(3);
+  }, 20_000);
+
+  it('acknowledgment_required: asks for the acknowledgment, then signs with it', async () => {
+    const { user, sign } = await signAndBeRefused('acknowledgment_required', () =>
+      Promise.resolve([INTERACTION]),
+    );
+
+    const tick = await screen.findByRole('checkbox', { name: /I have reviewed/i }, CHECK_TIMEOUT);
+    expectNoClearResultAndNoSigning();
+
+    await user.click(tick);
+    await user.type(screen.getByRole('textbox', { name: /Reason for proceeding/ }), 'Reviewed.');
+    await user.click(await screen.findByRole('button', { name: /Sign & issue/ }));
+
+    await screen.findByRole('heading', { name: 'Prescription detail' }, CHECK_TIMEOUT);
+    expect(sign).toHaveBeenCalledTimes(2);
+    expect(sign.mock.calls[1]?.[0].acknowledgment).toMatchObject({
+      warningIds: ['interaction-1'],
+      reason: 'Reviewed.',
+    });
+  }, 20_000);
+
+  it('safety_check_unavailable: signing returns only after a fresh clear screen', async () => {
+    let answer: (warnings: readonly AuthoringSafetyWarning[]) => void = () => undefined;
+    const { check } = await signAndBeRefused(
+      'safety_check_unavailable',
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    await screen.findByTestId('safety-blocking');
+    expectNoClearResultAndNoSigning();
+
+    answer([]);
+    expect(
+      await screen.findByRole('button', { name: /Sign & issue/ }, CHECK_TIMEOUT),
+    ).toBeInTheDocument();
+    expect(check).toHaveBeenCalledTimes(2);
+  }, 20_000);
+
+  it('a late refusal does not screen a prescription that was edited meanwhile', async () => {
+    const user = userEvent.setup();
+    const check = vi.spyOn(prescriptionService, 'checkSafety').mockResolvedValue([]);
+    let refuse: (error: Error) => void = () => undefined;
+    vi.spyOn(prescriptionService, 'sign').mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          refuse = reject;
+        }),
+    );
+    renderFlow('?patient=PT-1005');
+    await fillToDosage(user);
+    await runSafetyScreen(user);
+    await user.click(await screen.findByRole('button', { name: /Sign & issue/ }, CHECK_TIMEOUT));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    const quantity = await screen.findByRole('spinbutton', { name: /Quantity/ });
+    await user.clear(quantity);
+    await user.type(quantity, '90');
+
+    refuse(refusal('allergy_conflict'));
+    await screen.findByText('Refused: allergy_conflict', undefined, CHECK_TIMEOUT);
+
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('button', { name: 'Run safety screen' })).toBeInTheDocument();
+    expectNoClearResultAndNoSigning();
+  }, 20_000);
+
+  it('a refusal that is not about safety does not re-run the screen', async () => {
+    const { check } = await signAndBeRefused('invalid_status_transition', () =>
+      Promise.resolve([ALLERGY]),
+    );
+    expect(check).toHaveBeenCalledTimes(1);
   }, 20_000);
 });
