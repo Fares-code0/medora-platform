@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Button, Modal, Select, Textarea } from '@/components/ui';
 import {
@@ -87,11 +88,12 @@ export function ReportDataErrorDialog({
           });
           close();
         },
-        onError: () => {
+        onError: (error) => {
           toast({
             variant: 'error',
             title: 'The report was not filed',
-            description: 'Nothing was sent to the administrators. Try again.',
+            description:
+              writeRefusal(error) ?? 'Nothing was sent to the administrators. Try again.',
           });
         },
       },

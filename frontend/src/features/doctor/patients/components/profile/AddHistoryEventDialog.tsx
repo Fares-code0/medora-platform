@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { failureTitle, writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
@@ -50,7 +51,7 @@ function failureOf(error: unknown): string {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return 'Nothing was saved. Please try again.';
+  return writeRefusal(error) ?? 'Nothing was saved. Please try again.';
 }
 
 export function AddHistoryEventDialog({
@@ -181,7 +182,7 @@ export function AddHistoryEventDialog({
             onChange={(event) => setDraft({ ...draft, detail: event.target.value })}
           />
           {add.isError ? (
-            <Alert variant="error" title="The event was not added">
+            <Alert variant="error" title={failureTitle(add.error, 'The event was not added')}>
               {failureOf(add.error)}
             </Alert>
           ) : null}

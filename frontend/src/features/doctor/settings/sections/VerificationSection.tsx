@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 
 import { FileCheck2, FileUp } from 'lucide-react';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { StatusBadge, type StatusKind } from '@/components/patterns';
@@ -68,7 +69,7 @@ function missingRequiredKinds(
 /** Why a submission failed — the adapter's words where it gave some. */
 function submitFailure(error: unknown): string {
   if (error instanceof VerificationSubmitError) return error.message;
-  return 'Nothing was submitted. Please try again.';
+  return writeRefusal(error) ?? 'Nothing was submitted. Please try again.';
 }
 
 /**

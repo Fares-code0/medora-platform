@@ -11,11 +11,11 @@ import { Button, Checkbox, Input, PasswordInput } from '@/components/ui';
 import { env } from '@/configs/env';
 import { translateIfKey, useT, type MessageKey } from '@/i18n';
 import { routes } from '@/routes';
-import { isAuthError, UnsupportedRoleError, type AuthErrorCode } from '@/types/auth';
+import { isAuthError, type AuthErrorCode } from '@/types/auth';
 
 import { AuthCard, AuthFormError } from '../components';
 import { DemoAccessPanel } from '../dev/DemoAccessPanel';
-import { authErrorKey } from '../error-message';
+import { authErrorKey, unsupportedRoleKey } from '../error-message';
 import { demoAccounts, MOCK_PASSWORD } from '../mock/users';
 import { loginSchema, type LoginValues } from '../schemas/login';
 
@@ -72,10 +72,9 @@ export default function LoginPage() {
     } catch (error) {
       // Before the coded refusals: it is an `AuthError` too, and its code
       // would otherwise read as a wrong password (DEC-013).
-      if (error instanceof UnsupportedRoleError) {
-        setFormError(
-          t(error.role === 'patient' ? 'login.error.patientRole' : 'login.error.unsupportedRole'),
-        );
+      const unsupported = unsupportedRoleKey(error);
+      if (unsupported !== undefined) {
+        setFormError(t(unsupported));
         return;
       }
       if (isAuthError(error)) {

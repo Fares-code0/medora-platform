@@ -214,6 +214,95 @@ describe('live appointment oversight', () => {
     await waitFor(() => expect(toasts[0]?.title).toBe('Reassignment failed'));
   });
 
+  it('does not say nothing changed when the server’s answer was lost', async () => {
+    routes({
+      'POST /admin/appointments/APT-10001/reassign': () => new Response('Bad gateway', { status: 502 }),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
+    await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    await user.click(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ }));
+    await user.type(
+      within(dialog).getByLabelText('Why is this being moved?'),
+      'Dr. Khalil is on emergency cover until Thursday.',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Reassign and notify' }));
+
+    expect(await within(dialog).findByText('The outcome is not known')).toBeInTheDocument();
+    expect(within(dialog).getByText(/not known whether it was saved/)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('Nothing was changed');
+    expect(toasts[0]?.title).toBe('The outcome is not known');
+  });
+
+  it('treats the API’s own 500 as unknown too: the move may have committed first', async () => {
+    routes({
+      'POST /admin/appointments/APT-10001/reassign': () =>
+        json({ code: 'internal_error', ref: 'a1b2' }, 500),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
+    await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    await user.click(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ }));
+    await user.type(
+      within(dialog).getByLabelText('Why is this being moved?'),
+      'Dr. Khalil is on emergency cover until Thursday.',
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Reassign and notify' }));
+
+    expect(await within(dialog).findByText('The outcome is not known')).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/Nothing was changed/i);
+  });
+
+  it('says a reminder goes to the patient, not the doctor', async () => {
+    const { requests } = routes({
+      'GET /admin/appointments': () => pageOf([rowView({ status: 'pending' })]),
+      'POST /admin/appointments/APT-10001/nudge': () => envelope(rowView({ status: 'pending' })),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
+    expect(screen.queryByRole('menuitem', { name: 'Nudge doctor' })).toBeNull();
+    await user.click(screen.getByRole('menuitem', { name: 'Send reminder' }));
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    expect(dialog).toHaveTextContent('reminds the patient');
+    expect(dialog).toHaveTextContent('The doctor is not notified');
+    await user.click(within(dialog).getByRole('button', { name: 'Send reminder' }));
+
+    await waitFor(() => expect(toasts[0]?.title).toBe('Reminder sent for APT-10001'));
+    expect(requests.some((request) => request.path.endsWith('/nudge'))).toBe(true);
+  });
+
+  it('calls a batch unknown when any answer was lost, whichever came first', async () => {
+    const pending = (id: string) => rowView({ id, reference: id, status: 'pending' });
+    routes({
+      'GET /admin/appointments': () => pageOf([pending('APT-1'), pending('APT-2')]),
+      'POST /admin/appointments/APT-1/nudge': () =>
+        json({ code: 'nudge_cooldown', detail: 'Nudged less than 60 minutes ago' }, 409),
+      'POST /admin/appointments/APT-2/nudge': () => new Response('Bad gateway', { status: 502 }),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    for (const id of ['APT-1', 'APT-2']) {
+      await user.click(
+        await screen.findByRole('checkbox', { name: `Select ${id} for a reminder` }, LOAD),
+      );
+    }
+    await user.click(screen.getByRole('button', { name: /Remind selected/ }));
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    await user.click(within(dialog).getByRole('button', { name: 'Send reminders' }));
+
+    expect(await within(dialog).findByText('Not every reminder was confirmed')).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent('Nothing was sent');
+  });
+
   it('reassigns, names the receiving doctor, and re-reads the book', async () => {
     let moved = false;
     const { requests } = routes({
@@ -243,6 +332,9 @@ describe('live appointment oversight', () => {
         description: expect.stringContaining('Dr. Salma Ibrahim') as unknown,
       }),
     );
+    // The server's notice does not reach the doctors, so nothing says it did.
+    expect(toasts[0]?.description).toMatch(/Tell both doctors/);
+    expect(document.body.textContent).not.toMatch(/doctors notified/i);
     await waitFor(() =>
       expect(
         requests.filter((request) => request.path === '/admin/appointments/summary'),

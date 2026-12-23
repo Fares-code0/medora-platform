@@ -6,6 +6,7 @@ import {
 } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { Animated } from 'react-native';
 
 import { appointmentService } from '@/features/appointments/service';
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
@@ -216,6 +217,35 @@ describe('leaving a tab and returning shows its root', () => {
 
     await waitFor(() => expect(stackOf(app, 'ProfileTab')).toEqual(['ProfileRoot']), WAIT);
     expect(app.getByTestId('tab-ProfileTab').props.accessibilityState).toEqual({ selected: true });
+  });
+});
+
+describe('a tab the patient is already back on', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('is not reset by the switch away from it finishing late', async () => {
+    const app = await start();
+    // Every tab transition is held, so the first one ends only after the
+    // assistant has been opened: a slow phone, or two quick taps.
+    const held: (() => void)[] = [];
+    const parallel = Animated.parallel;
+    jest.spyOn(Animated, 'parallel').mockImplementation((...args) => {
+      const animation = parallel(...args);
+      return { ...animation, start: (done) => void held.push(() => animation.start(done)) };
+    });
+    await openTab(app, 'Discover', 'discover-screen');
+    await press(app, 'assistant-fab');
+    expect(stackOf(app, 'HomeTab')).toEqual(['HomeRoot', 'AiChat']);
+
+    expect(held.length).toBeGreaterThan(0);
+    jest.restoreAllMocks();
+    await act(async () => {
+      held.forEach((finish) => finish());
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(stackOf(app, 'HomeTab')).toEqual(['HomeRoot', 'AiChat']);
+    expect(app.getByTestId('ai-chat-screen')).toBeTruthy();
   });
 });
 

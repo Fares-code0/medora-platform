@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { routes } from '@/routes';
 
@@ -38,7 +39,7 @@ function discardFailure(error: unknown): string {
   if (error instanceof Error && error.message === PRESCRIPTION_NOT_FOUND) {
     return 'It was not found. It may already have been discarded.';
   }
-  return 'It is unchanged. Please try again.';
+  return writeRefusal(error) ?? 'It is unchanged. Please try again.';
 }
 
 export function usePrescriptionLifecycle(options: { onDiscarded?: () => void } = {}) {
@@ -81,11 +82,11 @@ export function usePrescriptionLifecycle(options: { onDiscarded?: () => void } =
           });
           navigate(routes.doctor.newPrescription({ draftId: draft.id }));
         },
-        onError: () =>
+        onError: (error) =>
           toast({
             variant: 'error',
             title: 'Could not start the renewal',
-            description: 'Please try again.',
+            description: writeRefusal(error) ?? 'Please try again.',
           }),
       });
     },
@@ -114,11 +115,11 @@ export function usePrescriptionLifecycle(options: { onDiscarded?: () => void } =
             });
             setEnding(null);
           },
-          onError: () =>
+          onError: (error) =>
             toast({
               variant: 'error',
               title: `Could not ${act} the prescription`,
-              description: 'It is unchanged. Please try again.',
+              description: writeRefusal(error) ?? 'It is unchanged. Please try again.',
             }),
         },
       );

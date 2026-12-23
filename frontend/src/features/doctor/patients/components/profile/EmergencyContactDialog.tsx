@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 
+import { failureTitle, writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
@@ -53,7 +54,7 @@ function failureOf(error: unknown): string {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return 'Nothing was saved. Please try again.';
+  return writeRefusal(error) ?? 'Nothing was saved. Please try again.';
 }
 
 export function EmergencyContactDialog({
@@ -182,7 +183,7 @@ export function EmergencyContactDialog({
             onChange={(event) => setDraft({ ...draft, isPrimary: event.target.checked })}
           />
           {save.isError ? (
-            <Alert variant="error" title="The contact was not saved">
+            <Alert variant="error" title={failureTitle(save.error, 'The contact was not saved')}>
               {failureOf(save.error)}
             </Alert>
           ) : null}

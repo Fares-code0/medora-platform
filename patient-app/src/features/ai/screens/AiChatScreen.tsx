@@ -37,7 +37,6 @@ import { useLinkedPatientId } from '@/features/patient-link/hooks';
 import { useT } from '@/i18n';
 import type { HomeStackParamList, RootStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
-import { isApiError } from '@/types/api';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { AiComposer } from '../components/AiComposer';
@@ -47,7 +46,8 @@ import { AiPersonalControl } from '../components/AiPersonalControl';
 import { AiPrivacyLink } from '../components/AiPrivacyLink';
 import { AiTypingIndicator } from '../components/AiTypingIndicator';
 import { AiUnavailableNotice } from '../components/AiUnavailableNotice';
-import { useAiConversation, useResumeConversation } from '../hooks';
+import { isLimiterDown, retryWaitOf } from '../errors';
+import { useAiConversation, useResumeConversation, useWasDeleted } from '../hooks';
 import type { AiConversationMode, AiMessage, AiMode } from '../model/types';
 import { useAiChat } from '../useAiChat';
 
@@ -106,8 +106,10 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  * - **a failed or cut-off turn** → an inline notice with Retry.
  * - **a 429** → the same notice saying how long to wait; Retry is
  *   disabled until the server's `Retry-After` has passed.
- * - **a reply in progress** → the typing indicator; the composer is
- *   read-only until it ends (one turn at a time).
+ * - **a reply in progress** → the typing indicator, with Stop; the
+ *   composer is read-only until it ends (one turn at a time).
+ * - **a conversation deleted in History while it is open here** → a new,
+ *   empty chat: nothing deleted stays on screen or is sent into.
  *
  * ── Leaving while a reply is being written ───────────────────────────
  *
@@ -302,9 +304,9 @@ function hasUnfinishedReply(messages: readonly AiMessage[]): boolean {
   return latest !== undefined && latest.author === 'assistant' && latest.pending === true;
 }
 
-/** What a transcript draws: a reply with nothing in it (pending, stopped, errored) is not a bubble. */
+/** What a transcript draws: a reply with nothing in it is not a bubble, unless it ended early. */
 function drawable(message: AiMessage): boolean {
-  return message.author === 'patient' || message.body.trim() !== '';
+  return message.author === 'patient' || message.body.trim() !== '' || message.incomplete === true;
 }
 
 function AiChatSession({
@@ -439,28 +441,32 @@ function AiChatSession({
   const unavailable = chat.turn === 'unavailable';
   const busy = chat.turn === 'sending' || chat.turn === 'responding' || awaiting;
   const rateLimited = chat.turn === 'rate_limited';
-  const waitSeconds =
-    rateLimited && isApiError(chat.error) && chat.error.kind === 'rate_limited'
-      ? chat.error.retryAfterSeconds
-      : null;
+  const waitSeconds = rateLimited ? retryWaitOf(chat.error) : null;
+  const limiterDown = isLimiterDown(chat.error);
   const waiting = useRetryWait(rateLimited ? chat.error : null, waitSeconds);
-  const showReplyStatus = arrived > 0 && last?.author === 'assistant' && last.escalated !== true;
+  const showReplyStatus =
+    arrived > 0 &&
+    last?.author === 'assistant' &&
+    last.escalated !== true &&
+    last.incomplete !== true;
   // Definitely not linked: personal data cannot be shared, so no personal
   // conversation is created — the link guidance is shown instead.
   const needsLink = wantsLink && linkedId === null;
 
-  const send = () => {
-    const text = draft;
-    if (text.trim() === '' || chat.isBusy()) return;
-    // The text leaves the draft store the moment it is handed off: a screen
-    // opened again while this turn is still running (tab switch) must not
-    // show a question that is already on its way, with a Send beside it.
-    // If the turn ends without the message being taken, it comes back —
-    // through the store, because this screen may be gone by then — unless a
-    // sweep (sign-out, link change) has run since.
-    const since = draftGeneration();
-    setDraft('');
-    void chat.send(text).then((accepted) => {
+  const deleted = useWasDeleted(chat.conversationId ?? openedId);
+  const onDeleted = useRef(onNewChat);
+  useEffect(() => {
+    onDeleted.current = onNewChat;
+  });
+  useEffect(() => {
+    if (deleted) onDeleted.current();
+  }, [deleted]);
+
+  // If the turn ends without the message being taken, its text comes back —
+  // through the store, because this screen may be gone by then — unless a
+  // sweep (sign-out, link change) has run since.
+  const restoreUnlessTaken = (text: string, since: number, taken: Promise<boolean>) => {
+    void taken.then((accepted) => {
       if (accepted) return;
       // A personal chat that was never created has nothing that reopens its
       // key once the screen is gone: the text goes to the general composer,
@@ -471,6 +477,23 @@ function AiChatSession({
           : live.current.key;
       restoreDraft(key, text, since);
     });
+  };
+
+  const send = () => {
+    const text = draft;
+    if (text.trim() === '' || chat.isBusy()) return;
+    // The text leaves the draft store the moment it is handed off: a screen
+    // opened again while this turn is still running (tab switch) must not
+    // show a question that is already on its way, with a Send beside it.
+    const since = draftGeneration();
+    setDraft('');
+    restoreUnlessTaken(text, since, chat.send(text));
+  };
+
+  const retry = () => {
+    const since = draftGeneration();
+    const again = chat.retry();
+    if (again !== null) restoreUnlessTaken(again.text, since, again.taken);
   };
 
   const optIn = () => {
@@ -574,8 +597,12 @@ function AiChatSession({
             <AiMessageBubble
               key={message.id}
               message={message}
+              // "Not sent" only when nothing came back for it: a question
+              // with part of a reply under it was sent.
               failed={
-                (chat.turn === 'failed' || rateLimited) && message === lastPatient(chat.messages)
+                (chat.turn === 'failed' || rateLimited) &&
+                message === last &&
+                message.author === 'patient'
               }
             />
           ),
@@ -583,6 +610,18 @@ function AiChatSession({
 
         {chat.turn === 'sending' || chat.turn === 'responding' || awaiting ? (
           <AiTypingIndicator testID="ai-typing" />
+        ) : null}
+
+        {chat.turn === 'sending' || chat.turn === 'responding' ? (
+          <Button
+            testID="ai-chat-stop"
+            label={t('ai.chat.stop')}
+            hint={t('ai.chat.stop.hint')}
+            tone="secondary"
+            size="sm"
+            icon="x"
+            onPress={chat.stop}
+          />
         ) : null}
 
         {chat.turn === 'failed' || rateLimited ? (
@@ -595,8 +634,14 @@ function AiChatSession({
               {!rateLimited
                 ? t('ai.chat.failed')
                 : waitSeconds !== null && waitSeconds > 0
-                  ? t('ai.chat.rateLimited', { seconds: Math.ceil(waitSeconds) })
-                  : t('ai.chat.rateLimitedNoWait')}
+                  ? t(limiterDown ? 'appointment.error.limitUnavailable' : 'ai.chat.rateLimited', {
+                      seconds: Math.ceil(waitSeconds),
+                    })
+                  : t(
+                      limiterDown
+                        ? 'appointment.error.limitUnavailableNoWait'
+                        : 'ai.chat.rateLimitedNoWait',
+                    )}
             </Text>
             <Button
               testID="ai-chat-retry"
@@ -604,7 +649,7 @@ function AiChatSession({
               tone="secondary"
               icon="refresh"
               disabled={waiting}
-              onPress={chat.retry}
+              onPress={retry}
             />
           </View>
         ) : null}
@@ -662,15 +707,6 @@ function AiChatSession({
       </ConfirmSheet>
     </KeyboardAvoidingView>
   );
-}
-
-/** The most recent message the patient sent — the one a failed turn belongs to. */
-function lastPatient<T extends { readonly author: string }>(messages: readonly T[]): T | undefined {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const message = messages[i];
-    if (message?.author === 'patient') return message;
-  }
-  return undefined;
 }
 
 const styles = StyleSheet.create({

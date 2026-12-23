@@ -38,6 +38,14 @@ export function isPendingReply(message: WireAiConversationDetail['messages'][num
   return status === undefined || status === '' || status === 'complete';
 }
 
+/** Whether the server recorded this reply as ended early (`stopped`, `error`). */
+function isIncompleteReply(message: WireAiConversationDetail['messages'][number]): boolean {
+  if (message.role === 'user') return false;
+  if (message.error !== undefined && message.error !== null && message.error !== '') return true;
+  const status = message.status?.toLowerCase();
+  return status === 'stopped' || status === 'error';
+}
+
 export const httpAiService: AiService = {
   async createConversation(mode) {
     const { data } = await patientAiEndpoints.createConversation(mode);
@@ -58,6 +66,7 @@ export const httpAiService: AiService = {
       at: message.createdAt,
       ...(message.escalated ? { escalated: true } : {}),
       ...(isPendingReply(message) ? { pending: true } : {}),
+      ...(isIncompleteReply(message) ? { incomplete: true } : {}),
     }));
     return { ...toSummary(data), messages };
   },

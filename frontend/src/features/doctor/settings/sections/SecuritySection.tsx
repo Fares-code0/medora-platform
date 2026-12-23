@@ -12,8 +12,10 @@ import {
 } from 'lucide-react';
 import { type LucideIcon } from 'lucide-react';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { Badge, Button, ConfirmationDialog, Switch } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 
 import {
   useRemoveTrustedDeviceMutation,
@@ -53,6 +55,7 @@ const POSTURE_STYLE: Record<
 
 export function SecuritySection({ document }: { document: SettingsDocument }) {
   const { toast } = useToast();
+  const t = useT();
   const { logout } = useAuth();
   const updateSecurity = useUpdateSecurityMutation();
   const revokeSession = useRevokeSessionMutation();
@@ -76,6 +79,24 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
   // a count is what says this server can replace the authenticator.
   const recoveryCodes = security.recoveryCodesRemaining;
   const showRecovery = enrolment && security.twoFactorEnabled && recoveryCodes !== null;
+
+  // A session or device that may keep its access must not look dealt with.
+  // Not "was not revoked": the re-read after a successful revoke can fail too.
+  const failed = (title: MessageKey) => (error: Error) =>
+    toast({
+      variant: 'error',
+      title: t(title),
+      description: writeRefusal(error) ?? t('settings.security.failedRetry'),
+    });
+
+  // Per row: `mutation.isPending` knows only the last one pressed.
+  const [working, setWorking] = useState<ReadonlySet<string>>(new Set());
+  const run = (id: string, action: Promise<unknown>, title: MessageKey) => {
+    setWorking((ids) => new Set(ids).add(id));
+    void action.catch(failed(title)).finally(() =>
+      setWorking((ids) => new Set([...ids].filter((other) => other !== id))),
+    );
+  };
 
   const setTwoFactor = (enabled: boolean) => {
     updateSecurity.mutate(
@@ -215,7 +236,18 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
                     Current
                   </Badge>
                 ) : (
-                  <Button variant="ghost" size="sm" onClick={() => removeDevice.mutate(device.id)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={working.has(device.id)}
+                    onClick={() =>
+                      run(
+                        device.id,
+                        removeDevice.mutateAsync(device.id),
+                        'settings.security.deviceNotRemoved',
+                      )
+                    }
+                  >
                     Remove
                   </Button>
                 )}
@@ -275,7 +307,14 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
                   <Button
                     variant="ghost"
                     size="sm"
-                    onClick={() => revokeSession.mutate(session.id)}
+                    loading={working.has(session.id)}
+                    onClick={() =>
+                      run(
+                        session.id,
+                        revokeSession.mutateAsync(session.id),
+                        'settings.security.sessionNotRevoked',
+                      )
+                    }
                   >
                     Revoke
                   </Button>
@@ -348,12 +387,15 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
         onClose={() => setDisabling(false)}
         onDisabled={() => {
           // The server has already ended this session (see TwoFactorDialogs).
-          toast({
-            variant: 'success',
-            title: 'Two-factor authentication off',
-            description: 'You have been signed out everywhere. Sign in again to continue.',
-          });
-          void logout();
+          // The toast follows the sign-out, which clears those on screen.
+          void (async () => {
+            await logout();
+            toast({
+              variant: 'success',
+              title: 'Two-factor authentication off',
+              description: 'You have been signed out everywhere. Sign in again to continue.',
+            });
+          })();
         }}
         onSignedOut={() => void logout()}
       />
@@ -379,6 +421,7 @@ export function SecuritySection({ document }: { document: SettingsDocument }) {
           setConfirmLogoutOthers(false);
           revokeOthers.mutate(undefined, {
             onSuccess: () => toast({ variant: 'success', title: 'Signed out of other sessions' }),
+            onError: failed('settings.security.othersNotRevoked'),
           });
         }}
         title="Sign out of all other sessions?"

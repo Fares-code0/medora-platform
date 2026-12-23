@@ -109,7 +109,8 @@ describe('BottomTabBar labels', () => {
   it('wraps every label to at most two lines instead of truncating it', () => {
     const bar = renderBar(adminNavigation, 'en');
     const targets = [...within(bar).getAllByRole('link'), within(bar).getByRole('button')];
-    expect(targets).toHaveLength(5);
+    // Overview, Doctors, System Logs and More.
+    expect(targets).toHaveLength(4);
     for (const target of targets) {
       // ≥44px targets (UX §5.3): min-h-12 is 48px; the label never shrinks it.
       expect(target).toHaveClass('min-h-12', 'flex-1', 'min-w-0');
@@ -147,8 +148,8 @@ describe('BottomTabBar labels', () => {
         .filter((item) => item.shortLabelKey !== undefined)
         .map((item) => `${role}:${item.id}`),
     );
-    // Only the two five-slot bars that carry Appointments need the short form.
-    expect(short).toEqual(['doctor:appointments', 'admin:appointments']);
+    // Only a five-slot bar that carries Appointments needs the short form.
+    expect(short).toEqual(['doctor:appointments']);
   });
 });
 

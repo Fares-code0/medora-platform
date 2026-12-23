@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Eye, LockKeyhole } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 
+import { failureTitle } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, EmptyState } from '@/components/feedback';
 import { Badge, Button, PasswordInput, Select, Textarea } from '@/components/ui';
@@ -190,7 +191,7 @@ function RequestAccessPanel({
         }}
       >
         {request.isError ? (
-          <Alert variant="error" title={t('admin.oversight.notChanged')}>
+          <Alert variant="error" title={failureTitle(request.error, t('admin.oversight.notChanged'))}>
             {oversightRefusal(request.error)}
           </Alert>
         ) : null}
@@ -268,7 +269,7 @@ function PendingRequestPanel({
         </div>
       </dl>
       {withdraw.isError ? (
-        <Alert variant="error" className="mb-3" title={t('admin.oversight.notChanged')}>
+        <Alert variant="error" className="mb-3" title={failureTitle(withdraw.error, t('admin.oversight.notChanged'))}>
           {oversightRefusal(withdraw.error)}
         </Alert>
       ) : null}
@@ -337,7 +338,7 @@ function ContentPanel({
         })}
       </Alert>
       {end.isError ? (
-        <Alert variant="error" className="mb-3" title={t('admin.oversight.notChanged')}>
+        <Alert variant="error" className="mb-3" title={failureTitle(end.error, t('admin.oversight.notChanged'))}>
           {oversightRefusal(end.error)}
         </Alert>
       ) : null}

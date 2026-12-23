@@ -127,6 +127,39 @@ export interface PlatformDoctor {
   readonly note: string | null;
 }
 
+/**
+ * A row of the reassign picker. `specialty` is null where the source does not
+ * say: a hospital's employment list names the doctor and the department only.
+ * Such a doctor is offered without claiming a match, and the server checks it
+ * on submit.
+ */
+export type ReassignTarget = Omit<PlatformDoctor, 'specialty' | 'department'> & {
+  readonly specialty: string | null;
+  readonly department: string | null;
+};
+
+/** A doctor actively employed at the hospital, as its employment list names them. */
+export interface ReassignCandidate {
+  /** `doctors.id`, the id the reassign route takes. */
+  readonly id: string;
+  readonly name: string;
+  readonly department: string | null;
+}
+
+/**
+ * The hospital tier's scope for this screen (#120, #309): the session's
+ * hospital, and its own doctors to reassign to. Supplied by the app layer,
+ * because the employment list belongs to the hospital-admin feature.
+ */
+export interface HospitalOversight {
+  /** From the session's admin scope; it keys the cached book. */
+  readonly hospitalId: string;
+  /** `undefined` while loading, or when `problem` says why there is none. */
+  readonly doctors: readonly ReassignCandidate[] | undefined;
+  readonly problem: 'forbidden' | 'failed' | null;
+  readonly retry: () => void;
+}
+
 /** The three intervention signals §3.5 asks the toolbar to filter on. */
 export type OversightFlag = 'stuck-pending' | 'repeated-reschedules' | 'complaint-attached';
 

@@ -4,6 +4,7 @@ import 'dotenv/config';
 import { ConfigService } from '../src/config/config.service';
 import { databaseScriptConnection } from '../src/config/database-tls';
 import { loadEnv } from '../src/config/env';
+import { assertScriptRedisTls } from '../src/config/service-tls';
 import { PrismaClient } from '../src/generated/prisma/client';
 import { PasswordService } from '../src/modules/auth/services/password.service';
 import { EnvelopeService } from '../src/shared/crypto/envelope.service';
@@ -80,6 +81,8 @@ if (process.env['APP_ENV'] === 'production') {
 
 // The application's TLS policy (#395): refuses here, before connecting, when it is not met.
 const tls = databaseScriptConnection(process.env, connectionString);
+// And for the Redis connection of the cache invalidation, before any write (#341).
+assertScriptRedisTls(process.env);
 const prisma = new PrismaClient({ adapter: new PrismaPg({ ...tls, options: '-c TimeZone=UTC', application_name: 'medora-seed' }) });
 
 async function seed(): Promise<void> {

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { failureTitle, writeFailure } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
@@ -53,7 +54,7 @@ function failureOf(error: unknown): string {
   if (isApiError(error) && error.kind === 'conflict') {
     return error.detail ?? 'That allergen is already recorded for this patient.';
   }
-  return error instanceof Error && error.message !== '' ? error.message : 'Please try again.';
+  return writeFailure(error, 'Nothing was saved. Please try again.');
 }
 
 export function RecordAllergyDialog({
@@ -186,7 +187,7 @@ export function RecordAllergyDialog({
             onChange={(event) => setDraft({ ...draft, notes: event.target.value })}
           />
           {add.isError ? (
-            <Alert variant="error" title="The allergy was not recorded">
+            <Alert variant="error" title={failureTitle(add.error, 'The allergy was not recorded')}>
               {failureOf(add.error)}
             </Alert>
           ) : null}

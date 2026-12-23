@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -11,6 +12,7 @@ import type { ReactNode } from 'react';
 
 import { AnimatePresence, m } from 'framer-motion';
 
+import { registerSessionScreen } from '@/api/session-memory';
 import {
   Toast,
   type ToastAction,
@@ -18,6 +20,7 @@ import {
   type ToastVariant,
 } from '@/components/feedback/Toast';
 
+import { AuthContext } from './auth-context';
 import {
   ANNOUNCEMENT_TTL_MS,
   ANNOUNCER_ATTRIBUTE,
@@ -142,8 +145,35 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  // A toast can name a patient's file, and an error stays until dismissed: none
+  // is left for the next person at this screen after a lock or a session end.
+  useEffect(
+    () =>
+      registerSessionScreen(() => {
+        timers.current.forEach((timer) => window.clearTimeout(timer));
+        timers.current.clear();
+        announcementTimers.current.forEach((timer) => window.clearTimeout(timer));
+        announcementTimers.current.clear();
+        waiting.current = [];
+        setToasts([]);
+        setAnnouncements([]);
+      }),
+    [],
+  );
+
+  // Work begun before a lock can finish behind the lock screen, and the stack is
+  // drawn over that screen. Its result waits for the same user's unlock; if the
+  // session ends instead, it is dropped with everything else.
+  const locked = useContext(AuthContext)?.status === 'locked';
+  const lockedRef = useRef(locked);
+  const waiting = useRef<ToastOptions[]>([]);
+
   const toast = useCallback(
     (options: ToastOptions) => {
+      if (lockedRef.current) {
+        waiting.current.push(options);
+        return;
+      }
       const id = crypto.randomUUID();
       setToasts((current) => [{ id, ...options }, ...current].slice(0, MAX_VISIBLE));
       startTimer(id, options.variant);
@@ -151,6 +181,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     },
     [startTimer, announce],
   );
+
+  useLayoutEffect(() => {
+    lockedRef.current = locked;
+    if (!locked) waiting.current.splice(0).forEach(toast);
+  }, [locked, toast]);
 
   const value = useMemo(() => ({ toast, dismiss }), [toast, dismiss]);
 

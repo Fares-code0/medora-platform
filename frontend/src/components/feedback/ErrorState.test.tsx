@@ -82,4 +82,17 @@ describe('ErrorState', () => {
       expect(alert).toHaveTextContent('does not currently have clinical access');
     });
   });
+
+  it('gives a rate limit’s wait as the server did, and no figure when it gave none', () => {
+    const limited = (retryAfterSeconds: number) => ({ kind: 'rate_limited', retryAfterSeconds });
+    const { rerender } = render(<ErrorState error={limited(30)} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Try again in 30 seconds');
+
+    rerender(<ErrorState error={limited(0)} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Try again shortly');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/\d/);
+
+    rerender(<ErrorState error={limited(30)} description="The queue is busy." />);
+    expect(screen.getByRole('alert')).not.toHaveTextContent('30');
+  });
 });

@@ -5,8 +5,9 @@ import { oversightApi } from './oversight.api';
 
 /** The demo adapter: the seeded oversight store, histories and all. */
 export const mockOversightService: OversightService = {
-  capabilities: { history: true },
+  capabilities: { history: true, nudgeReaches: 'doctor' },
   list: () => oversightApi.list(),
+  book: async () => (await oversightApi.list()).appointments,
   summary: async () => summarize((await oversightApi.list()).appointments, Date.now()),
   nudge: (input) => oversightApi.nudge(input),
   reassign: (input) => oversightApi.reassign(input),

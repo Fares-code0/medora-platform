@@ -77,4 +77,17 @@ describe('PrescriptionNotesSection — adding a note', () => {
     expect(screen.getByLabelText('New note')).toHaveValue('Hold if dizzy.');
     expect(screen.queryByText('Note added')).not.toBeInTheDocument();
   });
+
+  it('sends one note for a second press while the first is pending', async () => {
+    const add = vi
+      .spyOn(prescriptionService, 'addNote')
+      .mockImplementation(() => new Promise(() => undefined));
+    renderSection();
+    await userEvent.click(screen.getByRole('button', { name: 'Add note' }));
+    await userEvent.type(screen.getByLabelText('New note'), 'Synthetic note');
+    const save = screen.getByRole('button', { name: 'Save note' });
+    await userEvent.click(save);
+    await userEvent.click(save);
+    expect(add).toHaveBeenCalledTimes(1);
+  });
 });

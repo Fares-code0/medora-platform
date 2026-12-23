@@ -1,5 +1,5 @@
 import type { MessageKey } from '@/i18n';
-import { isAuthError, type AuthErrorCode } from '@/types/auth';
+import { isAuthError, UnsupportedRoleError, type AuthErrorCode } from '@/types/auth';
 
 /**
  * The message key an auth page shows for a failure.
@@ -20,4 +20,14 @@ export function authErrorKey(
   const own = messages[error.code];
   if (own !== undefined) return own;
   return error.code === 'rate_limited' ? 'common.rateLimited' : fallback;
+}
+
+/**
+ * The refusal of an account whose role has no web workspace (DEC-013, #128),
+ * in the same words on every way in; `undefined` for any other error. Read
+ * before `authErrorKey`: the error's own code would say "wrong password".
+ */
+export function unsupportedRoleKey(error: unknown): MessageKey | undefined {
+  if (!(error instanceof UnsupportedRoleError)) return undefined;
+  return error.role === 'patient' ? 'login.error.patientRole' : 'login.error.unsupportedRole';
 }
