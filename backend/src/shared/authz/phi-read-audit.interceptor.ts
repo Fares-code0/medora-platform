@@ -26,7 +26,7 @@ import {
   type RequestWithUser,
 } from '../../common/auth/authenticated-user';
 import { type AuditAttribution, MandatoryAuditWriter, runWithAuditAttribution } from '../audit';
-import { runAsSystem } from '../database';
+import { currentTenantContext, runAsSystem } from '../database';
 import { PHI_READ_METADATA, type PhiReadSpec } from './phi-read.decorator';
 import { TenantContextResolver } from './tenant-context.resolver';
 
@@ -68,9 +68,14 @@ export class PhiReadAuditInterceptor implements NestInterceptor {
     );
   }
 
-  /** The hospital the reader acts at, from the server's own staffing records. */
+  /**
+   * The hospital the reader acts at, from the server's own staffing records:
+   * the context the guard resolved for this very request, which is also the
+   * one Row-Level Security applied to the read (#175). With tenant context
+   * off there is none, and it is resolved here.
+   */
   private async attributionOf(user: AuthenticatedUser): Promise<AuditAttribution> {
-    const tenant = await runAsSystem(() => this.tenants.resolve(user));
+    const tenant = currentTenantContext() ?? (await runAsSystem(() => this.tenants.resolve(user)));
     return {
       hospitalId: tenant?.scope === 'hospital' ? (tenant.hospitalId ?? null) : null,
       sessionId: user.sessionId,

@@ -128,7 +128,14 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // in-database comparison with now() (grant expiry, content grants,
     // triggers, partition routing) would be wrong by the offset. The OPS-03
     // pool bounds come from pgPoolConfig; the startup options add TimeZone.
-    const pool = new Pool({ ...pgPoolConfig(config.env), options: SESSION_OPTIONS });
+    // `pipeline`: statements handed to one connection together go out together
+    // (a tenant-context read, #175); one awaited at a time is sent as before.
+    const poolConfig: PoolConfig & { readonly pipeline: boolean } = {
+      ...pgPoolConfig(config.env),
+      options: SESSION_OPTIONS,
+      pipeline: true,
+    };
+    const pool = new Pool(poolConfig);
     const adapter = new PrismaPg(pool, { disposeExternalPool: true });
     const key = config.env.DATABASE_CONTEXT_KEY;
     const signer = key === undefined ? undefined : createContextSigner(Buffer.from(key, 'base64'));

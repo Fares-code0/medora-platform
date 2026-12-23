@@ -49,6 +49,7 @@ import { AppException } from '../../common/errors/app.exception';
 import { PermissionResolver } from './permission-resolver.service';
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../common/auth/authenticated-user';
 import { IS_PUBLIC_KEY } from '../../common/auth/public.decorator';
+import { forgetDoctorStaffing, shareDoctorStaffing } from './doctor-staffing';
 import { AdminScopeService } from './admin-scope.service';
 import { TenantContextResolver } from './tenant-context.resolver';
 import {
@@ -122,6 +123,7 @@ export class AuthorizationGuard implements CanActivate {
     // any role or capability rule, so it cannot be bypassed by a route that
     // asks for neither (`@Authenticated()`). Admin and patient accounts are
     // not standing-gated (`standingFor` answers `clinical` without a query).
+    shareDoctorStaffing(user.id);
     const outsideAllowed =
       this.reflector.getAllAndOverride<boolean>(OUTSIDE_STANDING_METADATA, targets) === true;
     if (!outsideAllowed && (await this.resolver.standingFor(user.id, principal.roleCode)) !== 'clinical') {
@@ -162,7 +164,13 @@ export class AuthorizationGuard implements CanActivate {
     }
 
     // §2.15: the request's RLS tenant context, now that the caller is known.
-    await this.tenants?.apply(user);
+    try {
+      await this.tenants?.apply(user);
+    } finally {
+      // The guard has decided: a handler that asks about the doctor's
+      // staffing reads the database again (doctor-staffing.ts).
+      forgetDoctorStaffing(user.id);
+    }
 
     return true;
   }

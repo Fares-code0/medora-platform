@@ -20,6 +20,7 @@ import type { AuthenticatedUser } from '../../common/auth/authenticated-user';
 import { ConfigService } from '../../config';
 import { PrismaService, runAsSystem, setTenantContext, type TenantContext } from '../database';
 import { AdminScopeService } from './admin-scope.service';
+import { knownDoctorStaffing } from './doctor-staffing';
 import { HospitalContextService } from './hospital-context.service';
 
 const STAFF_ROLES = new Set(['reception', 'laboratory', 'pharmacy', 'nurse']);
@@ -61,11 +62,7 @@ export class TenantContextResolver {
       // displayed hospital and does not filter on verification, so it is
       // checked here: no hospital-wide RLS scope without VERIFIED — the same
       // rule clinical reach (`clinicalEmployment`) applies.
-      const verified = await this.prisma.db.doctor.findFirst({
-        where: { userId: user.id, deletedAt: null, verificationStatus: 'VERIFIED' },
-        select: { id: true },
-      });
-      return verified === null
+      return !(await this.isVerifiedDoctor(user.id))
         ? undefined
         : { scope: 'hospital', hospitalId: context.hospitalId, userId: user.id };
     }
@@ -83,5 +80,19 @@ export class TenantContextResolver {
         : { scope: 'hospital', hospitalId: affiliation.hospitalId, userId: user.id };
     }
     return undefined;
+  }
+
+  private async isVerifiedDoctor(userId: string): Promise<boolean> {
+    // Inside the guard, the standing check has just read the row.
+    const known = knownDoctorStaffing(userId);
+    if (known !== undefined) {
+      const doctor = await known;
+      return doctor !== null && doctor.deletedAt === null && doctor.verificationStatus === 'VERIFIED';
+    }
+    const verified = await this.prisma.db.doctor.findFirst({
+      where: { userId, deletedAt: null, verificationStatus: 'VERIFIED' },
+      select: { id: true },
+    });
+    return verified !== null;
   }
 }
