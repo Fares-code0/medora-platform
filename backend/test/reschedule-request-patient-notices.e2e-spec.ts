@@ -31,6 +31,7 @@ import {
   publishOne,
   useServer,
 } from './support/booking-fixture';
+import { cleanupAdmins, seedAdminToken } from './support/hospital-admin-fixture';
 import { createPatientRecords, destroyPatientRecords, type PatientRecord } from './support/patient-fixture';
 
 /**
@@ -172,6 +173,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (harness === undefined) return;
   await destroyPatientRecords(harness.prisma, TAG);
+  await cleanupAdmins(harness);
   await harness.reset();
   await harness.prisma.staffMember.deleteMany({
     where: { email: { endsWith: `@${harness.domain}` }, userId: null },
@@ -257,19 +259,6 @@ describe('#75 — the patient is told when a request expires or is superseded', 
     expect(await noticesFor(one.patient.userId, one.appointmentId)).toHaveLength(1);
   });
 
-  it('a request superseded by the clinic cancelling the appointment: one notice', async () => {
-    const one = await filed();
-    const cancelled = await request(harness.server)
-      .post(`${STAFF}/${one.reference}/cancel`)
-      .set(as(doctorA))
-      .send({ reason: 'Clinic closed' });
-    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
-    await drain();
-    await drain();
-    expect((await noticesFor(one.patient.userId, one.appointmentId)).map((n) => n.title)).toEqual([CLOSED]);
-    expect(await eventCount('appointment.reschedule_request.superseded', one.requestId)).toBe(1);
-  });
-
   it('an approved request is never announced as expired or closed', async () => {
     const one = await filed();
     const approved = await request(harness.server)
@@ -280,6 +269,159 @@ describe('#75 — the patient is told when a request expires or is superseded', 
     await drain();
     expect(await noticesFor(one.patient.userId, one.appointmentId)).toHaveLength(0);
     expect(await eventCount('appointment.reschedule_request.superseded', one.requestId)).toBe(0);
+  });
+});
+
+/**
+ * #265 Q3-B and Q4-B (owner decision, 2026-12-23): a cancellation says so
+ * once, or not at all to the patient who made it. "Request closed" beside it
+ * read as though something else had ended. Every other supersession keeps it.
+ */
+describe('#265 — a cancelled appointment does not also announce its request as closed', () => {
+  const SILENT = 'appointment.reschedule_request.closed_by_cancellation';
+
+  /** Every notice the patient has about the appointment since it was confirmed. */
+  async function noticesSince(one: Case): Promise<string[]> {
+    await drain();
+    await drain();
+    const rows = await harness.prisma.notification.findMany({
+      where: { recipientId: one.patient.userId, appointmentId: one.appointmentId },
+      select: { title: true },
+    });
+    return rows.map((notice) => notice.title).filter((title) => title !== 'Appointment confirmed');
+  }
+
+  /** The request is retired and the closure recorded exactly once, whoever is told. */
+  async function expectClosedQuietly(one: Case): Promise<void> {
+    expect((await row(one.requestId)).status).toBe('superseded');
+    expect(await eventCount(SILENT, one.requestId)).toBe(1);
+    expect(await eventCount('appointment.reschedule_request.superseded', one.requestId)).toBe(0);
+    const event = await harness.prisma.domainEvent.findFirstOrThrow({
+      where: { dedupeKey: `${SILENT}:${one.requestId}` },
+      select: { status: true, payload: true },
+    });
+    expect(event.status).toBe('delivered');
+    expect(JSON.stringify(event.payload)).not.toContain(NOTE);
+  }
+
+  const statusOf = async (one: Case) =>
+    (await harness.prisma.appointment.findUniqueOrThrow({ where: { id: one.appointmentId }, select: { status: true } }))
+      .status;
+
+  it('the patient cancels: no notice to them, and the clinic is still told', async () => {
+    const one = await filed();
+    const cancelled = await request(harness.server)
+      .post(`${ME}/${one.reference}/cancel`)
+      .set(as(one.patient))
+      .set('Idempotency-Key', randomUUID())
+      .send({ reasonCode: 'schedule_conflict' });
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+
+    expect(await noticesSince(one)).toEqual([]);
+    expect(await statusOf(one)).toBe('CANCELLED');
+    await expectClosedQuietly(one);
+    const clinic = await harness.prisma.notification.findMany({
+      where: { appointmentId: one.appointmentId, title: 'Appointment cancelled by the patient' },
+    });
+    expect(clinic).toHaveLength(1);
+    expect(clinic[0]?.recipientId).not.toBe(one.patient.userId);
+  });
+
+  it('the doctor cancels: the cancellation notice, and only that', async () => {
+    const one = await filed();
+    const cancelled = await request(harness.server)
+      .post(`${STAFF}/${one.reference}/cancel`)
+      .set(as(doctorA))
+      .send({ reason: 'Clinic closed' });
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+
+    expect(await noticesSince(one)).toEqual(['Appointment cancelled']);
+    expect(await statusOf(one)).toBe('CANCELLED');
+    await expectClosedQuietly(one);
+  });
+
+  it('an administrator cancels: the administrative notice, and only that', async () => {
+    const one = await filed();
+    const admin = await seedAdminToken(harness, 'rpn-hadmin', { hospitalId: doctorA.hospitalId });
+    const cancelled = await request(harness.server)
+      .post(`/api/v1/admin/appointments/${one.reference}/cancel-administratively`)
+      .set(as(admin))
+      .send({ category: 'clinic-closure', reason: 'Clinic closed' });
+    expect(cancelled.status, JSON.stringify(cancelled.body)).toBe(200);
+
+    // One title, not one row: this event is published once per party while its
+    // rule addresses both, a separate defect that this change leaves alone.
+    expect([...new Set(await noticesSince(one))]).toEqual(['Appointment cancelled by the clinic']);
+    await expectClosedQuietly(one);
+  });
+
+  it('a time-off block cancels: the cancellation notice, and only that', async () => {
+    const one = await filed();
+    const { startsAt } = await harness.prisma.appointment.findUniqueOrThrow({
+      where: { id: one.appointmentId },
+      select: { startsAt: true },
+    });
+    const block = await request(harness.server)
+      .post('/api/v1/me/time-off')
+      .set(as(doctorA))
+      .send({
+        from: new Date(startsAt.getTime() - 60_000).toISOString(),
+        to: new Date(startsAt.getTime() + 60_000).toISOString(),
+        kind: 'emergency-block',
+        mode: 'block-new',
+      });
+    expect(block.status, JSON.stringify(block.body)).toBe(201);
+    const resolved = await request(harness.server)
+      .post(`/api/v1/me/time-off/${dataOf<{ timeOff: { id: string } }>(block).timeOff.id}/resolve`)
+      .set(as(doctorA))
+      .send({ action: 'cancel-apology', confirmedCount: 1, reason: 'Doctor unavailable' });
+    expect(resolved.status, JSON.stringify(resolved.body)).toBe(200);
+
+    expect(await noticesSince(one)).toEqual(['Appointment cancelled']);
+    await expectClosedQuietly(one);
+  });
+
+  it('a request that lands as the appointment is cancelled is swept without a notice', async () => {
+    const one = await filed();
+    // The race's end state: the cancellation saw no request, then one committed.
+    await harness.prisma.appointment.update({
+      where: { id: one.appointmentId },
+      data: { status: 'CANCELLED', cancelledReason: 'Fixture' },
+    });
+    await sweepUntilRetired(one.requestId);
+
+    expect(await noticesSince(one)).toEqual([]);
+    await expectClosedQuietly(one);
+  });
+
+  it('reassigned to another doctor: the appointment still stands, so the request’s closure is still told', async () => {
+    const one = await filed();
+    const receiving = await bookingDoctor(harness, 'rpn-b', 'a');
+    const specialty = await harness.prisma.doctor.findUniqueOrThrow({
+      where: { id: doctorA.doctorId },
+      select: { specialty: true },
+    });
+    await harness.prisma.doctor.update({ where: { id: receiving.doctorId }, data: specialty });
+    const reassigned = await request(harness.server)
+      .post(`/api/v1/admin/appointments/${one.reference}/reassign`)
+      .set(as(receptionA))
+      .send({ doctorId: receiving.doctorId, reason: 'Covering for a colleague' });
+    expect(reassigned.status, JSON.stringify(reassigned.body)).toBe(200);
+
+    expect(await noticesSince(one)).toEqual(expect.arrayContaining(['Appointment reassigned', CLOSED]));
+    expect(await eventCount(SILENT, one.requestId)).toBe(0);
+  });
+
+  it('the clinic moves the appointment instead: it still stands, so the request’s closure is still told', async () => {
+    const one = await filed();
+    const moved = await request(harness.server)
+      .post(`${STAFF}/${one.reference}/reschedule`)
+      .set(as(doctorA))
+      .send({ dateTime: futureAt(day, '15:00'), reason: 'Clinic running late' });
+    expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+
+    expect(await noticesSince(one)).toContain(CLOSED);
+    expect(await eventCount(SILENT, one.requestId)).toBe(0);
   });
 });
 

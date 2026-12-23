@@ -12,8 +12,8 @@
  *
  * Every published topic without a source therefore has **no rule**, and
  * its absence is deliberate — see `UNSOURCED_TOPICS` at the foot of this
- * file. An event with no rule is marked delivered and drops; it is
- * not an error, because publishing an event and choosing to notify
+ * file, and `SILENT_TOPICS` for the one decided against. An event with
+ * no rule is marked delivered and drops; it is not an error, because publishing an event and choosing to notify
  * someone about it are different decisions.
  *
  * ## Priority is the one field almost nothing states
@@ -331,6 +331,17 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
     source: 'API §3.2 — "license-field edits ⇒ pending + admin notification"',
   },
 };
+
+/**
+ * Published, and decided to notify nobody. Unlike `UNSOURCED_TOPICS`, no
+ * decision is missing here.
+ *
+ * `closed_by_cancellation`: a pending reschedule request ended because its
+ * appointment was cancelled. The cancellation has its own notice, and a
+ * patient who cancelled needs none (#265 Q3-B and Q4-B, owner decision
+ * 2026-12-23).
+ */
+export const SILENT_TOPICS: readonly string[] = ['appointment.reschedule_request.closed_by_cancellation'];
 
 /**
  * Published today, and deliberately without a rule.
