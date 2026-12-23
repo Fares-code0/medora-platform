@@ -105,7 +105,7 @@ export class AdminAppointmentController {
   }
 
   /** API §5.10 — the doctors this appointment may be reassigned to (#309). */
-  @NotPhi('eligible doctors: name and department; no patient data')
+  @NotPhi('eligible doctors: name, department and vacation flag; no patient data')
   @Get(':appointmentId/reassignment-candidates')
   reassignmentCandidates(
     @CurrentUser() user: AuthenticatedUser,

@@ -46,6 +46,7 @@ interface Candidate {
   doctorId: string;
   displayName: string;
   department: { id: string; name: string } | null;
+  availability: string;
 }
 interface Page {
   items: Candidate[];
@@ -337,14 +338,36 @@ describe('whose appointment', () => {
 });
 
 describe('what a row carries', () => {
-  it('is an id, a name and a department, and nothing about the patient or the account', async () => {
+  it('is an id, a name, a department and a vacation flag, and nothing about the patient or the account', async () => {
     const response = await read(tokens['reception']!).expect(200);
     const body = JSON.stringify(response.body);
 
     for (const item of dataOf<Page>(response).items) {
-      expect(Object.keys(item).sort()).toEqual(['department', 'displayName', 'doctorId']);
+      expect(Object.keys(item).sort()).toEqual(['availability', 'department', 'displayName', 'doctorId']);
     }
     expect(body).not.toMatch(/Layla|PT-|@|\+20|license|licence|userId|status/i);
+  });
+
+  it('says which doctors are on vacation, and follows a change', async () => {
+    const availability = async (token: string) =>
+      Object.fromEntries(
+        dataOf<Page>(await read(token).expect(200)).items.map((item) => [nameOf(item.doctorId), item.availability]),
+      );
+    const before = { open: 'active', second: 'active', vacation: 'vacation' };
+    expect(await availability(tokens['reception']!)).toEqual(before);
+    expect(await availability(tokens['hospitalAdmin']!)).toEqual(before);
+
+    const set = (practiceStatus: 'ACTIVE' | 'VACATION' | 'SUSPENDED') =>
+      harness.prisma.doctor.update({ where: { id: doctors['second']!.id }, data: { practiceStatus } });
+    try {
+      await set('VACATION');
+      expect(await availability(tokens['reception']!)).toEqual({ ...before, second: 'vacation' });
+      // A suspended doctor is left out, never labelled.
+      await set('SUSPENDED');
+      expect(await availability(tokens['reception']!)).toEqual({ open: 'active', vacation: 'vacation' });
+    } finally {
+      await set('ACTIVE');
+    }
   });
 
   it('names the hospital’s own department, and none once it is deleted', async () => {

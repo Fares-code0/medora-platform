@@ -286,7 +286,7 @@ function practisingEmploymentAt(hospitalId: string): Prisma.DoctorEmploymentWher
 
 const CANDIDATE_SELECT = {
   doctorId: true,
-  doctor: { select: { fullName: true } },
+  doctor: { select: { fullName: true, practiceStatus: true } },
   department: { select: { id: true, name: true, deletedAt: true } },
 } satisfies Prisma.DoctorEmploymentSelect;
 
