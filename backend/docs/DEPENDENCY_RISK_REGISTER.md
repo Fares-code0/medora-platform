@@ -120,8 +120,8 @@ not tested by attack.
 - **Fix:** no compatible one. 7.10.1 is still the newest stable 7.x. Do not downgrade to 6.x, which `npm audit fix --force`
   has proposed.
 - **Prisma 8.0.1 is not a clean way out.** It ships fixed `effect` and `mysql2`, but on a lockfile copy it brings `tar`
-  7.5.24, which has 22 advisories of its own (21 high). It also needs Node 22.18 or later, while the image is
-  `node:20-alpine`, and it is a major upgrade one day old.
+  7.5.24, which has 22 advisories of its own (21 high). It also needs Node 22.18 or later, while `main`'s
+  image is `node:20-alpine` until #441 is merged, and it is a major upgrade one day old.
 - **Mitigation:** the image does not run the Prisma CLI. Leaving the CLI out of the image would remove both packages from
   it; not tested.
 - **Status:** temporarily deferred by the owner. Escalate if application code starts to load either package.
