@@ -35,6 +35,7 @@ import {
   type HospitalAdminItem,
   type HospitalAffiliationItem,
   type HospitalEmploymentItem,
+  type PlatformAdminItem,
   type StaffingPage,
   HospitalStaffingService,
   type StaffingResult,
@@ -200,6 +201,22 @@ export class HospitalStaffingController {
     @Body(zodBody(endAccessSchema)) body: EndAccessInput,
   ): Promise<StaffingResult> {
     return this.staffing.revokeHospitalAdmin(actor, hospitalId, userId, body);
+  }
+
+  /**
+   * Who holds Platform Admin scope (#288), `grantedAt` desc then `id` asc;
+   * same query as the hospital administrators' list. `active` is what the
+   * server enforces, not just "unrevoked": see `PlatformAdminItem`.
+   */
+  @Can('roles.manage')
+  @PlatformScope()
+  @NotPhi('platform administrator roster: display name, id and dates, no clinical content')
+  @Get('platform/admins')
+  listPlatformAdmins(
+    @CurrentUser() actor: AuthenticatedUser,
+    @Query(zodQuery(listAdminsQuerySchema)) query: ListAdminsQuery,
+  ): Promise<StaffingPage<PlatformAdminItem>> {
+    return this.staffing.listPlatformAdmins(actor, query);
   }
 
   @Can('roles.manage')

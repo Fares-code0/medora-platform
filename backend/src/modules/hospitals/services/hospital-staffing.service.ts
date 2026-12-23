@@ -100,6 +100,25 @@ export interface HospitalAdminItem {
   readonly active: boolean;
 }
 
+/**
+ * One row of `GET /platform/admins`: one grant, so an account granted again
+ * after a revocation has a row for each. `userId` is the `usr_…` id of the
+ * revoke route.
+ */
+export interface PlatformAdminItem {
+  readonly userId: string;
+  readonly displayName: string;
+  readonly startedAt: string;
+  readonly revokedAt: string | null;
+  /**
+   * The grant is in force: unrevoked, and its holder is an `ACTIVE` account
+   * whose role is still `admin`. `false` with `revokedAt: null` is a dormant
+   * grant (account deactivated or role changed): it confers nothing now, and
+   * would again if the account were restored.
+   */
+  readonly active: boolean;
+}
+
 function pageOf<T>(
   items: readonly T[],
   totalItems: number,
@@ -256,6 +275,27 @@ export class HospitalStaffingService {
         startedAt: row.grantedAt.toISOString(),
         revokedAt: iso(row.revokedAt),
         active: row.revokedAt === null,
+      })),
+      totalItems,
+      query,
+    );
+  }
+
+  /** Who holds Platform Admin scope (#288); platform tier is enforced by `@PlatformScope()`. */
+  async listPlatformAdmins(
+    actor: AuthenticatedUser,
+    query: ListAdminsQuery,
+  ): Promise<StaffingPage<PlatformAdminItem>> {
+    // Audited as the other staffing rosters are; the grants belong to no hospital.
+    await this.access.auditPlatformRead(actor, null, 'platform_admin_grant');
+    const { items, totalItems } = await this.staffing.platformAdmins(query);
+    return pageOf(
+      items.map((row) => ({
+        userId: row.userPublicId,
+        displayName: row.displayName,
+        startedAt: row.grantedAt.toISOString(),
+        revokedAt: iso(row.revokedAt),
+        active: row.active,
       })),
       totalItems,
       query,
