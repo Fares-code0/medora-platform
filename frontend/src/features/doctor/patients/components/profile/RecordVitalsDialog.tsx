@@ -1,5 +1,6 @@
 import { useState } from 'react';
 
+import { failureTitle, writeFailure } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
@@ -119,8 +120,8 @@ export function RecordVitalsDialog({
         <Stack gap={4}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{VITALS_FIELDS.map(field)}</div>
           {record.isError ? (
-            <Alert variant="error" title="The reading was not recorded">
-              {record.error.message || 'Please try again.'}
+            <Alert variant="error" title={failureTitle(record.error, 'The reading was not recorded')}>
+              {writeFailure(record.error, 'Nothing was saved. Please try again.')}
             </Alert>
           ) : null}
         </Stack>

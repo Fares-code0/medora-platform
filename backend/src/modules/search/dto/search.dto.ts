@@ -92,6 +92,7 @@ const ADMIN_SECTIONS: readonly { slug: string; label: string }[] = [
   { slug: 'overview', label: 'Overview' },
   { slug: 'clinic', label: 'Clinic Overview' },
   { slug: 'hospitals', label: 'Hospitals' },
+  { slug: 'insurance', label: 'Insurance Providers' },
   { slug: 'doctors', label: 'Doctors' },
   { slug: 'patients', label: 'Patients' },
   { slug: 'appointments', label: 'Appointments' },

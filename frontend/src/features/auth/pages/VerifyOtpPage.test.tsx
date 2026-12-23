@@ -119,14 +119,16 @@ describe('VerifyOtpPage — a recovery code in place of the second factor (R1)',
     expect(screen.queryByText('Signed in')).not.toBeInTheDocument();
   });
 
-  it('keeps the generic message for a nurse refused on the OTP step', async () => {
+  it('names the unsupported role of a nurse refused on the OTP step, not the patient app', async () => {
     auth.redeemRecoveryCode.mockRejectedValue(new UnsupportedRoleError('nurse'));
     const user = await openRecovery();
 
     await user.type(screen.getByLabelText('Recovery code'), '0a1b2-c3d4e');
     await user.click(screen.getByRole('button', { name: 'Verify recovery code' }));
 
-    await screen.findByRole('alert');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /has no workspace in the Medora web app yet/,
+    );
     expect(screen.queryByText(/patient mobile app/)).not.toBeInTheDocument();
   });
 

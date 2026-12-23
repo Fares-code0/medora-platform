@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createKeyFactory } from '@/api/query-keys';
+import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 
 import {
@@ -161,11 +162,12 @@ export function usePatientDocumentAccess(patientId: string): PatientDocumentAcce
           description: outcome.reason,
         });
         return null;
-      } catch {
+      } catch (error) {
         toast({
           variant: 'error',
           title: `${input.file.name} was not uploaded`,
-          description: 'The document service did not answer. Nothing was stored.',
+          description:
+            writeRefusal(error) ?? 'The document service did not answer. Nothing was stored.',
         });
         return null;
       } finally {

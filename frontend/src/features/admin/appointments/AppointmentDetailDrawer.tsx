@@ -3,6 +3,7 @@ import { AlertTriangle, History, Send, Stethoscope } from 'lucide-react';
 import { Alert } from '@/components/feedback';
 import { StatusBadge } from '@/components/patterns';
 import { Badge, Button, Drawer } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { oversightCapabilities } from './api/useOversightQueries';
 import {
@@ -76,6 +77,7 @@ export function AppointmentDetailDrawer({
   onNudge: (appointment: OversightAppointment) => void;
   canNudgeNow: boolean;
 }) {
+  const t = useT();
   const now = Date.now();
   const flags = appointment === null ? [] : flagsFor(appointment, now);
 
@@ -93,7 +95,9 @@ export function AppointmentDetailDrawer({
             </Button>
             {canNudgeNow ? (
               <Button leadingIcon={Send} onClick={() => onNudge(appointment)}>
-                Nudge doctor
+                {oversightCapabilities.nudgeReaches === 'patient'
+                  ? t('oversight.nudge.action')
+                  : 'Nudge doctor'}
               </Button>
             ) : null}
           </>

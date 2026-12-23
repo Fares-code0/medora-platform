@@ -101,4 +101,24 @@ describe('RecordVitalsDialog', () => {
     // BMI is derived, never typed: 70 / 1.7² = 24.2.
     expect(screen.getByText('24.2')).toBeInTheDocument();
   });
+
+  it.each([
+    ['clinical standing', { kind: 'forbidden', code: 'clinical_standing_required' }, /clinical access/],
+    ['a lost connection', { kind: 'network' }, /not known whether this was saved/],
+    ['a server failure', { kind: 'server', ref: 'E-1' }, /Nothing was saved/],
+  ])('says why the reading was refused for %s', async (_label, error, words) => {
+    vi.spyOn(patientProfileService, 'recordVitals').mockRejectedValue(
+      Object.assign(new Error(`API error: ${error.kind}`), error),
+    );
+    renderOverview();
+    const dialog = await openDialog();
+    for (const [label, value] of ENTRIES) {
+      await userEvent.type(within(dialog).getByLabelText(label), value);
+    }
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Record vitals' }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(words);
+    expect(alert).not.toHaveTextContent('API error');
+  });
 });

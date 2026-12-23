@@ -25,6 +25,7 @@ import {
   Package,
   ScrollText,
   ServerCog,
+  ShieldCheck,
   Settings2,
   SlidersHorizontal,
   Stethoscope,
@@ -187,6 +188,11 @@ export const SECTION_META: Record<
     labelKey: 'admin.section.hospitals',
     descriptionKey: 'admin.section.hospitals.description',
     icon: Hospital,
+  },
+  insurance: {
+    labelKey: 'admin.section.insurance',
+    descriptionKey: 'admin.section.insurance.description',
+    icon: ShieldCheck,
   },
   reports: {
     labelKey: 'admin.section.reports',

@@ -27,7 +27,7 @@ type LinkableParamList = RootStackParamList & Pick<AuthStackParamList, 'ResetPas
  *
  * A link into a tab's inner screen (a doctor, an appointment, a thread)
  * must open with that tab's root underneath it, or Back from the link has
- * nowhere to go and `popToTopOnBlur` has no root to return to. React
+ * nowhere to go and the pop on leaving a tab has no root to return to. React
  * Navigation's `PathConfig` types the name as `keyof` an empty param list
  * for these nested tables, so it is passed through here, checked against the
  * tab's own stack instead: a name that is not one of its screens fails to

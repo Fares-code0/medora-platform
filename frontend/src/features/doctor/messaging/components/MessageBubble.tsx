@@ -56,7 +56,9 @@ export interface MessageBubbleProps {
   /** True when the previous message has the same author within 5 min. */
   grouped: boolean;
   onCopy: (body: string) => void;
-  onRetry: (body: string) => void;
+  onRetry: (message: ChatMessage) => void;
+  /** A send is under way in this thread, so Retry waits for its answer. */
+  retryDisabled?: boolean;
   /** Offered only on your own sent text message, inside the edit window (the workspace decides). */
   onEdit?: ((message: ChatMessage) => void) | undefined;
   /**
@@ -74,6 +76,7 @@ export const MessageBubble = memo(function MessageBubble({
   grouped,
   onCopy,
   onRetry,
+  retryDisabled = false,
   onEdit,
   onOpenAttachment,
   openingAttachmentId = null,
@@ -225,7 +228,8 @@ export const MessageBubble = memo(function MessageBubble({
                   size="sm"
                   variant="neutral"
                   aria-label="Retry sending message"
-                  onClick={() => onRetry(message.body)}
+                  disabled={retryDisabled}
+                  onClick={() => onRetry(message)}
                 />
               </Tooltip>
             ) : null}

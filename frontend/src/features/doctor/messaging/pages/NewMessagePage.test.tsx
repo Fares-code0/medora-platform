@@ -269,7 +269,12 @@ describe('NewMessagePage — compose and send', () => {
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1));
     expect(open).toHaveBeenCalledTimes(1);
     expect(open).toHaveBeenCalledWith('ct-pt-1002');
-    expect(send).toHaveBeenCalledWith({ conversationId: 'cv-new', body: 'Hello Mona', attempt: 0 });
+    expect(send).toHaveBeenCalledWith({
+      conversationId: 'cv-new',
+      body: 'Hello Mona',
+      attempt: 0,
+      idempotencyKey: expect.any(String) as string,
+    });
     // Still on the page while the send is in flight.
     expect(screen.getByTestId('location')).toHaveTextContent('/doctor/messages/new');
     expect(screen.getByRole('button', { name: /Send message/ })).toBeDisabled();
@@ -303,7 +308,30 @@ describe('NewMessagePage — compose and send', () => {
       conversationId: 'cv-existing',
       body: 'Hello',
       attempt: 1,
+      idempotencyKey: expect.any(String) as string,
     });
+    // One key for the intent, so a send whose answer was lost is not posted twice.
+    expect(send.mock.calls[1]?.[0].idempotencyKey).toBe(send.mock.calls[0]?.[0].idempotencyKey);
+  });
+
+  it('gives an edited message its own key, since the server refuses one reused for another body', async () => {
+    vi.spyOn(messagingService, 'openDirectConversation').mockResolvedValue('cv-existing');
+    const send = vi
+      .spyOn(messagingService, 'sendMessage')
+      .mockRejectedValueOnce(new Error('Message could not be delivered'))
+      .mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderAt(`${routes.doctor.newMessage}?patient=PT-1002`);
+
+    await user.type(await screen.findByRole('textbox', { name: /Message/ }, LOAD), 'Hello');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+    await screen.findByRole('alert');
+    await user.type(screen.getByRole('textbox', { name: /Message/ }), ' again');
+    await user.click(screen.getByRole('button', { name: 'Send message' }));
+
+    await screen.findByText('Opened conversation cv-existing');
+    expect(send.mock.calls[1]?.[0].body).toBe('Hello again');
+    expect(send.mock.calls[1]?.[0].idempotencyKey).not.toBe(send.mock.calls[0]?.[0].idempotencyKey);
   });
 
   it('shows an error when the conversation cannot be opened', async () => {
@@ -344,6 +372,7 @@ describe('NewMessagePage — compose and send', () => {
       conversationId: 'cv-colleague',
       body: 'Quick question',
       attempt: 0,
+      idempotencyKey: expect.any(String) as string,
     });
   });
 

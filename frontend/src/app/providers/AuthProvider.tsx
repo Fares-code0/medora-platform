@@ -1,5 +1,4 @@
 import {
-  createContext,
   useCallback,
   useContext,
   useEffect,
@@ -9,11 +8,11 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 
-import { useQueryClient } from '@tanstack/react-query';
+import { useQueryClient, type Query } from '@tanstack/react-query';
 
 import { apiClient } from '@/api/client';
 import { activeHospitalKeys } from '@/api/endpoints/session';
-import { clearSessionMemory } from '@/api/session-memory';
+import { clearSessionMemory, clearSessionScreens } from '@/api/session-memory';
 import { sessionPolicy } from '@/configs/session';
 import { authService } from '@/features/auth/service';
 import {
@@ -29,16 +28,10 @@ import {
 } from '@/features/shared-domain/conversations/session-boundary';
 import { clearUserPreferences } from '@/services/preferences';
 import { isApiError } from '@/types/api';
-import { AuthError } from '@/types/auth';
-import type {
-  AuthSession,
-  AuthStatus,
-  Permission,
-  PendingSignIn,
-  RegisterInput,
-  RegisterResult,
-  SessionUser,
-} from '@/types/auth';
+import { AuthError, UnsupportedRoleError } from '@/types/auth';
+import type { AuthSession, AuthStatus, Permission, PendingSignIn, RegisterInput, SessionUser } from '@/types/auth';
+
+import { AuthContext, type AuthContextValue } from './auth-context';
 
 /**
  * Auth provider — session lifecycle over the DP-04 seam.
@@ -70,50 +63,13 @@ import type {
  * (`backend/docs/LOCAL_DEMO_ACCOUNTS.md`), and the client-only path is gone.
  */
 
-interface AuthContextValue {
-  readonly status: AuthStatus;
-  readonly user: SessionUser | null;
-  /**
-   * The last session ended without the user asking: a refresh the server
-   * refused (expired, revoked from another device, a suspended account).
-   * The sign-in page says so instead of appearing out of nowhere. Cleared by
-   * the next sign-in and by an explicit logout.
-   */
-  readonly sessionEnded: boolean;
-  /**
-   * The account whose session last ended in this tab, by any path — kept
-   * across the session end so a `returnTo` captured for that account is not
-   * honoured for a different one (A-W1, `resolveDestination`). Null until a
-   * session ends here: a fresh load knows no previous account.
-   */
-  readonly previousUserId: string | null;
-  /**
-   * The last session in this tab ended because its user signed out, so the
-   * sign-in page is reached with no `returnTo` (A-W1, `RequireAuth`).
-   */
-  readonly signedOut: boolean;
-  readonly login: (
-    email: string,
-    password: string,
-    opts?: { rememberMe?: boolean },
-  ) => Promise<SessionUser | null>;
-  readonly logout: () => Promise<void>;
-  readonly lock: () => void;
-  readonly unlock: (password: string) => Promise<void>;
-  readonly register: (input: RegisterInput) => Promise<RegisterResult>;
-  readonly forgotPassword: (email: string) => Promise<void>;
-  readonly resetPassword: (token: string, password: string) => Promise<void>;
-  readonly verifyEmail: (token: string) => Promise<void>;
-  readonly verifyOtp: (code: string) => Promise<void>;
-  /** Completes the pending two-factor sign-in with a recovery code (R1). */
-  readonly redeemRecoveryCode: (recoveryCode: string) => Promise<void>;
-  readonly resendOtp: () => Promise<void>;
-  readonly resendVerification: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
-
 const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'scroll', 'touchstart'] as const;
+
+/** The active hospital and the admin scope: both keys start `['session', …]`. */
+function isSessionContext(query: Pick<Query, 'queryKey'>): boolean {
+  const key: readonly unknown[] = query.queryKey;
+  return key[0] === activeHospitalKeys.all[0];
+}
 
 /** Order-insensitive: the server owes no particular order of permissions. */
 function samePermissionSet(a: readonly Permission[], b: readonly Permission[]): boolean {
@@ -150,16 +106,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * signing in on the same tab was served the first one's cached lists.
    */
   const queryClient = useQueryClient();
+  /**
+   * Whether this tab holds a session (or is still restoring one at boot), and
+   * how many have started or ended. A ref, not state: the 401 handler has to
+   * see a sign-out made while its refresh was in flight.
+   */
+  const heldRef = useRef(true);
+  const sessionSeqRef = useRef(0);
 
   // ── Session lifecycle helpers ───────────────────────────────────────────
   const finalize = useCallback(
     (session: AuthSession, rememberMe: boolean, opts?: { resumingLock?: boolean }): SessionUser => {
       // A sign-in starts from an empty cache, whoever held the tab before: the
       // cached lists are another session's patient data, never this one's.
+      heldRef.current = true;
+      sessionSeqRef.current += 1;
       queryClient.clear();
       clearAiSessionData();
       // Unsaved drafts survive a lock for the user who locked, and no one else.
-      if (!opts?.resumingLock || session.user.id !== userIdRef.current) clearSessionMemory();
+      // Nor do messages held behind the lock screen: they can name a patient.
+      if (!opts?.resumingLock || session.user.id !== userIdRef.current) {
+        clearSessionMemory();
+        clearSessionScreens();
+      }
       if (opts?.resumingLock) {
         // An unlock through the `/auth/login` fallback: the user who locked
         // gets their own mock messaging back; anyone else starts fresh.
@@ -184,8 +153,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const endSession = useCallback(() => {
     const endingUserId = userIdRef.current;
     if (endingUserId !== null) setPreviousUserId(endingUserId);
+    heldRef.current = false;
+    sessionSeqRef.current += 1;
     authService.clear();
     queryClient.clear();
+    clearSessionScreens();
     // The assistant's conversations are PHI held in memory too (S1).
     clearAiSessionData();
     // So are the live adapters' unsaved drafts.
@@ -216,11 +188,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setUser(session.user);
           setStatus('authenticated');
         } else {
+          heldRef.current = false;
           setStatus('unauthenticated');
         }
       })
       .catch(() => {
-        if (!cancelled) setStatus('unauthenticated');
+        if (cancelled) return;
+        heldRef.current = false;
+        setStatus('unauthenticated');
       });
     return () => {
       cancelled = true;
@@ -238,6 +213,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // 401s from destroying the session it is trying to save.
   useEffect(() => {
     apiClient.setUnauthorizedHandler(async () => {
+      // Signed out: there is no session to refresh, and none is started here.
+      if (!heldRef.current) return null;
+      const seq = sessionSeqRef.current;
       let session: Awaited<ReturnType<typeof authService.restore>>;
       try {
         session = await authService.restore();
@@ -247,7 +225,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // fails with its own 401 and the next one tries the refresh again.
         // Only the server's answer ends the session (Phase 3 QA H2).
         if (isApiError(error) && error.kind === 'network') return null;
+        if (error instanceof UnsupportedRoleError && sessionSeqRef.current === seq) {
+          // The account's role is now one this client has no workspace for,
+          // and the adapter has signed it out. What the old role cached goes
+          // with it, rather than staying up until the next request fails.
+          setSessionEnded(true);
+          endSession();
+          return null;
+        }
         throw error;
+      }
+      if (sessionSeqRef.current !== seq) {
+        // The session this refresh was for ended while it was in flight. A
+        // refusal says nothing about whoever has signed in since; a session
+        // that came back has already put its token in the client, so with
+        // nobody signed in that token is dropped rather than adopted.
+        if (!session) return null;
+        if (!heldRef.current) {
+          authService.clear();
+          return null;
+        }
       }
       if (!session) {
         // Refresh failed: the session is gone (expired, revoked, or a
@@ -282,7 +279,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         // adopted rather than ended. The guards re-read the new user.
         queryClient.clear();
         clearAiSessionData();
-        clearSessionMemory();
+        clearSessionMemory({ sameAccount: true });
       }
       authService.persist(session, rememberRef.current);
       setUser(session.user);
@@ -299,6 +296,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       apiClient.setUnauthorizedHandler(null);
     };
   }, [endSession, queryClient]);
+
+  // ── A hospital change inside one session ────────────────────────────────
+  // The server scopes a session's reads by the hospital it resolves for the
+  // account, and query keys do not name one. Losing a hospital revokes the
+  // session, but gaining one does not: a second employment, say, leaves a
+  // doctor with no single active hospital. When a re-read of `GET /auth/session`
+  // answers differently, what was fetched under the old answer goes: unused
+  // data is dropped, and what is on screen is fetched again.
+  useEffect(() => {
+    const answers = new Map<string, string>();
+    return queryClient.getQueryCache().subscribe((event) => {
+      const { query } = event;
+      if (!isSessionContext(query)) return;
+      if (event.type === 'removed') {
+        answers.delete(query.queryHash);
+        return;
+      }
+      if (event.type !== 'updated' || event.action.type !== 'success') return;
+      const answer = JSON.stringify(query.state.data ?? null);
+      const previous = answers.get(query.queryHash);
+      answers.set(query.queryHash, answer);
+      if (previous === undefined || previous === answer) return;
+      const scoped = { predicate: (each: Query) => !isSessionContext(each) };
+      queryClient.removeQueries({ ...scoped, type: 'inactive' });
+      void queryClient.invalidateQueries(scoped);
+    });
+  }, [queryClient]);
 
   // ── Auth operations ─────────────────────────────────────────────────────
   const login = useCallback(
@@ -349,6 +373,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // The lock screen replaces the routed tree, so nothing mounted still
     // reads what this drops; unlocking refetches what the next page needs.
     queryClient.clear();
+    clearSessionScreens();
     clearAiSessionData();
     // Mock messaging is taken off disk and held in memory, not wiped: only the
     // same user's unlock in this tab puts it back; logout, another user or a

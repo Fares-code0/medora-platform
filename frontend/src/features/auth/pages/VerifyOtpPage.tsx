@@ -7,12 +7,12 @@ import { useAuth } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Button, Input } from '@/components/ui';
 import { env } from '@/configs/env';
-import { useT } from '@/i18n';
+import { useT, type MessageKey } from '@/i18n';
 import { routes } from '@/routes';
-import { isAuthError, UnsupportedRoleError } from '@/types/auth';
+import { isAuthError } from '@/types/auth';
 
 import { AuthCard, AuthFormError, Countdown, OtpInput, useCountdown } from '../components';
-import { authErrorKey } from '../error-message';
+import { authErrorKey, unsupportedRoleKey } from '../error-message';
 import { OTP_LENGTH } from '../schemas/otp';
 
 const RESEND_SECONDS = 30;
@@ -54,17 +54,27 @@ export default function VerifyOtpPage() {
   const { remaining, done, restart } = useCountdown(RESEND_SECONDS);
   const [mode, setMode] = useState<Mode>('authenticator');
   const [recoveryCode, setRecoveryCode] = useState('');
-  const [expired, setExpired] = useState(false);
+  /** Why this sign-in cannot be completed here any more; `null` while it can. */
+  const [ended, setEnded] = useState<MessageKey | null>(null);
   const challengeStartedAt = useRef(0);
   useEffect(() => {
     challengeStartedAt.current = Date.now();
   }, []);
 
-  /** A refused code past the challenge's lifetime is an expired sign-in. */
-  const refusedAsExpired = (error: unknown): boolean => {
+  /**
+   * A refusal no other code can change: one past the challenge's lifetime, or
+   * a right code for a role with no web workspace, which has spent the
+   * challenge. The code field goes, since every retry would read as wrong.
+   */
+  const endsTheSignIn = (error: unknown): boolean => {
+    const unsupported = unsupportedRoleKey(error);
+    if (unsupported !== undefined) {
+      setEnded(unsupported);
+      return true;
+    }
     if (!isAuthError(error) || error.code !== 'otp_invalid') return false;
     if (Date.now() - challengeStartedAt.current < CHALLENGE_TTL_MS) return false;
-    setExpired(true);
+    setEnded('otp.error.expired');
     return true;
   };
 
@@ -84,12 +94,7 @@ export default function VerifyOtpPage() {
       await redeemRecoveryCode(recoveryCode);
       navigate(routes.root, { replace: true });
     } catch (error) {
-      if (refusedAsExpired(error)) return;
-      if (error instanceof UnsupportedRoleError && error.role === 'patient') {
-        setFormError(t('login.error.patientRole'));
-        setRecoveryCode('');
-        return;
-      }
+      if (endsTheSignIn(error)) return;
       setFormError(
         t(
           authErrorKey(
@@ -113,12 +118,7 @@ export default function VerifyOtpPage() {
       await verifyOtp(value);
       navigate(routes.root, { replace: true });
     } catch (error) {
-      if (refusedAsExpired(error)) return;
-      if (error instanceof UnsupportedRoleError && error.role === 'patient') {
-        setFormError(t('login.error.patientRole'));
-        setCode('');
-        return;
-      }
+      if (endsTheSignIn(error)) return;
       setFormError(
         t(authErrorKey(error, { otp_invalid: 'otp.error.invalid' }, 'otp.error.generic')),
       );
@@ -144,11 +144,11 @@ export default function VerifyOtpPage() {
     }
   };
 
-  if (expired) {
+  if (ended !== null) {
     return (
       <AuthCard title={t('otp.title')}>
         <div className="flex flex-col gap-5">
-          <Alert variant="warning" title={t('otp.error.expired')} />
+          <Alert variant="warning" title={t(ended)} />
           <Button type="button" fullWidth onClick={() => navigate(routes.login, { replace: true })}>
             {t('common.back')}
           </Button>

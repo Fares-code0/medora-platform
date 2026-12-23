@@ -171,7 +171,8 @@ export const patientAiEndpoints = {
    * 404) are thrown by `openStream` before the first yield, as ordinary
    * `ApiError`s. A frame whose payload does not parse is skipped rather
    * than failing the turn: one malformed delta must not discard a reply
-   * the patient is already reading.
+   * the patient is already reading. A `done` frame that does not parse
+   * ends the turn as failed.
    */
   async *sendMessage(
     conversationId: string,
@@ -195,8 +196,9 @@ export const patientAiEndpoints = {
         const text = parsed.success ? (parsed.data.text ?? parsed.data.content) : undefined;
         if (text !== undefined) yield { type: 'escalation', text };
       } else if (frame.event === 'done') {
-        const parsed = doneSchema.safeParse(payload ?? {});
-        const data = parsed.success ? parsed.data : {};
+        const parsed = doneSchema.safeParse(payload);
+        // How the turn ended cannot be read, so it is not called finished.
+        const data: z.infer<typeof doneSchema> = parsed.success ? parsed.data : { status: 'ERROR' };
         yield {
           type: 'done',
           messageId: data.messageId ?? null,

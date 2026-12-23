@@ -224,6 +224,20 @@ describe('creating the record', () => {
     expect(screen.getByText('Reviewed; plan unchanged.')).toBeInTheDocument();
   }, CASE_TIMEOUT);
 
+  it('does not claim nothing was stored when the server’s answer was lost', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(recordService, 'createRecord').mockRejectedValue(
+      Object.assign(new Error('API error: server'), { kind: 'server', ref: 'HTTP-502' }),
+    );
+
+    await fillEverything(user);
+    await user.click(screen.getByRole('button', { name: 'Create record' }));
+
+    expect(await screen.findByText(/the record may already exist/, undefined, LOAD)).toBeInTheDocument();
+    expect(screen.queryByText(/was not created|Nothing was (stored|created)/)).toBeNull();
+    expect(screen.getByText('Reviewed; plan unchanged.')).toBeInTheDocument();
+  }, CASE_TIMEOUT);
+
   it('a record created without its note says so and goes to it, rather than inviting a duplicate', async () => {
     const user = userEvent.setup();
     vi.spyOn(recordService, 'createRecord').mockRejectedValue(

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { matchQuery, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createKeyFactory } from '@/api/query-keys';
 import { useAuth } from '@/app/providers';
@@ -6,6 +6,7 @@ import type { ChatMessage } from '@/features/shared-domain/conversations';
 import { isApiError } from '@/types/api';
 
 import type { ConversationPatch, SendMessageInput, ThreadPage } from '../model/messaging-service';
+import { holdSend, outboxEpoch, releaseSend, type OutboxEntry } from '../model/outbox';
 
 /**
  * Phase 19 (code splitting): the service is loaded on demand inside each
@@ -143,12 +144,105 @@ export function useDeleteConversationMutation() {
   });
 }
 
-export function useSendMessageMutation() {
+/**
+ * A retried send whose key the server already executed (ADR-014): the
+ * message went, only its answer was lost. Not a failure: the thread's
+ * refetch shows the stored message.
+ */
+function wasAlreadySent(error: unknown): boolean {
+  return (
+    isApiError(error) && error.kind === 'conflict' && error.code === 'idempotency_request_committed'
+  );
+}
+
+export interface SendVariables {
+  readonly entry: OutboxEntry;
+  readonly attempt: SendMessageInput['attempt'];
+  readonly clearDraft: boolean;
+}
+
+/**
+ * Sends one outbox entry. The outcome is recorded by the mutation itself, not
+ * by the caller's `mutate` callbacks, which React Query drops once the chat
+ * pane has unmounted: a send that fails after the reader moved on must still
+ * leave its failed copy.
+ *
+ * `networkMode: 'always'`: the default pauses a write while the browser is
+ * offline and posts it on reconnection, with nothing on screen saying so.
+ */
+export function useSendMessageMutation({
+  keepFailed,
+  onFailed,
+}: {
+  /** Hold the send here until it is confirmed. False where the transport does (the demo). */
+  readonly keepFailed: boolean;
+  readonly onFailed: (error: unknown) => void;
+}) {
+  const queryClient = useQueryClient();
   const invalidate = useInvalidateMessaging();
+  /**
+   * The server has it. Its copy stays, as sent, until a read of the thread that
+   * began after this has answered: that one shows the stored message, and a
+   * failed one must not make the message look unsent.
+   */
+  const confirm = (entry: OutboxEntry) => {
+    if (keepFailed) {
+      holdSend({ ...entry, message: { ...entry.message, status: 'sent' } });
+      const queryKey = [...THREAD_KEY, entry.conversationId];
+      /** Whether the read under way began after this, with the newest page. */
+      let reading = false;
+      const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+        if (!matchQuery({ queryKey }, event.query)) return;
+        if (event.type === 'updated' && event.action.type === 'fetch') {
+          // "Load earlier" reads only an older page.
+          reading = event.action.meta?.fetchMore === undefined;
+        }
+        const reread =
+          reading &&
+          event.type === 'updated' &&
+          event.action.type === 'success' &&
+          event.action.manual !== true;
+        if (!reread && event.type !== 'removed') return;
+        unsubscribe();
+        releaseSend(entry.key);
+      });
+    }
+    // Replaces any read already under way, which may have begun before the send.
+    invalidate();
+  };
   return useMutation({
-    mutationFn: (input: SendMessageInput) =>
-      service().then((messaging) => messaging.sendMessage(input)),
-    onSettled: invalidate,
+    networkMode: 'always',
+    mutationFn: ({ entry, attempt, clearDraft }: SendVariables) =>
+      service().then((messaging) =>
+        messaging.sendMessage({
+          conversationId: entry.conversationId,
+          body: entry.message.body,
+          attempt,
+          idempotencyKey: entry.key,
+          clearDraft,
+          ...(entry.attachments.length === 0
+            ? {}
+            : { attachmentIds: entry.attachments.map((attachment) => attachment.id) }),
+        }),
+      ),
+    onMutate: ({ entry }) => {
+      if (keepFailed) holdSend({ ...entry, message: { ...entry.message, status: 'sending' } });
+      return { epoch: outboxEpoch() };
+    },
+    onSuccess: (_void, { entry }, context) => {
+      if (context.epoch === outboxEpoch()) confirm(entry);
+    },
+    onError: (error, { entry }, context) => {
+      // The session this was sent from has ended; its text goes with it.
+      if (context?.epoch !== outboxEpoch()) return;
+      if (wasAlreadySent(error)) {
+        confirm(entry);
+        return;
+      }
+      invalidate();
+      if (keepFailed) holdSend({ ...entry, message: { ...entry.message, status: 'failed' } });
+      onFailed(error);
+    },
   });
 }
 

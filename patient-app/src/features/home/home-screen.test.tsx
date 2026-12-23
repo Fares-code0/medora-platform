@@ -343,6 +343,10 @@ describe('hospital attribution on the next appointment (#41)', () => {
       appointments: [{ ...NEXT, clinicTimezone: 'Pacific/Kiritimati', hospital: null }],
     });
     expect(await away.findByTestId('home-next-appointment-zone')).toBeTruthy();
+    // The label replaces the card's children, so it has to say it too.
+    expect(away.getByTestId('home-next-appointment-card').props.accessibilityLabel).toContain(
+      'Shown in the hospital’s time zone.',
+    );
   });
 });
 
@@ -615,9 +619,14 @@ describe('the Emergency header button in Arabic (W-10 translation approval, 2026
 describe('the next-appointment label isolates the doctor name (#47)', () => {
   const FSI = '⁨';
   const PDI = '⁩';
+  // In the phone's own zone, so the zone note does not follow the name.
+  const LOCAL = {
+    ...NEXT,
+    clinicTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
 
   it('isolates an English name inside the Arabic label', async () => {
-    const view = await renderHome({ locale: 'ar' });
+    const view = await renderHome({ locale: 'ar', appointments: [LOCAL] });
     const label: string = (await view.findByTestId('home-next-appointment-card')).props
       .accessibilityLabel;
     expect(label.startsWith('الموعد القادم، ')).toBe(true);
@@ -626,7 +635,7 @@ describe('the next-appointment label isolates the doctor name (#47)', () => {
 
   it('isolates an Arabic name inside the English label', async () => {
     const view = await renderHome({
-      appointments: [{ ...NEXT, doctor: { ...NEXT.doctor, title: null, fullName: 'ليلى حسن' } }],
+      appointments: [{ ...LOCAL, doctor: { ...NEXT.doctor, title: null, fullName: 'ليلى حسن' } }],
     });
     const label: string = (await view.findByTestId('home-next-appointment-card')).props
       .accessibilityLabel;

@@ -1,17 +1,18 @@
 import { useMemo, useState } from 'react';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Armchair, BellRing, DoorClosed, Timer } from 'lucide-react';
 
 import { useAuth, useToast } from '@/app/providers';
 import { StatisticCard } from '@/components/patterns';
-import { Badge, Button, ConfirmationDialog, Select } from '@/components/ui';
+import { Badge, Button, ConfirmationDialog, SearchInput, Select } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 
 import { AsyncSection, Overline } from '../components/primitives';
 import { SectionShell } from '../components/SectionShell';
 import { adminRefusal } from '../refusal';
 
+import { BoardStatus } from './BoardStatus';
 import { clockTime, minutesLabel, waitingPhrase } from './format';
 import {
   httpOperationsService as service,
@@ -19,6 +20,8 @@ import {
   type LiveWaitingEntry,
   type WaitingStatus,
 } from './operations';
+import { matchesSearch } from './search';
+import { useLiveBoard } from './useLiveBoard';
 
 /**
  * The hospital waiting room, live: `GET /administration/waiting-room` for admin
@@ -54,24 +57,32 @@ export function LiveWaitingRoomSection() {
   // The moves are administrator-only on the server; reception is shown none.
   const canOperate = useAuth().user?.role === 'admin';
 
-  const query = useQuery({ queryKey: operationsKeys.waiting, queryFn: () => service.waiting() });
+  const board = useLiveBoard(operationsKeys.waiting, () => service.waiting());
+  const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [pending, setPending] = useState<Pending | null>(null);
 
   const move = useMutation({
     mutationFn: ({ move: kind, entry }: Pending) =>
       kind === 'call' ? service.call(entry.id) : service.seat(entry.id),
-    onSuccess: (updated) =>
+    onSuccess: async (updated) => {
+      // A read sent before the write would put the old row back when it answers.
+      await queryClient.cancelQueries({ queryKey: operationsKeys.waiting });
       queryClient.setQueryData<readonly LiveWaitingEntry[]>(operationsKeys.waiting, (current) =>
         (current ?? []).map((row) => (row.id === updated.id ? updated : row)),
-      ),
+      );
+    },
   });
 
-  const all = useMemo(() => query.data ?? [], [query.data]);
+  const all = useMemo(() => board.rows ?? [], [board.rows]);
   const longest = all.reduce((max, row) => Math.max(max, row.waitingMinutes), 0);
   const waitingCount = all.filter((row) => row.status === 'waiting').length;
   const inRoomCount = all.filter((row) => row.status === 'in-room').length;
-  const rows = all.filter((row) => filter === 'all' || row.status === filter);
+  const rows = all.filter(
+    (row) =>
+      (filter === 'all' || row.status === filter) &&
+      matchesSearch(search, [row.patientName, row.area]),
+  );
 
   const confirm = () => {
     const action = pending;
@@ -96,7 +107,7 @@ export function LiveWaitingRoomSection() {
           description: adminRefusal(error),
         });
         // A 409 means the patient is no longer where this board showed them.
-        void query.refetch();
+        board.freshness.refresh();
       },
     });
   };
@@ -105,25 +116,36 @@ export function LiveWaitingRoomSection() {
     <SectionShell
       slug="waiting-room"
       toolbar={
-        <Select
-          options={[
-            { value: 'all', label: t('admin.waitingRoom.filter.all') },
-            { value: 'waiting', label: t(STATUS_META.waiting.key) },
-            { value: 'called', label: t(STATUS_META.called.key) },
-            { value: 'in-room', label: t(STATUS_META['in-room'].key) },
-          ]}
-          value={filter}
-          onChange={(value) => setFilter(value as Filter)}
-          aria-label={t('admin.waitingRoom.filter.label')}
-          containerClassName="sm:w-48"
-        />
+        <>
+          <SearchInput
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onClear={() => setSearch('')}
+            aria-label={t('admin.waitingRoom.search.label')}
+            placeholder={t('admin.waitingRoom.search.placeholder')}
+            containerClassName="sm:w-72"
+          />
+          <Select
+            options={[
+              { value: 'all', label: t('admin.waitingRoom.filter.all') },
+              { value: 'waiting', label: t(STATUS_META.waiting.key) },
+              { value: 'called', label: t(STATUS_META.called.key) },
+              { value: 'in-room', label: t(STATUS_META['in-room'].key) },
+            ]}
+            value={filter}
+            onChange={(value) => setFilter(value as Filter)}
+            aria-label={t('admin.waitingRoom.filter.label')}
+            containerClassName="sm:w-48"
+          />
+        </>
       }
     >
+      {board.isError ? null : <BoardStatus freshness={board.freshness} />}
       <AsyncSection
-        isLoading={query.isLoading}
-        isError={query.isError}
-        error={query.error}
-        onRetry={() => void query.refetch()}
+        isLoading={board.isLoading}
+        isError={board.isError}
+        error={board.error}
+        onRetry={board.freshness.refresh}
       >
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -170,7 +192,9 @@ export function LiveWaitingRoomSection() {
               {t(
                 all.length === 0
                   ? 'admin.waitingRoom.empty.none'
-                  : 'admin.waitingRoom.empty.filtered',
+                  : search.trim() === ''
+                    ? 'admin.waitingRoom.empty.filtered'
+                    : 'admin.board.empty.search',
               )}
             </p>
           ) : (

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { Star, X } from 'lucide-react';
 
+import { failureTitle, writeRefusal } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
@@ -63,7 +64,7 @@ function failureOf(error: unknown): string {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return 'Nothing was saved. Please try again.';
+  return writeRefusal(error) ?? 'Nothing was saved. Please try again.';
 }
 
 export function EditRecordDialog({
@@ -303,7 +304,7 @@ export function EditRecordDialog({
             <p className="text-body-sm text-text-secondary">Nothing has changed yet.</p>
           ) : null}
           {update.isError ? (
-            <Alert variant="error" title="The record was not updated">
+            <Alert variant="error" title={failureTitle(update.error, 'The record was not updated')}>
               {failureOf(update.error)}
             </Alert>
           ) : null}

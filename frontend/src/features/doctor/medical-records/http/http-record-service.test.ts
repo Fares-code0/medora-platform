@@ -233,6 +233,42 @@ describe('createRecord', () => {
     expect(created.notes[0]?.signed).toBe(false);
   });
 
+  it('sends the same key when the same draft is sent again after a lost answer', async () => {
+    let answers = 0;
+    const { requests } = stubApi({
+      'POST /medical-records': () =>
+        ++answers === 1 ? new Response('Bad gateway', { status: 502 }) : json(envelope(SUMMARY), 201),
+      'POST /medical-records/MR-10001/notes': () => json(envelope(detail()), 201),
+    });
+    const draft = completeDraft();
+    const send = (over: Partial<typeof draft> = {}) =>
+      httpRecordService.createRecord({ ...draft, ...over }, 'Dr. Amelia Chen');
+    const keys = () =>
+      requests
+        .filter((request) => request.path === '/medical-records')
+        .map((request) => request.headers['Idempotency-Key']);
+
+    await expect(send()).rejects.toMatchObject({ kind: 'server' });
+    await send();
+    expect(keys()[0]).toBeTruthy();
+    expect(keys()[1]).toBe(keys()[0]);
+
+    // Another record is another request.
+    await send({ chiefComplaint: 'Something else' });
+    expect(keys()[2]).not.toBe(keys()[0]);
+  });
+
+  it('does not say the note failed when its answer was lost', async () => {
+    stubApi({
+      'POST /medical-records': () => json(envelope(SUMMARY), 201),
+      'POST /medical-records/MR-10001/notes': () => new Response('Bad gateway', { status: 502 }),
+    });
+
+    await expect(
+      httpRecordService.createRecord(completeDraft(), 'Dr. Amelia Chen'),
+    ).rejects.toMatchObject({ recordId: 'MR-10001', noteUnconfirmed: true });
+  });
+
   it('names the record when the note fails after it was created', async () => {
     stubApi({
       'POST /medical-records': () => json(envelope(SUMMARY), 201),

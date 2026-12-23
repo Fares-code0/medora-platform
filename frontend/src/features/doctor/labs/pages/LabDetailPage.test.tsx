@@ -212,6 +212,24 @@ describe('attach to record (D-14)', () => {
     );
   }, CASE_TIMEOUT);
 
+  it('does not say the report was not attached when the answer was lost', async () => {
+    const user = userEvent.setup();
+    const test = await criticalTest();
+    renderDetail(test.id);
+    await user.click(await screen.findByRole('button', { name: 'Attach to record' }, LOAD));
+    const dialog = await screen.findByRole('dialog', { name: /Attach this report/ }, LOAD);
+    const encounters = await within(dialog).findAllByRole('radio', undefined, LOAD);
+    await user.click(encounters[0]!);
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Attach to / }));
+    vi.spyOn(attachmentStore, 'attachLabReport').mockRejectedValue(
+      Object.assign(new Error('API error: network'), { kind: 'network' }),
+    );
+    await user.click(within(dialog).getByRole('button', { name: 'Attach report' }));
+
+    expect(await within(dialog).findByText('The outcome is not known', undefined, LOAD)).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/Nothing was added|was not attached/);
+  });
+
   it('a failed attach leaves the record untouched and says so', async () => {
     const user = userEvent.setup();
     const test = await criticalTest();

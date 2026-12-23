@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 
 
 import Feather from '@expo/vector-icons/Feather';
 import { createBottomTabNavigator, type BottomTabBarProps } from '@react-navigation/bottom-tabs';
-import { getFocusedRouteNameFromRoute } from '@react-navigation/native';
+import { getFocusedRouteNameFromRoute, StackActions } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -373,7 +373,23 @@ export function AppTabs() {
           // the active tab is untouched: the pop runs only on blur. The
           // drafts a patient had typed live in `drafts/draft-store.ts`,
           // in memory, so they survive the pop.
-          screenOptions={{ headerShown: false, popToTopOnBlur: true }}
+          //
+          // Not the navigator's own `popToTopOnBlur`: that pops when the
+          // tab transition ends, without looking at where the patient is
+          // by then. Leaving Home and opening the assistant at once had
+          // the late pop close the chat it had just opened.
+          screenOptions={{ headerShown: false }}
+          screenListeners={({ navigation, route }) => ({
+            blur: () => {
+              const { index, routes } = navigation.getState();
+              const left = routes.findIndex(({ key }) => key === route.key);
+              const stack = routes[left]?.state;
+              if (left === index || stack?.type !== 'stack' || stack.key === undefined) return;
+              if (stack.routes.length > 1) {
+                navigation.dispatch({ ...StackActions.popToTop(), target: stack.key });
+              }
+            },
+          })}
         >
           {/* No tab `initialParams`: the tab bar and FAB would re-push stale nested params. */}
           <Tabs.Screen

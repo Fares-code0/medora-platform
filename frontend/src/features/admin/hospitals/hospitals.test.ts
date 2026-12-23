@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { isNotConnected } from '@/api/http';
+import { writeOutcomeUnknown } from '@/api/write-refusal';
 
 import {
   EMPTY_HOSPITAL_FORM,
@@ -10,7 +11,6 @@ import {
   hospitalToForm,
   hospitalUpdateBody,
   reasonError,
-  writeOutcomeUnknown,
   toHospital,
   toHospitalAdmin,
   validateHospitalForm,

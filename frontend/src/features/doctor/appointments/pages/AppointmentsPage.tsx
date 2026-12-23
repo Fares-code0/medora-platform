@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, EmptyState } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
@@ -107,7 +108,7 @@ function refusalOf(t: TranslateFn, error: unknown): string {
     }
     if (error.kind === 'validation') return t('appointments.refusal.validation');
   }
-  return t('appointments.refusal.generic');
+  return writeRefusal(error) ?? t('appointments.refusal.generic');
 }
 
 /*
