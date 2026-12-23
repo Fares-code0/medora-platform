@@ -300,6 +300,21 @@ describe('#56 item 2 — a Hospital Admin is refused the platform-tier /administ
     expect((await request(harness.server).delete(`${ADMIN}/departments/${MISSING}`).set(as(adminA))).status).toBe(403);
   });
 
+  it('lets a Hospital Admin find a catalogue id for its own department, by name only (#287)', async () => {
+    const listed = await request(harness.server).get('/api/v1/patient/departments').set(as(adminA)).expect(200);
+    const entry = dataOf<{ id: string; name: string }[]>(listed).find((row) => row.id === catalogue);
+    expect(Object.keys(entry ?? {}).sort()).toEqual(['id', 'name']);
+
+    const created = await request(harness.server)
+      .post(`/api/v1/hospitals/${hospitalA}/departments`)
+      .set(as(adminA))
+      .send({ name: `${PREFIX}linked`, catalogueDepartmentId: entry?.id });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const { id, catalogueDepartmentId } = dataOf<{ id: string; catalogueDepartmentId: string }>(created);
+    await harness.prisma.hospitalDepartment.delete({ where: { id } });
+    expect(catalogueDepartmentId).toBe(catalogue);
+  });
+
   it('creates nothing for the refused Hospital Admin, while a Platform Admin succeeds (positive control)', async () => {
     const denied = await harness.prisma.department.count({ where: { name: `${PREFIX}denied` } });
     expect(denied).toBe(0);
