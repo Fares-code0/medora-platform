@@ -260,6 +260,31 @@ export interface TransitionResult {
   readonly row: BookRow;
 }
 
+/**
+ * An open employment that lets a doctor practise at `hospitalId` (F-07): the
+ * hospital is active, the doctor verified and neither deleted nor suspended.
+ * `reassign`, its in-transaction recheck and the candidate list share it, so
+ * the list cannot drift from what the move accepts.
+ */
+function practisingEmploymentAt(hospitalId: string): Prisma.DoctorEmploymentWhereInput {
+  return {
+    hospitalId,
+    endedAt: null,
+    hospital: { is: { status: 'ACTIVE', deletedAt: null } },
+    doctor: {
+      is: { deletedAt: null, verificationStatus: 'VERIFIED', practiceStatus: { in: ['ACTIVE', 'VACATION'] } },
+    },
+  };
+}
+
+const CANDIDATE_SELECT = {
+  doctorId: true,
+  doctor: { select: { fullName: true } },
+  department: { select: { id: true, name: true, deletedAt: true } },
+} satisfies Prisma.DoctorEmploymentSelect;
+
+export type ReassignmentCandidateRow = Prisma.DoctorEmploymentGetPayload<{ select: typeof CANDIDATE_SELECT }>;
+
 @Injectable()
 export class AppointmentRepository {
   constructor(
@@ -1239,19 +1264,7 @@ export class AppointmentRepository {
       if (current === null) return null;
       if (current.hospitalId === null) throw new CrossHospitalReassignment();
       const employment = await tx.doctorEmployment.findFirst({
-        where: {
-          doctorId: input.toDoctorId,
-          hospitalId: current.hospitalId,
-          endedAt: null,
-          hospital: { is: { status: 'ACTIVE', deletedAt: null } },
-          doctor: {
-            is: {
-              deletedAt: null,
-              verificationStatus: 'VERIFIED',
-              practiceStatus: { in: ['ACTIVE', 'VACATION'] },
-            },
-          },
-        },
+        where: { AND: [{ doctorId: input.toDoctorId }, practisingEmploymentAt(current.hospitalId)] },
         select: { id: true },
       });
       if (employment === null) throw new CrossHospitalReassignment();
@@ -1300,18 +1313,66 @@ export class AppointmentRepository {
   async practisesAt(doctorId: string, hospitalId: string): Promise<boolean> {
     if (!UUID.test(doctorId)) return false;
     const row = await this.prisma.db.doctorEmployment.findFirst({
-      where: {
-        doctorId,
-        hospitalId,
-        endedAt: null,
-        hospital: { is: { status: 'ACTIVE', deletedAt: null } },
-        doctor: {
-          is: { deletedAt: null, verificationStatus: 'VERIFIED', practiceStatus: { in: ['ACTIVE', 'VACATION'] } },
-        },
-      },
+      where: { AND: [{ doctorId }, practisingEmploymentAt(hospitalId)] },
       select: { id: true },
     });
     return row !== null;
+  }
+
+  /**
+   * What the reassignment list needs of the appointment (#309): no patient
+   * field is read. The hospital is in the WHERE because RLS alone also admits
+   * another hospital's appointment under a controlled-access grant.
+   */
+  async reassignmentSubject(
+    publicId: string,
+    hospitalId: string,
+  ): Promise<{ status: AppointmentStatus; doctor: { id: string; specialty: string } } | null> {
+    return this.prisma.db.appointment.findFirst({
+      where: { publicId, hospitalId, deletedAt: null },
+      select: { status: true, doctor: { select: { id: true, specialty: true } } },
+    });
+  }
+
+  /**
+   * The doctors `reassign` would accept for an appointment held by `current`
+   * (#309): practising at the hospital by the rule `reassign` itself applies,
+   * of the same specialty, and not the doctor who already has it. An account
+   * that cannot sign in is left out as well, which `reassign` does not check.
+   * One open employment per doctor (partial unique index), so no duplicates.
+   */
+  async reassignmentCandidates(
+    hospitalId: string,
+    current: { readonly id: string; readonly specialty: string },
+    page: { readonly skip: number; readonly take: number },
+  ): Promise<{ rows: ReassignmentCandidateRow[]; totalItems: number }> {
+    // `AND`, never a spread: both sides constrain `doctor`, and merging them
+    // would drop the verification and practice conditions.
+    const where: Prisma.DoctorEmploymentWhereInput = {
+      AND: [
+        practisingEmploymentAt(hospitalId),
+        {
+          doctorId: { not: current.id },
+          doctor: {
+            is: {
+              specialty: current.specialty,
+              user: { is: { status: 'ACTIVE', emailVerifiedAt: { not: null }, deletedAt: null } },
+            },
+          },
+        },
+      ],
+    };
+    const [rows, totalItems] = await Promise.all([
+      this.prisma.db.doctorEmployment.findMany({
+        where,
+        orderBy: [{ doctor: { fullName: 'asc' } }, { doctorId: 'asc' }],
+        skip: page.skip,
+        take: page.take,
+        select: CANDIDATE_SELECT,
+      }),
+      this.prisma.db.doctorEmployment.count({ where }),
+    ]);
+    return { rows, totalItems };
   }
 
   /** A doctor's id and specialty, for the reassign same-specialty rule. */

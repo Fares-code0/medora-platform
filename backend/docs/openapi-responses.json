@@ -6180,6 +6180,37 @@
       ],
       "type": "object"
     },
+    "PaginatedReassignmentCandidates": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/ReassignmentCandidateView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
     "PaginatedRecordIssues": {
       "additionalProperties": false,
       "properties": {
@@ -9221,6 +9252,42 @@
       "properties": {},
       "type": "object"
     },
+    "ReassignmentCandidateView": {
+      "additionalProperties": false,
+      "properties": {
+        "department": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "id",
+            "name"
+          ],
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "displayName": {
+          "type": "string"
+        },
+        "doctorId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "department",
+        "displayName",
+        "doctorId"
+      ],
+      "type": "object"
+    },
     "Record_backupemailnotificationsgeneralsecurityorganizationbrandinglocalizationsmsretentionprivacy_string": {
       "additionalProperties": false,
       "properties": {
@@ -11225,6 +11292,12 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/OversightAppointmentView"
+      }
+    },
+    "AdminAppointment_reassignmentCandidates": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/PaginatedReassignmentCandidates"
       }
     },
     "AdminAppointment_summary": {

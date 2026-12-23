@@ -31,6 +31,7 @@ DELETE /api/v1/prescriptions/:prescriptionId                              .D....
 DELETE /api/v1/reports/saved/:reportId                                    .DR....  can:appointments.manageOwn
 DELETE /api/v1/reports/scheduled/:reportId                                .DR....  can:appointments.manageOwn
 GET /api/v1/admin/appointments                                            A.R....  can:appointments.reassign
+GET /api/v1/admin/appointments/:appointmentId/reassignment-candidates     A.R....  can:appointments.reassign
 GET /api/v1/admin/appointments/summary                                    A.R....  can:appointments.reassign
 GET /api/v1/admin/conversations                                           ADR....  can:communications.viewMetadata
 GET /api/v1/admin/conversations/:conversationId/content                   A......  roles:admin

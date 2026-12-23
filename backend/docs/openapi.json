@@ -6239,6 +6239,37 @@
         ],
         "type": "object"
       },
+      "PaginatedReassignmentCandidates": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/ReassignmentCandidateView"
+            },
+            "type": "array"
+          },
+          "page": {
+            "type": "number"
+          },
+          "pageSize": {
+            "type": "number"
+          },
+          "totalItems": {
+            "type": "number"
+          },
+          "totalPages": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "page",
+          "pageSize",
+          "totalItems",
+          "totalPages"
+        ],
+        "type": "object"
+      },
       "PaginatedRecordIssues": {
         "additionalProperties": false,
         "properties": {
@@ -9280,6 +9311,42 @@
         "properties": {},
         "type": "object"
       },
+      "ReassignmentCandidateView": {
+        "additionalProperties": false,
+        "properties": {
+          "department": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "doctorId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "department",
+          "displayName",
+          "doctorId"
+        ],
+        "type": "object"
+      },
       "Record_backupemailnotificationsgeneralsecurityorganizationbrandinglocalizationsmsretentionprivacy_string": {
         "additionalProperties": false,
         "properties": {
@@ -11612,6 +11679,90 @@
                   "properties": {
                     "data": {
                       "$ref": "#/components/schemas/OversightAppointmentView"
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success. The `{ \"data\": … }` envelope of BACKEND_API_CONTRACT.md §0.2; `data` is derived from the TypeScript return type of the handler (tools/openapi-responses.ts) and validated against real responses in the e2e suites."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "AdminAppointment"
+        ],
+        "x-medora-authz": {
+          "authenticated": false,
+          "can": [
+            "appointments.reassign"
+          ],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
+    "/api/v1/admin/appointments/{appointmentId}/reassignment-candidates": {
+      "get": {
+        "operationId": "AdminAppointment_reassignmentCandidates",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "appointmentId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "required": false,
+            "schema": {
+              "default": 1,
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "pageSize",
+            "required": false,
+            "schema": {
+              "default": 20,
+              "maximum": 100,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/PaginatedReassignmentCandidates"
                     }
                   },
                   "required": [
@@ -48605,11 +48756,11 @@
     }
   ],
   "x-medora-coverage": {
-    "operations": 386,
-    "withAnyRequestSchema": 231,
+    "operations": 387,
+    "withAnyRequestSchema": 232,
     "withoutRequestSchema": 155,
-    "withQuery": 71,
-    "withQuerySchema": 68,
+    "withQuery": 72,
+    "withQuerySchema": 69,
     "withQueryWithoutSchema": 3,
     "withRequestBody": 163,
     "withRequestBodySchema": 163,
