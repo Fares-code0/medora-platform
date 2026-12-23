@@ -51,6 +51,13 @@ describe('multi-hospital seed environment guard', () => {
     expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test:5433/);
   });
 
+  it('outside CI, refuses any port other than 5433: CI being off does not open other ports (#372)', () => {
+    for (const port of ['5434', '6543', '15433']) {
+      setSeedEnvironment(`postgresql://medora:medora@localhost:${port}/medora_test`, false);
+      expect(() => assertMultiHospitalSeedEnvironment(), port).toThrow(/loopback PostgreSQL medora_test:5433/);
+    }
+  });
+
   it('in CI, refuses the local test port', () => {
     setSeedEnvironment('postgresql://medora:medora@localhost:5433/medora_test', true);
     expect(() => assertMultiHospitalSeedEnvironment()).toThrow(/loopback PostgreSQL medora_test:5432/);
