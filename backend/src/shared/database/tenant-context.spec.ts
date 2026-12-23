@@ -142,8 +142,13 @@ describe('the tenant-context adapter (D-01, F-08, F-12, F-14)', () => {
 
   it.each(['context', 'read', 'commit'])('a read whose %s fails rejects, after every answer is in', async (failing) => {
     let released = 0;
+    let rolledBack = false;
     let answered = 0;
     const answer = (query: { sql: string }) => {
+      if (query.sql === 'ROLLBACK') {
+        rolledBack = true;
+        return Promise.resolve();
+      }
       const kind = query.sql.includes('set_config') ? 'context' : query.sql === 'COMMIT' ? 'commit' : 'read';
       return new Promise((resolve, reject) => {
         setImmediate(() => {
@@ -168,6 +173,7 @@ describe('the tenant-context adapter (D-01, F-08, F-12, F-14)', () => {
       runWithTenantContext({ scope: 'system' }, () => wrapped.queryRaw(q('SELECT 1'))),
     ).rejects.toThrow(`${failing} failed`);
     expect(released).toBe(1);
+    expect(rolledBack).toBe(failing === 'commit');
   });
 
   it('re-signs the registration marker with the marker included (F-08)', async () => {

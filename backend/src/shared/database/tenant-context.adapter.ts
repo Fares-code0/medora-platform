@@ -174,8 +174,12 @@ async function inContextTransaction<T>(
  * Nothing is less strict. PostgreSQL runs a connection's statements in
  * order, so the read still runs after its context; if applying the context
  * fails, the transaction is aborted, the read is refused by PostgreSQL and
- * the COMMIT rolls back. A read has nothing to undo, which is why a write
- * keeps the step-by-step form above.
+ * the COMMIT rolls back. A write keeps the step-by-step form above.
+ *
+ * One difference: COMMIT no longer waits for the driver to decode the
+ * answer. A `SELECT` of a function that writes keeps its write even when the
+ * decoding then fails; run one inside an explicit transaction, or with
+ * `$executeRaw`, as the application does.
  */
 async function readInContextTransaction(
   adapter: Adapter,
@@ -190,7 +194,9 @@ async function readInContextTransaction(
     read(tx),
     tx.executeRaw(statement('COMMIT')),
   ]);
-  // Every answer is in, so the connection is idle and outside a transaction.
+  // Every answer is in. Only a COMMIT that failed can have left the
+  // transaction open; the connection never goes back to the pool inside one.
+  if (committed.status === 'rejected') await tx.executeRaw(statement('ROLLBACK')).catch(() => undefined);
   await tx.commit();
   for (const outcome of [applied, result, committed]) {
     if (outcome.status === 'rejected') throw outcome.reason;
