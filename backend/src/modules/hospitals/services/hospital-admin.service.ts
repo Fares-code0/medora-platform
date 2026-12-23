@@ -395,7 +395,7 @@ export class HospitalAdminService {
     const current = await this.requireDepartment(hospitalId, departmentId);
     await this.requireCatalogue(input.catalogueDepartmentId);
     const row = await orConflict(
-      () => this.repo.updateDepartment(departmentId, definedOnly(input)),
+      () => this.repo.updateDepartment(departmentId, hospitalId, definedOnly(input)),
       'A department with that name already exists at this hospital',
     );
     await this.record(actor, 'hospital.department_updated', hospitalId, 'hospital_department', current.id, {

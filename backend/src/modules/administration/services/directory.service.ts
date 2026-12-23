@@ -205,7 +205,7 @@ export class DirectoryService {
 
     return toRoomView(
       await roomNameConflict(() =>
-        this.directory.writeRoom(async (tx) =>
+        this.directory.writeRoom(hospitalId, async (tx) =>
           this.directory.createRoom(
             {
               hospitalId,
@@ -228,7 +228,7 @@ export class DirectoryService {
     const namesDepartment = body.departmentId !== undefined || body.hospitalDepartmentId !== undefined;
 
     const row = await roomNameConflict(() =>
-      this.directory.writeRoom(async (tx) =>
+      this.directory.writeRoom(hospitalId, async (tx) =>
         this.directory.updateRoom(
           id,
           hospitalId,

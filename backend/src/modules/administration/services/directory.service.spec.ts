@@ -38,7 +38,7 @@ const TX = { transaction: 'room write' };
 
 function setup(scope: AdminScope) {
   const repo = {
-    writeRoom: vi.fn((work: (tx: unknown) => Promise<unknown>) => work(TX)),
+    writeRoom: vi.fn((_hospitalId: string, work: (tx: unknown) => Promise<unknown>) => work(TX)),
     listRooms: vi.fn().mockResolvedValue([ROOM]),
     listResources: vi.fn().mockResolvedValue([]),
     createRoom: vi.fn().mockResolvedValue(ROOM),

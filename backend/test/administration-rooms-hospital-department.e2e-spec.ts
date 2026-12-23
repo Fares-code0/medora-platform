@@ -277,6 +277,21 @@ describe('#287 — a room written while its department is being relinked', () =>
     throw new Error('the room write did not wait for the relink');
   }
 
+  /** Resolves once `sessions` sessions wait for a lock, whoever holds it. */
+  async function untilWaiting(tx: Pick<typeof harness.prisma, '$queryRaw'>, sessions: number): Promise<void> {
+    let waiting = 0;
+    for (let round = 0; round < 200; round += 1) {
+      await tx.$queryRaw`SELECT pg_stat_clear_snapshot()::text`;
+      const [row] = await tx.$queryRaw<{ waiting: number }[]>`
+        SELECT count(*)::int AS waiting FROM pg_stat_activity
+         WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+      waiting = row?.waiting ?? 0;
+      if (waiting >= sessions) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error(`${String(waiting)} of ${String(sessions)} sessions waited`);
+  }
+
   /** Runs `write` while a relink of `department` to catalogue 2 is uncommitted. */
   async function duringRelink(department: string, write: () => request.Test) {
     let response: Promise<request.Response> | undefined;
@@ -353,6 +368,72 @@ describe('#287 — a room written while its department is being relinked', () =>
     expect((await relink!).status).toBe(200);
     expect(await pairOf(roomId)).toMatchObject({ departmentId: catalogue2, hospitalDepartmentId: department });
   });
+
+  it('does not deadlock when a room takes the name of another room the relink has already moved', async () => {
+    const department = await relinkable();
+    for (let made = 0; made < 3; made += 1) await create({ hospitalDepartmentId: department });
+    // In the order the relink reaches them: it moves `first`, waits at `middle`, then needs `last`.
+    const [first, middle, last] = await harness.prisma.$queryRaw<{ id: string; name: string }[]>`
+      SELECT id::text AS id, name FROM rooms WHERE hospital_department_id = ${department}::uuid ORDER BY ctid`;
+
+    let relink: Promise<request.Response> | undefined;
+    let rename: Promise<request.Response> | undefined;
+    await harness.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT id FROM rooms WHERE id = ${middle!.id}::uuid FOR UPDATE`;
+        relink = Promise.resolve(
+          request(harness.server)
+            .patch(`/api/v1/hospitals/${hospitalA}/departments/${department}`)
+            .set(as(adminA))
+            .send({ catalogueDepartmentId: catalogue2 }),
+        );
+        await untilBlocked(tx);
+        rename = Promise.resolve(patch(adminA, last!.id, { name: first!.name }));
+        await untilWaiting(tx, 2);
+      },
+      { timeout: 15_000 },
+    );
+
+    const answers = await Promise.all([relink!, rename!]);
+    expect(answers.map((answer) => answer.status)).toEqual([200, 409]);
+    for (const room of [first!, middle!, last!]) {
+      expect(await pairOf(room.id)).toMatchObject({ departmentId: catalogue2, hospitalDepartmentId: department });
+    }
+  }, 30_000);
+
+  it('gives every room and department write one turn per hospital, and none to another hospital', async () => {
+    const department = await relinkable();
+    const room = await create({ hospitalDepartmentId: department });
+    const doomed = await create({ hospitalDepartmentId: department });
+    const adminB = (await seedAdminToken(harness, 'rhd287-admin-b', { hospitalId: hospitalB })).token;
+    const relink = (fields: object) =>
+      request(harness.server).patch(`/api/v1/hospitals/${hospitalA}/departments/${department}`).set(as(adminA)).send(fields);
+
+    let waiting: Promise<request.Response>[] = [];
+    await harness.prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`
+          SELECT pg_advisory_xact_lock(hashtextextended('medora:hospital-rooms:' || ${hospitalA}::text, 0))::text AS locked`;
+        waiting = [
+          relink({ catalogueDepartmentId: catalogue2 }),
+          relink({ name: unique('department') }),
+          patch(adminA, room.id, { name: unique('room') }),
+          patch(adminA, doomed.id, { name: room.name }),
+          patch(adminA, room.id, { hospitalDepartmentId: linked1 }),
+          post(adminA, body({ hospitalDepartmentId: department })),
+        ].map((write) => Promise.resolve(write));
+        await untilWaiting(tx, waiting.length);
+
+        const elsewhere = await post(adminB, body({ hospitalDepartmentId: foreign }));
+        expect(elsewhere.status, JSON.stringify(elsewhere.body)).toBe(201);
+        await patch(adminB, dataOf<RoomView>(elsewhere).id, { name: unique('room') }).expect(200);
+        // One row and no wait after it, so a removal cannot close a circle.
+        await request(harness.server).delete(`${ROOMS}/${doomed.id}`).set(as(adminA)).expect(204);
+      },
+      { timeout: 15_000 },
+    );
+    expect((await Promise.all(waiting)).map((answer) => answer.status)).toEqual([200, 200, 200, 404, 200, 201]);
+  }, 30_000);
 
   it('answers more simultaneous writes than the connection pool holds', async () => {
     const room = await create({ hospitalDepartmentId: linked1 });

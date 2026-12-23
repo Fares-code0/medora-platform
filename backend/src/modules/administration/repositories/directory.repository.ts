@@ -19,7 +19,7 @@
 import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../generated/prisma/client';
-import { PrismaService } from '../../../shared/database';
+import { lockHospitalRooms, PrismaService } from '../../../shared/database';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -189,11 +189,16 @@ export class DirectoryRepository {
 
   /**
    * One transaction for a room write and the reads its department pair is
-   * derived from (#287). Locks are taken department first, then room, which is
-   * the order a relink of the department takes them in.
+   * derived from (#287). The hospital's room lock is taken first, then the
+   * department, then the room: the order a relink of the department takes them
+   * in. `softDeleteRoom` needs no turn: it locks its one room and then waits
+   * for nothing.
    */
-  writeRoom<T>(work: (tx: RoomTx) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(work);
+  writeRoom<T>(hospitalId: string, work: (tx: RoomTx) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      await lockHospitalRooms(tx, hospitalId);
+      return work(tx);
+    });
   }
 
   createRoom(data: Prisma.RoomUncheckedCreateInput & { hospitalId: string }, tx: RoomTx) {
