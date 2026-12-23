@@ -383,6 +383,18 @@ jobs:
       - name: Test
         run: npm run test
 
+      # 100% coverage on the safety-critical units (RM M34.1, #394). `Test`
+      # runs these specs but measures nothing, so a branch nobody asserts
+      # would pass it. Each gate is its own step so a failure names itself.
+      - name: Safety gate · prescribing
+        run: npm run test:safety
+
+      - name: Safety gate · lab review
+        run: npm run test:labs-safety
+
+      - name: Safety gate · appointment transitions
+        run: npm run test:appointments-safety
+
       - name: Build
         run: npm run build
 
