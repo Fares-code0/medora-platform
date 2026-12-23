@@ -12,7 +12,7 @@ import { cn } from '@/utils/cn';
 import { AsyncSection, Panel } from '../components/primitives';
 import { SectionShell } from '../components/SectionShell';
 import { adminRefusal } from '../refusal';
-import type { OperationalScope } from '../rooms/rooms';
+import type { OwnedSectionProps } from '../rooms/rooms';
 
 import {
   BREAK_LABEL_MAX,
@@ -67,13 +67,15 @@ function without<T>(
   return copy;
 }
 
-export function LiveScheduleSection({ scope }: { scope: OperationalScope }) {
+export function LiveScheduleSection(props: OwnedSectionProps) {
+  const { scope } = props;
+  const weekKey = scheduleKeys.week(props.scope === 'hospital' ? props.ownHospitalId : null);
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
   const query = useQuery({
-    queryKey: scheduleKeys.week,
+    queryKey: weekKey,
     queryFn: () => service.list(),
   });
 
@@ -115,7 +117,7 @@ export function LiveScheduleSection({ scope }: { scope: OperationalScope }) {
     }
     save.mutate(next, {
       onSuccess: (week) => {
-        queryClient.setQueryData(scheduleKeys.week, week);
+        queryClient.setQueryData(weekKey, week);
         discard(draft.day);
         toast({
           variant: 'success',

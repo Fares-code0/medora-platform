@@ -56,6 +56,7 @@ import { NotFoundPage, ForbiddenPage, RouteErrorPage } from '../error-boundary/E
 
 import { RequireAuth, RequirePermission, RequireRole } from './guards';
 import { LegacyAdministrationRoute } from './LegacyAdministrationRoute';
+import { OwnHospital } from './OwnHospital';
 import { RequireAdminScope } from './RequireAdminScope';
 import { RootRedirect } from './RootRedirect';
 import { ShellBadgesProvider } from './ShellBadgesProvider';
@@ -337,7 +338,13 @@ const hospitalAdminWorkspace: RouteObject = {
               lazy: async () => {
                 const { LiveScheduleSection } =
                   await import('@/features/admin/schedule/LiveScheduleSection');
-                return { Component: () => <LiveScheduleSection scope="hospital" /> };
+                return {
+                  Component: () => (
+                    <OwnHospital>
+                      {(id) => <LiveScheduleSection scope="hospital" ownHospitalId={id} />}
+                    </OwnHospital>
+                  ),
+                };
               },
             },
             {
@@ -346,7 +353,13 @@ const hospitalAdminWorkspace: RouteObject = {
               lazy: async () => {
                 const { LiveHolidaysSection } =
                   await import('@/features/admin/holidays/LiveHolidaysSection');
-                return { Component: () => <LiveHolidaysSection scope="hospital" /> };
+                return {
+                  Component: () => (
+                    <OwnHospital>
+                      {(id) => <LiveHolidaysSection scope="hospital" ownHospitalId={id} />}
+                    </OwnHospital>
+                  ),
+                };
               },
             },
             {
@@ -355,7 +368,13 @@ const hospitalAdminWorkspace: RouteObject = {
               lazy: async () => {
                 const { LiveAnnouncementsSection } =
                   await import('@/features/admin/announcements/LiveAnnouncementsSection');
-                return { Component: () => <LiveAnnouncementsSection scope="hospital" /> };
+                return {
+                  Component: () => (
+                    <OwnHospital>
+                      {(id) => <LiveAnnouncementsSection scope="hospital" ownHospitalId={id} />}
+                    </OwnHospital>
+                  ),
+                };
               },
             },
             {
@@ -364,7 +383,13 @@ const hospitalAdminWorkspace: RouteObject = {
               lazy: async () => {
                 const { LivePoliciesSection } =
                   await import('@/features/admin/policies/LivePoliciesSection');
-                return { Component: () => <LivePoliciesSection scope="hospital" /> };
+                return {
+                  Component: () => (
+                    <OwnHospital>
+                      {(id) => <LivePoliciesSection scope="hospital" ownHospitalId={id} />}
+                    </OwnHospital>
+                  ),
+                };
               },
             },
             // Queue and waiting room (#120, #122): a hospital's own (F-01,

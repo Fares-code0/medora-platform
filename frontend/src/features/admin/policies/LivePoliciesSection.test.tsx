@@ -39,7 +39,9 @@ function renderSection(scope: 'platform' | 'hospital' = 'hospital') {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LivePoliciesSection scope={scope} />
+        <LivePoliciesSection
+          {...(scope === 'hospital' ? { scope, ownHospitalId: 'h1' } : { scope })}
+        />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -285,6 +287,7 @@ describe('LivePoliciesSection on the platform tier', () => {
     renderSection('platform');
     await screen.findByText('Hand hygiene', {}, LOAD);
     expect(screen.getByText(/Policies belong to a hospital/)).toBeInTheDocument();
+    expect(screen.getByText(/Older policies with no hospital/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Publish policy' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Revise Hand hygiene' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retire Hand hygiene' })).not.toBeInTheDocument();
@@ -307,5 +310,26 @@ describe('LivePoliciesSection on the platform tier', () => {
     await waitFor(() =>
       expect(reads().some((request) => request.query.get('hospitalId') === NILE.id)).toBe(true),
     );
+  });
+
+  it('clears the category when the hospital changes, so its policies are not hidden', async () => {
+    stubApi({
+      'GET /administration/policies': (request) =>
+        envelope([
+          request.query.get('hospitalId') === NILE.id
+            ? row({ id: 'p2', title: 'Visiting hours', category: 'Visitors' })
+            : row({ category: 'Infection control' }),
+        ]),
+      'GET /hospitals': () => pageOf([NILE]),
+    });
+    renderSection('platform');
+    await screen.findByText('Hand hygiene', {}, LOAD);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Filter by category' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Infection control' }));
+    await userEvent.click(
+      await screen.findByRole('combobox', { name: 'Filter by hospital' }, LOAD),
+    );
+    await userEvent.click(await screen.findByRole('option', { name: 'Nile General' }));
+    expect(await screen.findByText('Visiting hours')).toBeInTheDocument();
   });
 });

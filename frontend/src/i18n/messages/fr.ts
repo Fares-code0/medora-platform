@@ -970,7 +970,7 @@ export const fr: PartialMessages = {
   'admin.shifts.column.member': 'Membre de l’équipe',
   'admin.shifts.column.actions': 'Actions',
   'admin.shifts.staff.unknown': 'Membre inconnu',
-  'admin.shifts.remove.aria': 'Retirer la garde de {name}',
+  'admin.shifts.remove.aria': 'Retirer la garde de {name} ({kind})',
   'admin.shifts.drawer.new': 'Attribuer une garde',
   'admin.shifts.drawer.description': 'Choisissez la personne et le type de garde, puis les jours.',
   'admin.shifts.cancel': 'Annuler',
@@ -980,7 +980,7 @@ export const fr: PartialMessages = {
   'admin.shifts.field.days': 'Jours',
   'admin.shifts.error.staffRequired': 'Choisissez un membre de l’équipe.',
   'admin.shifts.error.daysRequired': 'Sélectionnez au moins un jour.',
-  'admin.shifts.delete.title': 'Retirer cette garde de {name} ?',
+  'admin.shifts.delete.title': 'Retirer la garde de {name} ({kind}) ?',
   'admin.shifts.delete.description':
     'Ses autres affectations ne sont pas modifiées. Ce type de garde ne pourra plus lui être attribué dans cet hôpital.',
   'admin.shifts.delete.confirm': 'Retirer la garde',

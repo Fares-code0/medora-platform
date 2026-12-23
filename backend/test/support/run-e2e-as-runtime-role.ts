@@ -17,6 +17,11 @@
  * 3. Drops the role again, whatever the outcome. The name carries a per-run
  *    suffix, because roles are cluster-wide.
  *
+ * The vitest run inherits the caller's own CI state (#372): CI=true under
+ * GitHub Actions, unset on a developer machine. Locally the port-guarded
+ * specs therefore expect the disposable 5433 cluster and still require their
+ * opt-ins (MEDORA_PHASE21_DISPOSABLE_DB=1, MEDORA_FACILITY_DISPOSABLE_DB=1).
+ *
  * Usage: `npm run test:e2e:runtime-role [-- <vitest args>]`.
  */
 
@@ -31,16 +36,15 @@ import { Client } from 'pg';
 import { installContextKey } from './context-key';
 import {
   OWNER_CONNECTION_SPECS,
-  REPORT_FILE_ENV,
   REQUIRE_RUNTIME_ROLE_ENV,
-  RUNTIME_URL_ENV,
+  runtimeRoleChildEnv,
 } from './runtime-role';
 import { assertSafeTestDatabaseUrl, defaultTestDatabaseUrl } from './test-database-guard';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? defaultTestDatabaseUrl();
-// Checked here, before the owner connection provisions anything, with this
-// process's own CI value: the vitest run below is spawned with CI=true, so the
-// guard in test/setup-env.ts cannot protect this path.
+// Checked here, before the owner connection provisions anything. The vitest
+// run below inherits this process's CI value (#372), so test/setup-env.ts
+// applies the same guard again in the child.
 assertSafeTestDatabaseUrl('DATABASE_URL', OWNER_URL);
 // Roles are cluster-wide: a per-run suffix keeps two runs against different
 // databases of one server (a developer machine, a shared CI service) from
@@ -170,22 +174,19 @@ async function main(): Promise<number> {
     const targets = process.argv.slice(2);
     const result = spawnSync(
       'npx',
-      ['vitest', 'run', ...(targets.length > 0 ? targets : ['test'])],
+      // A stray `.only` fails the run here as in CI, where vitest refuses it by
+      // default: a local run without CI would otherwise skip the rest and pass.
+      ['vitest', 'run', '--allowOnly=false', ...(targets.length > 0 ? targets : ['test'])],
       {
         cwd: join(__dirname, '../..'),
         stdio: 'inherit',
         // npx is npx.cmd on Windows, which Node 24 refuses to spawn without a shell (EINVAL).
         shell: process.platform === 'win32',
-        env: {
-          ...process.env,
-          CI: 'true',
-          DATABASE_URL: OWNER_URL,
-          [RUNTIME_URL_ENV]: runtime.toString(),
-          // Fail closed (#136): an application that is not this role, and has no
-          // declared reason, fails its suite instead of passing as the owner.
-          [REQUIRE_RUNTIME_ROLE_ENV]: 'true',
-          [REPORT_FILE_ENV]: reportFile,
-        },
+        env: runtimeRoleChildEnv(process.env, {
+          ownerUrl: OWNER_URL,
+          runtimeUrl: runtime.toString(),
+          reportFile,
+        }),
       },
     );
     const proved = printSummary(reportFile, targets.length === 0);

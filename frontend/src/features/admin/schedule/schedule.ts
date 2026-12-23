@@ -148,5 +148,7 @@ export const httpScheduleService: ScheduleService = {
 };
 
 export const scheduleKeys = {
-  week: ['admin', 'schedule', 'live'] as const,
+  /** One hospital's own week, or with `null` the platform-wide default. */
+  week: (hospitalId: string | null) =>
+    ['admin', 'schedule', 'live', hospitalId ?? 'default'] as const,
 };

@@ -49,7 +49,7 @@ function renderSection(
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveShiftsSection scope={scope} staff={staff} />
+        <LiveShiftsSection {...(scope === 'hospital' ? { scope, ownHospitalId: 'h1' } : { scope })} staff={staff} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -195,7 +195,7 @@ describe('LiveShiftsSection', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Remove shift for Amira Khalil' }, LOAD),
+      await screen.findByRole('button', { name: 'Remove Morning shift for Amira Khalil' }, LOAD),
     );
     expect(api.requests.some((request) => request.method === 'DELETE')).toBe(false);
     await userEvent.click(await screen.findByRole('button', { name: 'Remove shift' }));
@@ -210,7 +210,7 @@ describe('LiveShiftsSection', () => {
     });
     renderSection();
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Remove shift for Amira Khalil' }, LOAD),
+      await screen.findByRole('button', { name: 'Remove Morning shift for Amira Khalil' }, LOAD),
     );
     await userEvent.click(await screen.findByRole('button', { name: 'Remove shift' }));
     await waitFor(() =>
@@ -257,7 +257,7 @@ describe('LiveShiftsSection in the hospital scope', () => {
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Assign shift' })).not.toBeInTheDocument();
     expect(
-      screen.getByRole('button', { name: 'Remove shift for Unknown team member' }),
+      screen.getByRole('button', { name: 'Remove Morning shift for Unknown team member' }),
     ).toBeInTheDocument();
   });
 
@@ -271,11 +271,25 @@ describe('LiveShiftsSection in the hospital scope', () => {
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
+  it('tells apart two shifts of one person, on the button and in the dialog', async () => {
+    stubApi({
+      'GET /administration/shifts': () => envelope([row(), row({ id: 'sh2', kind: 'evening' })]),
+    });
+    renderSection('hospital');
+    await screen.findByRole('button', { name: 'Remove Morning shift for Amira Khalil' }, LOAD);
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Remove Evening shift for Amira Khalil' }),
+    );
+    expect(
+      await screen.findByText('Remove the Evening shift for Amira Khalil?'),
+    ).toBeInTheDocument();
+  });
+
   it('warns before a removal that the shift type cannot be assigned again', async () => {
     stubApi({ 'GET /administration/shifts': () => envelope([row()]) });
     renderSection('hospital');
     await userEvent.click(
-      await screen.findByRole('button', { name: 'Remove shift for Amira Khalil' }, LOAD),
+      await screen.findByRole('button', { name: 'Remove Morning shift for Amira Khalil' }, LOAD),
     );
     expect(
       await screen.findByText(/cannot be assigned to them again at this hospital/),
@@ -317,7 +331,7 @@ describe('LiveShiftsSection on the platform tier', () => {
     expect(screen.getByText(/Shifts belong to a hospital/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Assign shift' })).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: 'Remove shift for Amira Khalil' }),
+      screen.queryByRole('button', { name: 'Remove Morning shift for Amira Khalil' }),
     ).not.toBeInTheDocument();
   });
 

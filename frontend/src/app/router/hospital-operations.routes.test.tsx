@@ -17,6 +17,7 @@ import { routes } from '@/routes';
 
 import { RequirePermission, RequireRole } from './guards';
 import { HospitalShiftsSection } from './HospitalShiftsSection';
+import { OwnHospital } from './OwnHospital';
 import { RequireAdminScope } from './RequireAdminScope';
 
 import { appRoutes } from './index';
@@ -155,9 +156,12 @@ describe('what the Hospital Admin mounts for them', () => {
       [routes.hospitalAdmin.announcements, LiveAnnouncementsSection],
       [routes.hospitalAdmin.policies, LivePoliciesSection],
     ] as const) {
-      const element = await mounted(find(appRoutes, path));
+      const wrapper = await mounted(find(appRoutes, path));
+      expect(wrapper.type).toBe(OwnHospital);
+      const { children } = wrapper.props as { children: (id: string) => ReactElement };
+      const element = children('h1');
       expect(element.type).toBe(Section);
-      expect((element.props as { scope?: string }).scope).toBe('hospital');
+      expect(element.props).toEqual({ scope: 'hospital', ownHospitalId: 'h1' });
     }
   });
 

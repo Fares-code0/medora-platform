@@ -40,7 +40,9 @@ function renderSection(scope: 'platform' | 'hospital' = 'hospital') {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveScheduleSection scope={scope} />
+        <LiveScheduleSection
+          {...(scope === 'hospital' ? { scope, ownHospitalId: 'h1' } : { scope })}
+        />
       </MemoryRouter>
     </QueryClientProvider>,
   );

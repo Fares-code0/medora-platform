@@ -188,6 +188,8 @@ model PatientAllergy {
   hospitalMedicalRecordId String? @map("hospital_medical_record_id") @db.Uuid
   hospitalMedicalRecord HospitalMedicalRecord? @relation(fields: [hospitalMedicalRecordId, hospitalId, patientId], references: [id, hospitalId, patientId], onDelete: Restrict, map: "patient_allergies_hospital_medical_record_fkey")
   @@index([hospitalId, hospitalMedicalRecordId], where: raw("hospital_id IS NOT NULL"), map: "patient_allergies_hospital_scope_idx")
+  // G-10: the partial legacy unique serves legacy rows only; per-patient reads need this.
+  @@index([patientId], map: "patient_allergies_patient_id_idx")
 
   @@map("patient_allergies")
 }

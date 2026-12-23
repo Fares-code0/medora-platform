@@ -8,7 +8,7 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 124 (latest `20261222090000_patient_ai_unified_mode`).
+Migrations: 125 (latest `20261222090000_patient_ai_unified_mode`).
 
 | | Count |
 |---|---|
@@ -3147,6 +3147,7 @@ Indexes:
 - `CREATE INDEX patient_allergies_hospital_scope_idx ON public.patient_allergies USING btree (hospital_id, hospital_medical_record_id) WHERE (hospital_id IS NOT NULL)`
 - `CREATE UNIQUE INDEX patient_allergies_hospital_unique ON public.patient_allergies USING btree (hospital_medical_record_id, allergen) WHERE ((hospital_medical_record_id IS NOT NULL) AND (deleted_at IS NULL))`
 - `CREATE UNIQUE INDEX patient_allergies_legacy_unique ON public.patient_allergies USING btree (patient_id, allergen) WHERE ((hospital_medical_record_id IS NULL) AND (deleted_at IS NULL))`
+- `CREATE INDEX patient_allergies_patient_id_idx ON public.patient_allergies USING btree (patient_id)`
 - `CREATE UNIQUE INDEX patient_allergies_pkey ON public.patient_allergies USING btree (id)`
 
 Triggers:

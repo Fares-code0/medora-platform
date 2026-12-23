@@ -22,7 +22,7 @@ import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
-import type { OperationalScope } from '../rooms/rooms';
+import type { OwnedSectionProps } from '../rooms/rooms';
 
 import {
   HOLIDAY_NAME_MAX,
@@ -65,14 +65,16 @@ type Filter = 'all' | HolidayKind;
 const byDate = (a: LiveHoliday, b: LiveHoliday) =>
   a.date.localeCompare(b.date) || a.name.localeCompare(b.name);
 
-export function LiveHolidaysSection({ scope }: { scope: OperationalScope }) {
+export function LiveHolidaysSection(props: OwnedSectionProps) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
-  const canWrite = scope === 'hospital';
+  const canWrite = props.scope === 'hospital';
   const [hospitalId, setHospitalId] = useState<string | null>(null);
-  const listKey = holidayKeys.filtered(hospitalId);
+  const listKey = holidayKeys.filtered(
+    props.scope === 'hospital' ? props.ownHospitalId : hospitalId,
+  );
 
   const query = useQuery({
     queryKey: listKey,

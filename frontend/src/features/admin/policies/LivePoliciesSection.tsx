@@ -21,7 +21,7 @@ import { AsyncSection } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 import { PlatformHospitalFilter } from '../hospitals/PlatformHospitalFilter';
 import { adminRefusal } from '../refusal';
-import type { OperationalScope } from '../rooms/rooms';
+import type { OwnedSectionProps } from '../rooms/rooms';
 
 import {
   POLICY_LIMITS,
@@ -57,13 +57,15 @@ const EMPTY_FORM: FormState = { title: '', category: '', summary: '' };
 
 type FieldErrors = Partial<Record<keyof FormState, string>>;
 
-export function LivePoliciesSection({ scope }: { scope: OperationalScope }) {
+export function LivePoliciesSection(props: OwnedSectionProps) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const canWrite = scope === 'hospital';
+  const canWrite = props.scope === 'hospital';
   const [hospitalId, setHospitalId] = useState<string | null>(null);
-  const listKey = policyKeys.filtered(hospitalId);
+  const listKey = policyKeys.filtered(
+    props.scope === 'hospital' ? props.ownHospitalId : hospitalId,
+  );
 
   const query = useQuery({
     queryKey: listKey,
@@ -213,7 +215,16 @@ export function LivePoliciesSection({ scope }: { scope: OperationalScope }) {
       }
       toolbar={
         <>
-          {canWrite ? null : <PlatformHospitalFilter value={hospitalId} onChange={setHospitalId} />}
+          {canWrite ? null : (
+            <PlatformHospitalFilter
+              value={hospitalId}
+              onChange={(next) => {
+                setHospitalId(next);
+                // Categories are the list's own: the next hospital may lack this one.
+                setCategory('all');
+              }}
+            />
+          )}
           <ToolbarGrow>
             <SearchInput
               value={search}
