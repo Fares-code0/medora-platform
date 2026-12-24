@@ -4,7 +4,7 @@ import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
 
 import { assessAnnotation } from '../model/annotation';
 import { LAB_NOT_FOUND } from '../model/lab-service';
-import { assessOrder } from '../model/ordering';
+import { assessOrder, createLabOrderKeys } from '../model/ordering';
 import { assessReviewability } from '../model/review';
 
 import { httpLabService, listLabTests, toLabTest, toTestSpec } from './http-lab-service';
@@ -458,7 +458,10 @@ describe('ordering', () => {
       'POST /lab-orders': () => json(envelope(detailView({ status: 'ordered', results: [] })), 201),
     });
 
-    const created = await httpLabService.orderLabs(orderable(['58410-2', '57698-3']));
+    const created = await httpLabService.orderLabs(
+      orderable(['58410-2', '57698-3']),
+      createLabOrderKeys(),
+    );
 
     expect(created).toHaveLength(2);
     expect(requests.map((request) => request.body)).toEqual([
@@ -490,9 +493,9 @@ describe('ordering', () => {
       },
     });
 
-    await expect(httpLabService.orderLabs(orderable(['58410-2', '57698-3']))).rejects.toThrow(
-      /LAB-100000 placed; Lipid Panel and any later tests were not/,
-    );
+    await expect(
+      httpLabService.orderLabs(orderable(['58410-2', '57698-3']), createLabOrderKeys()),
+    ).rejects.toThrow(/LAB-100000 placed; Lipid Panel and any later tests were not/);
   });
 });
 

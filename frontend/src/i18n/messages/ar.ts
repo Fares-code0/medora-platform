@@ -1497,6 +1497,25 @@ export const ar: Messages = {
   'lab.attachment.addendum': 'ملحق',
   'lab.attachment.external': 'خارجي',
   'lab.attachment.raw': 'بيانات خام',
+  'lab.order.refused': 'لم يُقدَّم الطلب',
+  'lab.order.unknown':
+    'لم يؤكد الخادم هذا الطلب، لذلك لا يُعرف ما إذا كان قد قُدِّم. يمكنك تقديمه مرة أخرى دون تغييره: لن يُقدَّم مرتين.',
+  'lab.order.inProgress.title': 'ما زال هذا الطلب قيد المعالجة',
+  'lab.order.inProgress.body':
+    'ما زال الخادم يعالج محاولتك السابقة. انتظر قليلًا، ثم قدّم الطلب مرة أخرى دون تغييره: لن يُقدَّم مرتين.',
+  'lab.order.partial.title': 'لم يتأكد سوى جزء من هذا الطلب',
+  'lab.order.partial.placed': 'قُدِّم: {tests}.',
+  'lab.order.partial.unconfirmed': 'لم يتأكد: {tests}.',
+  'lab.order.partial.refused': 'لم يُقدَّم: {tests}. {reason}',
+  'lab.order.partial.lastRefused': 'رُفضت المحاولة الأخيرة لفحص {tests}. {reason}',
+  'lab.order.partial.notSent': 'لم يُرسَل: {tests}.',
+  'lab.order.partial.retry':
+    'لن يؤدي تقديم الطلب مرة أخرى دون تغييره إلى تكرار أي فحص. قبل تغيير المريض أو الأولوية أو القسم أو الدواعي السريرية، أزل الفحوصات التي قُدِّمت أو لم تتأكد.',
+  'lab.order.notFound': 'لم يعد المريض أو الفحص متاحًا لك.',
+  'lab.order.earlier.title': 'ربما قُدِّمت نسخة سابقة من هذا الطلب',
+  'lab.order.earlier': 'قبل تغيير الطلب، للمريض {patient}:',
+  'lab.order.earlier.advice':
+    'الطلب بعد تغييره طلب جديد: أزل أي فحص مذكور هنا للمريض نفسه، ما لم يكن تكراره مطلوبًا.',
   'patient.status.active': 'نشط',
   'patient.status.underTreatment': 'قيد العلاج',
   'patient.status.critical': 'حرج',

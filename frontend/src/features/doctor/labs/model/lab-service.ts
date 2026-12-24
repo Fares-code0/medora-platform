@@ -1,5 +1,5 @@
 import type { AnnotatableNote } from './annotation';
-import type { OrderableLabRequest } from './ordering';
+import type { LabOrderKeys, OrderableLabRequest } from './ordering';
 import type { ReviewableTest } from './review';
 import type { PatientLabTrends } from './trends';
 import type { LabTest, TestSpec } from './types';
@@ -14,6 +14,24 @@ import type { LabTest, TestSpec } from './types';
  */
 /** The port's one error contract: the id does not resolve to an order. */
 export const LAB_NOT_FOUND = 'LAB_NOT_FOUND';
+
+/**
+ * One order per test, so a batch can stop part-way with the earlier tests
+ * placed. All fields are test names; `reason` is what stopped `failed`, whose
+ * own order may still have been placed if the answer was lost.
+ */
+export class PartialLabOrderError extends Error {
+  constructor(
+    message: string,
+    readonly placed: readonly string[],
+    readonly failed: string,
+    readonly notSent: readonly string[],
+    readonly reason: unknown,
+  ) {
+    super(message);
+    this.name = 'PartialLabOrderError';
+  }
+}
 
 export interface LabService {
   /* ── Reads ─────────────────────────────────────────────────── */
@@ -63,10 +81,15 @@ export interface LabService {
    * `assessOrder`, so an order without a patient, a test or a clinical
    * indication cannot be constructed to pass here.
    *
-   * Returns the orders it created — one per test, because the worklist, the
-   * review loop and the patient profile are all keyed on a single test.
+   * Resolves only when every test is placed, with the orders the service
+   * returned — one per test, because the worklist, the review loop and the
+   * patient profile are all keyed on a single test. A test an earlier attempt
+   * placed, whose order the service can no longer return, is left out.
+   *
+   * `keyFor` names the attempt: a retry under the same key never places a
+   * test twice.
    */
-  orderLabs(request: OrderableLabRequest): Promise<readonly LabTest[]>;
+  orderLabs(request: OrderableLabRequest, keyFor: LabOrderKeys): Promise<readonly LabTest[]>;
 
   readonly capabilities: LabServiceCapabilities;
 }

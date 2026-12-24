@@ -1423,6 +1423,25 @@ export const en = {
   'lab.attachment.addendum': 'Addendum',
   'lab.attachment.external': 'External',
   'lab.attachment.raw': 'Raw data',
+  'lab.order.refused': 'The order was not placed',
+  'lab.order.unknown':
+    'The server did not confirm this order, so it is not known whether it was placed. You can place it again without changing it: it will not be placed twice.',
+  'lab.order.inProgress.title': 'This order is still being processed',
+  'lab.order.inProgress.body':
+    'The server is still handling your earlier attempt. Wait a moment, then place the order again without changing it: it will not be placed twice.',
+  'lab.order.partial.title': 'Only part of this order is confirmed',
+  'lab.order.partial.placed': 'Placed: {tests}.',
+  'lab.order.partial.unconfirmed': 'Not confirmed: {tests}.',
+  'lab.order.partial.refused': 'Not placed: {tests}. {reason}',
+  'lab.order.partial.lastRefused': 'The latest attempt at {tests} was refused. {reason}',
+  'lab.order.partial.notSent': 'Not sent: {tests}.',
+  'lab.order.partial.retry':
+    'Placing the order again without changing it will not repeat a test. Before you change the patient, priority, department or indication, remove the tests that are placed or not confirmed.',
+  'lab.order.notFound': 'The patient or the test is no longer available to you.',
+  'lab.order.earlier.title': 'An earlier version of this order may have been placed',
+  'lab.order.earlier': 'Before the order was changed, for {patient}:',
+  'lab.order.earlier.advice':
+    'The changed order is a new one: remove any test named here for the same patient, unless it should be done twice.',
   'patient.status.active': 'Active',
   'patient.status.underTreatment': 'Under treatment',
   'patient.status.critical': 'Critical',
