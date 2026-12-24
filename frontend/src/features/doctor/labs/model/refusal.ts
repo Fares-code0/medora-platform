@@ -1,5 +1,8 @@
-import { writeRefusal } from '@/api/write-refusal';
+import { writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
+import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { isApiError } from '@/types/api';
+
+import { PartialLabOrderError } from './lab-service';
 
 /**
  * Why a laboratory write was refused, in words a doctor can act on: the
@@ -28,4 +31,78 @@ export function refusalOf(error: Error): string {
     default:
       return 'Nothing was changed. Please try again.';
   }
+}
+
+const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
+
+/** Why an order was not placed, or not known to be, for the form that sent it. */
+export interface LabOrderFailure {
+  readonly title: string;
+  readonly message: string;
+  /** Some of the order was, or may have been, placed. */
+  readonly mayBePlaced: boolean;
+}
+
+function inProgress(error: unknown): boolean {
+  return isApiError(error) && error.code === 'idempotency_request_in_progress';
+}
+
+/**
+ * The order commits before the server writes its audit entry and answers, so
+ * even the API's own 500 can follow an order that was placed. A 503 is
+ * answered before any of it runs.
+ */
+function orderUnconfirmed(error: unknown): boolean {
+  return (
+    writeUnconfirmed(error) ||
+    (isApiError(error) &&
+      error.kind === 'server' &&
+      error.code !== 'not_connected' &&
+      error.code !== 'service_unavailable' &&
+      error.code !== 'rate_limit_unavailable')
+  );
+}
+
+/**
+ * What a failed order means: never "not placed" where that is not known. Nor
+ * after an earlier attempt from the same form that `mayBePlaced`: a refused
+ * retry (a rate limit, an ended session) says nothing about that attempt.
+ */
+export function orderFailureOf(error: Error, earlierMayBePlaced = false): LabOrderFailure {
+  if (error instanceof PartialLabOrderError) {
+    const { placed, failed, notSent, reason } = error;
+    const lines = [
+      say('lab.order.partial.placed', { tests: placed.join(', ') }),
+      orderUnconfirmed(reason) || inProgress(reason)
+        ? say('lab.order.partial.unconfirmed', { tests: failed })
+        : say('lab.order.partial.refused', {
+            tests: failed,
+            reason: reason instanceof Error ? refusalOf(reason) : '',
+          }),
+      ...(notSent.length === 0
+        ? []
+        : [say('lab.order.partial.notSent', { tests: notSent.join(', ') })]),
+      say('lab.order.partial.retry'),
+    ];
+    return { title: say('lab.order.partial.title'), message: lines.join(' '), mayBePlaced: true };
+  }
+  if (inProgress(error)) {
+    return {
+      title: say('lab.order.inProgress.title'),
+      message: say('lab.order.inProgress.body'),
+      mayBePlaced: true,
+    };
+  }
+  if (orderUnconfirmed(error)) {
+    return {
+      title: say('ui.refusal.unknownTitle'),
+      message: say('lab.order.unknown'),
+      mayBePlaced: true,
+    };
+  }
+  return {
+    title: say(earlierMayBePlaced ? 'ui.refusal.unknownTitle' : 'lab.order.refused'),
+    message: refusalOf(error),
+    mayBePlaced: earlierMayBePlaced,
+  };
 }

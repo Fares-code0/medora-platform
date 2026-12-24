@@ -1,9 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { FlaskConical } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import { failureTitle } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
@@ -35,7 +34,7 @@ import {
   type LabOrderDraft,
   type OrderStepId,
 } from '../model/ordering';
-import { refusalOf } from '../model/refusal';
+import { orderFailureOf, type LabOrderFailure } from '../model/refusal';
 
 /**
  * Order a lab (DX-23) — the flow §0 named as missing: "a doctor still cannot
@@ -70,9 +69,13 @@ export function NewLabOrderPage() {
   const [draft, setDraft] = useState<LabOrderDraft>(EMPTY_LAB_ORDER);
   const [step, setStep] = useState<OrderStepId>('patient');
   const [furthest, setFurthest] = useState<OrderStepId>('patient');
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [submitError, setSubmitError] = useState<LabOrderFailure | null>(null);
 
   const orderLabs = useOrderLabsMutation();
+  /* Synchronous guard: a second press before `isPending` re-renders is ignored. */
+  const submitting = useRef(false);
+  /* Whether an attempt from this form was, or may have been, placed. */
+  const mayBePlaced = useRef(false);
   const catalogueQuery = useLabCatalogueQuery();
   const catalogue = catalogueQuery.data ?? NO_TESTS;
 
@@ -98,22 +101,27 @@ export function NewLabOrderPage() {
   const { orderable, blockedBy } = assessOrder({ draft: effectiveDraft, orderedBy, catalogue });
 
   const submit = () => {
-    if (orderable === null) return;
+    if (orderable === null || submitting.current) return;
+    submitting.current = true;
     setSubmitError(null);
     orderLabs.mutate(orderable, {
-      onSuccess: (created) => {
+      onSuccess: () => {
+        // It resolves only when every test asked for is placed.
+        const count = orderable.specs.length;
         toast({
           variant: 'success',
-          title:
-            created.length === 1
-              ? 'Order placed'
-              : `${String(created.length)} orders placed`,
+          title: count === 1 ? 'Order placed' : `${String(count)} orders placed`,
         });
         // Straight to the worklist, filtered to this patient: the thing a
         // doctor wants next is confirmation it is queued, not the form again.
         navigate(`${routes.doctor.labs}?patient=${effectiveDraft.patient?.id ?? ''}`);
       },
-      onError: (error) => setSubmitError(refusalOf(error)),
+      onError: (error) => {
+        submitting.current = false;
+        const failure = orderFailureOf(error, mayBePlaced.current);
+        mayBePlaced.current = failure.mayBePlaced;
+        setSubmitError(failure);
+      },
     });
   };
 
@@ -151,8 +159,8 @@ export function NewLabOrderPage() {
         <Card>
           <Stack gap={4}>
             {submitError !== null ? (
-              <Alert variant="error" title={failureTitle(orderLabs.error, 'The order was not placed')}>
-                {submitError}
+              <Alert variant="error" title={submitError.title}>
+                {submitError.message}
               </Alert>
             ) : null}
 
