@@ -4,6 +4,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { AtSign, CheckCircle2, KeyRound, Mail, Phone, UserRoundCog } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { Grid } from '@/components/layout';
 import { PasswordStrengthMeter } from '@/components/patterns';
@@ -166,7 +167,8 @@ function PasswordChange() {
   const nextPassword = watch('next');
 
   const onSubmit = handleSubmit(async (values) => {
-    if (signingOut.current) return;
+    // Enter can submit again before the button shows it is busy.
+    if (signingOut.current || isSubmitting) return;
     setSucceeded(false);
     try {
       await changePassword.mutateAsync({ current: values.current, next: values.next });
@@ -184,13 +186,15 @@ function PasswordChange() {
         // that no longer exists.
         signingOut.current = true;
         reset({ current: '', next: '', confirm: '' });
-        toast({ variant: 'error', ...SESSION_ENDED_BY_LOCKOUT });
         await logout();
+        // After, not before: ending the session clears the toasts on screen,
+        // and this one has to reach the sign-in page.
+        toast({ variant: 'error', ...SESSION_ENDED_BY_LOCKOUT });
       } else {
         toast({
           variant: 'error',
           title: 'Could not change password',
-          description: 'Please try again.',
+          description: writeRefusal(error) ?? 'Please try again.',
         });
       }
     }

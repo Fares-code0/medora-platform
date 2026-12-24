@@ -56,7 +56,11 @@ function uploadErrorKey(error: unknown): MessageKey {
 }
 
 export interface MessageComposerProps {
-  /** Initial value when switching conversations (stored draft). */
+  /**
+   * Initial value only (the parent keys this by conversation). A saved draft
+   * is always older than what is being typed, so one that arrives on a later
+   * poll never replaces the field's text.
+   */
   draft: string;
   sending: boolean;
   /** The body, and the stored uploads to send with it (empty without any). */
@@ -93,15 +97,16 @@ export function MessageComposer({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const emojiRef = useRef<HTMLDivElement | null>(null);
   const draftTimer = useRef<number | null>(null);
+  /** Text typed but not yet handed to `onDraftChange`. */
+  const unsavedDraft = useRef<string | null>(null);
+  const saveDraft = useRef(onDraftChange);
+  useEffect(() => {
+    saveDraft.current = onDraftChange;
+  }, [onDraftChange]);
 
   const emojiRefs = useMemo(() => [emojiRef], []);
   const closeEmoji = useCallback(() => setEmojiOpen(false), []);
   useOutsideClick(emojiRefs, closeEmoji, emojiOpen);
-
-  // Switching conversations swaps the stored draft in.
-  useEffect(() => {
-    setValue(draft);
-  }, [draft]);
 
   useEffect(() => {
     const textarea = textareaRef.current;
@@ -113,6 +118,9 @@ export function MessageComposer({
   useEffect(
     () => () => {
       if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
+      // Leaving inside the debounce must not lose the last words typed.
+      if (unsavedDraft.current !== null) saveDraft.current(unsavedDraft.current);
+      unsavedDraft.current = null;
     },
     [],
   );
@@ -120,7 +128,11 @@ export function MessageComposer({
   const update = (next: string) => {
     setValue(next);
     if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
-    draftTimer.current = window.setTimeout(() => onDraftChange(next), DRAFT_DEBOUNCE_MS);
+    unsavedDraft.current = next;
+    draftTimer.current = window.setTimeout(() => {
+      unsavedDraft.current = null;
+      saveDraft.current(next);
+    }, DRAFT_DEBOUNCE_MS);
   };
 
   const insertEmoji = (emoji: string) => {
@@ -138,6 +150,7 @@ export function MessageComposer({
     const body = value.trim();
     if (body === '' || sending || disabled || !attachmentsSettled) return;
     if (draftTimer.current !== null) window.clearTimeout(draftTimer.current);
+    unsavedDraft.current = null;
     const attachments = pending.flatMap((entry) =>
       entry.attachment === undefined ? [] : [entry.attachment],
     );

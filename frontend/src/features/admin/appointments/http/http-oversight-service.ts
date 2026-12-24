@@ -8,6 +8,7 @@ import {
   readOptionalString,
   readString,
 } from '@/api/http';
+import { writeOutcomeUnknown } from '@/api/write-refusal';
 import { isApiError } from '@/types/api';
 
 import { adminRefusal } from '../../refusal';
@@ -27,6 +28,7 @@ import type {
  * | ------------------------ | ------------------------------------------------------- |
  * | `list` (appointments)    | `GET /admin/appointments` (every page)                  |
  * | `list` (roster)          | `GET /doctors` (every page) — the reassign picker       |
+ * | `book`                   | `GET /admin/appointments` alone (Hospital Admin)        |
  * | `summary`                | `GET /admin/appointments/summary`                       |
  * | `nudge`                  | `POST /admin/appointments/{id}/nudge`, once per row     |
  * | `reassign`               | `POST /admin/appointments/{id}/reassign`                |
@@ -132,25 +134,29 @@ function appointmentPath(id: string, action: string): string {
   return `/admin/appointments/${encodeURIComponent(id)}/${action}`;
 }
 
+async function readBook(): Promise<readonly OversightAppointment[]> {
+  const rows = await fetchAllPages(
+    (page, pageSize) =>
+      apiClient.get('/admin/appointments', { page, pageSize, sort: 'startsAt:asc' }),
+    'oversight appointments',
+  );
+  return rows.map(toOversightAppointment);
+}
+
 export const httpOversightService: OversightService = {
-  capabilities: { history: false },
+  capabilities: { history: false, nudgeReaches: 'patient' },
 
   /**
    * The book and the roster together. The roster is `GET /doctors`,
    * `can:doctors.manage` and platform-tier. Reception reaches the book
-   * (`appointments.reassign`) without `doctors.manage`, and a Hospital Admin
-   * is refused any platform-tier route, so both are refused the roster. A
-   * 403 on the roster alone therefore still shows the book, with
+   * (`appointments.reassign`) without `doctors.manage`, so it is refused the
+   * roster. A 403 on the roster alone therefore still shows the book, with
    * `rosterRefused` set so the screen withholds reassign. Any other failure
    * of either half fails the load: a partial book is not shown as whole.
    */
   async list() {
     const [appointments, roster] = await Promise.all([
-      fetchAllPages(
-        (page, pageSize) =>
-          apiClient.get('/admin/appointments', { page, pageSize, sort: 'startsAt:asc' }),
-        'oversight appointments',
-      ),
+      readBook(),
       fetchAllPages((page, pageSize) => apiClient.get('/doctors', { page, pageSize }), 'doctors').then(
         (rows) => ({ rows, refused: false }),
         (error: unknown) => {
@@ -162,11 +168,18 @@ export const httpOversightService: OversightService = {
       ),
     ]);
     return {
-      appointments: appointments.map(toOversightAppointment),
+      appointments,
       doctors: roster.rows.map(toPlatformDoctor),
       ...(roster.refused ? { rosterRefused: true } : {}),
     };
   },
+
+  /**
+   * A Hospital Admin is refused `GET /doctors` whatever its permissions
+   * (platform-tier), so it is not asked for: its roster is the hospital's own
+   * employment list, which the app layer supplies (#309).
+   */
+  book: readBook,
 
   async summary() {
     return toOversightSummary(
@@ -176,7 +189,7 @@ export const httpOversightService: OversightService = {
 
   /**
    * One request per appointment — the API nudges one row at a time. The
-   * server's own template is used: it owns the wording the doctor receives.
+   * server's own template is used: it owns the wording that is sent.
    *
    * A partial batch is reported as one: reminders already sent cannot be
    * unsent, so the error says how many went out before naming the refusal,
@@ -191,12 +204,14 @@ export const httpOversightService: OversightService = {
     const refused = results.filter(
       (result): result is PromiseRejectedResult => result.status === 'rejected',
     );
-    const first = refused[0];
+    // One lost answer makes the batch's outcome unknown, whatever came first.
+    const first = refused.find((result) => writeOutcomeUnknown(result.reason)) ?? refused[0];
     if (first === undefined) return null;
     if (refused.length === results.length) throw first.reason;
     const sent = results.length - refused.length;
+    const rest = writeOutcomeUnknown(first.reason) ? 'were not all confirmed' : 'were refused';
     throw new Error(
-      `${String(sent)} of ${String(results.length)} reminders were sent. The rest were refused: ${adminRefusal(first.reason)}`,
+      `${String(sent)} of ${String(results.length)} reminders were sent. The rest ${rest}: ${adminRefusal(first.reason)}`,
     );
   },
 

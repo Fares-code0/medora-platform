@@ -734,6 +734,8 @@ export const ar: Messages = {
   'appointment.cancel.done': 'أُلغي الموعد',
   'appointment.action.failed': 'لم يتم ذلك. حاول مرة أخرى.',
   'appointment.error.slotTaken': 'حجز شخص آخر هذا الوقت. ما أدخلته محفوظ — اختر وقتًا آخر.',
+  'appointment.error.slotTakenUnsure':
+    'لم يعد هذا الوقت متاحًا. ربما حجزه طلبك السابق: راجع مواعيدك قبل اختيار وقت آخر. ما أدخلته محفوظ.',
   'appointment.error.requestPending':
     'لديك طلب لتغيير الموعد بانتظار المستشفى. اسحبه أولًا قبل أن تطلب وقتًا مختلفًا.',
   'appointment.error.notFound': 'لم يعد هذا الموعد أو الطلب متاحًا. وتم تحديث الشاشة.',
@@ -756,6 +758,9 @@ export const ar: Messages = {
     'تعذّر تنفيذ ذلك الآن. لم يتغيّر شيء — حاول مرة أخرى بعد قليل.',
   'appointment.error.limitReached':
     'لقد بلغت الحد الأقصى للمواعيد القادمة. ألغِ موعدًا لم تعد بحاجة إليه قبل حجز موعد آخر.',
+  'appointment.error.inProgress':
+    'لا يزال طلبك قيد المعالجة. حاول مرة أخرى بعد قليل — لن يُرسل مرتين.',
+  'appointment.error.alreadyApplied': 'تم تنفيذ طلبك بالفعل.',
   'appointment.error.requestExpired':
     'انتهت صلاحية هذا الطلب قبل أن يقرّر المستشفى، لذا لا يوجد ما يمكن سحبه. لم يتغيّر موعدك.',
   'appointment.cancel.reasonLabel': 'سبب الإلغاء',
@@ -786,10 +791,11 @@ export const ar: Messages = {
   'booking.reason.next': 'مراجعة',
   'booking.confirm.title': 'راجِع وأرسل',
   'booking.confirm.doctor': 'الطبيب',
+  'booking.confirm.doctorUnnamed': 'الطبيب الذي اخترته',
   'booking.confirm.when': 'الموعد',
   'booking.confirm.reason': 'السبب',
   'booking.notes.label': 'أي شيء آخر ينبغي أن يعرفه المستشفى (اختياري)',
-  'booking.notes.hint': 'اترك هذا فارغاً إذا لم يكن هناك ما تضيفه.',
+  'booking.notes.hint': 'اترك هذا فارغاً إذا لم يكن هناك ما تضيفه. {used} من {max} حرفًا.',
   'booking.confirm.notes': 'ملاحظتك',
   'booking.confirm.note': 'هذا طلب. يؤكده المستشفى، وسترى تغيّر الحالة هنا.',
   'booking.submit': 'إرسال الطلب',
@@ -798,6 +804,8 @@ export const ar: Messages = {
   'booking.slotTaken.a11y': 'حُجز ذلك الوقت. اختر وقتًا آخر.',
   'booking.discard.title': 'الخروج دون حجز؟',
   'booking.discard.detail': 'لم يُرسل شيء إلى المستشفى. وسيُفقد ما أدخلته.',
+  'booking.discard.detailUnsure':
+    'ربما وصل طلبك الأخير إلى المستشفى. راجع مواعيدك قبل الحجز مرة أخرى. وسيُفقد ما أدخلته هنا.',
   'booking.discard.confirm': 'خروج',
   'booking.discard.cancel': 'متابعة الحجز',
   'booking.slot.a11y': '{when}، في {hospital}',
@@ -1137,6 +1145,9 @@ export const ar: Messages = {
   'ai.chat.bubble.a11y': 'قال {author}: {body}. {time}',
   'ai.chat.bubble.failedA11y': 'قال {author}: {body}. لم يُرسل.',
   'ai.chat.bubble.failed': 'لم يُرسل',
+  'ai.chat.bubble.incomplete': 'لم يكتمل هذا الرد.',
+  'ai.chat.stop': 'إيقاف الرد',
+  'ai.chat.stop.hint': 'ينهي الرد الجاري كتابته. ويبقى سؤالك محفوظًا.',
 
   'ai.composer.label': 'رسالتك',
   'ai.composer.placeholder': 'اكتب سؤالك',

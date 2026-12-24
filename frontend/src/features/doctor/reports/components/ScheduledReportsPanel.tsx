@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { CalendarClock, CheckCircle2, Pause, Play, Plus, Trash2, XCircle } from 'lucide-react';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useAuth, useToast } from '@/app/providers';
 import { Stack } from '@/components/layout';
 import { Badge, Button, IconButton, Input, Modal, Select, Textarea } from '@/components/ui';
@@ -41,8 +42,12 @@ export function ScheduledReportsPanel({ scheduled }: { scheduled: readonly Sched
   const deleteSchedule = useDeleteScheduleMutation();
   const [dialogOpen, setDialogOpen] = useState(false);
   const delivered = reportsService.capabilities.scheduleDelivery;
-  const failed = (title: string) => () =>
-    toast({ variant: 'error', title, description: 'Nothing was changed. Please try again.' });
+  const failed = (title: string) => (error: Error) =>
+    toast({
+      variant: 'error',
+      title,
+      description: writeRefusal(error) ?? 'Nothing was changed. Please try again.',
+    });
 
   return (
     <div className="rounded-surface border border-border bg-surface p-4">

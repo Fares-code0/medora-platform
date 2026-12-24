@@ -23,7 +23,8 @@ import type {
   OversightFlag,
   OversightStatus,
   OversightSummary,
-  PlatformDoctor,
+  ReassignCandidate,
+  ReassignTarget,
 } from './oversight.types';
 
 /* ── Thresholds ───────────────────────────────────────────────── */
@@ -258,23 +259,54 @@ export function availableActions(
 }
 
 /**
+ * A hospital's own doctors as the reassign picker reads them (#309). The
+ * employment list carries no specialty, so it is taken from the book, where
+ * each row states its doctor's specialty as the server holds it. A doctor with
+ * no row in the book keeps `null`: unknown, never guessed from a department.
+ */
+export function hospitalRoster(
+  candidates: readonly ReassignCandidate[],
+  appointments: readonly OversightAppointment[],
+): readonly ReassignTarget[] {
+  const specialties = new Map(appointments.map((row) => [row.doctorId, row.specialty]));
+  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
+  return [...byId.values()]
+    .map((candidate) => ({
+      ...candidate,
+      specialty: specialties.get(candidate.id) ?? null,
+      availability: 'unknown' as const,
+      openSlotsToday: null,
+      loadPercent: null,
+      note: null,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
  * Doctors an appointment may be moved to: same specialty, not the doctor who
  * already holds it, and with capacity. §3.5 requires the picker to show live
  * availability, which means it must also be able to show nobody.
+ *
+ * A doctor whose specialty is unknown is offered after the known matches: the
+ * server refuses a mismatch (422 `specialty_mismatch`) and changes nothing.
  */
 export function eligibleReassignTargets(
-  doctors: readonly PlatformDoctor[],
+  doctors: readonly ReassignTarget[],
   appointment: OversightAppointment,
-): readonly PlatformDoctor[] {
-  return doctors.filter(
+): readonly ReassignTarget[] {
+  const eligible = doctors.filter(
     (doctor) =>
       doctor.id !== appointment.doctorId &&
-      doctor.specialty === appointment.specialty &&
+      (doctor.specialty === null || doctor.specialty === appointment.specialty) &&
       doctor.availability !== 'unavailable' &&
       // Unknown capacity is offered, not hidden: the server checks it when
       // the move is submitted, and its refusal is shown (FE-10.10).
       (doctor.openSlotsToday === null || doctor.openSlotsToday > 0),
   );
+  return [
+    ...eligible.filter((doctor) => doctor.specialty !== null),
+    ...eligible.filter((doctor) => doctor.specialty === null),
+  ];
 }
 
 export interface ReasonValidation {
@@ -472,7 +504,7 @@ export const EVENT_LABEL: Record<string, string> = {
   requested: 'Requested',
   confirmed: 'Confirmed',
   rescheduled: 'Rescheduled',
-  nudged: 'Doctor nudged',
+  nudged: 'Reminder sent',
   reassigned: 'Reassigned',
   cancelled: 'Cancelled',
   'cancelled-administratively': 'Cancelled administratively',

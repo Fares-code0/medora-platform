@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 
+import { failureTitle, writeUnconfirmed } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import {
   useAttachLabReportMutation,
@@ -98,8 +99,10 @@ export function useLabReviewActions() {
           setReviewError(refusalOf(error));
           toast({
             variant: 'error',
-            title: 'Could not mark the result reviewed',
-            description: `${test.id} is unchanged and still awaiting review.`,
+            title: failureTitle(error, 'Could not mark the result reviewed'),
+            description: writeUnconfirmed(error)
+              ? refusalOf(error)
+              : `${test.id} is unchanged and still awaiting review.`,
           });
         },
       });
@@ -123,8 +126,10 @@ export function useLabReviewActions() {
           setBulkError(refusalOf(error));
           toast({
             variant: 'error',
-            title: 'Nothing was marked reviewed',
-            description: 'Every selected result is unchanged.',
+            title: failureTitle(error, 'Nothing was marked reviewed'),
+            description: writeUnconfirmed(error)
+              ? refusalOf(error)
+              : 'Every selected result is unchanged.',
           });
         },
       });
@@ -148,8 +153,8 @@ export function useLabReviewActions() {
           setAttachError(refusalOf(error));
           toast({
             variant: 'error',
-            title: 'Could not attach the report',
-            description: 'The record is unchanged.',
+            title: failureTitle(error, 'Could not attach the report'),
+            description: writeUnconfirmed(error) ? refusalOf(error) : 'The record is unchanged.',
           });
         },
       });
@@ -215,6 +220,11 @@ export function useLabReviewActions() {
     bulkError,
     attachError,
     annotateError,
+    /* Whether that write may have been applied all the same. */
+    reviewOutcomeUnknown: writeUnconfirmed(markReviewed.error),
+    bulkOutcomeUnknown: writeUnconfirmed(bulkMarkReviewed.error),
+    attachOutcomeUnknown: writeUnconfirmed(attachReport.error),
+    annotateOutcomeUnknown: writeUnconfirmed(annotate.error),
     /* Openers. */
     openReview,
     openBulkReview,

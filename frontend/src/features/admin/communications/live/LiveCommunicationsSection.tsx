@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Flag, KeyRound, MessagesSquare } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
+import { failureTitle } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, EmptyState } from '@/components/feedback';
 import { Badge, Button, Input, Modal, Pagination, Select, Textarea } from '@/components/ui';
@@ -229,7 +230,7 @@ function ApproveRequestPanel() {
         </Button>
       </form>
       {approve.isError ? (
-        <Alert variant="error" className="mt-3" title={t('admin.oversight.notChanged')}>
+        <Alert variant="error" className="mt-3" title={failureTitle(approve.error, t('admin.oversight.notChanged'))}>
           {isApiError(approve.error) && approve.error.kind === 'forbidden'
             ? t('admin.oversight.approve.forbidden')
             : oversightRefusal(approve.error)}
@@ -395,7 +396,7 @@ function ResolveFlagDialog({ flag, onClose }: { flag: MessageFlag | null; onClos
         }}
       >
         {resolve.isError ? (
-          <Alert variant="error" title={t('admin.oversight.notChanged')}>
+          <Alert variant="error" title={failureTitle(resolve.error, t('admin.oversight.notChanged'))}>
             {oversightRefusal(resolve.error)}
           </Alert>
         ) : null}

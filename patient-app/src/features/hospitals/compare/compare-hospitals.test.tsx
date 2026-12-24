@@ -111,6 +111,22 @@ describe('on open', () => {
     nothingAskedOfTheDevice();
   });
 
+  it("says a next time is the hospital's when the phone is in another zone (#41)", async () => {
+    const local = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    mockSearch([
+      row('D1', 'Alpha', { nextSlot: { ...SLOT, timezone: 'Pacific/Kiritimati' } }),
+      row('D2', 'Beta', { nextSlot: { ...SLOT, timezone: local } }),
+    ]);
+    const view = show();
+
+    const away = await view.findByTestId('compare-hospital-H-Alpha');
+    expect(within(away).getByText('Shown in the hospital’s time zone.')).toBeTruthy();
+    expect(away.props.accessibilityLabel).toContain('Shown in the hospital’s time zone.');
+    expect(view.getByTestId('compare-hospital-H-Beta').props.accessibilityLabel).not.toContain(
+      'time zone',
+    );
+  });
+
   it('does not offer the Nearest sort until location is on', async () => {
     mockSearch();
     const view = show();

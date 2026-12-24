@@ -3,10 +3,14 @@ import { Link } from 'react-router-dom';
 
 
 import { Alert } from '@/components/feedback';
+import { Button } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
 import { useOversightDocument } from '../appointments/api/useOversightQueries';
 import { formatSlot, isTerminal } from '../appointments/oversight';
+
+import { doctorsCapabilities, useDoctorDetail } from './api/useDoctorsQueries';
 
 /**
  * What suspending this doctor would strand (ADM-02 · UX §3.2).
@@ -17,17 +21,79 @@ import { formatSlot, isTerminal } from '../appointments/oversight';
  * decision informed, and the link makes acting on it possible without
  * having to remember which doctor it was.
  *
- * The count is read from the ADM-05 oversight store rather than kept as a
- * field on the doctor, so it cannot drift from the appointments an
- * administrator would actually see.
+ * The demo build reads the ADM-05 oversight store, so the count cannot
+ * drift from the appointments its administrator would actually see. The live
+ * appointment book refuses a Platform Admin, so there the count is the one
+ * the server puts on the doctor's detail for this dialog (API §3.5, §3.7).
  */
-export function SuspensionImpact({
-  doctorId,
-  doctorName,
-}: {
-  doctorId: string;
-  doctorName: string;
-}) {
+export function SuspensionImpact(props: SuspensionImpactProps) {
+  return doctorsCapabilities.appointmentBook ? (
+    <BookedImpact {...props} />
+  ) : (
+    <CountedImpact {...props} />
+  );
+}
+
+interface SuspensionImpactProps {
+  readonly doctorId: string;
+  readonly doctorName: string;
+}
+
+/**
+ * The live consequence line. A read that failed says so: an empty diary is a
+ * claim about patients, and only the server's own zero can make it.
+ */
+function CountedImpact({ doctorId, doctorName }: SuspensionImpactProps) {
+  const t = useT();
+  const detail = useDoctorDetail(doctorId);
+  const count = detail.isError ? undefined : detail.data?.affectedAppointments;
+
+  if (detail.isPending) {
+    return (
+      <Alert variant="info" title={t('admin.suspendImpact.checking.title')}>
+        {t('admin.suspendImpact.checking.body')}
+      </Alert>
+    );
+  }
+
+  if (count === undefined) {
+    return (
+      <Alert
+        variant="warning"
+        title={t('admin.suspendImpact.unknown.title')}
+        actions={
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={detail.isFetching}
+            onClick={() => void detail.refetch()}
+          >
+            {t('admin.suspendImpact.unknown.retry')}
+          </Button>
+        }
+      >
+        {t('admin.suspendImpact.unknown.body', { name: doctorName })}
+      </Alert>
+    );
+  }
+
+  if (count === 0) {
+    return (
+      <Alert variant="info" title={t('admin.suspendImpact.none.title')}>
+        {t('admin.suspendImpact.none.body', { name: doctorName })}
+      </Alert>
+    );
+  }
+
+  return (
+    <Alert variant="warning" title={t('admin.suspendImpact.some.title')}>
+      {t('admin.suspendImpact.some.count', { count })}{' '}
+      {t('admin.suspendImpact.some.body', { name: doctorName })}
+    </Alert>
+  );
+}
+
+function BookedImpact({ doctorId, doctorName }: SuspensionImpactProps) {
   const document = useOversightDocument();
   const now = Date.now();
 

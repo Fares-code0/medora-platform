@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { clearSessionMemory } from '@/api/session-memory';
 import type * as Providers from '@/app/providers';
 import { AppProviders } from '@/app/providers';
 import { useInternalLinkNavigation } from '@/hooks/useInternalLinkNavigation';
@@ -100,6 +101,8 @@ beforeAll(() => {
 });
 
 afterEach(() => {
+  // Drafts and unconfirmed sends are held for the session, not the page.
+  clearSessionMemory();
   vi.unstubAllGlobals();
   window.localStorage.clear();
 });

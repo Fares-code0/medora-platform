@@ -28,6 +28,7 @@ import {
   Pill,
   ScrollText,
   ServerCog,
+  ShieldCheck,
   Stethoscope,
   TrendingUp,
   Users,
@@ -371,16 +372,11 @@ export const adminNavigation: NavigationConfig = {
           icon: UsersRound,
           path: routes.admin.patients,
         },
-        {
-          id: 'appointments',
-          labelKey: 'nav.appointments',
-          shortLabelKey: 'nav.short.appointments',
-          icon: CalendarCheck,
-          path: routes.admin.section('appointments'),
-        },
         /*
-         * Queue and Waiting Room belong to the reception sidebar. The admin
-         * pages remain at /admin/queue and /admin/waiting-room for an
+         * Appointments, Queue and Waiting Room are hospital functions: they
+         * belong to the reception and Hospital Admin sidebars, and the API
+         * refuses all three to a Platform Admin. The admin pages remain at
+         * /admin/appointments, /admin/queue and /admin/waiting-room for an
          * administrator who follows a link or a saved landing page there.
          */
       ],
@@ -428,6 +424,14 @@ export const adminNavigation: NavigationConfig = {
           labelKey: 'nav.hospitals',
           icon: Hospital,
           path: routes.admin.section('hospitals'),
+          requiredPermission: 'settings.manageSystem',
+        },
+        {
+          /* The platform's insurer list (ADR-062 D-261-04); hospitals add coverage from it. */
+          id: 'insurance',
+          labelKey: 'nav.insuranceProviders',
+          icon: ShieldCheck,
+          path: routes.admin.section('insurance'),
           requiredPermission: 'settings.manageSystem',
         },
         { id: 'rooms', labelKey: 'nav.rooms', icon: DoorOpen, path: routes.admin.section('rooms') },
@@ -486,8 +490,9 @@ export const adminNavigation: NavigationConfig = {
    * overview · queue · waiting-room · staff — chosen when those were the
    * only admin screens that existed. With ADM-02/04/05/07 live the slots
    * were wrong rather than missing: a phone-sized admin got the clinic's
-   * live-operations board and no route to doctors, appointments or the
-   * audit log. Clinic operations remain one tap away under "More".
+   * live-operations board and no route to doctors or the audit log. Clinic
+   * operations remain one tap away under "More". Appointments held the fourth
+   * slot until its entry left this menu (above); three tabs remain.
    *
    * Platform Settings is pinned in the sidebar footer, so it is not
    * repeated here. My Profile is not a sidebar item at all: it lives in the
@@ -495,7 +500,7 @@ export const adminNavigation: NavigationConfig = {
    * two roles reach their profile the same way and the rail does not list
    * it twice.
    */
-  bottomTabIds: ['overview', 'doctors', 'appointments', 'logs'],
+  bottomTabIds: ['overview', 'doctors', 'logs'],
   searchPlaceholderKey: 'shell.searchPlaceholder',
 };
 
@@ -667,6 +672,14 @@ export const hospitalAdminNavigation: NavigationConfig = {
           labelKey: 'hospitalAdmin.nav.departments',
           icon: Layers,
           path: routes.hospitalAdmin.departments,
+          requiredPermission: 'settings.manageSystem',
+        },
+        {
+          /* Insurance coverage (OD-14): booking checks it for insured patients. */
+          id: 'insurance',
+          labelKey: 'hospitalAdmin.nav.insurance',
+          icon: ShieldCheck,
+          path: routes.hospitalAdmin.insurance,
           requiredPermission: 'settings.manageSystem',
         },
         {

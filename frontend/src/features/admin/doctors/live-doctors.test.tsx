@@ -192,7 +192,7 @@ describe('the live roster', () => {
     const { requests } = stubApi({
       'GET /doctors': () =>
         pageOf([summaryView({ practiceStatus: suspended ? 'suspended' : 'active' })]),
-      'GET /admin/appointments': () => pageOf([]),
+      [`GET /doctors/${ID}`]: () => envelope(detailView()),
       [`POST /doctors/${ID}/suspend`]: () => {
         suspended = true;
         return envelope({ doctorId: ID, practiceStatus: 'suspended', affectedAppointments: 0 });
@@ -220,14 +220,85 @@ describe('the live roster', () => {
   });
 });
 
+/**
+ * The consequence line of a suspension. The appointment book refuses a
+ * Platform Admin, so the count comes from the doctor's own detail read — and
+ * when that fails the dialog must say so. "Nothing in their diary" after a
+ * refused read is how patients get stranded.
+ */
+describe('what a live suspension would strand', () => {
+  async function openSuspend(handlers: Parameters<typeof stubApi>[0]) {
+    const stub = stubApi({ 'GET /doctors': () => pageOf([summaryView()]), ...handlers });
+    const user = userEvent.setup();
+    tree(<DoctorsSection />, '/admin/doctors');
+    await screen.findByText('Dr. Laila Mansour', undefined, LOAD);
+    await user.click(screen.getByRole('button', { name: 'Actions for Dr. Laila Mansour' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Suspend account' }));
+    return { ...stub, user, dialog: await screen.findByRole('alertdialog', undefined, LOAD) };
+  }
+
+  it('states the server’s count, and never asks for the appointment book', async () => {
+    const { dialog, requests } = await openSuspend({
+      [`GET /doctors/${ID}`]: () => envelope(detailView({ affectedAppointments: 14 })),
+      'GET /admin/appointments': () => json({ code: 'hospital_scope_required' }, 403),
+    });
+
+    expect(
+      await within(dialog).findByText(/^14 upcoming appointments are affected\./, undefined, LOAD),
+    ).toBeInTheDocument();
+    // Reassigning belongs to each hospital; this account's book is refused.
+    expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
+    expect(requests.some((request) => request.path === '/admin/appointments')).toBe(false);
+  });
+
+  it('says the diary is empty only when the server counted zero', async () => {
+    const { dialog } = await openSuspend({
+      [`GET /doctors/${ID}`]: () => envelope(detailView({ affectedAppointments: 0 })),
+    });
+    expect(
+      await within(dialog).findByText('No upcoming appointments', undefined, LOAD),
+    ).toBeInTheDocument();
+  });
+
+  it.each([
+    ['is refused', () => json({ code: 'forbidden' }, 403)],
+    ['fails', () => json({ code: 'internal' }, 500)],
+    ['finds no such doctor', () => json({ code: 'not_found' }, 404)],
+  ])('admits it does not know when the read %s, and can be retried', async (_case, refuse) => {
+    let refused = true;
+    const { dialog, user } = await openSuspend({
+      [`GET /doctors/${ID}`]: () =>
+        refused ? refuse() : envelope(detailView({ affectedAppointments: 1 })),
+    });
+
+    expect(
+      await within(dialog).findByText(
+        'Their upcoming appointments could not be checked',
+        undefined,
+        LOAD,
+      ),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText('No upcoming appointments')).not.toBeInTheDocument();
+    expect(within(dialog).queryByText('Nothing in their diary')).not.toBeInTheDocument();
+
+    refused = false;
+    await user.click(within(dialog).getByRole('button', { name: 'Check again' }));
+    expect(
+      await within(dialog).findByText(/^1 upcoming appointment is affected\./, undefined, LOAD),
+    ).toBeInTheDocument();
+  });
+});
+
 describe('the live profile', () => {
   it('drops the tabs whose history the API does not serve', async () => {
-    stubApi({ [`GET /doctors/${ID}`]: () => envelope(detailView()) });
-    tree(<DoctorProfilePage />, `/admin/doctors/${ID}`);
+    const { requests } = stubApi({ [`GET /doctors/${ID}`]: () => envelope(detailView()) });
+    // Even asked for by address: the appointment book refuses platform scope.
+    tree(<DoctorProfilePage />, `/admin/doctors/${ID}?tab=appointments`);
 
     await screen.findByRole('heading', { name: 'Dr. Laila Mansour' }, LOAD);
     const tabs = screen.getAllByRole('tab').map((tab) => tab.textContent);
-    expect(tabs).toEqual(['Profile', 'Documents', 'Appointments']);
+    expect(tabs).toEqual(['Profile', 'Documents']);
+    expect(requests.some((request) => request.path === '/admin/appointments')).toBe(false);
     expect(screen.queryByRole('button', { name: 'Reset access' })).not.toBeInTheDocument();
     expect(screen.queryByText('Administrative fields')).not.toBeInTheDocument();
   });

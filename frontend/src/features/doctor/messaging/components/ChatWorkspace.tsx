@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   Archive,
@@ -49,6 +49,7 @@ import {
   threadMessages,
 } from '../api/useMessagingQueries';
 import { MESSAGE_EDIT_WINDOW_MS } from '../model/messaging-service';
+import { heldDraft, holdDraft, outboxEpoch, useOutbox } from '../model/outbox';
 import {
   PRESENCE_META,
   contactById,
@@ -61,6 +62,7 @@ import { messagingService } from '../service';
 import { MessageBubble } from './MessageBubble';
 import { MessageComposer } from './MessageComposer';
 import { MessageEditDialog } from './MessageEditDialog';
+import { StaleNotice, type StaleNoticeProps } from './StaleNotice';
 
 /**
  * Chat workspace — header (participants, presence, thread actions),
@@ -79,19 +81,6 @@ function dayLabel(iso: string): string {
   if (diff === 0) return 'Today';
   if (diff === -1) return 'Yesterday';
   return formatDate(iso);
-}
-
-/**
- * A send the server refused, held by the screen (live: the server keeps
- * nothing it refused). Its key is the intent's `Idempotency-Key`, reused by
- * Retry, so a send the network lost after the server took it is not posted
- * twice.
- */
-interface FailedSend {
-  readonly message: ChatMessage;
-  readonly key: string;
-  /** Sent again with Retry: the same key must carry the same request. */
-  readonly attachments: readonly MessageAttachment[];
 }
 
 /**
@@ -125,17 +114,6 @@ function followUrl(url: string, filename: string): void {
   anchor.rel = 'noopener noreferrer';
   anchor.download = filename;
   anchor.click();
-}
-
-/**
- * A retried send whose key the server already executed (ADR-014): the
- * message went, only its answer was lost. Not a failure — the thread's
- * refetch shows the stored message.
- */
-function wasAlreadySent(error: unknown): boolean {
-  return (
-    isApiError(error) && error.kind === 'conflict' && error.code === 'idempotency_request_committed'
-  );
 }
 
 /**
@@ -194,6 +172,8 @@ export interface ChatWorkspaceProps {
   /** Mobile: return to the conversation list. */
   onBack: (() => void) | null;
   onDeleted: () => void;
+  /** The conversation list's own refresh, reported here in one notice with the thread's. */
+  listRefresh: StaleNoticeProps;
 }
 
 export function ChatWorkspace({
@@ -202,12 +182,22 @@ export function ChatWorkspace({
   onOpenDetails,
   onBack,
   onDeleted,
+  listRefresh,
 }: ChatWorkspaceProps) {
   const { toast } = useToast();
   const t = useT();
   const { capabilities } = messagingService;
   const thread = useThreadQuery(conversation.id);
-  const send = useSendMessageMutation();
+  const send = useSendMessageMutation({
+    keepFailed: !capabilities.keepsFailedSends,
+    onFailed: (error) =>
+      toast({
+        variant: 'error',
+        title: t('messaging.send.failedTitle'),
+        description: t(sendRefusalKey(error) ?? 'messaging.send.failedBody'),
+      }),
+  });
+  const outbox = useOutbox();
   const reply = useDeliverReplyMutation();
   const update = useUpdateConversationMutation();
   const remove = useDeleteConversationMutation();
@@ -218,12 +208,14 @@ export function ChatWorkspace({
   const [earlierLoading, setEarlierLoading] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [editing, setEditing] = useState<ChatMessage | null>(null);
-  const [failedSends, setFailedSends] = useState<readonly FailedSend[]>([]);
+  /** The session this pane was opened in; its text is not kept past it. */
+  const [epoch] = useState(outboxEpoch);
   const [openingAttachmentId, setOpeningAttachmentId] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const typingTimer = useRef<number | null>(null);
-  const markedReadFor = useRef<string | null>(null);
+  /** The loaded timeline's ends and height, to tell older messages from newer. */
+  const shown = useRef<{ oldest?: string; newest?: string; height: number }>({ height: 0 });
   const readActivity = useRef<string | null>(null);
 
   const contacts = conversationContacts(conversation, contactIndex);
@@ -232,17 +224,6 @@ export function ChatWorkspace({
   // 404/403 on the thread: not this caller's to read. Nothing of it is shown
   // and nothing is sent to it.
   const unavailable = thread.isError && isMessagingRefusal(thread.error);
-
-  // Opening a thread resets its local state — once per conversation id
-  // (a previous-id ref guards StrictMode re-runs).
-  useEffect(() => {
-    if (markedReadFor.current === conversation.id) return;
-    markedReadFor.current = conversation.id;
-    setEarlierRevealed(false);
-    setTyping(false);
-    setFailedSends([]);
-    setEditing(null);
-  }, [conversation.id]);
 
   // An open thread is a read thread: clear its unread count on opening, and
   // again whenever the server reports new activity in it while it stays open
@@ -272,22 +253,44 @@ export function ChatWorkspace({
     [],
   );
 
+  // This conversation's own unconfirmed sends only.
+  const unconfirmed = useMemo(
+    () => outbox.filter((entry) => entry.conversationId === conversation.id),
+    [outbox, conversation.id],
+  );
+  const sending = send.isPending || unconfirmed.some((entry) => entry.message.status === 'sending');
   const messages = useMemo(() => {
     const loaded = threadMessages(thread.data?.pages);
-    return failedSends.length === 0
+    return unconfirmed.length === 0
       ? loaded
-      : [...loaded, ...failedSends.map((entry) => entry.message)];
-  }, [thread.data?.pages, failedSends]);
+      : [...loaded, ...unconfirmed.map((entry) => entry.message)];
+  }, [thread.data?.pages, unconfirmed]);
   const timeline = useMemo(() => buildTimeline(messages), [messages]);
   const hiddenCount = earlierRevealed ? 0 : Math.max(timeline.length - VISIBLE_TAIL, 0);
   const visible = hiddenCount > 0 ? timeline.slice(hiddenCount) : timeline;
 
-  // Keep the newest message in view when the thread grows or typing shows.
-  const messageCount = messages.length;
-  useEffect(() => {
+  // Keep the newest message in view when the thread grows at its end or typing
+  // shows. Messages added at the other end (earlier ones) leave the reader on
+  // the message they were reading.
+  const oldest = visible[0]?.message.id;
+  const newest = messages[messages.length - 1]?.id;
+  useLayoutEffect(() => {
     const node = scrollRef.current;
-    if (node !== null) node.scrollTop = node.scrollHeight;
-  }, [messageCount, typing, conversation.id, earlierRevealed]);
+    if (node === null) return;
+    const before = shown.current;
+    const prepended = !typing && before.newest === newest && before.oldest !== oldest;
+    // Not animated: the reader did not ask to move.
+    if (prepended) node.style.scrollBehavior = 'auto';
+    node.scrollTop = prepended
+      ? node.scrollTop + node.scrollHeight - before.height
+      : node.scrollHeight;
+    node.style.scrollBehavior = '';
+    shown.current = {
+      height: node.scrollHeight,
+      ...(oldest === undefined ? {} : { oldest }),
+      ...(newest === undefined ? {} : { newest }),
+    };
+  }, [newest, oldest, typing]);
 
   const scheduleReply = useCallback(() => {
     // The demo's canned counterpart. A live reply is a real message that
@@ -302,79 +305,33 @@ export function ChatWorkspace({
     }, TYPING_MS);
   }, [capabilities.simulatedReplies, conversation.id, reply]);
 
-  const handleSend = useCallback(
-    (
-      body: string,
-      attempt: number,
-      key: string = crypto.randomUUID(),
-      attachments: readonly MessageAttachment[] = [],
-    ) => {
-      send.mutate(
-        {
+  const handleSend = (body: string, attachments: readonly MessageAttachment[]) => {
+    const key = crypto.randomUUID();
+    holdDraft(conversation.id, '');
+    send.mutate(
+      {
+        entry: {
           conversationId: conversation.id,
-          body,
-          attempt,
-          idempotencyKey: key,
-          clearDraft: conversation.draft !== '',
-          ...(attachments.length === 0
-            ? {}
-            : { attachmentIds: attachments.map((attachment) => attachment.id) }),
-        },
-        {
-          onSuccess: () => {
-            setFailedSends((current) => current.filter((entry) => entry.key !== key));
-            scheduleReply();
-          },
-          onError: (error) => {
-            if (wasAlreadySent(error)) {
-              setFailedSends((current) => current.filter((entry) => entry.key !== key));
-              return;
-            }
-            const refusal = sendRefusalKey(error);
-            if (!capabilities.keepsFailedSends) {
-              setFailedSends((current) =>
-                current.some((entry) => entry.key === key)
-                  ? current
-                  : [
-                      ...current,
-                      {
-                        key,
-                        attachments,
-                        message: {
-                          // Not `localId`: that lives in the demo store, which a production
-                          // bundle must not carry (scripts/mock-boundary.ts).
-                          id: `failed-${key}`,
-                          authorId: ME_ID,
-                          kind: 'text',
-                          body,
-                          sentAt: new Date().toISOString(),
-                          status: 'failed',
-                          ...(attachments.length === 0 ? {} : { attachments }),
-                        },
-                      },
-                    ],
-              );
-            }
-            toast({
-              variant: 'error',
-              title: 'Message not delivered',
-              description:
-                refusal === undefined ? 'Use Retry on the message to send it again.' : t(refusal),
-            });
+          key,
+          attachments,
+          message: {
+            // Not `localId`: that lives in the demo store, which a production
+            // bundle must not carry (scripts/mock-boundary.ts).
+            id: `unconfirmed-${key}`,
+            authorId: ME_ID,
+            kind: 'text',
+            body,
+            sentAt: new Date().toISOString(),
+            status: 'sending',
+            ...(attachments.length === 0 ? {} : { attachments }),
           },
         },
-      );
-    },
-    [
-      capabilities.keepsFailedSends,
-      conversation.draft,
-      conversation.id,
-      scheduleReply,
-      send,
-      t,
-      toast,
-    ],
-  );
+        attempt: 0,
+        clearDraft: conversation.draft !== '',
+      },
+      { onSuccess: scheduleReply },
+    );
+  };
 
   const copyMessage = useCallback(
     (body: string) => {
@@ -385,15 +342,32 @@ export function ChatWorkspace({
     [toast],
   );
 
-  // A held failed copy retries under its own intent's key; the demo store
-  // flips its own failed copy by body.
-  const retryMessage = useCallback(
-    (body: string) => {
-      const held = failedSends.find((entry) => entry.message.body === body);
-      handleSend(body, 1, held?.key, held?.attachments);
-    },
-    [failedSends, handleSend],
-  );
+  // A held failed copy retries under its own intent's key, as the same
+  // request; the demo store flips its own failed copy by body.
+  const retryMessage = (message: ChatMessage) => {
+    if (sending) return;
+    const held = unconfirmed.find((entry) => entry.message.id === message.id);
+    send.mutate(
+      {
+        entry: held ?? {
+          conversationId: conversation.id,
+          key: crypto.randomUUID(),
+          attachments: [],
+          message,
+        },
+        attempt: 1,
+        clearDraft: conversation.draft !== '',
+      },
+      { onSuccess: scheduleReply },
+    );
+  };
+
+  const saveDraft = (draft: string) => {
+    // The pane unmounts when the session ends, and its last words go with it.
+    if (epoch !== outboxEpoch()) return;
+    holdDraft(conversation.id, draft);
+    messagingService.saveDraft(conversation.id, draft);
+  };
 
   // One link at a time: a second click while one is being issued is ignored,
   // so a double click does not fetch (and follow) two signed URLs.
@@ -425,6 +399,8 @@ export function ChatWorkspace({
     message.kind === 'text' &&
     message.status !== 'failed' &&
     message.status !== 'sending' &&
+    // Confirmed, but still shown under its local id until the thread is re-read.
+    !unconfirmed.some((entry) => entry.message.id === message.id) &&
     Date.now() - new Date(message.sentAt).getTime() <= MESSAGE_EDIT_WINDOW_MS;
 
   const menuEntries: readonly MenuEntry[] = [
@@ -535,7 +511,7 @@ export function ChatWorkspace({
       <div
         ref={scrollRef}
         aria-label={`Messages with ${title}`}
-        className="min-h-0 flex-1 overflow-y-auto scroll-smooth bg-background pb-4 [scrollbar-width:thin]"
+        className="min-h-0 flex-1 overflow-y-auto scroll-smooth bg-background pb-4 [overflow-anchor:none] [scrollbar-width:thin]"
       >
         {thread.isPending ? (
           <div className="flex flex-col gap-2 px-4 pt-3" aria-hidden="true">
@@ -550,7 +526,7 @@ export function ChatWorkspace({
               description={t('messaging.thread.unavailableBody')}
             />
           </div>
-        ) : thread.isError ? (
+        ) : thread.isError && thread.data === undefined ? (
           <div className="p-4">
             <ErrorState
               title={t('messaging.thread.loadError')}
@@ -577,7 +553,12 @@ export function ChatWorkspace({
             </Button>
           </div>
         ) : thread.hasNextPage ? (
-          <div className="flex justify-center pt-3">
+          <div className="flex flex-col items-center gap-1 pt-3">
+            {thread.isFetchNextPageError ? (
+              <p role="alert" className="text-caption text-error">
+                {t('messaging.thread.earlierFailed')}
+              </p>
+            ) : null}
             <Button
               variant="ghost"
               size="sm"
@@ -618,6 +599,7 @@ export function ChatWorkspace({
               grouped={entry.grouped}
               onCopy={copyMessage}
               onRetry={retryMessage}
+              retryDisabled={sending}
               onEdit={editable(entry.message) ? setEditing : undefined}
               onOpenAttachment={capabilities.attachments ? openAttachment : undefined}
               openingAttachmentId={openingAttachmentId}
@@ -648,6 +630,17 @@ export function ChatWorkspace({
       </div>
 
       {/* ── Composer ───────────────────────────────────────────── */}
+      {!unavailable && thread.data !== undefined ? (
+        <StaleNotice
+          paused={thread.fetchStatus === 'paused' || listRefresh.paused}
+          failed={(thread.isError && !thread.isFetchNextPageError) || listRefresh.failed}
+          refreshing={thread.isFetching || listRefresh.refreshing}
+          onRefresh={() => {
+            void thread.refetch();
+            listRefresh.onRefresh();
+          }}
+        />
+      ) : null}
       {conversation.readOnly === true ? (
         <p className="border-t border-border bg-surface-sunken px-4 py-2 text-caption text-text-secondary">
           {t('messaging.thread.readOnly')}
@@ -655,17 +648,17 @@ export function ChatWorkspace({
       ) : null}
       <MessageComposer
         key={conversation.id}
-        draft={conversation.draft}
-        sending={send.isPending}
+        draft={heldDraft(conversation.id) ?? conversation.draft}
+        sending={sending}
         disabled={conversation.readOnly === true || unavailable}
         demoHint={capabilities.demoHints}
-        onSend={(body, attachments) => handleSend(body, 0, undefined, attachments)}
+        onSend={handleSend}
         onUploadAttachment={
           capabilities.attachments
             ? (file: File) => messagingService.uploadAttachment(file)
             : undefined
         }
-        onDraftChange={(draft) => messagingService.saveDraft(conversation.id, draft)}
+        onDraftChange={saveDraft}
       />
 
       {editing !== null && canEdit ? (

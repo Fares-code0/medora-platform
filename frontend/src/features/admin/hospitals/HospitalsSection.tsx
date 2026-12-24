@@ -19,6 +19,7 @@ import { formatDateTime, useT, type MessageKey } from '@/i18n';
 
 import { AsyncSection, GridEmpty } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
+import { HospitalCoveragePanel } from '../insurance/HospitalCoveragePanel';
 
 import { HospitalAdminsPanel } from './HospitalAdminsPanel';
 import { HospitalFormDialog } from './HospitalFormDialog';
@@ -419,6 +420,8 @@ function HospitalDetail({
             </DetailField>
           </dl>
           {canManageAdmins ? <HospitalAdminsPanel hospital={detail.data} /> : null}
+          {/* `settings.manageSystem`, the capability the coverage read requires. */}
+          {canManage ? <HospitalCoveragePanel hospitalId={hospitalId} /> : null}
         </div>
       ) : null}
 

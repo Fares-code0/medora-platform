@@ -1,4 +1,6 @@
+import { contextRefusal } from '@/api/write-refusal';
 import type { MessageKey } from '@/i18n';
+import { isApiError } from '@/types/api';
 
 import type { CompleteDraft } from './authoring';
 import type { MedicationCategory, SafetyWarning, SafetyWarningSeverity } from './types';
@@ -432,7 +434,8 @@ export async function runSafetyCheck(
         warnings,
       };
     } catch (error) {
-      return failed('error', error instanceof Error ? error.message : undefined);
+      const ownWords = error instanceof Error && !isApiError(error) ? error.message : undefined;
+      return failed('error', contextRefusal(error) ?? ownWords);
     }
   })();
 

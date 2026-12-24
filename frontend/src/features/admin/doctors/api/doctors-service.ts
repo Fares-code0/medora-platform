@@ -41,6 +41,13 @@ export interface DoctorsCapabilities {
   readonly returnToReview: boolean;
   /** Role template and clinic — the live API keeps neither for a doctor. */
   readonly administrativeFields: boolean;
+  /**
+   * The appointment book, to list this doctor's bookings and link to them.
+   * The live book is a hospital function and refuses a Platform Admin
+   * (`hospital_scope_required`); they get the detail's
+   * `affectedAppointments` count and nothing more.
+   */
+  readonly appointmentBook: boolean;
 }
 
 /** The live API's request-documents body names the documents it asks for. */

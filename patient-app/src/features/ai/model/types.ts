@@ -74,6 +74,12 @@ export interface AiMessage {
    * not as an empty bubble.
    */
   readonly pending?: boolean;
+  /**
+   * An assistant reply that ended before it was finished: stopped, failed,
+   * or cut off. The transcript says so, so a partial answer about somebody's
+   * health is never read as a whole one. Its `body` may be empty.
+   */
+  readonly incomplete?: boolean;
 }
 
 export interface AiConversation extends AiConversationSummary {
@@ -118,7 +124,8 @@ export interface AiService {
  * - `failed` — the turn did not complete and can be retried.
  * - `unavailable` — the server answered 503: no assistant is configured.
  *   Not an error to retry past, and deliberately its own state.
- * - `rate_limited` — the server answered 429. Retryable, but only once
+ * - `rate_limited` — the server answered 429, or 503 because its limiter
+ *   could not count. Retryable, but only once
  *   its `Retry-After` has passed; the screen says how long.
  */
 export type AiTurnState =

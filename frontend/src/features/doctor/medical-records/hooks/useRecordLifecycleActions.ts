@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 
-import { NETWORK_WRITE_OUTCOME_UNKNOWN } from '@/api/errors';
+import { writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { isApiError } from '@/types/api';
 
@@ -30,6 +30,8 @@ import type { MedicalRecord, MedicalRecordStatus, RecordClinicalNote } from '../
  */
 function failureMessage(error: Error): string {
   if (!isApiError(error)) return error.message;
+  const shared = writeRefusal(error);
+  if (shared !== undefined) return shared;
   switch (error.kind) {
     case 'conflict':
       // Server details are phrases; the dialogs follow them with a sentence.
@@ -42,22 +44,17 @@ function failureMessage(error: Error): string {
       return (
         Object.values(error.fieldErrors)[0]?.[0] ?? 'Some of what was entered was not accepted.'
       );
-    case 'network':
-      return NETWORK_WRITE_OUTCOME_UNKNOWN;
     default:
       return 'The server did not accept this. Nothing was changed.';
   }
 }
 
 /**
- * Whether the client knows the write did not happen. It does whenever the
- * server answered; after a `network` failure — the request may have been
- * applied before the connection dropped or the client timed out — it does
- * not, and saying "unchanged" would invite the doctor to sign or amend twice.
+ * Whether the client knows the write did not happen. After a lost connection,
+ * or an answer the API did not give itself, it does not, and saying
+ * "unchanged" would invite the doctor to sign or amend twice.
  */
-function outcomeKnown(error: Error): boolean {
-  return !(isApiError(error) && error.kind === 'network');
-}
+const outcomeKnown = (error: Error): boolean => !writeUnconfirmed(error);
 
 /** The refusal, followed by `unchanged` only when that is known to be true. */
 function refusalWithOutcome(error: Error, unchanged: string): string {

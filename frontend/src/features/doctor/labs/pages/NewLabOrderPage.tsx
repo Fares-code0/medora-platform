@@ -3,6 +3,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { FlaskConical } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
+import { failureTitle } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
@@ -150,7 +151,7 @@ export function NewLabOrderPage() {
         <Card>
           <Stack gap={4}>
             {submitError !== null ? (
-              <Alert variant="error" title="The order was not placed">
+              <Alert variant="error" title={failureTitle(orderLabs.error, 'The order was not placed')}>
                 {submitError}
               </Alert>
             ) : null}

@@ -115,6 +115,17 @@ describe('MaskedDirectoryPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('says a refused account may not read the directory, without a retry that cannot help', async () => {
+    vi.spyOn(maskedDirectoryService, 'list').mockRejectedValue({
+      kind: 'forbidden',
+      code: 'insufficient_permission',
+    });
+    renderPage();
+
+    expect(await screen.findByText(/permission/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+
   it('shows a failed load as an error with a retry, never as an empty directory', async () => {
     vi.spyOn(maskedDirectoryService, 'list').mockRejectedValue(new Error('boom'));
     renderPage();

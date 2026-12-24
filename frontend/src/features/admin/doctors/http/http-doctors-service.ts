@@ -196,6 +196,7 @@ export function toDoctorDetail(value: unknown): DoctorRecord {
     languages: readStrings(dto, 'languages', what),
     bio: readOptionalString(dto, 'biography', what) ?? '',
     documents: readArray(dto, 'documents', what).map(toDocument),
+    affectedAppointments: readNumber(dto, 'affectedAppointments', what),
   };
 }
 
@@ -220,6 +221,7 @@ export const httpDoctorsService: AdminDoctorsService = {
     resetAccess: false,
     returnToReview: false,
     administrativeFields: false,
+    appointmentBook: false,
   },
 
   async list() {

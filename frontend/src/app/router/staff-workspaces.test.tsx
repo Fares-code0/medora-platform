@@ -509,11 +509,12 @@ describe('Reception Queue and Waiting Room', () => {
     const nav = await drawerNav();
     expect(nav.queryByRole('link', { name: 'Queue' })).not.toBeInTheDocument();
     expect(nav.queryByRole('link', { name: 'Waiting Room' })).not.toBeInTheDocument();
+    // The appointment book followed: the API refuses it to a Platform Admin too.
+    expect(nav.queryByRole('link', { name: 'Appointments' })).not.toBeInTheDocument();
     for (const kept of [
       'Overview',
       'Hospital Overview',
       'Doctors',
-      'Appointments',
       'Staff',
       'Rooms',
     ]) {
@@ -533,6 +534,22 @@ describe('Reception Queue and Waiting Room', () => {
       await screen.findByRole(
         'heading',
         { level: 1, name: 'Waiting Room' },
+        { timeout: LAZY_ROUTE_MS },
+      ),
+    ).toBeInTheDocument();
+    await router.navigate(routes.admin.section('appointments'));
+    expect(
+      await screen.findByRole(
+        'heading',
+        { level: 1, name: 'Appointment Oversight' },
+        { timeout: LAZY_ROUTE_MS },
+      ),
+    ).toBeInTheDocument();
+    // The demo build keeps its seeded screen at the path.
+    expect(
+      await screen.findByRole(
+        'table',
+        { name: /Appointments across every doctor/ },
         { timeout: LAZY_ROUTE_MS },
       ),
     ).toBeInTheDocument();
@@ -694,9 +711,18 @@ describe('Capability-gated staff routes', () => {
     await screen.findByRole('heading', { level: 1, name: 'Reception' }, { timeout: LAZY_ROUTE_MS });
 
     expect(
-      screen.getByText(/not connected to live data yet; where they are shown they are read-only/),
+      screen.getByText(/no check-in service yet.*Only an administrator can change the queue/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/no check-in or waiting-room service/)).not.toBeInTheDocument();
+    // The boards are served to reception, so the home opens them and says how far they go.
+    expect(screen.queryByText(/not connected to live data/)).not.toBeInTheDocument();
+    expect(screen.getAllByText(/Read-only for reception/)).toHaveLength(2);
+    for (const [name, href] of [
+      ['Open reschedule requests', routes.reception.rescheduleRequests],
+      ['Open the queue', routes.reception.queue],
+      ['Open the waiting room', routes.reception.waitingRoom],
+    ] as const) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
+    }
   });
 });
 

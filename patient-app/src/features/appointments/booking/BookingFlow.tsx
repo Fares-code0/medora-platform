@@ -23,17 +23,23 @@ import {
   useToast,
 } from '@/components';
 import { DoctorCard } from '@/features/doctors/components/DoctorCard';
-import { useDoctorSearch } from '@/features/doctors/hooks';
+import { useDoctor, useDoctorSearch } from '@/features/doctors/hooks';
 import { useT, useDateFormat } from '@/i18n';
 import type { RootStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
-import { dayOffsetIn, startOfDayIn } from '@/utils/datetime';
+import { dayOffsetIn, isDeviceTimeZone, startOfDayIn } from '@/utils/datetime';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { ActionFailureCard } from '../components/ActionFailureCard';
 import { AppointmentLocation } from '../components/AppointmentLocation';
 import { classifyActionError, waitsBeforeRetry, type ActionFailure } from '../errors';
-import { useBookAppointment, useClinicTimezone, useSlots, useVisitTypes } from '../hooks';
+import {
+  isOutcomeUnknown,
+  useBookAppointment,
+  useClinicTimezone,
+  useSlots,
+  useVisitTypes,
+} from '../hooks';
 import { openPatientLink } from '../link-account';
 import type { BookableSlot } from '../model/types';
 
@@ -84,6 +90,8 @@ type Step = 'doctor' | 'date' | 'time' | 'reason' | 'confirm';
 const STEP_ORDER: readonly Step[] = ['doctor', 'date', 'time', 'reason', 'confirm'];
 const REASON_MIN = 3;
 const REASON_MAX = 300;
+/** The server's own limit on the note (`patientBookSchema.notes`). */
+const NOTES_MAX = 1000;
 const DATE_STRIP_DAYS = 14;
 
 /**
@@ -147,6 +155,7 @@ export function BookingFlow({ route }: Props) {
    * moment old and somebody else may have taken it.
    */
   const requestedStartsAt = route.params?.startsAt;
+  const requestedHospitalId = route.params?.hospitalId;
   const clinic = useClinicTimezone();
   /** The doctor's hospital zone, once the server's slots have named one (see above). */
   const [hospitalZone, setHospitalZone] = useState<string | null>(null);
@@ -172,6 +181,15 @@ export function BookingFlow({ route }: Props) {
   const [visitTypeId, setVisitTypeId] = useState<string | null>(null);
   const [failure, setFailure] = useState<ActionFailure | null>(null);
   const [discardOpen, setDiscardOpen] = useState(false);
+  /**
+   * The attempts whose answer was lost, so each may have reached the hospital:
+   * leaving must not then claim that nothing was sent. An answer to one
+   * attempt says nothing about another, so the others stay.
+   */
+  const [unanswered, setUnanswered] = useState<readonly number[]>([]);
+  const maybeSent = unanswered.length > 0;
+  /** The request sent last: only an unchanged one is the same attempt (and key). */
+  const lastSent = useRef({ request: '', attempt: 0 });
   /**
    * A 429's wait: Send request stays disabled until it ends (issue #97).
    * Held apart from `failure`, which Back clears.
@@ -206,6 +224,13 @@ export function BookingFlow({ route }: Props) {
   const visitTypes = useVisitTypes();
   /** A second press before the first settles must not send a second request. */
   const inFlight = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   /**
    * Adopt the requested time, but only once the SERVER has said it is
@@ -216,13 +241,20 @@ export function BookingFlow({ route }: Props) {
   const offered = slots.data;
   useEffect(() => {
     if (requestedStartsAt === undefined || offered === undefined) return;
-    const match = offered.find((slot) => slot.startsAt === requestedStartsAt);
-    if (match === undefined) return;
+    const matches = offered.filter(
+      (slot) =>
+        slot.startsAt === requestedStartsAt &&
+        (requestedHospitalId === undefined || slot.hospital.id === requestedHospitalId),
+    );
+    // The same time at two hospitals is two different visits: without the
+    // hospital they tapped, the patient chooses, from the headings here.
+    const [match] = matches;
+    if (match === undefined || matches.length > 1) return;
     setSlotId((current) => (current === null ? match.id : current));
     setSlotStartsAt((current) => (current === null ? match.startsAt : current));
     setSlotHospital((current) => (current === null ? match.hospital.name : current));
     setSlotZone((current) => (current === null ? match.hospital.timezone : current));
-  }, [offered, requestedStartsAt]);
+  }, [offered, requestedHospitalId, requestedStartsAt]);
 
   /**
    * Adopt the doctor's hospital zone for the strip and the day window,
@@ -245,7 +277,15 @@ export function BookingFlow({ route }: Props) {
   }, [offered, zone, requestedStartsAt]);
 
   const stepIndex = STEP_ORDER.indexOf(step);
-  const selectedDoctor = doctors.data?.items.find((item) => item.id === doctorId);
+  const listedDoctor = doctors.data?.items.find((item) => item.id === doctorId);
+  // A doctor opened from a profile may be on a page the search has not
+  // loaded, so their name is read from their own record.
+  const profile = useDoctor(
+    doctorId ?? '',
+    doctorId !== undefined && listedDoctor === undefined && !doctors.isPending,
+  );
+  const doctorName =
+    listedDoctor?.fullName ?? profile.data?.fullName ?? t('booking.confirm.doctorUnnamed');
 
   const goBack = () => {
     setFailure(null);
@@ -262,22 +302,11 @@ export function BookingFlow({ route }: Props) {
     if (inFlight.current) return;
     inFlight.current = true;
     setFailure(null);
-    try {
-      const trimmedNotes = notes.trim();
-      await booking.mutateAsync({
-        doctorId,
-        slotId,
-        startsAt: slotStartsAt,
-        reason: reason.trim(),
-        ...(visitTypeId === null ? {} : { visitTypeId }),
-        // Omitted rather than sent empty. `notes` is optional on
-        // `BookingRequest`, and `notes: ''` is a different statement from
-        // "the patient added nothing" — the clinic would read a blank note
-        // where there is none.
-        ...(trimmedNotes === '' ? {} : { notes: trimmedNotes }),
-      });
+    const finish = () => {
       toast.show(t('booking.submitted.toast'), 'success');
       announce(t('booking.submitted.a11y'));
+      // The patient left while it was being sent: nothing here to close.
+      if (!mounted.current) return;
       // Close the whole booking modal and land on the EXISTING Home tab.
       //
       // `navigate('Tabs', …)` from here used to push a second `Tabs` route
@@ -294,12 +323,55 @@ export function BookingFlow({ route }: Props) {
         screen: 'HomeTab',
         params: { screen: 'HomeRoot', pop: true },
       });
+    };
+    const trimmedNotes = notes.trim();
+    const request = {
+      doctorId,
+      slotId,
+      startsAt: slotStartsAt,
+      reason: reason.trim(),
+      ...(visitTypeId === null ? {} : { visitTypeId }),
+      // Omitted rather than sent empty. `notes` is optional on
+      // `BookingRequest`, and `notes: ''` is a different statement from
+      // "the patient added nothing" — the clinic would read a blank note
+      // where there is none.
+      ...(trimmedNotes === '' ? {} : { notes: trimmedNotes }),
+    };
+    const sent = JSON.stringify(request);
+    if (lastSent.current.request !== sent) {
+      lastSent.current = { request: sent, attempt: lastSent.current.attempt + 1 };
+    }
+    const { attempt } = lastSent.current;
+    try {
+      await booking.mutateAsync(request);
+      finish();
     } catch (error) {
-      const classified = classifyActionError(error);
+      let classified = classifyActionError(error);
+      // An earlier attempt whose answer was lost did go through.
+      if (classified.kind === 'already_applied') {
+        finish();
+        return;
+      }
+      if (!mounted.current) return;
+      const others = unanswered.filter((lost) => lost !== attempt);
+      const earlierLost = others.length > 0;
+      // Turned away before the server looked at the request: this says
+      // nothing about an earlier attempt that was lost, so that stands.
+      if (
+        classified.kind !== 'busy' &&
+        classified.kind !== 'limit_unavailable' &&
+        classified.kind !== 'rate_limited'
+      ) {
+        setUnanswered(isOutcomeUnknown(error) ? [...others, attempt] : others);
+      }
+      // The time may have gone to the patient's own earlier request.
+      if (classified.kind === 'slot_taken' && earlierLost) {
+        classified = { ...classified, messageKey: 'appointment.error.slotTakenUnsure' };
+      }
       setFailure(classified);
       setLimited(waitsBeforeRetry(classified) ? classified : null);
       announce(
-        classified.kind === 'slot_taken'
+        classified.kind === 'slot_taken' && !earlierLost
           ? t('booking.slotTaken.a11y')
           : t(classified.messageKey, classified.messageParams),
       );
@@ -316,7 +388,7 @@ export function BookingFlow({ route }: Props) {
       } else if (classified.kind === 'visit_type') {
         setStep('reason');
       }
-      // insurance, not-linked, offline, busy, rate-limited and generic
+      // insurance, not-linked, offline, in-progress, busy, rate-limited and generic
       // stay on Confirm with everything entered; Send request is the retry
       // (after the wait, for a 429).
     } finally {
@@ -404,6 +476,20 @@ export function BookingFlow({ route }: Props) {
                     }}
                   />
                 ))}
+                {doctors.hasMore ? (
+                  <Button
+                    label={t('discover.loadMore')}
+                    hint={t('discover.loadMore.hint', {
+                      shown: data.items.length,
+                      total: data.totalItems,
+                    })}
+                    tone="secondary"
+                    disabled={doctors.isLoadingMore}
+                    loading={doctors.isLoadingMore}
+                    testID="booking-doctors-load-more"
+                    onPress={doctors.loadMore}
+                  />
+                ) : null}
               </View>
             )}
           </AsyncBoundary>
@@ -463,6 +549,11 @@ export function BookingFlow({ route }: Props) {
           >
             {(data) => (
               <View style={{ rowGap: theme.space[3] }}>
+                {data.every((slot) => isDeviceTimeZone(slot.hospital.timezone)) ? null : (
+                  <Text variant="caption" color="textTertiary" testID="booking-time-zone">
+                    {t('appointment.clinicTime')}
+                  </Text>
+                )}
                 {groupByHospital(data).map((group) => (
                   <View key={group.id} style={{ rowGap: theme.space[2] }}>
                     {/*
@@ -556,23 +647,16 @@ export function BookingFlow({ route }: Props) {
             </View>
           ) : null}
           {/*
-            Optional, and deliberately UNCAPPED.
-
-            `reason` is truncated at 300 because the contract states that
-            limit (`model/types.ts`). The contract states none for `notes`,
-            so a number here would be a client rule that disagrees with the
-            server the day the server picks one — the argument M-06 makes
-            about the edit window, applied to a length. An over-long note
-            fails at submit, where `action-recovery` already keeps what was
-            typed.
+            Optional, and capped where the server caps it: a longer note is
+            refused at submit with nothing that names the field.
           */}
           <Input
             label={t('booking.notes.label')}
             testID="booking-notes"
             value={notes}
-            onChangeText={setNotes}
+            onChangeText={(value) => setNotes(value.slice(0, NOTES_MAX))}
             multiline
-            hint={t('booking.notes.hint')}
+            hint={t('booking.notes.hint', { used: notes.length, max: NOTES_MAX })}
           />
           <Button
             label={t('booking.reason.next')}
@@ -594,7 +678,9 @@ export function BookingFlow({ route }: Props) {
             <Text variant="label" color="textTertiary">
               {t('booking.confirm.doctor')}
             </Text>
-            <Text variant="body">{selectedDoctor?.fullName ?? doctorId}</Text>
+            <Text variant="body" testID="booking-confirm-doctor">
+              {doctorName}
+            </Text>
             {slotHospital === null ? null : (
               <>
                 <Divider />
@@ -621,6 +707,11 @@ export function BookingFlow({ route }: Props) {
             <Text variant="body">
               {slotStartsAt === null ? '' : formatDateTime(slotStartsAt, slotZone ?? zone)}
             </Text>
+            {isDeviceTimeZone(slotZone ?? zone) ? null : (
+              <Text variant="caption" color="textTertiary" testID="booking-confirm-zone">
+                {t('appointment.clinicTime')}
+              </Text>
+            )}
             <Divider />
             <Text variant="label" color="textTertiary">
               {t('booking.confirm.reason')}
@@ -680,7 +771,11 @@ export function BookingFlow({ route }: Props) {
         visible={discardOpen}
         testID="booking-discard"
         title={t('booking.discard.title')}
-        detail={t('booking.discard.detail')}
+        detail={t(
+          maybeSent || booking.isPending
+            ? 'booking.discard.detailUnsure'
+            : 'booking.discard.detail',
+        )}
         confirmLabel={t('booking.discard.confirm')}
         tone="destructive"
         cancelLabel={t('booking.discard.cancel')}
