@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render } from '@testing-library/react-native';
+import { fetch as streamingFetch } from 'expo/fetch';
 import { AppState, Text, type AppStateStatus } from 'react-native';
 
 import { apiClient } from '@/api/client';
+import { normalizeNetworkError } from '@/api/errors';
 import { createInMemorySecureStore } from '@/storage/secure-store';
 
 import { sessionLockPolicy } from './lock-policy';
@@ -10,6 +12,8 @@ import type { AuthService, SignInResult } from './model/types';
 import { SessionProvider, useSession } from './SessionProvider';
 import { createTokenStorage } from './storage';
 import { UserActivityCapture } from './user-activity';
+
+jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 
 /**
  * The 60-minute idle limit in the app itself, open or in the background
@@ -34,13 +38,14 @@ async function pass(ms: number) {
   });
 }
 
-async function open() {
+async function open({ offline = false } = {}) {
   const listeners = new Set<(state: AppStateStatus) => void>();
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
     listeners.add(listener);
     return { remove: () => listeners.delete(listener) };
   });
   const refresh = jest.fn(() => Promise.resolve(SIGNED_IN));
+  if (offline) refresh.mockRejectedValueOnce(normalizeNetworkError());
   const reportActivity = jest.fn<Promise<void>, [number]>(() => Promise.resolve());
   const logout = jest.fn(() => Promise.resolve());
   const storage = createTokenStorage(createInMemorySecureStore());
@@ -64,13 +69,18 @@ async function open() {
     </QueryClientProvider>,
   );
   await pass(0);
-  expect(session.state.status).toBe('authenticated');
+  expect(session.state.status).toBe(offline ? 'unconfirmed' : 'authenticated');
 
   return {
     refresh,
     reportActivity,
     storage,
     state: () => session.state,
+    restore: () =>
+      act(async () => {
+        await session.retryRestore();
+        await jest.advanceTimersByTimeAsync(0);
+      }),
     /** A touch anywhere: seen on its way down, and never taken. */
     touch: () => {
       const capture = view.getByTestId('user-activity-capture').props as {
@@ -118,7 +128,7 @@ it('ends a session left open and untouched for 60 minutes, and not before', asyn
   expect(await app.storage.readRefreshToken()).toBeNull();
 });
 
-it('keeps a session in use, and tells the server at most once a minute', async () => {
+it('keeps a session in use, and tells the server about once a minute', async () => {
   const app = await open();
 
   for (let spent = 0; spent < 120 * MINUTE; spent += 20_000) {
@@ -194,15 +204,42 @@ it('counts coming back as use', async () => {
   expect(app.state().status).toBe('authenticated');
 });
 
+it('does not count a session that restored itself, and says how long it was unused', async () => {
+  const app = await open({ offline: true });
+  await pass(59.5 * MINUTE);
+  await app.restore();
+  expect(app.reportActivity.mock.calls).toEqual([[59.5 * 60]]);
+
+  // Use right after it is told at once, not a minute later.
+  await pass(10_000);
+  app.touch();
+  expect(app.reportActivity.mock.calls.slice(1)).toEqual([[0]]);
+  await pass(MINUTE);
+  expect(app.state().status).toBe('authenticated');
+});
+
+const refusedAsLocked = () =>
+  new Response(JSON.stringify({ message: 'Session locked', code: 'session_locked' }), {
+    status: 401,
+    headers: { 'content-type': 'application/json' },
+  });
+
+it('ends the session when a stream is refused for it', async () => {
+  const app = await open();
+  (streamingFetch as unknown as jest.Mock).mockResolvedValue(refusedAsLocked());
+  await act(async () => {
+    await expect(apiClient.openStream('ai/chat', {}, {})).rejects.toMatchObject({
+      code: 'session_locked',
+    });
+    await jest.advanceTimersByTimeAsync(0);
+  });
+  expect(app.state()).toMatchObject(LOCKED);
+});
+
 it('ends the session when the server says it went unused, without a refresh', async () => {
   const app = await open();
   const refreshes = app.refresh.mock.calls.length;
-  jest.spyOn(global, 'fetch').mockResolvedValue(
-    new Response(JSON.stringify({ message: 'Session locked', code: 'session_locked' }), {
-      status: 401,
-      headers: { 'content-type': 'application/json' },
-    }),
-  );
+  jest.spyOn(global, 'fetch').mockResolvedValue(refusedAsLocked());
 
   await act(async () => {
     await expect(apiClient.get('me/sessions')).rejects.toMatchObject({ code: 'session_locked' });

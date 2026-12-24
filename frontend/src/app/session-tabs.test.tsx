@@ -546,7 +546,7 @@ describe('the 60-minute limit', () => {
     expect(tab.auth.status).toBe('locked');
   });
 
-  it('keeps a session in use open on both sides, telling the server once a minute at most', async () => {
+  it('keeps a session in use open on both sides, telling the server about once a minute', async () => {
     const tab = await openTab();
     const idle = await openTab();
     await tab.signIn('dr-a');
@@ -607,6 +607,43 @@ describe('the 60-minute limit', () => {
     await tab.unlock();
     expect(tab.auth.status).toBe('authenticated');
     await expect(read(tab)).resolves.toBeDefined();
+  });
+
+  it('tells the server at once of use that follows a reload near the limit', async () => {
+    let tab = await openTab();
+    await tab.signIn('dr-a');
+    await pass(59 * MINUTE + 40_000);
+    tab = await reload(tab);
+    await pass(10_000);
+    const from = sent.length;
+    await tab.type();
+    expect(routesSince(from)).toContain(ACTIVITY);
+    await pass(MINUTE);
+    await expect(read(tab)).resolves.toBeDefined();
+    expect(tab.auth.status).toBe('authenticated');
+  });
+
+  it('a tab the server refuses does not lock one that is in use', async () => {
+    const idle = await openTab();
+    await idle.signIn('dr-a');
+    const tab = await openTab();
+    used.set('session-1', Date.now() - SERVER_LIMIT);
+    await expect(read(idle)).rejects.toMatchObject({ code: 'session_locked' });
+    drainStorageEvents();
+    expect(idle.auth.status).toBe('locked');
+    expect(tab.auth.status).toBe('authenticated');
+    // The server decides for each: unused as well, this one is refused too.
+    await expect(read(tab)).rejects.toMatchObject({ code: 'session_locked' });
+    expect(tab.auth.status).toBe('locked');
+  });
+
+  it('locks within a minute of waking, whatever the browser announces', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    unreachable.add('*');
+    sleep(2 * SERVER_LIMIT);
+    await pass(MINUTE);
+    expect(tab.auth.status).toBe('locked');
   });
 
   /** The computer sleeps: the time of day moves on, the timers do not. */

@@ -918,6 +918,7 @@ export function SessionProvider({
     };
 
     let reported: number | null = null;
+    /** When the use last reported was, not when it was reported. */
     let reportedAt = Number.NEGATIVE_INFINITY;
     /** Ends a session left open and unused; tells the server of one in use. */
     const endUnused = () => {
@@ -937,7 +938,7 @@ export function SessionProvider({
       // Touching the biometric lock screen is not yet the patient.
       if (lockedRef.current || usedAt === reported) return;
       reported = usedAt;
-      reportedAt = Date.now();
+      reportedAt = usedAt;
       authService.reportActivity(Math.max(0, Math.floor(idleMs / 1_000))).catch(() => {
         // Not heard: the next check says it again.
         if (reported === usedAt) reported = null;

@@ -534,17 +534,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // The server's idle limit, reached before this browser's own: storage was
   // cleared, or what the user did never got through. An answer to something
   // sent before the last unlock is about the lock that has since been opened.
-  // Nor does a tab already on its lock screen lock the others once more: they
-  // may have been opened since.
+  // It locks this tab only. Another one may be in use, even in a newer session
+  // of the same account; if it is not, the server refuses it just the same.
   useEffect(() => {
     if (status !== 'authenticated') return;
     apiClient.setSessionLockedHandler((sentAt) => {
-      if (sentAt >= unlockedAtRef.current) lock();
+      if (sentAt >= unlockedAtRef.current) lockTab();
     });
     return () => {
       apiClient.setSessionLockedHandler(null);
     };
-  }, [status, lock]);
+  }, [status, lockTab]);
 
   const unlock = useCallback(
     async (password: string) => {
@@ -622,8 +622,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Only armed while authenticated. Activity in any tab counts for all of them:
   // each writes down when it was last used, and a tab whose own countdown runs
   // out looks there before it locks, however late a background timer fires.
-  // The server keeps the same limit. It hears of what the user did here, at
-  // most once a minute and only when there was something: a tab nobody uses
+  // The server keeps the same limit. It hears of what the user did here,
+  // about once a minute and only when there was something: a tab nobody uses
   // sends nothing, so polling cannot keep a session open.
   useEffect(() => {
     if (status !== 'authenticated') return;
@@ -657,20 +657,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
 
     let reported: number | null = unknown ? lastTick : null;
+    /** When the use last reported was, not when it was reported. */
     let reportedAt = Number.NEGATIVE_INFINITY;
     const report = () => {
       const about = lastTick;
       if (reported === about) return;
       const before = reported;
       reported = about;
-      reportedAt = performance.now();
+      reportedAt = about;
       authService.reportActivity(Math.floor(idleHere() / 1_000)).catch(() => {
         // Not heard: the next minute says it again.
         if (reported === about) reported = before;
       });
     };
     report();
-    const reporter = window.setInterval(report, sessionPolicy.activityReportMs);
+    const reporter = window.setInterval(() => {
+      report();
+      // The countdown stands still while the computer sleeps; this looks at
+      // the time of day within a minute of it waking.
+      check();
+    }, sessionPolicy.activityReportMs);
 
     const onActivity = () => {
       // No timer runs while the computer sleeps, so whoever wakes it may get
@@ -701,7 +707,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ACTIVITY_EVENTS.forEach((event) =>
       window.addEventListener(event, onActivity, { passive: true }),
     );
-    // For the same reason, looked at again whenever the page comes back.
+    // For the same reason, looked at again as soon as the page comes back.
     window.addEventListener('focus', check);
     window.addEventListener('pageshow', check);
     document.addEventListener('visibilitychange', check);

@@ -426,7 +426,7 @@ live access token, so the time spent in the background is graded:
 **The second threshold counts time unused, not only time away.** An app left open
 and untouched for 60 minutes ends its session too (owner decision 2026-12-24,
 `user-activity.tsx`). The server keeps the same limit: the app reports use to
-`POST /me/sessions/activity`, once a minute at most, and a 401 `session_locked`
+`POST /me/sessions/activity`, about once a minute, and a 401 `session_locked`
 ends the session.
 
 A single aggressive timeout is a gate patients defeat by never backgrounding the

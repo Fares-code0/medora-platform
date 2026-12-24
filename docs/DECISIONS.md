@@ -717,7 +717,7 @@ These are not part of the retention slice but are retention questions and are es
 - **Web.** Locks at the same limit and keeps the session behind the lock screen. A reload goes on counting.
 - **Patient app.** Has no lock screen that keeps a session (`patient-app/docs/ARCHITECTURE.md`), so the session ends and the patient signs in again. `EXPO_PUBLIC_REAUTH_MINUTES` is 60.
 - **"Remember me"** still sets how long a sign-in survives (30 days or 12 hours). It has no effect on the idle limit.
-- **Order of release.** A client from before this change reports no use and does not know `session_locked`: once the server enforces the limit, such a client is refused 60 minutes after its last sign-in, however much it is used. Release the web client before the server, and ship the app build (or raise the minimum app version) before it too. The new clients work against the old server.
+- **Order of release.** A client from before this change reports no use and does not know `session_locked`: once the server enforces the limit, such a client is refused 60 minutes after its last sign-in, however much it is used. Release the web client before the server, and ship the app build (or raise the minimum app version) before it too. The new clients work against the old server. A web tab that is already open keeps the old client until it is reloaded, so leave time between the two releases or ask users to reload.
 - **Not decided:** whether an administrator may change the limit. `security.sessionTimeoutMinutes` is still stored and still drives nothing; its default is now 60, and values already stored are left as they are.
 
 #### Supplied by the project owner (2026-08-12)
