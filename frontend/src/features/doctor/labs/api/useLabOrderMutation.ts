@@ -25,12 +25,17 @@ import { labKeys } from './useLabTestsQuery';
  *
  * The idempotency keys live with this hook, so with the form that calls it: a
  * retry from the same form reuses them, and a newly opened form orders anew.
+ *
+ * `networkMode: 'always'`: the default holds an order pressed while offline and
+ * sends it on reconnection, by when the form may be gone and the order made
+ * again from a new one.
  */
 export function useOrderLabsMutation() {
   const queryClient = useQueryClient();
   const [keyFor] = useState(createLabOrderKeys);
 
   return useMutation<readonly LabTest[], Error, OrderableLabRequest>({
+    networkMode: 'always',
     mutationFn: (request) => labService.orderLabs(request, keyFor),
     onSuccess: (created) => {
       for (const test of created) queryClient.setQueryData(labKeys.detail(test.id), test);

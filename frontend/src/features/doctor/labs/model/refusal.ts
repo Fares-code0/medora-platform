@@ -39,16 +39,21 @@ const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(
 export interface LabOrderFailure {
   readonly title: string;
   readonly message: string;
-  /** Some of the order was, or may have been, placed. */
-  readonly mayBePlaced: boolean;
+  /** Tests the server has confirmed, in this attempt or an earlier one. */
+  readonly placed: readonly string[];
   /** Tests that may have been placed without the server confirming it. */
   readonly unconfirmed: readonly string[];
 }
 
-/** What the earlier attempts from the same form left open. */
-export type EarlierAttempts = Pick<LabOrderFailure, 'mayBePlaced' | 'unconfirmed'>;
+/** What the earlier attempts from the same form placed, or left open. */
+export type EarlierAttempts = Pick<LabOrderFailure, 'placed' | 'unconfirmed'>;
 
-export const NO_EARLIER_ATTEMPT: EarlierAttempts = { mayBePlaced: false, unconfirmed: [] };
+export const NO_EARLIER_ATTEMPT: EarlierAttempts = { placed: [], unconfirmed: [] };
+
+/** Whether ordering the same tests again, as a new order, could repeat one. */
+export function mayBePlaced({ placed, unconfirmed }: EarlierAttempts): boolean {
+  return placed.length > 0 || unconfirmed.length > 0;
+}
 
 function inProgress(error: unknown): boolean {
   return isApiError(error) && error.code === 'idempotency_request_in_progress';
@@ -72,73 +77,64 @@ function orderUnconfirmed(error: unknown): boolean {
 
 /**
  * What a failed order means: never "not placed" where that is not known. Nor
- * for a test an `earlier` attempt from the same form left open: a refused
- * retry (a rate limit, an ended session) says nothing about that attempt.
- * `tests` are the names in the order they were sent.
+ * does it forget what an `earlier` attempt from the same form placed or left
+ * open: a refused retry (a rate limit, an ended session) says nothing about
+ * that attempt. `tests` are the names in the order they were sent.
  */
 export function orderFailureOf(
   error: Error,
   tests: readonly string[],
   earlier: EarlierAttempts = NO_EARLIER_ATTEMPT,
 ): LabOrderFailure {
-  if (error instanceof PartialLabOrderError) {
-    const { placed, failed, notSent, reason } = error;
-    const unconfirmed = earlier.unconfirmed.filter((test) => !placed.includes(test));
-    if ((orderUnconfirmed(reason) || inProgress(reason)) && !unconfirmed.includes(failed)) {
-      unconfirmed.push(failed);
-    }
-    const unsent = notSent.filter((test) => !unconfirmed.includes(test));
-    const lines = [
-      say('lab.order.partial.placed', { tests: placed.join(', ') }),
-      ...(unconfirmed.length === 0
-        ? []
-        : [say('lab.order.partial.unconfirmed', { tests: unconfirmed.join(', ') })]),
-      ...(unconfirmed.includes(failed)
-        ? []
-        : [
-            say('lab.order.partial.refused', {
-              tests: failed,
-              reason: reason instanceof Error ? refusalOf(reason) : '',
-            }),
-          ]),
-      ...(unsent.length === 0
-        ? []
-        : [say('lab.order.partial.notSent', { tests: unsent.join(', ') })]),
-      say('lab.order.partial.retry'),
-    ];
+  // Not a partial failure: nothing went through before the first test failed.
+  const partial = error instanceof PartialLabOrderError ? error : null;
+  const failed = partial === null ? tests[0] : partial.failed;
+  const notSent = partial === null ? tests.slice(1) : partial.notSent;
+  const reason = partial === null ? error : partial.reason;
+  const waiting = inProgress(reason);
+  const open = waiting || orderUnconfirmed(reason);
+
+  const placed = [...new Set([...earlier.placed, ...(partial?.placed ?? [])])];
+  const unconfirmed = [
+    ...new Set([...earlier.unconfirmed, ...(open && failed !== undefined ? [failed] : [])]),
+  ].filter((test) => !placed.includes(test));
+  const known = [...placed, ...unconfirmed];
+
+  if (open && placed.length === 0 && known.every((test) => test === failed)) {
     return {
-      title: say('lab.order.partial.title'),
-      message: lines.join(' '),
-      mayBePlaced: true,
+      title: say(waiting ? 'lab.order.inProgress.title' : 'ui.refusal.unknownTitle'),
+      message: say(waiting ? 'lab.order.inProgress.body' : 'lab.order.unknown'),
+      placed,
       unconfirmed,
     };
   }
-  // Nothing before it was placed, so it was the first test that failed.
-  const [first] = tests;
-  const open =
-    first === undefined || earlier.unconfirmed.includes(first)
-      ? earlier.unconfirmed
-      : [...earlier.unconfirmed, first];
-  if (inProgress(error)) {
-    return {
-      title: say('lab.order.inProgress.title'),
-      message: say('lab.order.inProgress.body'),
-      mayBePlaced: true,
-      unconfirmed: open,
-    };
+  const refusal = reason instanceof Error ? refusalOf(reason) : '';
+  if (known.length === 0) {
+    return { title: say('lab.order.refused'), message: refusal, placed, unconfirmed };
   }
-  if (orderUnconfirmed(error)) {
-    return {
-      title: say('ui.refusal.unknownTitle'),
-      message: say('lab.order.unknown'),
-      mayBePlaced: true,
-      unconfirmed: open,
-    };
+
+  const lines: string[] = [];
+  const list = (key: MessageKey, names: readonly string[]) => {
+    if (names.length > 0) lines.push(say(key, { tests: names.join(', ') }));
+  };
+  list('lab.order.partial.placed', placed);
+  list('lab.order.partial.unconfirmed', unconfirmed);
+  if (!open) {
+    lines.push(
+      failed === undefined || known.includes(failed)
+        ? say('lab.order.partial.lastRefused', { reason: refusal })
+        : say('lab.order.partial.refused', { tests: failed, reason: refusal }),
+    );
   }
+  list(
+    'lab.order.partial.notSent',
+    notSent.filter((test) => !known.includes(test)),
+  );
+  lines.push(say('lab.order.partial.retry'));
   return {
-    title: say(earlier.mayBePlaced ? 'ui.refusal.unknownTitle' : 'lab.order.refused'),
-    message: refusalOf(error),
-    mayBePlaced: earlier.mayBePlaced,
-    unconfirmed: earlier.unconfirmed,
+    title: say(placed.length > 0 ? 'lab.order.partial.title' : 'ui.refusal.unknownTitle'),
+    message: lines.join(' '),
+    placed,
+    unconfirmed,
   };
 }

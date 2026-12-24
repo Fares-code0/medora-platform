@@ -1433,6 +1433,7 @@ export const en = {
   'lab.order.partial.placed': 'Placed: {tests}.',
   'lab.order.partial.unconfirmed': 'Not confirmed: {tests}.',
   'lab.order.partial.refused': 'Not placed: {tests}. {reason}',
+  'lab.order.partial.lastRefused': 'The latest attempt was refused. {reason}',
   'lab.order.partial.notSent': 'Not sent: {tests}.',
   'lab.order.partial.retry':
     'Placing the order again will not repeat a test that was already placed. Before you change the patient, priority, department or indication, remove the tests already placed.',

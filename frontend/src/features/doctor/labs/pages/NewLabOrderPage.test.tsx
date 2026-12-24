@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -240,6 +240,68 @@ describe('ordering a lab', () => {
     expect(alert).toHaveTextContent('Placed: Blood Count.');
     expect(alert).toHaveTextContent('Not confirmed: Lipid Panel.');
     expect(alert).not.toHaveTextContent(/Not placed|Nothing was changed/);
+  });
+
+  it('still names what was placed when the retry is refused at its first test', async () => {
+    const orders = api((request, code, attempt) => {
+      if (attempt > 1) return json({ code: 'rate_limited', retryAfterSeconds: 30 }, 429);
+      return code === LIPID ? lost() : placed(request);
+    });
+    const user = userEvent.setup();
+    await openForm(user, [CBC, LIPID]);
+    pressTwice();
+    await screen.findByRole('alert');
+    await ready();
+    pressTwice();
+
+    await screen.findByText(/Too many attempts/);
+    await ready();
+    await user.type(screen.getByLabelText(/Clinical indication/), ' and pallor');
+    const alert = screen.getByRole('alert');
+    expect(orders()).toHaveLength(3);
+    expect(alert).toHaveTextContent('Only part of this order is confirmed');
+    expect(alert).toHaveTextContent('Placed: Blood Count.');
+    expect(alert).toHaveTextContent('Not confirmed: Lipid Panel.');
+    expect(alert).toHaveTextContent(/remove the tests already placed/);
+  });
+
+  it('gives the reason when the retry of an unconfirmed test is refused', async () => {
+    api((request, code, attempt) => {
+      if (code !== LIPID) return placed(request);
+      return attempt === 1 ? lost() : conflict('test_withdrawn');
+    });
+    await openForm(userEvent.setup(), [CBC, LIPID]);
+    pressTwice();
+    await screen.findByRole('alert');
+    await ready();
+    pressTwice();
+
+    expect(await screen.findByText(/Server: test_withdrawn/)).toBeInTheDocument();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Placed: Blood Count.');
+    expect(alert).toHaveTextContent('Not confirmed: Lipid Panel.');
+    expect(alert).toHaveTextContent('The latest attempt was refused.');
+  });
+
+  it('does not hold an order pressed while offline and send it later', async () => {
+    const orders = api(() => {
+      throw new TypeError('Failed to fetch');
+    });
+    const view = await openForm(userEvent.setup(), [CBC]);
+    onlineManager.setOnline(false);
+    try {
+      pressTwice();
+      expect(await screen.findByRole('alert')).toHaveTextContent('The outcome is not known');
+      expect(orders()).toHaveLength(1);
+      view.unmount();
+      await act(async () => {
+        onlineManager.setOnline(true);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      });
+      expect(orders()).toHaveLength(1);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it('keeps saying what was placed while the order is edited', async () => {

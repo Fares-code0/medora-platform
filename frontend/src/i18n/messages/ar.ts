@@ -1507,6 +1507,7 @@ export const ar: Messages = {
   'lab.order.partial.placed': 'قُدِّم: {tests}.',
   'lab.order.partial.unconfirmed': 'لم يتأكد: {tests}.',
   'lab.order.partial.refused': 'لم يُقدَّم: {tests}. {reason}',
+  'lab.order.partial.lastRefused': 'رُفضت المحاولة الأخيرة. {reason}',
   'lab.order.partial.notSent': 'لم يُرسَل: {tests}.',
   'lab.order.partial.retry':
     'لن يؤدي تقديم الطلب مرة أخرى إلى تكرار فحص سبق تقديمه. قبل تغيير المريض أو الأولوية أو القسم أو الدواعي السريرية، أزل الفحوصات التي قُدِّمت بالفعل.',

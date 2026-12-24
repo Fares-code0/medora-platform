@@ -35,6 +35,7 @@ import {
   type OrderStepId,
 } from '../model/ordering';
 import {
+  mayBePlaced,
   NO_EARLIER_ATTEMPT,
   orderFailureOf,
   type EarlierAttempts,
@@ -95,7 +96,7 @@ export function NewLabOrderPage() {
     setDraft((previous) => ({ ...previous, ...patch }));
     // An edited order is a new one, so the notice of what an attempt has, or
     // may have, placed stays: the tests it names would be ordered again.
-    setSubmitError((previous) => (previous?.mayBePlaced === true ? previous : null));
+    setSubmitError((previous) => (previous !== null && mayBePlaced(previous) ? previous : null));
   }, []);
 
   const goTo = useCallback((next: OrderStepId) => {
