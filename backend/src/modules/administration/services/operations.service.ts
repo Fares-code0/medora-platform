@@ -31,6 +31,7 @@ import { Injectable } from '@nestjs/common';
 import { AppException } from '../../../common/errors/app.exception';
 import { WaitingStatus } from '../../../generated/prisma/enums';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
+import { type AuditMetadata, MandatoryAuditWriter } from '../../../shared/audit';
 import { AdminScopeService, HospitalOperationalAccess, TenantContextResolver } from '../../../shared/authz';
 import { isUniqueViolation, runAsSystem } from '../../../shared/database';
 import { maskMrn } from '../../../shared/phi';
@@ -60,6 +61,7 @@ import type {
 } from '../dto/administration.schema';
 import {
   OperationsRepository,
+  type AuditWithin,
   type QueueRow,
   type WaitingRow,
 } from '../repositories/operations.repository';
@@ -107,6 +109,7 @@ export class OperationsService {
     private readonly tenants: TenantContextResolver,
     private readonly access: HospitalOperationalAccess,
     private readonly scopes: AdminScopeService,
+    private readonly audit: MandatoryAuditWriter,
   ) {}
 
   /**
@@ -346,7 +349,11 @@ export class OperationsService {
 
     if (entry === null) throw AppException.notFound('Queue entry not found');
 
-    await this.operations.removeFromQueue(id, hospitalId);
+    await this.operations.removeFromQueue(
+      id,
+      hospitalId,
+      this.recordMove(user, 'hospital.queue_entry_advanced', hospitalId, 'queue_entry', id),
+    );
   }
 
   /**
@@ -367,7 +374,14 @@ export class OperationsService {
       throw AppException.validation({ roomId: ['No such room'] }, 'No such room');
     }
 
-    const row = await this.operations.assignRoom(id, roomId, hospitalId);
+    const row = await this.operations.assignRoom(id, roomId, hospitalId, async (tx, previousRoomId) => {
+      // The room the entry already had is not a change.
+      if (previousRoomId === roomId) return;
+      await this.recordMove(user, 'hospital.queue_entry_room_assigned', hospitalId, 'queue_entry', id, {
+        previous: previousRoomId,
+        next: roomId,
+      })(tx);
+    });
 
     if (row === null) throw AppException.notFound('Queue entry not found');
 
@@ -375,9 +389,14 @@ export class OperationsService {
   }
 
   async removeFromQueue(user: AuthenticatedUser, id: string): Promise<void> {
-    if ((await this.operations.removeFromQueue(id, await this.hospitalOf(user))) === 0) {
-      throw AppException.notFound('Queue entry not found');
-    }
+    const hospitalId = await this.hospitalOf(user);
+    const removed = await this.operations.removeFromQueue(
+      id,
+      hospitalId,
+      this.recordMove(user, 'hospital.queue_entry_removed', hospitalId, 'queue_entry', id),
+    );
+
+    if (removed === 0) throw AppException.notFound('Queue entry not found');
   }
 
   async waitingRoom(user: AuthenticatedUser, now: Date = new Date()) {
@@ -403,7 +422,20 @@ export class OperationsService {
       );
     }
 
-    const moved = await this.operations.transitionWaiting(id, expected, target, hospitalId);
+    const moved = await this.operations.transitionWaiting(
+      id,
+      expected,
+      target,
+      hospitalId,
+      this.recordMove(
+        user,
+        action === 'call' ? 'hospital.waiting_room_entry_called' : 'hospital.waiting_room_entry_seated',
+        hospitalId,
+        'waiting_room_entry',
+        id,
+        { previous: WAITING_STATUS_TO_WIRE[expected], next: WAITING_STATUS_TO_WIRE[target] },
+      ),
+    );
 
     // Zero means another operator moved the row between the read and the
     // write: the same 409, reached by the compare-and-set rather than by
@@ -418,6 +450,32 @@ export class OperationsService {
     const updated = await this.operations.waitingEntry(id, hospitalId);
 
     return toWaitingView(updated ?? entry, now);
+  }
+
+  /**
+   * The ledger row of a queue or waiting-room change, written on the change's
+   * own transaction by the throwing writer: neither commits without the
+   * other, and a failed audit write answers 503 with nothing changed. The
+   * actor is the authenticated session's. Ids, statuses and rooms only, never
+   * the patient's name or MRN.
+   */
+  private recordMove(
+    actor: AuthenticatedUser,
+    action: string,
+    hospitalId: string,
+    entityType: 'queue_entry' | 'waiting_room_entry',
+    entityId: string,
+    metadata: AuditMetadata = {},
+  ): AuditWithin {
+    return (tx) =>
+      this.audit.recordIn(tx, {
+        action,
+        actor: { userId: actor.id, role: actor.role, sessionId: actor.sessionId },
+        entityType,
+        entityId,
+        hospitalId,
+        metadata,
+      });
   }
 
   /* ── M23.5 — announcements, policies, templates ────────────── */
