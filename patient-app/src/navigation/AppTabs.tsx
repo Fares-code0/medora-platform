@@ -370,26 +370,10 @@ export function AppTabs() {
           // Leaving a tab pops its stack back to the root, so coming back
           // to it shows its root screen and not whatever was left open
           // (the assistant, a doctor, a settings page). Navigation inside
-          // the active tab is untouched: the pop runs only on blur. The
-          // drafts a patient had typed live in `drafts/draft-store.ts`,
-          // in memory, so they survive the pop.
-          //
-          // Not the navigator's own `popToTopOnBlur`: that pops when the
-          // tab transition ends, without looking at where the patient is
-          // by then. Leaving Home and opening the assistant at once had
-          // the late pop close the chat it had just opened.
+          // the active tab is untouched: the pop runs only when the tab
+          // changes (`usePopTabOnLeave`). The drafts a patient had typed
+          // live in `drafts/draft-store.ts`, in memory, so they survive it.
           screenOptions={{ headerShown: false }}
-          screenListeners={({ navigation, route }) => ({
-            blur: () => {
-              const { index, routes } = navigation.getState();
-              const left = routes.findIndex(({ key }) => key === route.key);
-              const stack = routes[left]?.state;
-              if (left === index || stack?.type !== 'stack' || stack.key === undefined) return;
-              if (stack.routes.length > 1) {
-                navigation.dispatch({ ...StackActions.popToTop(), target: stack.key });
-              }
-            },
-          })}
         >
           {/* No tab `initialParams`: the tab bar and FAB would re-push stale nested params. */}
           <Tabs.Screen
@@ -466,6 +450,29 @@ export function AppTabs() {
  * (`undefined` for a stack's initial screen), and the tab navigation the
  * assistant button navigates with.
  */
+/**
+ * Returns a tab to its root screen as soon as another tab replaces it.
+ *
+ * Not the navigator's own `popToTopOnBlur`: that pops when the tab transition
+ * ends, without looking at where the patient is by then. Leaving Home and
+ * opening the assistant at once had the late pop close the chat it had just
+ * opened. Not the screens' `blur` event either: a full-screen modal such as
+ * booking blurs the tab first, so a tab changed underneath it has no blur left
+ * to give.
+ */
+function usePopTabOnLeave({ state, navigation }: Pick<BottomTabBarProps, 'state' | 'navigation'>) {
+  const current = state.routes[state.index]?.key;
+  const shown = useRef(current);
+
+  useEffect(() => {
+    if (shown.current === current) return;
+    const left = navigation.getState().routes.find(({ key }) => key === shown.current)?.state;
+    shown.current = current;
+    if (left?.type !== 'stack' || left.key === undefined || left.routes.length < 2) return;
+    navigation.dispatch({ ...StackActions.popToTop(), target: left.key });
+  }, [current, navigation]);
+}
+
 function ShellTabBar({
   onFocusedScreen,
   navigationRef,
@@ -480,6 +487,8 @@ function ShellTabBar({
   useEffect(() => {
     navigationRef.current = props.navigation;
   }, [navigationRef, props.navigation]);
+
+  usePopTabOnLeave(props);
 
   useEffect(() => {
     onFocusedScreen(focused);

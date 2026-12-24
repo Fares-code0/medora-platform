@@ -368,6 +368,13 @@ export class ApiClient {
     // In the same synchronous step as the headers below, so it names the
     // session whose token the request carries.
     const sentGeneration = this.sessionGeneration;
+    // An answer to a session that has ended belongs to nobody on the screen
+    // now: a late success would be announced on the sign-in screen, or to the
+    // next patient. It ends as a cancelled request. Sign-in, refresh and
+    // sign-out calls are what moves the generation, so theirs always arrive.
+    const hadToken = this.accessToken !== null;
+    const outlived = () =>
+      hadToken && sentGeneration !== this.sessionGeneration && !isAuthPath(path);
     let response: Response;
     try {
       response = await fetch(url, {
@@ -378,7 +385,7 @@ export class ApiClient {
       });
     } catch {
       if (timedOut) throw normalizeTimeoutError();
-      if (options.signal?.aborted) throw normalizeCancellationError();
+      if (options.signal?.aborted || outlived()) throw normalizeCancellationError();
       throw normalizeNetworkError();
     } finally {
       clearTimeout(timer);
@@ -389,9 +396,11 @@ export class ApiClient {
     // client whose every call is failing — which is one of the states a
     // forced upgrade exists to rescue.
     this.notifyResponse(response.headers);
+    if (outlived()) throw normalizeCancellationError();
 
     if (!response.ok) {
       const error = await normalizeHttpError(response);
+      if (outlived()) throw normalizeCancellationError();
 
       // Never in answer to the refresh call itself: its 401 means the
       // refresh token is spent, and `refreshOnce` would hand that request
@@ -436,7 +445,9 @@ export class ApiClient {
     if (response.status === 204) {
       return undefined as T;
     }
-    return readJsonBody<T>(response, path);
+    const parsed = await readJsonBody<T>(response, path);
+    if (outlived()) throw normalizeCancellationError();
+    return parsed;
   }
 
   /**
@@ -482,6 +493,11 @@ export class ApiClient {
 /** `auth/refresh`, however the caller spelled the leading slash. */
 function isRefreshPath(path: string): boolean {
   return path.replace(/^\/+/, '').split('?')[0] === 'auth/refresh';
+}
+
+/** The calls that start, renew or end a session rather than belong to one. */
+function isAuthPath(path: string): boolean {
+  return path.replace(/^\/+/, '').startsWith('auth/');
 }
 
 export const apiClient = new ApiClient(env.apiBaseUrl);
