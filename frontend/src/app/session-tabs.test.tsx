@@ -816,6 +816,24 @@ describe('a sign-out the server did not confirm', () => {
     expect((await reload(tab)).auth.status).toBe('authenticated');
   });
 
+  it('leaves alone the cookie of an account signed in from another tab during a retry', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    const other = await openTab();
+    failing.add('POST /auth/logout');
+    await tab.signOut();
+    failing.clear();
+    hold('POST /auth/refresh');
+    window.dispatchEvent(new Event('online'));
+    await pass(50);
+    await other.signIn('dr-b');
+    await unhold('POST /auth/refresh')();
+    await pass(MINUTE);
+
+    expect(userOf(cookie)).toBe('dr-b');
+    expect((await reload(other)).auth.user?.id).toBe('dr-b');
+  });
+
   it('gives way to an account the browser has been signed in to since', async () => {
     const tab = await openTab();
     await tab.signIn('dr-b');
@@ -1003,6 +1021,40 @@ describe('where the browser has Web Locks', () => {
     expect(userOf(cookie)).toBe('dr-b');
     expect((await reload(second)).auth.user?.id).toBe('dr-b');
   });
+
+  it.each(['dr-a', 'dr-b'])(
+    'a retry between the sign-in of %s and the release of the lock leaves it alone',
+    async (user) => {
+      let turn: Promise<unknown> = Promise.resolve();
+      provide((_name, run) => {
+        const mine = turn
+          .then(run)
+          .then(() => new Promise((released) => setTimeout(released, 200)));
+        turn = mine;
+        return mine;
+      });
+      const tab = await openTab();
+      const first = await tab.start(() => tab.auth.login('dr-a@medora.test', PASSWORD));
+      await pass(MINUTE / 60);
+      await first.outcome;
+      unreachable.add('*');
+      await tab.signOut();
+      await pass(MINUTE / 60);
+      unreachable.clear();
+
+      const signingIn = await tab.start(() => tab.auth.login(`${user}@medora.test`, PASSWORD));
+      expect(tab.auth.status).toBe('unauthenticated');
+      const from = sent.length;
+      window.dispatchEvent(new Event('online'));
+      await pass(MINUTE);
+      await signingIn.outcome;
+
+      expect(routesSince(from)).not.toContain('POST /auth/logout');
+      expect(tab.auth.status).toBe('authenticated');
+      expect(userOf(cookie)).toBe(user);
+      expect((await reload(tab)).auth.user?.id).toBe(user);
+    },
+  );
 
   it('signs in and out all the same when the browser refuses the lock', async () => {
     provide(() => Promise.reject(new DOMException('Denied', 'SecurityError')));

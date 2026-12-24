@@ -205,11 +205,17 @@ export interface AuthService {
    * `POST /auth/logout` — revokes the account's session and clears the cookie.
    *
    * Takes the session's credential before it returns, so the caller can drop
-   * the session at once and does not have to wait. With no credential held (a
-   * retry after a reload) the refresh cookie stands in for it, but only while
-   * it is still this account's and `wanted` still answers true.
+   * the session at once and does not have to wait. If that has expired, the
+   * refresh cookie stands in for it, as in `finishLogout`.
    */
   logout(userId: string | null, wanted?: () => boolean): Promise<SignOutOutcome>;
+
+  /**
+   * Goes on with an earlier sign-out of `userId`, by the refresh cookie, only
+   * while that is still this account's and `wanted` still answers true. It
+   * never touches a session this tab holds: that is a later sign-in's.
+   */
+  finishLogout(userId: string | null, wanted: () => boolean): Promise<SignOutOutcome>;
 
   /**
    * Whether a sign-in replaces the session of every tab. HTTP: yes, the

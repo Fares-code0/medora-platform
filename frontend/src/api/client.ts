@@ -170,6 +170,11 @@ export class ApiClient {
     this.accessToken = token;
   }
 
+  /** Whether someone is signed in here, also before the app has said so. */
+  get holdsSession(): boolean {
+    return this.accessToken !== null;
+  }
+
   /**
    * Lets the session go at the user's own sign-out, and returns its credential
    * on a client of its own, or `null` without one. That is for the sign-out

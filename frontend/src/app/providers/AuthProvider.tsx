@@ -226,16 +226,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    * may settle it first, and then there is nothing left to want.
    */
   const endOnServer = useCallback(
-    async (userId: string, kept: boolean): Promise<SignOutOutcome> => {
+    async (
+      userId: string,
+      kept: boolean,
+      step: 'logout' | 'finishLogout',
+    ): Promise<SignOutOutcome> => {
       // Never once someone has signed in: that session is not this one.
       const wanted = () => {
         if (heldRef.current) return false;
         const marker = readSessionMarker();
         return !kept || (marker?.state === 'signed-out' && marker.userId === userId);
       };
-      const outcome = await authService
-        .logout(userId, wanted)
-        .catch((): SignOutOutcome => 'unconfirmed');
+      const outcome = await authService[step](userId, wanted).catch(
+        (): SignOutOutcome => 'unconfirmed',
+      );
       if (outcome !== 'unconfirmed') forgetSignOut(userId);
       if (!heldRef.current) setUnconfirmedFor(outcome === 'unconfirmed' ? userId : null);
       return outcome;
@@ -270,7 +274,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (own === 'signed-out') {
         // Signed out in another tab while this one was starting.
         heldRef.current = false;
-        void endOnServer(id, true);
+        void endOnServer(id, true, 'logout');
         authService.clear();
         setStatus('unauthenticated');
         return;
@@ -296,7 +300,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // instead. If it turns out to be someone else's by now, it is restored.
       heldRef.current = false;
       setStatus('unauthenticated');
-      void endOnServer(marker.userId, true).then((outcome) =>
+      void endOnServer(marker.userId, true, 'finishLogout').then((outcome) =>
         outcome === 'superseded' && !cancelled && !heldRef.current ? restore() : undefined,
       );
     } else {
@@ -339,7 +343,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (running) return;
       running = true;
       const marker = readSessionMarker();
-      void endOnServer(unconfirmedFor, marker !== null).finally(() => {
+      void endOnServer(unconfirmedFor, marker !== null, 'finishLogout').finally(() => {
         running = false;
       });
     };
@@ -506,7 +510,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     // in between still remembers it.
     const kept = leaving !== null && markSession('signed-out', leaving);
     // The call takes the session's credential, which `endSession` then drops.
-    if (leaving !== null) void endOnServer(leaving, kept);
+    if (leaving !== null) void endOnServer(leaving, kept, 'logout');
     setSessionEnded(false);
     endSession();
     if (leaving !== null) clearUserPreferences(leaving);

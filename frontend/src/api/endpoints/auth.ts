@@ -286,8 +286,10 @@ async function postLogout(client: ApiClient): Promise<'ended' | 'unconfirmed' | 
  */
 async function endCookieSession(
   userId: string | null,
-  wanted: () => boolean,
+  stillWanted: () => boolean,
 ): Promise<SignOutOutcome> {
+  // A sign-in holds its token a moment before the app counts it as one.
+  const wanted = () => !apiClient.holdsSession && stillWanted();
   if (!wanted()) return 'superseded';
   let dto: AuthenticatedPayloadDto;
   try {
@@ -299,6 +301,7 @@ async function endCookieSession(
   } catch (error) {
     if (!isApiError(error) || error.kind !== 'auth') return 'unconfirmed';
     if (ending === null || ending.userId !== userId) return 'ended';
+    if (!wanted()) return 'superseded';
     return (await postLogout(ending.client)) ?? 'ended';
   }
   if (dto.user.id !== userId || !wanted()) return 'superseded';
@@ -599,6 +602,14 @@ export const httpAuthService: AuthService = {
       if (client !== null && answer === null) ending = null;
       const outcome = answer ?? (await endCookieSession(userId, wanted));
       if (outcome !== 'unconfirmed') ending = null;
+      return outcome;
+    });
+  },
+
+  finishLogout(userId: string | null, wanted: () => boolean): Promise<SignOutOutcome> {
+    return withRefreshCookie(async () => {
+      const outcome = await endCookieSession(userId, wanted);
+      if (outcome !== 'unconfirmed' && ending?.userId === userId) ending = null;
       return outcome;
     });
   },

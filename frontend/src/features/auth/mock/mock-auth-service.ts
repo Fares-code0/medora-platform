@@ -149,6 +149,9 @@ export const mockAuthService: AuthService = {
     return 'ended';
   },
 
+  /** Nothing outlives a sign-out here, so there is nothing to go on with. */
+  finishLogout: () => Promise.resolve('ended'),
+
   tabsShareSession: false,
 
   persist(session: AuthSession, rememberMe: boolean): void {
