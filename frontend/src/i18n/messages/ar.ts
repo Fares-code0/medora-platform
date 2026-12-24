@@ -2494,11 +2494,11 @@ export const ar: Messages = {
   'oversight.reassign.checkedOnSubmit': 'يُتحقَّق من التخصص والتوفّر عند التأكيد',
   'oversight.reassign.unknownNote':
     'لا تتضمّن قائمة الأطباء التخصصات. وحيث لا يظهر التخصص، يتحقّق منه الخادم عند التأكيد ويرفض الطبيب ذا التخصص المختلف، ولا يتغيّر شيء في هذه الحالة.',
-  'oversight.reassign.patientNotified': 'يُخطَر المريض',
+  'oversight.reassign.patientNotified': 'يُخطَر المريض والطبيب الجديد',
   'oversight.reassign.tellDoctors':
-    'يُرسل الإشعار بعد تأكيد التغيير. أبلغ الطبيبين بنفسك: لا يؤكد Medora إخطارهما.',
-  'oversight.reassign.done': 'الموعد الآن مع {doctor}. يُخطَر المريض. أبلغ الطبيبين بالتغيير.',
-  'oversight.reassign.doneUnnamed': 'يُخطَر المريض. أبلغ الطبيبين بالتغيير.',
+    'يُرسل الإشعار بعد تأكيد التغيير. أبلغ الطبيب السابق بنفسك: لا يُخطره Medora.',
+  'oversight.reassign.done': 'الموعد الآن مع {doctor}. يُخطَر المريض والطبيب الجديد. أبلغ الطبيب السابق بالتغيير.',
+  'oversight.reassign.doneUnnamed': 'يُخطَر المريض والطبيب الجديد. أبلغ الطبيب السابق بالتغيير.',
   'oversight.reassign.failed': 'تعذّرت إعادة الإسناد',
   'oversight.nudge.action':
     'إرسال تذكير',

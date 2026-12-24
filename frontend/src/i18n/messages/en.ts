@@ -2334,11 +2334,12 @@ export const en = {
   'oversight.reassign.checkedOnSubmit': 'Specialty and availability are checked when you confirm',
   'oversight.reassign.unknownNote':
     'The doctor list does not include specialties. Where one is not shown, the server checks it when you confirm and refuses a doctor of a different specialty; nothing changes if it does.',
-  'oversight.reassign.patientNotified': 'Patient notified',
+  'oversight.reassign.patientNotified': 'Patient and new doctor notified',
   'oversight.reassign.tellDoctors':
-    'Sent once the change is confirmed. Tell both doctors yourself: Medora does not confirm that they are notified.',
-  'oversight.reassign.done': 'Now with {doctor}. The patient is notified. Tell both doctors about the change.',
-  'oversight.reassign.doneUnnamed': 'The patient is notified. Tell both doctors about the change.',
+    'Sent once the change is confirmed. Tell the previous doctor yourself: Medora does not notify them.',
+  'oversight.reassign.done': 'Now with {doctor}. The patient and the new doctor are notified. Tell the previous doctor about the change.',
+  'oversight.reassign.doneUnnamed':
+    'The patient and the new doctor are notified. Tell the previous doctor about the change.',
   'oversight.reassign.failed': 'Reassignment failed',
   'oversight.nudge.action':
     'Send reminder',
