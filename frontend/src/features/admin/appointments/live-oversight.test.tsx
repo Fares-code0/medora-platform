@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -520,6 +520,22 @@ describe('one intervention per intent', () => {
     },
   );
 
+  it('fails at once while offline, instead of sending later on its own', async () => {
+    routes({ 'GET /admin/appointments': () => pageOf([rowView({ status: 'pending' })]) });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openAction(user, 'Send reminder');
+    onlineManager.setOnline(false);
+    try {
+      vi.stubGlobal('fetch', () => Promise.reject(new TypeError('Failed to fetch')));
+      await user.click(within(dialog).getByRole('button', { name: 'Send reminder' }));
+      expect(await within(dialog).findByRole('alert')).toBeInTheDocument();
+      await waitFor(() => expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled());
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
   it('keeps the dialog open while its request is on the way', async () => {
     const book = { 'GET /admin/appointments': () => pageOf([rowView({ status: 'pending' })]) };
     routes(book);
@@ -582,6 +598,23 @@ describe('a bulk reminder that only partly went out', () => {
     pressTwice(retry);
     await waitFor(() => expect(toasts[0]?.title).toBe('Reminder sent for APT-2'));
     expect([sent('APT-1'), sent('APT-2')]).toEqual([1, 2]);
+  });
+
+  it.each([
+    ['one may have been sent', () => json({ code: 'internal_error', ref: 'a1b2' }, 500), true],
+    ['all were refused', conflict('nudge_not_applicable', 'cancelled cannot be nudged'), false],
+  ])('none confirmed, and %s', async (_name, second, unknown) => {
+    routes({
+      'GET /admin/appointments': () => pageOf([pending('APT-1'), pending('APT-2')]),
+      'POST /admin/appointments/APT-1/nudge': conflict('nudge_not_applicable', 'cancelled cannot be nudged'),
+      'POST /admin/appointments/APT-2/nudge': second,
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    const alert = await within(await remindBoth(user)).findByRole('alert');
+    expect(alert).toHaveTextContent(unknown ? 'Not every reminder was confirmed' : 'Nothing was sent');
+    if (unknown) expect(alert).not.toHaveTextContent('Nothing was sent');
   });
 
   it('is finished, not failed, when the rest were reminded already', async () => {

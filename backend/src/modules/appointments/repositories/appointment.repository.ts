@@ -983,7 +983,7 @@ export class AppointmentRepository {
         appointmentId: { in: [...appointmentIds] },
         action: { in: ['RESCHEDULE', 'NUDGED'] },
       },
-      select: { appointmentId: true, action: true, occurredAt: true },
+      select: { appointmentId: true, action: true, occurredAt: true, detail: true },
       orderBy: { occurredAt: 'desc' },
     });
 
@@ -992,7 +992,7 @@ export class AppointmentRepository {
     for (const row of rows) {
       const bucket = (signals[row.appointmentId] ??= { reschedules: 0, lastNudgedAt: null });
       if (row.action === 'RESCHEDULE') bucket.reschedules += 1;
-      else bucket.lastNudgedAt ??= row.occurredAt;
+      else if (!isHandover(row.detail)) bucket.lastNudgedAt ??= row.occurredAt;
     }
 
     return signals;
@@ -1592,6 +1592,11 @@ export function countOpenFutureAppointments(
         where: { patientId, deletedAt: null, status: { in: [...LIVE_STATUSES] }, startsAt: { gt: now } },
       }),
   );
+}
+
+/** A doctor's time-off handover is filed as `NUDGED` too, but nobody was reminded. */
+function isHandover(detail: unknown): boolean {
+  return (detail as { resolution?: unknown } | null)?.resolution === 'handover';
 }
 
 /** Takes the patient lock, then refuses the booking at the cap (D1). */

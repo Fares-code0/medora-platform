@@ -2493,7 +2493,7 @@ export const ar: Messages = {
   'oversight.nudge.batch.sent': 'التذكيرات المرسلة: {sent} من {total}.',
   'oversight.nudge.batch.recent':
     'أُرسل لها تذكير قبل أقل من {minutes} دقيقة، لذلك لم يُرسل مرة أخرى: {count}.',
-  'oversight.nudge.batch.rest': 'لم تتأكد وما زالت مدرجة أدناه: {count}. {reason}',
+  'oversight.nudge.batch.rest': 'لم تتأكد وما زال بإمكانك إرسالها مجددًا: {count}. {reason}',
   'oversight.nudge.batch.done': 'لا توجد تذكيرات متبقية للإرسال',
   'oversight.reassign.already.title': 'الموعد مع هذا الطبيب بالفعل',
   'oversight.reassign.already.body':

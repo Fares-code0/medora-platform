@@ -214,7 +214,7 @@ export const httpOversightService: OversightService = {
       const result = results[index];
       return result?.status === 'rejected' && isRecent(result.reason);
     });
-    if (ids.length === 1 || sent.length + recent.length === 0) throw first.reason;
+    if (ids.length === 1) throw first.reason;
     const rest = writeOutcomeUnknown(first.reason) ? 'were not all confirmed' : 'were refused';
     throw new ReminderBatchError(
       `${String(sent.length)} of ${String(results.length)} reminders were sent. The rest ${rest}: ${adminRefusal(first.reason)}`,

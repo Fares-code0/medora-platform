@@ -1301,6 +1301,14 @@ describe('POST /me/time-off/{id}/resolve (§5.9) — the blast radius', () => {
 
     expect(view.status).toBe('scheduled');
     expect(view.events.some((event) => event.action === 'nudged')).toBe(true);
+
+    // Nobody was reminded, so the reminder's cooldown has not started.
+    const admin = await seedAdmin('resolve-handover-admin');
+    const nudged = await request(harness.server)
+      .post(`${ADMIN_APPOINTMENTS}/${references[0] ?? ''}/nudge`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ template: 'awaiting-confirmation' });
+    expect(nudged.status, JSON.stringify(nudged.body)).toBe(200);
   });
 
   it("answers 404 for another doctor's block", async () => {

@@ -77,18 +77,21 @@ export function useOversightMutations() {
   };
 
   const nudge = useMutation({
+    networkMode: 'always',
     mutationFn: (input: NudgeInput) => oversightService.nudge(input),
     onSuccess,
     onError,
   });
 
   const reassign = useMutation({
+    networkMode: 'always',
     mutationFn: (input: ReassignInput) => oversightService.reassign(input),
     onSuccess,
     onError,
   });
 
   const cancel = useMutation({
+    networkMode: 'always',
     mutationFn: (input: CancelInput) => oversightService.cancelAdministratively(input),
     onSuccess,
     onError,

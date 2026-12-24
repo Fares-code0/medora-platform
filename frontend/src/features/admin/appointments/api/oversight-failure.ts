@@ -48,6 +48,10 @@ const ALREADY: Readonly<Record<string, readonly [title: MessageKey, body: Messag
 
 /** What a partly sent batch did, row by row; only `reasons` are left to retry. */
 function batchFailure({ total, sent, recent, reasons }: ReminderBatchError): OversightFailure {
+  const failures = reasons.map(oversightFailure);
+  const worst = failures.find((entry) => entry.unknown) ?? failures[0];
+  // Every row was refused before it was sent: plainly, nothing was.
+  if (worst !== undefined && !worst.unknown && sent.length + recent.length === 0) return worst;
   const lines = [say('oversight.nudge.batch.sent', { sent: sent.length, total })];
   if (recent.length > 0) {
     lines.push(
@@ -57,8 +61,6 @@ function batchFailure({ total, sent, recent, reasons }: ReminderBatchError): Ove
       }),
     );
   }
-  const failures = reasons.map(oversightFailure);
-  const worst = failures.find((entry) => entry.unknown) ?? failures[0];
   if (worst === undefined) {
     return { title: say('oversight.nudge.batch.done'), message: lines.join(' '), unknown: false };
   }

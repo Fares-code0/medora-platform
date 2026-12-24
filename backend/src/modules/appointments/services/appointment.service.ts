@@ -673,6 +673,7 @@ export class AppointmentService {
           actorName,
           reason: input.reason ?? null,
           detail: { slots: input.slots.map((slot) => slot.toISOString()) },
+          expectedDoctorId: doctorId,
           ...(expected === undefined ? {} : { expectedUpdatedAt: expected }),
         },
         tx,

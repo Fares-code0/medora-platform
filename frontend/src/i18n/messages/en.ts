@@ -2333,7 +2333,7 @@ export const en = {
   'oversight.nudge.batch.sent': 'Reminders sent: {sent} of {total}.',
   'oversight.nudge.batch.recent':
     'Already reminded less than {minutes} minutes ago, so not reminded again: {count}.',
-  'oversight.nudge.batch.rest': 'Not confirmed, and still listed below: {count}. {reason}',
+  'oversight.nudge.batch.rest': 'Not confirmed, and left to send again: {count}. {reason}',
   'oversight.nudge.batch.done': 'No reminders are left to send',
   'oversight.reassign.already.title': 'Already with this doctor',
   'oversight.reassign.already.body':

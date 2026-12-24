@@ -136,6 +136,27 @@ async function queued<T>(first: () => Promise<T>, second: () => Promise<T>): Pro
   }
 }
 
+/**
+ * `reference` reassigned after `action` has read it and before its
+ * transaction: the actor's name is the last read in between.
+ */
+async function overtaken<T>(reference: string, action: () => Promise<T>) {
+  const repo = harness.app.get(AppointmentRepository);
+  const real = repo.displayNameForUser.bind(repo);
+  const gate = createGate();
+  vi.spyOn(repo, 'displayNameForUser')
+    .mockImplementation(real)
+    .mockImplementationOnce(async (userId) => {
+      await gate.arrive();
+      return real(userId);
+    });
+
+  const acting = action();
+  await waitUntil(() => (gate.arrivals() >= 1 ? true : undefined), 'the first request to read the appointment');
+  const moved = await reassign(reference).finally(() => gate.open());
+  return { moved, late: await acting };
+}
+
 /** Everything the database holds about the appointment, once its events are delivered. */
 async function stored(reference: string) {
   const dispatch = asJob(harness.app.get(NotificationDispatchService));
@@ -273,24 +294,81 @@ describe('an administrative cancellation racing a reassignment', () => {
 
   it('reassignment commits between the cancellation’s first read and its transaction: the new doctor is told', async () => {
     const reference = await booked();
-    // The actor's name is the last read before the transaction.
-    const repo = harness.app.get(AppointmentRepository);
-    const real = repo.displayNameForUser.bind(repo);
-    const gate = createGate();
-    vi.spyOn(repo, 'displayNameForUser')
-      .mockImplementation(real)
-      .mockImplementationOnce(async (userId) => {
-        await gate.arrive();
-        return real(userId);
-      });
-
-    const cancelling = cancel(reference);
-    await waitUntil(() => (gate.arrivals() >= 1 ? true : undefined), 'the cancellation to read the appointment');
-    const moved = await reassign(reference).finally(() => gate.open());
-    const cancelled = await cancelling;
+    const { moved, late: cancelled } = await overtaken(reference, () => cancel(reference));
 
     expect([moved.status, cancelled.status]).toEqual([200, 200]);
     expect(dataOf<{ doctorId: string }>(cancelled).doctorId).toBe(to.doctorId);
     await expectMovedThenCancelled(reference);
+  });
+});
+
+describe('the previous doctor acting on an appointment reassigned meanwhile', () => {
+  /** Still `pending`, which only a patient's request is: inserted, as no route here creates one. */
+  async function requested(): Promise<string> {
+    const reference = await booked();
+    const { id: _id, publicId: _publicId, createdAt: _createdAt, updatedAt: _updatedAt, ...row } =
+      await harness.prisma.appointment.findUniqueOrThrow({ where: { publicId: reference } });
+    const startsAt = new Date(row.startsAt.getTime() + 60 * 60_000);
+    const [sequence] = await harness.prisma.$queryRaw<{ value: bigint }[]>`
+      SELECT nextval('appointment_reference_seq') AS value`;
+    const publicId = `APT-${String(sequence?.value)}`;
+    await harness.prisma.appointment.create({ data: { ...row, publicId, startsAt, status: 'PENDING' } });
+    return publicId;
+  }
+
+  /** The receiving doctor's appointment, untouched, with only the move on record. */
+  async function expectOnlyMoved(reference: string, status: string): Promise<void> {
+    const result = await stored(reference);
+    expect(result).toMatchObject({
+      appointment: { status, doctorId: to.doctorId, cancelledReason: null },
+      events: [moveEvent()],
+      toldOfCancel: [],
+    });
+    expect(result.outbox).toEqual(moveRows(reference));
+    const others = await harness.prisma.domainEvent.count({
+      where: {
+        payload: { path: ['appointmentId'], equals: reference },
+        topic: { in: ['appointment.cancelled', 'appointment.slots_requested', 'appointment.slots_proposed'] },
+      },
+    });
+    expect(others).toBe(0);
+    expect(await harness.prisma.appointmentRescheduleProposal.count({ where: { appointment: { publicId: reference } } })).toBe(0);
+  }
+
+  it('a slot proposal is refused, and offers the patient nothing', async () => {
+    const reference = await requested();
+
+    const { moved, late } = await overtaken(reference, () =>
+      send(from.token, `/api/v1/appointments/${reference}/propose-slots`, { slots: [futureAt(day, '15:00')] }),
+    );
+
+    expect([moved.status, late.status]).toEqual([200, 409]);
+    expect(errorBody(late).code).toBe('stale_write');
+    await expectOnlyMoved(reference, 'PENDING');
+  });
+
+  it.each(['cancel-apology', 'reschedule-proposal'])('a time-off %s skips it and says so', async (action) => {
+    const reference = await requested();
+    const at = (await harness.prisma.appointment.findUniqueOrThrow({ where: { publicId: reference } })).startsAt;
+    const block = await send(from.token, '/api/v1/me/time-off', {
+      from: at.toISOString(),
+      to: new Date(at.getTime() + 30 * 60_000).toISOString(),
+      kind: 'emergency-block',
+      mode: 'block-new',
+    });
+    expect(block.status, JSON.stringify(block.body)).toBe(201);
+    const { timeOff, impacted } = dataOf<{ timeOff: { id: string }; impacted: unknown[] }>(block);
+    expect(impacted).toHaveLength(1);
+
+    const { moved, late } = await overtaken(reference, () =>
+      send(from.token, `/api/v1/me/time-off/${timeOff.id}/resolve`, { action, confirmedCount: 1 }),
+    );
+
+    expect([moved.status, late.status]).toEqual([200, 200]);
+    expect(dataOf<{ resolved: string[]; skipped: unknown[] }>(late)).toMatchObject({
+      resolved: [],
+      skipped: [{ id: reference, reason: 'changed while the resolution was in flight' }],
+    });
+    await expectOnlyMoved(reference, 'PENDING');
   });
 });
