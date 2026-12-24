@@ -445,12 +445,6 @@ export function AppTabs() {
 }
 
 /**
- * `FloatingTabBar`, plus the two things the shell needs from inside the
- * navigator: the name of the screen focused in the current tab
- * (`undefined` for a stack's initial screen), and the tab navigation the
- * assistant button navigates with.
- */
-/**
  * Returns a tab to its root screen as soon as another tab replaces it.
  *
  * Not the navigator's own `popToTopOnBlur`: that pops when the tab transition
@@ -473,6 +467,12 @@ function usePopTabOnLeave({ state, navigation }: Pick<BottomTabBarProps, 'state'
   }, [current, navigation]);
 }
 
+/**
+ * `FloatingTabBar`, plus the two things the shell needs from inside the
+ * navigator: the name of the screen focused in the current tab
+ * (`undefined` for a stack's initial screen), and the tab navigation the
+ * assistant button navigates with.
+ */
 function ShellTabBar({
   onFocusedScreen,
   navigationRef,

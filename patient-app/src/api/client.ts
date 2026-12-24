@@ -384,8 +384,9 @@ export class ApiClient {
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       });
     } catch {
+      if (outlived()) throw normalizeCancellationError();
       if (timedOut) throw normalizeTimeoutError();
-      if (options.signal?.aborted || outlived()) throw normalizeCancellationError();
+      if (options.signal?.aborted) throw normalizeCancellationError();
       throw normalizeNetworkError();
     } finally {
       clearTimeout(timer);
