@@ -550,8 +550,8 @@ Internal (not HTTP): `AuditService.write(event)` — the single choke point ever
 | 18.6 | Schedule | `GET/PUT /administration/working-days` (7 rows: open, start<end, breakLabel) |
 | 18.7 | Holidays | CRUD — kind public/clinic, recurring |
 | 18.8 | Shifts | CRUD — staffId, kind morning/evening/on-call/vacation/leave, days boolean[7] |
-| 18.9 | Queue | `GET /administration/queue` · `POST …/{id}/advance|assign-room|remove` — ticket, priority routine/priority/urgent, waiting/estimated minutes, delayed flag |
-| 18.10 | Waiting room | `GET /administration/waiting-room` · `POST …/{id}/call|seat` (waiting→called→in-room) |
+| 18.9 | Queue | `GET /administration/queue` · `POST …/{id}/advance|assign-room|remove` — ticket, priority routine/priority/urgent, waiting/estimated minutes, delayed flag. Each change commits with its audit row: if that cannot be written, **503 `audit_unavailable`** and nothing changed |
+| 18.10 | Waiting room | `GET /administration/waiting-room` · `POST …/{id}/call|seat` (waiting→called→in-room), audited as 18.9 |
 | 18.11 | Announcements | CRUD + pin/archive — priority low/normal/high, expiresAt |
 | 18.12 | Policies | CRUD — category, summary, version bump on edit |
 | 18.13 | Templates | CRUD — kind prescription/certificate/referral/lab-request/radiology-request/discharge; usageCount derived |

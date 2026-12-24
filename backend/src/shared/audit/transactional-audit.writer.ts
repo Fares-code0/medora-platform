@@ -28,8 +28,10 @@ import type { AuditEvent } from './audit.types';
  * transaction and the caller returns an error instead of the data.
  *
  * It does not replace the dispatcher anywhere else. Moving a mutation onto
- * it would turn the ledger into an availability dependency of clinical
- * work, which `audit.types` rejected at M2.
+ * it turns the ledger into an availability dependency of that work, which
+ * `audit.types` rejected at M2 for clinical work. The exceptions are the few
+ * administrative changes that must not exist unrecorded, such as queue and
+ * waiting-room moves (`MandatoryAuditWriter.recordIn`).
  *
  * ## Still one ledger, still INSERT-only
  *
@@ -61,11 +63,11 @@ export class TransactionalAuditWriter {
       this.logger.error(
         // #55: the target is logged masked (`PT-****45`), as every handle is.
         { err: describeError(error), action: event.action, entityId: maskPatientIds(event.entityId) },
-        'Audit event could not be written; the disclosure it covers was refused',
+        'Audit event could not be written; the action it covers was refused',
       );
 
       throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
-        message: 'This access could not be recorded, so nothing was disclosed',
+        message: 'This action could not be recorded, so it was not carried out',
         code: 'audit_unavailable',
       });
     }
