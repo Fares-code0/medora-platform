@@ -1,11 +1,12 @@
 import { PrismaPg } from '@prisma/adapter-pg';
-import { Pool, type PoolConfig } from 'pg';
+import type { Pool, PoolConfig } from 'pg';
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 
 import { PrismaClient } from '../../generated/prisma/client';
 import { ConfigService, databaseConnectionTls } from '../../config';
 
 import { commitTrackingFactory } from './commit-tracking';
+import { ContextReadPool } from './context-read-pool';
 import { tenantAwareFactory } from './tenant-context.adapter';
 import { type ContextSigner, createContextSigner, runWithTenantContext } from './tenant-context';
 import {
@@ -135,7 +136,7 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
       options: SESSION_OPTIONS,
       pipeline: true,
     };
-    const pool = new Pool(poolConfig);
+    const pool = new ContextReadPool(poolConfig);
     const adapter = new PrismaPg(pool, { disposeExternalPool: true });
     const key = config.env.DATABASE_CONTEXT_KEY;
     const signer = key === undefined ? undefined : createContextSigner(Buffer.from(key, 'base64'));
