@@ -41,7 +41,14 @@ export interface LabOrderFailure {
   readonly message: string;
   /** Some of the order was, or may have been, placed. */
   readonly mayBePlaced: boolean;
+  /** Tests that may have been placed without the server confirming it. */
+  readonly unconfirmed: readonly string[];
 }
+
+/** What the earlier attempts from the same form left open. */
+export type EarlierAttempts = Pick<LabOrderFailure, 'mayBePlaced' | 'unconfirmed'>;
+
+export const NO_EARLIER_ATTEMPT: EarlierAttempts = { mayBePlaced: false, unconfirmed: [] };
 
 function inProgress(error: unknown): boolean {
   return isApiError(error) && error.code === 'idempotency_request_in_progress';
@@ -65,32 +72,59 @@ function orderUnconfirmed(error: unknown): boolean {
 
 /**
  * What a failed order means: never "not placed" where that is not known. Nor
- * after an earlier attempt from the same form that `mayBePlaced`: a refused
+ * for a test an `earlier` attempt from the same form left open: a refused
  * retry (a rate limit, an ended session) says nothing about that attempt.
+ * `tests` are the names in the order they were sent.
  */
-export function orderFailureOf(error: Error, earlierMayBePlaced = false): LabOrderFailure {
+export function orderFailureOf(
+  error: Error,
+  tests: readonly string[],
+  earlier: EarlierAttempts = NO_EARLIER_ATTEMPT,
+): LabOrderFailure {
   if (error instanceof PartialLabOrderError) {
     const { placed, failed, notSent, reason } = error;
+    const unconfirmed = earlier.unconfirmed.filter((test) => !placed.includes(test));
+    if ((orderUnconfirmed(reason) || inProgress(reason)) && !unconfirmed.includes(failed)) {
+      unconfirmed.push(failed);
+    }
+    const unsent = notSent.filter((test) => !unconfirmed.includes(test));
     const lines = [
       say('lab.order.partial.placed', { tests: placed.join(', ') }),
-      orderUnconfirmed(reason) || inProgress(reason)
-        ? say('lab.order.partial.unconfirmed', { tests: failed })
-        : say('lab.order.partial.refused', {
-            tests: failed,
-            reason: reason instanceof Error ? refusalOf(reason) : '',
-          }),
-      ...(notSent.length === 0
+      ...(unconfirmed.length === 0
         ? []
-        : [say('lab.order.partial.notSent', { tests: notSent.join(', ') })]),
+        : [say('lab.order.partial.unconfirmed', { tests: unconfirmed.join(', ') })]),
+      ...(unconfirmed.includes(failed)
+        ? []
+        : [
+            say('lab.order.partial.refused', {
+              tests: failed,
+              reason: reason instanceof Error ? refusalOf(reason) : '',
+            }),
+          ]),
+      ...(unsent.length === 0
+        ? []
+        : [say('lab.order.partial.notSent', { tests: unsent.join(', ') })]),
       say('lab.order.partial.retry'),
     ];
-    return { title: say('lab.order.partial.title'), message: lines.join(' '), mayBePlaced: true };
+    return {
+      title: say('lab.order.partial.title'),
+      message: lines.join(' '),
+      mayBePlaced: true,
+      unconfirmed,
+    };
   }
+  // Nothing before it was placed, so it was the first test that failed.
+  const [first] = tests;
+  const open =
+    first === undefined || earlier.unconfirmed.includes(first)
+      ? earlier.unconfirmed
+      : [...earlier.unconfirmed, first];
   if (inProgress(error)) {
     return {
       title: say('lab.order.inProgress.title'),
       message: say('lab.order.inProgress.body'),
       mayBePlaced: true,
+      unconfirmed: open,
     };
   }
   if (orderUnconfirmed(error)) {
@@ -98,11 +132,13 @@ export function orderFailureOf(error: Error, earlierMayBePlaced = false): LabOrd
       title: say('ui.refusal.unknownTitle'),
       message: say('lab.order.unknown'),
       mayBePlaced: true,
+      unconfirmed: open,
     };
   }
   return {
-    title: say(earlierMayBePlaced ? 'ui.refusal.unknownTitle' : 'lab.order.refused'),
+    title: say(earlier.mayBePlaced ? 'ui.refusal.unknownTitle' : 'lab.order.refused'),
     message: refusalOf(error),
-    mayBePlaced: earlierMayBePlaced,
+    mayBePlaced: earlier.mayBePlaced,
+    unconfirmed: earlier.unconfirmed,
   };
 }

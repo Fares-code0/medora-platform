@@ -34,7 +34,12 @@ import {
   type LabOrderDraft,
   type OrderStepId,
 } from '../model/ordering';
-import { orderFailureOf, type LabOrderFailure } from '../model/refusal';
+import {
+  NO_EARLIER_ATTEMPT,
+  orderFailureOf,
+  type EarlierAttempts,
+  type LabOrderFailure,
+} from '../model/refusal';
 
 /**
  * Order a lab (DX-23) — the flow §0 named as missing: "a doctor still cannot
@@ -74,8 +79,8 @@ export function NewLabOrderPage() {
   const orderLabs = useOrderLabsMutation();
   /* Synchronous guard: a second press before `isPending` re-renders is ignored. */
   const submitting = useRef(false);
-  /* Whether an attempt from this form was, or may have been, placed. */
-  const mayBePlaced = useRef(false);
+  /* What this form's attempts have, or may have, placed so far. */
+  const earlier = useRef<EarlierAttempts>(NO_EARLIER_ATTEMPT);
   const catalogueQuery = useLabCatalogueQuery();
   const catalogue = catalogueQuery.data ?? NO_TESTS;
 
@@ -88,7 +93,9 @@ export function NewLabOrderPage() {
 
   const update = useCallback((patch: Partial<LabOrderDraft>) => {
     setDraft((previous) => ({ ...previous, ...patch }));
-    setSubmitError(null);
+    // An edited order is a new one, so the notice of what an attempt has, or
+    // may have, placed stays: the tests it names would be ordered again.
+    setSubmitError((previous) => (previous?.mayBePlaced === true ? previous : null));
   }, []);
 
   const goTo = useCallback((next: OrderStepId) => {
@@ -118,8 +125,12 @@ export function NewLabOrderPage() {
       },
       onError: (error) => {
         submitting.current = false;
-        const failure = orderFailureOf(error, mayBePlaced.current);
-        mayBePlaced.current = failure.mayBePlaced;
+        const failure = orderFailureOf(
+          error,
+          orderable.specs.map(({ name }) => name),
+          earlier.current,
+        );
+        earlier.current = failure;
         setSubmitError(failure);
       },
     });

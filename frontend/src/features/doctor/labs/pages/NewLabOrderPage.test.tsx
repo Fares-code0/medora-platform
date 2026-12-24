@@ -223,6 +223,52 @@ describe('ordering a lab', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('The outcome is not known');
   });
 
+  it('keeps calling a test unconfirmed when its retry is refused in a partly placed batch', async () => {
+    const orders = api((request, code, attempt) => {
+      if (code !== LIPID) return placed(request);
+      return attempt === 1 ? lost() : json({ code: 'rate_limited', retryAfterSeconds: 30 }, 429);
+    });
+    await openForm(userEvent.setup(), [CBC, LIPID]);
+    pressTwice();
+    await screen.findByRole('alert');
+    await ready();
+    pressTwice();
+
+    await waitFor(() => expect(orders()).toHaveLength(4));
+    await ready();
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Placed: Blood Count.');
+    expect(alert).toHaveTextContent('Not confirmed: Lipid Panel.');
+    expect(alert).not.toHaveTextContent(/Not placed|Nothing was changed/);
+  });
+
+  it('keeps saying what was placed while the order is edited', async () => {
+    api((request, code) => (code === LIPID ? lost() : placed(request)));
+    const user = userEvent.setup();
+    await openForm(user, [CBC, LIPID]);
+    pressTwice();
+    await screen.findByRole('alert');
+    await ready();
+    await user.type(screen.getByLabelText(/Clinical indication/), ' and pallor');
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Placed: Blood Count.');
+    expect(alert).toHaveTextContent('Not confirmed: Lipid Panel.');
+    expect(alert).toHaveTextContent(/remove the tests already placed/);
+  });
+
+  it('drops the notice of a plain refusal once the order is edited', async () => {
+    api(() => json({ code: 'rate_limited', retryAfterSeconds: 30 }, 429));
+    const user = userEvent.setup();
+    await openForm(user, [CBC]);
+    pressTwice();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The order was not placed');
+    await ready();
+    await user.type(screen.getByLabelText(/Clinical indication/), ' and pallor');
+
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('takes a new key once the order is edited', async () => {
     const orders = api((request, _, attempt) => (attempt === 1 ? lost() : placed(request)));
     const user = userEvent.setup();
