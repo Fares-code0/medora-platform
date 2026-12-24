@@ -8,7 +8,7 @@ import { workspaceFor } from '@/routes/workspaces';
 /**
  * Root ("/") redirect — sends an authenticated user to their role's landing
  * surface (admins to the Administration Center, doctors to their per-user
- * landing preference) and guests to login.
+ * landing preference), a locked one to the lock screen, and guests to login.
  */
 export function RootRedirect() {
   const { status, user } = useAuth();
@@ -20,5 +20,6 @@ export function RootRedirect() {
       user.role === 'doctor' ? getDoctorLandingPath(user.id) : workspaceFor(user.role).home;
     return <Navigate to={destination} replace />;
   }
+  if (status === 'locked') return <Navigate to={routes.lockScreen} replace />;
   return <Navigate to={routes.login} replace />;
 }

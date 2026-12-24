@@ -229,6 +229,21 @@ describe('httpDoctorsService — the checklist and document decisions', () => {
     });
   });
 
+  it('keeps unsubmitted ticks when only the reviewer’s own grant changes', async () => {
+    stubApi({ [`GET /doctors/${DOCTOR_ID}`]: () => envelope(detailView()) });
+    await httpDoctorsService.setCheck({
+      doctorId: DOCTOR_ID,
+      documentId: 'vdoc-1',
+      field: 'authentic',
+      value: true,
+    });
+
+    clearSessionMemory({ sameAccount: true });
+
+    const doctor = await httpDoctorsService.detail(DOCTOR_ID);
+    expect(doctor?.documents[0]?.checklist.authentic).toBe(true);
+  });
+
   it('approves with the three attestations as the body, then forgets the ticks', async () => {
     const { requests } = stubApi({
       [`POST /doctors/${DOCTOR_ID}/documents/vdoc-1/approve`]: () => envelope(detailView()),

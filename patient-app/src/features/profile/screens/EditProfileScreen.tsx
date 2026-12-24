@@ -20,6 +20,7 @@ import { useFieldChain } from '@/components/form/useFieldChain';
 import { useDraft } from '@/drafts/draft-store';
 import { useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { useTheme } from '@/theme';
+import { isCancelled } from '@/types/api';
 
 import { profileKeys } from '../keys';
 import type { ProfileFieldId } from '../model/types';
@@ -184,8 +185,8 @@ export function EditProfileScreen() {
         )
         .then(clearEdits, () => undefined);
     },
-    onError: () => {
-      toast.show(t('profile.edit.saveFailed'), 'error');
+    onError: (error) => {
+      if (!isCancelled(error)) toast.show(t('profile.edit.saveFailed'), 'error');
     },
   });
 

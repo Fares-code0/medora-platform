@@ -104,6 +104,7 @@ export type {
   PendingSignIn,
   RegisterInput,
   RegisterResult,
+  SignOutOutcome,
 } from './auth-service';
 
 /**

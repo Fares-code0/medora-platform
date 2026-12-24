@@ -39,6 +39,9 @@ export const ar: Messages = {
   'login.error.invalid': 'البريد الإلكتروني أو كلمة المرور غير صحيحة. حاول مرة أخرى.',
   'login.error.generic': 'حدث خطأ أثناء تسجيل الدخول. حاول مرة أخرى.',
   'login.sessionEnded': 'انتهت جلستك. سجّل الدخول من جديد للمتابعة.',
+  'login.signOutUnconfirmed.title': 'لم يكتمل تسجيل الخروج',
+  'login.signOutUnconfirmed.body':
+    'تم تسجيل خروجك من هذا الجهاز، لكن الخادم لم يؤكد بعد انتهاء جلستك لديه. ستستمر المحاولة ما دامت هذه الصفحة مفتوحة. إذا كان الجهاز مشتركًا فابقَ حتى تختفي هذه الرسالة.',
   'login.error.inactive': 'هذا الحساب غير نشط. تواصل مع المسؤول.',
   'login.error.twoFactorRequired': 'يتطلب هذا الحساب المصادقة الثنائية. تواصل مع المسؤول.',
   'login.error.rateLimited': 'محاولات تسجيل دخول كثيرة جدًا. انتظر بضع دقائق ثم حاول مرة أخرى.',
@@ -341,6 +344,8 @@ export const ar: Messages = {
     'يخص هذا الإجراء مستشفى واحدًا، وجلستك لا تعمل ضمن مستشفى واحد، لذلك رفضه الخادم.',
   'ui.refusal.clinicalStanding.write':
     'رفض الخادم هذا لأن حسابك لا يملك حاليًا وصولًا سريريًا. إذا كنت تتوقع أن يكون لديك وصول، فتواصل مع مسؤول المستشفى.',
+  'records.create.failed.toast': 'تعذّر إنشاء السجل',
+  'records.create.failed.title': 'لم يُنشأ السجل',
   'records.create.unconfirmed':
     'لم يؤكد الخادم هذا، لذلك قد يكون السجل موجودًا بالفعل. مسودتك كما تركتها. تحقّق من سجلات المريض قبل تعديلها؛ إرسال المسودة نفسها مرة أخرى لن ينشئ سجلًا ثانيًا.',
   'records.create.noteUnconfirmed.title':
@@ -2709,6 +2714,7 @@ export const ar: Messages = {
   'hospitalAdmin.insurance.emptyBody': 'لا يستطيع المرضى المؤمَّن عليهم الحجز في هذا المستشفى قبل إضافة تغطية. لا يتأثر المرضى غير المؤمَّن عليهم.',
   'hospitalAdmin.insurance.noMatch': 'لا توجد تغطية تطابق عوامل التصفية هذه.',
   'hospitalAdmin.insurance.duplicate': 'لدى هذا المستشفى رمز الخطة هذا لشركة التأمين هذه بالفعل.',
+  'hospitalAdmin.insurance.stale': 'كان شخص آخر يغيّر هذه الخطة في الوقت نفسه، لذلك لم يُحفظ تغييرك. راجع القائمة ثم حاول مرة أخرى.',
   'hospitalAdmin.insurance.outcomeUnknown': 'النتيجة غير معروفة',
   'hospitalAdmin.insurance.outcomeUnknownBody': 'لم يؤكد Medora التغيير، فقد يكون طُبّق أو لم يُطبّق. تُعاد قراءة القائمة الآن. راجعها قبل المحاولة مرة أخرى.',
   'hospitalAdmin.insurance.insurersError': 'تعذّر تحميل قائمة شركات التأمين',

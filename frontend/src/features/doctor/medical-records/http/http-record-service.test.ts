@@ -454,6 +454,31 @@ describe('drafts', () => {
     expect(await httpRecordService.listDrafts()).toEqual([]);
   });
 
+  it('are kept, with the key a retry repeats, when only the account’s grant changes', async () => {
+    const { requests } = stubApi({
+      'POST /medical-records': () => new Response('Bad gateway', { status: 502 }),
+    });
+    const draft = completeDraft();
+    const saved = await httpRecordService.saveDraft(draft);
+    const send = () =>
+      httpRecordService.createRecord(draft, 'Dr. Amelia Chen').catch(() => undefined);
+    const keys = () => requests.map((request) => request.headers['Idempotency-Key']);
+    await send();
+
+    clearSessionMemory({ sameAccount: true });
+
+    expect(await httpRecordService.listDrafts()).toEqual([saved]);
+    await send();
+    expect(keys()[0]).toBeTruthy();
+    expect(keys()[1]).toBe(keys()[0]);
+
+    // At the end of the session both go.
+    clearSessionMemory();
+    expect(await httpRecordService.listDrafts()).toEqual([]);
+    await send();
+    expect(keys()[2]).not.toBe(keys()[0]);
+  });
+
   it('says vitals are not attached and records are persisted', () => {
     expect(httpRecordService.capabilities).toEqual({
       attachesVitals: false,

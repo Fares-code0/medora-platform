@@ -21,6 +21,7 @@ import { ChangePasswordForm } from '@/features/auth/components/ChangePasswordFor
 import { TwoFactorSetup } from '@/features/auth/components/TwoFactorSetup';
 import { useT, useDateFormat } from '@/i18n';
 import { useTheme } from '@/theme';
+import { isCancelled } from '@/types/api';
 
 import { profileKeys } from '../keys';
 import type { ActiveSession } from '../model/types';
@@ -106,7 +107,9 @@ export function SecurityScreen() {
       toast.show(t('security.devices.signedOut'), 'success');
       void queryClient.invalidateQueries({ queryKey: sessionsKey });
     },
-    onError: () => toast.show(t('security.devices.failed'), 'error'),
+    onError: (error) => {
+      if (!isCancelled(error)) toast.show(t('security.devices.failed'), 'error');
+    },
   });
 
   // "Sign out everywhere else" (API §2.5), on the same terms as one row:
@@ -115,7 +118,9 @@ export function SecurityScreen() {
   const revokeOthers = useMutation({
     mutationFn: () => profileService.revokeOtherSessions(),
     onSuccess: () => toast.show(t('security.devices.othersSignedOut'), 'success'),
-    onError: () => toast.show(t('security.devices.othersFailed'), 'error'),
+    onError: (error) => {
+      if (!isCancelled(error)) toast.show(t('security.devices.othersFailed'), 'error');
+    },
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: sessionsKey });
     },
