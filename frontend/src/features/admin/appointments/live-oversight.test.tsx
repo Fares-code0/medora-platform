@@ -332,8 +332,8 @@ describe('live appointment oversight', () => {
         description: expect.stringContaining('Dr. Salma Ibrahim') as unknown,
       }),
     );
-    // The server's notice does not reach the doctors, so nothing says it did.
-    expect(toasts[0]?.description).toMatch(/Tell both doctors/);
+    // The server notifies the new doctor but not the previous one, so the admin is asked to.
+    expect(toasts[0]?.description).toMatch(/patient and the new doctor are notified\. Tell the previous doctor/);
     expect(document.body.textContent).not.toMatch(/doctors notified/i);
     await waitFor(() =>
       expect(

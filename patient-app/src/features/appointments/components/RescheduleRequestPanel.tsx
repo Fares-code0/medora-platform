@@ -16,6 +16,7 @@ import {
 } from '@/components';
 import { useDateFormat, useLocale, useT, type MessageKey } from '@/i18n';
 import { useTheme } from '@/theme';
+import { isCancelled } from '@/types/api';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { classifyActionError, waitsBeforeRetry, type ActionFailure } from '../errors';
@@ -101,6 +102,7 @@ export function RescheduleRequestPanel({
       toast.show(t('reschedule.withdraw.done'), 'success');
       announce(t('reschedule.withdraw.done'));
     } catch (error) {
+      if (isCancelled(error)) return;
       setConfirmOpen(false);
       const failure = classifyActionError(error, 'appointment');
       setLimited(waitsBeforeRetry(failure) ? failure : null);

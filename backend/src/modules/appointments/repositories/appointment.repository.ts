@@ -1246,6 +1246,8 @@ export class AppointmentRepository {
    * current status, which is the field this write is racing on. Two
    * administrators reassigning the same appointment concurrently produce
    * one 200 and one 409, for the same reason and by the same mechanism.
+   *
+   * `moveId` is the `REASSIGNED` history row this move wrote: one per move.
    */
   async reassignTo(
     input: {
@@ -1257,7 +1259,7 @@ export class AppointmentRepository {
       readonly reason: string;
     },
     outer?: ScheduleTx,
-  ): Promise<BookRow | null> {
+  ): Promise<{ readonly row: BookRow; readonly moveId: string } | null> {
     return this.inTransaction(outer, async (tx) => {
       // F-07: ownership is the hospital's and never moves. The new doctor
       // must practise at the appointment's own hospital now — an active
@@ -1294,7 +1296,7 @@ export class AppointmentRepository {
 
       if (updated.count === 0) return null;
 
-      await tx.appointmentEvent.create({
+      const move = await tx.appointmentEvent.create({
         data: {
           appointmentId: input.appointmentId,
           action: 'REASSIGNED',
@@ -1303,6 +1305,7 @@ export class AppointmentRepository {
           reason: input.reason,
           detail: { fromDoctorId: input.fromDoctorId, toDoctorId: input.toDoctorId },
         },
+        select: { id: true },
       });
 
       // #71 / ADR-049: a pending patient request names a slot of the
@@ -1310,10 +1313,12 @@ export class AppointmentRepository {
       // any clinic proposal are superseded in this same transaction.
       await this.expireProposals(input.appointmentId, tx);
 
-      return tx.appointment.findUniqueOrThrow({
+      const row = await tx.appointment.findUniqueOrThrow({
         where: { id: input.appointmentId },
         select: BOOK_SELECT,
       });
+
+      return { row, moveId: move.id };
     });
   }
 

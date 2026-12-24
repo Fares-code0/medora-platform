@@ -164,6 +164,48 @@ export function assessOrder(input: OrderAssessmentInput): OrderAssessment {
   };
 }
 
+/** The body of one test's `POST /lab-orders` (API §8.4). */
+export function labOrderBody(request: OrderableLabRequest, spec: TestSpec) {
+  return {
+    patientId: request.patient.id,
+    testCode: spec.code,
+    priority: request.priority,
+    clinicalIndication: request.clinicalIndication,
+    department: request.department,
+  };
+}
+
+/**
+ * Everything of an order but its tests. While this stays the same, a test sent
+ * again is the same order; once it changes, every test is a new one.
+ */
+export function orderVersion(
+  order: Pick<LabOrderDraft, 'patient' | 'priority' | 'department' | 'clinicalIndication'>,
+): string {
+  const { patient, priority, department, clinicalIndication } = order;
+  return JSON.stringify([patient?.id, priority, department, clinicalIndication.trim()]);
+}
+
+/** The `Idempotency-Key` one test of a request is ordered under. */
+export type LabOrderKeys = (request: OrderableLabRequest, spec: TestSpec) => string;
+
+/**
+ * The keys of one open order form (ADR-014): one per distinct order body. The
+ * same order sent again reuses its key, so the server replays an order it has
+ * already placed; an edited one is a different request and takes a new key.
+ * The form holds them and they end with it, so the same order made in a newly
+ * opened form is a new order. In memory only: the bodies carry clinical text.
+ */
+export function createLabOrderKeys(): LabOrderKeys {
+  const keys = new Map<string, string>();
+  return (request, spec) => {
+    const body = JSON.stringify(labOrderBody(request, spec));
+    const key = keys.get(body) ?? crypto.randomUUID();
+    keys.set(body, key);
+    return key;
+  };
+}
+
 export class NotOrderableError extends Error {
   constructor() {
     super('Value was not produced by assessOrder');

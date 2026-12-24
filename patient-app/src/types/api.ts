@@ -93,6 +93,14 @@ export function isApiError(value: unknown): value is ApiError {
 }
 
 /**
+ * The screen left, or the session the request was sent under has ended. Never
+ * an error to show: whoever is looking now did not ask for this.
+ */
+export function isCancelled(error: unknown): boolean {
+  return isApiError(error) && error.kind === 'cancelled';
+}
+
+/**
  * The backend's error codes that mean "your access token is no longer
  * good", as distinct from every other 401. Only these trigger a refresh.
  *

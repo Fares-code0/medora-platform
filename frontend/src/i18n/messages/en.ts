@@ -47,6 +47,9 @@ export const en = {
   'login.error.invalid': 'Incorrect email or password. Please try again.',
   'login.error.generic': 'Something went wrong signing you in. Please try again.',
   'login.sessionEnded': 'Your session has ended. Sign in again to continue.',
+  'login.signOutUnconfirmed.title': 'Sign-out is not complete',
+  'login.signOutUnconfirmed.body':
+    'You are signed out on this device, but the server has not confirmed that your session has ended there. It will keep trying while this page is open. On a shared computer, stay until this message disappears.',
   'login.error.inactive': 'This account is not active. Contact your administrator.',
   'login.error.twoFactorRequired':
     'This account requires two-factor authentication. Contact your administrator.',
@@ -359,6 +362,8 @@ export const en = {
     'This action belongs to a single hospital, and your session is not working within one hospital, so the server refused it.',
   'ui.refusal.clinicalStanding.write':
     'The server refused this because your account does not currently have clinical access. If you expected access, contact your hospital administrator.',
+  'records.create.failed.toast': 'Could not create the record',
+  'records.create.failed.title': 'The record was not created',
   'records.create.unconfirmed':
     'The server did not confirm this, so the record may already exist. Your draft is exactly as you left it. Check the patient’s records before you change it; sending the same draft again will not create a second record.',
   'records.create.noteUnconfirmed.title':
@@ -1423,6 +1428,25 @@ export const en = {
   'lab.attachment.addendum': 'Addendum',
   'lab.attachment.external': 'External',
   'lab.attachment.raw': 'Raw data',
+  'lab.order.refused': 'The order was not placed',
+  'lab.order.unknown':
+    'The server did not confirm this order, so it is not known whether it was placed. You can place it again without changing it: it will not be placed twice.',
+  'lab.order.inProgress.title': 'This order is still being processed',
+  'lab.order.inProgress.body':
+    'The server is still handling your earlier attempt. Wait a moment, then place the order again without changing it: it will not be placed twice.',
+  'lab.order.partial.title': 'Only part of this order is confirmed',
+  'lab.order.partial.placed': 'Placed: {tests}.',
+  'lab.order.partial.unconfirmed': 'Not confirmed: {tests}.',
+  'lab.order.partial.refused': 'Not placed: {tests}. {reason}',
+  'lab.order.partial.lastRefused': 'The latest attempt at {tests} was refused. {reason}',
+  'lab.order.partial.notSent': 'Not sent: {tests}.',
+  'lab.order.partial.retry':
+    'Placing the order again without changing it will not repeat a test. Before you change the patient, priority, department or indication, remove the tests that are placed or not confirmed.',
+  'lab.order.notFound': 'The patient or the test is no longer available to you.',
+  'lab.order.earlier.title': 'An earlier version of this order may have been placed',
+  'lab.order.earlier': 'Before the order was changed, for {patient}:',
+  'lab.order.earlier.advice':
+    'The changed order is a new one: remove any test named here for the same patient, unless it should be done twice.',
   'patient.status.active': 'Active',
   'patient.status.underTreatment': 'Under treatment',
   'patient.status.critical': 'Critical',
@@ -2310,11 +2334,12 @@ export const en = {
   'oversight.reassign.checkedOnSubmit': 'Specialty and availability are checked when you confirm',
   'oversight.reassign.unknownNote':
     'The doctor list does not include specialties. Where one is not shown, the server checks it when you confirm and refuses a doctor of a different specialty; nothing changes if it does.',
-  'oversight.reassign.patientNotified': 'Patient notified',
+  'oversight.reassign.patientNotified': 'Patient and new doctor notified',
   'oversight.reassign.tellDoctors':
-    'Sent once the change is confirmed. Tell both doctors yourself: Medora does not confirm that they are notified.',
-  'oversight.reassign.done': 'Now with {doctor}. The patient is notified. Tell both doctors about the change.',
-  'oversight.reassign.doneUnnamed': 'The patient is notified. Tell both doctors about the change.',
+    'Sent once the change is confirmed. Tell the previous doctor yourself: Medora does not notify them.',
+  'oversight.reassign.done': 'Now with {doctor}. The patient and the new doctor are notified. Tell the previous doctor about the change.',
+  'oversight.reassign.doneUnnamed':
+    'The patient and the new doctor are notified. Tell the previous doctor about the change.',
   'oversight.reassign.failed': 'Reassignment failed',
   'oversight.nudge.action':
     'Send reminder',
@@ -2551,6 +2576,7 @@ export const en = {
   'hospitalAdmin.insurance.emptyBody': 'Until coverage is added, insured patients cannot book at this hospital. Patients without insurance are not affected.',
   'hospitalAdmin.insurance.noMatch': 'No coverage matches these filters.',
   'hospitalAdmin.insurance.duplicate': 'This hospital already has this plan code for this insurer.',
+  'hospitalAdmin.insurance.stale': 'Someone else was changing this plan at the same time, so your change was not saved. Check the list, then try again.',
   'hospitalAdmin.insurance.outcomeUnknown': 'The outcome is not known',
   'hospitalAdmin.insurance.outcomeUnknownBody': 'Medora did not confirm the change, so it may or may not have been applied. The list is being read again. Check it before trying again.',
   'hospitalAdmin.insurance.insurersError': 'The insurer list could not be loaded',

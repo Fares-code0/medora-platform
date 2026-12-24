@@ -1,10 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type * as Providers from '@/app/providers';
 import { LocaleProvider } from '@/i18n';
+import { loadCatalogue } from '@/i18n/messages';
+import { setPreference } from '@/services/preferences';
 import { AuthError, UnsupportedRoleError, type AuthErrorCode } from '@/types/auth';
 
 import LoginPage from './LoginPage';
@@ -18,11 +20,11 @@ import LoginPage from './LoginPage';
  */
 
 const login = vi.fn<ReturnType<typeof Providers.useAuth>['login']>();
-const authState = { sessionEnded: false };
+const authState = { sessionEnded: false, signOutUnconfirmed: false };
 
 vi.mock('@/app/providers', async (importOriginal) => {
   const actual: typeof Providers = await importOriginal();
-  return { ...actual, useAuth: () => ({ login, sessionEnded: authState.sessionEnded }) };
+  return { ...actual, useAuth: () => ({ login, ...authState }) };
 });
 
 async function signInRefusedWith(code: AuthErrorCode) {
@@ -163,5 +165,33 @@ describe('LoginPage after a session the server ended', () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(ENDED)).not.toBeInTheDocument();
     authState.sessionEnded = false;
+  });
+});
+
+describe('LoginPage after a sign-out the server did not confirm', () => {
+  const SAID: Record<string, string> = {
+    en: 'Sign-out is not complete',
+    ar: 'لم يكتمل تسجيل الخروج',
+  };
+
+  afterEach(() => {
+    authState.signOutUnconfirmed = false;
+    window.localStorage.clear();
+  });
+
+  it.each(['en', 'ar'] as const)('says so in %s, and still offers the sign-in form', async (locale) => {
+    await loadCatalogue(locale);
+    setPreference('locale', locale);
+    authState.signOutUnconfirmed = true;
+    render(
+      <LocaleProvider>
+        <MemoryRouter>
+          <LoginPage />
+        </MemoryRouter>
+      </LocaleProvider>,
+    );
+
+    expect(await screen.findByText(SAID[locale] ?? '')).toBeInTheDocument();
+    expect(document.querySelector('input[type="email"]')).toBeEnabled();
   });
 });

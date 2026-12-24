@@ -35,7 +35,7 @@ const LOGIN_ERROR_MESSAGE: Partial<Record<AuthErrorCode, MessageKey>> = {
 
 export default function LoginPage() {
   const t = useT();
-  const { login, sessionEnded, previousUserId } = useAuth();
+  const { login, sessionEnded, previousUserId, signOutUnconfirmed } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [formError, setFormError] = useState<string | null>(null);
@@ -139,6 +139,14 @@ export default function LoginPage() {
       {sessionEnded && formError === null ? (
         <div className="mb-4">
           <Alert variant="info" title={t('login.sessionEnded')} />
+        </div>
+      ) : null}
+
+      {signOutUnconfirmed ? (
+        <div className="mb-4">
+          <Alert variant="warning" title={t('login.signOutUnconfirmed.title')}>
+            {t('login.signOutUnconfirmed.body')}
+          </Alert>
         </div>
       ) : null}
 

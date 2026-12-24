@@ -3,9 +3,11 @@ import request from 'supertest';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppointmentRepository } from '../src/modules/appointments/repositories/appointment.repository';
+import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
 import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
 
 import {
+  asJob,
   type AuthHarness,
   createAuthHarness,
   dataOf,
@@ -20,6 +22,11 @@ import {
   clinicalStampFor,
 } from './support/auth-app';
 import { createGate, type Gate, scheduleLockWaiters, waitUntil } from './support/barrier';
+import {
+  acquireDeliveryWorkerLock,
+  DELIVERY_WORKER_LOCK_TIMEOUT_MS,
+  type DeliveryWorkerLock,
+} from './support/delivery-worker-lock';
 import { FUTURE_MONDAY } from './support/future-dates';
 
 /**
@@ -330,6 +337,13 @@ async function seedPending(doctor: Doctor, patientPublicId: string): Promise<str
 beforeAll(async () => {
   harness = await createAuthHarness('appointments-oversight');
 }, 60_000);
+
+let deliveryLock: DeliveryWorkerLock | undefined;
+
+// Registered first, so it runs last: after the notifications are deleted.
+afterAll(async () => {
+  await deliveryLock?.release();
+});
 
 afterAll(async () => {
   if (harness === undefined) return;
@@ -1126,6 +1140,225 @@ describe('POST /admin/appointments/{id}/cancel-administratively (§5.10)', () =>
 
     expect(response.status).toBe(422);
   });
+});
+
+describe('who is told of an administrative move or cancellation (#416)', () => {
+  // These cases drain the outbox, which claims every suite's pending events:
+  // one draining file at a time (see delivery-worker-lock.ts).
+  beforeAll(async () => {
+    deliveryLock = await acquireDeliveryWorkerLock();
+  }, DELIVERY_WORKER_LOCK_TIMEOUT_MS + 10_000);
+
+  /** How many notices each person holds about one appointment, once its events are delivered. */
+  async function noticesAbout(reference: string, people: Record<string, string>): Promise<Record<string, number>> {
+    const waiting = () =>
+      harness.prisma.domainEvent.count({
+        where: { status: 'pending', payload: { path: ['appointmentId'], equals: reference } },
+      });
+    const dispatch = asJob(harness.app.get(NotificationDispatchService));
+    for (let round = 0; round < 60 && (await waiting()) > 0; round += 1) {
+      await dispatch.drain();
+    }
+    expect(await waiting()).toBe(0);
+
+    return noticesHeld(reference, people);
+  }
+
+  /** The same count, delivering nothing first. */
+  async function noticesHeld(reference: string, people: Record<string, string>): Promise<Record<string, number>> {
+    const counts: Record<string, number> = {};
+    for (const [name, recipientId] of Object.entries(people)) {
+      counts[name] = await harness.prisma.notification.count({
+        where: {
+          recipientId,
+          appointment: { publicId: reference },
+          title: { in: ['Appointment reassigned', 'Appointment cancelled by the clinic'] },
+        },
+      });
+    }
+    return counts;
+  }
+
+  const userOf = async (email: string) =>
+    (await harness.prisma.user.findUniqueOrThrow({ where: { email }, select: { id: true } })).id;
+
+  /** A patient with an account, booked with `doctor`. */
+  async function bookedPatient(local: string, doctor: Doctor): Promise<{ reference: string; userId: string }> {
+    const patientId = await seedPatient(doctor.token);
+    const email = testEmail(local);
+    await request(harness.server).post(REGISTER).send(registrationBody({ email }));
+    const userId = await userOf(email);
+    await harness.prisma.doctor.deleteMany({ where: { userId } });
+    await harness.prisma.patient.update({ where: { publicId: patientId }, data: { userId } });
+    return { reference: await book(doctor.token, patientId), userId };
+  }
+
+  const act = (admin: string, reference: string, action: string, body: object) =>
+    request(harness.server)
+      .post(`${ADMIN_APPOINTMENTS}/${reference}/${action}`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send(body)
+      .expect(200);
+
+  it('tells the patient and the doctor of a cancellation once each', async () => {
+    const admin = await seedAdmin('notice-cancel-admin');
+    const doctor = await seedDoctor('notice-cancel-doc');
+    const { reference, userId } = await bookedPatient('notice-cancel-patient', doctor);
+
+    await act(admin, reference, 'cancel-administratively', { category: 'clinic-closure', reason: 'Closed' });
+
+    expect(await noticesAbout(reference, { patient: userId, doctor: await userOf(doctor.email) })).toEqual({
+      patient: 1,
+      doctor: 1,
+    });
+  }, 30_000);
+
+  it('tells the patient and the receiving doctor of a reassignment once each', async () => {
+    const admin = await seedAdmin('notice-move-admin');
+    const from = await seedDoctor('notice-move-from', 'Cardiology');
+    const to = await seedDoctor('notice-move-to', 'Cardiology');
+    const { reference, userId } = await bookedPatient('notice-move-patient', from);
+
+    await act(admin, reference, 'reassign', { doctorId: to.id, reason: 'Original doctor on emergency leave' });
+
+    // The previous doctor is not told: whether they should be is not decided (#416).
+    expect(
+      await noticesAbout(reference, {
+        patient: userId,
+        receiving: await userOf(to.email),
+        previous: await userOf(from.email),
+      }),
+    ).toEqual({ patient: 1, receiving: 1, previous: 0 });
+  }, 30_000);
+
+  it('tells the patient and the receiving doctor of every move, also back to a doctor who had it before (#436)', async () => {
+    const admin = await seedAdmin('notice-return-admin');
+    const first = await seedDoctor('notice-return-a', 'Cardiology');
+    const second = await seedDoctor('notice-return-b', 'Cardiology');
+    const { reference, userId } = await bookedPatient('notice-return-patient', first);
+    const people = { patient: userId, first: await userOf(first.email), second: await userOf(second.email) };
+    // This route does not replay by key: a repeat is refused on the appointment's own state.
+    const move = (doctor: Doctor) =>
+      request(harness.server)
+        .post(`${ADMIN_APPOINTMENTS}/${reference}/reassign`)
+        .set('Authorization', `Bearer ${admin}`)
+        .set('Idempotency-Key', `notice-return-${doctor.id}`)
+        .send({ doctorId: doctor.id, reason: 'Cover for leave' });
+
+    // All three before any delivery, then the notices of each together.
+    for (const doctor of [second, first, second]) {
+      await move(doctor).expect(200);
+      // The same request again finds the appointment moved, and announces nothing.
+      await move(doctor).expect(409);
+    }
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 3, first: 1, second: 2 });
+
+    // Sent twice at once: one move, one notice each.
+    const answers = await Promise.all([move(first), move(first)]);
+    expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 4, first: 2, second: 2 });
+  }, 60_000);
+
+  it('tells the doctor who has the appointment now when it is cancelled during a reassignment', async () => {
+    const admin = await seedAdmin('notice-race-admin');
+    const first = await seedDoctor('notice-race-a', 'Cardiology');
+    const second = await seedDoctor('notice-race-b', 'Cardiology');
+    const { reference, userId } = await bookedPatient('notice-race-patient', first);
+    const people = { patient: userId, first: await userOf(first.email), second: await userOf(second.email) };
+    const send = (path: string, body: object) =>
+      request(harness.server)
+        .post(`${ADMIN_APPOINTMENTS}/${reference}/${path}`)
+        .set('Authorization', `Bearer ${admin}`)
+        .send(body);
+
+    // The cancellation has read the appointment and is about to lock it; the
+    // reassignment commits in between.
+    const appointments = harness.app.get(AppointmentRepository);
+    const lock = appointments.underAppointmentDoctorLock.bind(appointments);
+    const spy = vi.spyOn(appointments, 'underAppointmentDoctorLock').mockImplementationOnce(async (id, work) => {
+      await send('reassign', { doctorId: second.id, reason: 'Cover for leave' }).expect(200);
+      return lock(id, work);
+    });
+    try {
+      await send('cancel-administratively', { category: 'clinic-closure', reason: 'Clinic closed' }).expect(200);
+    } finally {
+      spy.mockRestore();
+    }
+
+    // The patient: moved, then cancelled. The second doctor: received, then lost it.
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 2, first: 0, second: 2 });
+  }, 60_000);
+
+  /** An appointment of A's, a second doctor B, and the accounts of all three people. */
+  async function twoDoctors(local: string) {
+    const admin = await seedAdmin(`${local}-admin`);
+    const a = await seedDoctor(`${local}-a`, 'Cardiology');
+    const b = await seedDoctor(`${local}-b`, 'Cardiology');
+    const { reference, userId } = await bookedPatient(`${local}-patient`, a);
+    const people = { patient: userId, a: await userOf(a.email), b: await userOf(b.email) };
+    const move = (to: Doctor) => act(admin, reference, 'reassign', { doctorId: to.id, reason: 'Cover' });
+    return { admin, a, b, reference, people, move };
+  }
+
+  const movesQueued = (reference: string) =>
+    harness.prisma.domainEvent.findMany({
+      where: { topic: 'appointment.reassigned', payload: { path: ['appointmentId'], equals: reference } },
+      select: { id: true, status: true, attempts: true, payload: true },
+    });
+
+  it('still delivers a move queued under the previous key, and the next move to the same doctor (#436)', async () => {
+    const { a, b, reference, people, move } = await twoDoctors('notice-old-key');
+
+    await move(b);
+    // As the release before this one queued it.
+    for (const { id, payload } of await movesQueued(reference)) {
+      const { recipient } = payload as { recipient: string };
+      await harness.prisma.domainEvent.update({
+        where: { id },
+        data: { dedupeKey: `appointment.reassigned:${reference}:${b.id}:${recipient}` },
+      });
+    }
+    await move(a);
+    await move(b);
+
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 3, a: 1, b: 2 });
+  }, 30_000);
+
+  it('retries the person who could not be told without telling the other again (#416)', async () => {
+    const { b, reference, people, move } = await twoDoctors('notice-retry');
+    await move(b);
+
+    type Write = (tx: unknown, write: unknown, event: { payload: Record<string, unknown> }, rule: unknown) => Promise<void>;
+    const service = harness.app.get(NotificationDispatchService);
+    const target = service as unknown as { write: Write };
+    const real = target.write.bind(service);
+    // The doctor's notice is written, then its transaction fails.
+    const failing = vi.spyOn(target, 'write').mockImplementation(async (tx, write, event, rule) => {
+      await real(tx, write, event, rule);
+      const { appointmentId, recipient } = event.payload;
+      if (appointmentId === reference && recipient === 'receiving-doctor') throw new Error('simulated failure');
+    });
+    try {
+      const dispatch = asJob(service);
+      // A run tries an event once; other suites' backlog may need more runs.
+      for (let round = 0; round < 60 && (await movesQueued(reference)).some((row) => row.attempts === 0); round += 1) {
+        await dispatch.drain();
+      }
+    } finally {
+      failing.mockRestore();
+    }
+    const queued = await movesQueued(reference);
+    expect(queued.map(({ status, payload }) => [(payload as { recipient: string }).recipient, status]).sort()).toEqual([
+      ['patient', 'delivered'],
+      ['receiving-doctor', 'pending'],
+    ]);
+    expect(await noticesHeld(reference, people)).toEqual({ patient: 1, a: 0, b: 0 });
+
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 1, a: 0, b: 1 });
+    // Nothing is left to deliver a second time.
+    await asJob(service).drain();
+    expect(await noticesHeld(reference, people)).toEqual({ patient: 1, a: 0, b: 1 });
+  }, 30_000);
 });
 
 describe('POST /me/time-off/{id}/resolve (§5.9) — the blast radius', () => {

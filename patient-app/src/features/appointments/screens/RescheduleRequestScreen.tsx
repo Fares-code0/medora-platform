@@ -21,6 +21,7 @@ import { useDraft } from '@/drafts/draft-store';
 import { useDateFormat, useT } from '@/i18n';
 import type { AppointmentsStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
+import { isCancelled } from '@/types/api';
 import { isDeviceTimeZone } from '@/utils/datetime';
 import { useRetryWait } from '@/utils/useRetryWait';
 
@@ -203,6 +204,7 @@ function RescheduleForm({
       await request.mutateAsync({ slotId: pickedId, ...(trimmed === '' ? {} : { note: trimmed }) });
       finish();
     } catch (error) {
+      if (isCancelled(error)) return;
       const classified = classifyActionError(error);
       // An earlier attempt whose answer was lost did go through.
       if (classified.kind === 'already_applied') {

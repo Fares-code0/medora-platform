@@ -7,6 +7,7 @@ import type {
   PendingSignIn,
   RegisterInput,
   RegisterResult,
+  SignOutOutcome,
 } from '@/types/auth';
 
 import { withLatency } from './delay';
@@ -143,9 +144,15 @@ export const mockAuthService: AuthService = {
     return null;
   },
 
-  async logout(): Promise<void> {
+  async logout(): Promise<SignOutOutcome> {
     await withLatency(null, 150, 300);
+    return 'ended';
   },
+
+  /** Nothing outlives a sign-out here, so there is nothing to go on with. */
+  finishLogout: () => Promise.resolve('ended'),
+
+  tabsShareSession: false,
 
   persist(session: AuthSession, rememberMe: boolean): void {
     persistSession(session.user, rememberMe);

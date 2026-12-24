@@ -57,7 +57,9 @@ export function contextRefusal(error: unknown): string | undefined {
  * say "nothing was changed". The outcome is known only for an answer the
  * Medora API itself gave:
  * - a refusal (4xx kinds: validation, auth, forbidden, not found, conflict,
- *   rate limited), which the API answers before it writes;
+ *   rate limited), which the API answers before it writes. Except the two
+ *   conflicts that are about an earlier attempt under the same key: it is
+ *   still running, or it was committed (`idempotency_request_*`);
  * - a `server` error carrying the API's own correlation ref. Every 5xx the
  *   API sends carries one (`all-exceptions.filter.ts`), so a bare
  *   `HTTP-<status>` ref means the answer came from a proxy or the platform,
@@ -73,9 +75,13 @@ export function writeOutcomeUnknown(error: unknown): boolean {
     case 'auth':
     case 'forbidden':
     case 'not_found':
-    case 'conflict':
     case 'rate_limited':
       return false;
+    case 'conflict':
+      return (
+        error.code === 'idempotency_request_in_progress' ||
+        error.code === 'idempotency_request_committed'
+      );
     case 'server':
       return error.code === 'malformed_response' || error.ref.startsWith('HTTP-');
     case 'network':
@@ -89,6 +95,22 @@ export function writeOutcomeUnknown(error: unknown): boolean {
  */
 export function writeUnconfirmed(error: unknown): boolean {
   return isApiError(error) && writeOutcomeUnknown(error);
+}
+
+/**
+ * The same for creating a clinical record. The API commits it before its last
+ * steps (the audit entry, reading it back), so even the API's own 500 can
+ * follow a record that was stored. Its 503s are answered before any of that.
+ */
+export function createUnconfirmed(error: unknown): boolean {
+  return (
+    writeUnconfirmed(error) ||
+    (isApiError(error) &&
+      error.kind === 'server' &&
+      error.code !== 'not_connected' &&
+      error.code !== 'service_unavailable' &&
+      error.code !== 'rate_limit_unavailable')
+  );
 }
 
 /** The title over a failed write: `definite` only when it is known not to have happened. */
@@ -116,6 +138,7 @@ export function writeRefusal(error: unknown): string | undefined {
     case 'network':
       return say('ui.refusal.networkWrite');
     case 'server':
+    case 'conflict':
       return writeOutcomeUnknown(error) ? say('ui.refusal.unknownWrite') : undefined;
     default:
       return undefined;

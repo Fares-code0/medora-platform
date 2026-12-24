@@ -31,8 +31,8 @@ import { readPatientBloodType, type Gender } from '@/features/shared-domain/pati
 import { isApiError } from '@/types/api';
 
 import { assertAnnotatable } from '../model/annotation';
-import { LAB_NOT_FOUND, type LabService } from '../model/lab-service';
-import { assertOrderable } from '../model/ordering';
+import { LAB_NOT_FOUND, PartialLabOrderError, type LabService } from '../model/lab-service';
+import { assertOrderable, labOrderBody } from '../model/ordering';
 import { assertReviewable } from '../model/review';
 import type { PatientLabTrends, ServedTrend } from '../model/trends';
 
@@ -427,28 +427,36 @@ export const httpLabService: LabService = {
     return Promise.reject(notConnected('Lab result annotations'));
   },
 
-  async orderLabs(request) {
+  async orderLabs(request, keyFor) {
     assertOrderable(request);
     const created: LabTest[] = [];
-    for (const spec of request.specs) {
+    // Each placed test's name, and its order's id where the server gave one.
+    const placed: { readonly name: string; readonly label: string }[] = [];
+    for (const [index, spec] of request.specs.entries()) {
       try {
-        created.push(
-          await readOrder(
-            apiClient.post('/lab-orders', {
-              patientId: request.patient.id,
-              testCode: spec.code,
-              priority: request.priority,
-              clinicalIndication: request.clinicalIndication,
-              department: request.department,
-            }),
-          ),
+        const order = await readOrder(
+          apiClient.post('/lab-orders', labOrderBody(request, spec), {
+            idempotencyKey: keyFor(request, spec),
+          }),
         );
+        created.push(order);
+        placed.push({ name: spec.name, label: order.id });
       } catch (error) {
+        // An earlier attempt placed this test and its answer is gone. Stopping
+        // here would keep the tests after it from ever being ordered.
+        if (isApiError(error) && error.code === 'idempotency_request_committed') {
+          placed.push({ name: spec.name, label: spec.name });
+          continue;
+        }
         // One order per test: a failure part-way leaves the earlier ones
         // placed, and "nothing was ordered" would invite duplicates.
-        if (created.length === 0) throw error;
-        throw new Error(
-          `${created.map((test) => test.id).join(', ')} placed; ${spec.name} and any later tests were not. Check the worklist before ordering again.`,
+        if (placed.length === 0) throw error;
+        throw new PartialLabOrderError(
+          `${placed.map(({ label }) => label).join(', ')} placed; ${spec.name} and any later tests were not. Check the worklist before ordering again.`,
+          placed.map(({ name }) => name),
+          spec.name,
+          request.specs.slice(index + 1).map(({ name }) => name),
+          error,
         );
       }
     }
