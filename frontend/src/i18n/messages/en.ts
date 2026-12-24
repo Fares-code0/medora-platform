@@ -2352,6 +2352,20 @@ export const en = {
   'oversight.nudge.tellThese':
     'Appointments and the doctors to contact',
   'oversight.nudge.notAllConfirmed': 'Not every reminder was confirmed',
+  'oversight.nudge.recent.title': 'A reminder already went out',
+  'oversight.nudge.recent.body':
+    'This appointment had a reminder less than {minutes} minutes ago, possibly from your earlier attempt, so another one was not sent. You can send the next one once that time has passed.',
+  'oversight.nudge.batch.sent': 'Reminders sent: {sent} of {total}.',
+  'oversight.nudge.batch.recent':
+    'Already reminded less than {minutes} minutes ago, so not reminded again: {count}.',
+  'oversight.nudge.batch.rest': 'Not confirmed, and left to send again: {count}. {reason}',
+  'oversight.nudge.batch.done': 'No reminders are left to send',
+  'oversight.reassign.already.title': 'Already with this doctor',
+  'oversight.reassign.already.body':
+    'The appointment is already with the doctor you chose, possibly because your earlier attempt went through. Nothing more was changed.',
+  'oversight.closed.title': 'This appointment is already closed',
+  'oversight.closed.body':
+    'It was already cancelled, completed or marked as a no-show, so nothing more was changed. If you tried to cancel it and got no answer, that attempt may have gone through. The list shows its current status.',
   'oversight.reassign.search': 'Find a doctor',
   'oversight.reassign.noMatch': 'No doctor matches that name.',
   'oversight.reassign.none.title': 'No one to move this to',

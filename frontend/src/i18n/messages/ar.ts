@@ -2511,6 +2511,20 @@ export const ar: Messages = {
   'oversight.nudge.tellThese':
     'المواعيد والأطباء الذين يجب التواصل معهم',
   'oversight.nudge.notAllConfirmed': 'لم تتأكد جميع التذكيرات',
+  'oversight.nudge.recent.title': 'أُرسل تذكير بالفعل',
+  'oversight.nudge.recent.body':
+    'أُرسل تذكير بشأن هذا الموعد قبل أقل من {minutes} دقيقة، وربما كان من محاولتك السابقة، لذلك لم يُرسل تذكير آخر. يمكنك إرسال التذكير التالي بعد انقضاء هذه المدة.',
+  'oversight.nudge.batch.sent': 'التذكيرات المرسلة: {sent} من {total}.',
+  'oversight.nudge.batch.recent':
+    'أُرسل لها تذكير قبل أقل من {minutes} دقيقة، لذلك لم يُرسل مرة أخرى: {count}.',
+  'oversight.nudge.batch.rest': 'لم تتأكد وما زال بإمكانك إرسالها مجددًا: {count}. {reason}',
+  'oversight.nudge.batch.done': 'لا توجد تذكيرات متبقية للإرسال',
+  'oversight.reassign.already.title': 'الموعد مع هذا الطبيب بالفعل',
+  'oversight.reassign.already.body':
+    'الموعد مُسند بالفعل إلى الطبيب الذي اخترته، وربما لأن محاولتك السابقة قد نُفّذت. لم يتغيّر شيء آخر.',
+  'oversight.closed.title': 'هذا الموعد مغلق بالفعل',
+  'oversight.closed.body':
+    'سبق أن أُلغي هذا الموعد أو اكتمل أو سُجّل كعدم حضور، لذلك لم يتغيّر شيء آخر. إذا حاولت إلغاءه ولم يصلك رد، فربما نُفّذت تلك المحاولة. تعرض القائمة حالته الحالية.',
   'oversight.reassign.search': 'ابحث عن طبيب',
   'oversight.reassign.noMatch': 'لا يوجد طبيب يطابق هذا الاسم.',
   'oversight.reassign.none.title': 'لا يوجد من يمكن الإسناد إليه',

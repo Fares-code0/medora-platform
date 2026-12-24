@@ -99,6 +99,11 @@ export interface TransitionInput {
    * statement that writes; a stale version is `null`, like a lost status.
    */
   readonly expectedUpdatedAt?: Date | undefined;
+  /**
+   * The doctor acting on their own appointment. Part of the same `WHERE`: a
+   * reassignment meanwhile is a lost race, as for a patient's cancellation.
+   */
+  readonly expectedDoctorId?: string | undefined;
 }
 
 /** The transaction `withDoctorScheduleLock` hands to its work. */
@@ -739,6 +744,7 @@ export class AppointmentRepository {
         deletedAt: null,
         status: input.from,
         ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
+        ...(input.expectedDoctorId === undefined ? {} : { doctorId: input.expectedDoctorId }),
       },
       data: {
         status: input.to,
@@ -849,7 +855,8 @@ export class AppointmentRepository {
    *
    * Separate from `transition()` because it is genuinely a different
    * operation: the row does not move, so there is no predicate to
-   * compare and set and no race to lose.
+   * compare and set. A caller whose write depends on earlier events (the
+   * nudge cooldown) reads them under `underAppointmentDoctorLock` first.
    */
   async recordEvent(
     input: {
@@ -967,15 +974,16 @@ export class AppointmentRepository {
   /** Reschedule counts and last-nudge times, for the oversight flags. */
   async oversightSignals(
     appointmentIds: readonly string[],
+    tx?: ScheduleTx,
   ): Promise<Readonly<Record<string, { reschedules: number; lastNudgedAt: Date | null }>>> {
     if (appointmentIds.length === 0) return {};
 
-    const rows = await this.prisma.db.appointmentEvent.findMany({
+    const rows = await this.client(tx).appointmentEvent.findMany({
       where: {
         appointmentId: { in: [...appointmentIds] },
         action: { in: ['RESCHEDULE', 'NUDGED'] },
       },
-      select: { appointmentId: true, action: true, occurredAt: true },
+      select: { appointmentId: true, action: true, occurredAt: true, detail: true },
       orderBy: { occurredAt: 'desc' },
     });
 
@@ -984,7 +992,7 @@ export class AppointmentRepository {
     for (const row of rows) {
       const bucket = (signals[row.appointmentId] ??= { reschedules: 0, lastNudgedAt: null });
       if (row.action === 'RESCHEDULE') bucket.reschedules += 1;
-      else bucket.lastNudgedAt ??= row.occurredAt;
+      else if (!isHandover(row.detail)) bucket.lastNudgedAt ??= row.occurredAt;
     }
 
     return signals;
@@ -1589,6 +1597,11 @@ export function countOpenFutureAppointments(
         where: { patientId, deletedAt: null, status: { in: [...LIVE_STATUSES] }, startsAt: { gt: now } },
       }),
   );
+}
+
+/** A doctor's time-off handover is filed as `NUDGED` too, but nobody was reminded. */
+function isHandover(detail: unknown): boolean {
+  return (detail as { resolution?: unknown } | null)?.resolution === 'handover';
 }
 
 /** Takes the patient lock, then refuses the booking at the cap (D1). */

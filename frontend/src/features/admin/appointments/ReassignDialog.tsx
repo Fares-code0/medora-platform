@@ -131,7 +131,7 @@ export function ReassignDialog({
         {error ? (
           <Alert
             variant="error"
-            title={error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was changed'}
+            title={error.title ?? (error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was changed')}
           >
             {error.message}
           </Alert>

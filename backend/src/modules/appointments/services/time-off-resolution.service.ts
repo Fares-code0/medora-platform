@@ -235,6 +235,8 @@ export class TimeOffResolutionService {
           // patient-reschedulable statuses, so a pending patient request (and
           // any clinic proposal) is superseded in this same transaction.
           supersedePending: true,
+          // Reassigned since the list was read: it is another doctor's now.
+          expectedDoctorId: row.doctor.id,
         },
         tx,
       );
