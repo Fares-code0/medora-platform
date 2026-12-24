@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { FilePlus2 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import { failureTitle, writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
+import { createUnconfirmed, writeRefusal } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
@@ -61,6 +61,12 @@ export function NewMedicalRecordPage() {
 
   const saveDraft = useSaveRecordDraftMutation();
   const createRecord = useCreateRecordMutation();
+
+  /*
+   * An attempt from this form may have stored the record. It stays so: a
+   * refused retry (a rate limit, an ended session) says nothing about it.
+   */
+  const [mayExist, setMayExist] = useState(false);
 
   /* UX §2.3: "Unsaved note navigation triggers a confirm dialog." */
   const blocker = useUnsavedChangesGuard(flow.dirty && !createRecord.isPending);
@@ -147,11 +153,16 @@ export function NewMedicalRecordPage() {
             setLeaveTo(routes.doctor.medicalRecord(partial));
             return;
           }
+          const unconfirmed = mayExist || createUnconfirmed(error);
+          setMayExist(unconfirmed);
           toast({
             variant: 'error',
-            title: failureTitle(error, 'Could not create the record'),
+            title: unconfirmed ? t('ui.refusal.unknownTitle') : 'Could not create the record',
             description:
-              writeRefusal(error) ?? 'Nothing was created. Your draft is unchanged.',
+              writeRefusal(error) ??
+              (unconfirmed
+                ? t('ui.refusal.unknownWrite')
+                : 'Nothing was created. Your draft is unchanged.'),
           });
         },
       },
@@ -194,9 +205,9 @@ export function NewMedicalRecordPage() {
               <Alert
                 variant="error"
                 critical
-                title={failureTitle(createRecord.error, 'The record was not created')}
+                title={mayExist ? t('ui.refusal.unknownTitle') : 'The record was not created'}
               >
-                {writeUnconfirmed(createRecord.error)
+                {mayExist
                   ? t('records.create.unconfirmed')
                   : 'Nothing was stored. Your draft is exactly as you left it — try again, or save it as a draft and come back.'}
               </Alert>

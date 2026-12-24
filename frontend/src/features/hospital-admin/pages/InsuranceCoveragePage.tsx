@@ -15,6 +15,7 @@ import {
   type DataTableColumn,
 } from '@/components/ui';
 import { formatDate, useT, type TranslateFn } from '@/i18n';
+import { isApiError } from '@/types/api';
 
 import { useCoverageList, useCoverageMutations, useInsurers } from '../api/insurance-queries';
 import { useScopedHospital } from '../api/queries';
@@ -26,6 +27,7 @@ import {
   COVERAGE_PAGE_SIZE,
   type Coverage,
   type CoverageQuery,
+  outcomeUnknown,
   type InsurerOption,
 } from '../model/insurance';
 
@@ -59,6 +61,8 @@ function CoverageBoard() {
    * One write per opening of a dialog, freed by a failure. `isPending` turns
    * on only at the next render, too late to stop a quick second press.
    */
+  /** An attempt to remove the row in the dialog may have been applied. */
+  const mayBeRemoved = useRef(false);
   const inFlight = useRef(false);
 
   const query = useMemo<CoverageQuery>(
@@ -94,6 +98,11 @@ function CoverageBoard() {
         ? 'hospitalAdmin.insurance.insurer.unavailable'
         : 'hospitalAdmin.insurance.insurer.loading',
     );
+  };
+
+  const removed = () => {
+    setRemoving(null);
+    toast({ variant: 'success', title: t('hospitalAdmin.insurance.removed') });
   };
 
   const openForm = (coverage: Coverage | null) => {
@@ -166,6 +175,7 @@ function CoverageBoard() {
                   onClick={() => {
                     remove.reset();
                     inFlight.current = false;
+                    mayBeRemoved.current = false;
                     setRemoving(row);
                   }}
                 >
@@ -327,11 +337,15 @@ function CoverageBoard() {
           if (removing === null) return;
           send(() =>
             remove.mutate(removing.id, {
-              onSuccess: () => {
-                setRemoving(null);
-                toast({ variant: 'success', title: t('hospitalAdmin.insurance.removed') });
+              onSuccess: removed,
+              onError: (error) => {
+                onError();
+                // Gone after an attempt whose answer was lost: that one removed it.
+                if (mayBeRemoved.current && isApiError(error) && error.kind === 'not_found') {
+                  removed();
+                }
+                mayBeRemoved.current ||= outcomeUnknown(error);
               },
-              onError,
             }),
           );
         }}

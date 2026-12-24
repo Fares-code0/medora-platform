@@ -238,6 +238,54 @@ describe('creating the record', () => {
     expect(screen.getByText('Reviewed; plan unchanged.')).toBeInTheDocument();
   }, CASE_TIMEOUT);
 
+  it.each([
+    ['it is still being created', { kind: 'conflict', code: 'idempotency_request_in_progress', detail: 'x' }],
+    ['it was created', { kind: 'conflict', code: 'idempotency_request_committed', detail: 'x' }],
+    ['an error of the server’s own', { kind: 'server', ref: 'req-1' }],
+  ])('does not claim nothing was stored after: %s', async (_name, answer) => {
+    const user = userEvent.setup();
+    vi.spyOn(recordService, 'createRecord').mockRejectedValue(
+      Object.assign(new Error('API error'), answer),
+    );
+
+    await fillEverything(user);
+    await user.click(screen.getByRole('button', { name: 'Create record' }));
+
+    expect(await screen.findByText(/the record may already exist/, undefined, LOAD)).toBeInTheDocument();
+    expect(screen.queryByText(/was not created|Could not create|Nothing was (stored|created)/)).toBeNull();
+  }, CASE_TIMEOUT);
+
+  it('a refused retry does not take back that the first attempt may have been stored', async () => {
+    const user = userEvent.setup();
+    const create = vi
+      .spyOn(recordService, 'createRecord')
+      .mockRejectedValueOnce(Object.assign(new Error('API error: network'), { kind: 'network' }))
+      .mockRejectedValue(
+        Object.assign(new Error('API error: validation'), { kind: 'validation', fieldErrors: {} }),
+      );
+
+    await fillEverything(user);
+    await user.click(screen.getByRole('button', { name: 'Create record' }));
+    await screen.findByText(/the record may already exist/, undefined, LOAD);
+    await user.click(screen.getByRole('button', { name: 'Create record' }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledTimes(2), LOAD);
+    expect(await screen.findByText(/the record may already exist/, undefined, LOAD)).toBeInTheDocument();
+    expect(screen.queryByText(/was not created|Could not create|Nothing was (stored|created)/)).toBeNull();
+  }, CASE_TIMEOUT);
+
+  it('a refusal the server made before writing is still reported as not created', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(recordService, 'createRecord').mockRejectedValue(
+      Object.assign(new Error('API error'), { kind: 'validation', fieldErrors: {} }),
+    );
+
+    await fillEverything(user);
+    await user.click(screen.getByRole('button', { name: 'Create record' }));
+
+    expect(await screen.findByText('The record was not created', undefined, LOAD)).toBeInTheDocument();
+  }, CASE_TIMEOUT);
+
   it('a record created without its note says so and goes to it, rather than inviting a duplicate', async () => {
     const user = userEvent.setup();
     vi.spyOn(recordService, 'createRecord').mockRejectedValue(

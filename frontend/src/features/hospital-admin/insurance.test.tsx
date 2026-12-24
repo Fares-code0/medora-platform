@@ -448,6 +448,32 @@ describe('Insurance coverage: edit and remove', () => {
     expect(await within(dialog).findByText('Nothing was removed')).toBeInTheDocument();
     expect(toast).not.toHaveBeenCalled();
   });
+
+  it('a retry that finds it gone after a lost answer reports it removed', async () => {
+    let gone = false;
+    stubApi({
+      [`GET ${COVERAGE}`]: () => page(gone ? [] : [row('a', 'Gold plan')]),
+      [`DELETE ${COVERAGE}/a`]: () => {
+        if (gone) return json({ code: 'not_found' }, 404);
+        gone = true;
+        return new Response('bad gateway', { status: 502 });
+      },
+      'GET /insurance-providers': () => pageOf(INSURERS),
+    });
+    render(tree(newClient()));
+    await screen.findByText('Nile Insurance');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Gold plan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const remove = within(dialog).getByRole('button', { name: 'Remove' });
+    await userEvent.click(remove);
+    expect(await within(dialog).findByText('The outcome is not known')).toBeInTheDocument();
+    await waitFor(() => expect(remove).not.toHaveAttribute('aria-busy'));
+    await userEvent.click(remove);
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Coverage removed' }),
+    );
+    expect(screen.queryByText('Nothing was removed')).toBeNull();
+  });
 });
 
 describe('Insurance coverage: the session hospital changes', () => {
