@@ -31,6 +31,8 @@ let sent: { readonly route: string; readonly token: string | null }[];
 let unreachable: Set<string>;
 /** Routes whose request is swallowed: it neither arrives nor fails. */
 let hung: Set<string>;
+/** Routes that fail on the server, which clears the cookie all the same. */
+let failing: Set<string>;
 /** Routes whose answer waits until the test lets it go. */
 let held: Map<string, (() => void)[]>;
 
@@ -107,6 +109,10 @@ function serve(url: URL, init: RequestInit): Promise<Response> {
     return new Promise((_, reject) => {
       init.signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
     });
+  }
+  if (failing.has(route)) {
+    cookie = null;
+    return Promise.resolve(json({ message: 'Failed', code: 'internal_error' }, 500));
   }
   const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
   const [response, onReceived] = answer(route, token, body);
@@ -244,8 +250,7 @@ async function pass(ms: number) {
 }
 
 const routesSince = (from: number) => sent.slice(from).map(({ route }) => route);
-const mark = (state: string, userId: string, at = Date.now()) =>
-  JSON.stringify({ state, userId, at });
+const mark = (state: string, userId: string) => JSON.stringify({ state, userId });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -259,6 +264,7 @@ beforeEach(() => {
   sent = [];
   unreachable = new Set();
   hung = new Set();
+  failing = new Set();
   held = new Map();
   current = null;
   tabs = new Set();
@@ -417,6 +423,103 @@ describe('the lock across a reload', () => {
       expect(again.auth.status).toBe('authenticated');
       again.close();
     }
+  });
+});
+
+describe('opening the app after the browser was left idle', () => {
+  const IDLE = sessionPolicy.idleLockMs;
+
+  it.each([
+    ['locks a session that was left open', IDLE + MINUTE, 'locked'],
+    ['opens one that was in use until shortly before', IDLE - MINUTE, 'authenticated'],
+  ])('%s', async (_name, away, status) => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    tab.close();
+    await pass(away);
+    window.sessionStorage.clear();
+    const again = await openTab();
+    expect(again.auth.status).toBe(status);
+
+    // A lock made at the start is as good as any other.
+    if (status === 'authenticated') return;
+    const other = await openTab();
+    expect(other.auth.status).toBe('locked');
+    await again.unlock();
+    expect((await reload(again)).auth.status).toBe('authenticated');
+  });
+
+  it('does not open a tab left on its lock screen after the unlocked one is closed', async () => {
+    const used = await openTab();
+    await used.signIn('dr-a');
+    const left = await openTab();
+    await used.lock();
+    await used.unlock();
+    used.close();
+    await pass(3 * 60 * MINUTE);
+
+    expect(left.auth.status).toBe('locked');
+    expect((await reload(left)).auth.status).toBe('locked');
+  });
+
+  it.each([null, String(Date.now() + 10 * 365 * 24 * 60 * MINUTE)])(
+    'locks where the last activity (%s) says nothing',
+    async (value) => {
+      const tab = await openTab();
+      await tab.signIn('dr-a');
+      tab.close();
+      if (value === null) window.localStorage.removeItem('medora.last-activity');
+      else window.localStorage.setItem('medora.last-activity', value);
+      expect((await openTab()).auth.status).toBe('locked');
+    },
+  );
+
+  it('does not lock an account that has just signed in', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    await tab.signOut();
+    await pass(3 * IDLE);
+    await tab.signIn('dr-b');
+    expect((await reload(tab)).auth.status).toBe('authenticated');
+  });
+});
+
+describe('with the clock set back while the app is open', () => {
+  async function twoTabsAnHourBack() {
+    const first = await openTab();
+    await first.signIn('dr-a');
+    const second = await openTab();
+    vi.setSystemTime(Date.now() - 60 * MINUTE);
+    return { first, second };
+  }
+
+  it('a lock and a sign-out still reach the other tab', async () => {
+    const { first, second } = await twoTabsAnHourBack();
+    await second.lock();
+    expect(first.auth.status).toBe('locked');
+    await second.signOut();
+    expect(first.auth.status).toBe('unauthenticated');
+  });
+
+  it('another account signing in still ends the first one’s tab', async () => {
+    const { first, second } = await twoTabsAnHourBack();
+    await second.signIn('dr-b');
+    expect(first.auth.status).toBe('unauthenticated');
+    expect(second.auth.user?.id).toBe('dr-b');
+  });
+
+  it('the idle lock still falls on time, and spares a tab in use', async () => {
+    const { first, second } = await twoTabsAnHourBack();
+    for (let spent = 0; spent < sessionPolicy.idleLockMs * 2; spent += MINUTE) {
+      await pass(MINUTE);
+      await second.type();
+    }
+    expect(first.auth.status).toBe('authenticated');
+    expect(second.auth.status).toBe('authenticated');
+
+    await pass(sessionPolicy.idleLockMs + MINUTE);
+    expect(first.auth.status).toBe('locked');
+    expect(second.auth.status).toBe('locked');
   });
 });
 
@@ -581,6 +684,27 @@ describe('a sign-out', () => {
     expect(second.auth.status).toBe('unauthenticated');
   });
 
+  it('is not undone by a tab that had its answer before it heard of the sign-out', async () => {
+    const first = await openTab();
+    await first.signIn('dr-a');
+    hold('POST /auth/refresh');
+    const second = await openTab();
+    unreachable.add('POST /auth/logout');
+    // Recorded, but the event has yet to arrive when the answer does.
+    window.localStorage.setItem(STATE_KEY, mark('signed-out', 'dr-a'));
+    storageEvents = [];
+    await unhold('POST /auth/refresh')();
+
+    expect(second.auth.status).toBe('unauthenticated');
+    expect(JSON.parse(window.localStorage.getItem(STATE_KEY) ?? 'null')).toMatchObject({
+      state: 'signed-out',
+    });
+    expect(second.auth.signOutUnconfirmed).toBe(true);
+    unreachable.clear();
+    await pass(MINUTE);
+    expect(live.size).toBe(0);
+  });
+
   it('reaches a locked tab', async () => {
     const first = await openTab();
     await first.signIn('dr-a');
@@ -596,11 +720,10 @@ describe('a sign-out', () => {
     async (next) => {
       const tab = await openTab();
       await tab.signIn('dr-a');
-      const at = Date.now();
       await pass(1_000);
       await tab.signIn(next);
 
-      deliverStorageEvent(null, STATE_KEY, mark('signed-out', 'dr-a', at));
+      deliverStorageEvent(null, STATE_KEY, mark('signed-out', 'dr-a'));
 
       expect(tab.auth.status).toBe('authenticated');
       expect(tab.auth.user?.id).toBe(next);
@@ -724,6 +847,38 @@ describe('a sign-out the server did not confirm', () => {
     await pass(MINUTE);
     expect(live.size).toBe(0);
     expect(again.auth.signOutUnconfirmed).toBe(false);
+  });
+
+  it('is not taken for complete when the server failed but cleared the cookie', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    failing.add('POST /auth/logout');
+    await tab.signOut();
+    await pass(MINUTE);
+    expect(live.size).toBe(1);
+    expect(tab.auth.signOutUnconfirmed).toBe(true);
+
+    failing.clear();
+    await pass(MINUTE);
+    expect(live.size).toBe(0);
+    expect(tab.auth.signOutUnconfirmed).toBe(false);
+  });
+
+  it('lets a sign-in through when an answer stalls half-way', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    hung.add('POST /auth/logout');
+    const fetchNow = fetch;
+    vi.stubGlobal('fetch', (url: URL, init: RequestInit) =>
+      url.pathname.endsWith('/auth/logout')
+        ? Promise.resolve(new Response(new ReadableStream(), { status: 200 }))
+        : fetchNow(url, init),
+    );
+    await tab.start(() => tab.auth.logout());
+    const signingIn = await tab.start(() => tab.auth.login('dr-b@medora.test', PASSWORD));
+    await pass(31_000);
+    await signingIn.outcome;
+    expect(tab.auth.user?.id).toBe('dr-b');
   });
 
   it('delays the next sign-in by no more than its own time limit', async () => {

@@ -57,12 +57,12 @@ function CoverageBoard() {
   const [page, setPage] = useState(1);
   const [form, setForm] = useState<{ readonly coverage: Coverage | null } | null>(null);
   const [removing, setRemoving] = useState<Coverage | null>(null);
+  /** An attempt to remove the row in the dialog may have been applied. */
+  const mayBeRemoved = useRef(false);
   /**
    * One write per opening of a dialog, freed by a failure. `isPending` turns
    * on only at the next render, too late to stop a quick second press.
    */
-  /** An attempt to remove the row in the dialog may have been applied. */
-  const mayBeRemoved = useRef(false);
   const inFlight = useRef(false);
 
   const query = useMemo<CoverageQuery>(

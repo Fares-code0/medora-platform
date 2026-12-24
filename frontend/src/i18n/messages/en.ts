@@ -49,7 +49,7 @@ export const en = {
   'login.sessionEnded': 'Your session has ended. Sign in again to continue.',
   'login.signOutUnconfirmed.title': 'Sign-out is not complete',
   'login.signOutUnconfirmed.body':
-    'You are signed out on this device, but Medora could not reach the server to end your session there. It will keep trying while this page is open. On a shared computer, stay until this message disappears.',
+    'You are signed out on this device, but the server has not confirmed that your session has ended there. It will keep trying while this page is open. On a shared computer, stay until this message disappears.',
   'login.error.inactive': 'This account is not active. Contact your administrator.',
   'login.error.twoFactorRequired':
     'This account requires two-factor authentication. Contact your administrator.',
@@ -2542,6 +2542,7 @@ export const en = {
   'hospitalAdmin.insurance.emptyBody': 'Until coverage is added, insured patients cannot book at this hospital. Patients without insurance are not affected.',
   'hospitalAdmin.insurance.noMatch': 'No coverage matches these filters.',
   'hospitalAdmin.insurance.duplicate': 'This hospital already has this plan code for this insurer.',
+  'hospitalAdmin.insurance.stale': 'Someone else was changing this plan at the same time, so your change was not saved. Check the list, then try again.',
   'hospitalAdmin.insurance.outcomeUnknown': 'The outcome is not known',
   'hospitalAdmin.insurance.outcomeUnknownBody': 'Medora did not confirm the change, so it may or may not have been applied. The list is being read again. Check it before trying again.',
   'hospitalAdmin.insurance.insurersError': 'The insurer list could not be loaded',

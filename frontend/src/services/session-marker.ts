@@ -7,8 +7,8 @@
  * in localStorage, which outlives a reload and a restart, and whose `storage`
  * event is how the other tabs hear of a change.
  *
- * The record is an account id, a state and a time: no token, no name, no
- * patient data. It never opens anything. At worst it asks for a password that
+ * The record is an account id and a state: no token, no name, no patient
+ * data. It never opens anything. At worst it asks for a password that
  * was not needed, and the next sign-in always replaces it.
  *
  * Every function is safe where storage is unavailable: the tab then behaves
@@ -26,8 +26,6 @@ export type SessionState = (typeof STATES)[number];
 export interface SessionMarker {
   readonly state: SessionState;
   readonly userId: string;
-  /** When it was written, to tell news of an earlier session from this one's. */
-  readonly at: number;
 }
 
 function parse(raw: string | null): SessionMarker | null {
@@ -36,7 +34,7 @@ function parse(raw: string | null): SessionMarker | null {
     const value = JSON.parse(raw) as Partial<SessionMarker> | null;
     const state = STATES.find((each) => each === value?.state);
     if (state === undefined || typeof value?.userId !== 'string') return null;
-    return { state, userId: value.userId, at: typeof value.at === 'number' ? value.at : 0 };
+    return { state, userId: value.userId };
   } catch {
     return null;
   }
@@ -61,7 +59,7 @@ function remove(): void {
 /** The browser's session is now this account's, whatever was recorded before. */
 export function claimSession(userId: string): void {
   try {
-    const marker: SessionMarker = { state: 'active', userId, at: Date.now() };
+    const marker: SessionMarker = { state: 'active', userId };
     window.localStorage.setItem(STATE_KEY, JSON.stringify(marker));
   } catch {
     // A record that cannot be replaced must not outlive this sign-in.
@@ -78,7 +76,7 @@ export function markSession(state: SessionState, userId: string): boolean {
   const owner = readSessionMarker();
   if (owner !== null && owner.userId !== userId) return false;
   try {
-    const marker: SessionMarker = { state, userId, at: Date.now() };
+    const marker: SessionMarker = { state, userId };
     window.localStorage.setItem(STATE_KEY, JSON.stringify(marker));
     return true;
   } catch {
@@ -92,11 +90,17 @@ export function forgetSignOut(userId: string): void {
   if (marker?.state === 'signed-out' && marker.userId === userId) remove();
 }
 
-/** Calls back when another tab changes the record; returns the unsubscribe. */
+/**
+ * Calls back when another tab changes the record; returns the unsubscribe.
+ * What the record says by now counts, not what it said then: a sign-in may
+ * have replaced it since. Only where it is gone (a sign-out already
+ * confirmed) is the news itself all there is.
+ */
 export function watchSessionMarker(onChange: (marker: SessionMarker | null) => void): () => void {
   const listener = (event: StorageEvent) => {
     // A null key is the whole storage being cleared.
-    if (event.key === STATE_KEY || event.key === null) onChange(parse(event.newValue));
+    if (event.key !== STATE_KEY && event.key !== null) return;
+    onChange(readSessionMarker() ?? parse(event.newValue));
   };
   window.addEventListener('storage', listener);
   return () => window.removeEventListener('storage', listener);

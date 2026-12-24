@@ -155,7 +155,6 @@ describe('a request still in flight when its session ends', () => {
     const late = deferred();
     routes['PATCH /medical-records/MR-1'] = late.route;
     save();
-    await flush();
 
     await signOut();
     late.answer(json({ id: 'MR-1', patient: 'Synthetic Patient A' }));
@@ -171,7 +170,6 @@ describe('a request still in flight when its session ends', () => {
     const late = deferred();
     routes['PATCH /medical-records/MR-1'] = late.route;
     save();
-    await flush();
 
     await signOut();
     await signIn(account('dr-b'));
@@ -202,7 +200,6 @@ describe('a request still in flight when its session ends', () => {
     const late = deferred();
     routes['PATCH /medical-records/MR-1'] = late.route;
     save();
-    await flush();
 
     await signOut();
     await signIn(account('dr-b'));
@@ -212,6 +209,41 @@ describe('a request still in flight when its session ends', () => {
     await flush();
 
     expect(requests.slice(before)).toEqual([]);
+  });
+
+  it('goes out as the account that asked, even when that account signs out in the same instant', async () => {
+    const { client, save, signIn, signOut } = await signedInAs(account('dr-a'));
+    const late = deferred();
+    routes['PATCH /medical-records/MR-1'] = late.route;
+    save();
+    await signOut();
+    const own = requests.find(({ route }) => route === 'POST /auth/logout')?.authorization;
+    const saved = requests.filter(({ route }) => route === 'PATCH /medical-records/MR-1');
+    expect(saved.map(({ authorization }) => authorization)).toEqual([own]);
+
+    await signIn(account('dr-b'));
+    late.answer(json({ id: 'MR-1', patient: 'Synthetic Patient A' }));
+    await flush();
+    expect(client.getQueryData(RECORD)).toBeUndefined();
+  });
+
+  it('is neither refreshed nor replayed when it was sent between two sessions', async () => {
+    const { signIn, signOut } = await signedInAs(account('dr-a'));
+    await signOut();
+    await flush();
+    const late = deferred();
+    routes['PATCH /medical-records/MR-1'] = late.route;
+    const settled = vi.fn();
+    void apiClient.patch('/medical-records/MR-1', {}).then(settled, settled);
+    await flush();
+    await signIn(account('dr-b'));
+    routes['POST /auth/refresh'] = () => json(account('dr-b'));
+    const before = requests.length;
+    late.answer(tokenExpired());
+    await flush();
+
+    expect(requests.slice(before)).toEqual([]);
+    expect(settled).not.toHaveBeenCalled();
   });
 
   it('reports nothing on the sign-in screen when its own refresh is refused', async () => {

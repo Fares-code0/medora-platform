@@ -84,7 +84,17 @@ const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'scroll', 'touchstart'] as cons
 /** How often activity is written down for the other tabs, at most. */
 const ACTIVITY_WRITE_MS = 1_000;
 /** How often a sign-out the server did not confirm is tried again. */
-const SIGN_OUT_RETRY_MS = 30_000;
+const SIGN_OUT_RETRY_MS = 10_000;
+
+/**
+ * Whether the browser has gone unused for the idle limit, open or not. A time
+ * as far ahead means the clock was changed, and one that is missing beside a
+ * session record says nothing: neither shows that somebody is there.
+ */
+function browserLeftIdle(): boolean {
+  const last = readLastActivity();
+  return last === null || Math.abs(Date.now() - last) >= sessionPolicy.idleLockMs;
+}
 
 /** The active hospital and the admin scope: both keys start `['session', …]`. */
 function isSessionContext(query: Pick<Query, 'queryKey'>): boolean {
@@ -138,8 +148,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   const heldRef = useRef(true);
   const sessionSeqRef = useRef(0);
-  /** When it started: news from another tab older than this is not about it. */
-  const startedAtRef = useRef(Date.now());
 
   // ── Session lifecycle helpers ───────────────────────────────────────────
   const finalize = useCallback(
@@ -148,7 +156,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // cached lists are another session's patient data, never this one's.
       heldRef.current = true;
       sessionSeqRef.current += 1;
-      startedAtRef.current = Date.now();
       // Whatever lock or sign-out this browser remembered ends with a sign-in.
       claimSession(session.user.id);
       setUnconfirmedFor(null);
@@ -257,16 +264,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus('unauthenticated');
         return;
       }
+      const { id } = session.user;
+      const marker = readSessionMarker();
+      const own = marker?.userId === id ? marker.state : null;
+      if (own === 'signed-out') {
+        // Signed out in another tab while this one was starting.
+        heldRef.current = false;
+        void endOnServer(id, true);
+        authService.clear();
+        setStatus('unauthenticated');
+        return;
+      }
       heldRef.current = true;
-      setConversationsOwner(session.user.id);
+      setConversationsOwner(id);
       holdUser(session.user);
-      const own = readSessionMarker();
-      if (own?.state === 'locked' && own.userId === session.user.id) {
+      // Left idle counts as locked: with every tab closed no timer ran, and a
+      // lock made just before the browser was killed may not have been kept.
+      if (own === 'locked' || (own === 'active' && browserLeftIdle())) {
+        markSession('locked', id);
         lockConversationsSession();
         setStatus('locked');
         return;
       }
-      claimSession(session.user.id);
+      claimSession(id);
       setStatus('authenticated');
     };
 
@@ -293,7 +313,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       watchSessionMarker((marker) => {
         // Confirmed, or overtaken by a sign-in, in another tab.
         if (marker?.state !== 'signed-out') setUnconfirmedFor(null);
-        if (marker === null || !heldRef.current || marker.at < startedAtRef.current) return;
+        if (marker === null || !heldRef.current) return;
         const userId = userIdRef.current;
         if (marker.state === 'signed-out') {
           // Still starting, a tab does not know its user: what it was about to
@@ -302,8 +322,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setSessionEnded(false);
           endSession();
         } else if (marker.state === 'locked') {
-          // Read again: the lock may have been lifted before this arrived.
-          if (userId === marker.userId && readSessionMarker()?.state === 'locked') lockTab();
+          if (userId === marker.userId) lockTab();
         } else if (userId !== null && userId !== marker.userId && authService.tabsShareSession) {
           // The cookie is the new account's now, so this session is over.
           setSessionEnded(true);
@@ -577,12 +596,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (status !== 'authenticated') return;
 
     let lastActive = Date.now();
+    // The same moment on a clock that nobody can set.
+    let lastTick = performance.now();
     let written = lastActive;
     recordActivity(lastActive);
 
     const onActivity = () => {
       lastActive = Date.now();
-      if (lastActive - written < ACTIVITY_WRITE_MS) return;
+      lastTick = performance.now();
+      // Written at once when the clock has been set back, too.
+      if (lastActive >= written && lastActive - written < ACTIVITY_WRITE_MS) return;
       written = lastActive;
       recordActivity(lastActive);
     };
@@ -590,9 +613,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     let timer: number;
     const check = () => {
       const now = Date.now();
+      const here = Math.max(now - lastActive, performance.now() - lastTick);
       // A time still to come is a changed clock, not activity.
       const elsewhere = readLastActivity() ?? 0;
-      const idleFor = now - Math.max(lastActive, elsewhere > now ? 0 : elsewhere);
+      const idleFor = elsewhere > now ? here : Math.min(here, now - elsewhere);
       if (idleFor >= sessionPolicy.idleLockMs) lock();
       else timer = window.setTimeout(check, sessionPolicy.idleLockMs - idleFor);
     };

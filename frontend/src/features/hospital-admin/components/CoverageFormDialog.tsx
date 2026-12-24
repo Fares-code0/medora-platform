@@ -11,6 +11,7 @@ import {
   draftFromCoverage,
   EMPTY_COVERAGE_DRAFT,
   isConflict,
+  isStale,
   outcomeUnknown,
   PLAN_CODE_MAX,
   PLAN_NAME_MAX,
@@ -252,9 +253,11 @@ export function CoverageFailure({ titleKey, error }: { titleKey: MessageKey; err
       {t(
         unknown
           ? 'hospitalAdmin.insurance.outcomeUnknownBody'
-          : isConflict(error)
-            ? 'hospitalAdmin.insurance.duplicate'
-            : refusalKey(error),
+          : isStale(error)
+            ? 'hospitalAdmin.insurance.stale'
+            : isConflict(error)
+              ? 'hospitalAdmin.insurance.duplicate'
+              : refusalKey(error),
       )}
     </Alert>
   );

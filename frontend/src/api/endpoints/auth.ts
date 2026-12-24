@@ -262,6 +262,13 @@ function sessionClient(accessToken: string): ApiClient {
   return client;
 }
 
+/**
+ * The session a sign-out has yet to end, by its own token: the server clears
+ * the cookie even when it could not revoke the session, and then a retry has
+ * nothing else to name it with. In memory only, and gone at the next sign-in.
+ */
+let ending: { readonly userId: string | null; readonly client: ApiClient } | null = null;
+
 /** `null` is the server saying that this token no longer opens anything. */
 async function postLogout(client: ApiClient): Promise<'ended' | 'unconfirmed' | null> {
   try {
@@ -290,13 +297,18 @@ async function endCookieSession(
       }),
     );
   } catch (error) {
-    return isApiError(error) && error.kind === 'auth' ? 'ended' : 'unconfirmed';
+    if (!isApiError(error) || error.kind !== 'auth') return 'unconfirmed';
+    if (ending === null || ending.userId !== userId) return 'ended';
+    return (await postLogout(ending.client)) ?? 'ended';
   }
   if (dto.user.id !== userId || !wanted()) return 'superseded';
   return (await postLogout(sessionClient(dto.accessToken))) ?? 'ended';
 }
 
 let cookieTurn: Promise<unknown> = Promise.resolve();
+
+/** A turn passes on after this, finished or not: an answer can stall half-way. */
+const TURN_LIMIT_MS = 30_000;
 
 /**
  * Runs what signs in and what signs out one at a time. Both answer with a
@@ -305,22 +317,27 @@ let cookieTurn: Promise<unknown> = Promise.resolve();
  * has Web Locks, within this tab where it does not.
  */
 async function withRefreshCookie<T>(run: () => Promise<T>): Promise<T> {
-  let started = false;
-  const once = () => {
-    started = true;
-    return run();
-  };
+  let result: Promise<T> | undefined;
+  const turn = () =>
+    new Promise<void>((done) => {
+      const limit = setTimeout(done, TURN_LIMIT_MS);
+      const finish = () => {
+        clearTimeout(limit);
+        done();
+      };
+      result = run();
+      result.then(finish, finish);
+    });
   if ('locks' in navigator) {
-    try {
-      return await navigator.locks.request('medora.refresh-cookie', once);
-    } catch (error) {
-      // A browser may refuse the lock itself; that must not refuse a sign-in.
-      if (started) throw error;
-    }
+    // A browser may refuse the lock itself; that must not refuse a sign-in.
+    await navigator.locks.request('medora.refresh-cookie', turn).catch(() => undefined);
   }
-  const turn = cookieTurn.then(once);
-  cookieTurn = turn.catch(() => undefined);
-  return turn;
+  if (result === undefined) {
+    const mine = cookieTurn.then(turn);
+    cookieTurn = mine;
+    await mine;
+  }
+  return result as unknown as Promise<T>;
 }
 
 /**
@@ -330,6 +347,7 @@ async function withRefreshCookie<T>(run: () => Promise<T>): Promise<T> {
  */
 function startSession(dto: AuthenticatedPayloadDto): Promise<AuthSession> {
   dropSession();
+  ending = null;
   return adoptOrRefuse(dto);
 }
 
@@ -572,12 +590,16 @@ export const httpAuthService: AuthService = {
   },
 
   logout(userId: string | null, wanted = () => true): Promise<SignOutOutcome> {
-    const client = apiClient.detached();
+    const client = apiClient.leave();
+    if (client !== null) ending = { userId, client };
     dropSession();
     return withRefreshCookie(async () => {
       const answer = client === null ? null : await postLogout(client);
       // An access token lives 15 minutes, so it may have expired unnoticed.
-      return answer ?? endCookieSession(userId, wanted);
+      if (client !== null && answer === null) ending = null;
+      const outcome = answer ?? (await endCookieSession(userId, wanted));
+      if (outcome !== 'unconfirmed') ending = null;
+      return outcome;
     });
   },
 

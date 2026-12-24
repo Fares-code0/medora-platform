@@ -367,6 +367,23 @@ describe('Insurance coverage: edit and remove', () => {
     });
   });
 
+  it('does not call an edit that lost to another change a duplicate', async () => {
+    stubApi({
+      [`GET ${COVERAGE}`]: () => page([row('a', 'Gold plan')]),
+      [`PATCH ${COVERAGE}/a`]: () => json({ code: 'stale_write', message: 'Server English' }, 409),
+      'GET /insurance-providers': () => pageOf(INSURERS),
+    });
+    render(tree(newClient()));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Gold plan' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit insurance coverage' });
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(/Someone else was changing this plan/);
+    expect(dialog).not.toHaveTextContent(/already has this plan code/);
+  });
+
   it('removes only after confirmation, then re-reads the list', async () => {
     let removed = false;
     const api = stubApi({
