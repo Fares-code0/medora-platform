@@ -32,7 +32,10 @@ vi.mock('@/app/providers', () => ({
 }));
 
 vi.mock('@/features/doctor/patients/api/usePatientsQuery', () => {
-  const data = [{ id: 'PT-1004', mrn: '4472-90', name: 'Omar Farouk' }];
+  const data = [
+    { id: 'PT-1004', mrn: '4472-90', name: 'Omar Farouk' },
+    { id: 'PT-1005', mrn: '5510-12', name: 'Mona Adel' },
+  ];
   return { usePatientsQuery: () => ({ data, isPending: false }) };
 });
 
@@ -124,12 +127,21 @@ function api(answer: (request: StubbedRequest, testCode: string, attempt: number
       ]);
 }
 
+async function choosePatient(user: ReturnType<typeof userEvent.setup>, name: RegExp) {
+  await user.click(screen.getByLabelText('Patient'));
+  await user.click(await screen.findByRole('option', { name }));
+}
+
 /** Opens the form and fills it in, up to the press of "Place order". */
-async function openForm(user: ReturnType<typeof userEvent.setup>, tests: readonly string[]) {
+async function openForm(
+  user: ReturnType<typeof userEvent.setup>,
+  tests: readonly string[],
+  { preset = true } = {},
+) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const view = render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/doctor/labs/new?patient=PT-1004']}>
+      <MemoryRouter initialEntries={[`/doctor/labs/new${preset ? '?patient=PT-1004' : ''}`]}>
         <Routes>
           <Route path="/doctor/labs/new" element={<NewLabOrderPage />} />
           <Route path="*" element={<p>The worklist</p>} />
@@ -137,6 +149,10 @@ async function openForm(user: ReturnType<typeof userEvent.setup>, tests: readonl
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  if (!preset) {
+    await choosePatient(user, /Omar Farouk/);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+  }
   for (const code of tests) {
     await user.click(await screen.findByRole('checkbox', { name: `${NAMES[code] ?? ''} (${code})` }));
   }
@@ -259,10 +275,10 @@ describe('ordering a lab', () => {
     await user.type(screen.getByLabelText(/Clinical indication/), ' and pallor');
     const alert = screen.getByRole('alert');
     expect(orders()).toHaveLength(3);
-    expect(alert).toHaveTextContent('Only part of this order is confirmed');
     expect(alert).toHaveTextContent('Placed: Blood Count.');
     expect(alert).toHaveTextContent('Not confirmed: Lipid Panel.');
-    expect(alert).toHaveTextContent(/remove the tests already placed/);
+    expect(alert).toHaveTextContent('Before the order was changed, for Omar Farouk:');
+    expect(alert).toHaveTextContent(/new one: remove any test named here for the same patient/);
   });
 
   it('gives the reason when the retry of an unconfirmed test is refused', async () => {
@@ -280,7 +296,7 @@ describe('ordering a lab', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Placed: Blood Count.');
     expect(alert).toHaveTextContent('Not confirmed: Lipid Panel.');
-    expect(alert).toHaveTextContent('The latest attempt was refused.');
+    expect(alert).toHaveTextContent('The latest attempt at Lipid Panel was refused.');
   });
 
   it('does not hold an order pressed while offline and send it later', async () => {
@@ -316,7 +332,69 @@ describe('ordering a lab', () => {
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Placed: Blood Count.');
     expect(alert).toHaveTextContent('Not confirmed: Lipid Panel.');
-    expect(alert).toHaveTextContent(/remove the tests already placed/);
+    expect(alert).toHaveTextContent('Before the order was changed, for Omar Farouk:');
+    expect(alert).toHaveTextContent(/new one: remove any test named here for the same patient/);
+  });
+
+  const refused = () => json({ code: 'rate_limited', retryAfterSeconds: 30 }, 429);
+
+  /** Blood Count placed and Lipid Panel refused for one patient, then the other patient chosen. */
+  async function changePatientAfterPartOfAnOrder(then: () => Response) {
+    const orders = api((request, code, attempt) =>
+      code === CBC && attempt === 1 ? placed(request) : attempt === 1 ? refused() : then(),
+    );
+    const user = userEvent.setup();
+    await openForm(user, [CBC, LIPID], { preset: false });
+    pressTwice();
+    await screen.findByRole('alert');
+    await ready();
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await choosePatient(user, /Mona Adel/);
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'An earlier version of this order may have been placedBefore the order was changed, for Omar Farouk: Placed: Blood Count. The changed order',
+    );
+    pressTwice();
+    await waitFor(() => expect(orders()).toHaveLength(3));
+    await ready();
+    return screen.getByRole('alert');
+  }
+
+  it('does not give one patient’s placed test for the next patient’s refused one', async () => {
+    const alert = await changePatientAfterPartOfAnOrder(refused);
+    expect(alert).toHaveTextContent(
+      /^The order was not placedToo many attempts.*Before the order was changed, for Omar Farouk: Placed: Blood Count\./,
+    );
+  });
+
+  it('says that the next patient’s order is not known when its answer is lost', async () => {
+    const alert = await changePatientAfterPartOfAnOrder(lost);
+    expect(alert).toHaveTextContent(
+      /^The outcome is not known.*Before the order was changed, for Omar Farouk: Placed: Blood Count\./,
+    );
+  });
+
+  it('does not promise that an edited order repeats nothing', async () => {
+    const orders = api((request, code, attempt) =>
+      code === CBC && attempt === 1 ? placed(request) : refused(),
+    );
+    const user = userEvent.setup();
+    await openForm(user, [CBC, LIPID]);
+    pressTwice();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/will not repeat a test/);
+    await ready();
+    await user.type(screen.getByLabelText(/Clinical indication/), ' and pallor');
+    expect(screen.getByRole('alert')).not.toHaveTextContent(/will not repeat/);
+    pressTwice();
+    await waitFor(() => expect(orders()).toHaveLength(3));
+    await ready();
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('The order was not placed');
+    expect(alert).toHaveTextContent('for Omar Farouk: Placed: Blood Count.');
+    expect(alert).not.toHaveTextContent(/will not repeat/);
   });
 
   it('drops the notice of a plain refusal once the order is edited', async () => {

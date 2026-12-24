@@ -175,6 +175,17 @@ export function labOrderBody(request: OrderableLabRequest, spec: TestSpec) {
   };
 }
 
+/**
+ * Everything of an order but its tests. While this stays the same, a test sent
+ * again is the same order; once it changes, every test is a new one.
+ */
+export function orderVersion(
+  order: Pick<LabOrderDraft, 'patient' | 'priority' | 'department' | 'clinicalIndication'>,
+): string {
+  const { patient, priority, department, clinicalIndication } = order;
+  return JSON.stringify([patient?.id, priority, department, clinicalIndication.trim()]);
+}
+
 /** The `Idempotency-Key` one test of a request is ordered under. */
 export type LabOrderKeys = (request: OrderableLabRequest, spec: TestSpec) => string;
 

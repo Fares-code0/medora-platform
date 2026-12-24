@@ -1507,10 +1507,15 @@ export const ar: Messages = {
   'lab.order.partial.placed': 'قُدِّم: {tests}.',
   'lab.order.partial.unconfirmed': 'لم يتأكد: {tests}.',
   'lab.order.partial.refused': 'لم يُقدَّم: {tests}. {reason}',
-  'lab.order.partial.lastRefused': 'رُفضت المحاولة الأخيرة. {reason}',
+  'lab.order.partial.lastRefused': 'رُفضت المحاولة الأخيرة لفحص {tests}. {reason}',
   'lab.order.partial.notSent': 'لم يُرسَل: {tests}.',
   'lab.order.partial.retry':
-    'لن يؤدي تقديم الطلب مرة أخرى إلى تكرار فحص سبق تقديمه. قبل تغيير المريض أو الأولوية أو القسم أو الدواعي السريرية، أزل الفحوصات التي قُدِّمت بالفعل.',
+    'لن يؤدي تقديم الطلب مرة أخرى دون تغييره إلى تكرار أي فحص. قبل تغيير المريض أو الأولوية أو القسم أو الدواعي السريرية، أزل الفحوصات التي قُدِّمت أو لم تتأكد.',
+  'lab.order.notFound': 'لم يعد المريض أو الفحص متاحًا لك.',
+  'lab.order.earlier.title': 'ربما قُدِّمت نسخة سابقة من هذا الطلب',
+  'lab.order.earlier': 'قبل تغيير الطلب، للمريض {patient}:',
+  'lab.order.earlier.advice':
+    'الطلب بعد تغييره طلب جديد: أزل أي فحص مذكور هنا للمريض نفسه، ما لم يكن تكراره مطلوبًا.',
   'patient.status.active': 'نشط',
   'patient.status.underTreatment': 'قيد العلاج',
   'patient.status.critical': 'حرج',

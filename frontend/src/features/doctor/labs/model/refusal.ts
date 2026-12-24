@@ -2,7 +2,7 @@ import { writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
 import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { isApiError } from '@/types/api';
 
-import { PartialLabOrderError } from './lab-service';
+import { LAB_NOT_FOUND, PartialLabOrderError } from './lab-service';
 
 /**
  * Why a laboratory write was refused, in words a doctor can act on: the
@@ -45,7 +45,7 @@ export interface LabOrderFailure {
   readonly unconfirmed: readonly string[];
 }
 
-/** What the earlier attempts from the same form placed, or left open. */
+/** What the earlier attempts at the same order placed, or left open. */
 export type EarlierAttempts = Pick<LabOrderFailure, 'placed' | 'unconfirmed'>;
 
 export const NO_EARLIER_ATTEMPT: EarlierAttempts = { placed: [], unconfirmed: [] };
@@ -53,6 +53,17 @@ export const NO_EARLIER_ATTEMPT: EarlierAttempts = { placed: [], unconfirmed: []
 /** Whether ordering the same tests again, as a new order, could repeat one. */
 export function mayBePlaced({ placed, unconfirmed }: EarlierAttempts): boolean {
   return placed.length > 0 || unconfirmed.length > 0;
+}
+
+/** A line naming `tests`, or none where there is none to name. */
+function listed(key: MessageKey, tests: readonly string[]): string[] {
+  return tests.length === 0 ? [] : [say(key, { tests: tests.join(', ') })];
+}
+
+/** `refusalOf` for a new order: what a 404 names is its patient or test, not an order. */
+function createRefusalOf(reason: unknown): string {
+  if (!(reason instanceof Error)) return '';
+  return reason.message === LAB_NOT_FOUND ? say('lab.order.notFound') : refusalOf(reason);
 }
 
 function inProgress(error: unknown): boolean {
@@ -77,7 +88,7 @@ function orderUnconfirmed(error: unknown): boolean {
 
 /**
  * What a failed order means: never "not placed" where that is not known. Nor
- * does it forget what an `earlier` attempt from the same form placed or left
+ * does it forget what an `earlier` attempt at the same order placed or left
  * open: a refused retry (a rate limit, an ended session) says nothing about
  * that attempt. `tests` are the names in the order they were sent.
  */
@@ -108,33 +119,67 @@ export function orderFailureOf(
       unconfirmed,
     };
   }
-  const refusal = reason instanceof Error ? refusalOf(reason) : '';
+  const refusal = createRefusalOf(reason);
   if (known.length === 0) {
     return { title: say('lab.order.refused'), message: refusal, placed, unconfirmed };
   }
 
-  const lines: string[] = [];
-  const list = (key: MessageKey, names: readonly string[]) => {
-    if (names.length > 0) lines.push(say(key, { tests: names.join(', ') }));
-  };
-  list('lab.order.partial.placed', placed);
-  list('lab.order.partial.unconfirmed', unconfirmed);
-  if (!open) {
-    lines.push(
-      failed === undefined || known.includes(failed)
-        ? say('lab.order.partial.lastRefused', { reason: refusal })
-        : say('lab.order.partial.refused', { tests: failed, reason: refusal }),
-    );
+  const lines = [
+    ...listed('lab.order.partial.placed', placed),
+    ...listed('lab.order.partial.unconfirmed', unconfirmed),
+  ];
+  if (!open && failed !== undefined) {
+    const key = known.includes(failed) ? 'lab.order.partial.lastRefused' : 'lab.order.partial.refused';
+    lines.push(say(key, { tests: failed, reason: refusal }));
   }
-  list(
-    'lab.order.partial.notSent',
-    notSent.filter((test) => !known.includes(test)),
+  lines.push(
+    ...listed(
+      'lab.order.partial.notSent',
+      notSent.filter((test) => !known.includes(test)),
+    ),
+    ...(waiting ? [say('lab.order.inProgress.body')] : []),
+    say('lab.order.partial.retry'),
   );
-  lines.push(say('lab.order.partial.retry'));
   return {
     title: say(placed.length > 0 ? 'lab.order.partial.title' : 'ui.refusal.unknownTitle'),
     message: lines.join(' '),
     placed,
     unconfirmed,
+  };
+}
+
+/** How the attempts at one version of the form's order (`orderVersion`) ended. */
+export interface LabOrderAttempt {
+  readonly version: string;
+  readonly patient: string;
+  readonly failure: LabOrderFailure;
+}
+
+/**
+ * What the form says about its attempts while it holds `version`. A result
+ * belongs to the order it was given for: one for another patient, priority,
+ * department or indication is named as such, and never as this order's.
+ */
+export function orderNotice(
+  attempts: readonly LabOrderAttempt[],
+  version: string,
+): Pick<LabOrderFailure, 'title' | 'message'> | null {
+  const shown =
+    attempts.find((attempt) => attempt.version === version) ??
+    attempts.find(({ failure }) => !mayBePlaced(failure));
+  const earlier = attempts.filter((attempt) => attempt !== shown && mayBePlaced(attempt.failure));
+  if (shown === undefined && earlier.length === 0) return null;
+  const lines = earlier.flatMap(({ patient, failure }) => [
+    say('lab.order.earlier', { patient }),
+    ...listed('lab.order.partial.placed', failure.placed),
+    ...listed('lab.order.partial.unconfirmed', failure.unconfirmed),
+  ]);
+  return {
+    title: shown?.failure.title ?? say('lab.order.earlier.title'),
+    message: [
+      ...(shown === undefined ? [] : [shown.failure.message]),
+      ...lines,
+      ...(earlier.length === 0 ? [] : [say('lab.order.earlier.advice')]),
+    ].join(' '),
   };
 }
