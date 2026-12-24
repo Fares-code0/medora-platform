@@ -427,7 +427,8 @@ export class AppointmentOversightService {
         );
         if (reassigned === null) return null;
 
-        // D-05: both parties, per the contract, in the move's own commit.
+        // D-05: the patient and the receiving doctor, per the contract, in the
+        // move's own commit. The previous doctor is not told (#437).
         // Two messages rather than one with two recipients, so a failure
         // to reach one is visible as its own delivery row.
         // Keyed by the move, not the receiving doctor: an appointment moved

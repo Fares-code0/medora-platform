@@ -535,7 +535,7 @@ Row 4  Recent Admin Activity (6)          |  Recent Signups (6)
 
 **Detail drawer (P3).** Full appointment event history (every transition with actor + timestamp), linked complaint if any, notification delivery status per party.
 
-**User actions.** Monitor/filter/export · **Nudge**: send a reminder to a doctor sitting on a Pending request (templated, logged) · **Reassign**: move an appointment to another available doctor of the same specialty (picker shows live availability; both patient and doctors notified; P4 with reason) · administrative cancel (P4, requires reason category "administrative", patient notified with apology template) · bulk operations limited to nudges (destructive bulk actions are deliberately unsupported).
+**User actions.** Monitor/filter/export · **Nudge**: send a reminder to a doctor sitting on a Pending request (templated, logged) · **Reassign**: move an appointment to another available doctor of the same specialty (picker shows live availability; the patient and the receiving doctor notified, the previous doctor not; P4 with reason) · administrative cancel (P4, requires reason category "administrative", patient notified with apology template) · bulk operations limited to nudges (destructive bulk actions are deliberately unsupported).
 
 **States.** Standard patterns. Heatmap empty: "Not enough data for this range." Failed reassign rolls back with error toast and no notifications sent (notifications fire only on confirmed server success).
 

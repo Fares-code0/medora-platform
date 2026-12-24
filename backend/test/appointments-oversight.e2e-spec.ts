@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 
 import { AppointmentRepository } from '../src/modules/appointments/repositories/appointment.repository';
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
-import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
+import { OUTBOX, type OutboxMessage, type OutboxPort } from '../src/shared/outbox';
 
 import {
   asJob,
@@ -162,8 +162,8 @@ function currentCode(secret: string): string {
   }).generate();
 }
 
-/** An administrator: registered as a doctor, then stripped of the row. */
-async function seedAdmin(local: string): Promise<string> {
+/** An administrator, of the fixture hospital or another one: registered as a doctor, then stripped of the row. */
+async function seedAdmin(local: string, hospital?: string): Promise<string> {
   const email = testEmail(local);
   await request(harness.server).post(REGISTER).send(registrationBody({ email }));
   await markVerified(harness.prisma, email);
@@ -195,7 +195,7 @@ async function seedAdmin(local: string): Promise<string> {
   // Appointment oversight is a hospital function (F-01, OD-07): the fixture
   // hospital's own Hospital Admin, where every doctor here practises.
   await harness.prisma.hospitalRoleAssignment.create({
-    data: { userId: admin.id, hospitalId: await fixtureHospital(harness.prisma), roleId: adminRole.id },
+    data: { userId: admin.id, hospitalId: await fixtureHospital(harness.prisma, hospital), roleId: adminRole.id },
   });
   await harness.prisma.doctor.deleteMany({ where: { user: { email } } });
 
@@ -779,6 +779,89 @@ describe('POST /admin/appointments/{id}/reassign (§5.10)', () => {
   });
 });
 
+describe('whose appointment it is after a reassignment (#437)', () => {
+  const read = (token: string, reference: string) =>
+    request(harness.server).get(`${APPOINTMENTS}/${reference}`).set('Authorization', `Bearer ${token}`);
+
+  const listed = async (token: string) =>
+    dataOf<{ items: { id: string }[] }>(
+      await request(harness.server).get(APPOINTMENTS).set('Authorization', `Bearer ${token}`).expect(200),
+    ).items.map((item) => item.id);
+
+  const reassign = (admin: string, reference: string, doctorId: string) =>
+    request(harness.server)
+      .post(`${ADMIN_APPOINTMENTS}/${reference}/reassign`)
+      .set('Authorization', `Bearer ${admin}`)
+      .send({ doctorId, reason: 'Cover for leave' });
+
+  const stored = (reference: string) =>
+    harness.prisma.appointment.findUniqueOrThrow({
+      where: { publicId: reference },
+      select: { doctorId: true, status: true, startsAt: true, updatedAt: true, _count: { select: { events: true } } },
+    });
+
+  it('takes it from the previous doctor, to read and to act on, and gives it to the new one', async () => {
+    const admin = await seedAdmin('after-move-admin');
+    const a = await seedDoctor('after-move-a', 'Cardiology');
+    const b = await seedDoctor('after-move-b', 'Cardiology');
+    const reference = await book(a.token, await seedPatient(a.token));
+
+    // A's session is from before the move throughout.
+    await read(a.token, reference).expect(200);
+    await reassign(admin, reference, b.id).expect(200);
+
+    await read(a.token, reference).expect(404);
+    expect(await listed(a.token)).not.toContain(reference);
+    const moved = await stored(reference);
+    const actions: readonly (readonly [string, object])[] = [
+      ['approve', {}],
+      ['reject', { reasonCategory: 'other', reason: 'Cannot take it' }],
+      ['cancel', { reason: 'Patient withdrew' }],
+      ['reschedule', { dateTime: slot('15:00'), reason: 'Running late' }],
+      ['complete', {}],
+      ['no-show', {}],
+      ['propose-slots', { slots: [slot('15:00')] }],
+    ];
+    for (const [action, body] of actions) {
+      const response = await request(harness.server)
+        .post(`${APPOINTMENTS}/${reference}/${action}`)
+        .set('Authorization', `Bearer ${a.token}`)
+        .send(body);
+      expect([action, response.status]).toEqual([action, 404]);
+    }
+    expect(await stored(reference)).toEqual(moved);
+
+    expect(dataOf<{ id: string }>(await read(b.token, reference).expect(200)).id).toBe(reference);
+    expect(await listed(b.token)).toContain(reference);
+
+    // And back: it is A's again, and no longer B's.
+    await reassign(admin, reference, a.id).expect(200);
+    await read(a.token, reference).expect(200);
+    await read(b.token, reference).expect(404);
+    expect(await listed(b.token)).not.toContain(reference);
+  }, 30_000);
+
+  it('stays within its hospital: another hospital’s administrator cannot move it, nor its doctor read it', async () => {
+    const otherAdmin = await seedAdmin('other-hospital-admin', 'b');
+    const otherDoctor = await seedDoctor('other-hospital-doc', 'Cardiology', 'b');
+    const a = await seedDoctor('other-hospital-a', 'Cardiology');
+    const b = await seedDoctor('other-hospital-b', 'Cardiology');
+    const reference = await book(a.token, await seedPatient(a.token));
+    const before = await stored(reference);
+
+    for (const receiving of [b, otherDoctor]) await reassign(otherAdmin, reference, receiving.id).expect(404);
+
+    expect(await stored(reference)).toEqual(before);
+    expect(
+      await harness.prisma.domainEvent.count({
+        where: { topic: 'appointment.reassigned', payload: { path: ['appointmentId'], equals: reference } },
+      }),
+    ).toBe(0);
+    await read(otherDoctor.token, reference).expect(404);
+    expect(await listed(otherDoctor.token)).not.toContain(reference);
+  }, 30_000);
+});
+
 describe('administrative actions on one appointment at the same time', () => {
   afterEach(() => {
     vi.restoreAllMocks();
@@ -1221,7 +1304,7 @@ describe('who is told of an administrative move or cancellation (#416)', () => {
 
     await act(admin, reference, 'reassign', { doctorId: to.id, reason: 'Original doctor on emergency leave' });
 
-    // The previous doctor is not told: whether they should be is not decided (#416).
+    // The previous doctor is not told (owner decision, #437).
     expect(
       await noticesAbout(reference, {
         patient: userId,
@@ -1358,6 +1441,64 @@ describe('who is told of an administrative move or cancellation (#416)', () => {
     // Nothing is left to deliver a second time.
     await asJob(service).drain();
     expect(await noticesHeld(reference, people)).toEqual({ patient: 1, a: 0, b: 1 });
+  }, 30_000);
+
+  it('tells each move to the patient and the doctor receiving it, and nothing to the doctor losing it (#437)', async () => {
+    const { a, b, reference, people, move } = await twoDoctors('notice-each-move');
+    const accounts = Object.values(people);
+    const nameOf = (userId: string) => Object.entries(people).find(([, id]) => id === userId)?.[0] ?? userId;
+    // The booking's own notice goes out first.
+    expect(await noticesAbout(reference, people)).toEqual({ patient: 0, a: 0, b: 0 });
+
+    for (const [receiving, told] of [[b, 'b'], [a, 'a'], [b, 'b']] as const) {
+      // Any notice counts: about this appointment to anyone, or to these three about anything.
+      const where = { OR: [{ appointment: { publicId: reference } }, { recipientId: { in: accounts } }] };
+      const earlier = await harness.prisma.notification.findMany({ where, select: { id: true } });
+      await move(receiving);
+      await noticesAbout(reference, people);
+
+      const sent = await harness.prisma.notification.findMany({
+        where: { ...where, id: { notIn: earlier.map(({ id }) => id) } },
+        select: { recipientId: true, title: true, body: true },
+      });
+      // The reference and nothing else: no patient, no other doctor, no reason.
+      const notice = { title: 'Appointment reassigned', body: `Appointment ${reference}` };
+      expect(
+        sent
+          .map(({ recipientId, ...rest }) => ({ to: nameOf(recipientId), ...rest }))
+          .sort((left, right) => left.to.localeCompare(right.to)),
+      ).toEqual([
+        { to: told, ...notice },
+        { to: 'patient', ...notice },
+      ]);
+    }
+    // Two announcements a move, none of them given up on: a failed one would hide its notice.
+    expect((await movesQueued(reference)).map(({ status }) => status)).toEqual(Array(6).fill('delivered'));
+  }, 60_000);
+
+  it('gives one notice each when the same move is announced and processed again', async () => {
+    const { b, reference, people, move } = await twoDoctors('notice-again');
+    await move(b);
+    const dispatch = asJob(harness.app.get(NotificationDispatchService));
+    await Promise.all([dispatch.drain(), dispatch.drain(), dispatch.drain()]);
+    const once = { patient: 1, a: 0, b: 1 };
+    expect(await noticesAbout(reference, people)).toEqual(once);
+
+    const announced = await harness.prisma.domainEvent.findMany({
+      where: { topic: 'appointment.reassigned', payload: { path: ['appointmentId'], equals: reference } },
+      select: { topic: true, payload: true, dedupeKey: true },
+    });
+    expect(announced).toHaveLength(2);
+    for (const { topic, payload, dedupeKey } of announced) {
+      await asJob(harness.app.get<OutboxPort>(OUTBOX)).publish({
+        topic,
+        payload: payload as OutboxMessage['payload'],
+        dedupeKey: dedupeKey!,
+      });
+    }
+
+    expect(await noticesAbout(reference, people)).toEqual(once);
+    expect(await movesQueued(reference)).toHaveLength(2);
   }, 30_000);
 });
 

@@ -319,6 +319,10 @@ describe('live appointment oversight', () => {
     await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
     await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
     const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    expect(within(dialog).getByText('Patient and new doctor notified')).toBeInTheDocument();
+    expect(
+      within(dialog).getByText('Sent once the change is confirmed. The previous doctor is not notified.'),
+    ).toBeInTheDocument();
     await user.click(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ }));
     await user.type(
       within(dialog).getByLabelText('Why is this being moved?'),
@@ -332,8 +336,8 @@ describe('live appointment oversight', () => {
         description: expect.stringContaining('Dr. Salma Ibrahim') as unknown,
       }),
     );
-    // The server notifies the new doctor but not the previous one, so the admin is asked to.
-    expect(toasts[0]?.description).toMatch(/patient and the new doctor are notified\. Tell the previous doctor/);
+    // Owner decision on #437: the previous doctor is not notified, and nobody is asked to tell them.
+    expect(toasts[0]?.description).toMatch(/The patient and the new doctor are notified\.$/);
     expect(document.body.textContent).not.toMatch(/doctors notified/i);
     await waitFor(() =>
       expect(

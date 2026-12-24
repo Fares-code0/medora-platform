@@ -35,8 +35,8 @@ const SEARCH_FROM = 8;
  * labelled as checked on submit; the server refuses a mismatch.
  *
  * A reason is mandatory. The patient and the receiving doctor are notified,
- * and only after the service confirms the move (#416). The previous doctor is
- * not (#437), so the dialog asks the administrator to tell them.
+ * and only after the service confirms the move (#416). The previous doctor gets
+ * no notice of any kind (owner decision 2026-12-24, #437).
  */
 export function ReassignDialog({
   open,
@@ -196,7 +196,7 @@ export function ReassignDialog({
             />
             <div className="flex flex-wrap items-center gap-2 text-caption text-text-secondary">
               <Badge variant="info">{t('oversight.reassign.patientNotified')}</Badge>
-              <span>{t('oversight.reassign.tellDoctors')}</span>
+              <span>{t('oversight.reassign.whenNotified')}</span>
             </div>
           </>
         ) : null}

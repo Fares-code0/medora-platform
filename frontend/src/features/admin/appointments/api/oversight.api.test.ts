@@ -106,7 +106,7 @@ describe('nudging', () => {
 describe('reassignment', () => {
   const REASON = 'Dr. Khalil is on emergency cover until Thursday.';
 
-  it('moves the appointment, restarts the clock and notifies all three parties', async () => {
+  it('moves the appointment, restarts the clock and notifies the patient and the receiving doctor only', async () => {
     const next = await oversightApi.reassign({
       id: PENDING_CARDIOLOGY,
       toDoctorId: 'doc-nabil',
@@ -124,8 +124,12 @@ describe('reassignment', () => {
     expect(after.events[0]).toMatchObject({ kind: 'reassigned', actor: ACTOR });
     expect(after.events[0]?.detail).toContain(REASON);
 
-    const parties = after.notifications.slice(0, 3).map((entry) => entry.party);
-    expect(parties).toEqual(['patient', 'receiving-doctor', 'doctor']);
+    // Owner decision on #437: the doctor who loses the appointment gets no notice.
+    const before = find(DEFAULT_OVERSIGHT, PENDING_CARDIOLOGY).notifications;
+    const added = after.notifications.slice(0, after.notifications.length - before.length);
+    expect(added.map((entry) => entry.party)).toEqual(['patient', 'receiving-doctor']);
+    expect(added.map((entry) => entry.recipientLabel)).not.toContain('Dr. Omar Khalil');
+    expect(after.notifications.slice(added.length)).toEqual(before);
   });
 
   it('consumes a slot on the receiving doctor', async () => {
