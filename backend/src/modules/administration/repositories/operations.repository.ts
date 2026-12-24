@@ -23,6 +23,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const SHIFT_SELECT = { id: true, staffId: true, kind: true, days: true } as const;
 
+/** Writes a change's audit row on the change's transaction; called only when a row changed. */
+export type AuditWithin = (tx: Prisma.TransactionClient) => Promise<void>;
+
 /** One weekday row of a week being saved. */
 export interface WorkingDayWrite {
   readonly day: Weekday;
@@ -203,22 +206,48 @@ export class OperationsRepository {
     return (await this.prisma.db.room.count({ where: { id: roomId, hospitalId } })) > 0;
   }
 
-  async assignRoom(id: string, roomId: string, hospitalId: string) {
+  /**
+   * The row is locked before the write, so `audit` receives the room it really
+   * replaced: of two concurrent assignments the second sees the first one's.
+   */
+  async assignRoom(
+    id: string,
+    roomId: string,
+    hospitalId: string,
+    audit: (tx: Prisma.TransactionClient, previousRoomId: string | null) => Promise<void>,
+  ) {
     if (!UUID.test(id)) return null;
-    const moved = await this.prisma.db.queueEntry.updateMany({ where: { id, hospitalId, deletedAt: null }, data: { roomId } });
 
-    return moved.count === 0 ? null : this.queueEntry(id, hospitalId);
-  }
+    const moved = await this.prisma.$transaction(async (tx) => {
+      const [locked] = await tx.$queryRaw<{ roomId: string | null }[]>`
+        SELECT room_id::text AS "roomId"
+          FROM queue_entries
+         WHERE id = ${id}::uuid AND hospital_id = ${hospitalId}::uuid AND deleted_at IS NULL
+           FOR UPDATE`;
+      if (locked === undefined) return false;
 
-  async removeFromQueue(id: string, hospitalId: string): Promise<number> {
-    if (!UUID.test(id)) return 0;
+      const result = await tx.queueEntry.updateMany({ where: { id, hospitalId, deletedAt: null }, data: { roomId } });
+      if (result.count === 0) return false;
+      await audit(tx, locked.roomId);
 
-    const result = await this.prisma.db.queueEntry.updateMany({
-      where: { id, hospitalId, deletedAt: null },
-      data: { deletedAt: new Date() },
+      return true;
     });
 
-    return result.count;
+    return moved ? this.queueEntry(id, hospitalId) : null;
+  }
+
+  async removeFromQueue(id: string, hospitalId: string, audit: AuditWithin): Promise<number> {
+    if (!UUID.test(id)) return 0;
+
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.queueEntry.updateMany({
+        where: { id, hospitalId, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+      if (result.count > 0) await audit(tx);
+
+      return result.count;
+    });
   }
 
   /* ── Waiting room ──────────────────────────────────────────── */
@@ -245,15 +274,24 @@ export class OperationsRepository {
    * write and one 409 — rather than the second silently overwriting a
    * transition the first had already made.
    */
-  async transitionWaiting(id: string, from: WaitingStatus, to: WaitingStatus, hospitalId: string): Promise<number> {
+  async transitionWaiting(
+    id: string,
+    from: WaitingStatus,
+    to: WaitingStatus,
+    hospitalId: string,
+    audit: AuditWithin,
+  ): Promise<number> {
     if (!UUID.test(id)) return 0;
 
-    const result = await this.prisma.db.waitingRoomEntry.updateMany({
-      where: { id, hospitalId, status: from, deletedAt: null },
-      data: { status: to },
-    });
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.waitingRoomEntry.updateMany({
+        where: { id, hospitalId, status: from, deletedAt: null },
+        data: { status: to },
+      });
+      if (result.count > 0) await audit(tx);
 
-    return result.count;
+      return result.count;
+    });
   }
 
   /* ── Announcements, policies, templates ────────────────────── */

@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { Prisma } from '../../../generated/prisma/client';
+import type { MandatoryAuditWriter } from '../../../shared/audit';
 import type { AdminScopeService, HospitalOperationalAccess, TenantContextResolver } from '../../../shared/authz';
 import type { OperationsRepository } from '../repositories/operations.repository';
 import { OperationsService } from './operations.service';
@@ -17,6 +18,7 @@ const HOSPITAL_A = '11111111-1111-4111-8111-111111111111';
 const ENTRY = '33333333-3333-4333-8333-333333333333';
 const ROOM = '44444444-4444-4444-8444-444444444444';
 const actor = { id: 'u-1', role: 'admin', sessionId: 's-1' } as unknown as AuthenticatedUser;
+const audit = {} as unknown as MandatoryAuditWriter;
 
 function setupShifts(readFilter: ReturnType<typeof vi.fn>) {
   const repo = {
@@ -27,6 +29,7 @@ function setupShifts(readFilter: ReturnType<typeof vi.fn>) {
     {} as unknown as TenantContextResolver,
     { readFilter } as unknown as HospitalOperationalAccess,
     {} as unknown as AdminScopeService,
+    audit,
   );
   return { service, repo };
 }
@@ -45,6 +48,7 @@ function setup(entryExists: boolean, roomInHospital: boolean) {
     tenants as unknown as TenantContextResolver,
     {} as unknown as HospitalOperationalAccess,
     {} as unknown as AdminScopeService,
+    audit,
   );
   return { service, repo };
 }
@@ -80,7 +84,7 @@ describe('OperationsService.assignRoom', () => {
     // The repository's re-read answers null here, so the call ends 404; what
     // matters is the scoped write.
     await failureOf(service.assignRoom(actor, ENTRY, ROOM));
-    expect(repo.assignRoom).toHaveBeenCalledWith(ENTRY, ROOM, HOSPITAL_A);
+    expect(repo.assignRoom).toHaveBeenCalledWith(ENTRY, ROOM, HOSPITAL_A, expect.any(Function));
   });
 });
 
@@ -139,6 +143,7 @@ describe('OperationsService announcements are hospital-owned (#261)', () => {
         writeHospital: access.writeHospital ?? vi.fn().mockResolvedValue(HOSPITAL),
       } as unknown as HospitalOperationalAccess,
       {} as unknown as AdminScopeService,
+      audit,
     );
     return { service, repo };
   }
@@ -224,6 +229,7 @@ describe('OperationsService policies are hospital-owned (#261)', () => {
         writeHospital: access.writeHospital ?? vi.fn().mockResolvedValue(HOSPITAL),
       } as unknown as HospitalOperationalAccess,
       {} as unknown as AdminScopeService,
+      audit,
     );
     return { service, repo };
   }
@@ -321,6 +327,7 @@ function setupOwned(options: {
     {} as unknown as TenantContextResolver,
     access as unknown as HospitalOperationalAccess,
     scopes as unknown as AdminScopeService,
+    audit,
   );
   return { service, repo, access };
 }
@@ -478,6 +485,7 @@ describe('OperationsService holidays are hospital-owned (#261)', () => {
         writeHospital: access.writeHospital ?? vi.fn().mockResolvedValue(HOSPITAL_A),
       } as unknown as HospitalOperationalAccess,
       {} as unknown as AdminScopeService,
+      audit,
     );
     return { service, repo };
   }
@@ -552,6 +560,7 @@ describe('OperationsService answers a duplicate policy 409, not 500 (#261)', () 
       {} as unknown as TenantContextResolver,
       { writeHospital: vi.fn().mockResolvedValue(HOSPITAL_A) } as unknown as HospitalOperationalAccess,
       {} as unknown as AdminScopeService,
+      audit,
     );
     return { service, repo };
   }

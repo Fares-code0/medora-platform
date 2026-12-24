@@ -25,7 +25,9 @@
 import { randomUUID } from 'node:crypto';
 
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { TransactionalAuditWriter } from '../src/shared/audit';
 
 import {
   type AuthHarness,
@@ -263,6 +265,234 @@ describe('#56 D-02 — assign-room takes only a room of the caller’s own hospi
     expect(response.status).toBe(404);
     const row = await harness.prisma.db.queueEntry.findUniqueOrThrow({ where: { id: entry } });
     expect(row.roomId).toBeNull();
+  });
+});
+
+describe('queue and waiting-room changes are recorded in the audit ledger', () => {
+  const QUEUE_ACTIONS = ['advance', 'remove', 'assign-room'] as const;
+  let ownRoom = '';
+  let otherRoom = '';
+  let doctor = '';
+
+  beforeAll(async () => {
+    const room = async (label: string) =>
+      (
+        await harness.prisma.room.create({
+          data: {
+            name: `${PREFIX}audit ${label} ${randomUUID().slice(0, 8)}`,
+            kind: 'CONSULTATION',
+            capacity: 1,
+            departmentId: catalogue,
+            hospitalId: hospitalA,
+          },
+          select: { id: true },
+        })
+      ).id;
+    ownRoom = await room('one');
+    otherRoom = await room('two');
+    doctor = await seedDoctorToken(harness, 'xh56-audit-doctor');
+  }, 60_000);
+
+  const move = (token: string, surface: 'queue' | 'waiting-room', entry: string, action: string, roomId = ownRoom) =>
+    request(harness.server)
+      .post(`${ADMIN}/${surface}/${entry}/${action}`)
+      .set(as(token))
+      .send(action === 'assign-room' ? { roomId } : {});
+
+  /** Every ledger row about one entry, whatever its action: an entry id is unique to its test. */
+  const recorded = (entry: string) =>
+    harness.prisma.auditEvent.findMany({
+      where: { target: { endsWith: `:${entry}` } },
+      orderBy: { occurredAt: 'asc' },
+      select: {
+        eventType: true,
+        target: true,
+        actorId: true,
+        actorRole: true,
+        sessionId: true,
+        hospitalId: true,
+        category: true,
+        payload: true,
+      },
+    });
+
+  const byAdminA = (eventType: string, target: string, payload: object) => ({
+    eventType,
+    target,
+    actorId: adminAUserId,
+    actorRole: 'admin',
+    sessionId: expect.any(String) as string,
+    hospitalId: hospitalA,
+    category: 'ADMIN_ACTIVITY',
+    // Exact: no patient name, MRN, ticket or visit reason can be here.
+    payload,
+  });
+
+  /** Fires both requests while the row is locked, so both have read it before either writes. */
+  async function race(
+    table: 'queue_entries' | 'waiting_room_entries',
+    entry: string,
+    send: () => request.Test,
+  ): Promise<number[]> {
+    let pending: Promise<request.Response[]> | undefined;
+    await harness.prisma.$transaction(async (tx) => {
+      await tx.$queryRawUnsafe(`SELECT id FROM ${table} WHERE id = $1::uuid FOR UPDATE`, entry);
+      pending = Promise.all([send(), send()]);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+    return (await pending!).map((response) => response.status).sort();
+  }
+
+  it.each([
+    ['advance', 'hospital.queue_entry_advanced'],
+    ['remove', 'hospital.queue_entry_removed'],
+  ])('records one row for queue %s', async (action, eventType) => {
+    const entry = await seedQueue(hospitalA, `audit-${action}`);
+    expect((await move(adminA, 'queue', entry, action)).status).toBe(204);
+    expect(await recorded(entry)).toEqual([byAdminA(eventType, `queue_entry:${entry}`, {})]);
+  });
+
+  it('records one row per room change, with the previous and the new room, and none for the same room again', async () => {
+    const entry = await seedQueue(hospitalA, 'audit-assign');
+    for (const roomId of [ownRoom, ownRoom, otherRoom]) {
+      expect((await move(adminA, 'queue', entry, 'assign-room', roomId)).status).toBe(200);
+    }
+    const assigned = (previous: string | null, next: string) =>
+      byAdminA('hospital.queue_entry_room_assigned', `queue_entry:${entry}`, { previous, next });
+    expect(await recorded(entry)).toEqual([assigned(null, ownRoom), assigned(ownRoom, otherRoom)]);
+  });
+
+  it('records one row for call and one for seat, with the previous and the new status', async () => {
+    const entry = await seedWaiting(hospitalA, 'audit-waiting');
+    const target = `waiting_room_entry:${entry}`;
+    const called = byAdminA('hospital.waiting_room_entry_called', target, { previous: 'waiting', next: 'called' });
+
+    expect((await move(adminA, 'waiting-room', entry, 'call')).status).toBe(200);
+    expect(await recorded(entry)).toEqual([called]);
+
+    expect((await move(adminA, 'waiting-room', entry, 'seat')).status).toBe(200);
+    expect(await recorded(entry)).toEqual([
+      called,
+      byAdminA('hospital.waiting_room_entry_seated', target, { previous: 'called', next: 'in-room' }),
+    ]);
+  });
+
+  it('records nothing for a caller without the role or scope, or for another hospital’s entry', async () => {
+    const queued = await seedQueue(hospitalA, 'audit-refused-queue');
+    const waiting = await seedWaiting(hospitalA, 'audit-refused-waiting');
+
+    for (const [token, status] of [[doctor, 403], [platform, 403], [adminB, 404]] as const) {
+      for (const action of QUEUE_ACTIONS) {
+        expect((await move(token, 'queue', queued, action)).status, action).toBe(status);
+      }
+      for (const action of ['call', 'seat']) {
+        expect((await move(token, 'waiting-room', waiting, action)).status, action).toBe(status);
+      }
+    }
+
+    expect(await recorded(queued)).toEqual([]);
+    expect(await recorded(waiting)).toEqual([]);
+  });
+
+  it('records nothing for a stale status, a removed entry or a refused room', async () => {
+    const waiting = await seedWaiting(hospitalA, 'audit-stale');
+    expect((await move(adminA, 'waiting-room', waiting, 'seat')).status).toBe(409);
+    expect(await recorded(waiting)).toEqual([]);
+    expect((await move(adminA, 'waiting-room', waiting, 'call')).status).toBe(200);
+    expect((await move(adminA, 'waiting-room', waiting, 'call')).status).toBe(409);
+    expect(await recorded(waiting)).toHaveLength(1);
+
+    const queued = await seedQueue(hospitalA, 'audit-removed');
+    expect((await move(adminA, 'queue', queued, 'assign-room', MISSING)).status).toBe(422);
+    expect(await recorded(queued)).toEqual([]);
+    expect((await move(adminA, 'queue', queued, 'remove')).status).toBe(204);
+    for (const action of QUEUE_ACTIONS) {
+      expect((await move(adminA, 'queue', queued, action)).status, action).toBe(404);
+    }
+    expect(await recorded(queued)).toHaveLength(1);
+  });
+
+  it('takes the actor and the hospital from the session: ones sent in the body change nothing', async () => {
+    const platformActor = { userId: platformUserId, role: 'patient' };
+    const forged = { actorId: platformUserId, userId: platformUserId, actor: platformActor, hospitalId: hospitalB };
+    const queued = await seedQueue(hospitalA, 'audit-forged-queue');
+    const removed = await seedQueue(hospitalA, 'audit-forged-remove');
+    const waiting = await seedWaiting(hospitalA, 'audit-forged-waiting');
+    const send = async (path: string, body: object = {}) =>
+      (await request(harness.server).post(`${ADMIN}${path}`).set(as(adminA)).send({ ...forged, ...body })).status;
+
+    expect(await send(`/queue/${queued}/assign-room`, { roomId: ownRoom })).toBe(200);
+    expect(await send(`/queue/${queued}/advance`)).toBe(204);
+    expect(await send(`/queue/${removed}/remove`)).toBe(204);
+    expect(await send(`/waiting-room/${waiting}/call`)).toBe(200);
+    expect(await send(`/waiting-room/${waiting}/seat`)).toBe(200);
+
+    const rows = [...(await recorded(queued)), ...(await recorded(removed)), ...(await recorded(waiting))];
+    expect(rows).toHaveLength(5);
+    for (const row of rows) {
+      expect(row).toMatchObject({ actorId: adminAUserId, actorRole: 'admin', hospitalId: hospitalA });
+      expect(JSON.stringify(row)).not.toContain(platformUserId);
+    }
+  });
+
+  // One commit for both: a refused insert undoes the change, and a failure
+  // after the insert undoes the row.
+  it.each(['the audit insert is refused', 'the transaction fails after the audit insert'])(
+    'changes nothing and records nothing when %s',
+    async (failure) => {
+      const queued = await seedQueue(hospitalA, 'audit-atomic-queue');
+      const waiting = await seedWaiting(hospitalA, 'audit-atomic-waiting');
+      const seated = await seedWaiting(hospitalA, 'audit-atomic-seat');
+      await harness.prisma.waitingRoomEntry.update({ where: { id: seated }, data: { status: 'CALLED' } });
+
+      const writer = harness.app.get(TransactionalAuditWriter);
+      const original = writer.recordWithin.bind(writer);
+      const spy = vi.spyOn(writer, 'recordWithin').mockImplementation(async (tx, event) => {
+        if (failure === 'the audit insert is refused') {
+          // Not a UUID: PostgreSQL itself refuses the row.
+          return original(tx, { ...event, actor: { ...event.actor, userId: 'not-a-uuid' } });
+        }
+        await original(tx, event);
+        throw new Error('failed after the audit insert');
+      });
+      try {
+        const expected = failure === 'the audit insert is refused' ? 503 : 500;
+        for (const action of QUEUE_ACTIONS) {
+          expect((await move(adminA, 'queue', queued, action)).status, action).toBe(expected);
+        }
+        expect((await move(adminA, 'waiting-room', waiting, 'call')).status).toBe(expected);
+        expect((await move(adminA, 'waiting-room', seated, 'seat')).status).toBe(expected);
+        expect(spy).toHaveBeenCalledTimes(5);
+      } finally {
+        spy.mockRestore();
+      }
+
+      const row = await harness.prisma.queueEntry.findUniqueOrThrow({ where: { id: queued } });
+      expect(row).toMatchObject({ deletedAt: null, roomId: null });
+      const statusOf = async (id: string) =>
+        (await harness.prisma.waitingRoomEntry.findUniqueOrThrow({ where: { id } })).status;
+      expect(await statusOf(waiting)).toBe('WAITING');
+      expect(await statusOf(seated)).toBe('CALLED');
+      for (const entry of [queued, waiting, seated]) expect(await recorded(entry)).toEqual([]);
+    },
+  );
+
+  it.each(QUEUE_ACTIONS)('records one row for two concurrent identical queue %s requests', async (action) => {
+    const entry = await seedQueue(hospitalA, `audit-race-${action}`);
+    const statuses = await race('queue_entries', entry, () => move(adminA, 'queue', entry, action));
+    expect(statuses[0]).toBeLessThan(300);
+    expect(await recorded(entry)).toHaveLength(1);
+  });
+
+  it.each([
+    ['call', 'WAITING'],
+    ['seat', 'CALLED'],
+  ] as const)('records one row for two concurrent identical %s requests', async (action, from) => {
+    const entry = await seedWaiting(hospitalA, `audit-race-${action}`);
+    await harness.prisma.waitingRoomEntry.update({ where: { id: entry }, data: { status: from } });
+    const statuses = await race('waiting_room_entries', entry, () => move(adminA, 'waiting-room', entry, action));
+    expect(statuses).toEqual([200, 409]);
+    expect(await recorded(entry)).toHaveLength(1);
   });
 });
 
