@@ -1,3 +1,5 @@
+import type { useEffect } from 'react';
+
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 
@@ -74,6 +76,9 @@ const mockRootNavigate = jest.fn();
 jest.mock('@react-navigation/native', () => ({
   ...jest.requireActual<object>('@react-navigation/native'),
   useNavigation: () => ({ navigate: (...args: unknown[]) => mockRootNavigate(...args) }),
+  // The screen is always the one in view here.
+  useFocusEffect: (effect: () => void | (() => void)) =>
+    jest.requireActual<{ useEffect: typeof useEffect }>('react').useEffect(effect, [effect]),
 }));
 
 /**

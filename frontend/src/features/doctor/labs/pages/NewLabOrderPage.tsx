@@ -1,9 +1,8 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { FlaskConical } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import { failureTitle } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
@@ -31,11 +30,17 @@ import {
   isOrderStepReachable,
   isOrderStepValid,
   orderStepIndex,
+  orderVersion,
   specsFor,
   type LabOrderDraft,
   type OrderStepId,
 } from '../model/ordering';
-import { refusalOf } from '../model/refusal';
+import {
+  mayBePlaced,
+  orderFailureOf,
+  orderNotice,
+  type LabOrderAttempt,
+} from '../model/refusal';
 
 /**
  * Order a lab (DX-23) — the flow §0 named as missing: "a doctor still cannot
@@ -70,9 +75,12 @@ export function NewLabOrderPage() {
   const [draft, setDraft] = useState<LabOrderDraft>(EMPTY_LAB_ORDER);
   const [step, setStep] = useState<OrderStepId>('patient');
   const [furthest, setFurthest] = useState<OrderStepId>('patient');
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  /* How this form's failed attempts ended, one entry per version of the order. */
+  const [attempts, setAttempts] = useState<readonly LabOrderAttempt[]>([]);
 
   const orderLabs = useOrderLabsMutation();
+  /* Synchronous guard: a second press before `isPending` re-renders is ignored. */
+  const submitting = useRef(false);
   const catalogueQuery = useLabCatalogueQuery();
   const catalogue = catalogueQuery.data ?? NO_TESTS;
 
@@ -85,7 +93,9 @@ export function NewLabOrderPage() {
 
   const update = useCallback((patch: Partial<LabOrderDraft>) => {
     setDraft((previous) => ({ ...previous, ...patch }));
-    setSubmitError(null);
+    // What an attempt has, or may have, placed stays on screen: an edited order
+    // is a new one, and would order the same tests again.
+    setAttempts((previous) => previous.filter(({ failure }) => mayBePlaced(failure)));
   }, []);
 
   const goTo = useCallback((next: OrderStepId) => {
@@ -98,25 +108,40 @@ export function NewLabOrderPage() {
   const { orderable, blockedBy } = assessOrder({ draft: effectiveDraft, orderedBy, catalogue });
 
   const submit = () => {
-    if (orderable === null) return;
-    setSubmitError(null);
+    if (orderable === null || submitting.current) return;
+    submitting.current = true;
+    const version = orderVersion(orderable);
     orderLabs.mutate(orderable, {
-      onSuccess: (created) => {
+      onSuccess: () => {
+        // It resolves only when every test asked for is placed.
+        const count = orderable.specs.length;
         toast({
           variant: 'success',
-          title:
-            created.length === 1
-              ? 'Order placed'
-              : `${String(created.length)} orders placed`,
+          title: count === 1 ? 'Order placed' : `${String(count)} orders placed`,
         });
         // Straight to the worklist, filtered to this patient: the thing a
         // doctor wants next is confirmation it is queued, not the form again.
         navigate(`${routes.doctor.labs}?patient=${effectiveDraft.patient?.id ?? ''}`);
       },
-      onError: (error) => setSubmitError(refusalOf(error)),
+      onError: (error) => {
+        submitting.current = false;
+        setAttempts((previous) => [
+          ...previous.filter((attempt) => attempt.version !== version),
+          {
+            version,
+            patient: orderable.patient.name,
+            failure: orderFailureOf(
+              error,
+              orderable.specs.map(({ name }) => name),
+              previous.find((attempt) => attempt.version === version)?.failure,
+            ),
+          },
+        ]);
+      },
     });
   };
 
+  const notice = orderLabs.isPending ? null : orderNotice(attempts, orderVersion(effectiveDraft));
   const selected = specsFor(effectiveDraft.testCodes, catalogue);
   const currentIndex = orderStepIndex(effectiveStep);
   const nextStep = ORDER_STEP_IDS[currentIndex + 1];
@@ -150,9 +175,9 @@ export function NewLabOrderPage() {
 
         <Card>
           <Stack gap={4}>
-            {submitError !== null ? (
-              <Alert variant="error" title={failureTitle(orderLabs.error, 'The order was not placed')}>
-                {submitError}
+            {notice !== null ? (
+              <Alert variant="error" title={notice.title}>
+                {notice.message}
               </Alert>
             ) : null}
 

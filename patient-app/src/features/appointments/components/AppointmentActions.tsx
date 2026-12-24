@@ -7,6 +7,7 @@ import { Button, Input, Text, useToast } from '@/components';
 import { BottomSheet } from '@/components/layout/BottomSheet';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
+import { isCancelled } from '@/types/api';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { classifyActionError, waitsBeforeRetry, type ActionFailure } from '../errors';
@@ -87,6 +88,7 @@ export function AppointmentActions({
       toast.show(t('appointment.cancel.done'), 'success');
       announce(t('appointment.cancel.done'));
     } catch (error) {
+      if (isCancelled(error)) return;
       const classified = classifyActionError(error, 'appointment');
       setFailure(classified);
       setLimited(waitsBeforeRetry(classified) ? classified : null);

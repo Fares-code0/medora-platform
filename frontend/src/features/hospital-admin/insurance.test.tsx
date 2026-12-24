@@ -367,6 +367,23 @@ describe('Insurance coverage: edit and remove', () => {
     });
   });
 
+  it('does not call an edit that lost to another change a duplicate', async () => {
+    stubApi({
+      [`GET ${COVERAGE}`]: () => page([row('a', 'Gold plan')]),
+      [`PATCH ${COVERAGE}/a`]: () => json({ code: 'stale_write', message: 'Server English' }, 409),
+      'GET /insurance-providers': () => pageOf(INSURERS),
+    });
+    render(tree(newClient()));
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit Gold plan' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit insurance coverage' });
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Active' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+
+    const alert = await within(dialog).findByRole('alert');
+    expect(alert).toHaveTextContent(/Someone else was changing this plan/);
+    expect(dialog).not.toHaveTextContent(/already has this plan code/);
+  });
+
   it('removes only after confirmation, then re-reads the list', async () => {
     let removed = false;
     const api = stubApi({
@@ -447,6 +464,32 @@ describe('Insurance coverage: edit and remove', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(await within(dialog).findByText('Nothing was removed')).toBeInTheDocument();
     expect(toast).not.toHaveBeenCalled();
+  });
+
+  it('a retry that finds it gone after a lost answer reports it removed', async () => {
+    let gone = false;
+    stubApi({
+      [`GET ${COVERAGE}`]: () => page(gone ? [] : [row('a', 'Gold plan')]),
+      [`DELETE ${COVERAGE}/a`]: () => {
+        if (gone) return json({ code: 'not_found' }, 404);
+        gone = true;
+        return new Response('bad gateway', { status: 502 });
+      },
+      'GET /insurance-providers': () => pageOf(INSURERS),
+    });
+    render(tree(newClient()));
+    await screen.findByText('Nile Insurance');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove Gold plan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const remove = within(dialog).getByRole('button', { name: 'Remove' });
+    await userEvent.click(remove);
+    expect(await within(dialog).findByText('The outcome is not known')).toBeInTheDocument();
+    await waitFor(() => expect(remove).not.toHaveAttribute('aria-busy'));
+    await userEvent.click(remove);
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Coverage removed' }),
+    );
+    expect(screen.queryByText('Nothing was removed')).toBeNull();
   });
 });
 

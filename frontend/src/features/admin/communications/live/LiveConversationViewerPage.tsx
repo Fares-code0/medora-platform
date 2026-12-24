@@ -4,8 +4,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, Eye, LockKeyhole } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 
+import { registerSessionMemoryReset } from '@/api/session-memory';
 import { failureTitle } from '@/api/write-refusal';
-import { useToast } from '@/app/providers';
+import { useAuth, useToast } from '@/app/providers';
 import { Alert, EmptyState } from '@/components/feedback';
 import { Badge, Button, PasswordInput, Select, Textarea } from '@/components/ui';
 import { formatDateTime, useT, type MessageKey } from '@/i18n';
@@ -47,24 +48,43 @@ const JUSTIFICATION_LABEL: Record<Justification, MessageKey> = {
 
 const MIN_REASON = 10;
 
-/** The request this administrator made for a thread, kept for the tab's life. */
-function storageKey(conversationId: string): string {
-  return `medora.admin.oversight.request.${conversationId}`;
+const REQUEST_KEY_PREFIX = 'medora.admin.oversight.request.';
+
+/** The request one administrator made for a thread, kept for their session in this tab. */
+function storageKey(adminId: string, conversationId: string): string {
+  return `${REQUEST_KEY_PREFIX}${adminId}.${conversationId}`;
 }
 
-function readStoredRequest(conversationId: string): AccessGrant | null {
+// A request belongs to the administrator who made it, and ends with their session.
+registerSessionMemoryReset((sameAccount) => {
+  if (sameAccount) return;
   try {
-    const raw = window.sessionStorage.getItem(storageKey(conversationId));
+    Object.keys(window.sessionStorage)
+      .filter((key) => key.startsWith(REQUEST_KEY_PREFIX))
+      .forEach((key) => window.sessionStorage.removeItem(key));
+  } catch {
+    // Storage unavailable: nothing was kept.
+  }
+});
+
+function readStoredRequest(adminId: string, conversationId: string): AccessGrant | null {
+  try {
+    const raw = window.sessionStorage.getItem(storageKey(adminId, conversationId));
     return raw === null ? null : (JSON.parse(raw) as AccessGrant);
   } catch {
     return null;
   }
 }
 
-function writeStoredRequest(conversationId: string, grant: AccessGrant | null): void {
+function writeStoredRequest(
+  adminId: string,
+  conversationId: string,
+  grant: AccessGrant | null,
+): void {
+  const key = storageKey(adminId, conversationId);
   try {
-    if (grant === null) window.sessionStorage.removeItem(storageKey(conversationId));
-    else window.sessionStorage.setItem(storageKey(conversationId), JSON.stringify(grant));
+    if (grant === null) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, JSON.stringify(grant));
   } catch {
     // Storage unavailable: the request still exists server-side.
   }
@@ -72,9 +92,10 @@ function writeStoredRequest(conversationId: string, grant: AccessGrant | null): 
 
 export function LiveConversationViewerPage() {
   const t = useT();
+  const adminId = useAuth().user?.id ?? '';
   const { conversationId = '' } = useParams<{ conversationId: string }>();
   const [request, setRequest] = useState<AccessGrant | null>(() =>
-    readStoredRequest(conversationId),
+    readStoredRequest(adminId, conversationId),
   );
   const content = useQuery({
     queryKey: oversightKeys.content(conversationId),
@@ -83,7 +104,7 @@ export function LiveConversationViewerPage() {
   });
 
   const remember = (grant: AccessGrant | null) => {
-    writeStoredRequest(conversationId, grant);
+    writeStoredRequest(adminId, conversationId, grant);
     setRequest(grant);
   };
 

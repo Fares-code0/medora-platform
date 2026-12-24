@@ -309,4 +309,7 @@ export function __resetHttpDoctorTicks(): void {
 }
 
 // The ticks are this reviewer's, for this session: the next one starts clean.
-registerSessionMemoryReset(__resetHttpDoctorTicks);
+// A change to the reviewer's own grant is not a new session.
+registerSessionMemoryReset((sameAccount) => {
+  if (!sameAccount) __resetHttpDoctorTicks();
+});

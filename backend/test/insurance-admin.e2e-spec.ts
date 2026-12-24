@@ -232,6 +232,47 @@ describe('hospital insurance coverage', () => {
     expect(events.every((event) => event.actorId === admin.userId)).toBe(true);
   });
 
+  it('answers changes to one coverage that race each other, never with a 500 (one removal, one entry)', async () => {
+    const a = await hospital('Coverage Races');
+    const platform = await seedAdminToken(harness, 'platform8', { platform: true });
+    const insurer = await provider(platform.token);
+    const admin = await seedAdminToken(harness, 'hospitaladmin8', { hospitalId: a });
+    const base = `${API}/hospitals/${a}/insurance-coverage`;
+    const add = async (planCode: string) => {
+      const added = await request(harness.server)
+        .post(base)
+        .set(as(admin.token))
+        .send({ providerId: insurer.id, planCode, planName: 'P', startsOn: '2027-01-01', endsOn: '2027-12-31' });
+      expect(added.status, JSON.stringify(added.body)).toBe(201);
+      return dataOf<Coverage>(added).id;
+    };
+    const remove = (id: string) => request(harness.server).delete(`${base}/${id}`).set(as(admin.token));
+    const edit = (id: string, body: object) =>
+      request(harness.server).patch(`${base}/${id}`).set(as(admin.token)).send(body);
+
+    const ROUNDS = 8;
+    for (let round = 0; round < ROUNDS; round += 1) {
+      const removed = await add(`R${String(round)}`);
+      const removals = await Promise.all([1, 2, 3, 4].map(() => remove(removed)));
+      expect(removals.map((r) => r.status).sort()).toEqual([204, 404, 404, 404]);
+
+      const edited = await add(`E${String(round)}`);
+      const mixed = await Promise.all([remove(edited), edit(edited, { planName: 'x' }), edit(edited, { planName: 'y' })]);
+      expect(mixed[0].status).toBe(204);
+      expect(mixed.slice(1).every((r) => r.status === 200 || r.status === 404)).toBe(true);
+
+      // Each date is fine alone; together they would end before they start.
+      const dated = await add(`D${String(round)}`);
+      const dates = await Promise.all([edit(dated, { startsOn: '2027-10-01' }), edit(dated, { endsOn: '2027-03-01' })]);
+      expect(dates.map((r) => r.status).sort()).toEqual([200, 422]);
+    }
+    expect(
+      await harness.prisma.auditEvent.count({
+        where: { hospitalId: a, eventType: 'hospital.insurance_coverage_removed' },
+      }),
+    ).toBe(ROUNDS * 2);
+  }, 60_000);
+
   it('confines a Hospital Admin to its hospital: 403 for another, 404 for another’s row under its own path', async () => {
     const a = await hospital('Coverage Iso A');
     const b = await hospital('Coverage Iso B');

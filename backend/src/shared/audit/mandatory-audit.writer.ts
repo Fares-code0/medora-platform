@@ -11,7 +11,8 @@
  * connection: the row is written before the response is released, and a
  * failure is a 503 `audit_unavailable` with nothing disclosed.
  *
- * Use it only where the event *is* the authorization record of a disclosure;
+ * Use `record` only where the event *is* the authorization record of a
+ * disclosure, and `recordIn` for a change that must not commit unrecorded;
  * informational events stay on `AUDIT_DISPATCHER`.
  */
 

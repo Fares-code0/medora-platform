@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { clearSessionMemory } from '@/api/session-memory';
 import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
 
 import { LiveCommunicationsSection } from './LiveCommunicationsSection';
@@ -18,8 +19,9 @@ import { LiveConversationViewerPage } from './LiveConversationViewerPage';
  */
 
 const toast = vi.fn();
+let adminId = 'admin-1';
 vi.mock('@/app/providers', () => ({
-  useAuth: () => ({ user: { id: 'admin-1', name: 'Admin', email: 'a@medora.health' } }),
+  useAuth: () => ({ user: { id: adminId, name: 'Admin', email: 'a@medora.health' } }),
   useCan: () => () => true,
   useToast: () => ({ toast }),
 }));
@@ -88,6 +90,7 @@ beforeAll(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   toast.mockReset();
+  adminId = 'admin-1';
   window.sessionStorage.clear();
 });
 
@@ -226,6 +229,53 @@ describe('LiveConversationViewerPage', () => {
       reason: 'short — complaint #412 follow-up',
       password: 'secret',
     });
+  });
+
+  it('keeps a request for the administrator who made it, for their session only', async () => {
+    stubApi({
+      [`GET /admin/conversations/${CV}/content`]: () =>
+        json({ message: 'needs a grant', code: 'grant_required' }, 403),
+      [`POST /admin/conversations/${CV}/access-request`]: () =>
+        json(
+          envelope({
+            id: REQ,
+            conversationId: CV,
+            justificationCategory: 'complaint',
+            status: 'pending',
+            accessRef: 'CAR-ABC-123',
+            grantedAt: null,
+            expiresAt: null,
+          }),
+          201,
+        ),
+    });
+    const user = userEvent.setup();
+    const waiting = () => screen.findByText('Waiting for a second administrator', undefined, LOAD);
+    const asking = () => screen.findByText('Request access to this conversation', undefined, LOAD);
+    const first = renderViewer();
+    await user.type(await screen.findByRole('textbox', { name: 'Reason' }, LOAD), 'Quality audit');
+    await user.type(screen.getByLabelText('Your password'), 'secret');
+    await user.click(screen.getByRole('button', { name: 'Request access' }));
+    await waiting();
+    first.unmount();
+
+    // Opened again by the same administrator, whose permissions have changed.
+    clearSessionMemory({ sameAccount: true });
+    const second = renderViewer();
+    await waiting();
+    second.unmount();
+
+    adminId = 'admin-2';
+    const third = renderViewer();
+    await asking();
+    expect(screen.queryByText(REQ)).not.toBeInTheDocument();
+    third.unmount();
+
+    clearSessionMemory();
+    expect(window.sessionStorage).toHaveLength(0);
+    adminId = 'admin-1';
+    renderViewer();
+    await asking();
   });
 
   it('says plainly when the password was wrong, and when grants are not configured', async () => {

@@ -407,8 +407,10 @@ function createBody(draft: CompleteDraft) {
 const intentKeys = new Map<string, string>();
 
 // Drafts name their patient: all of it ends with the session that wrote it,
-// and the keys with the server drafts they guard.
-registerSessionMemoryReset(() => {
+// and the keys with the server drafts they guard. A change to the same
+// account's grant keeps them: a retry has to repeat its request and its key.
+registerSessionMemoryReset((sameAccount) => {
+  if (sameAccount) return;
   __resetHttpPharmacyState();
   intentKeys.clear();
 });

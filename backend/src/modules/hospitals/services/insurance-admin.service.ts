@@ -185,19 +185,24 @@ export class InsuranceAdminService {
     input: UpdateCoverageInput,
   ): Promise<CoverageView> {
     await this.scopedWrite(actor, hospitalId);
-    const current = await this.requireCoverage(hospitalId, coverageId);
-    // The window is checked against the stored side of a one-sided change.
-    const startsOn = input.startsOn === undefined ? day(current.startsOn) : input.startsOn;
-    const endsOn = input.endsOn === undefined ? day(current.endsOn) : input.endsOn;
-    if (startsOn !== null && endsOn !== null && endsOn < startsOn) {
-      throw AppException.validation({ endsOn: ['endsOn must not be before startsOn'] });
-    }
     const { startsOn: _s, endsOn: _e, ...rest } = input;
-    const row = await this.insurance.updateCoverage(coverageId, {
+    const change = {
       ...definedOnly(rest),
       ...(input.startsOn === undefined ? {} : { startsOn: toDate(input.startsOn) ?? null }),
       ...(input.endsOn === undefined ? {} : { endsOn: toDate(input.endsOn) ?? null }),
-    });
+    };
+    let current = await this.requireCoverage(hospitalId, coverageId);
+    let row: CoverageRow | null = null;
+    // Another request may remove the row, or move its dates, after the read:
+    // it is read and checked again, so the caller gets the 404 or the 422.
+    for (let attempt = 1; row === null; attempt += 1) {
+      if (attempt > 1) current = await this.requireCoverage(hospitalId, coverageId);
+      if (attempt > 3) {
+        throw AppException.conflict('The coverage is being changed by another request. Try again.', 'stale_write');
+      }
+      assertWindow(input, current);
+      row = await this.insurance.updateCoverage(hospitalId, current, change);
+    }
     await this.record(actor, 'hospital.insurance_coverage_updated', hospitalId, current.id, {
       changed: changedFields(input),
       ...(input.active === undefined ? {} : { previous: String(current.active), next: String(input.active) }),
@@ -208,7 +213,9 @@ export class InsuranceAdminService {
   async removeCoverage(actor: AuthenticatedUser, hospitalId: string, coverageId: string): Promise<void> {
     await this.scoped(actor, hospitalId);
     const current = await this.requireCoverage(hospitalId, coverageId);
-    await this.insurance.deleteCoverage(current.id);
+    if (!(await this.insurance.deleteCoverage(hospitalId, current.id))) {
+      throw AppException.notFound('Insurance coverage not found');
+    }
     await this.record(actor, 'hospital.insurance_coverage_removed', hospitalId, current.id, {
       providerId: current.providerId,
       planCode: current.planCode,
@@ -261,5 +268,14 @@ export class InsuranceAdminService {
       hospitalId,
       metadata,
     });
+  }
+}
+
+/** The dates are checked together: a one-sided change against the stored other side. */
+function assertWindow(input: UpdateCoverageInput, current: CoverageRow): void {
+  const startsOn = input.startsOn === undefined ? day(current.startsOn) : input.startsOn;
+  const endsOn = input.endsOn === undefined ? day(current.endsOn) : input.endsOn;
+  if (startsOn !== null && endsOn !== null && endsOn < startsOn) {
+    throw AppException.validation({ endsOn: ['endsOn must not be before startsOn'] });
   }
 }

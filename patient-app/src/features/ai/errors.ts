@@ -33,6 +33,4 @@ export function retryWaitOf(error: unknown): number | null {
 }
 
 /** A turn cancelled by the patient leaving the screen — never an error to show. */
-export function isCancelled(error: unknown): boolean {
-  return isApiError(error) && error.kind === 'cancelled';
-}
+export { isCancelled } from '@/types/api';
