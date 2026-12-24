@@ -25,8 +25,8 @@ import { TENANT_SETTINGS_SQL } from './tenant-context';
  * as the application does.
  *
  * All statements stay unnamed and the context stays transaction-local, so
- * this needs nothing from a connection pooler that the four separate
- * statements did not.
+ * this assumes no pooler, pooling mode or connection limit. It does need the
+ * server side to accept pipelined statements, as PostgreSQL does.
  */
 
 interface ContextRead {
@@ -70,24 +70,28 @@ async function sendTogether(
   client.on('error', onError);
   const stream = (client as Corkable).connection?.stream;
   stream?.cork?.();
-  let sent;
+  const sent: Promise<unknown>[] = [];
   try {
-    sent = [
-      client.query('BEGIN'),
-      client.query(TENANT_SETTINGS_SQL, settings),
-      client.query(read),
-      client.query('COMMIT'),
-    ] as const;
+    sent.push(client.query('BEGIN'));
+    sent.push(client.query(TENANT_SETTINGS_SQL, settings));
+    sent.push(client.query(read));
+    sent.push(client.query('COMMIT'));
+  } catch (error) {
+    // Sent in part: the connection is closed, and what it still answers is moot.
+    void Promise.allSettled(sent);
+    client.removeListener('error', onError);
+    client.release(error as Error);
+    throw error;
   } finally {
     stream?.uncork?.();
   }
-  const [begun, applied, answer, committed] = await Promise.allSettled(sent);
+  const outcomes = await Promise.allSettled(sent);
   client.removeListener('error', onError);
-  client.release(lost ?? (begun.status === 'rejected' || committed.status === 'rejected'));
-  for (const outcome of [begun, applied, answer, committed]) {
+  client.release(lost ?? (outcomes[0]?.status === 'rejected' || outcomes[3]?.status === 'rejected'));
+  for (const outcome of outcomes) {
     if (outcome.status === 'rejected') throw outcome.reason;
   }
-  return (answer as PromiseFulfilledResult<QueryArrayResult>).value;
+  return (outcomes[2] as PromiseFulfilledResult<QueryArrayResult>).value;
 }
 
 export class ContextReadPool extends Pool {
