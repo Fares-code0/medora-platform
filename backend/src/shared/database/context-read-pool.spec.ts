@@ -26,6 +26,7 @@ class FakeClient extends EventEmitter {
   constructor(
     private readonly failing?: Step,
     private readonly lost?: Error,
+    private readonly thrown?: Error,
   ) {
     super();
   }
@@ -34,6 +35,7 @@ class FakeClient extends EventEmitter {
     const text = typeof config === 'string' ? config : config.text;
     const step: Step =
       text === 'BEGIN' ? 'begin' : text === 'COMMIT' ? 'commit' : text === TENANT_SETTINGS_SQL ? 'context' : 'read';
+    if (step === 'read' && this.thrown !== undefined) throw this.thrown;
     this.sent.push({ step, text, values: typeof config === 'string' ? values : config.values });
     this.wire.push(step);
     return new Promise((resolve, reject) => {
@@ -47,7 +49,7 @@ class FakeClient extends EventEmitter {
   }
 
   release(reason?: unknown): void {
-    expect(this.answered).toBe(4);
+    if (this.thrown === undefined) expect(this.answered).toBe(4);
     this.released.push(reason);
   }
 }
@@ -102,6 +104,20 @@ describe('a tenant-context read (#175)', () => {
       runWithTenantContext({ scope: 'system' }, () => adapter.queryRaw(query('SELECT 7 AS n'))),
     ).rejects.toMatchObject({ cause: { message: 'read failed' } });
     expect(client.released).toEqual([lost]);
+  });
+
+  it('closes the connection when sending itself throws, so its place in the pool is free again', async () => {
+    const thrown = new Error('cannot send');
+    const client = new FakeClient('context', undefined, thrown);
+    const adapter = await adapterFor(client);
+    await expect(
+      runWithTenantContext({ scope: 'system' }, () => adapter.queryRaw(query('SELECT 7 AS n'))),
+    ).rejects.toBeDefined();
+    expect(client.released).toEqual([thrown]);
+    expect(client.wire.at(-1)).toBe('uncork');
+    expect(client.listenerCount('error')).toBe(0);
+    // The context's own late failure is observed, not an unhandled rejection.
+    await new Promise((resolve) => setTimeout(resolve, 5));
   });
 
   it('refuses an answer that did not come through the pool: it had no context', async () => {
