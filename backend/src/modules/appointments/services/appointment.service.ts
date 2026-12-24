@@ -780,6 +780,7 @@ export class AppointmentService {
             ? {}
             : { cancelledReason: input.cancelledReason }),
           supersedePending: terminal,
+          expectedDoctorId: doctorId,
           ...(expected === undefined ? {} : { expectedUpdatedAt: expected }),
         },
         tx,

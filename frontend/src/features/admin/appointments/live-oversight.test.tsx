@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -378,5 +378,229 @@ describe('live appointment oversight', () => {
     );
     expect(within(table).getByText('APT-10001')).toBeInTheDocument();
     expect(screen.queryByText('No appointments match these filters.')).not.toBeInTheDocument();
+  });
+});
+
+/** Two presses before React can render the first one's loading state. */
+function pressTwice(button: HTMLElement) {
+  fireEvent.click(button);
+  fireEvent.click(button);
+}
+
+const REASON = 'Dr. Khalil is on emergency cover until Thursday.';
+const lost = () => new Response('Bad gateway', { status: 502 });
+const conflict = (code: string, detail: string) => () =>
+  json({ code, message: 'Conflict', detail }, 409);
+
+/** Opens one action's dialog on the row and fills in what it asks for. */
+async function openAction(user: ReturnType<typeof userEvent.setup>, action: string) {
+  await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
+  await user.click(screen.getByRole('menuitem', { name: action }));
+  if (action === 'Reassign') {
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    await user.click(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ }));
+    await user.type(within(dialog).getByLabelText('Why is this being moved?'), REASON);
+    return dialog;
+  }
+  if (action === 'Cancel administratively') {
+    const dialog = await screen.findByRole('alertdialog', undefined, LOAD);
+    await user.type(within(dialog).getByLabelText('What happened?'), REASON);
+    return dialog;
+  }
+  return screen.findByRole('dialog', undefined, LOAD);
+}
+
+/** The three interventions, and what the server answers when one already happened. */
+const ACTIONS = [
+  {
+    action: 'Send reminder',
+    button: 'Send reminder',
+    path: '/admin/appointments/APT-10001/nudge',
+    repeated: conflict('nudge_cooldown', 'This appointment was nudged less than 60 minutes ago'),
+    title: 'A reminder already went out',
+    denied: 'Nothing was sent',
+  },
+  {
+    action: 'Reassign',
+    button: 'Reassign and notify',
+    path: '/admin/appointments/APT-10001/reassign',
+    repeated: conflict('reassign_no_change', 'The appointment is already with that doctor'),
+    title: 'Already with this doctor',
+    denied: 'Nothing was changed',
+  },
+  {
+    action: 'Cancel administratively',
+    button: 'Cancel and notify patient',
+    path: '/admin/appointments/APT-10001/cancel-administratively',
+    repeated: conflict(
+      'invalid_status_transition',
+      'Appointment is cancelled and cannot change status',
+    ),
+    title: 'This appointment is already closed',
+    denied: 'Nothing was cancelled',
+  },
+] as const;
+
+describe('one intervention per intent', () => {
+  it.each(ACTIONS)('$action: two presses send one request', async ({ action, button, path }) => {
+    const { requests } = routes({
+      'GET /admin/appointments': () => pageOf([rowView({ status: 'pending' })]),
+      [`POST ${path}`]: () => envelope(rowView()),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    const dialog = await openAction(user, action);
+    pressTwice(within(dialog).getByRole('button', { name: button }));
+
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    expect(toasts[0]?.variant).toBe('success');
+    expect(requests.filter((request) => request.method === 'POST')).toHaveLength(1);
+  });
+
+  it.each(ACTIONS)(
+    '$action: a lost answer frees the dialog, re-reads the book, and the retry says it already happened',
+    async ({ action, button, path, repeated, title, denied }) => {
+      let attempts = 0;
+      const { requests } = routes({
+        'GET /admin/appointments': () => pageOf([rowView({ status: 'pending' })]),
+        [`POST ${path}`]: () => {
+          attempts += 1;
+          return attempts === 1 ? lost() : repeated();
+        },
+      });
+      const reads = () =>
+        requests.filter((request) => request.path === '/admin/appointments').length;
+      const user = userEvent.setup();
+      renderPage();
+
+      const dialog = await openAction(user, action);
+      expect(reads()).toBe(1);
+      const press = () => within(dialog).getByRole('button', { name: button });
+      pressTwice(press());
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(/not known|confirmed/);
+      expect(attempts).toBe(1);
+      await waitFor(() => expect(reads()).toBe(2));
+      await waitFor(() => expect(press()).not.toHaveAttribute('aria-busy'));
+
+      pressTwice(press());
+      expect(await within(dialog).findByText(title)).toBeInTheDocument();
+      expect(attempts).toBe(2);
+      expect(dialog).not.toHaveTextContent(denied);
+      await waitFor(() => expect(reads()).toBe(3));
+      expect(toasts.map((entry) => entry.title)).not.toContain('Reassignment failed');
+    },
+  );
+
+  it.each(ACTIONS)(
+    '$action: a refused retry after a lost answer still does not say that nothing happened',
+    async ({ action, button, path, denied }) => {
+      let attempts = 0;
+      routes({
+        'GET /admin/appointments': () => pageOf([rowView({ status: 'pending' })]),
+        [`POST ${path}`]: () => {
+          attempts += 1;
+          return attempts === 1 ? lost() : conflict('stale_write', 'Reload and try again')();
+        },
+      });
+      const user = userEvent.setup();
+      renderPage();
+
+      const dialog = await openAction(user, action);
+      const press = () => within(dialog).getByRole('button', { name: button });
+      await user.click(press());
+      await within(dialog).findByRole('alert');
+      await waitFor(() => expect(press()).not.toHaveAttribute('aria-busy'));
+      await user.click(press());
+
+      await waitFor(() => expect(attempts).toBe(2));
+      await waitFor(() => expect(press()).not.toHaveAttribute('aria-busy'));
+      expect(within(dialog).getByRole('alert')).toBeInTheDocument();
+      expect(dialog).not.toHaveTextContent(denied);
+    },
+  );
+
+  it('keeps the dialog open while its request is on the way', async () => {
+    const book = { 'GET /admin/appointments': () => pageOf([rowView({ status: 'pending' })]) };
+    routes(book);
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openAction(user, 'Send reminder');
+
+    let answer: (response: Response) => void = () => undefined;
+    const fetchMock = vi.fn(() => new Promise<Response>((resolve) => (answer = resolve)));
+    vi.stubGlobal('fetch', fetchMock);
+    await user.click(within(dialog).getByRole('button', { name: 'Send reminder' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
+    // Closed early, it could be reopened and the reminder sent a second time.
+    expect(within(dialog).getByRole('button', { name: 'Send reminder' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    routes(book);
+    answer(json(envelope(rowView())));
+    await waitFor(() => expect(toasts[0]?.title).toBe('Reminder sent for APT-10001'));
+  });
+});
+
+describe('a bulk reminder that only partly went out', () => {
+  const pending = (id: string) => rowView({ id, reference: id, status: 'pending' });
+
+  async function remindBoth(user: ReturnType<typeof userEvent.setup>) {
+    for (const id of ['APT-1', 'APT-2']) {
+      await user.click(
+        await screen.findByRole('checkbox', { name: `Select ${id} for a reminder` }, LOAD),
+      );
+    }
+    await user.click(screen.getByRole('button', { name: /Remind selected/ }));
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    pressTwice(within(dialog).getByRole('button', { name: 'Send reminders' }));
+    return dialog;
+  }
+
+  it('retries only the row that was not confirmed', async () => {
+    let second = 0;
+    const { requests } = routes({
+      'GET /admin/appointments': () => pageOf([pending('APT-1'), pending('APT-2')]),
+      'POST /admin/appointments/APT-1/nudge': () => envelope(pending('APT-1')),
+      'POST /admin/appointments/APT-2/nudge': () => {
+        second += 1;
+        return second === 1 ? lost() : envelope(pending('APT-2'));
+      },
+    });
+    const sent = (id: string) =>
+      requests.filter((request) => request.path === `/admin/appointments/${id}/nudge`).length;
+    const user = userEvent.setup();
+    renderPage();
+
+    const dialog = await remindBoth(user);
+    expect(await within(dialog).findByText('Not every reminder was confirmed')).toBeInTheDocument();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Reminders sent: 1 of 2.');
+    expect(sent('APT-1')).toBe(1);
+
+    const retry = await within(dialog).findByRole('button', { name: 'Send reminder' });
+    await waitFor(() => expect(retry).not.toHaveAttribute('aria-busy'));
+    pressTwice(retry);
+    await waitFor(() => expect(toasts[0]?.title).toBe('Reminder sent for APT-2'));
+    expect([sent('APT-1'), sent('APT-2')]).toEqual([1, 2]);
+  });
+
+  it('is finished, not failed, when the rest were reminded already', async () => {
+    routes({
+      'GET /admin/appointments': () => pageOf([pending('APT-1'), pending('APT-2')]),
+      'POST /admin/appointments/APT-1/nudge': conflict('nudge_cooldown', 'Nudged recently'),
+      'POST /admin/appointments/APT-2/nudge': () => envelope(pending('APT-2')),
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    await remindBoth(user);
+    await waitFor(() => expect(toasts).toHaveLength(1));
+    expect(toasts[0]).toEqual({
+      variant: 'info',
+      title: 'No reminders are left to send',
+      description:
+        'Reminders sent: 1 of 2. Already reminded less than 60 minutes ago, so not reminded again: 1.',
+    });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

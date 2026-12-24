@@ -1,6 +1,9 @@
 import { Secret, TOTP } from 'otpauth';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { AppointmentRepository } from '../src/modules/appointments/repositories/appointment.repository';
+import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
 
 import {
   type AuthHarness,
@@ -16,6 +19,7 @@ import {
   purgeHospitalRecords,
   clinicalStampFor,
 } from './support/auth-app';
+import { createGate, type Gate, scheduleLockWaiters, waitUntil } from './support/barrier';
 import { FUTURE_MONDAY } from './support/future-dates';
 
 /**
@@ -759,6 +763,329 @@ describe('POST /admin/appointments/{id}/reassign (§5.10)', () => {
     expect(response.status).toBe(409);
     expect(errorBody(response).code).toBe('reassign_no_change');
   });
+});
+
+describe('administrative actions on one appointment at the same time', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Sends now rather than when awaited: a supertest request is lazy. */
+  const send = (token: string, path: string, body: object) =>
+    request(harness.server)
+      .post(path)
+      .set('Authorization', `Bearer ${token}`)
+      .send(body)
+      .then((response) => response);
+
+  const nudge = (admin: string, reference: string) => send(admin, `${ADMIN_APPOINTMENTS}/${reference}/nudge`, {});
+  const cancel = (admin: string, reference: string) =>
+    send(admin, `${ADMIN_APPOINTMENTS}/${reference}/cancel-administratively`, {
+      category: 'clinic-closure',
+      reason: 'Clinic closed for refurbishment',
+    });
+  const reassign = (admin: string, reference: string, doctorId: string) =>
+    send(admin, `${ADMIN_APPOINTMENTS}/${reference}/reassign`, { doctorId, reason: 'Doctor on emergency leave' });
+
+  /**
+   * Parks the next `parked` actions once each has read the appointment and
+   * before it writes; later actions pass through. The actor's name is the
+   * last read every action makes before its transaction.
+   */
+  function holdBeforeWrite(parked: number): Gate {
+    const repo = harness.app.get(AppointmentRepository);
+    const real = repo.displayNameForUser.bind(repo);
+    const gate = createGate();
+    const spy = vi.spyOn(repo, 'displayNameForUser').mockImplementation(real);
+    for (let index = 0; index < parked; index += 1) {
+      spy.mockImplementationOnce(async (userId) => {
+        await gate.arrive();
+        return real(userId);
+      });
+    }
+    return gate;
+  }
+
+  const arrived = (gate: Gate, count: number) =>
+    waitUntil(() => (gate.arrivals() >= count ? true : undefined), `${String(count)} request(s) to reach the write`);
+
+  /** Runs the actions so that all have read the appointment before any writes. */
+  async function together<T>(actions: readonly (() => Promise<T>)[]): Promise<T[]> {
+    const gate = holdBeforeWrite(actions.length);
+    const inFlight = actions.map((action) => action());
+    await arrived(gate, actions.length);
+    gate.open();
+    return Promise.all(inFlight);
+  }
+
+  /** Runs `second` to completion while `first` waits between its read and its write. */
+  async function overtaken<T>(first: () => Promise<T>, second: () => Promise<T>): Promise<[T, T]> {
+    const gate = holdBeforeWrite(1);
+    const waiting = first();
+    await arrived(gate, 1);
+    const overtaking = await second();
+    gate.open();
+    return [await waiting, overtaking];
+  }
+
+  /** Where the appointment ended up, its history, and the notices queued about it. */
+  async function outcome(reference: string) {
+    const row = await harness.prisma.appointment.findUniqueOrThrow({
+      where: { publicId: reference },
+      select: { status: true, doctorId: true, events: { select: { action: true }, orderBy: { occurredAt: 'asc' } } },
+    });
+    const messages = await harness.prisma.domainEvent.findMany({
+      where: { payload: { path: ['appointmentId'], equals: reference }, topic: { not: 'appointment.created' } },
+      select: { topic: true, payload: true },
+    });
+    return {
+      status: row.status,
+      doctorId: row.doctorId,
+      actions: row.events.map((event) => event.action).filter((action) => action !== 'CREATED'),
+      notices: messages
+        .map(({ topic, payload }) => {
+          const { recipient, doctorId, toDoctorId } = payload as Record<string, string | undefined>;
+          return [topic.replace('appointment.', ''), recipient ?? 'patient', doctorId ?? toDoctorId].join(' ');
+        })
+        .sort(),
+    };
+  }
+
+  const cancelNotices = (doctorId: string) => [
+    `cancelled_administratively doctor ${doctorId}`,
+    `cancelled_administratively patient ${doctorId}`,
+  ];
+  const moveNotices = (doctorId: string) => [
+    `reassigned patient ${doctorId}`,
+    `reassigned receiving-doctor ${doctorId}`,
+  ];
+
+  const codes = (responses: readonly request.Response[]) =>
+    responses.map((response) => (response.status === 200 ? 'ok' : errorBody(response).code)).sort();
+
+  async function scene(local: string) {
+    const admin = await seedAdmin(`${local}-admin`);
+    const from = await seedDoctor(`${local}-from`, 'Cardiology');
+    const to = await seedDoctor(`${local}-to`, 'Cardiology');
+    const reference = await book(from.token, await seedPatient(from.token));
+    return { admin, from, to, reference };
+  }
+
+  it('sends one reminder when several administrators nudge at once', async () => {
+    const { admin, from, reference } = await scene('race-nudge');
+    const second = await seedAdmin('race-nudge-second');
+
+    const responses = await together(
+      [admin, second, admin, second, admin].map((token) => () => nudge(token, reference)),
+    );
+
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409, 409, 409, 409]);
+    expect(codes(responses)).toEqual(['nudge_cooldown', 'nudge_cooldown', 'nudge_cooldown', 'nudge_cooldown', 'ok']);
+    expect(await outcome(reference)).toEqual({
+      status: 'SCHEDULED',
+      doctorId: from.id,
+      actions: ['NUDGED'],
+      notices: [`nudged patient ${from.id}`],
+    });
+  }, 30_000);
+
+  it('sends no reminder for an appointment cancelled meanwhile', async () => {
+    const { admin, from, reference } = await scene('race-nudge-cancel');
+
+    const [nudged, cancelled] = await overtaken(
+      () => nudge(admin, reference),
+      () => cancel(admin, reference),
+    );
+
+    expect(cancelled.status).toBe(200);
+    expect(nudged.status).toBe(409);
+    expect(errorBody(nudged).code).toBe('nudge_not_applicable');
+    expect(await outcome(reference)).toEqual({
+      status: 'CANCELLED',
+      doctorId: from.id,
+      actions: ['CANCEL'],
+      notices: cancelNotices(from.id),
+    });
+  }, 30_000);
+
+  it('names the doctor who now holds it when an appointment moved meanwhile is nudged', async () => {
+    const { admin, to, reference } = await scene('race-nudge-move');
+
+    const [nudged, moved] = await overtaken(
+      () => nudge(admin, reference),
+      () => reassign(admin, reference, to.id),
+    );
+
+    expect([moved.status, nudged.status]).toEqual([200, 200]);
+    expect(dataOf<OversightView>(nudged).doctorId).toBe(to.id);
+    expect(await outcome(reference)).toEqual({
+      status: 'SCHEDULED',
+      doctorId: to.id,
+      actions: ['REASSIGNED', 'NUDGED'],
+      notices: [`nudged patient ${to.id}`, ...moveNotices(to.id)],
+    });
+  }, 30_000);
+
+  it('leaves nothing behind when a nudge fails, so the retry sends the reminder', async () => {
+    const { admin, from, reference } = await scene('race-nudge-fail');
+    const outbox = harness.app.get<OutboxPort>(OUTBOX);
+    vi.spyOn(outbox, 'publishWithin').mockRejectedValueOnce(new Error('simulated outbox failure'));
+
+    expect((await nudge(admin, reference)).status).toBe(500);
+    expect(await outcome(reference)).toMatchObject({ actions: [], notices: [] });
+
+    expect((await nudge(admin, reference)).status).toBe(200);
+    expect(await outcome(reference)).toMatchObject({ actions: ['NUDGED'], notices: [`nudged patient ${from.id}`] });
+  }, 30_000);
+
+  it('refuses a nudge or a cancellation queued behind a reassignment, and lets it be retried', async () => {
+    for (const [local, act, action, notices] of [
+      ['race-queue-nudge', nudge, 'NUDGED', (doctorId: string) => [`nudged patient ${doctorId}`]],
+      ['race-queue-cancel', cancel, 'CANCEL', cancelNotices],
+    ] as const) {
+      const { admin, from, to, reference } = await scene(local);
+
+      // The move stops with both doctors locked and the row already changed.
+      const repo = harness.app.get(AppointmentRepository);
+      const real = repo.reassignTo.bind(repo);
+      const gate = createGate();
+      vi.spyOn(repo, 'reassignTo').mockImplementationOnce(async (input, tx) => {
+        const moved = await real(input, tx);
+        await gate.arrive();
+        return moved;
+      });
+      const moving = reassign(admin, reference, to.id);
+      await arrived(gate, 1);
+      const queued = act(admin, reference);
+      await waitUntil(
+        async () => ((await scheduleLockWaiters(harness.prisma, from.id)) >= 1 ? true : undefined),
+        'the second action to queue on the doctor',
+      ).finally(() => gate.open());
+
+      expect((await moving).status).toBe(200);
+      const refused = await queued;
+      expect(refused.status).toBe(409);
+      expect(errorBody(refused).code).toBe('stale_write');
+      expect(await outcome(reference)).toMatchObject({
+        doctorId: to.id,
+        actions: ['REASSIGNED'],
+        notices: moveNotices(to.id),
+      });
+
+      expect((await act(admin, reference)).status).toBe(200);
+      expect(await outcome(reference)).toMatchObject({
+        doctorId: to.id,
+        actions: ['REASSIGNED', action],
+        notices: [...notices(to.id), ...moveNotices(to.id)].sort(),
+      });
+    }
+  }, 60_000);
+
+  it('cancels once when two administrators cancel at once', async () => {
+    const { admin, from, reference } = await scene('race-cancel');
+
+    const responses = await together([() => cancel(admin, reference), () => cancel(admin, reference)]);
+
+    expect(codes(responses)).toEqual(['ok', 'stale_write']);
+    expect(await outcome(reference)).toEqual({
+      status: 'CANCELLED',
+      doctorId: from.id,
+      actions: ['CANCEL'],
+      notices: cancelNotices(from.id),
+    });
+  }, 30_000);
+
+  it('moves once when two administrators reassign to the same doctor at once', async () => {
+    const { admin, to, reference } = await scene('race-same');
+
+    const responses = await together([
+      () => reassign(admin, reference, to.id),
+      () => reassign(admin, reference, to.id),
+    ]);
+
+    expect(codes(responses)).toEqual(['ok', 'stale_write']);
+    expect(await outcome(reference)).toEqual({
+      status: 'SCHEDULED',
+      doctorId: to.id,
+      actions: ['REASSIGNED'],
+      notices: moveNotices(to.id),
+    });
+  }, 30_000);
+
+  it('tells only the winner when two administrators reassign to different doctors at once', async () => {
+    const { admin, to, reference } = await scene('race-different');
+    const other = await seedDoctor('race-different-other', 'Cardiology');
+
+    const responses = await together([
+      () => reassign(admin, reference, to.id),
+      () => reassign(admin, reference, other.id),
+    ]);
+
+    expect(codes(responses)).toEqual(['ok', 'stale_write']);
+    const winner = responses[0]?.status === 200 ? to.id : other.id;
+    expect(await outcome(reference)).toEqual({
+      status: 'SCHEDULED',
+      doctorId: winner,
+      actions: ['REASSIGNED'],
+      notices: moveNotices(winner),
+    });
+  }, 30_000);
+
+  it('does not move an appointment cancelled meanwhile', async () => {
+    const { admin, from, to, reference } = await scene('race-move-cancel');
+
+    const [moved, cancelled] = await overtaken(
+      () => reassign(admin, reference, to.id),
+      () => cancel(admin, reference),
+    );
+
+    expect(cancelled.status).toBe(200);
+    expect(moved.status).toBe(409);
+    expect(errorBody(moved).code).toBe('stale_write');
+    expect(await outcome(reference)).toEqual({
+      status: 'CANCELLED',
+      doctorId: from.id,
+      actions: ['CANCEL'],
+      notices: cancelNotices(from.id),
+    });
+  }, 30_000);
+
+  it('tells the doctor who now holds it when an appointment moved meanwhile is cancelled', async () => {
+    const { admin, to, reference } = await scene('race-cancel-move');
+
+    const [cancelled, moved] = await overtaken(
+      () => cancel(admin, reference),
+      () => reassign(admin, reference, to.id),
+    );
+
+    expect([moved.status, cancelled.status]).toEqual([200, 200]);
+    expect(dataOf<OversightView>(cancelled).doctorId).toBe(to.id);
+    expect(await outcome(reference)).toEqual({
+      status: 'CANCELLED',
+      doctorId: to.id,
+      actions: ['REASSIGNED', 'CANCEL'],
+      notices: [...cancelNotices(to.id), ...moveNotices(to.id)],
+    });
+  }, 30_000);
+
+  it('does not let the previous doctor cancel an appointment moved meanwhile', async () => {
+    const { admin, from, to, reference } = await scene('race-doctor-cancel');
+
+    const [cancelled, moved] = await overtaken(
+      () => send(from.token, `${APPOINTMENTS}/${reference}/cancel`, { reason: 'Patient withdrew' }),
+      () => reassign(admin, reference, to.id),
+    );
+
+    expect(moved.status).toBe(200);
+    expect(cancelled.status).toBe(409);
+    expect(errorBody(cancelled).code).toBe('stale_write');
+    expect(await outcome(reference)).toEqual({
+      status: 'SCHEDULED',
+      doctorId: to.id,
+      actions: ['REASSIGNED'],
+      notices: moveNotices(to.id),
+    });
+  }, 30_000);
 });
 
 describe('POST /admin/appointments/{id}/cancel-administratively (§5.10)', () => {

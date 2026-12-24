@@ -12,7 +12,7 @@ import { writeOutcomeUnknown } from '@/api/write-refusal';
 import { isApiError } from '@/types/api';
 
 import { adminRefusal } from '../../refusal';
-import type { OversightService } from '../api/oversight-service';
+import { ReminderBatchError, type OversightService } from '../api/oversight-service';
 import type {
   OversightAppointment,
   OversightStatus,
@@ -192,8 +192,9 @@ export const httpOversightService: OversightService = {
    * server's own template is used: it owns the wording that is sent.
    *
    * A partial batch is reported as one: reminders already sent cannot be
-   * unsent, so the error says how many went out before naming the refusal,
-   * and the query layer re-reads the book either way.
+   * unsent, so the error says how many went out before naming the refusal and
+   * carries which rows still need one, and the query layer re-reads the book
+   * either way.
    */
   async nudge({ ids }) {
     const results = await Promise.allSettled(
@@ -207,11 +208,20 @@ export const httpOversightService: OversightService = {
     // One lost answer makes the batch's outcome unknown, whatever came first.
     const first = refused.find((result) => writeOutcomeUnknown(result.reason)) ?? refused[0];
     if (first === undefined) return null;
-    if (refused.length === results.length) throw first.reason;
-    const sent = results.length - refused.length;
+    const sent = ids.filter((_, index) => results[index]?.status === 'fulfilled');
+    const isRecent = (reason: unknown) => isApiError(reason) && reason.code === 'nudge_cooldown';
+    const recent = ids.filter((_, index) => {
+      const result = results[index];
+      return result?.status === 'rejected' && isRecent(result.reason);
+    });
+    if (ids.length === 1 || sent.length + recent.length === 0) throw first.reason;
     const rest = writeOutcomeUnknown(first.reason) ? 'were not all confirmed' : 'were refused';
-    throw new Error(
-      `${String(sent)} of ${String(results.length)} reminders were sent. The rest ${rest}: ${adminRefusal(first.reason)}`,
+    throw new ReminderBatchError(
+      `${String(sent.length)} of ${String(results.length)} reminders were sent. The rest ${rest}: ${adminRefusal(first.reason)}`,
+      results.length,
+      sent,
+      recent,
+      refused.map((result) => result.reason as unknown).filter((reason) => !isRecent(reason)),
     );
   },
 

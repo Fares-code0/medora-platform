@@ -1,14 +1,18 @@
 import { writeOutcomeUnknown } from '@/api/write-refusal';
-import { formatLocale, translate } from '@/i18n';
+import { formatLocale, translate, type MessageKey } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import { adminRefusal } from '../../refusal';
+import { NUDGE_COOLDOWN_MINUTES } from '../oversight';
 
+import { ReminderBatchError } from './oversight-service';
 import { reassignRefusal } from './reassign-refusal';
 
 /** Why an oversight write failed, for the dialog that sent it. */
 export interface OversightFailure {
   readonly message: string;
+  /** Replaces the dialog's own title where "nothing happened" would mislead. */
+  readonly title?: string;
   /** It may have been applied, so the dialog must not say nothing happened. */
   readonly unknown: boolean;
 }
@@ -28,9 +32,55 @@ function failedAfterwards(error: unknown): boolean {
   );
 }
 
+const say = (key: MessageKey, params?: Record<string, number | string>) =>
+  translate(formatLocale(), key, params);
+
+/**
+ * The 409s that mean the appointment is already as the administrator asked, or
+ * past changing. After a lost answer the retry gets exactly these, so they say
+ * what is true now rather than that nothing happened.
+ */
+const ALREADY: Readonly<Record<string, readonly [title: MessageKey, body: MessageKey]>> = {
+  nudge_cooldown: ['oversight.nudge.recent.title', 'oversight.nudge.recent.body'],
+  reassign_no_change: ['oversight.reassign.already.title', 'oversight.reassign.already.body'],
+  invalid_status_transition: ['oversight.closed.title', 'oversight.closed.body'],
+};
+
+/** What a partly sent batch did, row by row; only `reasons` are left to retry. */
+function batchFailure({ total, sent, recent, reasons }: ReminderBatchError): OversightFailure {
+  const lines = [say('oversight.nudge.batch.sent', { sent: sent.length, total })];
+  if (recent.length > 0) {
+    lines.push(
+      say('oversight.nudge.batch.recent', {
+        minutes: NUDGE_COOLDOWN_MINUTES,
+        count: recent.length,
+      }),
+    );
+  }
+  const failures = reasons.map(oversightFailure);
+  const worst = failures.find((entry) => entry.unknown) ?? failures[0];
+  if (worst === undefined) {
+    return { title: say('oversight.nudge.batch.done'), message: lines.join(' '), unknown: false };
+  }
+  lines.push(
+    say('oversight.nudge.batch.rest', { count: reasons.length, reason: worst.message }),
+  );
+  return { message: lines.join(' '), unknown: true };
+}
+
 function failure(error: unknown, refusal: (error: unknown) => string): OversightFailure {
+  if (error instanceof ReminderBatchError) return batchFailure(error);
+  const already =
+    isApiError(error) && error.kind === 'conflict' ? ALREADY[error.code ?? ''] : undefined;
+  if (already !== undefined) {
+    return {
+      title: say(already[0]),
+      message: say(already[1], { minutes: NUDGE_COOLDOWN_MINUTES }),
+      unknown: false,
+    };
+  }
   if (failedAfterwards(error)) {
-    return { message: translate(formatLocale(), 'ui.refusal.unknownWrite'), unknown: true };
+    return { message: say('ui.refusal.unknownWrite'), unknown: true };
   }
   // The demo's own refusal is a definite one, though it is not an API error. By
   // name: importing its class would put the demo module in this one's bundle.

@@ -222,41 +222,27 @@ export class AppointmentOversightService {
     publicId: string,
     input: NudgeInput,
   ): Promise<OversightAppointmentView> {
-    const row = await this.require(user, publicId);
-
-    // Only a row that is waiting on someone can be nudged. Nudging a
-    // completed appointment would send a patient a reminder for a visit
-    // they have already had.
-    if (!['PENDING', 'AWAITING_PATIENT', 'SCHEDULED'].includes(row.status)) {
-      throw AppException.conflict(
-        `An appointment that is ${appointmentStatusToWire(row.status)} cannot be nudged`,
-        'nudge_not_applicable',
-      );
-    }
-
-    const lastNudge = (await this.appointments.oversightSignals([row.id]))[row.id]?.lastNudgedAt;
-    const cooldownEndsAt =
-      lastNudge === null || lastNudge === undefined
-        ? null
-        : new Date(lastNudge.getTime() + NUDGE_COOLDOWN_MS);
-
-    if (cooldownEndsAt !== null && cooldownEndsAt > new Date()) {
-      throw AppException.conflict(
-        `This appointment was nudged less than ${String(
-          NUDGE_COOLDOWN_MS / 60_000,
-        )} minutes ago; the next reminder may be sent at ${cooldownEndsAt.toISOString()}`,
-        'nudge_cooldown',
-      );
-    }
+    const hospitalId = await this.hospitalOf(user);
+    const found = await this.appointments.findAny(publicId, hospitalId);
+    if (found === null) throw notFound();
 
     const actorName = await this.actorName(user);
-    const nudgedAt = new Date();
 
-    // D-05: the `nudged` event and the reminder it sends commit together.
-    await this.appointments.atomically(async (tx) => {
+    // The status and the cooldown are decided under the doctor's schedule
+    // lock, on rows read inside it: of several nudges at once the first
+    // sends the reminder and the others see its event. D-05: the `nudged`
+    // event and the reminder it sends commit together.
+    const row = await this.appointments.underAppointmentDoctorLock(found.id, async (tx) => {
+      const locked = await this.appointments.findAny(publicId, hospitalId, tx);
+      if (locked === null) throw notFound();
+
+      assertNudgeable(locked.status);
+      const signals = await this.appointments.oversightSignals([locked.id], tx);
+      assertCooledDown(signals[locked.id]?.lastNudgedAt ?? null);
+
       await this.appointments.recordEvent(
         {
-          appointmentId: row.id,
+          appointmentId: locked.id,
           action: 'NUDGED',
           actorId: user.id,
           actorName,
@@ -269,14 +255,24 @@ export class AppointmentOversightService {
       await this.outbox.publishWithin(tx, {
         topic: 'appointment.nudged',
         payload: {
-          appointmentId: row.publicId,
-          patientId: row.patient.publicId,
-          doctorId: row.doctor.id,
+          appointmentId: locked.publicId,
+          patientId: locked.patient.publicId,
+          doctorId: locked.doctor.id,
           template: input.template,
         },
-        dedupeKey: `appointment.nudged:${row.publicId}:${nudgedAt.toISOString()}`,
+        dedupeKey: `appointment.nudged:${locked.publicId}:${new Date().toISOString()}`,
       });
+
+      return locked;
     });
+
+    // Moved to another doctor while this request waited for the lock.
+    if (row === null) {
+      throw AppException.conflict(
+        'The appointment changed while this request was in flight; reload and try again',
+        'stale_write',
+      );
+    }
 
     await this.audit.record({
       action: 'appointment.nudge',
@@ -535,13 +531,15 @@ export class AppointmentOversightService {
       );
       if (moved === null) return null;
 
+      // The doctor who has it now: it may have been reassigned since `row` was
+      // read, and the doctor to tell is the one who loses the appointment.
       for (const recipient of ['patient', 'doctor'] as const) {
         await this.outbox.publishWithin(tx, {
           topic: 'appointment.cancelled_administratively',
           payload: {
             appointmentId: row.publicId,
             patientId: row.patient.publicId,
-            doctorId: row.doctor.id,
+            doctorId: moved.row.doctor.id,
             category: input.category,
             recipient,
           },
@@ -667,5 +665,32 @@ function assertReassignable(status: AppointmentStatus): void {
   throw AppException.conflict(
     `An appointment that is ${appointmentStatusToWire(status)} cannot be reassigned`,
     'invalid_status_transition',
+  );
+}
+
+/**
+ * Only a row that is waiting on someone can be nudged. Nudging a completed
+ * appointment would send a patient a reminder for a visit they have already
+ * had.
+ */
+function assertNudgeable(status: AppointmentStatus): void {
+  if (['PENDING', 'AWAITING_PATIENT', 'SCHEDULED'].includes(status)) return;
+
+  throw AppException.conflict(
+    `An appointment that is ${appointmentStatusToWire(status)} cannot be nudged`,
+    'nudge_not_applicable',
+  );
+}
+
+function assertCooledDown(lastNudgedAt: Date | null): void {
+  if (lastNudgedAt === null) return;
+  const cooldownEndsAt = new Date(lastNudgedAt.getTime() + NUDGE_COOLDOWN_MS);
+  if (cooldownEndsAt <= new Date()) return;
+
+  throw AppException.conflict(
+    `This appointment was nudged less than ${String(
+      NUDGE_COOLDOWN_MS / 60_000,
+    )} minutes ago; the next reminder may be sent at ${cooldownEndsAt.toISOString()}`,
+    'nudge_cooldown',
   );
 }

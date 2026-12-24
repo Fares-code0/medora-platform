@@ -99,6 +99,11 @@ export interface TransitionInput {
    * statement that writes; a stale version is `null`, like a lost status.
    */
   readonly expectedUpdatedAt?: Date | undefined;
+  /**
+   * The doctor acting on their own appointment. Part of the same `WHERE`: a
+   * reassignment meanwhile is a lost race, as for a patient's cancellation.
+   */
+  readonly expectedDoctorId?: string | undefined;
 }
 
 /** The transaction `withDoctorScheduleLock` hands to its work. */
@@ -739,6 +744,7 @@ export class AppointmentRepository {
         deletedAt: null,
         status: input.from,
         ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
+        ...(input.expectedDoctorId === undefined ? {} : { doctorId: input.expectedDoctorId }),
       },
       data: {
         status: input.to,
@@ -849,7 +855,8 @@ export class AppointmentRepository {
    *
    * Separate from `transition()` because it is genuinely a different
    * operation: the row does not move, so there is no predicate to
-   * compare and set and no race to lose.
+   * compare and set. A caller whose write depends on earlier events (the
+   * nudge cooldown) reads them under `underAppointmentDoctorLock` first.
    */
   async recordEvent(
     input: {
@@ -967,10 +974,11 @@ export class AppointmentRepository {
   /** Reschedule counts and last-nudge times, for the oversight flags. */
   async oversightSignals(
     appointmentIds: readonly string[],
+    tx?: ScheduleTx,
   ): Promise<Readonly<Record<string, { reschedules: number; lastNudgedAt: Date | null }>>> {
     if (appointmentIds.length === 0) return {};
 
-    const rows = await this.prisma.db.appointmentEvent.findMany({
+    const rows = await this.client(tx).appointmentEvent.findMany({
       where: {
         appointmentId: { in: [...appointmentIds] },
         action: { in: ['RESCHEDULE', 'NUDGED'] },
