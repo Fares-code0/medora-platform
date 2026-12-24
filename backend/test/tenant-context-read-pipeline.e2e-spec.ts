@@ -11,7 +11,7 @@
  */
 import { randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { ConfigService } from '../src/config';
 import { loadEnv } from '../src/config/env';
@@ -77,5 +77,28 @@ describe('#175 — context reads sent in one go', () => {
       SELECT state FROM pg_stat_activity
        WHERE application_name = ${APPLICATION} AND pid <> pg_backend_pid() AND state LIKE 'idle in transaction%'`;
     expect(states).toEqual([]);
+  });
+
+  it('sends a context read through the pool, not step by step in a transaction of its own', async () => {
+    const { pool } = prisma as unknown as { pool: { query(...args: unknown[]): unknown } };
+    const query = vi.spyOn(pool, 'query');
+    try {
+      await runWithTenantContext({ scope: 'system' }, async () => await readContext(1));
+      expect(query).toHaveBeenCalledTimes(1);
+    } finally {
+      query.mockRestore();
+    }
+  });
+
+  it('still reads under its own context after the client was disconnected', async () => {
+    // `adapter-pg` then opens a plain pool, which cannot send the four together.
+    await prisma.$disconnect();
+    const hospitalId = randomUUID();
+    const [row] = await runWithTenantContext({ scope: 'hospital', hospitalId, userId: randomUUID() }, async () => {
+      // Awaited here: a Prisma query is sent when it is awaited.
+      return await readContext(1);
+    });
+    expect(row).toEqual({ hospital: hospitalId, label: 1 });
+    expect((await readContext(2))[0]?.hospital ?? '').toBe('');
   });
 });
