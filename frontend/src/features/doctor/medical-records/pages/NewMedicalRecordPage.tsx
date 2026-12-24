@@ -157,7 +157,7 @@ export function NewMedicalRecordPage() {
           setMayExist(unconfirmed);
           toast({
             variant: 'error',
-            title: unconfirmed ? t('ui.refusal.unknownTitle') : 'Could not create the record',
+            title: t(unconfirmed ? 'ui.refusal.unknownTitle' : 'records.create.failed.toast'),
             description:
               writeRefusal(error) ??
               (unconfirmed
@@ -205,7 +205,7 @@ export function NewMedicalRecordPage() {
               <Alert
                 variant="error"
                 critical
-                title={mayExist ? t('ui.refusal.unknownTitle') : 'The record was not created'}
+                title={t(mayExist ? 'ui.refusal.unknownTitle' : 'records.create.failed.title')}
               >
                 {mayExist
                   ? t('records.create.unconfirmed')

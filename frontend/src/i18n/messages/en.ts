@@ -362,6 +362,8 @@ export const en = {
     'This action belongs to a single hospital, and your session is not working within one hospital, so the server refused it.',
   'ui.refusal.clinicalStanding.write':
     'The server refused this because your account does not currently have clinical access. If you expected access, contact your hospital administrator.',
+  'records.create.failed.toast': 'Could not create the record',
+  'records.create.failed.title': 'The record was not created',
   'records.create.unconfirmed':
     'The server did not confirm this, so the record may already exist. Your draft is exactly as you left it. Check the patient’s records before you change it; sending the same draft again will not create a second record.',
   'records.create.noteUnconfirmed.title':
