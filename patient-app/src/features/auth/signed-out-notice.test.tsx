@@ -41,7 +41,7 @@ const SIGNED_IN: SignInResult = {
 
 const POLICY: SessionLockPolicy = {
   phiSweepAfterMs: 5 * 60_000,
-  reauthenticateAfterMs: 15 * 60_000,
+  reauthenticateAfterMs: sessionLockPolicy.reauthenticateAfterMs,
 };
 
 function authServiceStub(overrides: Partial<AuthService> = {}): AuthService {
@@ -51,6 +51,7 @@ function authServiceStub(overrides: Partial<AuthService> = {}): AuthService {
     resendOtp: jest.fn(),
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
     forgotPassword: jest.fn(),
     resetPassword: jest.fn(),
     changePassword: jest.fn(),
@@ -126,7 +127,7 @@ afterEach(() => {
 
 describe('after a background timeout (T-11)', () => {
   it('says the app signed you out, and how long it waited', async () => {
-    const view = await signedInThenAwayFor(20 * 60_000);
+    const view = await signedInThenAwayFor(65 * 60_000);
 
     await waitFor(() => expect(view.getByTestId('login-session-notice')).toBeTruthy());
     // The number in the sentence is the configured threshold, not a
@@ -200,7 +201,7 @@ describe('one screen, one explanation', () => {
   it('replaces the notice with the error when a sign-in then fails', async () => {
     // Both at once would be two answers to "why am I looking at this
     // screen?", and the one the patient just caused is the live one.
-    const view = await signedInThenAwayFor(20 * 60_000, {
+    const view = await signedInThenAwayFor(65 * 60_000, {
       login: jest.fn(() =>
         Promise.reject(
           Object.assign(new Error('API error: auth'), {

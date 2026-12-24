@@ -41,6 +41,7 @@ function stubAuthService(overrides: Partial<AuthService> = {}): AuthService {
     resendOtp: jest.fn(() => Promise.resolve()),
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
     forgotPassword: jest.fn(() => Promise.resolve()),
     resetPassword: jest.fn(() => Promise.resolve()),
     changePassword: jest.fn(() => Promise.resolve()),

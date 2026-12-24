@@ -2,7 +2,7 @@ import { fetch as streamingFetch } from 'expo/fetch';
 
 import { env } from '@/configs/env';
 import { ResponseContractError } from '@/schemas/envelope';
-import { isApiError, isTokenExpiryError, type ApiError } from '@/types/api';
+import { isApiError, isSessionLockedError, isTokenExpiryError, type ApiError } from '@/types/api';
 import { randomId } from '@/utils/id';
 import { logger } from '@/utils/logger';
 
@@ -66,6 +66,9 @@ type RefreshHandler = () => Promise<string | null>;
 
 /** Called once when a refresh fails: the session is gone. */
 type SessionLostHandler = () => void;
+
+/** Called when the server refuses the current session for having gone unused. */
+type SessionLockedHandler = () => void;
 
 /**
  * Called with the headers of every response, successful or not.
@@ -137,6 +140,7 @@ export class ApiClient {
   private accessToken: string | null = null;
   private onRefresh: RefreshHandler | null = null;
   private onSessionLost: SessionLostHandler | null = null;
+  private onSessionLocked: SessionLockedHandler | null = null;
   private readonly responseObservers = new Set<ResponseObserver>();
   private refreshInFlight: Promise<string | null> | null = null;
   /** The refresh whose refusal was already reported as a session loss. */
@@ -179,6 +183,10 @@ export class ApiClient {
 
   setSessionLostHandler(handler: SessionLostHandler | null): void {
     this.onSessionLost = handler;
+  }
+
+  setSessionLockedHandler(handler: SessionLockedHandler | null): void {
+    this.onSessionLocked = handler;
   }
 
   /**
@@ -287,6 +295,9 @@ export class ApiClient {
         if (sentGeneration !== this.sessionGeneration) throw normalizeCancellationError();
         if (token !== null) return this.openStream(path, body, options, true);
         this.onSessionLost?.();
+      }
+      if (sentGeneration === this.sessionGeneration && isSessionLockedError(error)) {
+        this.onSessionLocked?.();
       }
       throw error;
     }
@@ -439,6 +450,9 @@ export class ApiClient {
           this.sessionLostReportedFor = refresh;
           this.onSessionLost?.();
         }
+      }
+      if (sentGeneration === this.sessionGeneration && isSessionLockedError(error)) {
+        this.onSessionLocked?.();
       }
       throw error;
     }

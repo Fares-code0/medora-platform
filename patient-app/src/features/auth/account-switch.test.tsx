@@ -62,6 +62,7 @@ function authService(): AuthService {
   return {
     refresh: jest.fn(() => Promise.resolve(ACCOUNT_A)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
   } as unknown as AuthService;
 }
 
@@ -134,7 +135,12 @@ async function mount() {
 
 /** Every byte the cache holds, so a marker anywhere in it is found. */
 function cachedData(queryClient: QueryClient): string {
-  return JSON.stringify(queryClient.getQueryCache().getAll().map((query) => query.state.data));
+  return JSON.stringify(
+    queryClient
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.state.data),
+  );
 }
 
 function seedAccountA(queryClient: QueryClient) {

@@ -313,7 +313,9 @@ Forgot/reset password follow standard token-link flows (public pages listed in �
 
 | Event | Behavior |
 |---|---|
-| Idle ≥ policy (default 10 min, admin-configurable — UX 1.5) | State `locked`: the lock screen replaces the routed tree and the query cache is cleared; unsaved drafts stay in memory; unlock = password re-entry. Activity in any tab counts for all of them, so an idle tab never locks one in use |
+| Idle ≥ 60 min (every role, ADR-007) | State `locked`: the lock screen replaces the routed tree and the query cache is cleared; unsaved drafts stay in memory; unlock = password re-entry. Activity in any tab counts for all of them, so an idle tab never locks one in use |
+| The server's own idle limit (same 60 min) | It is told of real input once a minute at most (`POST /me/sessions/activity`), never of polling. A 401 `session_locked` locks the screen, with no refresh |
+| Reload or new tab while not locked | Goes on counting from the last activity; a page load is not activity |
 | Reload, new tab or browser restart while locked | Comes back `locked`; nothing but the session exchange is requested before the unlock. Drafts held in memory do not survive the reload |
 | Opened after the browser was left idle ≥ policy, closed or not | Comes back `locked`, whether or not a lock was recorded: a restart must not open what an idle tab would have locked |
 | Absolute session timeout | Forced logout with "Session ended" notice on the login page |

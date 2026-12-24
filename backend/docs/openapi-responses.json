@@ -11270,6 +11270,9 @@
         "$ref": "#/components/schemas/Paginated_LoginEventView"
       }
     },
+    "AccountSecurity_recordActivity": {
+      "kind": "empty"
+    },
     "AccountSecurity_removeDevice": {
       "kind": "empty"
     },

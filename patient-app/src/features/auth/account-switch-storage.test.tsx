@@ -55,6 +55,7 @@ async function mount() {
   const auth = {
     refresh: jest.fn(() => Promise.resolve(ACCOUNT_A)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
   } as unknown as AuthService;
   const view = render(
     <QueryClientProvider client={queryClient}>

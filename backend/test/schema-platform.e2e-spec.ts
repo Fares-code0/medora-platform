@@ -394,7 +394,7 @@ describe('platform, audit and triggers (RM M5.10)', () => {
       });
       expect(PLATFORM_SETTINGS['security']).toMatchObject({
         passwordExpiryDays: 180,
-        sessionTimeoutMinutes: 30,
+        sessionTimeoutMinutes: 60,
         loginAttemptLimit: 5,
       });
     });

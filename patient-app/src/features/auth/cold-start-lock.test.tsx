@@ -212,6 +212,7 @@ function launch(
   const authService = {
     refresh,
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
     login: jest.fn(() =>
       Promise.resolve({ kind: 'authenticated', result: options.signIn ?? SIGNED_IN } as const),
     ),
@@ -822,7 +823,13 @@ describe('races (M1, M3)', () => {
     const view = renderWithProviders(
       <NetworkProvider>
         <SessionProvider
-          authService={{ refresh, logout: jest.fn() } as unknown as AuthService}
+          authService={
+            {
+              refresh,
+              reportActivity: jest.fn(() => Promise.resolve()),
+              logout: jest.fn(),
+            } as unknown as AuthService
+          }
           tokenStorage={proc.storage}
           lockPolicy={POLICY}
           isBiometricUnlockEnabled={() => true}

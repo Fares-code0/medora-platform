@@ -48,7 +48,7 @@ describe('the policy is configurable (T-11)', () => {
   it('defaults to a 5-minute sweep and a 15-minute re-authentication', () => {
     const env = parseEnv({});
     expect(env.phiSweepAfterMs).toBe(5 * 60_000);
-    expect(env.reauthenticateAfterMs).toBe(15 * 60_000);
+    expect(env.reauthenticateAfterMs).toBe(60 * 60_000);
   });
 
   it('reads whole minutes from the environment', () => {
@@ -70,6 +70,8 @@ describe('the policy is configurable (T-11)', () => {
     expect(() => parseEnv({ EXPO_PUBLIC_PHI_SWEEP_MINUTES: '0' })).toThrow(
       /Invalid environment configuration/,
     );
+    // The server's own limit: past it the app would only find itself refused.
+    expect(() => parseEnv({ EXPO_PUBLIC_REAUTH_MINUTES: '61' })).toThrow();
     expect(() => parseEnv({ EXPO_PUBLIC_REAUTH_MINUTES: '-1' })).toThrow(
       /Invalid environment configuration/,
     );

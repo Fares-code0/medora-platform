@@ -142,6 +142,14 @@ export function isCancelled(error: unknown): boolean {
  */
 export const TOKEN_ERROR_CODES: readonly string[] = ['unauthorized'];
 
+/**
+ * The 401 of a session nobody used for the server's idle limit. A refresh
+ * cannot help it: the patient signs in again.
+ */
+export function isSessionLockedError(error: unknown): boolean {
+  return isApiError(error) && error.kind === 'auth' && error.code === 'session_locked';
+}
+
 /** Does this normalized error justify attempting a token refresh? */
 export function isTokenExpiryError(error: ApiError): boolean {
   if (error.kind !== 'auth') return false;

@@ -75,7 +75,7 @@ export const DEFAULT_ADMIN_SETTINGS: AdminSettingsDocument = {
   security: {
     twoFactorRequired: false,
     passwordExpiryDays: 180,
-    sessionTimeoutMinutes: 30,
+    sessionTimeoutMinutes: 60,
     loginAttemptLimit: 5,
     singleSessionPerUser: false,
   },

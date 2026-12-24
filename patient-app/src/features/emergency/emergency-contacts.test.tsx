@@ -107,6 +107,7 @@ function renderWithSession(
     const authService = {
       refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
       logout: jest.fn(() => Promise.resolve()),
+      reportActivity: jest.fn(() => Promise.resolve()),
     } as unknown as AuthService;
 
     // A stored refresh token is what makes the boot restore a session

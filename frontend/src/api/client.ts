@@ -16,6 +16,9 @@ import { malformedResponse } from './http';
 
 type UnauthorizedHandler = () => Promise<string | null>;
 
+/** `sentAt` is the refused request's own start, on `performance.now()`. */
+type SessionLockedHandler = (sentAt: number) => void;
+
 /** Per-request options a caller may pass alongside the path. */
 export interface RequestOptions {
   /** Cancels the request — TanStack Query passes one to every `queryFn`. */
@@ -82,6 +85,12 @@ function transportOptions(options: RequestOptions): TransportOptions {
  */
 const TOKEN_FAILURE_CODES: ReadonlySet<string> = new Set(['unauthorized']);
 
+/**
+ * The 401 of a session that went unused past the server's idle limit. It is
+ * alive, so a refresh changes nothing: only the lock screen's password does.
+ */
+const SESSION_LOCKED_CODE = 'session_locked';
+
 async function isTokenFailure(response: Response): Promise<boolean> {
   try {
     const body = (await response.clone().json()) as { readonly code?: unknown };
@@ -147,6 +156,7 @@ export class ApiClient {
   /** The session just signed out of, for what was asked in the same instant. */
   private leaving: Credential | null = null;
   private onUnauthorized: UnauthorizedHandler | null = null;
+  private onSessionLocked: SessionLockedHandler | null = null;
   private refreshInFlight: Promise<string | null> | null = null;
 
   constructor(private readonly baseUrl: string) {}
@@ -201,6 +211,11 @@ export class ApiClient {
     this.onUnauthorized = handler;
   }
 
+  /** Registers what locks the screen when the server says the session is locked. */
+  setSessionLockedHandler(handler: SessionLockedHandler | null): void {
+    this.onSessionLocked = handler;
+  }
+
   get<T>(path: string, params?: Record<string, unknown>, options: RequestOptions = {}): Promise<T> {
     return this.request<T>('GET', path, {
       ...(params === undefined ? {} : { params }),
@@ -241,6 +256,7 @@ export class ApiClient {
     // before the URL exists, so no request — and no refresh replay — can start.
     assertMockTransportAllowed(method);
     const { token, session } = this.credentialFor(path);
+    const sentAt = performance.now();
     const outlived = () => session !== this.session && !SESSION_BOUNDARY.test(path);
     const url = new URL(path.replace(/^\//, ''), `${this.baseUrl.replace(/\/?$/, '/')}`);
     if (options.params) {
@@ -324,6 +340,9 @@ export class ApiClient {
     if (!response.ok) {
       const failure = await normalizeHttpError(response);
       if (outlived()) return abandoned();
+      if (response.status === 401 && failure.code === SESSION_LOCKED_CODE) {
+        this.onSessionLocked?.(sentAt);
+      }
       throw failure;
     }
 

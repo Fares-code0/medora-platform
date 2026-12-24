@@ -155,7 +155,7 @@ These are binding product rules, not suggestions.
 2. **Provenance is always visible.** Three authorship classes are visually distinct everywhere: doctor-entered (default styling), patient-reported (info-tinted label "Patient-reported"), AI-generated (accent violet border/label per DS — never persisted without explicit doctor review and confirmation).
 3. **No silent clinical mutations.** Every action that changes clinical or scheduling reality (prescribe, cancel, reschedule, edit record) requires explicit confirmation, is attributed, timestamped, and reversible where medically sensible (soft-delete + versioning; records are never hard-deleted).
 4. **Critical information cannot be missed.** Allergy and critical-alert data renders in fixed, non-dismissible positions (patient header, prescription flow). Critical alerts never appear *only* as toasts.
-5. **Session safety.** Auto-lock after 10 min idle (configurable by admin policy): screen blurs behind a re-authentication dialog; unsaved work is preserved. "Active sessions" management in both settings areas.
+5. **Session safety.** Auto-lock after 60 min idle, for every role: screen blurs behind a re-authentication dialog; unsaved work is preserved. "Active sessions" management in both settings areas.
 6. **Masked by default in shared contexts.** Any admin table showing patient identifiers supports masked display (e.g., "Ah••• M•••", MRN last-4) with reveal-on-click that is audit-logged.
 
 ---

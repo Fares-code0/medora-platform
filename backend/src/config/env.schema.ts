@@ -387,7 +387,7 @@ export const envSchema = z.object({
   // an administrator already sees in the panel.
   SECURITY_TWO_FACTOR_REQUIRED: booleanish.default(false),
   SECURITY_PASSWORD_EXPIRY_DAYS: positiveInt.default(180),
-  SECURITY_SESSION_TIMEOUT_MINUTES: positiveInt.default(30),
+  SECURITY_SESSION_TIMEOUT_MINUTES: positiveInt.default(60),
   SECURITY_LOGIN_ATTEMPT_LIMIT: positiveInt.default(5),
   SECURITY_SINGLE_SESSION_PER_USER: booleanish.default(false),
   /**

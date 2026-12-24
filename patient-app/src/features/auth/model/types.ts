@@ -242,6 +242,11 @@ export interface AuthService {
    * second refresh that waits on the first (`ApiClient` `skipRefresh`).
    */
   logout(options?: { readonly skipRefresh?: boolean }): Promise<void>;
+  /**
+   * `POST /me/sessions/activity`: the patient used the app this long ago.
+   * What keeps the server's idle limit from ending a session in use.
+   */
+  reportActivity(secondsAgo: number): Promise<void>;
   forgotPassword(email: string): Promise<void>;
   resetPassword(input: ResetPasswordInput): Promise<void>;
   /**

@@ -254,7 +254,7 @@ What the backend must interoperate with. (Full detail: `FRONTEND_ARCHITECTURE.md
 - Refresh token: **httpOnly cookie**; client always sends `credentials: 'include'`.
 - Boot: silent refresh (`POST /auth/refresh`) rehydrates the access token; splash until resolved.
 - On any 401 the client performs **one** single-flight refresh and replays the request once; refresh failure → hard logout, full TanStack-Query cache clear (PHI must not survive logout), per-user preferences cleared.
-- Session TTLs (mock, to be made policy-driven): rememberMe 30 d, otherwise 12 h; idle lock 10 min with 60 s warning (client-side; admin-configurable via `SecurityPolicySettings.sessionTimeoutMinutes`).
+- Session TTLs (mock, to be made policy-driven): rememberMe 30 d, otherwise 12 h; idle lock 60 min for every role, enforced by the server and mirrored by the clients (ADR-007, 2026-12-24).
 - Permissions arrive **inside the session payload** and are static per session (re-login applies changes).
 
 ## 5.3 State & data conventions [EXISTING]

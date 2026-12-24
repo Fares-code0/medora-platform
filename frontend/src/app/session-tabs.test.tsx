@@ -20,13 +20,19 @@ const STATE_KEY = 'medora.session-state';
 const PASSWORD = 'Medora123!';
 const CACHED = ['patients', 'list'] as const;
 const MINUTE = 60_000;
+/** The server's own idle limit, written out: the two must agree. */
+const SERVER_LIMIT = 60 * MINUTE;
 
 // ── The server ────────────────────────────────────────────────────────────
 
 let cookie: string | null;
 let live: Map<string, string>;
+/** When each session was last used, as far as the server has been told. */
+let used: Map<string, number>;
 let issued: number;
 let sent: { readonly route: string; readonly token: string | null }[];
+/** Routes that find the access token expired, once. */
+let expired: Set<string>;
 /** Routes that currently cannot be reached. `*` is the whole server. */
 let unreachable: Set<string>;
 /** Routes whose request is swallowed: it neither arrives nor fails. */
@@ -38,6 +44,7 @@ let held: Map<string, (() => void)[]>;
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const refused = () => json({ message: 'Unauthorized', code: 'unauthorized' }, 401);
+const lockedOut = () => json({ message: 'Locked', code: 'session_locked' }, 401);
 const userOf = (token: string | null) => (token === null ? undefined : live.get(token));
 
 function payload(session: string, user: string) {
@@ -58,13 +65,16 @@ function payload(session: string, user: string) {
 
 /** The answer, and what it does to the cookie once the browser has it. */
 function answer(route: string, token: string | null, body: unknown): [Response, (() => void)?] {
-  const asked = body as { email?: string; password?: string; otpToken?: string } | undefined;
+  const asked = body as
+    { email?: string; password?: string; otpToken?: string; secondsAgo?: number } | undefined;
   const open = (user: string): [Response, () => void] => {
     issued += 1;
     const session = `session-${String(issued)}`;
     live.set(session, user);
+    used.set(session, Date.now());
     return [json(payload(session, user)), () => (cookie = session)];
   };
+  const idle = Date.now() - (used.get(token ?? '') ?? Date.now()) >= SERVER_LIMIT;
   switch (route) {
     case 'POST /auth/login': {
       const user = (asked?.email ?? '').split('@')[0] ?? '';
@@ -89,11 +99,21 @@ function answer(route: string, token: string | null, body: unknown): [Response, 
       return [new Response(null, { status: 204 }), () => (cookie = null)];
     case 'POST /me/password/verify':
       if (userOf(token) === undefined) return [refused()];
-      return asked?.password === PASSWORD
-        ? [new Response(null, { status: 204 })]
-        : [json({ message: 'No', code: 'invalid_credentials' }, 401)];
+      if (asked?.password !== PASSWORD) {
+        return [json({ message: 'No', code: 'invalid_credentials' }, 401)];
+      }
+      used.set(token ?? '', Date.now());
+      return [new Response(null, { status: 204 })];
+    case 'POST /me/sessions/activity': {
+      if (userOf(token) === undefined) return [refused()];
+      if (idle) return [lockedOut()];
+      const at = Date.now() - (asked?.secondsAgo ?? 0) * 1_000;
+      used.set(token ?? '', Math.max(at, used.get(token ?? '') ?? 0));
+      return [new Response(null, { status: 204 })];
+    }
     default:
-      return userOf(token) === undefined ? [refused()] : [json({ data: null })];
+      if (userOf(token) === undefined) return [refused()];
+      return [idle ? lockedOut() : json({ data: null })];
   }
 }
 
@@ -114,6 +134,7 @@ function serve(url: URL, init: RequestInit): Promise<Response> {
     cookie = null;
     return Promise.resolve(json({ message: 'Failed', code: 'internal_error' }, 500));
   }
+  if (expired.delete(route)) return Promise.resolve(refused());
   const body: unknown = typeof init.body === 'string' ? JSON.parse(init.body) : undefined;
   const [response, onReceived] = answer(route, token, body);
   return new Promise((resolve, reject) => {
@@ -228,6 +249,13 @@ async function openTab() {
           listener(new KeyboardEvent('keydown', { key: 'a' }));
         });
       }),
+    /** An input event with no key: the wheel, or the page moving. */
+    fire: (type: string) =>
+      run(() => {
+        own.listeners.get(type)?.forEach((listener) => {
+          listener(new Event(type));
+        });
+      }),
     close: () => {
       view.unmount();
       tabs.delete(own);
@@ -260,10 +288,12 @@ beforeEach(() => {
   window.sessionStorage.clear();
   cookie = null;
   live = new Map();
+  used = new Map();
   issued = 0;
   sent = [];
   unreachable = new Set();
   hung = new Set();
+  expired = new Set();
   failing = new Set();
   held = new Map();
   current = null;
@@ -272,7 +302,7 @@ beforeEach(() => {
   storageBlocked = false;
   vi.stubGlobal('fetch', vi.fn(serve));
 
-  const PER_TAB = ['storage', 'mousedown', 'keydown', 'scroll', 'touchstart'];
+  const PER_TAB = ['storage', 'mousedown', 'keydown', 'wheel', 'scroll', 'touchstart', 'focus'];
   const add = window.addEventListener.bind(window);
   const remove = window.removeEventListener.bind(window);
   vi.spyOn(window, 'addEventListener').mockImplementation(
@@ -481,6 +511,195 @@ describe('opening the app after the browser was left idle', () => {
     await pass(3 * IDLE);
     await tab.signIn('dr-b');
     expect((await reload(tab)).auth.status).toBe('authenticated');
+  });
+});
+
+describe('the 60-minute limit', () => {
+  const ACTIVITY = 'POST /me/sessions/activity';
+  const read = (tab: Tab) => tab.run(() => tab.api.get('/patients'));
+
+  it('is the server’s', () => {
+    expect(sessionPolicy.idleLockMs).toBe(SERVER_LIMIT);
+  });
+
+  it('locks at 60 minutes unused, and not before', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    await pass(59 * MINUTE);
+    expect(tab.auth.status).toBe('authenticated');
+    await pass(MINUTE);
+    expect(tab.auth.status).toBe('locked');
+    await tab.unlock();
+    await expect(read(tab)).resolves.toBeDefined();
+  });
+
+  it('does not count polling, and tells the server of nothing', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    const from = sent.length;
+    for (let minute = 0; minute < 59; minute += 1) {
+      await pass(MINUTE);
+      await read(tab);
+    }
+    expect(routesSince(from)).not.toContain(ACTIVITY);
+    await pass(MINUTE);
+    expect(tab.auth.status).toBe('locked');
+  });
+
+  it('keeps a session in use open on both sides, telling the server once a minute at most', async () => {
+    const tab = await openTab();
+    const idle = await openTab();
+    await tab.signIn('dr-a');
+    await idle.signIn('dr-a');
+    const from = sent.length;
+    for (let spent = 0; spent < 150 * 60; spent += 20) {
+      await pass(20_000);
+      await tab.type();
+    }
+    expect(tab.auth.status).toBe('authenticated');
+    expect(idle.auth.status).toBe('authenticated');
+    const told = routesSince(from).filter((route) => route === ACTIVITY).length;
+    expect(told).toBeGreaterThan(100);
+    expect(told).toBeLessThanOrEqual(151);
+  });
+
+  it('goes on counting through a reload', async () => {
+    let tab = await openTab();
+    await tab.signIn('dr-a');
+    await pass(40 * MINUTE);
+    tab = await reload(tab);
+    expect(tab.auth.status).toBe('authenticated');
+    await pass(19 * MINUTE);
+    expect(tab.auth.status).toBe('authenticated');
+    await pass(MINUTE);
+    expect(tab.auth.status).toBe('locked');
+    expect((await reload(tab)).auth.status).toBe('locked');
+  });
+
+  it('counts the wheel, and not a scroll nobody made', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    await pass(50 * MINUTE);
+    await tab.fire('wheel');
+    await pass(50 * MINUTE);
+    await tab.fire('scroll');
+    expect(tab.auth.status).toBe('authenticated');
+    await pass(10 * MINUTE);
+    expect(tab.auth.status).toBe('locked');
+  });
+
+  it('locks when the server says so, without a refresh, and opens on the password', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    unreachable.add(ACTIVITY);
+    for (let minute = 0; minute < 61; minute += 1) {
+      await pass(MINUTE);
+      await tab.type();
+    }
+    unreachable.clear();
+    expect(tab.auth.status).toBe('authenticated');
+    const from = sent.length;
+
+    await expect(read(tab)).rejects.toMatchObject({ code: 'session_locked' });
+
+    expect(tab.auth.status).toBe('locked');
+    expect(routesSince(from)).not.toContain('POST /auth/refresh');
+    await tab.unlock();
+    expect(tab.auth.status).toBe('authenticated');
+    await expect(read(tab)).resolves.toBeDefined();
+  });
+
+  /** The computer sleeps: the time of day moves on, the timers do not. */
+  const sleep = (ms: number) => vi.setSystemTime(Date.now() + ms);
+
+  it.each(['keydown', 'wheel', 'focus'])('locks on waking, before a %s counts', async (event) => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    unreachable.add('*');
+    sleep(9 * SERVER_LIMIT);
+    expect(tab.auth.status).toBe('authenticated');
+    const from = sent.length;
+    await tab.fire(event);
+    expect(tab.auth.status).toBe('locked');
+    expect(sent).toHaveLength(from);
+  });
+
+  it('wakes open when another tab was used meanwhile', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    sleep(2 * SERVER_LIMIT);
+    window.localStorage.setItem('medora.last-activity', String(Date.now() - MINUTE));
+    await tab.fire('focus');
+    expect(tab.auth.status).toBe('authenticated');
+  });
+
+  it.each([
+    ['storage was cleared', () => window.localStorage.clear()],
+    ['the clock was set back', () => vi.setSystemTime(Date.now() - 10 * MINUTE)],
+  ])('a reload after %s does not tell the server of use', async (_what, change) => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    change();
+    const from = sent.length;
+    const again = await reload(tab);
+    await pass(5 * MINUTE);
+    expect(again.auth.status).toBe('authenticated');
+    expect(routesSince(from)).not.toContain(ACTIVITY);
+    await again.type();
+    expect(routesSince(from)).toContain(ACTIVITY);
+  });
+
+  it('a tab already locked does not lock one that has been opened since', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    const other = await openTab();
+    used.set('session-1', Date.now() - SERVER_LIMIT);
+    hold('GET /patients');
+    await other.start(() => other.api.get('/patients'));
+    await tab.lock();
+    await tab.unlock();
+    await unhold('GET /patients')();
+    drainStorageEvents();
+    expect(other.auth.status).toBe('locked');
+    expect(tab.auth.status).toBe('authenticated');
+  });
+
+  it('unlocks with an access token that has run out meanwhile', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    await pass(SERVER_LIMIT);
+    expired.add('POST /me/password/verify');
+    await tab.unlock();
+    expect(tab.auth.status).toBe('authenticated');
+    expect(sent.map(({ route }) => route)).toContain('POST /auth/refresh');
+    await expect(read(tab)).resolves.toBeDefined();
+  });
+
+  it('is not locked again by an answer from before the unlock', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    used.set('session-1', Date.now() - SERVER_LIMIT);
+    hold('GET /patients');
+    const late = await tab.start(() => tab.api.get('/patients'));
+    await tab.lock();
+    await tab.unlock();
+    await unhold('GET /patients')();
+    await late.outcome.catch(() => undefined);
+    expect(tab.auth.status).toBe('authenticated');
+  });
+
+  it('leaves another account’s session alone', async () => {
+    const tab = await openTab();
+    await tab.signIn('dr-a');
+    hold('GET /patients');
+    used.set('session-1', Date.now() - SERVER_LIMIT);
+    // Its answer reaches nobody: the session it was for is over.
+    await tab.start(() => tab.api.get('/patients'));
+    await tab.signOut();
+    await tab.signIn('dr-b');
+    await unhold('GET /patients')();
+    expect(tab.auth.status).toBe('authenticated');
+    expect(tab.auth.user?.id).toBe('dr-b');
   });
 });
 

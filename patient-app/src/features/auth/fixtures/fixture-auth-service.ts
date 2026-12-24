@@ -112,6 +112,10 @@ export const fixtureAuthService: AuthService = {
     // to revoke here. The local sweep is `useLogout`'s job either way.
   },
 
+  async reportActivity() {
+    // No server here to keep a clock.
+  },
+
   async forgotPassword() {
     // Always resolves. The backend answers 202 whether or not the address
     // exists, and a fixture that answered differently would train the UI

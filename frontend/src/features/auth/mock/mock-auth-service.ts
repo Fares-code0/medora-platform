@@ -144,6 +144,9 @@ export const mockAuthService: AuthService = {
     return null;
   },
 
+  /** The mock has no server to keep a clock. */
+  reportActivity: () => Promise.resolve(),
+
   async logout(): Promise<SignOutOutcome> {
     await withLatency(null, 150, 300);
     return 'ended';

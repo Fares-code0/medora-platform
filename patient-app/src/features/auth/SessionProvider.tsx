@@ -41,6 +41,7 @@ import { isSessionRejection } from './refresh-outcome';
 import { authService as defaultAuthService } from './service';
 import { decideOnColdStart, type ColdStartInput } from './session-guard';
 import { tokenStorage as defaultTokenStorage, type TokenStorage } from './storage';
+import { lastUserActivity, noteUserActivity, setUseListener } from './user-activity';
 
 /**
  * The session.
@@ -182,6 +183,9 @@ export interface SessionProviderProps {
   readonly isBiometricUnlockEnabled?: () => boolean;
 }
 
+/** How often use of the app is checked, and reported to the server if there was any. */
+const USE_CHECK_MS = 60_000;
+
 export function SessionProvider({
   children,
   authService = defaultAuthService,
@@ -200,6 +204,8 @@ export function SessionProvider({
     setLockedState(next);
   }, []);
   const backgroundedAt = useRef<number | null>(null);
+  /** Whether that absence went as far as `background`. */
+  const wasLeft = useRef(false);
   /**
    * D-15: an absence past the lock threshold that ended while the session
    * was not yet `authenticated` (`unconfirmed`, `booting`). There was
@@ -775,9 +781,15 @@ export function SessionProvider({
     apiClient.setSessionLostHandler(() => {
       void endSession('session-expired');
     });
+    apiClient.setSessionLockedHandler(() => {
+      if (!sessionLive.current) return;
+      logger.info('The server refused a session left unused; re-authentication required');
+      void endSession('locked');
+    });
     return () => {
       apiClient.setRefreshHandler(null);
       apiClient.setSessionLostHandler(null);
+      apiClient.setSessionLockedHandler(null);
     };
   }, [
     activateNow,
@@ -792,6 +804,19 @@ export function SessionProvider({
   // Background timeout (checklist T-11). `lock-policy.ts` decides; this
   // effect only measures the absence and carries the decision out.
   const status = state.status;
+  // Opening the app is use of it, and so is signing in. A session restored by
+  // itself some time later is not.
+  useEffect(() => {
+    noteUserActivity();
+  }, []);
+  const statusBefore = useRef(status);
+  useEffect(() => {
+    if (status === 'authenticated' && statusBefore.current === 'unauthenticated') {
+      noteUserActivity();
+    }
+    statusBefore.current = status;
+  }, [status]);
+
   useEffect(() => {
     /**
      * Queues a guard write with the epoch as it is NOW: a teardown that
@@ -812,6 +837,7 @@ export function SessionProvider({
     };
 
     const onChange = (next: AppStateStatus) => {
+      if (next === 'background') wasLeft.current = true;
       if (next === 'background' || next === 'inactive') {
         // `??=`, not `=`: iOS reports `inactive` on the way to
         // `background` and again on the way back, and restarting the
@@ -827,9 +853,16 @@ export function SessionProvider({
 
       const since = backgroundedAt.current;
       backgroundedAt.current = null;
+      const left = wasLeft.current;
+      wasLeft.current = false;
       // Nothing to protect when there was no absence.
       if (since === null) return;
-      const action = decideOnForeground(Date.now() - since, lockPolicy);
+      const away = decideOnForeground(Date.now() - since, lockPolicy);
+      // The time unused before leaving counts too, not only the absence.
+      const action =
+        Date.now() - lastUserActivity() >= lockPolicy.reauthenticateAfterMs
+          ? 'reauthenticate'
+          : away;
 
       if (status !== 'authenticated') {
         // A return past the re-authentication threshold ends a session
@@ -878,10 +911,56 @@ export function SessionProvider({
       }
       // After the lock is raised: the record says what is now true.
       recordGuard({ s: 'fg' });
+      // Coming back is use of the app. A mere `inactive` is not: a call that
+      // rings out does that too, with nobody there.
+      if (left) noteUserActivity();
+      checkUse();
     };
+
+    let reported: number | null = null;
+    let reportedAt = Number.NEGATIVE_INFINITY;
+    /** Ends a session left open and unused; tells the server of one in use. */
+    const endUnused = () => {
+      markEnding();
+      logger.info('Session ended after it went unused; re-authentication required');
+      void endSession('locked');
+    };
+    const checkUse = () => {
+      if (status !== 'authenticated' || !sessionLive.current) return;
+      if (backgroundedAt.current !== null) return;
+      const usedAt = lastUserActivity();
+      const idleMs = Date.now() - usedAt;
+      if (idleMs >= lockPolicy.reauthenticateAfterMs) {
+        endUnused();
+        return;
+      }
+      // Touching the biometric lock screen is not yet the patient.
+      if (lockedRef.current || usedAt === reported) return;
+      reported = usedAt;
+      reportedAt = Date.now();
+      authService.reportActivity(Math.max(0, Math.floor(idleMs / 1_000))).catch(() => {
+        // Not heard: the next check says it again.
+        if (reported === usedAt) reported = null;
+      });
+    };
+    checkUse();
+    const timer = setInterval(checkUse, USE_CHECK_MS);
+    setUseListener((previous) => {
+      if (status !== 'authenticated' || !sessionLive.current) return;
+      // Too late to count as use, if no timer ran while the phone slept.
+      if (Date.now() - previous >= lockPolicy.reauthenticateAfterMs) endUnused();
+      // At once after a quiet spell: the server's limit may be seconds away.
+      else if (Date.now() - reportedAt >= USE_CHECK_MS) checkUse();
+    });
+
     const subscription = AppState.addEventListener('change', onChange);
-    return () => subscription.remove();
+    return () => {
+      clearInterval(timer);
+      setUseListener(null);
+      subscription.remove();
+    };
   }, [
+    authService,
     endSession,
     isBiometricUnlockEnabled,
     lockPolicy,
@@ -966,6 +1045,7 @@ export function SessionProvider({
   const unlock = useCallback(() => {
     setLocked(false);
     if (!sessionLive.current) return;
+    noteUserActivity();
     const expected = epoch.current;
     const shape = currentShape();
     void serialized(() => writeGuardNow(expected, shape));

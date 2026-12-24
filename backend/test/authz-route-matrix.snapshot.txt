@@ -337,6 +337,7 @@ POST /api/v1/me/password/verify                                           ADRLPT
 POST /api/v1/me/patient-link/code                                         ADRLPTN  authenticated
 POST /api/v1/me/published-slots                                           .DR....  can:appointments.manageOwn
 POST /api/v1/me/reschedule-requests/:requestId/withdraw                   ADRLPTN  authenticated
+POST /api/v1/me/sessions/activity                                         ADRLPTN  authenticated
 POST /api/v1/me/sessions/revoke-others                                    ADRLPTN  authenticated
 POST /api/v1/me/time-off                                                  ADRLPTN  authenticated
 POST /api/v1/me/time-off/:timeOffId/resolve                               ADRLPTN  authenticated

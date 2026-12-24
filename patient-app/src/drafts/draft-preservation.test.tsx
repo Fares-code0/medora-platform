@@ -64,6 +64,7 @@ function renderShell(withLinkProbe = false) {
   const authService = {
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
   } as unknown as AuthService;
   const view = renderWithProviders(
     <SessionProvider

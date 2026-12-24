@@ -592,6 +592,10 @@ export const httpAuthService: AuthService = {
     }
   },
 
+  async reportActivity(secondsAgo: number): Promise<void> {
+    await apiClient.post<void>('/me/sessions/activity', { secondsAgo });
+  },
+
   logout(userId: string | null, wanted = () => true): Promise<SignOutOutcome> {
     const client = apiClient.leave();
     if (client !== null) ending = { userId, client };

@@ -113,7 +113,7 @@ interface AuthContextValue {
   `/login?returnTo=…`; locked → `/lock-screen`), `RequireRole` (wrong role → in-place 403),
   `RequirePermission` (capability gate via `useCan`).
 - **Session (UI):** Remember Me selects the storage medium; boot rehydrates; an idle timer
-  (`configs/session.ts → sessionPolicy.idleLockMs`, default 10 min) auto-locks; the lock
+  (`configs/session.ts → sessionPolicy.idleLockMs`, 60 min) auto-locks; the lock
   screen re-authenticates via `unlock(password)`; logout clears the session store **and** the
   user's namespaced UI preferences.
 - **Validation / a11y / responsive / theme / i18n:** React Hook Form + Zod; inline field
