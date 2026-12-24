@@ -99,16 +99,17 @@ describe('the tenant-context adapter (D-01, F-08, F-12, F-14)', () => {
   it('opens a context transaction with the signed settings', async () => {
     const { adapter, sent } = fakeAdapter();
     const wrapped = withTenantContext(adapter, signer);
-    await runWithTenantContext({ scope: 'patient', userId: 'u', patientId: 'p' }, () => wrapped.queryRaw(q('SELECT 1')));
+    await runWithTenantContext({ scope: 'patient', userId: 'u', patientId: 'p' }, () =>
+      wrapped.executeRaw(q('UPDATE a SET b = 1')),
+    );
     expect(sent[0]?.sql).toContain("set_config('app.ctx_sig', $6, true)");
     expect(sent[0]?.args[5]).toMatch(/^v1\.[0-9a-f]{16}\.\d+\.[0-9a-f]{64}$/);
-    expect(sent.map((s) => s.sql).slice(1)).toEqual(['SELECT 1', 'COMMIT']);
+    expect(sent.map((s) => s.sql).slice(1)).toEqual(['UPDATE a SET b = 1', 'COMMIT']);
   });
 
-  it('sends a read together with its context and COMMIT, and a write step by step (#175)', async () => {
+  it('sends a write step by step: each statement waits for the one before', async () => {
     const sent: string[] = [];
     const release: Array<() => void> = [];
-    // Answers nothing until told to, so what is on the wire first is visible.
     const answer = (query: { sql: string }) =>
       new Promise((resolve) => {
         sent.push(query.sql.slice(0, 18));
@@ -117,63 +118,15 @@ describe('the tenant-context adapter (D-01, F-08, F-12, F-14)', () => {
     const tx = { queryRaw: answer, executeRaw: answer, commit: () => Promise.resolve(), rollback: () => Promise.resolve() };
     const wrapped = withTenantContext({ startTransaction: () => Promise.resolve(tx) } as unknown as Adapter, signer);
     const settle = () => new Promise((resolve) => setImmediate(resolve));
-    const answerAll = async () => {
-      release.splice(0).forEach((go) => go());
-      await settle();
-    };
 
-    const read = runWithTenantContext({ scope: 'system' }, () => wrapped.queryRaw(q('SELECT 1')));
-    await settle();
-    expect(sent).toEqual(['SELECT set_config(', 'SELECT 1', 'COMMIT']);
-    await answerAll();
-    await read;
-
-    sent.length = 0;
     const write = runWithTenantContext({ scope: 'system' }, () => wrapped.executeRaw(q('UPDATE a SET b = 1')));
-    await settle();
-    expect(sent).toEqual(['SELECT set_config(']);
-    await answerAll();
-    expect(sent).toEqual(['SELECT set_config(', 'UPDATE a SET b = 1']);
-    await answerAll();
-    expect(sent).toEqual(['SELECT set_config(', 'UPDATE a SET b = 1', 'COMMIT']);
-    await answerAll();
+    const steps = ['SELECT set_config(', 'UPDATE a SET b = 1', 'COMMIT'];
+    for (const [index] of steps.entries()) {
+      await settle();
+      expect(sent).toEqual(steps.slice(0, index + 1));
+      release.splice(0).forEach((go) => go());
+    }
     await write;
-  });
-
-  it.each(['context', 'read', 'commit'])('a read whose %s fails rejects, after every answer is in', async (failing) => {
-    let released = 0;
-    let rolledBack = false;
-    let answered = 0;
-    const answer = (query: { sql: string }) => {
-      if (query.sql === 'ROLLBACK') {
-        rolledBack = true;
-        return Promise.resolve();
-      }
-      const kind = query.sql.includes('set_config') ? 'context' : query.sql === 'COMMIT' ? 'commit' : 'read';
-      return new Promise((resolve, reject) => {
-        setImmediate(() => {
-          answered += 1;
-          if (kind === failing) reject(new Error(`${kind} failed`));
-          else resolve({ columnNames: [], columnTypes: [], rows: [['secret']] });
-        });
-      });
-    };
-    const tx = {
-      queryRaw: answer,
-      executeRaw: answer,
-      commit: () => {
-        expect(answered).toBe(3);
-        released += 1;
-        return Promise.resolve();
-      },
-      rollback: () => Promise.resolve(),
-    };
-    const wrapped = withTenantContext({ startTransaction: () => Promise.resolve(tx) } as unknown as Adapter, signer);
-    await expect(
-      runWithTenantContext({ scope: 'system' }, () => wrapped.queryRaw(q('SELECT 1'))),
-    ).rejects.toThrow(`${failing} failed`);
-    expect(released).toBe(1);
-    expect(rolledBack).toBe(failing === 'commit');
   });
 
   it('re-signs the registration marker with the marker included (F-08)', async () => {

@@ -1031,24 +1031,16 @@ export interface Worklist {
 /**
  * The caller's own list (§6.1): records on patients in their live care at
  * their hospital — the assignment shapes the list, it is not access (any
- * record of the hospital opens by id through `careScope`). Always inside
- * `careScope`, so the list can never show a row the detail would refuse,
- * and an assignment from a former hospital lists nothing.
+ * record of the hospital opens by id through `careScope`). It is `careScope`
+ * plus the assignment, asked of the same hospital record in one condition, so
+ * the list can never show a row the detail would refuse, and an assignment
+ * from a former hospital lists nothing.
  */
 function worklistScope(worklist: Worklist): Prisma.MedicalRecordWhereInput {
+  const { hospitalId, doctorId } = worklist;
   return {
-    AND: [
-      careScope(worklist.hospitalId),
-      {
-        hospitalMedicalRecord: {
-          is: {
-            assignments: {
-              some: { doctorId: worklist.doctorId, hospitalId: worklist.hospitalId, revokedAt: null },
-            },
-          },
-        },
-      },
-    ],
+    hospitalId,
+    hospitalMedicalRecord: { is: { hospitalId, assignments: { some: { doctorId, hospitalId, revokedAt: null } } } },
   };
 }
 

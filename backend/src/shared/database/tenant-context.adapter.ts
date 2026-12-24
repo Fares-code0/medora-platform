@@ -6,7 +6,9 @@
  *   applied as the transaction's first statement.
  * - `queryRaw` / `executeRaw` outside a transaction: with a context, the
  *   statement runs inside its own short transaction, opened with the
- *   context, so `SET LOCAL` semantics hold and nothing outlives it.
+ *   context, so `SET LOCAL` semantics hold and nothing outlives it. A read
+ *   is sent in one go with its context (`context-read-pool.ts`, #175); a
+ *   write goes step by step.
  *
  * Without a context the adapter is a pass-through.
  *
@@ -21,6 +23,7 @@
 import type { PrismaPg } from '@prisma/adapter-pg';
 
 import { isWriteSql } from './commit-tracking';
+import { readWithContext } from './context-read-pool';
 import {
   type ContextSigner,
   contextForStatement,
@@ -164,46 +167,6 @@ async function inContextTransaction<T>(
   }
 }
 
-/**
- * `inContextTransaction` for a statement that only reads: the same
- * transaction, the same four statements in the same order, but the context,
- * the read and the COMMIT are handed to the driver together instead of
- * waiting for each other's answer (#175). With `pipeline` on, `pg` puts them
- * on the wire at once: two round trips instead of four.
- *
- * Nothing is less strict. PostgreSQL runs a connection's statements in
- * order, so the read still runs after its context; if applying the context
- * fails, the transaction is aborted, the read is refused by PostgreSQL and
- * the COMMIT rolls back. A write keeps the step-by-step form above.
- *
- * One difference: COMMIT no longer waits for the driver to decode the
- * answer. A `SELECT` of a function that writes keeps its write even when the
- * decoding then fails; run one inside an explicit transaction, or with
- * `$executeRaw`, as the application does.
- */
-async function readInContextTransaction(
-  adapter: Adapter,
-  context: TenantContext,
-  signer: ContextSigner | undefined,
-  read: (tx: Transaction) => Promise<unknown>,
-): Promise<unknown> {
-  const settings = contextStatement(context, signer);
-  const tx = await adapter.startTransaction();
-  const [applied, result, committed] = await Promise.allSettled([
-    tx.queryRaw(settings),
-    read(tx),
-    tx.executeRaw(statement('COMMIT')),
-  ]);
-  // Every answer is in. Only a COMMIT that failed can have left the
-  // transaction open; the connection never goes back to the pool inside one.
-  if (committed.status === 'rejected') await tx.executeRaw(statement('ROLLBACK')).catch(() => undefined);
-  await tx.commit();
-  for (const outcome of [applied, result, committed]) {
-    if (outcome.status === 'rejected') throw outcome.reason;
-  }
-  return (result as PromiseFulfilledResult<unknown>).value;
-}
-
 export function withTenantContext(adapter: Adapter, signer?: ContextSigner): Adapter {
   return new Proxy(adapter, {
     get(target, property, receiver) {
@@ -219,7 +182,7 @@ export function withTenantContext(adapter: Adapter, signer?: ContextSigner): Ada
           if (context === undefined) return run(target);
           return isWriteSql(next.sql)
             ? inContextTransaction(target, context, signer, run)
-            : readInContextTransaction(target, context, signer, run);
+            : readWithContext(tenantSettings(context, signer), () => run(target));
         };
       }
       if (property === 'startTransaction') {
