@@ -434,6 +434,8 @@ export class AppointmentOversightService {
         // D-05: both parties, per the contract, in the move's own commit.
         // Two messages rather than one with two recipients, so a failure
         // to reach one is visible as its own delivery row.
+        // Keyed by the move, not the receiving doctor: an appointment moved
+        // away and back to one doctor is announced each time (#436).
         for (const recipient of ['patient', 'receiving-doctor'] as const) {
           await this.outbox.publishWithin(tx, {
             topic: 'appointment.reassigned',
@@ -444,11 +446,11 @@ export class AppointmentOversightService {
               toDoctorId: receiving.id,
               recipient,
             },
-            dedupeKey: `appointment.reassigned:${row.publicId}:${receiving.id}:${recipient}`,
+            dedupeKey: `appointment.reassigned:${row.publicId}:${reassigned.moveId}:${recipient}`,
           });
         }
 
-        return reassigned;
+        return reassigned.row;
       })
       .catch((error: unknown) => {
         // F-07: an appointment belongs to its hospital for good. A doctor
@@ -535,13 +537,15 @@ export class AppointmentOversightService {
       );
       if (moved === null) return null;
 
+      // The doctor who has it now: it may have been reassigned since `row` was
+      // read, and the doctor to tell is the one who loses the appointment.
       for (const recipient of ['patient', 'doctor'] as const) {
         await this.outbox.publishWithin(tx, {
           topic: 'appointment.cancelled_administratively',
           payload: {
             appointmentId: row.publicId,
             patientId: row.patient.publicId,
-            doctorId: row.doctor.id,
+            doctorId: moved.row.doctor.id,
             category: input.category,
             recipient,
           },
