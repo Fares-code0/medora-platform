@@ -333,7 +333,7 @@ describe('live appointment oversight', () => {
       }),
     );
     // The server's notice does not reach the doctors, so nothing says it did.
-    expect(toasts[0]?.description).toMatch(/Tell both doctors/);
+    expect(toasts[0]?.description).toMatch(/patient and the new doctor are notified\. Tell the previous doctor/);
     expect(document.body.textContent).not.toMatch(/doctors notified/i);
     await waitFor(() =>
       expect(
