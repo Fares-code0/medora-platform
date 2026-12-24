@@ -15,7 +15,7 @@ import {
   readString,
 } from '@/api/http';
 import { registerSessionMemoryReset } from '@/api/session-memory';
-import { writeUnconfirmed } from '@/api/write-refusal';
+import { createUnconfirmed } from '@/api/write-refusal';
 import type { BloodType, Gender } from '@/features/shared-domain/patient-identity';
 import { isApiError } from '@/types/api';
 
@@ -317,8 +317,11 @@ export function __resetHttpRecordDrafts(): void {
   createKeys.clear();
 }
 
-// A draft names its patient: it ends with the session that wrote it.
-registerSessionMemoryReset(__resetHttpRecordDrafts);
+// A draft names its patient: it ends with the session that wrote it. A change
+// to the same account's grant keeps it, and the key its retry has to repeat.
+registerSessionMemoryReset((sameAccount) => {
+  if (!sameAccount) __resetHttpRecordDrafts();
+});
 
 export const httpRecordService: RecordService = {
   capabilities: { attachesVitals: false, persistsRecords: true },
@@ -392,7 +395,7 @@ export const httpRecordService: RecordService = {
     } catch (error) {
       throw Object.assign(new Error(RECORD_NOTE_NOT_SAVED), {
         recordId: created.id,
-        noteUnconfirmed: writeUnconfirmed(error),
+        noteUnconfirmed: createUnconfirmed(error),
       });
     }
   },

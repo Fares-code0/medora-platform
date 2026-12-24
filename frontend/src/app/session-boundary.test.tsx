@@ -16,6 +16,8 @@ import { useAuth, useToast } from '@/app/providers';
 import { AuthProvider } from '@/app/providers/AuthProvider';
 import { ToastProvider } from '@/app/providers/ToastProvider';
 import { operationsKeys } from '@/features/admin/operations/operations';
+import { httpRecordService } from '@/features/doctor/medical-records/http/http-record-service';
+import { emptyDraft } from '@/features/doctor/medical-records/model/authoring';
 import { useAdminScope } from '@/hooks/useAdminScope';
 import { LocaleProvider } from '@/i18n';
 import { useActiveHospital } from '@/layouts/Sidebar/useActiveHospital';
@@ -153,6 +155,7 @@ describe('a request still in flight when its session ends', () => {
     const late = deferred();
     routes['PATCH /medical-records/MR-1'] = late.route;
     save();
+    await flush();
 
     await signOut();
     late.answer(json({ id: 'MR-1', patient: 'Synthetic Patient A' }));
@@ -168,6 +171,7 @@ describe('a request still in flight when its session ends', () => {
     const late = deferred();
     routes['PATCH /medical-records/MR-1'] = late.route;
     save();
+    await flush();
 
     await signOut();
     await signIn(account('dr-b'));
@@ -198,6 +202,7 @@ describe('a request still in flight when its session ends', () => {
     const late = deferred();
     routes['PATCH /medical-records/MR-1'] = late.route;
     save();
+    await flush();
 
     await signOut();
     await signIn(account('dr-b'));
@@ -301,6 +306,27 @@ describe('a token refresh still in flight when the user signs out', () => {
 });
 
 describe('an account whose access changes mid-session', () => {
+  it('keeps its unsaved draft when a refresh brings other permissions', async () => {
+    const { result, client, signOut } = await signedInAs(account('dr-a'));
+    client.setQueryData(RECORD, { id: 'MR-1' });
+    const draft = await httpRecordService.saveDraft(
+      emptyDraft('draft-of-a', '2026-12-01T09:00:00.000Z'),
+    );
+    routes['GET /patients'] = tokenExpired;
+    routes['POST /auth/refresh'] = () => json(account('dr-a', 'doctor', []));
+
+    void apiClient.get('/patients').catch(() => undefined);
+    await flush();
+
+    expect(result.current.auth.user?.permissions).toEqual([]);
+    // What was fetched under the old permissions goes; what was typed stays.
+    expect(client.getQueryData(RECORD)).toBeUndefined();
+    expect(await httpRecordService.listDrafts()).toEqual([draft]);
+
+    await signOut();
+    expect(await httpRecordService.listDrafts()).toEqual([]);
+  });
+
   it('ends the session when the refreshed role is one this client does not know', async () => {
     const { result, client } = await signedInAs(account('dr-a'));
     client.setQueryData(RECORD, { id: 'MR-1' });

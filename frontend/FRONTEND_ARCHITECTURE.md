@@ -313,11 +313,15 @@ Forgot/reset password follow standard token-link flows (public pages listed in �
 
 | Event | Behavior |
 |---|---|
-| Idle ≥ policy (default 10 min, admin-configurable — UX 1.5) | `useIdleTimer` → state `locked`: blur overlay + re-auth dialog; unsaved form state preserved in memory; unlock = password / passkey re-entry |
+| Idle ≥ policy (default 10 min, admin-configurable — UX 1.5) | State `locked`: the lock screen replaces the routed tree and the query cache is cleared; unsaved drafts stay in memory; unlock = password re-entry. Activity in any tab counts for all of them, so an idle tab never locks one in use |
+| Reload, new tab or browser restart while locked | Comes back `locked`; nothing but the session exchange is requested before the unlock. Drafts held in memory do not survive the reload |
 | Absolute session timeout | Forced logout with "Session ended" notice on the login page |
-| Manual logout | `POST /auth/logout` (revokes refresh cookie server-side) → clear in-memory token → **clear TanStack Query cache completely** (PHI must not survive logout) → clear per-user UI prefs from storage → redirect `/login` |
+| Manual logout | At once, without waiting for the server: clear in-memory token → **clear TanStack Query cache completely** (PHI must not survive logout) → clear per-user UI prefs from storage → redirect `/login`. `POST /auth/logout` (revokes the session and clears the cookie) is sent with the ended session's own token |
+| Logout the server did not confirm | The sign-in page says so. A reload or restart does not restore the session; the call is retried at start, every 30 s and when the browser is back online. The next sign-in settles it, and no retry touches the new session |
 | Refresh failure / revoked session (e.g. admin revoked in Settings → Security) | Same cache-clearing logout, with `returnTo` preserved |
-| Multi-tab | BroadcastChannel syncs logout/lock across tabs instantly |
+| Multi-tab | Logout and lock reach every tab. An unlock does not: each tab asks for the password, or is reloaded. Another account signing in ends the previous account's tabs |
+
+One record in `localStorage` serves all of this (`services/session-marker.ts`): `medora.session-state` holds an account id, a state (`active`, `locked` or `signed-out`) and a time, never a token or patient data, and its `storage` event is what the other tabs hear. `medora.last-activity` holds the time of the last activity in any tab. A sign-in always replaces the record, and one left by another account is ignored. Where storage is unavailable each tab works alone. It is a client-side measure for shared workstations, not a server-side lock: anyone who can edit the browser's storage can remove it.
 
 ## 6.5 Permission Model
 

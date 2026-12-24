@@ -27,9 +27,26 @@ import {
   unlockConversationsSession,
 } from '@/features/shared-domain/conversations/session-boundary';
 import { clearUserPreferences } from '@/services/preferences';
+import {
+  claimSession,
+  forgetSignOut,
+  markSession,
+  readLastActivity,
+  readSessionMarker,
+  recordActivity,
+  watchSessionMarker,
+} from '@/services/session-marker';
 import { isApiError } from '@/types/api';
 import { AuthError, UnsupportedRoleError } from '@/types/auth';
-import type { AuthSession, AuthStatus, Permission, PendingSignIn, RegisterInput, SessionUser } from '@/types/auth';
+import type {
+  AuthSession,
+  AuthStatus,
+  Permission,
+  PendingSignIn,
+  RegisterInput,
+  SessionUser,
+  SignOutOutcome,
+} from '@/types/auth';
 
 import { AuthContext, type AuthContextValue } from './auth-context';
 
@@ -64,6 +81,10 @@ import { AuthContext, type AuthContextValue } from './auth-context';
  */
 
 const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'scroll', 'touchstart'] as const;
+/** How often activity is written down for the other tabs, at most. */
+const ACTIVITY_WRITE_MS = 1_000;
+/** How often a sign-out the server did not confirm is tried again. */
+const SIGN_OUT_RETRY_MS = 30_000;
 
 /** The active hospital and the admin scope: both keys start `['session', …]`. */
 function isSessionContext(query: Pick<Query, 'queryKey'>): boolean {
@@ -93,10 +114,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const userIdRef = useRef<string | null>(null);
   /** The whole user, for the same handler's role/permission comparison. */
   const userRef = useRef<SessionUser | null>(null);
-  useEffect(() => {
-    userIdRef.current = user?.id ?? null;
-    userRef.current = user;
-  }, [user]);
+  /** The refs change with the session itself, not a render later. */
+  const holdUser = useCallback((next: SessionUser | null) => {
+    userIdRef.current = next?.id ?? null;
+    userRef.current = next;
+    setUser(next);
+  }, []);
+  /** Whose sign-out the server has yet to confirm. */
+  const [unconfirmedFor, setUnconfirmedFor] = useState<string | null>(null);
   /**
    * The query cache is PHI held in memory, so it ends with the session that
    * fetched it (FRONTEND_ARCHITECTURE.md §6.3, §12.5) — on logout, on a
@@ -113,6 +138,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   const heldRef = useRef(true);
   const sessionSeqRef = useRef(0);
+  /** When it started: news from another tab older than this is not about it. */
+  const startedAtRef = useRef(Date.now());
 
   // ── Session lifecycle helpers ───────────────────────────────────────────
   const finalize = useCallback(
@@ -121,6 +148,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // cached lists are another session's patient data, never this one's.
       heldRef.current = true;
       sessionSeqRef.current += 1;
+      startedAtRef.current = Date.now();
+      // Whatever lock or sign-out this browser remembered ends with a sign-in.
+      claimSession(session.user.id);
+      setUnconfirmedFor(null);
       queryClient.clear();
       clearAiSessionData();
       // Unsaved drafts survive a lock for the user who locked, and no one else.
@@ -143,11 +174,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       pendingRef.current = null;
       rememberRef.current = rememberMe;
       setSessionEnded(false);
-      setUser(session.user);
+      holdUser(session.user);
       setStatus('authenticated');
       return session.user;
     },
-    [queryClient],
+    [queryClient, holdUser],
   );
 
   const endSession = useCallback(() => {
@@ -164,9 +195,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     clearSessionMemory();
     clearConversationsSession();
     pendingRef.current = null;
-    setUser(null);
+    holdUser(null);
     setStatus('unauthenticated');
+  }, [queryClient, holdUser]);
+
+  /** Locks this tab. `lock` below is the user's or the idle timer's, for all tabs. */
+  const lockTab = useCallback(() => {
+    // The lock screen replaces the routed tree, so nothing mounted still
+    // reads what this drops; unlocking refetches what the next page needs.
+    queryClient.clear();
+    clearSessionScreens();
+    clearAiSessionData();
+    // Mock messaging is taken off disk and held in memory, not wiped: only the
+    // same user's unlock in this tab puts it back; logout, another user or a
+    // closed tab loses it.
+    lockConversationsSession();
+    setStatus((prev) => (prev === 'authenticated' ? 'locked' : prev));
   }, [queryClient]);
+
+  /**
+   * Ends an account's session on the server, after it has ended here. `kept`
+   * is whether this browser remembers the sign-out; where it does, another tab
+   * may settle it first, and then there is nothing left to want.
+   */
+  const endOnServer = useCallback(
+    async (userId: string, kept: boolean): Promise<SignOutOutcome> => {
+      // Never once someone has signed in: that session is not this one.
+      const wanted = () => {
+        if (heldRef.current) return false;
+        const marker = readSessionMarker();
+        return !kept || (marker?.state === 'signed-out' && marker.userId === userId);
+      };
+      const outcome = await authService
+        .logout(userId, wanted)
+        .catch((): SignOutOutcome => 'unconfirmed');
+      if (outcome !== 'unconfirmed') forgetSignOut(userId);
+      if (!heldRef.current) setUnconfirmedFor(outcome === 'unconfirmed' ? userId : null);
+      return outcome;
+    },
+    [],
+  );
 
   // Boot: restore whatever the active backend can restore — the persisted
   // snapshot on the mock path, a silent `POST /auth/refresh` against the
@@ -179,28 +247,90 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     removeLegacyConversationsStorage();
     let cancelled = false;
 
-    void authService
-      .restore()
-      .then((session) => {
-        if (cancelled) return;
-        if (session) {
-          setConversationsOwner(session.user.id);
-          setUser(session.user);
-          setStatus('authenticated');
-        } else {
-          heldRef.current = false;
-          setStatus('unauthenticated');
-        }
-      })
-      .catch(() => {
-        if (cancelled) return;
+    const restore = async () => {
+      const seq = sessionSeqRef.current;
+      const session = await authService.restore().catch(() => null);
+      // A sign-in, or another tab's sign-out, came first.
+      if (cancelled || sessionSeqRef.current !== seq) return;
+      if (!session) {
         heldRef.current = false;
         setStatus('unauthenticated');
-      });
+        return;
+      }
+      heldRef.current = true;
+      setConversationsOwner(session.user.id);
+      holdUser(session.user);
+      const own = readSessionMarker();
+      if (own?.state === 'locked' && own.userId === session.user.id) {
+        lockConversationsSession();
+        setStatus('locked');
+        return;
+      }
+      claimSession(session.user.id);
+      setStatus('authenticated');
+    };
+
+    const marker = readSessionMarker();
+    if (marker?.state === 'signed-out') {
+      // The cookie may still be good, but its user has signed out: finish that
+      // instead. If it turns out to be someone else's by now, it is restored.
+      heldRef.current = false;
+      setStatus('unauthenticated');
+      void endOnServer(marker.userId, true).then((outcome) =>
+        outcome === 'superseded' && !cancelled && !heldRef.current ? restore() : undefined,
+      );
+    } else {
+      void restore();
+    }
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [endOnServer, holdUser]);
+
+  // ── The other tabs (§6.4) ───────────────────────────────────────────────
+  useEffect(
+    () =>
+      watchSessionMarker((marker) => {
+        // Confirmed, or overtaken by a sign-in, in another tab.
+        if (marker?.state !== 'signed-out') setUnconfirmedFor(null);
+        if (marker === null || !heldRef.current || marker.at < startedAtRef.current) return;
+        const userId = userIdRef.current;
+        if (marker.state === 'signed-out') {
+          // Still starting, a tab does not know its user: what it was about to
+          // restore is what has just been signed out.
+          if (userId !== null && userId !== marker.userId) return;
+          setSessionEnded(false);
+          endSession();
+        } else if (marker.state === 'locked') {
+          // Read again: the lock may have been lifted before this arrived.
+          if (userId === marker.userId && readSessionMarker()?.state === 'locked') lockTab();
+        } else if (userId !== null && userId !== marker.userId && authService.tabsShareSession) {
+          // The cookie is the new account's now, so this session is over.
+          setSessionEnded(true);
+          endSession();
+        }
+      }),
+    [endSession, lockTab],
+  );
+
+  useEffect(() => {
+    if (unconfirmedFor === null) return;
+    let running = false;
+    const retry = () => {
+      if (running) return;
+      running = true;
+      const marker = readSessionMarker();
+      void endOnServer(unconfirmedFor, marker !== null).finally(() => {
+        running = false;
+      });
+    };
+    const timer = window.setInterval(retry, SIGN_OUT_RETRY_MS);
+    window.addEventListener('online', retry);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('online', retry);
+    };
+  }, [unconfirmedFor, endOnServer]);
 
   // ── The 401 → refresh → replay handler (F-07, backend M6.3) ─────────────
   // Registered once, for the lifetime of the provider. `ApiClient` owns the
@@ -220,12 +350,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       try {
         session = await authService.restore();
       } catch (error) {
+        if (sessionSeqRef.current !== seq) return null;
         // A network failure is not a refused refresh: the cookie may still
         // be valid. Keep the session (and any unsaved work); this request
         // fails with its own 401 and the next one tries the refresh again.
         // Only the server's answer ends the session (Phase 3 QA H2).
         if (isApiError(error) && error.kind === 'network') return null;
-        if (error instanceof UnsupportedRoleError && sessionSeqRef.current === seq) {
+        if (error instanceof UnsupportedRoleError) {
           // The account's role is now one this client has no workspace for,
           // and the adapter has signed it out. What the old role cached goes
           // with it, rather than staying up until the next request fails.
@@ -235,17 +366,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
         throw error;
       }
-      if (sessionSeqRef.current !== seq) {
-        // The session this refresh was for ended while it was in flight. A
-        // refusal says nothing about whoever has signed in since; a session
-        // that came back has already put its token in the client, so with
-        // nobody signed in that token is dropped rather than adopted.
-        if (!session) return null;
-        if (!heldRef.current) {
-          authService.clear();
-          return null;
-        }
-      }
+      // The session this refresh was for ended while it was in flight: its
+      // answer says nothing about whoever has signed in since.
+      if (sessionSeqRef.current !== seq) return null;
       if (!session) {
         // Refresh failed: the session is gone (expired, revoked, or a
         // detected reuse). Terminal by contract — hard log out, and say so.
@@ -282,7 +405,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearSessionMemory({ sameAccount: true });
       }
       authService.persist(session, rememberRef.current);
-      setUser(session.user);
+      holdUser(session.user);
       // The active hospital is session context the refresh body does not
       // carry. Starting an employment does not revoke the session, so a
       // hospital gained mid-session would otherwise show only when the
@@ -295,7 +418,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       apiClient.setUnauthorizedHandler(null);
     };
-  }, [endSession, queryClient]);
+  }, [endSession, holdUser, queryClient]);
 
   // ── A hospital change inside one session ────────────────────────────────
   // The server scopes a session's reads by the hospital it resolves for the
@@ -356,42 +479,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [finalize],
   );
 
-  const logout = useCallback(async () => {
-    const currentId = user?.id;
-    try {
-      await authService.logout();
-    } finally {
-      // Always end the session locally, even if the server call failed —
-      // a user who pressed "Log out" must not stay signed in.
-      setSessionEnded(false);
-      endSession();
-      if (currentId) clearUserPreferences(currentId);
-    }
-  }, [user, endSession]);
+  const logout = useCallback(() => {
+    const leaving = userIdRef.current;
+    // Here first, and without waiting: a user who pressed "Log out" must not
+    // stay signed in, or leave a patient on screen, while the server is slow
+    // or out of reach. The record goes before the call, so that a page closed
+    // in between still remembers it.
+    const kept = leaving !== null && markSession('signed-out', leaving);
+    // The call takes the session's credential, which `endSession` then drops.
+    if (leaving !== null) void endOnServer(leaving, kept);
+    setSessionEnded(false);
+    endSession();
+    if (leaving !== null) clearUserPreferences(leaving);
+    return Promise.resolve();
+  }, [endSession, endOnServer]);
 
   const lock = useCallback(() => {
-    // The lock screen replaces the routed tree, so nothing mounted still
-    // reads what this drops; unlocking refetches what the next page needs.
-    queryClient.clear();
-    clearSessionScreens();
-    clearAiSessionData();
-    // Mock messaging is taken off disk and held in memory, not wiped: only the
-    // same user's unlock in this tab puts it back; logout, another user or a
-    // closed tab loses it.
-    lockConversationsSession();
-    setStatus((prev) => (prev === 'authenticated' ? 'locked' : prev));
-  }, [queryClient]);
+    if (userIdRef.current !== null) markSession('locked', userIdRef.current);
+    lockTab();
+  }, [lockTab]);
 
   const unlock = useCallback(
     async (password: string) => {
       if (!user) throw new AuthError('invalid_credentials');
+      const seq = sessionSeqRef.current;
       const session = await authService.reauthenticate(user.email, password);
       // `null` — the server verified the password for the held session
       // (`/me/password/verify`, or the mock) — and it simply resumes. A
       // session comes back only from the `/auth/login` fallback against an
       // API without the verify route.
       if (session) finalize(session, rememberRef.current, { resumingLock: true });
-      else {
+      else if (sessionSeqRef.current === seq) {
+        // Unless the session was signed out while the password was checked.
+        markSession('active', user.id);
         unlockConversationsSession(user.id);
         setStatus('authenticated');
       }
@@ -450,23 +570,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   // ── Idle auto-lock ──────────────────────────────────────────────────────
-  // Only armed while authenticated; any user activity resets the countdown.
+  // Only armed while authenticated. Activity in any tab counts for all of them:
+  // each writes down when it was last used, and a tab whose own countdown runs
+  // out looks there before it locks, however late a background timer fires.
   useEffect(() => {
     if (status !== 'authenticated') return;
 
-    let timer = window.setTimeout(function trip() {
-      lock();
-    }, sessionPolicy.idleLockMs);
+    let lastActive = Date.now();
+    let written = lastActive;
+    recordActivity(lastActive);
 
-    const reset = () => {
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => lock(), sessionPolicy.idleLockMs);
+    const onActivity = () => {
+      lastActive = Date.now();
+      if (lastActive - written < ACTIVITY_WRITE_MS) return;
+      written = lastActive;
+      recordActivity(lastActive);
     };
 
-    ACTIVITY_EVENTS.forEach((event) => window.addEventListener(event, reset, { passive: true }));
+    let timer: number;
+    const check = () => {
+      const now = Date.now();
+      // A time still to come is a changed clock, not activity.
+      const elsewhere = readLastActivity() ?? 0;
+      const idleFor = now - Math.max(lastActive, elsewhere > now ? 0 : elsewhere);
+      if (idleFor >= sessionPolicy.idleLockMs) lock();
+      else timer = window.setTimeout(check, sessionPolicy.idleLockMs - idleFor);
+    };
+    timer = window.setTimeout(check, sessionPolicy.idleLockMs);
+
+    ACTIVITY_EVENTS.forEach((event) =>
+      window.addEventListener(event, onActivity, { passive: true }),
+    );
     return () => {
       window.clearTimeout(timer);
-      ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, reset));
+      ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, onActivity));
     };
   }, [status, lock]);
 
@@ -478,6 +615,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       previousUserId,
       // `logout` clears `sessionEnded`; every other end of a session sets it.
       signedOut: previousUserId !== null && !sessionEnded,
+      signOutUnconfirmed: unconfirmedFor !== null,
       login,
       logout,
       lock,
@@ -496,6 +634,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       sessionEnded,
       previousUserId,
+      unconfirmedFor,
       login,
       logout,
       lock,

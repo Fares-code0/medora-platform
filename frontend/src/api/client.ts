@@ -152,6 +152,19 @@ export class ApiClient {
     this.accessToken = token;
   }
 
+  /**
+   * This session's credential on a client of its own, or `null` without one.
+   * For the sign-out call, which is still on its way after this client has
+   * let the session go: its answer must neither refresh nor replay anything
+   * under whichever account signs in next. Called by the auth feature only.
+   */
+  detached(): ApiClient | null {
+    if (!this.accessToken) return null;
+    const client = new ApiClient(this.baseUrl);
+    client.accessToken = this.accessToken;
+    return client;
+  }
+
   /** Registers the single-flight refresh handler (Phase 4). */
   setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
     this.onUnauthorized = handler;

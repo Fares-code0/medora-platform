@@ -14,6 +14,7 @@ import type {
   RegisterResult,
   Role,
   SessionUser,
+  SignOutOutcome,
 } from '@/types/auth';
 
 /**
@@ -244,12 +245,82 @@ async function adoptOrRefuse(dto: AuthenticatedPayloadDto): Promise<AuthSession>
   try {
     return adopt(toSession(dto));
   } catch (error) {
-    if (error instanceof UnsupportedRoleError) {
-      apiClient.setAccessToken(dto.accessToken);
-      await httpAuthService.logout();
-    }
+    if (error instanceof UnsupportedRoleError) await postLogout(sessionClient(dto.accessToken));
     throw error;
   }
+}
+
+// ── Ending a session on the server ──────────────────────────────────────
+
+/** Short, because a sign-in made meanwhile waits for it (`withRefreshCookie`). */
+const SIGN_OUT_TIMEOUT_MS = 10_000;
+
+/** A client that carries one session's token and touches no other session. */
+function sessionClient(accessToken: string): ApiClient {
+  const client = new ApiClient(env.apiBaseUrl);
+  client.setAccessToken(accessToken);
+  return client;
+}
+
+/** `null` is the server saying that this token no longer opens anything. */
+async function postLogout(client: ApiClient): Promise<'ended' | 'unconfirmed' | null> {
+  try {
+    await client.post<void>('/auth/logout', undefined, { timeoutMs: SIGN_OUT_TIMEOUT_MS });
+    return 'ended';
+  } catch (error) {
+    return isApiError(error) && error.kind === 'auth' ? null : 'unconfirmed';
+  }
+}
+
+/**
+ * Ends the session behind the refresh cookie, if it is still `userId`'s. The
+ * cookie does not say whose it is, so it is exchanged first; `wanted` is asked
+ * again after that, because a sign-in may have replaced the session meanwhile.
+ */
+async function endCookieSession(
+  userId: string | null,
+  wanted: () => boolean,
+): Promise<SignOutOutcome> {
+  if (!wanted()) return 'superseded';
+  let dto: AuthenticatedPayloadDto;
+  try {
+    dto = unwrap(
+      await refreshClient.post<Envelope<AuthenticatedPayloadDto>>('/auth/refresh', undefined, {
+        timeoutMs: SIGN_OUT_TIMEOUT_MS,
+      }),
+    );
+  } catch (error) {
+    return isApiError(error) && error.kind === 'auth' ? 'ended' : 'unconfirmed';
+  }
+  if (dto.user.id !== userId || !wanted()) return 'superseded';
+  return (await postLogout(sessionClient(dto.accessToken))) ?? 'ended';
+}
+
+let cookieTurn: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs what signs in and what signs out one at a time. Both answer with a
+ * `Set-Cookie`, so a sign-out still on its way when the next user signs in
+ * could take the new session's cookie with it. Across tabs where the browser
+ * has Web Locks, within this tab where it does not.
+ */
+async function withRefreshCookie<T>(run: () => Promise<T>): Promise<T> {
+  let started = false;
+  const once = () => {
+    started = true;
+    return run();
+  };
+  if ('locks' in navigator) {
+    try {
+      return await navigator.locks.request('medora.refresh-cookie', once);
+    } catch (error) {
+      // A browser may refuse the lock itself; that must not refuse a sign-in.
+      if (started) throw error;
+    }
+  }
+  const turn = cookieTurn.then(once);
+  cookieTurn = turn.catch(() => undefined);
+  return turn;
 }
 
 /**
@@ -258,18 +329,42 @@ async function adoptOrRefuse(dto: AuthenticatedPayloadDto): Promise<AuthSession>
  * reaches nobody.
  */
 function startSession(dto: AuthenticatedPayloadDto): Promise<AuthSession> {
-  apiClient.setAccessToken(null);
+  dropSession();
   return adoptOrRefuse(dto);
 }
 
-/** The shared in-flight refresh — see `restore` for why it must be shared. */
-let restoreInFlight: Promise<AuthSession | null> | null = null;
+/** `mapErrors`, for a call that may answer with a new refresh cookie. */
+function signingIn<T>(call: () => Promise<T>): Promise<T> {
+  return mapErrors(() => withRefreshCookie(call));
+}
 
-async function runRestore(): Promise<AuthSession | null> {
+/** The shared in-flight refresh — see `restore` for why it must be shared. */
+let restoreInFlight: {
+  readonly answer: Promise<AuthSession | null>;
+  readonly abort: AbortController;
+} | null = null;
+
+/**
+ * Lets go of the session this tab holds: its token, and a refresh still on its
+ * way, whose late answer would otherwise put that session's token, and its
+ * cookie, in place of the next one's.
+ */
+function dropSession(): void {
+  restoreInFlight?.abort.abort();
+  restoreInFlight = null;
+  apiClient.setAccessToken(null);
+}
+
+async function runRestore(signal: AbortSignal): Promise<AuthSession | null> {
   try {
-    const body = await refreshClient.post<Envelope<AuthenticatedPayloadDto>>('/auth/refresh');
-    return await adoptOrRefuse(unwrap(body));
+    const body = await refreshClient.post<Envelope<AuthenticatedPayloadDto>>(
+      '/auth/refresh',
+      undefined,
+      { signal },
+    );
+    return signal.aborted ? null : await adoptOrRefuse(unwrap(body));
   } catch (error) {
+    if (signal.aborted) return null;
     // Only the server's refusal means "no session". A network failure is
     // transient — the refresh cookie may still be valid — so it rejects and
     // the caller decides: boot shows the sign-in screen (a reload recovers),
@@ -295,14 +390,21 @@ export const httpAuthService: AuthService = {
    * against the live API before this guard existed.
    */
   restore(): Promise<AuthSession | null> {
-    restoreInFlight ??= runRestore().finally(() => {
-      restoreInFlight = null;
-    });
-    return restoreInFlight;
+    if (restoreInFlight === null) {
+      const abort = new AbortController();
+      const flight = {
+        abort,
+        answer: runRestore(abort.signal).finally(() => {
+          if (restoreInFlight === flight) restoreInFlight = null;
+        }),
+      };
+      restoreInFlight = flight;
+    }
+    return restoreInFlight.answer;
   },
 
   async login(input: LoginInput): Promise<LoginOutcome> {
-    return mapErrors(async () => {
+    return signingIn(async () => {
       const body = await apiClient.post<Envelope<LoginResponseDto>>('/auth/login', {
         email: input.email,
         password: input.password,
@@ -322,7 +424,7 @@ export const httpAuthService: AuthService = {
     // being completed. Without it there is nothing to complete.
     if (!pending?.otpToken) throw new AuthError('otp_invalid', 'No challenge in progress');
 
-    return mapErrors(async () => {
+    return signingIn(async () => {
       const body = await apiClient.post<Envelope<AuthenticatedPayloadDto>>('/auth/otp/verify', {
         otpToken: pending.otpToken,
         code,
@@ -346,7 +448,7 @@ export const httpAuthService: AuthService = {
   ): Promise<AuthSession> {
     if (!pending?.otpToken) throw new AuthError('otp_invalid', 'No challenge in progress');
 
-    return mapErrors(async () => {
+    return signingIn(async () => {
       const body = await apiClient.post<Envelope<AuthenticatedPayloadDto>>('/auth/otp/recovery', {
         otpToken: pending.otpToken,
         recoveryCode: recoveryCode.trim(),
@@ -469,18 +571,17 @@ export const httpAuthService: AuthService = {
     }
   },
 
-  async logout(): Promise<void> {
-    try {
-      await apiClient.post<void>('/auth/logout');
-    } catch {
-      // A logout that fails server-side must still end the session on
-      // this client — the alternative is a user who pressed "Log out"
-      // and stayed signed in. The cookie is cleared by the endpoint when
-      // it is reachable; `clear()` below drops the access token either way.
-    } finally {
-      apiClient.setAccessToken(null);
-    }
+  logout(userId: string | null, wanted = () => true): Promise<SignOutOutcome> {
+    const client = apiClient.detached();
+    dropSession();
+    return withRefreshCookie(async () => {
+      const answer = client === null ? null : await postLogout(client);
+      // An access token lives 15 minutes, so it may have expired unnoticed.
+      return answer ?? endCookieSession(userId, wanted);
+    });
   },
+
+  tabsShareSession: true,
 
   /**
    * Nothing to do: the httpOnly refresh cookie is the durable half of
@@ -490,6 +591,6 @@ export const httpAuthService: AuthService = {
   persist(): void {},
 
   clear(): void {
-    apiClient.setAccessToken(null);
+    dropSession();
   },
 };

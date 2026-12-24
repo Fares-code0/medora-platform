@@ -47,6 +47,9 @@ export const en = {
   'login.error.invalid': 'Incorrect email or password. Please try again.',
   'login.error.generic': 'Something went wrong signing you in. Please try again.',
   'login.sessionEnded': 'Your session has ended. Sign in again to continue.',
+  'login.signOutUnconfirmed.title': 'Sign-out is not complete',
+  'login.signOutUnconfirmed.body':
+    'You are signed out on this device, but Medora could not reach the server to end your session there. It will keep trying while this page is open. On a shared computer, stay until this message disappears.',
   'login.error.inactive': 'This account is not active. Contact your administrator.',
   'login.error.twoFactorRequired':
     'This account requires two-factor authentication. Contact your administrator.',

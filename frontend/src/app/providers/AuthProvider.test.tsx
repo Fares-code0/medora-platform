@@ -239,6 +239,54 @@ describe('AuthProvider on the mock path — session lifecycle', () => {
   });
 });
 
+describe('AuthProvider on the mock path — across a reload and other tabs (§6.4)', () => {
+  const STATE_KEY = 'medora.session-state';
+  /** What another tab of this browser wrote, as this one hears of it. */
+  function fromAnotherTab(state: string, userId: string) {
+    const newValue = JSON.stringify({ state, userId, at: Date.now() });
+    window.localStorage.setItem(STATE_KEY, newValue);
+    act(() => {
+      window.dispatchEvent(new StorageEvent('storage', { key: STATE_KEY, newValue }));
+    });
+  }
+
+  it('comes back locked, and opens with the password', async () => {
+    const first = await signedOut();
+    await settle(() => first.result.current.login(SEEDED_DOCTOR, PASSWORD, { rememberMe: true }));
+    act(() => {
+      first.result.current.lock();
+    });
+    first.unmount();
+
+    const { result } = await boot();
+    expect(result.current.status).toBe('locked');
+    await settle(() => result.current.unlock(PASSWORD));
+    expect(result.current.status).toBe('authenticated');
+  });
+
+  it('is ended by a sign-out in another tab, and stays signed out', async () => {
+    const first = await signedOut();
+    await settle(() => first.result.current.login(SEEDED_DOCTOR, PASSWORD, { rememberMe: true }));
+    fromAnotherTab('signed-out', first.result.current.user?.id ?? '');
+
+    expect(first.result.current.status).toBe('unauthenticated');
+    expect(first.result.current.signedOut).toBe(true);
+    first.unmount();
+    expect((await boot()).result.current.status).toBe('unauthenticated');
+  });
+
+  it('is left alone by a demo account that signs in from another tab', async () => {
+    const { result } = await signedOut();
+    await settle(() => result.current.login(SEEDED_DOCTOR, PASSWORD));
+
+    fromAnotherTab('active', 'another-demo-account');
+    fromAnotherTab('locked', 'another-demo-account');
+    fromAnotherTab('signed-out', 'another-demo-account');
+
+    expect(result.current.status).toBe('authenticated');
+  });
+});
+
 describe('AuthProvider — idle auto-lock (A-11)', () => {
   it('locks the session after the idle threshold', async () => {
     const { result } = await signedOut();

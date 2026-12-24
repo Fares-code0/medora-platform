@@ -45,12 +45,15 @@ export default function LockScreenPage() {
   // guest — so this page names its own tab, from the key it already renders as
   // its heading.
   useDocumentTitle(t('lock.title'));
-  const { user, unlock, logout } = useAuth();
+  const { user, status, unlock, logout } = useAuth();
   const navigate = useNavigate();
   const [password, setPassword] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [signedOut, setSignedOut] = useState(false);
+
+  // Reloaded here: whose session it is, and whether it is locked, is not known yet.
+  if (status === 'booting') return null;
 
   // No session to lock — send to login.
   if (!user) return <Navigate to={routes.login} replace />;
