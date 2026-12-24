@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { DATABASE_SSL_MODES, urlTlsParams } from './database-tls';
+import { nodeTlsVerificationProblem, redisUrlTlsProblem, s3EndpointTlsProblem } from './service-tls';
 import { parseTrustProxy } from './trust-proxy';
 
 /**
@@ -107,6 +108,7 @@ export const envSchema = z.object({
 
   // ── Datastores (M4, M31) ─────────────────────────────────────────────
   DATABASE_URL: z.string().url(),
+  /** `rediss://` in production and staging (#341, `service-tls.ts`). */
   REDIS_URL: z.string().url(),
   /**
    * OPS-03 — connection pool and session bounds for the `pg` pool behind
@@ -150,7 +152,15 @@ export const envSchema = z.object({
   DATABASE_SSL_MODE: z.enum(DATABASE_SSL_MODES).default('disable'),
   DATABASE_SSL_CA_FILE: z.preprocess((value) => (value === '' ? undefined : value), z.string().min(1).optional()),
 
+  /**
+   * Node's own switch, read by Node and not by this application. Declared only
+   * so that production and staging can refuse `0`, which would switch off
+   * certificate verification for Redis and object storage (#341).
+   */
+  NODE_TLS_REJECT_UNAUTHORIZED: z.string().optional(),
+
   // ── Object storage (M25) ─────────────────────────────────────────────
+  /** `https://` in production and staging (#341, `service-tls.ts`). */
   S3_ENDPOINT: z.string().url(),
   S3_REGION: z.string().min(1),
   S3_BUCKET: z.string().min(1),
@@ -778,6 +788,17 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       message:
         'must not carry TLS parameters (' + urlTls.join(', ') + ') in ' + where + ' — set DATABASE_SSL_MODE and DATABASE_SSL_CA_FILE instead; URL parameters would override them',
     });
+  }
+
+  // #341: Redis and object storage use verified TLS too.
+  for (const [variable, problem] of [
+    ['REDIS_URL', redisUrlTlsProblem(env.REDIS_URL)],
+    ['S3_ENDPOINT', s3EndpointTlsProblem(env.S3_ENDPOINT)],
+    ['NODE_TLS_REJECT_UNAUTHORIZED', nodeTlsVerificationProblem(env.NODE_TLS_REJECT_UNAUTHORIZED)],
+  ] as const) {
+    if (problem !== undefined) {
+      ctx.addIssue({ code: 'custom', path: [variable], message: problem + ' (required in ' + where + ')' });
+    }
   }
 
   // D-01: without the key the context is unsigned, and a database with a

@@ -2,6 +2,7 @@ import { useState } from 'react';
 
 import { BookmarkPlus, EllipsisVertical, Star } from 'lucide-react';
 
+import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Button, Dropdown, IconButton, Input, Modal, type MenuEntry } from '@/components/ui';
 
@@ -56,8 +57,12 @@ export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReport
     setDialog({ mode: 'rename', id: report.id });
   };
 
-  const failed = (title: string) => () =>
-    toast({ variant: 'error', title, description: 'Nothing was changed. Please try again.' });
+  const failed = (title: string) => (error: Error) =>
+    toast({
+      variant: 'error',
+      title,
+      description: writeRefusal(error) ?? 'Nothing was changed. Please try again.',
+    });
 
   const submit = () => {
     const trimmed = name.trim();

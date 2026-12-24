@@ -122,8 +122,7 @@ describe('sections the API does not serve', () => {
 });
 
 describe('sections connected to the API', () => {
-  it('loads the real appointment oversight and doctor screens', async () => {
-    expect((await componentOf(findRoute('appointments'))).name).toBe('AppointmentOversightSection');
+  it('loads the real doctor screens', async () => {
     const doctors = findRoute('doctors').children ?? [];
     const names = await Promise.all(doctors.map(async (child) => (await componentOf(child)).name));
     expect(names).toEqual(['DoctorsSection', 'DoctorProfilePage']);
@@ -312,6 +311,7 @@ describe('Overview, Profile and the hospital functions, in a live build', () => 
     ['clinic', 'Hospital Overview'],
     ['queue', 'Queue Management'],
     ['waiting-room', 'Waiting Room'],
+    ['appointments', 'Appointment Oversight'],
   ])(
     '/admin/%s says it is unavailable at platform level, not "Not connected yet"',
     async (slug, label) => {
@@ -324,6 +324,22 @@ describe('Overview, Profile and the hospital functions, in a live build', () => 
       expect(screen.queryByRole('heading', { name: 'Not connected yet' })).not.toBeInTheDocument();
     },
   );
+
+  // `GET /admin/appointments` and its summary answer the platform tier 403
+  // `hospital_scope_required`: the route must not ask for either.
+  it('/admin/appointments asks the API for nothing', async () => {
+    const api = stubApi({});
+    const Component = await componentOf(findRoute('appointments'));
+    renderAt(<Component />);
+    expect(screen.getByText(/no platform-wide book/)).toBeInTheDocument();
+    expect(api.requests).toHaveLength(0);
+  });
+
+  it('offers no sidebar entry or phone tab for the appointment book', () => {
+    const items = adminNavigation.sections.flatMap((section) => section.items);
+    expect(items.some((item) => item.path === '/admin/appointments')).toBe(false);
+    expect(adminNavigation.bottomTabIds).not.toContain('appointments');
+  });
 });
 
 /**

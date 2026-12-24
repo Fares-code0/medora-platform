@@ -15,6 +15,7 @@ import {
   readString,
 } from '@/api/http';
 import { registerSessionMemoryReset } from '@/api/session-memory';
+import { writeUnconfirmed } from '@/api/write-refusal';
 import type { BloodType, Gender } from '@/features/shared-domain/patient-identity';
 import { isApiError } from '@/types/api';
 
@@ -298,8 +299,22 @@ function toVersion(value: unknown): RecordVersion {
 /** In-progress authoring, for this tab only (see the header). */
 const drafts = new Map<string, MedicalRecordDraft>();
 
+/**
+ * One `Idempotency-Key` per record being created (ADR-014), as for prescriptions:
+ * the same draft sent again after a lost answer replays the record it already
+ * made, and an edited one is a different request, so it takes a new key.
+ */
+const createKeys = new Map<string, string>();
+
+function createKey(intent: string): string {
+  const key = createKeys.get(intent) ?? crypto.randomUUID();
+  createKeys.set(intent, key);
+  return key;
+}
+
 export function __resetHttpRecordDrafts(): void {
   drafts.clear();
+  createKeys.clear();
 }
 
 // A draft names its patient: it ends with the session that wrote it.
@@ -343,21 +358,24 @@ export const httpRecordService: RecordService = {
   },
 
   async createRecord(draft) {
+    const body = {
+      patientId: draft.patient.id,
+      visitDate: draft.visit.visitDate,
+      visitType: draft.visit.visitType,
+      department: draft.visit.department,
+      chiefComplaint: draft.chiefComplaint.trim(),
+      historyOfPresentIllness: draft.historyOfPresentIllness.trim(),
+      physicalExamination: draft.physicalExamination.trim(),
+      diagnoses: draft.diagnoses.map(({ code, isPrimary }) => ({ code, isPrimary })),
+    };
+    const intent = JSON.stringify([draft.id, body]);
     const created = toRecordSummary(
       readData(
-        await apiClient.post('/medical-records', {
-          patientId: draft.patient.id,
-          visitDate: draft.visit.visitDate,
-          visitType: draft.visit.visitType,
-          department: draft.visit.department,
-          chiefComplaint: draft.chiefComplaint.trim(),
-          historyOfPresentIllness: draft.historyOfPresentIllness.trim(),
-          physicalExamination: draft.physicalExamination.trim(),
-          diagnoses: draft.diagnoses.map(({ code, isPrimary }) => ({ code, isPrimary })),
-        }),
+        await apiClient.post('/medical-records', body, { idempotencyKey: createKey(intent) }),
         'medical record',
       ),
     );
+    createKeys.delete(intent);
     drafts.delete(draft.id);
     /*
      * The note is a second request. If it fails the record still exists —
@@ -371,8 +389,11 @@ export const httpRecordService: RecordService = {
           body: draft.note.body.trim(),
         }),
       );
-    } catch {
-      throw Object.assign(new Error(RECORD_NOTE_NOT_SAVED), { recordId: created.id });
+    } catch (error) {
+      throw Object.assign(new Error(RECORD_NOTE_NOT_SAVED), {
+        recordId: created.id,
+        noteUnconfirmed: writeUnconfirmed(error),
+      });
     }
   },
 

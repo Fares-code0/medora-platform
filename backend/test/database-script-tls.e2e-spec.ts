@@ -9,6 +9,9 @@
  *
  * The seed's writes are measured in the database: `permissions` is emptied before
  * each case, so any row afterwards was written by the script under test.
+ *
+ * The seeds also invalidate caches in Redis, under the same rule (#341): where TLS
+ * is required they get it from `support/redis-tls-front.ts`.
  */
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,6 +24,7 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { closeThenDrop, createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
+import { startRedisTlsFront, type RedisTlsFront } from './support/redis-tls-front';
 
 const BACKEND = resolve(__dirname, '..');
 const TSX = resolve(BACKEND, 'node_modules/tsx/dist/cli.mjs');
@@ -39,6 +43,7 @@ let dir: string;
 let database: IsolatedDatabase;
 let db: Client;
 let front: Server;
+let redisFront: RedisTlsFront;
 let accepted: string[] = [];
 let plaintext = 0;
 
@@ -139,9 +144,14 @@ function expectNoPassword(output: string): void {
   expect(output).not.toMatch(/postgres(ql)?:\/\//);
 }
 
+const REDIS_PASSWORD = 'script-redis-pw-6071';
+const redisTlsUrl = (host = 'localhost') => `rediss://default:${REDIS_PASSWORD}@${host}:${String(redisFront.port)}/15`;
+
 const verified = (): Record<string, string> => ({
   DATABASE_SSL_MODE: 'verify-full',
   DATABASE_SSL_CA_FILE: file('trusted-ca.pem'),
+  REDIS_URL: redisTlsUrl(),
+  NODE_EXTRA_CA_CERTS: file('trusted-ca.pem'),
 });
 
 beforeAll(async () => {
@@ -159,10 +169,12 @@ beforeAll(async () => {
   db = new Client({ connectionString: database.url });
   await db.connect();
   front = await startFront();
+  redisFront = await startRedisTlsFront({ key: file('server.key'), cert: file('server.pem') });
 }, 180_000);
 
 afterAll(async () => {
   front?.close();
+  redisFront?.close();
   try {
     await closeThenDrop(db, database);
   } finally {
@@ -181,6 +193,7 @@ describe('db:seed:production', () => {
     const { code, output } = await run('db:seed:production', { APP_ENV: appEnv, DATABASE_URL: tlsUrl(), ...verified() });
     expect(code, output).toBe(0);
     expect(output).toContain('Production reference data in place');
+    expect(output).toContain('Reference-data caches invalidated.');
     expect(accepted.length).toBeGreaterThan(0);
     expect(accepted.every((protocol) => /^TLSv1\.[23]$/.test(protocol))).toBe(true);
     expect(plaintext).toBe(0);
@@ -241,6 +254,34 @@ describe('db:seed:production', () => {
     const { code, output } = await run('db:seed:production', { APP_ENV: appEnv, DATABASE_URL: database.url });
     expect(code, output).toBe(0);
     expect(await permissions()).toBeGreaterThan(0);
+  }, CASE_TIMEOUT);
+});
+
+describe.each(['db:seed:production', 'db:seed'] as const)('%s: the Redis connection (#341)', (script) => {
+  it.each([
+    ['cleartext Redis', { REDIS_URL: `redis://default:${REDIS_PASSWORD}@localhost:6379` }, 'REDIS_URL must start with rediss://'],
+    ['disabled certificate verification', { NODE_TLS_REJECT_UNAUTHORIZED: '0' }, 'NODE_TLS_REJECT_UNAUTHORIZED must not be 0'],
+  ])('staging: refuses %s before writing anything', async (_case, vars, message) => {
+    const { code, output } = await run(script, { APP_ENV: 'staging', DATABASE_URL: tlsUrl(), ...verified(), ...vars });
+    expect(code, output).toBe(1);
+    expect(output).toContain(message);
+    expect(output).not.toContain(REDIS_PASSWORD);
+    expect(accepted).toEqual([]);
+    expect(await permissions()).toBe(0);
+  }, CASE_TIMEOUT);
+
+  it('staging: fails when the Redis certificate does not name the host', async () => {
+    const sessions = redisFront.sessions();
+    const { code, output } = await run(script, {
+      APP_ENV: 'staging',
+      DATABASE_URL: tlsUrl(),
+      ...verified(),
+      REDIS_URL: redisTlsUrl('127.0.0.1'),
+    });
+    expect(code, output).toBe(1);
+    expect(output).toMatch(/Could not invalidate the Redis caches: .*altnames/);
+    expect(output).not.toContain(REDIS_PASSWORD);
+    expect(redisFront.sessions()).toBe(sessions);
   }, CASE_TIMEOUT);
 });
 

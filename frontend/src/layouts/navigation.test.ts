@@ -291,20 +291,21 @@ describe('Queue and Waiting Room ownership', () => {
     expect(item(receptionNavigation, 'waiting-room')?.icon.displayName).toBe('Armchair');
   });
 
-  it('drops both from the admin menu, leaving every other admin entry in place', () => {
+  // Appointments followed them out: the API refuses the book to a Platform Admin.
+  it('drops both, and the appointment book, from the admin menu, leaving the rest in place', () => {
     expect(ids(adminNavigation)).toEqual([
       'overview',
       'clinic',
       'reports',
       'doctors',
       'patients',
-      'appointments',
       'staff',
       'departments',
       'shifts',
       'schedule',
       'holidays',
       'hospitals',
+      'insurance',
       'rooms',
       'resources',
       'communications',
@@ -317,7 +318,7 @@ describe('Queue and Waiting Room ownership', () => {
     const paths = adminNavigation.sections.flatMap((section) =>
       section.items.map((entry) => entry.path),
     );
-    expect(paths.some((path) => /queue|waiting-room/.test(path))).toBe(false);
+    expect(paths.some((path) => /queue|waiting-room|appointments/.test(path))).toBe(false);
   });
 });
 

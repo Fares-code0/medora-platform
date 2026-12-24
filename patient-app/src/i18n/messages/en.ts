@@ -810,6 +810,8 @@ export const en = {
   'appointment.action.failed': 'That did not go through. Try again.',
   'appointment.error.slotTaken':
     'Someone else booked that time. What you entered is kept — choose another time.',
+  'appointment.error.slotTakenUnsure':
+    'That time is no longer free. Your earlier request may have taken it: check your appointments before you choose another time. What you entered is kept.',
   'appointment.error.requestPending':
     'You already have a reschedule request waiting for the hospital. Withdraw it before asking for a different time.',
   'appointment.error.notFound':
@@ -836,6 +838,9 @@ export const en = {
     'This cannot be done just now. Nothing was changed — try again in a moment.',
   'appointment.error.limitReached':
     'You have reached the limit of upcoming appointments. Cancel one you no longer need before booking another.',
+  'appointment.error.inProgress':
+    'Your request is still being processed. Try again in a moment — it will not be sent twice.',
+  'appointment.error.alreadyApplied': 'Your request already went through.',
   'appointment.error.requestExpired':
     'This request expired before the hospital decided, so there is nothing to withdraw. Your appointment has not changed.',
   'appointment.cancel.reasonLabel': 'Reason for cancelling',
@@ -866,10 +871,11 @@ export const en = {
   'booking.reason.next': 'Review',
   'booking.confirm.title': 'Check and send',
   'booking.confirm.doctor': 'Doctor',
+  'booking.confirm.doctorUnnamed': 'The doctor you chose',
   'booking.confirm.when': 'When',
   'booking.confirm.reason': 'Reason',
   'booking.notes.label': 'Anything else the hospital should know (optional)',
-  'booking.notes.hint': 'Leave this empty if there is nothing to add.',
+  'booking.notes.hint': 'Leave this empty if there is nothing to add. {used} of {max} characters.',
   'booking.confirm.notes': 'Your note',
   'booking.confirm.note':
     'This is a request. The hospital confirms it, and you will see the status change here.',
@@ -879,6 +885,8 @@ export const en = {
   'booking.slotTaken.a11y': 'That time was taken. Choose another.',
   'booking.discard.title': 'Leave without booking?',
   'booking.discard.detail': 'Nothing has been sent to the hospital. What you entered will be lost.',
+  'booking.discard.detailUnsure':
+    'Your last request may have reached the hospital. Check your appointments before booking again. What you entered here will be lost.',
   'booking.discard.confirm': 'Leave',
   'booking.discard.cancel': 'Keep booking',
   'booking.slot.a11y': '{when}, at {hospital}',
@@ -1261,6 +1269,9 @@ export const en = {
   'ai.chat.bubble.a11y': '{author} said: {body}. {time}',
   'ai.chat.bubble.failedA11y': '{author} said: {body}. Not sent.',
   'ai.chat.bubble.failed': 'Not sent',
+  'ai.chat.bubble.incomplete': 'This reply was not finished.',
+  'ai.chat.stop': 'Stop reply',
+  'ai.chat.stop.hint': 'Ends the reply being written. Your question is kept.',
 
   'ai.composer.label': 'Your message',
   'ai.composer.placeholder': 'Type your question',

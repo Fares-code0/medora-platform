@@ -37,15 +37,22 @@ export async function invalidateReferenceCache(
     connectionName: 'medora-seed',
     lazyConnect: true,
   });
-  // The failure is reported once, by `connect()`'s rejection; without a
-  // listener ioredis would also print every reconnect attempt.
-  client.on('error', () => undefined);
+  // The failure is reported once, below; without a listener ioredis would
+  // also print every reconnect attempt. `connect()` rejects with "Connection is
+  // closed" whatever happened, so the reason (a refused certificate, #341) is kept.
+  let reason: string | undefined;
+  client.on('error', (error: Error) => {
+    reason = error.message;
+  });
 
   try {
     await client.connect();
     const key = versionKey(REFERENCE_DATA, REFERENCE_SCOPE);
     await client.multi().incr(key).pexpire(key, versionTtlMs(REFERENCE_DATA)).exec();
     return 'invalidated';
+  } catch (error) {
+    // The message only: an ioredis reply error also holds the command, and AUTH's holds the password.
+    throw new Error(`Could not invalidate the Redis caches: ${reason ?? (error as Error).message}`);
   } finally {
     client.disconnect();
   }

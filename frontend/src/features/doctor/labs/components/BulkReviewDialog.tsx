@@ -1,6 +1,7 @@
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Modal } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import {
   BULK_REFUSAL_META,
@@ -33,6 +34,8 @@ export interface BulkReviewDialogProps {
   onConfirm: (reviewables: readonly ReviewableTest[]) => void;
   submitting: boolean;
   errorMessage: string | null;
+  /** The write may have been applied, so the alert must not say it was not. */
+  outcomeUnknown?: boolean;
 }
 
 export function BulkReviewDialog({
@@ -43,7 +46,9 @@ export function BulkReviewDialog({
   onConfirm,
   submitting,
   errorMessage,
+  outcomeUnknown = false,
 }: BulkReviewDialogProps) {
+  const t = useT();
   const { eligible, refused } = partitionForBulkReview(tests);
 
   const reviewables = eligible
@@ -84,8 +89,9 @@ export function BulkReviewDialog({
     >
       <Stack gap={4}>
         {errorMessage !== null ? (
-          <Alert variant="error" critical title="Nothing was marked reviewed">
-            {errorMessage} Every selected result is still awaiting review.
+          <Alert variant="error" critical title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'Nothing was marked reviewed'}>
+            {errorMessage}
+            {outcomeUnknown ? null : ' Every selected result is still awaiting review.'}
           </Alert>
         ) : null}
 

@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { clearSessionMemory } from '@/api/session-memory';
 import { envelope, json, stubApi } from '@/test/api-stub';
 
 import { httpMessagingService } from './http-messaging-service';
@@ -369,6 +370,17 @@ describe('httpMessagingService — writes', () => {
     await vi.advanceTimersByTimeAsync(1_000);
     expect(requests).toHaveLength(1);
     expect(requests[0]?.body).toEqual({ draft: 'Hello' });
+  });
+
+  it('drops a draft still waiting to be saved when the session ends', async () => {
+    vi.useFakeTimers();
+    const { requests } = stubApi({
+      [`PATCH /conversations/${CV}`]: () => new Response(null, { status: 204 }),
+    });
+    httpMessagingService.saveDraft(CV, 'Typed before sign-out');
+    clearSessionMemory();
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(requests).toHaveLength(0);
   });
 });
 

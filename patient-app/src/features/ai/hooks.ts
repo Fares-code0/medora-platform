@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createKeyFactory } from '@/api/query-keys';
 
@@ -98,10 +98,29 @@ export function useAiConversation(id: string | undefined) {
   });
 }
 
+const deleteKey = [...aiKeys.all, 'delete'] as const;
+
 export function useDeleteAiConversation() {
   const queryClient = useQueryClient();
   return useMutation({
+    mutationKey: deleteKey,
     mutationFn: (id: string) => aiService.deleteConversation(id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: aiKeys.lists() }),
+    onSuccess: (_result, id) => {
+      // The transcript goes with the conversation, not only its row.
+      queryClient.removeQueries({ queryKey: aiKeys.detail(id) });
+      return queryClient.invalidateQueries({ queryKey: aiKeys.lists() });
+    },
   });
+}
+
+/**
+ * Whether this conversation was deleted here. History opens over the chat,
+ * so the chat underneath can be showing the very thread that was deleted.
+ */
+export function useWasDeleted(id: string | undefined): boolean {
+  const deleted = useMutationState({
+    filters: { mutationKey: deleteKey, status: 'success' },
+    select: (mutation) => mutation.state.variables,
+  });
+  return id !== undefined && deleted.includes(id);
 }

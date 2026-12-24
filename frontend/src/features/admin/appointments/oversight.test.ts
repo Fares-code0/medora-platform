@@ -10,6 +10,7 @@ import {
   filterAppointments,
   flagsFor,
   formatAge,
+  hospitalRoster,
   isStuckPending,
   matchesFilters,
   NUDGE_COOLDOWN_MINUTES,
@@ -287,6 +288,45 @@ describe('reassignment targets', () => {
 
   it('can return nobody, which the picker has to be able to say', () => {
     expect(eligibleReassignTargets([doctor({ id: 'doc-a' })], row)).toEqual([]);
+  });
+});
+
+describe('a hospital’s own roster (#309)', () => {
+  const row = appointment({ doctorId: 'doc-a', specialty: 'Cardiology' });
+  const candidate = (id: string, department: string | null = null) => ({
+    id,
+    name: `Dr. ${id}`,
+    department,
+  });
+
+  it('takes a specialty from the book only, never from the department', () => {
+    const roster = hospitalRoster([candidate('doc-c', 'Cardiology'), candidate('doc-b')], [
+      row,
+      appointment({ doctorId: 'doc-b', specialty: 'Cardiology' }),
+    ]);
+    expect(roster.map(({ id, specialty }) => [id, specialty])).toEqual([
+      ['doc-b', 'Cardiology'],
+      ['doc-c', null],
+    ]);
+  });
+
+  it('lists a doctor once, however many employments name them', () => {
+    expect(hospitalRoster([candidate('doc-b'), candidate('doc-b')], [])).toHaveLength(1);
+  });
+
+  it('offers known matches, then the unknown, and drops known mismatches', () => {
+    const roster = hospitalRoster(
+      [candidate('doc-a'), candidate('doc-b'), candidate('doc-c'), candidate('doc-d')],
+      [
+        row,
+        appointment({ doctorId: 'doc-c', specialty: 'Endocrinology' }),
+        appointment({ doctorId: 'doc-d', specialty: 'Cardiology' }),
+      ],
+    );
+    expect(eligibleReassignTargets(roster, row).map((entry) => entry.id)).toEqual([
+      'doc-d',
+      'doc-b',
+    ]);
   });
 });
 

@@ -47,7 +47,7 @@ export const staffingKeys = {
 };
 
 /** The refusal a write gets when the session holds no hospital any more. */
-function noHospitalScope(): ApiError & Error {
+export function noHospitalScope(): ApiError & Error {
   const error: ApiError = { kind: 'forbidden', code: 'hospital_scope_required' };
   return Object.assign(new Error('API error: forbidden'), error);
 }
