@@ -650,12 +650,16 @@ export interface LabWorklist {
  * hospital: an order this doctor placed, or one on a patient in their live
  * care there — the locum's potassium on the caller's patient included. It
  * shapes the list only; any order of the hospital opens by id through
- * `visibleTo`. One `AND`, both operands `OR`-free at the top, never spread.
+ * `visibleTo`. One `AND`, never spread.
+ *
+ * `visibleTo`'s hospital record is asked for as "has one" here (#175): the
+ * constraints it names leave no order of this hospital whose record is
+ * another hospital's, and the list then reads that table once, not twice.
  */
 function onWorklist(worklist: LabWorklist): Prisma.LabOrderWhereInput {
   return {
     AND: [
-      visibleTo(worklist.hospitalId),
+      { hospitalId: worklist.hospitalId, hospitalMedicalRecordId: { not: null } },
       {
         OR: [
           { orderedBy: worklist.doctorId },
