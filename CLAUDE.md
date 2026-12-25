@@ -329,3 +329,48 @@ hand.
 
 The repository was verified **private** on 2026-12-22. This replaces the
 "Visibility" item under "Verified repository state (2026-12-12)".
+
+## Consolidated push policy (owner instruction, 2026-12-23)
+
+Mandatory for every implementation batch. It replaces any reading of "The loop"
+above as one push per task.
+
+> **One consolidated `git push` per complete authorized work batch, never one
+> push per task.**
+
+1. **Prepare.** Confirm the authorized scope, reconcile branches, issues and
+   pull requests, map dependencies, give subagents separate ownership, and set
+   acceptance criteria.
+2. **Implement everything locally.** Finish every authorized, unblocked task and
+   every subagent assignment, resolve conflicts, update documentation and
+   regenerate API contracts. Push nothing.
+3. **Verify everything locally.** Unit, integration, regression,
+   restricted-role and hospital-isolation tests, typecheck, lint, build, the
+   relevant full suites, and all branches combined. Review every diff and
+   resolve every confirmed finding. Push nothing.
+4. **Final check.** No subagent is running, no known defect remains, the merge
+   order is written down, and work that waits for an outside approval is kept
+   local and documented.
+5. **Publish once.** Push all finished branches in one command that names each
+   destination, after checking each one. For example:
+   `git push origin claude/a:claude/a claude/b:claude/b`.
+   Then open or update the focused pull requests and check their CI.
+
+Separate branches and focused pull requests are still required; they do not
+justify separate pushes. One push can still start several CI runs.
+
+**A further push is allowed only for** a confirmed CI failure, a required
+correction from an independent review, an unavoidable upstream change or
+conflict, or a newly found security or correctness defect. Collect all
+corrections, verify them together, publish them in one push where feasible, and
+record the reason.
+
+**Every report states:** authorized, completed and blocked tasks; local
+commits; branches; new and updated pull requests; combined test results; the
+number of push operations, with evidence that the batch went out together and
+the reason for any extra one; actual CI; independent review; and the approvals
+still needed. The expected number of initial pushes is one.
+
+This does not replace independent human review, required CI, or the Database,
+Clinical, Security and DevOps approvals. Nothing here authorizes a merge or a
+deployment.
