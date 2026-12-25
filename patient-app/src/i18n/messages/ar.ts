@@ -154,7 +154,7 @@ export const ar: Messages = {
   // `{duration}` is `formatMinutes`, not a bare number: "1 minutes" is
   // wrong in English and "5 دقيقة" is wrong in Arabic.
   'auth.login.notice.locked':
-    'سجّل ميدورا خروجك بعد {duration} في الخلفية، من أجل حماية حسابك. سجّل الدخول للمتابعة.',
+    'سجّل ميدورا خروجك بعد {duration} دون استخدام، من أجل حماية حسابك. سجّل الدخول للمتابعة.',
   'auth.login.forgotPassword': 'هل نسيت كلمة المرور؟',
 
   'auth.otp.title': 'التحقق بخطوتين',

@@ -80,7 +80,11 @@ import { AuthContext, type AuthContextValue } from './auth-context';
  * (`backend/docs/LOCAL_DEMO_ACCOUNTS.md`), and the client-only path is gone.
  */
 
-const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'scroll', 'touchstart'] as const;
+/**
+ * What only a user does. Not `scroll`: the browser fires it by itself when it
+ * restores a reloaded page's position, or when the content changes.
+ */
+const ACTIVITY_EVENTS = ['mousedown', 'keydown', 'wheel', 'touchstart'] as const;
 /** How often activity is written down for the other tabs, at most. */
 const ACTIVITY_WRITE_MS = 1_000;
 /** How often a sign-out the server did not confirm is tried again. */
@@ -148,6 +152,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
    */
   const heldRef = useRef(true);
   const sessionSeqRef = useRef(0);
+  /** When this tab was last unlocked, on `performance.now()`. */
+  const unlockedAtRef = useRef(0);
+  /** Set by a sign-in or an unlock: the idle clock starts afresh. */
+  const usedNowRef = useRef(false);
 
   // ── Session lifecycle helpers ───────────────────────────────────────────
   const finalize = useCallback(
@@ -182,6 +190,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       rememberRef.current = rememberMe;
       setSessionEnded(false);
       holdUser(session.user);
+      usedNowRef.current = true;
       setStatus('authenticated');
       return session.user;
     },
@@ -522,6 +531,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     lockTab();
   }, [lockTab]);
 
+  // The server's idle limit, reached before this browser's own: storage was
+  // cleared, or what the user did never got through. An answer to something
+  // sent before the last unlock is about the lock that has since been opened.
+  // It locks this tab only. Another one may be in use, even in a newer session
+  // of the same account; if it is not, the server refuses it just the same.
+  useEffect(() => {
+    if (status !== 'authenticated') return;
+    apiClient.setSessionLockedHandler((sentAt) => {
+      if (sentAt >= unlockedAtRef.current) lockTab();
+    });
+    return () => {
+      apiClient.setSessionLockedHandler(null);
+    };
+  }, [status, lockTab]);
+
   const unlock = useCallback(
     async (password: string) => {
       if (!user) throw new AuthError('invalid_credentials');
@@ -534,8 +558,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (session) finalize(session, rememberRef.current, { resumingLock: true });
       else if (sessionSeqRef.current === seq) {
         // Unless the session was signed out while the password was checked.
+        unlockedAtRef.current = performance.now();
         markSession('active', user.id);
         unlockConversationsSession(user.id);
+        usedNowRef.current = true;
         setStatus('authenticated');
       }
     },
@@ -596,18 +622,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Only armed while authenticated. Activity in any tab counts for all of them:
   // each writes down when it was last used, and a tab whose own countdown runs
   // out looks there before it locks, however late a background timer fires.
+  // The server keeps the same limit. It hears of what the user did here,
+  // about once a minute and only when there was something: a tab nobody uses
+  // sends nothing, so polling cannot keep a session open.
   useEffect(() => {
     if (status !== 'authenticated') return;
 
-    let lastActive = Date.now();
+    // A page load is not activity: a reload goes on counting from where the
+    // last one was. Only a sign-in or an unlock starts from now.
+    const openedAt = Date.now();
+    const known = usedNowRef.current ? openedAt : readLastActivity();
+    usedNowRef.current = false;
+    // Storage cleared or blocked, or the clock set back: how long it has been
+    // is not known. This tab counts from now, and says nothing of it to the
+    // server, whose own count stands, or to the other tabs.
+    const unknown = known === null || known > openedAt;
+    const unusedFor = unknown ? 0 : openedAt - known;
+    let lastActive = openedAt - unusedFor;
     // The same moment on a clock that nobody can set.
-    let lastTick = performance.now();
-    let written = lastActive;
-    recordActivity(lastActive);
+    let lastTick = performance.now() - unusedFor;
+    let written = unknown ? Number.NEGATIVE_INFINITY : lastActive;
+    if (!unknown) recordActivity(lastActive);
+
+    /** How long ago this tab was used; a clock set back does not shorten it. */
+    const idleHere = () => Math.max(Date.now() - lastActive, performance.now() - lastTick);
+    /** How long ago any tab was used, as far as this one can tell. */
+    const idleFor = () => {
+      const here = idleHere();
+      if (here < sessionPolicy.idleLockMs) return here;
+      const now = Date.now();
+      // A time still to come is a changed clock, not activity.
+      const elsewhere = readLastActivity() ?? 0;
+      return elsewhere > now ? here : Math.min(here, now - elsewhere);
+    };
+
+    let reported: number | null = unknown ? lastTick : null;
+    /** When the use last reported was, not when it was reported. */
+    let reportedAt = Number.NEGATIVE_INFINITY;
+    const report = () => {
+      const about = lastTick;
+      if (reported === about) return;
+      const before = reported;
+      reported = about;
+      reportedAt = about;
+      authService.reportActivity(Math.floor(idleHere() / 1_000)).catch(() => {
+        // Not heard: the next minute says it again.
+        if (reported === about) reported = before;
+      });
+    };
+    report();
+    const reporter = window.setInterval(() => {
+      report();
+      // The countdown stands still while the computer sleeps; this looks at
+      // the time of day within a minute of it waking.
+      check();
+    }, sessionPolicy.activityReportMs);
 
     const onActivity = () => {
+      // No timer runs while the computer sleeps, so whoever wakes it may get
+      // here first. What they do must not count as if they had been here.
+      if (idleFor() >= sessionPolicy.idleLockMs) {
+        lock();
+        return;
+      }
       lastActive = Date.now();
       lastTick = performance.now();
+      // At once after a quiet spell: the limit may be seconds away.
+      if (lastTick - reportedAt >= sessionPolicy.activityReportMs) report();
       // Written at once when the clock has been set back, too.
       if (lastActive >= written && lastActive - written < ACTIVITY_WRITE_MS) return;
       written = lastActive;
@@ -616,21 +697,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     let timer: number;
     const check = () => {
-      const now = Date.now();
-      const here = Math.max(now - lastActive, performance.now() - lastTick);
-      // A time still to come is a changed clock, not activity.
-      const elsewhere = readLastActivity() ?? 0;
-      const idleFor = elsewhere > now ? here : Math.min(here, now - elsewhere);
-      if (idleFor >= sessionPolicy.idleLockMs) lock();
-      else timer = window.setTimeout(check, sessionPolicy.idleLockMs - idleFor);
+      window.clearTimeout(timer);
+      const idle = idleFor();
+      if (idle >= sessionPolicy.idleLockMs) lock();
+      else timer = window.setTimeout(check, sessionPolicy.idleLockMs - idle);
     };
-    timer = window.setTimeout(check, sessionPolicy.idleLockMs);
+    timer = window.setTimeout(check, sessionPolicy.idleLockMs - unusedFor);
 
     ACTIVITY_EVENTS.forEach((event) =>
       window.addEventListener(event, onActivity, { passive: true }),
     );
+    // For the same reason, looked at again as soon as the page comes back.
+    window.addEventListener('focus', check);
+    window.addEventListener('pageshow', check);
+    document.addEventListener('visibilitychange', check);
     return () => {
       window.clearTimeout(timer);
+      window.clearInterval(reporter);
+      window.removeEventListener('focus', check);
+      window.removeEventListener('pageshow', check);
+      document.removeEventListener('visibilitychange', check);
       ACTIVITY_EVENTS.forEach((event) => window.removeEventListener(event, onActivity));
     };
   }, [status, lock]);

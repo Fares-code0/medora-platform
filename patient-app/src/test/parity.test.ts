@@ -249,6 +249,8 @@ describe('the endpoint layer names only real routes (V-02)', () => {
         // Owner decision R1. `auth.controller.ts` on the `backend` branch
         // (`8992a208`, PR #186); not yet in this branch's `backend/` copy.
         'auth/otp/recovery',
+        // `account-security.controller.ts`: use of the app, for the idle limit.
+        'me/sessions/activity',
       ]),
     );
   });

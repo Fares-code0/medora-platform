@@ -319,6 +319,7 @@ describe('the lock screen, over a real backgrounding', () => {
           {
             refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
             logout,
+            reportActivity: jest.fn(() => Promise.resolve()),
           } as unknown as AuthService
         }
         tokenStorage={storage}
@@ -477,7 +478,13 @@ describe('the lock screen, over a real backgrounding', () => {
 
     const view = renderWithProviders(
       <SessionProvider
-        authService={{ refresh, logout: jest.fn() } as unknown as AuthService}
+        authService={
+          {
+            refresh,
+            reportActivity: jest.fn(() => Promise.resolve()),
+            logout: jest.fn(),
+          } as unknown as AuthService
+        }
         tokenStorage={storage}
         lockPolicy={POLICY}
         isBiometricUnlockEnabled={() => options.enabled ?? true}

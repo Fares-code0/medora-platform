@@ -10,6 +10,7 @@ import { ToastProvider } from '@/components';
 import { UpgradeGate } from '@/features/app-version/UpgradeGate';
 import { BiometricLockGate } from '@/features/auth/components/BiometricLockGate';
 import { SessionProvider, useSession } from '@/features/auth/SessionProvider';
+import { UserActivityCapture } from '@/features/auth/user-activity';
 import { LocaleProvider } from '@/i18n';
 import { linkCoordinator, sessionSnapshot } from '@/navigation/link-resume';
 import { RootNavigator } from '@/navigation/RootNavigator';
@@ -37,6 +38,7 @@ import { PreferenceGate } from './PreferenceGate';
  *           Network     connectivity
  *             Session   reads QueryClient (clearPhiCache) and wires
  *                       ApiClient's refresh handler
+ *               UserActivityCapture  sees each touch, for the idle limit
  *               UpgradeGate  W-06 — replaces everything below when the
  *                            operator withdraws this build
  *                 BiometricLockGate  D-15 — replaces the navigator while
@@ -158,13 +160,15 @@ export function App() {
                 <NetworkProvider>
                   <SessionProvider>
                     <LinkCapture />
-                    <UpgradeGate>
-                      <BiometricLockGate>
-                        <ToastProvider>
-                          <ThemedNavigation />
-                        </ToastProvider>
-                      </BiometricLockGate>
-                    </UpgradeGate>
+                    <UserActivityCapture>
+                      <UpgradeGate>
+                        <BiometricLockGate>
+                          <ToastProvider>
+                            <ThemedNavigation />
+                          </ToastProvider>
+                        </BiometricLockGate>
+                      </UpgradeGate>
+                    </UserActivityCapture>
                   </SessionProvider>
                 </NetworkProvider>
               </QueryClientProvider>

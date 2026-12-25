@@ -103,7 +103,7 @@ const passwords = {
   verify: vi.fn((hash: string, candidate: string) => Promise.resolve(hash === candidate)),
   hash: vi.fn((plaintext: string) => Promise.resolve(plaintext)),
 };
-const sessions = { revoke: vi.fn(), revokeAllFor: vi.fn() };
+const sessions = { revoke: vi.fn(), revokeAllFor: vi.fn(), resume: vi.fn() };
 const audit = { record: vi.fn() };
 const activity = { record: vi.fn() };
 const policy = {

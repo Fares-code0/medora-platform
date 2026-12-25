@@ -105,6 +105,8 @@ export class ReauthenticationService implements OnModuleInit {
     }
 
     await this.lockout.clear(user.id);
+    // The password is what reopens a session locked for inactivity.
+    await this.sessions.resume(principal.sessionId, principal.id);
 
     await this.audit.record({
       action: 'auth.reauthenticate',

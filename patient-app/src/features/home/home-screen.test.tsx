@@ -91,6 +91,7 @@ function stubAuthService(displayName = IDENTITY.identity.displayName): AuthServi
     // test reaches the authenticated state without driving the login form.
     refresh: jest.fn(() => Promise.resolve(signedIn)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
     register: jest.fn(),
     verifyEmail: jest.fn(),
     resendVerification: jest.fn(),

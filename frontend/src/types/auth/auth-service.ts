@@ -29,9 +29,9 @@ import type { SessionUser } from './index';
  *    on an API built from `backend`; against one without the route it
  *    falls back to spending a real `POST /auth/login`. See its doc comment
  *    in the HTTP adapter.
- *  · **Idle auto-lock** (A-11) is a pure client concern and stays in
- *    `AuthProvider`, on both paths. The server's own session timeout is
- *    a separate, longer clock.
+ *  · **Idle auto-lock** (A-11): the timer is `AuthProvider`'s, on both
+ *    paths. The server enforces the same limit on what `reportActivity`
+ *    tells it, and answers 401 `session_locked` past it.
  */
 
 /** A live session. `accessToken` is memory-only (FE §6.2) — never stored. */
@@ -152,6 +152,12 @@ export interface AuthService {
    * refresh the shell has always been specified to do (FE §6.3).
    */
   restore(): Promise<AuthSession | null>;
+
+  /**
+   * `POST /me/sessions/activity` — the user did something this long ago. For
+   * real input only: polling and refreshes must never pass for it.
+   */
+  reportActivity(secondsAgo: number): Promise<void>;
 
   login(input: LoginInput): Promise<LoginOutcome>;
 

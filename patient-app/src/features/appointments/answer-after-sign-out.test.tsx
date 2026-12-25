@@ -145,6 +145,7 @@ async function mount(ui: React.ReactElement) {
   const authService = {
     refresh: jest.fn(() => Promise.resolve(account('a'))),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
   } as unknown as AuthService;
   renderWithProviders(
     <SessionProvider

@@ -73,9 +73,9 @@ Nothing here is stubbed as a fake HTTP call.
 - **Everything except auth.** The API implements auth, `/health`,
   `/ready`, `/me/2fa/*` and `/me/password` — and nothing else. All twelve
   other features still resolve mock data; that is DP-02, not this slice.
-- **Idle auto-lock (A-11).** A pure client concern, and it stays in
-  `AuthProvider` on both paths. The server's own session timeout is a
-  separate, longer clock.
+- **Idle auto-lock (A-11).** The timer is `AuthProvider`'s, on both paths.
+  Since 2026-12-24 the server enforces the same 60 minutes itself, on what
+  `reportActivity` tells it (ADR-007).
 
 ## 4. Asks for the backend
 

@@ -702,12 +702,23 @@ These are not part of the retention slice but are retention questions and are es
 | Refresh token (default) | 12 hours, sliding | API §1.2, `session-store.ts:14` |
 | Access token | ≤ 15 minutes | MG §11.1, API §1.2 (`expiresIn: 900`) |
 | Email-verification token | 24 hours, single use | API §1.1 |
-| Idle lock | Role-specific, backend-enforced (OD-005): **admin 30 · doctor 45 · reception 45 · laboratory 45 · pharmacy 45 · patient 90** minutes. Polling, automated requests and heartbeats never extend a session. **Decided, not yet enforced** | OD-005 (FINAL 2026-11-05); supersedes the single seeded `security.sessionTimeoutMinutes` = 30 as the policy value |
+| Idle lock | **60 minutes for every role**, enforced by the server. Polling, refreshes and "Remember me" never extend it | Owner decision 2026-12-24; supersedes OD-005's role-specific limits (FINAL 2026-11-05) and the seeded `security.sessionTimeoutMinutes` = 30 |
 | Password expiry | `security.passwordExpiryDays` = **180** (seeded) | Seed |
 
 **Contradiction resolved.** `frontend/src/configs/session.ts` sets `idleLockMs` to 10 minutes while the platform-settings seed sets `sessionTimeoutMinutes` to 30. DB §14.5-13 resolves it explicitly: **the platform_settings security slice is the single source**, and the file's own comment agrees ("admin-configurable server-side; these are the client defaults **used until the session payload overrides them**"). The 10-minute value is a pre-server fallback, not a competing policy. The client uses what the server sends.
 
 **Amended 2026-11-07 (OD-005).** What the server sends is no longer one value. The owner fixed role-specific inactivity limits — admin 30; doctor, reception, laboratory and pharmacy 45; patient 90 minutes — and made them **backend-enforced**: an expired idle window is refused by the server, not merely locked by the client. Only user-initiated requests count as activity; polling, automated requests and heartbeats never extend a session. The precedence rule above is unchanged (server is the single source, client defaults are fallbacks). Not yet implemented: the session payload does not carry a per-role limit, the server does not enforce inactivity, and how the existing `security.sessionTimeoutMinutes` field relates to the per-role limits is not decided here — it is an implementation question for the task that enforces OD-005, not a policy this ADR sets.
+
+**Amended 2026-12-24 (owner decision: 60 minutes).** This replaces the limits above and the web client's 10-minute value.
+
+- After 60 minutes without use, a session of any role needs the password again. OD-005's other rules stand: the server enforces it, and only what the user does counts.
+- **Server.** `SESSION_IDLE_LIMIT_MINUTES` in `session.service.ts`, checked against `sessions.last_active_at` on every authenticated request. An idle session is refused with **401 `session_locked`** everywhere but `POST /me/password/verify`, which reopens it, and `POST /auth/logout`.
+- **What counts.** Clients report real input to `POST /me/sessions/activity`, as an age in seconds. No other request counts, a refresh included. A report never reopens a session that is already idle.
+- **Web.** Locks at the same limit and keeps the session behind the lock screen. A reload goes on counting.
+- **Patient app.** Has no lock screen that keeps a session (`patient-app/docs/ARCHITECTURE.md`), so the session ends and the patient signs in again. `EXPO_PUBLIC_REAUTH_MINUTES` is 60.
+- **"Remember me"** still sets how long a sign-in survives (30 days or 12 hours). It has no effect on the idle limit.
+- **Order of release.** A client from before this change reports no use and does not know `session_locked`: once the server enforces the limit, such a client is refused 60 minutes after its last sign-in, however much it is used. Release the web client before the server, and ship the app build (or raise the minimum app version) before it too. The new clients work against the old server. A web tab that is already open keeps the old client until it is reloaded, so leave time between the two releases or ask users to reload.
+- **Not decided:** whether an administrator may change the limit. `security.sessionTimeoutMinutes` is still stored and still drives nothing; its default is now 60, and values already stored are left as they are.
 
 #### Supplied by the project owner (2026-08-12)
 

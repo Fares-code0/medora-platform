@@ -116,6 +116,7 @@ async function mount(refresh: AuthService['refresh']) {
   const auth = {
     refresh: jest.fn(refresh),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
   } as unknown as AuthService & { refresh: jest.Mock };
 
   function Tree({ children }: { children: ReactNode }) {
