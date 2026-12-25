@@ -269,7 +269,7 @@ describe('the actor is the context user', () => {
     expect(widths.rows).toEqual([{ width: 30 }]);
   });
 
-  it('its rollback refuses while a longer role code exists, and narrows every partition otherwise (#414)', async () => {
+  it('its rollback refuses while a longer role code exists, and narrows every partition otherwise (#414)', async ({ onTestFinished }) => {
     const rollback = ROLLBACK_414.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
     expect(rollback).not.toMatch(/^(BEGIN|COMMIT);/m);
     // In a database of its own: the rollback takes ACCESS EXCLUSIVE on the ledger
@@ -278,6 +278,8 @@ describe('the actor is the context user', () => {
     // tables (`tuple concurrently updated`) and deadlocked other files.
     const isolated = await createIsolatedDatabase(OWNER_URL, 'auditwidth');
     const own = new Client({ connectionString: isolated.url });
+    // Not a `finally`: a failed cleanup there would replace the test's own error.
+    onTestFinished(() => closeThenDrop(own, isolated), 60_000);
     const attempt = async (): Promise<string> => {
       await own.query('SAVEPOINT attempt');
       try {
@@ -289,46 +291,42 @@ describe('the actor is the context user', () => {
       }
     };
     const long = 'r'.repeat(21);
-    try {
-      await own.connect();
-      await own.query(`INSERT INTO hospitals (id, public_id, name, updated_at) VALUES ($1, $2, 'Audit Hospital', now())`, [
-        ids.hospitalA,
-        `hsp_dap_${tag}`,
-      ]);
-      await own.query(
-        `INSERT INTO audit_events (actor_role, category, event_type, summary) VALUES ('doctor', 'security', $1, 'width probe')`,
-        [EVENT],
-      );
-      await own.query('BEGIN');
-      // The ledger is append-only; replica mode is what lets a test vary it.
-      await own.query('SET LOCAL session_replication_role = replica');
-      await own.query(`UPDATE audit_events SET actor_role = 'doctor' WHERE length(actor_role) > 20`);
-      await own.query('UPDATE roles SET code = left(id::text, 20) WHERE length(code) > 20');
+    await own.connect();
+    await own.query(`INSERT INTO hospitals (id, public_id, name, updated_at) VALUES ($1, $2, 'Audit Hospital', now())`, [
+      ids.hospitalA,
+      `hsp_dap_${tag}`,
+    ]);
+    await own.query(
+      `INSERT INTO audit_events (actor_role, category, event_type, summary) VALUES ('doctor', 'security', $1, 'width probe')`,
+      [EVENT],
+    );
+    await own.query('BEGIN');
+    // The ledger is append-only; replica mode is what lets a test vary it.
+    await own.query('SET LOCAL session_replication_role = replica');
+    await own.query(`UPDATE audit_events SET actor_role = 'doctor' WHERE length(actor_role) > 20`);
+    await own.query('UPDATE roles SET code = left(id::text, 20) WHERE length(code) > 20');
 
-      await own.query('SAVEPOINT clean');
-      await own.query(
-        `INSERT INTO roles (id, code, label, is_system, hospital_id, updated_at) VALUES ($1, $2, 'Long code', false, $3, now())`,
-        [id(), long, ids.hospitalA],
-      );
-      expect(await attempt()).toMatch(/^roles\.code holds codes longer than 20/);
-      await own.query('ROLLBACK TO SAVEPOINT clean');
+    await own.query('SAVEPOINT clean');
+    await own.query(
+      `INSERT INTO roles (id, code, label, is_system, hospital_id, updated_at) VALUES ($1, $2, 'Long code', false, $3, now())`,
+      [id(), long, ids.hospitalA],
+    );
+    expect(await attempt()).toMatch(/^roles\.code holds codes longer than 20/);
+    await own.query('ROLLBACK TO SAVEPOINT clean');
 
-      await own.query(
-        'UPDATE audit_events SET actor_role = $1 WHERE id = (SELECT id FROM audit_events ORDER BY occurred_at DESC LIMIT 1)',
-        [long],
-      );
-      expect(await attempt()).toMatch(/^audit_events\.actor_role holds codes longer than 20/);
-      await own.query('ROLLBACK TO SAVEPOINT clean');
+    await own.query(
+      'UPDATE audit_events SET actor_role = $1 WHERE id = (SELECT id FROM audit_events ORDER BY occurred_at DESC LIMIT 1)',
+      [long],
+    );
+    expect(await attempt()).toMatch(/^audit_events\.actor_role holds codes longer than 20/);
+    await own.query('ROLLBACK TO SAVEPOINT clean');
 
-      expect(await attempt()).toBe('narrowed');
-      const widths = await own.query<{ width: number }>(
-        `SELECT DISTINCT atttypmod - 4 AS width FROM pg_attribute
-          WHERE attname = 'actor_role' AND attrelid IN (SELECT relid FROM pg_partition_tree('public.audit_events'))`,
-      );
-      expect(widths.rows).toEqual([{ width: 20 }]);
-    } finally {
-      await closeThenDrop(own, isolated);
-    }
+    expect(await attempt()).toBe('narrowed');
+    const widths = await own.query<{ width: number }>(
+      `SELECT DISTINCT atttypmod - 4 AS width FROM pg_attribute
+        WHERE attname = 'actor_role' AND attrelid IN (SELECT relid FROM pg_partition_tree('public.audit_events'))`,
+    );
+    expect(widths.rows).toEqual([{ width: 20 }]);
     // createIsolatedDatabase may first wait for the cluster-role lock (#257).
   }, 120_000 + CLUSTER_ROLE_LOCK_TIMEOUT_MS);
 
