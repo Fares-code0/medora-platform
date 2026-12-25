@@ -95,7 +95,7 @@ Remaining NEEDS VERIFICATION: AZ-09, RLS-07, CLN-02.
 
 | ID | Finding | Status | Owner |
 |---|---|---|---|
-| AZ-11 | `POST /roles` accepts 30-character codes; `audit_events.actor_role` is `VARCHAR(20)`. A holder of a 21–30 character custom role fails every fail-closed audit (PHI reads answer 503). The web client also allows 30 (`frontend/src/features/admin/access/role-rules.ts:33`). | BLOCKED — widen `actor_role` to `VARCHAR(30)` (DB) | Database |
+| AZ-11 | `POST /roles` accepts 30-character codes; `audit_events.actor_role` is `VARCHAR(20)`. A holder of a 21–30 character custom role fails every fail-closed audit (PHI reads answer 503). The web client also allows 30 (`frontend/src/features/admin/access/role-rules.ts:33`). | FIXED by migration `20261223100000_audit_actor_role_width` (#414) | Database |
 | RUN-01 | A Prisma query is lazy: returned un-awaited from `runAsSystem(() => …)` it runs after the system context ends, under the caller's scope. Found in the new patient slot list (listed nothing under RLS) and latent in the new messaging lookup; both fixed. Pre-existing sites already used `async () => await …`. | DONE (fixed); a lint rule would make it structural | Backend |
 | SLT-07 | The doctor's own `POST /appointments` does not consult published slots; a doctor can book over their own published slot (the slot then disappears from the patient list; the no-overlap constraint prevents a double booking). | P3, design choice to confirm | Owner / Backend |
 | XH-13 | Break-Glass "notification" is a security entry in the admins' activity feed, written after the grant commits by a recorder that swallows errors; no push/email. | P3, owner design | Owner |

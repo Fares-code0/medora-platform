@@ -26,6 +26,10 @@ import { contextStatement, installContextKey } from './support/context-key';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
+const ROLLBACK_414 = readFileSync(
+  join(__dirname, '../prisma/rollbacks/20261223100000_audit_actor_role_width.down.sql'),
+  'utf8',
+);
 const ROLE = 'medora_db_audit_e2e';
 const PASSWORD = `rt_${randomUUID().replace(/-/g, '')}`;
 
@@ -230,6 +234,85 @@ describe('the actor is the context user', () => {
     const eventId = await append(doctorA(), { actorId: ids.doctorUserA, actorRole: 'admin', sessionId: ids.sessionA });
     expect(eventId).toMatch(/^[0-9a-f-]{36}$/);
     expect((await stored(eventId))?.actor_role).toBe('doctor');
+  });
+
+  it('stamps a custom role code as long as `roles.code` allows (#414)', async () => {
+    const code = `${'r'.repeat(21)}_${tag}`;
+    expect(code).toHaveLength(30);
+    const role = id();
+    await owner.query(
+      `INSERT INTO roles (id, code, label, is_system, hospital_id, updated_at) VALUES ($1, $2, 'Long code', false, $3, now())`,
+      [role, code, ids.hospitalA],
+    );
+    await owner.query('UPDATE users SET role_id = $1 WHERE id = $2', [role, ids.doctorUserA]);
+    try {
+      const eventId = await append(doctorA(), { actorId: ids.doctorUserA, sessionId: ids.sessionA });
+      expect(eventId).toMatch(/^[0-9a-f-]{36}$/);
+      expect((await stored(eventId))?.actor_role).toBe(code);
+    } finally {
+      await owner.query(`UPDATE users SET role_id = (SELECT id FROM roles WHERE code = 'doctor') WHERE id = $1`, [
+        ids.doctorUserA,
+      ]);
+      await owner.query('DELETE FROM roles WHERE id = $1', [role]);
+    }
+  });
+
+  it('keeps every partition as wide as the role code it copies (#414)', async () => {
+    const widths = await owner.query<{ width: number }>(
+      `SELECT DISTINCT a.atttypmod - 4 AS width FROM pg_attribute a
+        WHERE a.attname = 'actor_role'
+          AND a.attrelid IN (SELECT relid FROM pg_partition_tree('public.audit_events'))
+       UNION SELECT atttypmod - 4 FROM pg_attribute WHERE attrelid = 'public.roles'::regclass AND attname = 'code'`,
+    );
+    expect(widths.rows).toEqual([{ width: 30 }]);
+  });
+
+  it('its rollback refuses while a longer role code exists, and narrows every partition otherwise (#414)', async () => {
+    // Everything here happens in one transaction that is rolled back.
+    const rollback = ROLLBACK_414.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+    expect(rollback).not.toMatch(/^(BEGIN|COMMIT);/m);
+    const attempt = async (): Promise<string> => {
+      await owner.query('SAVEPOINT attempt');
+      try {
+        await owner.query(rollback);
+        return 'narrowed';
+      } catch (error) {
+        await owner.query('ROLLBACK TO SAVEPOINT attempt');
+        return (error as Error).message;
+      }
+    };
+    const long = 'r'.repeat(21);
+    await owner.query('BEGIN');
+    try {
+      // The ledger is append-only; replica mode is what lets a test vary it.
+      await owner.query('SET LOCAL session_replication_role = replica');
+      await owner.query(`UPDATE audit_events SET actor_role = 'doctor' WHERE length(actor_role) > 20`);
+      await owner.query('UPDATE roles SET code = left(id::text, 20) WHERE length(code) > 20');
+
+      await owner.query('SAVEPOINT clean');
+      await owner.query(
+        `INSERT INTO roles (id, code, label, is_system, hospital_id, updated_at) VALUES ($1, $2, 'Long code', false, $3, now())`,
+        [id(), long, ids.hospitalA],
+      );
+      expect(await attempt()).toMatch(/^roles\.code holds codes longer than 20/);
+      await owner.query('ROLLBACK TO SAVEPOINT clean');
+
+      await owner.query(
+        'UPDATE audit_events SET actor_role = $1 WHERE id = (SELECT id FROM audit_events ORDER BY occurred_at DESC LIMIT 1)',
+        [long],
+      );
+      expect(await attempt()).toMatch(/^audit_events\.actor_role holds codes longer than 20/);
+      await owner.query('ROLLBACK TO SAVEPOINT clean');
+
+      expect(await attempt()).toBe('narrowed');
+      const widths = await owner.query<{ width: number }>(
+        `SELECT DISTINCT atttypmod - 4 AS width FROM pg_attribute
+          WHERE attname = 'actor_role' AND attrelid IN (SELECT relid FROM pg_partition_tree('public.audit_events'))`,
+      );
+      expect(widths.rows).toEqual([{ width: 20 }]);
+    } finally {
+      await owner.query('ROLLBACK');
+    }
   });
 
   it('keeps unauthenticated events (no user, no hospital) possible without a context', async () => {
