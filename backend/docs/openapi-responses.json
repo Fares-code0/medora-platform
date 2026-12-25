@@ -9286,6 +9286,13 @@
     "ReassignmentCandidateView": {
       "additionalProperties": false,
       "properties": {
+        "availability": {
+          "enum": [
+            "active",
+            "vacation"
+          ],
+          "type": "string"
+        },
         "department": {
           "additionalProperties": false,
           "properties": {
@@ -9313,6 +9320,7 @@
         }
       },
       "required": [
+        "availability",
         "department",
         "displayName",
         "doctorId"

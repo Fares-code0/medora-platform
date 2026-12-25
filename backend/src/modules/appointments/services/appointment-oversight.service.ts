@@ -319,6 +319,7 @@ export class AppointmentOversightService {
           department === null || department.deletedAt !== null
             ? null
             : { id: department.id, name: department.name },
+        availability: doctor.practiceStatus === 'VACATION' ? ('vacation' as const) : ('active' as const),
       })),
       page: query.page,
       pageSize: query.pageSize,

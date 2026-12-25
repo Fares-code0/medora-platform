@@ -267,7 +267,8 @@ export interface TransitionResult {
 
 /**
  * An open employment that lets a doctor practise at `hospitalId` (F-07): the
- * hospital is active, the doctor verified and neither deleted nor suspended.
+ * hospital is active, the doctor verified and neither deleted nor suspended,
+ * and their account can sign in.
  * `reassign`, its in-transaction recheck and the candidate list share it, so
  * the list cannot drift from what the move accepts.
  */
@@ -277,14 +278,20 @@ function practisingEmploymentAt(hospitalId: string): Prisma.DoctorEmploymentWher
     endedAt: null,
     hospital: { is: { status: 'ACTIVE', deletedAt: null } },
     doctor: {
-      is: { deletedAt: null, verificationStatus: 'VERIFIED', practiceStatus: { in: ['ACTIVE', 'VACATION'] } },
+      is: {
+        deletedAt: null,
+        verificationStatus: 'VERIFIED',
+        practiceStatus: { in: ['ACTIVE', 'VACATION'] },
+        // #408: a doctor who cannot sign in would never see the appointment.
+        user: { is: { status: 'ACTIVE', emailVerifiedAt: { not: null }, deletedAt: null } },
+      },
     },
   };
 }
 
 const CANDIDATE_SELECT = {
   doctorId: true,
-  doctor: { select: { fullName: true } },
+  doctor: { select: { fullName: true, practiceStatus: true } },
   department: { select: { id: true, name: true, deletedAt: true } },
 } satisfies Prisma.DoctorEmploymentSelect;
 
@@ -1322,7 +1329,7 @@ export class AppointmentRepository {
     });
   }
 
-  /** Whether the doctor holds an active, clinical employment at `hospitalId` (F-07). */
+  /** Whether the doctor can take an appointment at `hospitalId`: `practisingEmploymentAt` (F-07, #408). */
   async practisesAt(doctorId: string, hospitalId: string): Promise<boolean> {
     if (!UUID.test(doctorId)) return false;
     const row = await this.prisma.db.doctorEmployment.findFirst({
@@ -1350,8 +1357,7 @@ export class AppointmentRepository {
   /**
    * The doctors `reassign` would accept for an appointment held by `current`
    * (#309): practising at the hospital by the rule `reassign` itself applies,
-   * of the same specialty, and not the doctor who already has it. An account
-   * that cannot sign in is left out as well, which `reassign` does not check.
+   * of the same specialty, and not the doctor who already has it.
    * One open employment per doctor (partial unique index), so no duplicates.
    */
   async reassignmentCandidates(
@@ -1366,12 +1372,7 @@ export class AppointmentRepository {
         practisingEmploymentAt(hospitalId),
         {
           doctorId: { not: current.id },
-          doctor: {
-            is: {
-              specialty: current.specialty,
-              user: { is: { status: 'ACTIVE', emailVerifiedAt: { not: null }, deletedAt: null } },
-            },
-          },
+          doctor: { is: { specialty: current.specialty } },
         },
       ],
     };
