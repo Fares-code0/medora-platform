@@ -2,7 +2,7 @@
 
 **Purpose:** Execute the Medora backend milestone by milestone. This file is the working checklist — the executing engineer/AI updates it continuously.
 **Read first:** `PROJECT_BACKEND_MASTER_GUIDE.md` (context) · `BACKEND_API_CONTRACT.md` (endpoint spec, cited as **API §…**) · `../../frontend/DATABASE_SCHEMA_EXTRACTION.md` (**DB §…**).
-**Stack (fixed):** Node 20 · TypeScript strict · NestJS 10 · Prisma · PostgreSQL 16 · Redis 7 · BullMQ · Zod · Argon2id · S3-compatible storage · Docker.
+**Stack (fixed):** Node 24 · TypeScript strict · NestJS 10 · Prisma · PostgreSQL 16 · Redis 7 · BullMQ · Zod · Argon2id · S3-compatible storage · Docker.
 
 **Revision 2 (2026-08-11)** — reconciled against the actual repository (`Fares-code0/smart-healthcare-assistant-system` @ `887fe29`). Six milestones were missing and have been inserted; everything downstream was renumbered. See `REPO_AUDIT.md` for the evidence behind every change. Revision-2 additions are marked **[R2]**.
 

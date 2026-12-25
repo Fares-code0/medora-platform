@@ -1012,9 +1012,14 @@ export class RecordRepository {
  * Row-Level Security also has it. `PatientScopeService.reachAt` gates the
  * patient by the same hospital, so the list and the single-record paths
  * agree.
+ *
+ * Asked of the row's own hospital record rather than of its patient (#175):
+ * `medical_records_hospital_scope_pair_check` and the (record, hospital,
+ * patient) foreign key make the two the same rows, and this way the list
+ * does not read the patient, and the patient's policies, for every row.
  */
 function careScope(hospitalId: string): Prisma.MedicalRecordWhereInput {
-  return { hospitalId, patient: { hospitalMedicalRecords: { some: { hospitalId } } } };
+  return { hospitalId, hospitalMedicalRecord: { is: { hospitalId } } };
 }
 
 /** Whose worklist, at which hospital. */
@@ -1026,22 +1031,16 @@ export interface Worklist {
 /**
  * The caller's own list (§6.1): records on patients in their live care at
  * their hospital — the assignment shapes the list, it is not access (any
- * record of the hospital opens by id through `careScope`). Always inside
- * `careScope`, so the list can never show a row the detail would refuse,
- * and an assignment from a former hospital lists nothing.
+ * record of the hospital opens by id through `careScope`). It is `careScope`
+ * plus the assignment, asked of the same hospital record in one condition, so
+ * the list can never show a row the detail would refuse, and an assignment
+ * from a former hospital lists nothing.
  */
 function worklistScope(worklist: Worklist): Prisma.MedicalRecordWhereInput {
+  const { hospitalId, doctorId } = worklist;
   return {
-    AND: [
-      careScope(worklist.hospitalId),
-      {
-        patient: {
-          careAssignments: {
-            some: { doctorId: worklist.doctorId, hospitalId: worklist.hospitalId, revokedAt: null },
-          },
-        },
-      },
-    ],
+    hospitalId,
+    hospitalMedicalRecord: { is: { hospitalId, assignments: { some: { doctorId, hospitalId, revokedAt: null } } } },
   };
 }
 

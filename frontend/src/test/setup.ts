@@ -153,8 +153,8 @@ HTMLCanvasElement.prototype.getContext = () => null;
  * jsdom's, but leaves `Request` as Node's own (undici). A data router builds
  * every navigation as `new Request(url, { signal })`, so the two meet.
  *
- * - **Node 20** (CI) accepts the signal, so this mismatch passed unnoticed.
- * - **Node 24** (observed 2026-11-13; `engines` allows `>=20`) brand-checks
+ * - **Node 20** (CI at the time) accepts the signal, so this mismatch passed unnoticed.
+ * - **Node 24** (observed 2026-11-13; now the baseline) brand-checks
  *   it and throws "Expected signal to be an instance of AbortSignal". The
  *   navigation dies, and the page never leaves where it was
  *   (`NewMedicalRecordPage.test.tsx`, "a record created without its note…").

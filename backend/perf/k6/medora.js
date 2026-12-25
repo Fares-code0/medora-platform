@@ -290,6 +290,74 @@ function signInAuditor() {
   return second.status === 200 ? second.json('data.accessToken') : null;
 }
 
+/**
+ * The lists the readers page through. The dataset gives every doctor but the
+ * last a share of each (`skewed()` in `perf/dataset/generate.ts` never picks
+ * the last one), so at most one signed-in doctor may see an empty list.
+ */
+const DATA_CHECKS = {
+  appointments: '/appointments?view=list&page=1&pageSize=20',
+  'medical-records': '/medical-records?pageSize=20',
+  'lab-orders': '/lab-orders?pageSize=20',
+  prescriptions: '/prescriptions?pageSize=20',
+};
+
+/** The same for every reader, so never legitimately empty. */
+const SHARED_CHECKS = {
+  formulary: '/medications?q=Am&pageSize=20',
+  'lab-catalogue': '/lab-tests/catalogue?pageSize=20',
+};
+
+/**
+ * The scenarios check status codes only, and Row-Level Security answers a
+ * wrong tenant context with 200 and no rows: fast, green and meaningless. So
+ * the run stops here unless the doctors see their data. Setup traffic is
+ * tagged `kind:setup`, which no latency budget covers.
+ */
+function requireData(doctors, auditorToken) {
+  const items = (path, token) => {
+    const response = call('GET', path, 'setup', 'setup', token);
+    return response.status === 200 ? (response.json('data.items') || []).length : 0;
+  };
+  const problems = [];
+  const expect = (name, empty, allowed) => {
+    if (empty.length > allowed) problems.push(`${name}: empty for doctor(s) ${empty.join(', ')}`);
+    else if (empty.length > 0) console.log(`${name}: empty for doctor ${empty[0]}, as expected`);
+  };
+  const without = (test) => doctors.filter((doctor) => !test(doctor)).map((doctor) => doctor.n);
+
+  if (doctors.length < DOCTORS)
+    problems.push(`only ${doctors.length} of ${DOCTORS} doctors signed in`);
+  expect(
+    'patients',
+    without((d) => d.patientIds.length > 0),
+    1,
+  );
+  expect(
+    'unread notifications',
+    without((d) => d.notificationIds.length > 0),
+    0,
+  );
+  expect(
+    'conversations',
+    without((d) => d.threadId !== null),
+    0,
+  );
+  for (const [name, path] of Object.entries(DATA_CHECKS))
+    expect(
+      name,
+      without((d) => items(path, d.token) > 0),
+      1,
+    );
+  for (const [name, path] of Object.entries(SHARED_CHECKS))
+    if (items(path, doctors[0].token) === 0) problems.push(`${name}: empty`);
+  if (auditorToken === null || items('/audit-events?pageSize=50', auditorToken) === 0)
+    problems.push('audit-events: empty for the auditor');
+
+  if (problems.length > 0)
+    throw new Error(`The workload would measure empty answers — ${problems.join('; ')}`);
+}
+
 /** Signs every doctor in once, and gathers the ids the scenarios act on. */
 export function setup() {
   const doctors = [];
@@ -317,7 +385,9 @@ export function setup() {
   }
   if (doctors.length === 0)
     throw new Error('No synthetic doctor could sign in — is the dataset generated?');
-  return { doctors, auditorToken: signInAuditor() };
+  const auditorToken = signInAuditor();
+  requireData(doctors, auditorToken);
+  return { doctors, auditorToken };
 }
 
 function doctorFor(data) {
@@ -477,9 +547,10 @@ export function handleSummary(summary) {
   const failed = pick('http_req_failed') || {};
   const timedOut = pick('medora_timeouts') || {};
   const received = pick('data_received') || {};
+  const dropped = pick('dropped_iterations') || {};
   rows.push('');
   rows.push(
-    `requests ${String(requests.count || 0)} · ${(requests.rate || 0).toFixed(1)} req/s · failed ${((failed.rate || 0) * 100).toFixed(2)}% · timeouts ${String(timedOut.count || 0)}`,
+    `requests ${String(requests.count || 0)} · ${(requests.rate || 0).toFixed(1)} req/s · failed ${((failed.rate || 0) * 100).toFixed(2)}% · timeouts ${String(timedOut.count || 0)} · dropped iterations ${String(dropped.count || 0)}`,
   );
   rows.push(
     `received ${((received.count || 0) / 1048576).toFixed(1)} MiB (${((received.rate || 0) / 1024).toFixed(1)} KiB/s) · Accept-Encoding "${ACCEPT_ENCODING}"`,

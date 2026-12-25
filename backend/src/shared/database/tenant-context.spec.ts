@@ -99,10 +99,34 @@ describe('the tenant-context adapter (D-01, F-08, F-12, F-14)', () => {
   it('opens a context transaction with the signed settings', async () => {
     const { adapter, sent } = fakeAdapter();
     const wrapped = withTenantContext(adapter, signer);
-    await runWithTenantContext({ scope: 'patient', userId: 'u', patientId: 'p' }, () => wrapped.queryRaw(q('SELECT 1')));
+    await runWithTenantContext({ scope: 'patient', userId: 'u', patientId: 'p' }, () =>
+      wrapped.executeRaw(q('UPDATE a SET b = 1')),
+    );
     expect(sent[0]?.sql).toContain("set_config('app.ctx_sig', $6, true)");
     expect(sent[0]?.args[5]).toMatch(/^v1\.[0-9a-f]{16}\.\d+\.[0-9a-f]{64}$/);
-    expect(sent.map((s) => s.sql).slice(1)).toEqual(['SELECT 1', 'COMMIT']);
+    expect(sent.map((s) => s.sql).slice(1)).toEqual(['UPDATE a SET b = 1', 'COMMIT']);
+  });
+
+  it('sends a write step by step: each statement waits for the one before', async () => {
+    const sent: string[] = [];
+    const release: Array<() => void> = [];
+    const answer = (query: { sql: string }) =>
+      new Promise((resolve) => {
+        sent.push(query.sql.slice(0, 18));
+        release.push(() => resolve({ columnNames: [], columnTypes: [], rows: [] }));
+      });
+    const tx = { queryRaw: answer, executeRaw: answer, commit: () => Promise.resolve(), rollback: () => Promise.resolve() };
+    const wrapped = withTenantContext({ startTransaction: () => Promise.resolve(tx) } as unknown as Adapter, signer);
+    const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+    const write = runWithTenantContext({ scope: 'system' }, () => wrapped.executeRaw(q('UPDATE a SET b = 1')));
+    const steps = ['SELECT set_config(', 'UPDATE a SET b = 1', 'COMMIT'];
+    for (const [index] of steps.entries()) {
+      await settle();
+      expect(sent).toEqual(steps.slice(0, index + 1));
+      release.splice(0).forEach((go) => go());
+    }
+    await write;
   });
 
   it('re-signs the registration marker with the marker included (F-08)', async () => {

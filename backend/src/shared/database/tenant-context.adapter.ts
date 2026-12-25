@@ -6,7 +6,9 @@
  *   applied as the transaction's first statement.
  * - `queryRaw` / `executeRaw` outside a transaction: with a context, the
  *   statement runs inside its own short transaction, opened with the
- *   context, so `SET LOCAL` semantics hold and nothing outlives it.
+ *   context, so `SET LOCAL` semantics hold and nothing outlives it. A read
+ *   is sent in one go with its context (`context-read-pool.ts`, #175); a
+ *   write, or a read on any other pool, goes step by step.
  *
  * Without a context the adapter is a pass-through.
  *
@@ -20,6 +22,8 @@
 
 import type { PrismaPg } from '@prisma/adapter-pg';
 
+import { isWriteSql } from './commit-tracking';
+import { ContextReadPool, readWithContext } from './context-read-pool';
 import {
   type ContextSigner,
   contextForStatement,
@@ -53,12 +57,16 @@ export class ContextSettingWriteError extends Error {
   }
 }
 
-async function applyContext(tx: Transaction, context: TenantContext, signer: ContextSigner | undefined): Promise<void> {
-  await tx.queryRaw({
+function contextStatement(context: TenantContext, signer: ContextSigner | undefined): Query {
+  return {
     sql: TENANT_SETTINGS_SQL,
     args: tenantSettings(context, signer),
     argTypes: [STRING, STRING, STRING, STRING, STRING, STRING],
-  });
+  };
+}
+
+async function applyContext(tx: Transaction, context: TenantContext, signer: ContextSigner | undefined): Promise<void> {
+  await tx.queryRaw(contextStatement(context, signer));
 }
 
 /**
@@ -159,6 +167,15 @@ async function inContextTransaction<T>(
   }
 }
 
+/**
+ * Whether `adapter` sends through a `ContextReadPool`. It does not once the
+ * client was disconnected: `adapter-pg` then opens a plain pool of its own.
+ */
+function sendsContextReads(adapter: Adapter): boolean {
+  const driver = (adapter as Adapter & { underlyingDriver?(): unknown }).underlyingDriver?.();
+  return driver instanceof ContextReadPool;
+}
+
 export function withTenantContext(adapter: Adapter, signer?: ContextSigner): Adapter {
   return new Proxy(adapter, {
     get(target, property, receiver) {
@@ -171,7 +188,10 @@ export function withTenantContext(adapter: Adapter, signer?: ContextSigner): Ada
           const next = switchedContext(query, context, signer) ?? vetted(query, signer);
           const run = (runner: Adapter | Transaction): Promise<unknown> =>
             property === 'queryRaw' ? runner.queryRaw(next) : runner.executeRaw(next);
-          return context === undefined ? run(target) : inContextTransaction(target, context, signer, run);
+          if (context === undefined) return run(target);
+          return isWriteSql(next.sql) || !sendsContextReads(target)
+            ? inContextTransaction(target, context, signer, run)
+            : readWithContext(tenantSettings(context, signer), () => run(target));
         };
       }
       if (property === 'startTransaction') {

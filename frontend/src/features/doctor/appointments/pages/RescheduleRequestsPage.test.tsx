@@ -243,7 +243,7 @@ describe('the queue — embedded rows (#94)', () => {
       patientName: 'Omar Saleh',
       appointment: { startsAt: '2099-10-05T21:30:00.000Z', durationMin: 30 },
       // Asia/Riyadh: a fixed UTC+3 with no DST, so every tzdata/ICU version
-      // (Node 20 in CI, newer locally) agrees on the wall clock in 2099.
+      // (CI and local Node versions can differ) agrees on the wall clock in 2099.
       hospital: { name: 'Riyadh North', timezone: 'Asia/Riyadh' },
     },
   };

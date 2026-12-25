@@ -49,6 +49,7 @@ import { AppException } from '../../common/errors/app.exception';
 import { PermissionResolver } from './permission-resolver.service';
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../common/auth/authenticated-user';
 import { IS_PUBLIC_KEY } from '../../common/auth/public.decorator';
+import { forgetDoctorStaffing, shareDoctorStaffing } from './doctor-staffing';
 import { AdminScopeService } from './admin-scope.service';
 import { TenantContextResolver } from './tenant-context.resolver';
 import {
@@ -122,47 +123,55 @@ export class AuthorizationGuard implements CanActivate {
     // any role or capability rule, so it cannot be bypassed by a route that
     // asks for neither (`@Authenticated()`). Admin and patient accounts are
     // not standing-gated (`standingFor` answers `clinical` without a query).
-    const outsideAllowed =
-      this.reflector.getAllAndOverride<boolean>(OUTSIDE_STANDING_METADATA, targets) === true;
-    if (!outsideAllowed && (await this.resolver.standingFor(user.id, principal.roleCode)) !== 'clinical') {
-      throw AppException.forbidden('Clinical standing is required for this route', 'clinical_standing_required');
+    // The staffing read of the standing check also answers the tenant context
+    // (doctor-staffing.ts), for this decision only: whatever the outcome, it is
+    // dropped here, and a handler that asks reads the database again.
+    shareDoctorStaffing(user.id);
+    try {
+      const outsideAllowed =
+        this.reflector.getAllAndOverride<boolean>(OUTSIDE_STANDING_METADATA, targets) === true;
+      if (!outsideAllowed && (await this.resolver.standingFor(user.id, principal.roleCode)) !== 'clinical') {
+        throw AppException.forbidden('Clinical standing is required for this route', 'clinical_standing_required');
+      }
+
+      // Compared as strings: `roleCode` may be a seeded role with no
+      // matrix column, which `PlatformRole` cannot express and which no
+      // `@Roles(...)` list can name.
+      const roleAllowed = requiredRoles.some((role) => role === principal.roleCode);
+      if (requiredRoles.length > 0 && !roleAllowed) {
+        throw AppException.forbidden();
+      }
+
+      if (!(await this.resolver.canAll(principal, requiredCapabilities))) {
+        throw AppException.forbidden();
+      }
+
+      const platformOnly =
+        this.reflector.getAllAndOverride<boolean>(PLATFORM_SCOPE_METADATA, targets) === true;
+      const hospitalTier =
+        !platformOnly &&
+        this.reflector.getAllAndOverride<boolean>(HOSPITAL_SCOPE_METADATA, targets) === true;
+
+      // Administrative tiering (§2.2, §2.3, OD-07). An administrator acting
+      // through a capability or role rule needs a resolved scope: platform
+      // (explicit grant) or exactly one hospital. An unmapped or ambiguous
+      // administrator is refused rather than inferred to be platform-wide;
+      // self-service `@Authenticated()` routes are unaffected. Administrative
+      // routes are platform-tier by default: a Hospital Admin reaches only a
+      // route marked `@HospitalScope()`, which confines it to its hospital.
+      if (principal.roleCode === 'admin' && !authenticatedOnly) {
+        const scope = await this.scopes.scopeOf(user);
+        if (scope.kind === 'none') throw AppException.forbidden();
+        if (scope.kind === 'hospital' && !hospitalTier) throw AppException.forbidden();
+      } else if (platformOnly) {
+        throw AppException.forbidden();
+      }
+
+      // §2.15: the request's RLS tenant context, now that the caller is known.
+      await this.tenants?.apply(user);
+    } finally {
+      forgetDoctorStaffing(user.id);
     }
-
-    // Compared as strings: `roleCode` may be a seeded role with no
-    // matrix column, which `PlatformRole` cannot express and which no
-    // `@Roles(...)` list can name.
-    const roleAllowed = requiredRoles.some((role) => role === principal.roleCode);
-    if (requiredRoles.length > 0 && !roleAllowed) {
-      throw AppException.forbidden();
-    }
-
-    if (!(await this.resolver.canAll(principal, requiredCapabilities))) {
-      throw AppException.forbidden();
-    }
-
-    const platformOnly =
-      this.reflector.getAllAndOverride<boolean>(PLATFORM_SCOPE_METADATA, targets) === true;
-    const hospitalTier =
-      !platformOnly &&
-      this.reflector.getAllAndOverride<boolean>(HOSPITAL_SCOPE_METADATA, targets) === true;
-
-    // Administrative tiering (§2.2, §2.3, OD-07). An administrator acting
-    // through a capability or role rule needs a resolved scope: platform
-    // (explicit grant) or exactly one hospital. An unmapped or ambiguous
-    // administrator is refused rather than inferred to be platform-wide;
-    // self-service `@Authenticated()` routes are unaffected. Administrative
-    // routes are platform-tier by default: a Hospital Admin reaches only a
-    // route marked `@HospitalScope()`, which confines it to its hospital.
-    if (principal.roleCode === 'admin' && !authenticatedOnly) {
-      const scope = await this.scopes.scopeOf(user);
-      if (scope.kind === 'none') throw AppException.forbidden();
-      if (scope.kind === 'hospital' && !hospitalTier) throw AppException.forbidden();
-    } else if (platformOnly) {
-      throw AppException.forbidden();
-    }
-
-    // §2.15: the request's RLS tenant context, now that the caller is known.
-    await this.tenants?.apply(user);
 
     return true;
   }

@@ -16,7 +16,7 @@ top-level trees. The Vercel project must therefore be created with:
 | Install Command  | `npm ci`                                 |
 | Build Command    | `npm run build:demo` — see *Demo posture* |
 | Output Directory | `dist`                                   |
-| Node.js Version  | ≥ 20 (`engines.node` in `package.json`)  |
+| Node.js Version  | ≥ 24 (`engines.node` in `package.json`)  |
 
 Everything except Root Directory is pinned in `frontend/vercel.json`, which
 Vercel reads from the configured root directory. Root Directory itself is a
