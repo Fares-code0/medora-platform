@@ -33,8 +33,12 @@ const ROOM = {
   departmentId: DEPARTMENT_ID,
 };
 
+/** Stands for the transaction: each write must be handed it. */
+const TX = { transaction: 'room write' };
+
 function setup(scope: AdminScope) {
   const repo = {
+    writeRoom: vi.fn((_hospitalId: string, work: (tx: unknown) => Promise<unknown>) => work(TX)),
     listRooms: vi.fn().mockResolvedValue([ROOM]),
     listResources: vi.fn().mockResolvedValue([]),
     createRoom: vi.fn().mockResolvedValue(ROOM),
@@ -152,14 +156,15 @@ describe('DirectoryService — room and resource writes', () => {
       capacity: 2,
       departmentId: DEPARTMENT_ID,
     });
-    expect(repo.createRoom).toHaveBeenCalledWith(expect.objectContaining({ hospitalId: HOSPITAL_A }));
+    expect(repo.createRoom).toHaveBeenCalledWith(expect.objectContaining({ hospitalId: HOSPITAL_A }), TX);
+    expect(repo.departmentExists).toHaveBeenCalledWith(DEPARTMENT_ID, TX);
   });
 
   it('confines update and delete to the Hospital Admin’s own hospital', async () => {
     const { service, repo } = setup({ kind: 'hospital', hospitalId: HOSPITAL_A });
     await service.updateRoom(actor, ROOM_ID, { capacity: 3 });
     await service.deleteRoom(actor, ROOM_ID);
-    expect(repo.updateRoom).toHaveBeenCalledWith(ROOM_ID, HOSPITAL_A, { capacity: 3 });
+    expect(repo.updateRoom).toHaveBeenCalledWith(ROOM_ID, HOSPITAL_A, { capacity: 3 }, TX);
     expect(repo.softDeleteRoom).toHaveBeenCalledWith(ROOM_ID, HOSPITAL_A);
   });
 
