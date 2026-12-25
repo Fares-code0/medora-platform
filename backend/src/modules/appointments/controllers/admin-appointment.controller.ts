@@ -115,7 +115,7 @@ export class AdminAppointmentController {
     return this.oversight.reassignmentCandidates(user, appointmentId, query);
   }
 
-  /** API §5.10 — same specialty, live availability, both parties notified. */
+  /** API §5.10 — same specialty, live availability, the patient and the receiving doctor notified. */
   @HttpCode(HttpStatus.OK)
   @Post(':appointmentId/reassign')
   reassign(
