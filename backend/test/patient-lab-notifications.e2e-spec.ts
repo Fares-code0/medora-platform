@@ -99,7 +99,7 @@ function forUser(userId: string) {
 
 async function clearOwnEvents(): Promise<void> {
   // Only this suite's topics, so other files asserting on the outbox
-  // keep their rows (see notification-fanout's SPARED_TOPICS note).
+  // keep their rows (#461).
   await harness.prisma.domainEvent.deleteMany({
     where: {
       topic: { in: ['lab_order.completed', 'lab_order.critical_released', 'lab_result.critical'] },

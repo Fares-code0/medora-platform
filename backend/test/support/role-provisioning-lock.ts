@@ -51,8 +51,8 @@ function isConcurrentCatalogUpdate(error: unknown): boolean {
 
 /**
  * Runs an idempotent role statement (a template, `DROP OWNED BY`), retrying
- * only on a concurrent catalog update or a table dropped meanwhile. `inTransaction` wraps each attempt in a
- * savepoint, for callers that hold a transaction open around it.
+ * only on a concurrent catalog update or a table dropped meanwhile.
+ * `inTransaction` wraps each attempt in a savepoint, for callers that hold a transaction open around it.
  */
 export async function applyRoleStatement(
   client: Queryable,
@@ -80,8 +80,7 @@ export async function applyRoleStatement(
  * The template's `ALTER DEFAULT PRIVILEGES` gives the role a privilege on
  * every table (and sequence) the owner creates in `public` while it exists,
  * and other spec files create and drop such tables in the shared database.
- * Two races followed, both
- * reproduced beside a loop of owner `CREATE TABLE` / `DROP TABLE` (issue #257):
+ * Two races followed, both reproduced beside a loop of owner `CREATE TABLE` / `DROP TABLE` (issue #257):
  *
  * - a table created while `DROP OWNED BY` runs still read the old default
  *   privileges and commits a grant the statement's snapshot never saw, so
