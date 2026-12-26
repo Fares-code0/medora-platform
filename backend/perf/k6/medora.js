@@ -2,7 +2,7 @@
  * Medora load suite (RM M32.1 / M32.2) — k6.
  *
  *   k6 run -e BASE_URL=http://localhost:3200/api/v1 -e PERF_PASSWORD=… \
- *          -e PROFILE=smoke|load|stress|badge-herd  perf/k6/medora.js
+ *          -e PROFILE=smoke|load|stress|badge-herd|compare  perf/k6/medora.js
  *
  * It signs in the synthetic doctors `perf/dataset/generate.ts` creates
  * (`perf-doctor-NNN@perf.medora.test`) and drives the API the way the
@@ -21,7 +21,7 @@
  * |---|---|---|
  * | `BASE_URL` | `http://localhost:3200/api/v1` | The API under test — never production |
  * | `PERF_PASSWORD` | *(required)* | The synthetic doctors' password |
- * | `PROFILE` | `smoke` | `smoke`, `load`, `stress`, `badge-herd` |
+ * | `PROFILE` | `smoke` | `smoke`, `load`, `stress`, `badge-herd`, `compare` |
  * | `DOCTORS` | `40` | How many synthetic doctors to sign in |
  * | `VUS` | per profile | Readers (load / stress peak) |
  * | `DURATION` | per profile | e.g. `3m` |
@@ -84,6 +84,40 @@ const ENDPOINTS = [
   'patient-create',
   'login',
 ];
+
+/**
+ * The baseline comparison (perf/README.md): a fixed 65 requests/s, however
+ * fast the API answers, so two versions get the same work. The mix is the
+ * `load` profile's, with fewer list reads; one iteration is one request, and
+ * its content depends only on its number. 15 s of warm-up are tagged apart
+ * from the 60 s that count.
+ */
+function compareScenarios() {
+  const result = {};
+  for (const [phase, startTime, duration] of [
+    ['warmup', '0s', '15s'],
+    ['measure', '15s', '60s'],
+  ])
+    for (const [name, exec, rate, timeUnit, vus] of [
+      ['reads', 'compareRead', 507, '10s', 100],
+      ['dashboard', 'compareDashboard', 4, '5s', 10],
+      ['badge', 'compareBadge', 8, '1s', 20],
+      ['writes', 'compareWrite', 5, '1s', 20],
+      ['auth', 'compareLogin', 1, '2s', 4],
+    ])
+      result[`${name}_${phase}`] = {
+        executor: 'constant-arrival-rate',
+        exec,
+        rate,
+        timeUnit,
+        startTime,
+        duration,
+        preAllocatedVUs: vus,
+        maxVUs: vus,
+        tags: { phase },
+      };
+  return result;
+}
 
 /** Each profile's scenarios. Readers loop with think time; pollers poll. */
 function scenarios() {
@@ -171,6 +205,8 @@ function scenarios() {
       const d = duration || '3m';
       return { badge: herd(BADGE_CLIENTS, d) };
     }
+    case 'compare':
+      return compareScenarios();
     default:
       throw new Error(`Unknown PROFILE "${PROFILE}"`);
   }
@@ -185,7 +221,9 @@ function thresholds() {
   // Smoke proves the suite and the API work; its handful of samples are
   // mostly cold cache misses, so it gates on correctness only unless
   // STRICT=1. Every other profile gates on the roadmap's latency targets.
-  const latency = PROFILE !== 'smoke' || __ENV.STRICT === '1';
+  // `compare` is judged against the baseline, not against the budgets, which
+  // the `load` profile enforces.
+  const latency = !['smoke', 'compare'].includes(PROFILE) || __ENV.STRICT === '1';
   const result = {
     http_req_failed: [`rate<${MAX_ERROR_RATE}`],
     'http_req_failed{kind:setup}': ['rate<0.01'],
@@ -197,6 +235,11 @@ function thresholds() {
     ['write', WRITE_P95],
   ]) {
     result[`http_req_duration{kind:${kind}}`] = [latency ? `p(95)<${budget}` : 'p(95)<1000000000'];
+  }
+  if (PROFILE === 'compare') {
+    for (const kind of ['read', 'badge', 'write'])
+      result[`http_req_duration{kind:${kind},phase:measure}`] = ['p(95)<1000000000'];
+    result['http_reqs{phase:measure}'] = ['count>0'];
   }
   for (const endpoint of ENDPOINTS)
     result[`http_req_duration{endpoint:${endpoint}}`] = ['p(95)<1000000000'];
@@ -387,7 +430,21 @@ export function setup() {
     throw new Error('No synthetic doctor could sign in — is the dataset generated?');
   const auditorToken = signInAuditor();
   requireData(doctors, auditorToken);
+  if (PROFILE === 'compare') return { doctors, auditorToken, auditPages: auditPages(auditorToken) };
   return { doctors, auditorToken };
+}
+
+/** The first three audit pages, as paths: `compare` reads them out of order. */
+function auditPages(token) {
+  const pages = ['/audit-events?pageSize=50'];
+  while (pages.length < 3) {
+    const cursor = call('GET', pages[pages.length - 1], 'setup', 'setup', token).json(
+      'data.nextCursor',
+    );
+    if (!cursor) throw new Error('The audit log has fewer than three pages');
+    pages.push(`/audit-events?pageSize=50&cursor=${encodeURIComponent(cursor)}`);
+  }
+  return pages;
 }
 
 function doctorFor(data) {
@@ -500,24 +557,113 @@ export function writer(data) {
       read: (r) => r.status === 204,
     });
   } else {
-    check(
-      call('POST', '/patients', 'write', 'patient-create', t, {
-        fullName: 'Load Suite Patient',
-        dateOfBirth: '1990-01-01',
-        gender: 'female',
-        bloodType: 'A+',
-        phone: '+20 109 555 0000',
-        allergies: [],
-        chronicConditions: [],
-      }),
-      { registered: (r) => r.status === 201 },
-    );
+    registerPatient(t);
   }
+}
+
+function registerPatient(token) {
+  check(
+    call('POST', '/patients', 'write', 'patient-create', token, {
+      fullName: 'Load Suite Patient',
+      dateOfBirth: '1990-01-01',
+      gender: 'female',
+      bloodType: 'A+',
+      phone: '+20 109 555 0000',
+      allergies: [],
+      chronicConditions: [],
+    }),
+    { registered: (r) => r.status === 201 },
+  );
 }
 
 /** Sign-in under load: Argon2id is deliberately expensive. */
 export function signer() {
   signIn(doctorEmail(1 + Math.floor(Math.random() * DOCTORS)), 'auth');
+}
+
+/**
+ * The `compare` profile's requests. Request number i is the same request for
+ * both versions; `Math.random` appears nowhere below.
+ */
+const nth = (items, i) => items[i % items.length];
+
+/** One `reader` iteration's lists, in its order; a null path is a patient's profile. */
+const COMPARE_READS = [
+  ['patients', '/patients?page=1&pageSize=20'],
+  ['patients-search', '/patients?q=Haddad&pageSize=20'],
+  ['patient-profile', null],
+  ['appointments-list', '/appointments?view=list&page=1&pageSize=20'],
+  ['appointments-week', '/appointments?view=week'],
+  ['medical-records', '/medical-records?pageSize=20'],
+  ['lab-orders', '/lab-orders?pageSize=20'],
+  ['prescriptions', '/prescriptions?pageSize=20'],
+  ['notifications', '/notifications?pageSize=20'],
+  ['conversations', '/conversations?pageSize=20'],
+  ['formulary', '/medications?q=Am&pageSize=20'],
+  ['lab-catalogue', '/lab-tests/catalogue?pageSize=20'],
+];
+
+/** `reader`'s proportions: five times its lists, then three audit pages. */
+export function compareRead(data) {
+  const i = exec.scenario.iterationInTest;
+  const cycle = COMPARE_READS.length * 5 + data.auditPages.length;
+  const at = i % cycle;
+  const ok = { read: (r) => r.status === 200 };
+  if (at >= COMPARE_READS.length * 5) {
+    const page = data.auditPages[at - COMPARE_READS.length * 5];
+    check(call('GET', page, 'read', 'audit-events', data.auditorToken), ok);
+    return;
+  }
+  const doctor = nth(data.doctors, i);
+  const [endpoint, path] = nth(COMPARE_READS, at);
+  if (path !== null) {
+    check(call('GET', path, 'read', endpoint, doctor.token), ok);
+    return;
+  }
+  // The dataset's last doctor may have no patients: use the first doctor's.
+  const owner = doctor.patientIds.length > 0 ? doctor : data.doctors[0];
+  const id = nth(owner.patientIds, Math.floor(i / cycle));
+  check(call('GET', `/patients/${id}/profile`, 'read', endpoint, owner.token), ok);
+}
+
+export function compareDashboard(data) {
+  const doctor = nth(data.doctors, exec.scenario.iterationInTest);
+  check(call('GET', '/dashboard/doctor', 'read', 'dashboard', doctor.token), {
+    dashboard: (r) => r.status === 200,
+  });
+}
+
+export function compareBadge(data) {
+  const doctor = nth(data.doctors, exec.scenario.iterationInTest);
+  check(call('GET', '/notifications/badge-counts', 'badge', 'badge-counts', doctor.token), {
+    badge: (r) => r.status === 200,
+  });
+}
+
+/** `writer`'s proportions: of 20 writes, 10 messages, 8 notification reads, 2 patients. */
+export function compareWrite(data) {
+  const i = exec.scenario.iterationInTest;
+  const turn = Math.floor(i / 20);
+  const at = i % 20;
+  const doctor = nth(data.doctors, i + turn);
+  if (at % 2 === 0) {
+    const path = `/conversations/${doctor.threadId}/messages`;
+    check(
+      call('POST', path, 'write', 'message-send', doctor.token, { body: 'Load-suite message' }),
+      { sent: (r) => r.status === 201 },
+    );
+  } else if (at % 10 !== 9) {
+    const path = `/notifications/${nth(doctor.notificationIds, i)}/read`;
+    check(call('POST', path, 'write', 'notification-read', doctor.token), {
+      read: (r) => r.status === 204,
+    });
+  } else {
+    registerPatient(doctor.token);
+  }
+}
+
+export function compareLogin() {
+  signIn(doctorEmail(1 + (exec.scenario.iterationInTest % DOCTORS)), 'auth');
 }
 
 /** A readable table plus the raw JSON, under `RESULTS_DIR`. */
