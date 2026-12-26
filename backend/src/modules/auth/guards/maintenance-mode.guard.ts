@@ -69,9 +69,11 @@ const ADMIN_ROLE = 'admin';
  *
  * ## When the flag cannot be read
  *
- * The request is refused, 503. The environment default is "off", so falling
- * back to it would let everyone in while an administrator has the platform
- * closed.
+ * When the read fails, the request is refused, 503. The environment default is
+ * "off", so falling back to it would let everyone in while an administrator
+ * has the platform closed. That includes signing out, as a maintenance window
+ * does. A read that succeeds and finds no stored switch, or one that is not a
+ * boolean, still means the environment default (`PolicyService`).
  */
 @Injectable()
 export class MaintenanceModeGuard implements CanActivate {

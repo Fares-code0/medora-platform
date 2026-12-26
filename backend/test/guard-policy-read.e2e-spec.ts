@@ -43,6 +43,8 @@ let settings: PlatformSettingsLock | undefined;
 
 const PREFIX = '/api/v1';
 const BADGE = `${PREFIX}/notifications/badge-counts`;
+/** `@Authenticated @OutsideClinicalStanding`: the guard reads no standing, so nothing is handed over. */
+const SESSION = `${PREFIX}/auth/session`;
 const FORMULARY = `${PREFIX}/medications?q=Am&pageSize=20`;
 const PLATFORM_SETTINGS = `${PREFIX}/platform-settings`;
 
@@ -200,6 +202,66 @@ describe('the maintenance switch, from the stored row', () => {
 
     await maintenance(false);
     for (const token of [doctor, patient, reception]) await get(BADGE, token).expect(200);
+  });
+
+  it('closes a doctor’s route that needs no clinical standing', async () => {
+    await get(SESSION, doctor).expect(200);
+    await maintenance(true);
+    expect((await get(SESSION, doctor)).status).toBe(503);
+    failing = 'platform_settings';
+    expect((await get(SESSION, doctor)).status).toBe(503);
+  });
+
+  it('closes for a doctor with an earlier employment too: two rows, one switch', async () => {
+    const second = await harness.prisma.hospital.findFirstOrThrow({
+      where: { id: { not: hospitalId }, status: 'ACTIVE', deletedAt: null },
+      select: { id: true },
+    });
+    const extra = await harness.prisma.doctorEmployment.create({
+      data: {
+        doctorId,
+        hospitalId: second.id,
+        startedAt: new Date('2020-01-01T00:00:00Z'),
+        endedAt: new Date('2021-01-01T00:00:00Z'),
+      },
+      select: { id: true },
+    });
+    try {
+      await get(BADGE, doctor).expect(200);
+      await maintenance(true);
+      expect((await get(BADGE, doctor)).status).toBe(503);
+    } finally {
+      await harness.prisma.doctorEmployment.delete({ where: { id: extra.id } });
+    }
+  });
+
+  it('closes for a custom role derived from doctor', async () => {
+    const { roleId } = await harness.prisma.user.findUniqueOrThrow({ where: { id: userId } });
+    const custom = await harness.prisma.role.create({
+      data: { code: 'gp_custom_doctor', label: 'Guard policy spec', isSystem: false, baseRoleId: roleId, hospitalId },
+    });
+    try {
+      await harness.prisma.user.update({ where: { id: userId }, data: { roleId: custom.id } });
+      const token = await signIn('gp-doctor');
+      const reads = await readsOf(BADGE, token);
+      expect(reads.filter((text) => text.includes('platform_settings'))).toHaveLength(1);
+      await maintenance(true);
+      expect((await get(BADGE, token)).status).toBe(503);
+    } finally {
+      await harness.prisma.user.update({ where: { id: userId }, data: { roleId } });
+      await harness.prisma.role.delete({ where: { id: custom.id } });
+    }
+    doctor = await signIn('gp-doctor');
+  });
+
+  // Not a failed read: as before #175, the environment default (off) applies.
+  it('no stored switch, or one that is not a boolean, means the environment default', async () => {
+    const rest = { ...(generalBefore as Record<string, unknown>) };
+    delete rest['maintenanceMode'];
+    for (const value of [rest, { ...rest, maintenanceMode: 'true' }] as object[]) {
+      await harness.prisma.platformSetting.update({ where: { key: 'general' }, data: { value } });
+      for (const token of [doctor, patient]) await get(BADGE, token).expect(200);
+    }
   });
 });
 
