@@ -76,7 +76,8 @@ function panel(potassium: string): { analyte: string; value: string }[] {
   }).map(([analyte, value]) => ({ analyte, value }));
 }
 
-async function complete(patientId: string, potassium: string): Promise<void> {
+/** Returns the order's reference (`LAB-…`). */
+async function complete(patientId: string, potassium: string): Promise<string> {
   const order = await orderTest(harness, doctorToken, patientId);
   await toProcessing(harness, doctorToken, order.id);
   const response = await post(harness, doctorToken, `/${order.id}/results`, {
@@ -88,6 +89,7 @@ async function complete(patientId: string, potassium: string): Promise<void> {
     to: 'completed',
   });
   expect(completed.status).toBe(200);
+  return order.id;
 }
 
 function forUser(userId: string) {
@@ -174,7 +176,7 @@ afterAll(async () => {
 
 describe('ADR-050 — a linked patient is told a test completed, and nothing more', () => {
   it('notifies the patient of a normal completion with a lock-screen-safe title and no values', async () => {
-    await complete(linkedPatient, '4.2');
+    const reference = await complete(linkedPatient, '4.2');
     await drainAll();
 
     const mine = await forUser(patientUserId);
@@ -187,14 +189,14 @@ describe('ADR-050 — a linked patient is told a test completed, and nothing mor
       pinned: false,
     });
     expect(mine[0]?.labOrderId).not.toBeNull();
-    for (const value of ['4.2', '140', 'Potassium', 'Sodium']) {
-      expect(mine[0]?.body ?? '').not.toContain(value);
-    }
+    // The whole text, so nothing else can be in it. Looking for the values in
+    // it instead failed on an order numbered LAB-100140, sodium being 140 (#469).
+    expect(mine[0]?.body).toBe(`Order ${reference}`);
   });
 
   it('makes a critical completion indistinguishable from a normal one', async () => {
-    await complete(linkedPatient, '4.2');
-    await complete(linkedPatient, '7.2');
+    const normal = await complete(linkedPatient, '4.2');
+    const critical = await complete(linkedPatient, '7.2');
     await drainAll();
 
     const mine = await forUser(patientUserId);
@@ -208,8 +210,7 @@ describe('ADR-050 — a linked patient is told a test completed, and nothing mor
       pinned: n.pinned,
     });
     expect(shape(mine[0]!)).toEqual(shape(mine[1]!));
-    expect(mine[1]?.body ?? '').not.toContain('7.2');
-    expect(mine[1]?.body ?? '').not.toContain('Potassium');
+    expect(new Set(mine.map((n) => n.body))).toEqual(new Set([`Order ${normal}`, `Order ${critical}`]));
   });
 
   it('still pages the ordering doctor once for a critical value', async () => {
