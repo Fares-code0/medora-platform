@@ -3,7 +3,7 @@
  *
  * Each pair runs the baseline and the current version back to back, so their
  * p95 ratio (current / baseline) cancels most of the machine's speed. The
- * result per metric is the geometric mean of the ratios over all pairs.
+ * result per metric is the median of the ratios over all pairs.
  */
 
 export type Side = 'baseline' | 'current';
@@ -35,7 +35,10 @@ export interface MetricResult {
   readonly metric: Metric;
   readonly ratios: readonly number[];
   readonly ratio: number;
-  /** 95% confidence interval of the ratio (Student t on the log ratios). */
+  /**
+   * Second smallest and second largest ratio. With 8 pairs that is a 93%
+   * confidence interval of the median, whatever the distribution of the noise.
+   */
   readonly low: number;
   readonly high: number;
   readonly level: Level;
@@ -57,22 +60,24 @@ export function levelOf(ratio: number): Level {
   return ratio >= WARNING ? 'warning' : 'no slowdown';
 }
 
-/** Two-sided 95% Student t quantiles by degrees of freedom (1–11). */
-const T95 = [12.706, 4.303, 3.182, 2.776, 2.571, 2.447, 2.365, 2.306, 2.262, 2.228, 2.201];
-
+/**
+ * The median, so that a pair in which the runner stalled during one run
+ * cannot decide the result. The mean did not have that property: one such pair
+ * moved a commit compared with itself by 22% (#463).
+ */
 export function summarise(metric: Metric, ratios: readonly number[]): MetricResult {
-  const logs = ratios.map(Math.log);
-  const n = logs.length;
-  const mean = logs.reduce((sum, x) => sum + x, 0) / n;
-  const variance = logs.reduce((sum, x) => sum + (x - mean) ** 2, 0) / (n - 1);
-  const half = (T95[n - 2] ?? Number.NaN) * Math.sqrt(variance / n);
-  const ratio = Math.exp(mean);
+  const sorted = [...ratios].sort((a, b) => a - b);
+  const at = (index: number) => sorted[index] ?? Number.NaN;
+  const middle = (sorted.length - 1) / 2;
+  // Of an even number, the geometric midpoint of the middle two: swapping the
+  // versions then gives exactly the inverse.
+  const ratio = Math.sqrt(at(Math.floor(middle)) * at(Math.ceil(middle)));
   return {
     metric,
     ratios,
     ratio,
-    low: Math.exp(mean - half),
-    high: Math.exp(mean + half),
+    low: at(1),
+    high: at(sorted.length - 2),
     level: levelOf(ratio),
   };
 }

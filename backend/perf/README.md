@@ -196,10 +196,12 @@ keep up. It is **not** a forecast of a clinic's traffic, a capacity limit, or th
 slowdown that appears only near saturation can be missed: the `load` profile and its budgets remain
 the check for that.
 
-**The result** per metric (general reads, badge count) is the geometric mean of the 8 ratios of p95,
-current / baseline, with a 95% interval. The verdict takes the worse of the two metrics: from 1.10 a
-warning, from 1.20 a slowdown. A run with requests that were never sent, 1% or more failures, a
-missing pair or an unexpected request count is not valid, and is never repeated until it passes.
+**The result** per metric (general reads, badge count) is the **median** of the 8 ratios of p95,
+current / baseline, so a pair in which the runner stalled during one run cannot decide it. The second
+smallest and second largest ratio give a 93% interval. The verdict takes the worse of the two metrics:
+from 1.10 a warning, from 1.20 a slowdown. A run with requests that were never sent, 1% or more
+failures, a missing pair or an unexpected request count is not valid, and is never repeated until it
+passes.
 
 **Validating the method.** A manual run takes `comparison`: `self` (this commit against itself; must
 find nothing), `self-slowed` (every response of one side 40% slower, `compare/slow-down.ts`; must be
