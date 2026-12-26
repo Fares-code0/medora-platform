@@ -22,6 +22,13 @@
 #   dispatches a workflow that is already on the default branch, so a new
 #   or changed suite could otherwise never be exercised before it merges.
 #
+# After the load profile, the same runner compares this commit with the fixed
+# baseline of `backend/perf/compare/baseline.json`, to tell a slower Medora
+# from a slower runner. That comparison is REPORT-ONLY: its 20% rule never
+# fails the run (enabling that is the owner's decision). The budgets above
+# are enforced as before, and a failed security check on either version fails
+# the run. `backend/perf/README.md` describes it.
+#
 # Numbers from a shared GitHub runner are noisier than the dedicated
 # measurements in `backend/docs/PERFORMANCE.md` and are not comparable to
 # them; the run's value is catching a regression against its own history.
@@ -51,21 +58,28 @@ on:
         description: "Override the reader VUs; empty = the profile default"
         type: string
         default: ""
+      comparison:
+        description: "Baseline comparison. The self-* modes validate the method: this commit against itself, unchanged, slowed by 40%, or on a busy runner"
+        type: choice
+        options: [baseline, self, self-slowed, self-busy, "off"]
+        default: baseline
 
 permissions:
   contents: read
 
 concurrency:
   # One run per ref. A newer push to a pull request supersedes its older
-  # run; the nightly run on the default branch is never cancelled.
-  group: perf-${{ github.ref }}
+  # run; the nightly run on the default branch is never cancelled. Manual
+  # runs are independent: each has its own runner.
+  group: perf-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && format('-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   k6:
     name: k6 · smoke + ${{ inputs.profile || 'load' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 60, not 40: the baseline comparison adds about 30 minutes.
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: backend
@@ -235,6 +249,7 @@ jobs:
       # The budgets: reads p95 < 200 ms, badge p95 < 50 ms, writes p95 < 500 ms,
       # errors < 1 %. A breach exits non-zero and fails the workflow.
       - name: k6 ${{ inputs.profile || 'load' }}
+        id: load
         run: |
           docker run --rm --network host -u "$(id -u)" \
             -e PERF_PASSWORD -v "$PWD/perf/k6:/scripts:ro" -v "$RESULTS_DIR:/out" "$K6_IMAGE" \
@@ -246,6 +261,94 @@ jobs:
           PROFILE: ${{ inputs.profile || 'load' }}
           DURATION: ${{ inputs.duration }}
           VUS: ${{ inputs.vus }}
+
+      # ── Baseline comparison (report-only; backend/perf/README.md) ─────────
+      #
+      # It starts only when the load run above has finished, met or not, so it
+      # cannot change what the budgets measure. It uses two databases and two
+      # API processes of its own. `continue-on-error` is on every step except
+      # the security checks: those fail the run.
+      - name: Comparison · select the baseline
+        id: compare
+        if: >-
+          !cancelled() && (steps.load.outcome == 'success' || steps.load.outcome == 'failure')
+          && (inputs.profile || 'load') == 'load' && inputs.comparison != 'off'
+        continue-on-error: true
+        env:
+          MODE: ${{ inputs.comparison || 'baseline' }}
+        run: |
+          sha=$(jq -r .commit perf/compare/baseline.json)
+          [ "$MODE" = baseline ] || sha=$GITHUB_SHA
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::baseline.json needs a full commit SHA"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          {
+            echo "COMPARE_MODE=$MODE"
+            echo "BASELINE_SHA=$sha"
+            echo "CURRENT_SHA=$GITHUB_SHA"
+            echo "COMPARE_DIR=$RESULTS_DIR/comparison"
+            echo "BASELINE_DIR=$GITHUB_WORKSPACE/perf-baseline/backend"
+            echo "PERF_PG=postgresql://perf:perf@localhost:5432"
+            [ "$MODE" != self-slowed ] || echo "SLOW_FACTOR=1.4"
+          } >> "$GITHUB_ENV"
+          # The load run is over: its API must not take CPU from the comparison.
+          pkill -xf 'node dist/main.js'
+
+      - name: Comparison · check out the baseline
+        id: compare_checkout
+        if: "!cancelled() && steps.compare.outcome == 'success'"
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.compare.outputs.sha }}
+          path: perf-baseline
+          persist-credentials: false
+
+      # Each version installs its own lockfile, with the same Node.
+      - name: Comparison · build the baseline
+        id: compare_build
+        if: "!cancelled() && steps.compare_checkout.outcome == 'success'"
+        continue-on-error: true
+        working-directory: perf-baseline/backend
+        run: |
+          [ "$(git rev-parse HEAD)" = "$BASELINE_SHA" ]
+          npm ci
+          npm run build
+
+      - name: Comparison · prepare equal data and start both versions
+        id: compare_start
+        if: "!cancelled() && steps.compare_build.outcome == 'success'"
+        continue-on-error: true
+        run: |
+          perf/compare/sides.sh prepare
+          perf/compare/sides.sh start
+
+      - name: Comparison · verify the security of both versions
+        id: compare_verify
+        if: "!cancelled() && steps.compare_start.outcome == 'success'"
+        run: perf/compare/sides.sh verify
+
+      - name: Comparison · run the pairs
+        if: "!cancelled() && steps.compare_verify.outcome == 'success'"
+        continue-on-error: true
+        run: |
+          if [ "$COMPARE_MODE" = self-busy ]; then
+            for _ in 1 2; do (while :; do :; done) & done
+            trap 'kill $(jobs -p)' EXIT
+          fi
+          npx tsx perf/compare/run.ts pairs
+
+      - name: Comparison · verify the security of both versions again
+        if: "!cancelled() && steps.compare_verify.outcome == 'success'"
+        run: perf/compare/sides.sh verify
+
+      - name: Comparison · report
+        if: "!cancelled() && steps.compare.outcome != 'skipped'"
+        continue-on-error: true
+        env:
+          LOAD_OUTCOME: ${{ steps.load.outcome }}
+        run: |
+          perf/compare/sides.sh stop || true
+          npx tsx perf/compare/run.ts report | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Job summary
         if: always()

@@ -109,6 +109,7 @@ script, so no credential is a constant in the repository.
 | `load`       | 20 readers, 100 badge pollers @ 10–15 s, one dashboard poller per doctor @ 10–15 s, 5 writes/s, 0.5 sign-ins/s, 3 min | Errors and the roadmap's latency budgets                                                                |
 | `stress`     | Readers ramp 20 → 40 → 80 over 3 min, then hold for 1 min; the badge herd starts in lockstep; 10 writes/s             | The same: a breach marks the breaking point                                                             |
 | `badge-herd` | The herd alone                                                                                                        | Badge budget                                                                                            |
+| `compare`    | A fixed 65 requests/s, 15 s of warm-up and 60 s measured; the baseline comparison runs it                             | Errors only: it is judged against the baseline                                                          |
 
 Readers walk the doctor's day: patients (list, search, profile), appointments (list and week),
 records, lab orders, prescriptions, notifications, conversations, the formulary and the lab
@@ -152,3 +153,54 @@ context, so the budgets include the Row-Level Security cost. The job stops befor
 role is a superuser, has `BYPASSRLS` or owns a table, or if the context is not signed. Runs from
 before this change (to 2026-12-05) had neither, so their numbers are not comparable. The local
 recipe above runs the API as the owner; provision the role and the key the same way to compare.
+
+## Comparing with the baseline
+
+The budgets say whether a run was fast enough; a slow runner misses them too. So after the load
+profile the nightly runs a fixed older commit and the current one **on the same runner, in turn**,
+and reports how their p95 compare.
+
+**It is report-only.** A slowdown of 20% or more, or a comparison that is not valid, shows a warning
+and the run stays as the budgets left it. Making the 20% rule fail a run needs the acceptance criteria
+of the pull request that added it, and the owner's explicit approval. A failed **security check** on
+either version does fail the run.
+
+| Budgets | Comparison  | Meaning                                     |
+| ------- | ----------- | ------------------------------------------- |
+| Met     | No slowdown | Healthy                                     |
+| Met     | Slowdown    | Medora got slower                           |
+| Missed  | Slowdown    | Medora probably got slower                  |
+| Missed  | No slowdown | No large slowdown found: look at the runner |
+| Any     | Not valid   | No conclusion; the summary gives the reason |
+
+**The baseline** is the full commit SHA in [`compare/baseline.json`](compare/baseline.json). Nothing
+updates it: small slowdowns would each become the new normal. It changes only in an approved pull
+request that gives the reason and compares the old baseline with the new one. Reasons are that it no
+longer builds, that the workload or the dataset changed, or that a new level was accepted.
+
+**Equal conditions.** `compare/sides.sh` gives each version its own new database
+(`medora_perf_cmp_*`), Redis database and process, all on the same servers, with the same Node,
+settings and keys. Each version applies its own migrations, dependencies and dataset generator; the
+comparison stops if the row counts or their spread over the doctors differ (`compare/fingerprint.sql`).
+Both run as the restricted role with the signed tenant context, and `sides.sh verify` checks both
+before and after the load.
+
+**The work.** The `compare` profile of the one k6 script sends 65 requests/s whatever the answers
+take, so a slow version cannot get less work. Request number _n_ is the same request for both. There
+are 8 pairs; the first version of a pair alternates, and only one version is under load at a time.
+
+**65 requests/s** is the `load` profile's traffic with fewer list reads: 50.7 list, chart and audit
+reads, 0.8 dashboards, 8 badge polls, 5 writes and 0.5 sign-ins. It is about 80% of the lowest rate the
+`load` profile reached on the 4-CPU runners after #440 (82 requests/s), so a slow runner should still
+keep up. It is **not** a forecast of a clinic's traffic, a capacity limit, or the full load, and a
+slowdown that appears only near saturation can be missed: the `load` profile and its budgets remain
+the check for that.
+
+**The result** per metric (general reads, badge count) is the geometric mean of the 8 ratios of p95,
+current / baseline, with a 95% interval. The verdict takes the worse of the two metrics: from 1.10 a
+warning, from 1.20 a slowdown. A run with requests that were never sent, 1% or more failures, a
+missing pair or an unexpected request count is not valid, and is never repeated until it passes.
+
+**Validating the method.** A manual run takes `comparison`: `self` (this commit against itself; must
+find nothing), `self-slowed` (every response of one side 40% slower, `compare/slow-down.ts`; must be
+found) and `self-busy` (two CPU-bound loops beside both; must find nothing).

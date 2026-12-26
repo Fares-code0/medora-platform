@@ -1,0 +1,5 @@
+{
+  "commit": "344a7155fca346a62885c284e7bd90bdc2552862",
+  "approvedOn": "2026-12-26",
+  "reason": "Newest commit that met every latency budget on a GitHub runner with the restricted role and the signed tenant context (run 51544297299)."
+}
