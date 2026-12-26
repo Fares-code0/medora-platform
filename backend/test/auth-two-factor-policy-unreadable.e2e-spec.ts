@@ -1,3 +1,4 @@
+import { Secret, TOTP } from 'otpauth';
 import pg from 'pg';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -173,6 +174,35 @@ describe('nobody with a second factor is locked out', () => {
       expect(response.headers['set-cookie']).toBeUndefined();
       expect(await sessionsOf(email)).toBe(0);
     }
+  });
+
+  it.each(['doctor', 'admin'])('settings unreadable: an enrolled %s completes the sign-in, by code and by recovery code', async (code) => {
+    const email = await seedAccount('julian');
+    const { accessToken } = dataOf<{ accessToken: string }>(await signIn(email).expect(200));
+    const bearer = { Authorization: `Bearer ${accessToken}` };
+    const setup = await request(harness.server).post(`${PREFIX}/me/2fa/setup`).set(bearer).send({ password: PASSWORD });
+    const enrolment = dataOf<{ secret: string; recoveryCodes: string[] }>(setup);
+    const secret = Secret.fromBase32(enrolment.secret);
+    const currentCode = () => new TOTP({ algorithm: 'SHA1', digits: 6, period: 30, secret }).generate();
+    await request(harness.server).post(`${PREFIX}/me/2fa/enable`).set(bearer).send({ code: currentCode() });
+    if (code === 'admin') {
+      await harness.prisma.user.update({ where: { email }, data: { roleId: (await adminRole()).id } });
+    }
+    await harness.prisma.session.deleteMany({ where: { user: { email } } });
+
+    unreadable = true;
+    const challenge = async () => dataOf<{ otpToken: string }>(await signIn(email).expect(200)).otpToken;
+    const byCode = await request(harness.server)
+      .post(`${PREFIX}/auth/otp/verify`)
+      .send({ otpToken: await challenge(), code: currentCode() });
+    const byRecovery = await request(harness.server)
+      .post(`${PREFIX}/auth/otp/recovery`)
+      .send({ otpToken: await challenge(), recoveryCode: enrolment.recoveryCodes[0] });
+    for (const response of [byCode, byRecovery]) {
+      expect(response.status).toBe(200);
+      expect(dataOf<{ accessToken: string }>(response).accessToken).not.toBe('');
+    }
+    expect(await sessionsOf(email)).toBe(2);
   });
 
   it('settings unreadable: an administrator without one is refused as before', async () => {
