@@ -3,6 +3,8 @@ import { Injectable } from '@nestjs/common';
 import type { PlatformPolicySource, PolicyOverrides } from '../../config';
 import { PrismaService, runAsSystem } from '../database';
 
+import { POLICY_SLICES, type StoredPolicySlices, takePolicySlices } from './guard-policy-rows';
+
 /**
  * The database layer of M3.3's policy resolution (RM M24.6).
  *
@@ -39,27 +41,20 @@ import { PrismaService, runAsSystem } from '../database';
  * permission/session cache owns the invalidation story that a cached
  * security policy needs, and inventing one here would be a guess M24's
  * `PATCH` would have to honour.
+ *
+ * One read is not repeated (#175): when the authorization guard has just
+ * read the slices with a doctor's staffing, in this request, the maintenance
+ * guard's read takes those (`guard-policy-rows.ts`), once.
  */
 @Injectable()
 export class PrismaPlatformPolicySource implements PlatformPolicySource {
   constructor(private readonly prisma: PrismaService) {}
 
   async load(): Promise<PolicyOverrides> {
-    // Platform configuration, read on unauthenticated paths too (login, the
-    // maintenance guard): an explicit `system` read, never "no context"
-    // (platform_settings has Row-Level Security, ADR-053).
-    const rows = await runAsSystem(
-      async () =>
-        await this.prisma.db.platformSetting.findMany({
-          where: { key: { in: ['security', 'general', 'retention'] } },
-          select: { key: true, value: true },
-        }),
-    );
-
-    const stored = new Map(rows.map((row) => [row.key, asObject(row.value)] as const));
-    const security = stored.get('security') ?? {};
-    const general = stored.get('general') ?? {};
-    const retention = stored.get('retention') ?? {};
+    const stored = await (takePolicySlices() ?? this.read());
+    const security = asObject(stored['security']);
+    const general = asObject(stored['general']);
+    const retention = asObject(stored['retention']);
 
     // Built key by key, and every key omitted when the stored value is
     // not of the expected type. `exactOptionalPropertyTypes` makes the
@@ -77,6 +72,20 @@ export class PrismaPlatformPolicySource implements PlatformPolicySource {
       ...string(general, 'maintenanceMessage'),
       ...integer(retention, 'auditLogDays'),
     };
+  }
+
+  private async read(): Promise<StoredPolicySlices> {
+    // Platform configuration, read on unauthenticated paths too (login, the
+    // maintenance guard): an explicit `system` read, never "no context"
+    // (platform_settings has Row-Level Security, ADR-053).
+    const rows = await runAsSystem(
+      async () =>
+        await this.prisma.db.platformSetting.findMany({
+          where: { key: { in: [...POLICY_SLICES] } },
+          select: { key: true, value: true },
+        }),
+    );
+    return Object.fromEntries(rows.map((row) => [row.key, row.value]));
   }
 }
 

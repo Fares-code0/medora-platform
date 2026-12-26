@@ -50,12 +50,18 @@ export function shareDoctorStaffing(userId: string): void {
   void refreshInRequest(guardOf(userId), () => Promise.resolve(true));
 }
 
-/** Runs `read` (always) and, inside the guard, keeps its answer for the rest of it. */
+/**
+ * Runs `read` (always) and, inside the guard, keeps its answer for the rest of
+ * it. `read` is told whether the guard is asking, because only then does a
+ * policy read follow for it to answer as well (`guard-policy-rows.ts`).
+ */
 export function readDoctorStaffing(
   userId: string,
-  read: () => Promise<DoctorStaffing | null>,
+  read: (inGuard: boolean) => Promise<DoctorStaffing | null>,
 ): Promise<DoctorStaffing | null> {
-  return peekInRequest(guardOf(userId)) === undefined ? read() : refreshInRequest(keyOf(userId), read);
+  return peekInRequest(guardOf(userId)) === undefined
+    ? read(false)
+    : refreshInRequest(keyOf(userId), () => read(true));
 }
 
 /** The guard's own read, when it has just made one; `undefined` otherwise. */

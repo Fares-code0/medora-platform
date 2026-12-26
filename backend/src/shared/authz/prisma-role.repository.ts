@@ -26,6 +26,8 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../database';
+import { handOverPolicySlices, POLICY_SLICES, type StoredPolicySlices } from '../platform-policy/guard-policy-rows';
+import { Prisma } from '../../generated/prisma/client';
 import { type DoctorPracticeStatus, DoctorVerificationStatus } from '../../generated/prisma/enums';
 import type {
   PermissionOverrides,
@@ -53,6 +55,8 @@ interface DoctorStandingRow {
   readonly hospitalName: string | null;
   readonly hospitalStatus: string | null;
   readonly hospitalDeletedAt: Date | null;
+  /** Only when the guard asks: the policy slices, the same on every row. */
+  readonly policySlices?: StoredPolicySlices | null;
 }
 
 interface MatrixRow {
@@ -179,8 +183,21 @@ export class PrismaRoleRepository implements RoleRepository {
    * would compare unequal to `VERIFIED` / `ACTIVE` / `VACATION` and so fail
    * closed (restricted), never open; the standing e2e suites
    * would see every clinical doctor refused.
+   *
+   * In the guard it also returns the platform policy slices, which the
+   * maintenance guard needs next (`guard-policy-rows.ts`). The subquery is
+   * uncorrelated, so PostgreSQL runs it once, and `platform_settings` keeps
+   * its own Row-Level Security policies and signature check. If those rows
+   * cannot be read the statement fails and the request is refused. Sign-in
+   * asks outside the guard and does not read them, so it does not depend on
+   * them here.
    */
-  private async doctorStaffing(userId: string): Promise<DoctorStaffing | null> {
+  private async doctorStaffing(userId: string, withPolicy: boolean): Promise<DoctorStaffing | null> {
+    const policySlices = withPolicy
+      ? Prisma.sql`, (SELECT jsonb_object_agg(s.key, s.value)
+                 FROM platform_settings s
+                WHERE s.key IN (${Prisma.join([...POLICY_SLICES])})) AS "policySlices"`
+      : Prisma.empty;
     const rows = await this.prisma.$queryRaw<DoctorStandingRow[]>`
       SELECT d.deleted_at AS "deletedAt",
              upper(d.verification_status::text) AS "verificationStatus",
@@ -190,7 +207,7 @@ export class PrismaRoleRepository implements RoleRepository {
              e.hospital_id::text AS "hospitalId",
              h.name AS "hospitalName",
              h.status::text AS "hospitalStatus",
-             h.deleted_at AS "hospitalDeletedAt"
+             h.deleted_at AS "hospitalDeletedAt"${policySlices}
         FROM doctors d
         LEFT JOIN LATERAL (
           SELECT ended_at, hospital_id, started_at,
@@ -203,6 +220,7 @@ export class PrismaRoleRepository implements RoleRepository {
        ORDER BY e.started_at DESC`;
     const first = rows[0];
     if (first === undefined) return null;
+    if (withPolicy) handOverPolicySlices(first.policySlices ?? {});
     return {
       deletedAt: first.deletedAt,
       verificationStatus: first.verificationStatus,
@@ -223,7 +241,7 @@ export class PrismaRoleRepository implements RoleRepository {
   }
 
   private async doctorStanding(userId: string, hospitalId?: string): Promise<Standing> {
-    const doctor = await readDoctorStaffing(userId, () => this.doctorStaffing(userId));
+    const doctor = await readDoctorStaffing(userId, (inGuard) => this.doctorStaffing(userId, inGuard));
     if (doctor === null || doctor.deletedAt !== null) return 'restricted';
 
     const recent = doctor.employments.filter((employment) => employment.recent);

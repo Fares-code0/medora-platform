@@ -78,9 +78,11 @@ export class PolicyService {
   /**
    * The effective policy, or a throw when the database layer cannot be read.
    *
-   * For a destructive operator command (audit retention): falling back to
-   * the environment defaults is right for login, wrong for a drop — it would
-   * apply a window the administrator never set.
+   * For a destructive operator command (audit retention) and the maintenance
+   * guard: falling back to the environment defaults is right for login, wrong
+   * for a drop, where it would apply a window the administrator never set,
+   * and wrong for the guard, where it would reopen a platform the
+   * administrator closed.
    */
   async currentStrict(): Promise<PolicySettings> {
     return applyOverrides(this.defaults, await this.source.load(), this.logger);

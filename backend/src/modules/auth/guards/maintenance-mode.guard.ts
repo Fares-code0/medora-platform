@@ -1,11 +1,12 @@
-import { type CanActivate, type ExecutionContext, HttpStatus, Injectable } from '@nestjs/common';
+import { type CanActivate, type ExecutionContext, HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../../common/auth/authenticated-user';
 import { IS_PUBLIC_KEY } from '../../../common/auth/public.decorator';
 import { AppException } from '../../../common/errors/app.exception';
-import { PolicyService } from '../../../config';
+import { describeError } from '../../../common/logging/error-description';
+import { PolicyService, type PolicySettings } from '../../../config';
 
 /**
  * Shown when an administrator switched maintenance on without writing a
@@ -14,6 +15,9 @@ import { PolicyService } from '../../../config';
  * client nothing to display.
  */
 export const DEFAULT_MAINTENANCE_MESSAGE = 'Medora is undergoing maintenance. Please try again later.';
+
+/** Shown when the setting could not be read; says nothing about maintenance. */
+export const MAINTENANCE_UNKNOWN_MESSAGE = 'The service is temporarily unavailable. Please try again.';
 
 /** The role that keeps working through a maintenance window. */
 const ADMIN_ROLE = 'admin';
@@ -57,13 +61,22 @@ const ADMIN_ROLE = 'admin';
  * ## Cost
  *
  * The flag is read on each authenticated, non-administrator request.
- * `PolicyService.current()` is deliberately uncached (M3.3: caching a
- * policy needs M31's invalidation story), so this is one small read of
- * `platform_settings` per request — the price of a switch that takes
- * effect immediately on every instance. Caching it is M31's.
+ * The policy is deliberately uncached (M3.3: caching a policy needs M31's
+ * invalidation story), so this is one small read of `platform_settings` per
+ * request — the price of a switch that takes effect immediately on every
+ * instance. For a doctor the authorization guard's own statement has just
+ * read it (#175, `guard-policy-rows.ts`).
+ *
+ * ## When the flag cannot be read
+ *
+ * The request is refused, 503. The environment default is "off", so falling
+ * back to it would let everyone in while an administrator has the platform
+ * closed.
  */
 @Injectable()
 export class MaintenanceModeGuard implements CanActivate {
+  private readonly logger = new Logger(MaintenanceModeGuard.name);
+
   constructor(
     private readonly reflector: Reflector,
     private readonly policy: PolicyService,
@@ -81,7 +94,7 @@ export class MaintenanceModeGuard implements CanActivate {
     // has a principal here. Its absence is not ours to decide.
     if (request[AUTHENTICATED_USER]?.role === ADMIN_ROLE) return true;
 
-    const { maintenanceMode, maintenanceMessage } = await this.policy.current();
+    const { maintenanceMode, maintenanceMessage } = await this.policyOrRefuse();
     if (!maintenanceMode) return true;
 
     const message = maintenanceMessage.trim();
@@ -89,5 +102,17 @@ export class MaintenanceModeGuard implements CanActivate {
       message: message.length > 0 ? message : DEFAULT_MAINTENANCE_MESSAGE,
       code: 'service_unavailable',
     });
+  }
+
+  private async policyOrRefuse(): Promise<PolicySettings> {
+    try {
+      return await this.policy.currentStrict();
+    } catch (error) {
+      this.logger.error({ err: describeError(error) }, 'Maintenance setting unreadable; refusing the request');
+      throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+        message: MAINTENANCE_UNKNOWN_MESSAGE,
+        code: 'service_unavailable',
+      });
+    }
   }
 }
