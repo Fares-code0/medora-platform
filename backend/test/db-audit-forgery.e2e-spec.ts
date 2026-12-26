@@ -25,7 +25,7 @@ import type { TenantScope } from '../src/shared/database/tenant-context';
 import { CLUSTER_ROLE_LOCK_TIMEOUT_MS } from './support/cluster-role-window';
 import { contextStatement, installContextKey } from './support/context-key';
 import { closeThenDrop, createIsolatedDatabase } from './support/isolated-database';
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
 const ROLLBACK_414 = readFileSync(
@@ -219,8 +219,7 @@ afterAll(async () => {
   // The ledger is append-only even for the owner's tooling; the probe rows
   // (event_type db_audit_e2e.*) are left like any other audit history.
   await withRoleProvisioningLock(owner, async () => {
-    await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
-    await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    await dropTestRole(owner, ROLE);
   });
   await owner.end();
 });

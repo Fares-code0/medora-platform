@@ -33,6 +33,13 @@ import { type AuthHarness, createAuthHarness } from './support/auth-app';
  * reaching the handler and could not interleave deterministically.
  */
 
+/**
+ * This application's own connections. Every parallel file reads `roles`, and
+ * one of those queued on the lock used to pass for the call under test: the
+ * rows were then deleted before the call had read anything (#257).
+ */
+const APPLICATION = 'role-snapshot-spec';
+
 let harness: AuthHarness;
 let owner: Client;
 let repository: PlatformUserRepository;
@@ -69,15 +76,14 @@ async function raceRoleDeletion<T>(
 ): Promise<T> {
   await owner.query('BEGIN');
   await owner.query('LOCK TABLE public.roles IN ACCESS EXCLUSIVE MODE');
-  const ownerPid = (await owner.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]!.pid;
   const pending = read();
   pending.catch(() => undefined);
   try {
     const deadline = Date.now() + 20_000;
     for (;;) {
       const waiting = await harness.prisma.$queryRawUnsafe<{ n: number }[]>(
-        `SELECT count(*)::int AS n FROM pg_locks l
-          WHERE l.relation = 'public.roles'::regclass AND NOT l.granted AND l.pid <> ${String(ownerPid)}`,
+        `SELECT count(*)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+          WHERE l.relation = 'public.roles'::regclass AND NOT l.granted AND a.application_name = '${APPLICATION}'`,
       );
       if ((waiting[0]?.n ?? 0) > 0) break;
       if (Date.now() > deadline) throw new Error('the read never reached the roles lock');
@@ -94,6 +100,7 @@ async function raceRoleDeletion<T>(
 }
 
 beforeAll(async () => {
+  process.env['DATABASE_APPLICATION_NAME'] = APPLICATION;
   harness = await createAuthHarness('admin-users-role-snapshot');
   repository = harness.app.get(PlatformUserRepository);
   owner = new Client({ connectionString: process.env['DATABASE_URL'], options: '-c TimeZone=UTC' });

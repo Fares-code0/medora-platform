@@ -1,7 +1,12 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 
-import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
-import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  type DrainResult,
+  NotificationDispatchService,
+} from '../src/modules/notifications/services/notification-dispatch.service';
+import { OUTBOX, type OutboxMessage, type OutboxPort } from '../src/shared/outbox';
 
 import {
   type AuthHarness,
@@ -125,6 +130,7 @@ beforeAll(async () => {
   harness = await createAuthHarness('notify-fanout');
   dispatch = asJob(harness.app.get(NotificationDispatchService));
   outbox = harness.app.get<OutboxPort>(OUTBOX);
+  recordOwnEvents(outbox);
 
   doctorToken = await seedDoctor(harness, 'fanout-doctor');
   const patient = await seedPatient(harness, doctorToken);
@@ -147,48 +153,56 @@ beforeAll(async () => {
 }, 60_000);
 
 /**
- * Empties the outbox before each test — except the rows other suites
- * assert on.
+ * The outbox is one table for the whole run, and `drain()` claims its oldest
+ * pending events, whoever published them. Nothing else in the run drains it,
+ * so the other files leave a backlog that this suite's fresh event would sit
+ * behind.
  *
- * `drain()` claims the 100 **oldest** pending events (`claim`, `LIMIT`).
- * Nothing else in the run drains the outbox, so every suite that writes
- * clinical data leaves pending events behind, and a backlog over 100 puts
- * this suite's fresh event past the first claim: the critical-result test
- * then sees no notification. That is why this suite has always cleared
- * the queue, and why it still does.
- *
- * What it must not clear is a row another file is asserting on while it
- * runs. Two files read `domain_events`: `outbox-transactional` (topics
- * under `test.`) and `license-expiry` (`doctor.license_expiring`). A
- * table-wide delete removed their rows mid-test; those two topics are
- * spared. This suite's own licence-expiry rows carry its dedupe-key
- * prefix and are cleared by it. A new suite that asserts on
- * `domain_events` belongs in the spared list — `record-issue-queue`
- * (`medical_record.issue_reported`) is the third.
+ * This suite used to empty the table instead, sparing the topics other files
+ * were known to assert on. The list was never complete: it deleted the
+ * `appointment.rescheduled` row `booking-concurrency-lock-holder` was about to
+ * read (#461). So the suite now touches its own events only. Everything this
+ * application publishes is recorded by key as it is published; `drain` dates
+ * those events first and claims no more than there are.
  */
-const SPARED_TOPICS = { startsWith: 'test.' } as const;
-const LICENSE_TOPIC = 'doctor.license_expiring';
-const RECORD_ISSUE_TOPIC = 'medical_record.issue_reported';
+const ownKeys = new Set<string>();
 
-function clearOutbox() {
-  return harness.prisma.domainEvent.deleteMany({
-    where: {
-      OR: [
-        {
-          NOT: {
-            OR: [{ topic: SPARED_TOPICS }, { topic: LICENSE_TOPIC }, { topic: RECORD_ISSUE_TOPIC }],
-          },
-        },
-        { dedupeKey: { startsWith: 'license-expiry:fanout:' } },
-      ],
-    },
-  });
+function recordOwnEvents(port: OutboxPort): void {
+  const keyed = (message: OutboxMessage): OutboxMessage => {
+    const dedupeKey = message.dedupeKey ?? `fanout:${randomUUID()}`;
+    ownKeys.add(dedupeKey);
+    return { ...message, dedupeKey };
+  };
+  const publish = port.publish.bind(port);
+  const publishWithin = port.publishWithin.bind(port);
+  vi.spyOn(port, 'publish').mockImplementation((message) => publish(keyed(message)));
+  vi.spyOn(port, 'publishWithin').mockImplementation((tx, message) => publishWithin(tx, keyed(message)));
+}
+
+/** Moves this suite's pending events to the front, in their order, and drains that many. */
+async function drain(): Promise<DrainResult> {
+  const own = await frontOwnEvents();
+  // At least one: an event wrongly left pending must have the chance to be claimed again.
+  return dispatch.drain(Math.max(own, 1));
+}
+
+function frontOwnEvents(): Promise<number> {
+  return harness.prisma.$executeRaw`
+    UPDATE domain_events
+       SET created_at = created_at - interval '100 years'
+     WHERE status = 'pending'
+       AND created_at > now() - interval '50 years'
+       AND dedupe_key = ANY(${[...ownKeys]}::text[])`;
+}
+
+function clearOwnEvents() {
+  return harness.prisma.domainEvent.deleteMany({ where: { dedupeKey: { in: [...ownKeys] } } });
 }
 
 afterAll(async () => {
   if (harness === undefined) return;
 
-  await clearOutbox();
+  await clearOwnEvents();
   await destroyLabFixtures(harness, charts);
   await harness.reset();
   await harness.close();
@@ -196,7 +210,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await harness.prisma.db.notification.deleteMany({ where: { recipientId: doctorUserId } });
-  await clearOutbox();
+  await clearOwnEvents();
   await harness.prisma.db.notificationPreference.deleteMany({ where: { userId: doctorUserId } });
 });
 
@@ -204,7 +218,7 @@ describe('RM M19.2 verify — a critical lab result creates a pinned critical no
   it('pins it, marks it critical, and files it under laboratory', async () => {
     await enterCriticalPanel();
 
-    await dispatch.drain();
+    await drain();
 
     const mine = await notificationsFor(doctorUserId);
     expect(mine).toHaveLength(1);
@@ -225,7 +239,7 @@ describe('RM M19.2 verify — a critical lab result creates a pinned critical no
 
   it('deep-links the order and the patient by row id, and carries no values', async () => {
     const order = await enterCriticalPanel();
-    await dispatch.drain();
+    await drain();
 
     const [notification] = await notificationsFor(doctorUserId);
 
@@ -240,7 +254,7 @@ describe('RM M19.2 verify — a critical lab result creates a pinned critical no
 
   it('addresses the ordering doctor, taken from the order rather than the payload', async () => {
     const order = await enterCriticalPanel();
-    await dispatch.drain();
+    await drain();
 
     // Scoped by this suite's own order, not by category: another spec's
     // critical result is a different order for a different doctor, and
@@ -262,7 +276,7 @@ describe('RM M19.2 verify — a critical lab result creates a pinned critical no
     await toProcessing(harness, doctorToken, order.id);
     await post(harness, doctorToken, `/${order.id}/results`, { results: normalPanel() });
 
-    await dispatch.drain();
+    await drain();
 
     expect(await notificationsFor(doctorUserId)).toHaveLength(0);
   });
@@ -272,7 +286,9 @@ describe('the claim is the duplicate suppression', () => {
   it('creates one notification when two drains run concurrently', async () => {
     await enterCriticalPanel();
 
-    await Promise.all([dispatch.drain(), dispatch.drain()]);
+    // Both drains may claim every event of this suite, so they compete for each.
+    const own = await frontOwnEvents();
+    await Promise.all([dispatch.drain(own), dispatch.drain(own)]);
 
     // Whichever transaction locks the row first claims it; the other
     // walks past rather than blocking, which is what SKIP LOCKED buys.
@@ -283,8 +299,8 @@ describe('the claim is the duplicate suppression', () => {
   it('does not re-deliver an event a previous drain already claimed', async () => {
     await enterCriticalPanel();
 
-    await dispatch.drain();
-    await dispatch.drain();
+    await drain();
+    await drain();
 
     // A second notification would mean the event was claimed twice.
     // Counted on this suite's recipient, so a concurrent spec's event
@@ -321,7 +337,7 @@ describe('the licence-expiry warning (M30.2)', () => {
       }),
     );
 
-    await dispatch.drain();
+    await drain();
 
     const mine = await notificationsFor(doctorUserId);
     const warning = mine.find((row) => row.title === 'Practising licence expires soon');
@@ -346,7 +362,7 @@ describe('an event with no rule', () => {
       }),
     );
 
-    const drained = await dispatch.drain();
+    const drained = await drain();
 
     // At least this suite's event was claimed and dropped; other specs
     // contribute to the same drain under a parallel run, so only the
@@ -368,7 +384,7 @@ describe('an event with no rule', () => {
       }),
     );
 
-    await dispatch.drain();
+    await drain();
 
     // This suite's row, by its key: the prescriptions suites publish the
     // same topic under a parallel run, after this drain has finished.
@@ -394,7 +410,7 @@ describe('an event with no rule', () => {
       }),
     );
 
-    await dispatch.drain();
+    await drain();
 
     // The order is gone, so the audience resolves to nobody — silence
     // rather than a failure, because the event is still a true statement
@@ -445,7 +461,7 @@ describe('M19 exit gate — approving an appointment notifies, and only after co
       }),
     );
 
-    await dispatch.drain();
+    await drain();
 
     const received = await notificationsFor(patientUser.id);
     expect(received).toHaveLength(1);
@@ -482,7 +498,7 @@ describe('M19 exit gate — approving an appointment notifies, and only after co
       }),
     ).rejects.toThrow();
 
-    await dispatch.drain();
+    await drain();
 
     // Nothing was recorded, so nothing could be claimed — asserted on
     // the dedupe key this test wrote rather than on a global count.
@@ -500,7 +516,7 @@ describe('M19 exit gate — approving an appointment notifies, and only after co
       }),
     );
 
-    await dispatch.drain();
+    await drain();
 
     // ADR-030 links a record to an account where one exists; it does not
     // require one, so this is an ordinary outcome and not a failure.
@@ -531,7 +547,7 @@ describe('M19 exit gate — approving an appointment notifies, and only after co
 describe('preferences gate the channels, and the row records which rule did it', () => {
   it('writes one delivery row per channel', async () => {
     await enterCriticalPanel();
-    await dispatch.drain();
+    await drain();
 
     const [notification] = await notificationsFor(doctorUserId);
 
@@ -543,7 +559,7 @@ describe('preferences gate the channels, and the row records which rule did it',
 
   it('uses the column defaults for a user who never saved preferences', async () => {
     await enterCriticalPanel();
-    await dispatch.drain();
+    await drain();
 
     const [notification] = await notificationsFor(doctorUserId);
     const byChannel = new Map(
@@ -563,7 +579,7 @@ describe('preferences gate the channels, and the row records which rule did it',
     });
 
     await enterCriticalPanel();
-    await dispatch.drain();
+    await drain();
 
     const [notification] = await notificationsFor(doctorUserId);
 
@@ -586,7 +602,7 @@ describe('preferences gate the channels, and the row records which rule did it',
     });
 
     await enterCriticalPanel();
-    await dispatch.drain();
+    await drain();
 
     const [notification] = await notificationsFor(doctorUserId);
     const email = notification?.deliveries.find((delivery) => delivery.channel === 'EMAIL');

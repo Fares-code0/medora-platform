@@ -34,7 +34,7 @@ import { join } from 'node:path';
 import { Client, Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import { contextStatement } from './support/context-key';
 import type { TenantScope } from '../src/shared/database/tenant-context';
 
@@ -383,8 +383,7 @@ afterAll(async () => {
   await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [users]);
   await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[ids.hospitalA, ids.hospitalB, ids.hospitalC]]);
   await withRoleProvisioningLock(owner, async () => {
-    await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
-    await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    await dropTestRole(owner, ROLE);
   });
   await owner.end();
 });
