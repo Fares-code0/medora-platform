@@ -145,6 +145,23 @@ describe('PolicyService (RM M3.3)', () => {
     expect(policy.accessTtlSeconds).toBe(900);
   });
 
+  describe('twoFactorRequirement (#468)', () => {
+    it('answers what is stored, and the environment default when nothing is', async () => {
+      expect(await buildService(sourceReturning({ twoFactorRequired: true })).twoFactorRequirement()).toBe(true);
+      expect(await buildService(sourceReturning({ twoFactorRequired: false })).twoFactorRequirement()).toBe(false);
+      expect(await buildService(sourceReturning({})).twoFactorRequirement()).toBe(false);
+    });
+
+    it('throws when the source fails or the stored value is malformed; current() still falls back', async () => {
+      const failing = buildService({ load: () => Promise.reject(new Error('connection refused')) });
+      const malformed = buildService(sourceReturning({ twoFactorRequiredMalformed: true }));
+      for (const service of [failing, malformed]) {
+        await expect(service.twoFactorRequirement()).rejects.toThrow();
+        expect((await service.current()).twoFactorRequired).toBe(false);
+      }
+    });
+  });
+
   it('exposes the environment layer on its own', async () => {
     const service = buildService(sourceReturning({ loginAttemptLimit: 3 }));
 

@@ -30,7 +30,9 @@ import { PrismaService, runAsSystem } from '../database';
  * of the wrong type, contributes nothing rather than an override that
  * `PolicyService` would then have to reject a second time. Both layers
  * are deliberate; this one keeps the log quiet for the ordinary case of
- * a slice that simply has not been created yet.
+ * a slice that simply has not been created yet. A malformed two-factor
+ * requirement is the one it reports, because sign-in must not mistake it for
+ * "never set" (#468).
  *
  * ## No cache
  *
@@ -69,6 +71,9 @@ export class PrismaPlatformPolicySource implements PlatformPolicySource {
     // longer route.
     return {
       ...boolean(security, 'twoFactorRequired'),
+      ...('twoFactorRequired' in security && typeof security['twoFactorRequired'] !== 'boolean'
+        ? { twoFactorRequiredMalformed: true as const }
+        : {}),
       ...integer(security, 'passwordExpiryDays'),
       ...integer(security, 'sessionTimeoutMinutes'),
       ...integer(security, 'loginAttemptLimit'),

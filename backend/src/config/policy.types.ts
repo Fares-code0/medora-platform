@@ -98,6 +98,12 @@ export type PolicySettings = z.infer<typeof policySchema>;
  */
 export type PolicyOverrides = {
   readonly [K in keyof PolicySettings]?: PolicySettings[K] | undefined;
+} & {
+  /**
+   * A two-factor requirement is stored, but not as true or false. Sign-in must
+   * not take that for "never set" (`PolicyService.twoFactorRequirement`).
+   */
+  readonly twoFactorRequiredMalformed?: true;
 };
 
 /**
