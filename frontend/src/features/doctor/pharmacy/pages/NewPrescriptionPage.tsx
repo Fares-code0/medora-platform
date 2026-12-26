@@ -45,6 +45,7 @@ import type { Formulary } from '../model/catalogue';
 import { CURRENT_PRESCRIPTION_STATUSES } from '../model/prescription-service';
 import {
   isCompleted,
+  isSafetyRefusal,
   subjectKey,
   type CurrentMedication,
   type SafetyCheckRunner,
@@ -256,6 +257,12 @@ function AuthoringFlow({
     safetySource: prescriptionService.capabilities.safetySource,
   });
 
+  /** The flow as it is when a signature is answered, not when it was sent. */
+  const latestFlow = useRef(flow);
+  useEffect(() => {
+    latestFlow.current = flow;
+  }, [flow]);
+
   const selectedPatientId = flow.draft.patient?.id ?? null;
   useEffect(() => {
     setPatientId(selectedPatientId);
@@ -333,6 +340,11 @@ function AuthoringFlow({
                 : 'Nothing was issued. Please try again.',
             ),
           });
+          // The server's screen disagreed, so any verdict or screen from before
+          // its answer is out of date and the screen runs again (#439). After an
+          // edit there is neither: signing already waits for a new screen.
+          const { safetyPhase, runCheck } = latestFlow.current;
+          if (isSafetyRefusal(error) && safetyPhase !== 'idle') runCheck();
         },
       });
     },

@@ -509,6 +509,28 @@ export function reasonRequired(verdict: CompletedSafetyVerdict): boolean {
   );
 }
 
+/* ── Refusals at signing ────────────────────────────────────────── */
+
+/**
+ * The 409s the server answers when its own screen, re-run inside the signing
+ * transaction (API §7.7), does not clear the prescription. Each one means the
+ * verdict on the page is out of date (#439).
+ */
+const SAFETY_REFUSAL_CODES: ReadonlySet<string> = new Set([
+  'allergy_conflict',
+  'acknowledgment_required',
+  'safety_check_unavailable',
+]);
+
+export function isSafetyRefusal(error: unknown): boolean {
+  return (
+    isApiError(error) &&
+    error.kind === 'conflict' &&
+    error.code !== undefined &&
+    SAFETY_REFUSAL_CODES.has(error.code)
+  );
+}
+
 /* ── Signability — the unforgeable part ─────────────────────────── */
 
 /**
