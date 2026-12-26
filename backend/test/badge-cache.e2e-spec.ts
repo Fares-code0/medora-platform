@@ -201,6 +201,9 @@ describe('every notification writer invalidates the badge', () => {
         topic: 'doctor.license_expiring',
         payload: { doctorId: doctor.id, expiresOn: '2027-01-01' },
         dedupeKey: `badge-cache:${doctor.id}:${String(Date.now())}`,
+        // First in the queue: a drain claims the oldest event first, and behind
+        // the other files' pending events this one was not reached in time.
+        createdAt: new Date(0),
       },
     });
     const dispatch = asJob(harness.app.get(NotificationDispatchService));
@@ -209,7 +212,8 @@ describe('every notification writer invalidates the badge', () => {
         where: { recipientId: alice.userId },
       });
       if (written > 0) break;
-      await dispatch.drain();
+      // One event per pass: a full batch goes on into the other files' events.
+      await dispatch.drain(1);
     }
 
     expect((await badges(alice)).notifications).toBe(1);
