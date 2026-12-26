@@ -2,6 +2,7 @@ import { type CanActivate, type ExecutionContext, HttpStatus, Injectable, Logger
 import { Reflector } from '@nestjs/core';
 import type { Request } from 'express';
 
+import { ALLOW_ENDED_SESSION_KEY } from '../../../common/auth/allow-ended-session.decorator';
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../../common/auth/authenticated-user';
 import { IS_PUBLIC_KEY } from '../../../common/auth/public.decorator';
 import { AppException } from '../../../common/errors/app.exception';
@@ -71,9 +72,15 @@ const ADMIN_ROLE = 'admin';
  *
  * When the read fails, the request is refused, 503. The environment default is
  * "off", so falling back to it would let everyone in while an administrator
- * has the platform closed. That includes signing out, as a maintenance window
- * does. A read that succeeds and finds no stored switch, or one that is not a
- * boolean, still means the environment default (`PolicyService`).
+ * has the platform closed. A read that succeeds and finds no stored switch, or
+ * one that is not a boolean, still means the environment default
+ * (`PolicyService`).
+ *
+ * Signing out is the exception (owner decision, 2026-12-26): when the read
+ * fails, the `@AllowEndedSession()` route, `POST /auth/logout`, goes ahead.
+ * Refusing it would leave the session open, and all it can do is end the
+ * caller's own; `AccessTokenGuard` has already checked whose it is. A
+ * maintenance window that was read still refuses it.
  */
 @Injectable()
 export class MaintenanceModeGuard implements CanActivate {
@@ -96,20 +103,24 @@ export class MaintenanceModeGuard implements CanActivate {
     // has a principal here. Its absence is not ours to decide.
     if (request[AUTHENTICATED_USER]?.role === ADMIN_ROLE) return true;
 
-    const { maintenanceMode, maintenanceMessage } = await this.policyOrRefuse();
-    if (!maintenanceMode) return true;
+    const policy = await this.policyOrRefuse(context);
+    if (policy === 'signing-out' || !policy.maintenanceMode) return true;
 
-    const message = maintenanceMessage.trim();
+    const message = policy.maintenanceMessage.trim();
     throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
       message: message.length > 0 ? message : DEFAULT_MAINTENANCE_MESSAGE,
       code: 'service_unavailable',
     });
   }
 
-  private async policyOrRefuse(): Promise<PolicySettings> {
+  private async policyOrRefuse(context: ExecutionContext): Promise<PolicySettings | 'signing-out'> {
     try {
       return await this.policy.currentStrict();
     } catch (error) {
+      if (this.reflector.get<boolean | undefined>(ALLOW_ENDED_SESSION_KEY, context.getHandler()) === true) {
+        this.logger.error({ err: describeError(error) }, 'Maintenance setting unreadable; allowing the sign-out');
+        return 'signing-out';
+      }
       this.logger.error({ err: describeError(error) }, 'Maintenance setting unreadable; refusing the request');
       throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
         message: MAINTENANCE_UNKNOWN_MESSAGE,

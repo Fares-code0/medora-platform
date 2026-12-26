@@ -354,6 +354,53 @@ describe('when a security read fails, the request is refused', () => {
     await signIn('gp-doctor');
   });
 
+  describe('signing out', () => {
+    const LOGOUT = `${PREFIX}/auth/logout`;
+    const liveSessions = (id: string) => harness.prisma.session.count({ where: { id, revokedAt: null } });
+    const sessionOf = async (token: string) =>
+      (await harness.app.get(AccessTokenService).verify(token))?.sessionId ?? '';
+    const signOut = (token: string) =>
+      request(harness.server).post(LOGOUT).set({ Authorization: `Bearer ${token}` });
+
+    it.each(['gp-doctor', 'gp-patient', 'gp-reception'])(
+      'settings unreadable: %s can end their session, and only that one',
+      async (local) => {
+        const token = await signIn(local);
+        const other = await signIn(local);
+        const id = await sessionOf(token);
+        expect(await liveSessions(id)).toBe(1);
+
+        failing = 'platform_settings';
+        const answer = await signOut(token);
+        expect(answer.status).toBe(204);
+        expect(String(answer.headers['set-cookie'])).toMatch(/medora[^;]*=;.*(Expires=Thu, 01 Jan 1970|Max-Age=0)/i);
+        // Nothing else opens: the same account's other session is still refused.
+        expect((await get(SESSION, other)).status).toBe(503);
+        expect((await request(harness.server).post(`${PREFIX}/me/sessions/revoke-others`).set({ Authorization: `Bearer ${other}` })).status).toBe(503);
+
+        failing = null;
+        expect(await liveSessions(id)).toBe(0);
+        expect((await get(SESSION, token)).status).toBe(401);
+        await get(SESSION, other).expect(200);
+      },
+    );
+
+    it('settings unreadable: a forged token and no token are still refused', async () => {
+      failing = 'platform_settings';
+      expect((await signOut(`${doctor.slice(0, -4)}AAAA`)).status).toBe(401);
+      expect((await request(harness.server).post(LOGOUT)).status).toBe(401);
+    });
+
+    it('a maintenance window that was read still refuses it, and the session stays', async () => {
+      const token = await signIn('gp-doctor');
+      await maintenance(true, 'Back at 02:00 UTC');
+      const refused = await signOut(token);
+      expect(refused.status).toBe(503);
+      expect(errorBody(refused).message).toBe('Back at 02:00 UTC');
+      expect(await liveSessions(await sessionOf(token))).toBe(1);
+    });
+  });
+
   it.each(['doctor_employments', 'sessions'])('%s unreadable: the doctor is refused', async (table) => {
     failing = table;
     expect((await get(BADGE, doctor)).status).toBe(500);
