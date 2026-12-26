@@ -349,9 +349,13 @@ describe('when a security read fails, the request is refused', () => {
     for (const token of [doctor, patient, reception]) await get(BADGE, token).expect(200);
   });
 
-  it('settings unreadable: sign-in still answers, as it does today', async () => {
+  it('settings unreadable: an administrator with a second factor still gets the code step', async () => {
     failing = 'platform_settings';
-    await signIn('gp-doctor');
+    const response = await request(harness.server)
+      .post(`${PREFIX}/auth/login`)
+      .send({ email: testEmail('gp-admin'), password: PASSWORD, rememberMe: false });
+    expect(response.status).toBe(200);
+    expect(dataOf<{ requiresOtp: boolean }>(response).requiresOtp).toBe(true);
   });
 
   describe('signing out', () => {
