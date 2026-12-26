@@ -1,8 +1,10 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DomainEventRepository } from '../src/modules/notifications/repositories/domain-event.repository';
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
 import { OUTBOX, type OutboxPort } from '../src/shared/outbox';
 
+import { recordPublishedKeys } from './support/own-outbox-events';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -125,6 +127,8 @@ beforeAll(async () => {
   harness = await createAuthHarness('notify-fanout');
   dispatch = asJob(harness.app.get(NotificationDispatchService));
   outbox = harness.app.get<OutboxPort>(OUTBOX);
+  ownKeys = recordPublishedKeys(outbox);
+  claimOwnEventsOnly(harness.app.get(DomainEventRepository));
 
   doctorToken = await seedDoctor(harness, 'fanout-doctor');
   const patient = await seedPatient(harness, doctorToken);
@@ -147,48 +151,43 @@ beforeAll(async () => {
 }, 60_000);
 
 /**
- * Empties the outbox before each test — except the rows other suites
- * assert on.
+ * The outbox is one table for the whole run, and `drain()` claims its oldest
+ * pending events, whoever published them. The other files leave a backlog
+ * that this suite's fresh event would sit behind.
  *
- * `drain()` claims the 100 **oldest** pending events (`claim`, `LIMIT`).
- * Nothing else in the run drains the outbox, so every suite that writes
- * clinical data leaves pending events behind, and a backlog over 100 puts
- * this suite's fresh event past the first claim: the critical-result test
- * then sees no notification. That is why this suite has always cleared
- * the queue, and why it still does.
- *
- * What it must not clear is a row another file is asserting on while it
- * runs. Two files read `domain_events`: `outbox-transactional` (topics
- * under `test.`) and `license-expiry` (`doctor.license_expiring`). A
- * table-wide delete removed their rows mid-test; those two topics are
- * spared. This suite's own licence-expiry rows carry its dedupe-key
- * prefix and are cleared by it. A new suite that asserts on
- * `domain_events` belongs in the spared list — `record-issue-queue`
- * (`medical_record.issue_reported`) is the third.
+ * This suite used to empty the table instead, sparing the topics other files
+ * were known to assert on. The list was never complete: it deleted the
+ * `appointment.rescheduled` row `booking-concurrency-lock-holder` was about to
+ * read (#461). So every event this application publishes is recorded by key,
+ * only those are ever deleted, and `claimOwnEventsOnly` passes everybody
+ * else's to the claim as already tried. The claim itself is the real one, and
+ * a drain sees what it saw when the table had been emptied.
  */
-const SPARED_TOPICS = { startsWith: 'test.' } as const;
-const LICENSE_TOPIC = 'doctor.license_expiring';
-const RECORD_ISSUE_TOPIC = 'medical_record.issue_reported';
+let ownKeys: ReadonlySet<string> = new Set();
 
-function clearOutbox() {
-  return harness.prisma.domainEvent.deleteMany({
-    where: {
-      OR: [
-        {
-          NOT: {
-            OR: [{ topic: SPARED_TOPICS }, { topic: LICENSE_TOPIC }, { topic: RECORD_ISSUE_TOPIC }],
-          },
-        },
-        { dedupeKey: { startsWith: 'license-expiry:fanout:' } },
-      ],
-    },
+/**
+ * An event another file publishes between the two statements can still be
+ * claimed, but only once none of this suite's is left: a claim takes the
+ * least tried first, then the oldest.
+ */
+function claimOwnEventsOnly(events: DomainEventRepository): void {
+  const claimNext = events.claimNext.bind(events);
+  vi.spyOn(events, 'claimNext').mockImplementation(async (exclude, ...rest) => {
+    const foreign = await harness.prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM domain_events
+       WHERE status = 'pending' AND (dedupe_key = ANY(${[...ownKeys]}::text[])) IS NOT TRUE`;
+    return claimNext([...exclude, ...foreign.map(({ id }) => id)], ...rest);
   });
+}
+
+function clearOwnEvents() {
+  return harness.prisma.domainEvent.deleteMany({ where: { dedupeKey: { in: [...ownKeys] } } });
 }
 
 afterAll(async () => {
   if (harness === undefined) return;
 
-  await clearOutbox();
+  await clearOwnEvents();
   await destroyLabFixtures(harness, charts);
   await harness.reset();
   await harness.close();
@@ -196,7 +195,7 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await harness.prisma.db.notification.deleteMany({ where: { recipientId: doctorUserId } });
-  await clearOutbox();
+  await clearOwnEvents();
   await harness.prisma.db.notificationPreference.deleteMany({ where: { userId: doctorUserId } });
 });
 

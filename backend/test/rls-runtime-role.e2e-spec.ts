@@ -31,7 +31,7 @@ import { resetEnvForTesting } from '../src/config/env';
 
 import { type ClusterRoleWindow, openClusterRoleWindow } from './support/cluster-role-window';
 import { createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import { contextStatement } from './support/context-key';
 import type { TenantScope } from '../src/shared/database/tenant-context';
 
@@ -183,8 +183,7 @@ afterAll(async () => {
   // F-16: the LOGIN role this suite provisioned does not outlive it.
   // `DROP OWNED` removes its grants in this database first (it owns nothing).
   await withRoleProvisioningLock(owner, async () => {
-    await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
-    await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    await dropTestRole(owner, ROLE);
   });
   await owner.end();
 });

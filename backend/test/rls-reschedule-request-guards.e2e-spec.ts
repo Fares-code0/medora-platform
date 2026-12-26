@@ -21,7 +21,7 @@ import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { contextStatement, installContextKey } from './support/context-key';
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import { RESCHEDULE_REQUEST_EXPIRED_REASON } from '../src/modules/appointments/services/patient-appointment.policy';
 import type { TenantScope } from '../src/shared/database';
 
@@ -269,8 +269,7 @@ afterAll(async () => {
   await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[id.docUser, id.patientUser, id.otherUser]]);
   await owner.query('DELETE FROM hospitals WHERE id = $1', [id.hospital]);
   await withRoleProvisioningLock(owner, async () => {
-    await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
-    await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    await dropTestRole(owner, ROLE);
   });
   await owner.end();
 });

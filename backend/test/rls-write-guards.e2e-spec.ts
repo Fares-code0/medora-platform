@@ -26,7 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { bypassReasons, ROLE_FACTS_SQL, type RoleFacts } from '../src/shared/database/runtime-role.check';
 
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import { contextStatement } from './support/context-key';
 import type { TenantScope } from '../src/shared/database/tenant-context';
 
@@ -256,59 +256,9 @@ afterAll(async () => {
   await owner.query('DELETE FROM patients WHERE id = $1', [ids.patientA]);
   await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [[ids.doctorUserA, ids.doctorUserB, ids.adminX, ids.adminY, ids.patientUserA]]);
   await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[ids.hospitalA, ids.hospitalB]]);
-  await withRoleProvisioningLock(owner, dropRuntimeRole);
+  await withRoleProvisioningLock(owner, () => dropTestRole(owner, ROLE));
   await owner.end();
 });
-
-/**
- * Drops the runtime role, raising every failure.
- *
- * The template's `ALTER DEFAULT PRIVILEGES` gives the role a privilege on
- * every table (and sequence) the owner creates in `public` while it exists,
- * and other spec files create and drop such tables in the shared database
- * (`db-legacy-import-dry-run`'s `lid_probe`). Two races followed, both
- * reproduced beside a loop of owner `CREATE TABLE` / `DROP TABLE` (issue #257):
- *
- * - a table created while `DROP OWNED BY` runs still read the old default
- *   privileges and commits a grant the statement's snapshot never saw, so
- *   `DROP ROLE` fails with 2BP01 ("cannot be dropped because some objects
- *   depend on it"). The default privileges are therefore revoked first, in a
- *   statement of their own: once it has committed, a new table grants the
- *   role nothing;
- * - a table dropped between `DROP OWNED BY`'s catalogue scan and its REVOKE
- *   fails the whole statement with XX000 `cache lookup failed for relation
- *   <oid>`, revoking nothing. That error used to be ignored, and `DROP ROLE`
- *   then failed on every grant still in place (2BP01). The statements are
- *   idempotent, so that one error is retried, a bounded number of times,
- *   as is a 2BP01 from a table created in the instant before the revoke
- *   committed; anything else is raised.
- */
-async function dropRuntimeRole(): Promise<void> {
-  const attempts = 5;
-  for (let attempt = 1; ; attempt += 1) {
-    try {
-      // Absent only when provisioning failed before creating it; that failure is reported by beforeAll.
-      const exists = await owner.query<{ e: boolean }>('SELECT to_regrole($1) IS NOT NULL AS e', [ROLE]);
-      if (exists.rows[0]?.e !== true) return;
-      await applyRoleStatement(
-        owner,
-        `ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA public REVOKE ALL ON TABLES FROM ${ROLE};
-         ALTER DEFAULT PRIVILEGES FOR ROLE CURRENT_USER IN SCHEMA public REVOKE ALL ON SEQUENCES FROM ${ROLE};`,
-      );
-      await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`);
-      await owner.query(`DROP ROLE ${ROLE}`);
-      return;
-    } catch (error) {
-      const { code, message } = error as { code?: string; message?: string };
-      const droppedConcurrently = code === 'XX000' && /^cache lookup failed for relation /.test(message ?? '');
-      // A table whose CREATE read the default privileges before the revoke committed, and that
-      // committed after DROP OWNED BY's scan, still holds a grant: DROP OWNED BY again removes it.
-      const grantedConcurrently = code === '2BP01';
-      if (!(droppedConcurrently || grantedConcurrently) || attempt >= attempts) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 50 * attempt));
-    }
-  }
-}
 
 describe('read-only controlled access never writes a child clinical row (F-03)', () => {
   const granted = () => ({ scope: 'hospital', hospitalId: ids.hospitalB, userId: ids.doctorUserB });

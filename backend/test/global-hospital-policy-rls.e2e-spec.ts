@@ -35,7 +35,7 @@ import { categoryOf, ceilingFor, type RoleCategory } from '../src/shared/authz/a
 import type { TenantScope } from '../src/shared/database/tenant-context';
 
 import { closeThenDrop, createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import { contextStatement, installContextKey } from './support/context-key';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
@@ -339,8 +339,7 @@ afterAll(async () => {
   ]);
   await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[ids.hospitalA, ids.hospitalB]]);
   await withRoleProvisioningLock(owner, async () => {
-    await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
-    await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    await dropTestRole(owner, ROLE);
   });
   await owner.end();
 });
