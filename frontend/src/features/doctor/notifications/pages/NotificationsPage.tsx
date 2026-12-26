@@ -36,6 +36,7 @@ import {
 } from '@/components/ui';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useSearchBox } from '@/hooks/useSearchBox';
 import { useT, type MessageKey, type PluralMessageKey } from '@/i18n';
 import { routes } from '@/routes';
 import { pageSlice } from '@/utils/pagination';
@@ -155,8 +156,11 @@ export function NotificationsPage() {
   const deleteMutation = useDeleteNotificationsMutation();
   const archiveReadMutation = useArchiveAllReadMutation();
 
-  const [searchInput, setSearchInput] = useState(list.q);
-  useEffect(() => setSearchInput(list.q), [list.q]);
+  const {
+    text: searchInput,
+    setText: setSearchInput,
+    applyFromBox,
+  } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -339,7 +343,7 @@ export function NotificationsPage() {
             placeholder={t('notifications.search.placeholder')}
             value={searchInput}
             onValueChange={setSearchInput}
-            onDebouncedChange={list.setQuery}
+            onDebouncedChange={applyFromBox}
             resultCount={listQuery.isPending ? null : filtered.length}
           />
         </div>
