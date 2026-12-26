@@ -122,7 +122,8 @@ model AuditEvent {
   /// Doctor / Admin / System — the role chip, snapshotted. ADR-003 §4:
   /// a historical fact, so a later role change cannot rewrite what this
   /// event says the actor was at the time.
-  actorRole String? @map("actor_role") @db.VarChar(20)
+  /// As wide as `roles.code`, which it is copied from (#414).
+  actorRole String? @map("actor_role") @db.VarChar(30)
 
   category  AuditCategory
   eventType String        @map("event_type") @db.VarChar(60)

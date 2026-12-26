@@ -194,7 +194,7 @@ export const en = {
   // `{duration}` is `formatMinutes`, not a bare number: "1 minutes" is
   // wrong in English and "5 دقيقة" is wrong in Arabic.
   'auth.login.notice.locked':
-    'Medora signed you out after {duration} in the background, for your security. Sign in to continue.',
+    'Medora signed you out after {duration} without use, for your security. Sign in to continue.',
   'auth.login.forgotPassword': 'Forgot your password?',
 
   // The second factor is an authenticator app's code (backend StepUpService):

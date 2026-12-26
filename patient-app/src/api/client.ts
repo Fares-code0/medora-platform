@@ -2,7 +2,7 @@ import { fetch as streamingFetch } from 'expo/fetch';
 
 import { env } from '@/configs/env';
 import { ResponseContractError } from '@/schemas/envelope';
-import { isApiError, isTokenExpiryError, type ApiError } from '@/types/api';
+import { isApiError, isSessionLockedError, isTokenExpiryError, type ApiError } from '@/types/api';
 import { randomId } from '@/utils/id';
 import { logger } from '@/utils/logger';
 
@@ -66,6 +66,9 @@ type RefreshHandler = () => Promise<string | null>;
 
 /** Called once when a refresh fails: the session is gone. */
 type SessionLostHandler = () => void;
+
+/** Called when the server refuses the current session for having gone unused. */
+type SessionLockedHandler = () => void;
 
 /**
  * Called with the headers of every response, successful or not.
@@ -137,6 +140,7 @@ export class ApiClient {
   private accessToken: string | null = null;
   private onRefresh: RefreshHandler | null = null;
   private onSessionLost: SessionLostHandler | null = null;
+  private onSessionLocked: SessionLockedHandler | null = null;
   private readonly responseObservers = new Set<ResponseObserver>();
   private refreshInFlight: Promise<string | null> | null = null;
   /** The refresh whose refusal was already reported as a session loss. */
@@ -179,6 +183,10 @@ export class ApiClient {
 
   setSessionLostHandler(handler: SessionLostHandler | null): void {
     this.onSessionLost = handler;
+  }
+
+  setSessionLockedHandler(handler: SessionLockedHandler | null): void {
+    this.onSessionLocked = handler;
   }
 
   /**
@@ -288,6 +296,9 @@ export class ApiClient {
         if (token !== null) return this.openStream(path, body, options, true);
         this.onSessionLost?.();
       }
+      if (sentGeneration === this.sessionGeneration && isSessionLockedError(error)) {
+        this.onSessionLocked?.();
+      }
       throw error;
     }
     return response;
@@ -368,6 +379,13 @@ export class ApiClient {
     // In the same synchronous step as the headers below, so it names the
     // session whose token the request carries.
     const sentGeneration = this.sessionGeneration;
+    // An answer to a session that has ended belongs to nobody on the screen
+    // now: a late success would be announced on the sign-in screen, or to the
+    // next patient. It ends as a cancelled request. Sign-in, refresh and
+    // sign-out calls are what moves the generation, so theirs always arrive.
+    const hadToken = this.accessToken !== null;
+    const outlived = () =>
+      hadToken && sentGeneration !== this.sessionGeneration && !isAuthPath(path);
     let response: Response;
     try {
       response = await fetch(url, {
@@ -377,6 +395,7 @@ export class ApiClient {
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       });
     } catch {
+      if (outlived()) throw normalizeCancellationError();
       if (timedOut) throw normalizeTimeoutError();
       if (options.signal?.aborted) throw normalizeCancellationError();
       throw normalizeNetworkError();
@@ -389,9 +408,11 @@ export class ApiClient {
     // client whose every call is failing — which is one of the states a
     // forced upgrade exists to rescue.
     this.notifyResponse(response.headers);
+    if (outlived()) throw normalizeCancellationError();
 
     if (!response.ok) {
       const error = await normalizeHttpError(response);
+      if (outlived()) throw normalizeCancellationError();
 
       // Never in answer to the refresh call itself: its 401 means the
       // refresh token is spent, and `refreshOnce` would hand that request
@@ -430,13 +451,18 @@ export class ApiClient {
           this.onSessionLost?.();
         }
       }
+      if (sentGeneration === this.sessionGeneration && isSessionLockedError(error)) {
+        this.onSessionLocked?.();
+      }
       throw error;
     }
 
     if (response.status === 204) {
       return undefined as T;
     }
-    return readJsonBody<T>(response, path);
+    const parsed = await readJsonBody<T>(response, path);
+    if (outlived()) throw normalizeCancellationError();
+    return parsed;
   }
 
   /**
@@ -482,6 +508,11 @@ export class ApiClient {
 /** `auth/refresh`, however the caller spelled the leading slash. */
 function isRefreshPath(path: string): boolean {
   return path.replace(/^\/+/, '').split('?')[0] === 'auth/refresh';
+}
+
+/** The calls that start, renew or end a session rather than belong to one. */
+function isAuthPath(path: string): boolean {
+  return path.replace(/^\/+/, '').startsWith('auth/');
 }
 
 export const apiClient = new ApiClient(env.apiBaseUrl);

@@ -81,6 +81,7 @@ async function mount(
     verifyOtp: jest.fn(() => Promise.resolve(PATIENT)),
     refresh: jest.fn(() => Promise.resolve(PATIENT)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
     ...overrides,
   } as unknown as AuthService & Record<'login' | 'verifyOtp' | 'refresh' | 'logout', jest.Mock>;
 

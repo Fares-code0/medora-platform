@@ -52,7 +52,7 @@ import { PrismaService } from '../../../shared/database';
 import { DomainEventRepository, type ClaimedEvent } from '../repositories/domain-event.repository';
 import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
 import { DEFAULT_PREFERENCES, selectChannels, type ChannelPreferences } from './channel-selection';
-import { isPinned, NOTIFICATION_RULES, type NotificationRule } from './notification-rules';
+import { type Audience, isPinned, NOTIFICATION_RULES, type NotificationRule } from './notification-rules';
 
 /** What one drain run did, for the job outcome, the operator log and tests. */
 export interface DrainResult {
@@ -349,7 +349,7 @@ export class NotificationDispatchService {
     const byUser = new Map<string, Target>();
     const payload = event.payload;
 
-    for (const audience of rule.audiences) {
+    for (const audience of audiencesOf(event, rule)) {
       for (const target of await this.forAudience(audience, payload)) {
         if (!byUser.has(target.userId)) byUser.set(target.userId, target);
       }
@@ -365,7 +365,8 @@ export class NotificationDispatchService {
     const labOrderPublicId = str(payload['labOrderId']);
     const appointmentPublicId = str(payload['appointmentId']);
     const patientPublicId = str(payload['patientId']);
-    const doctorId = str(payload['doctorId']);
+    // A reassignment names two doctors; its doctor is the one receiving it (#416).
+    const doctorId = str(payload['doctorId'] ?? payload['toDoctorId']);
 
     // A lab event names its order, and the order is the authority on who
     // ordered it — the payload does not carry the orderer, and trusting
@@ -458,6 +459,28 @@ export class NotificationDispatchService {
 
     return admins.map((userId) => ({ userId, ...base }));
   }
+}
+
+/** The party an event may name, as an audience of its rule. */
+const PARTY: ReadonlyMap<string, Audience> = new Map([
+  ['patient', 'patient'],
+  ['doctor', 'doctor'],
+  ['receiving-doctor', 'doctor'],
+]);
+
+/**
+ * The rule's audiences, narrowed to the one party the event names (#416).
+ *
+ * An administrative cancellation or reassignment publishes one event per
+ * party, so a failure to reach one is visible on its own. Each event is for
+ * that party alone; without this, each reached everyone the rule lists.
+ * A name that is not one of the rule's audiences narrows nothing: a repeated
+ * notice is better than a lost one.
+ */
+function audiencesOf(event: ClaimedEvent, rule: NotificationRule): readonly Audience[] {
+  const party = PARTY.get(str(event.payload['recipient']) ?? '');
+
+  return party !== undefined && rule.audiences.includes(party) ? [party] : rule.audiences;
 }
 
 /**

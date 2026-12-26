@@ -105,7 +105,7 @@ export class AdminAppointmentController {
   }
 
   /** API §5.10 — the doctors this appointment may be reassigned to (#309). */
-  @NotPhi('eligible doctors: name and department; no patient data')
+  @NotPhi('eligible doctors: name, department and vacation flag; no patient data')
   @Get(':appointmentId/reassignment-candidates')
   reassignmentCandidates(
     @CurrentUser() user: AuthenticatedUser,
@@ -115,7 +115,7 @@ export class AdminAppointmentController {
     return this.oversight.reassignmentCandidates(user, appointmentId, query);
   }
 
-  /** API §5.10 — same specialty, live availability, both parties notified. */
+  /** API §5.10 — same specialty, live availability, the patient and the receiving doctor notified. */
   @HttpCode(HttpStatus.OK)
   @Post(':appointmentId/reassign')
   reassign(

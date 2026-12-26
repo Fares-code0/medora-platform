@@ -7,7 +7,10 @@
  * SECURITY` unconditionally: an AccessExclusiveLock on the current month's
  * partition (blocking every audit write) that deadlocked in CI against
  * autovacuum. These specs pin the fixed behaviour on a partition of their
- * own, far in the future, so no other spec's audit writes are involved:
+ * own, far in the future, so no other spec's audit writes are involved, in a
+ * database of their own: on the shared one, a role template's `GRANT … ON ALL
+ * TABLES` collided with the grants below (`tuple concurrently updated`, #446)
+ * and audit-ledger's cleanup drops every month outside the current year:
  *
  *  - a call on a secure partition succeeds while another session holds a
  *    lock that AccessExclusive would wait for, and leaves pg_class untouched;
@@ -18,10 +21,14 @@
 import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { CLUSTER_ROLE_LOCK_TIMEOUT_MS } from './support/cluster-role-window';
+import { closeThenDrop, createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
+
 const MONTH = '2097-03-01';
 const NAME = 'audit_events_2097_03';
 const STRAY_ROLE = 'medora_test_audit_stray_grantee';
 
+let isolated: IsolatedDatabase | undefined;
 let owner: Client;
 let other: Client;
 
@@ -45,22 +52,30 @@ async function facts(): Promise<{ rls: boolean; grantees: string; xmin: string }
 
 describe('audit_events_secure_partition on an already-secure partition', () => {
   beforeAll(async () => {
-    const url = (process.env.DATABASE_URL ?? '').replace(/\?.*$/, '');
-    owner = new Client({ connectionString: url });
-    other = new Client({ connectionString: url });
+    isolated = await createIsolatedDatabase(process.env.DATABASE_URL ?? '', 'auditsecure');
+    owner = new Client({ connectionString: isolated.url });
+    other = new Client({ connectionString: isolated.url });
     await owner.connect();
     await other.connect();
     await owner.query(`DROP TABLE IF EXISTS public.${NAME}`);
     await owner.query(`SELECT create_audit_events_partition($1::date)`, [MONTH]);
-  });
+    // createIsolatedDatabase may first wait for the cluster-role lock (#257).
+  }, 120_000 + CLUSTER_ROLE_LOCK_TIMEOUT_MS);
 
   afterAll(async () => {
-    await other?.query('ROLLBACK').catch(() => undefined);
-    await owner?.query(`DROP TABLE IF EXISTS public.${NAME}`);
-    await owner?.query(`DROP ROLE IF EXISTS ${STRAY_ROLE}`).catch(() => undefined);
-    await other?.end();
-    await owner?.end();
-  });
+    // Reports a failed step here and a failed drop, and drops the database either way.
+    const end = async (): Promise<void> => {
+      try {
+        await other?.query('ROLLBACK').catch(() => undefined);
+        await owner?.query(`DROP TABLE IF EXISTS public.${NAME}`);
+        await owner?.query(`DROP ROLE IF EXISTS ${STRAY_ROLE}`).catch(() => undefined);
+      } finally {
+        await other?.end();
+        await owner?.end();
+      }
+    };
+    await closeThenDrop({ end }, isolated);
+  }, 60_000);
 
   it('starts secure: RLS on and no grantee but the owner', async () => {
     expect(await facts()).toMatchObject({ rls: true, grantees: '' });

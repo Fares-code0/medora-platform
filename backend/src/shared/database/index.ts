@@ -35,6 +35,7 @@ export {
   type SoftDeleteColumns,
   type UpdateAuditColumns,
 } from './audit-columns';
+export { lockHospitalRooms } from './hospital-rooms-lock';
 export { hospitalStampFor, type HospitalStamp, type StampClient } from './hospital-stamp';
 export {
   currentTenantContext,

@@ -43,6 +43,9 @@ export type AuthErrorCode = (typeof AUTH_ERROR_CODES)[number];
 export const COMMON_ERROR_CODES = [
   'validation_failed',
   'unauthorized',
+  // 401: the session is live but went unused past the idle limit. Only
+  // `POST /me/password/verify` reopens it; a refresh does not.
+  'session_locked',
   'forbidden',
   'not_found',
   'conflict',

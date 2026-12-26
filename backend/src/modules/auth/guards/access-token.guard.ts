@@ -4,6 +4,7 @@ import type { Request } from 'express';
 
 import { AppException } from '../../../common/errors/app.exception';
 import { ALLOW_ENDED_SESSION_KEY } from '../../../common/auth/allow-ended-session.decorator';
+import { ALLOW_IDLE_SESSION_KEY } from '../../../common/auth/allow-idle-session.decorator';
 import { AUTHENTICATED_USER, type RequestWithUser } from '../../../common/auth/authenticated-user';
 import { IS_PUBLIC_KEY } from '../../../common/auth/public.decorator';
 import { AccessTokenService } from '../services/access-token.service';
@@ -39,6 +40,11 @@ import { SessionService } from '../services/session.service';
  * waives liveness and keeps identity: the token's session must still
  * exist and belong to its subject (`SessionService.belongsTo`). The
  * marker's own comment says why that grants nothing.
+ *
+ * ## The idle limit
+ *
+ * A session nobody has used for `SESSION_IDLE_LIMIT_MINUTES` is refused with
+ * 401 `session_locked` on every route but the two that unlock or end it.
  *
  * ## 401 and not 403
  *
@@ -103,8 +109,22 @@ export class AccessTokenGuard implements CanActivate {
     // Liveness, identity, account status and the role claim in one read; the
     // answer carries the account's current `authz_version`, which keys the
     // permission cache for this request (multi-hospital §2.8–§2.10).
-    const authzVersion = await this.sessions.liveAuthzVersion(user.sessionId, user.id, user.role);
-    if (authzVersion === null) throw AppException.unauthorized('unauthorized', 'Session expired');
+    const allowIdle =
+      this.reflector.get<boolean | undefined>(ALLOW_IDLE_SESSION_KEY, context.getHandler()) === true;
+    const unlockable = () =>
+      this.sessions.liveAuthzVersion(user.sessionId, user.id, user.role, { allowIdle: true });
+    const authzVersion = allowIdle
+      ? await unlockable()
+      : await this.sessions.liveAuthzVersion(user.sessionId, user.id, user.role);
+    if (authzVersion === null) {
+      // Live but idle has its own code: a refresh cannot help, the password
+      // can. Asked only once a request is refused, so it costs the others
+      // nothing.
+      if (!allowIdle && (await unlockable()) !== null) {
+        throw AppException.unauthorized('session_locked', 'Session locked after inactivity');
+      }
+      throw AppException.unauthorized('unauthorized', 'Session expired');
+    }
 
     request[AUTHENTICATED_USER] = { ...user, authzVersion };
     return true;

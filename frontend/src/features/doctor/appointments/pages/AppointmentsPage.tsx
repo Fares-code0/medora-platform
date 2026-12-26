@@ -31,6 +31,7 @@ import {
 import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useSearchBox } from '@/hooks/useSearchBox';
 import { isolate, isolateLtr, useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
@@ -211,8 +212,11 @@ export function AppointmentsPage() {
   const { data, isPending, isError, isFetching, refetch } = useAppointmentsQuery();
   const mutation = useAppointmentActionMutation();
 
-  const [searchInput, setSearchInput] = useState(list.q);
-  useEffect(() => setSearchInput(list.q), [list.q]);
+  const {
+    text: searchInput,
+    setText: setSearchInput,
+    applyFromBox,
+  } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [dialog, setDialog] = useState<PendingDialog>(null);
@@ -427,7 +431,7 @@ export function AppointmentsPage() {
                 placeholder={t('appointments.page.searchPlaceholder')}
                 value={searchInput}
                 onValueChange={setSearchInput}
-                onDebouncedChange={list.setQuery}
+                onDebouncedChange={applyFromBox}
                 resultCount={isPending ? null : filtered.length}
               />
             }

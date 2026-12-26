@@ -49,7 +49,7 @@ import { env } from '@/configs/env';
 export interface SessionLockPolicy {
   /** Milliseconds in the background before the PHI cache is swept. */
   readonly phiSweepAfterMs: number;
-  /** Milliseconds in the background before the session ends. */
+  /** Milliseconds unused, in the background or not, before the session ends. */
   readonly reauthenticateAfterMs: number;
 }
 

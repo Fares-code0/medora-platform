@@ -127,15 +127,30 @@ export class InsuranceAdminRepository {
     return this.prisma.db.hospitalInsuranceCoverage.create({ data, select: COVERAGE });
   }
 
-  updateCoverage(
-    id: string,
-    data: Prisma.HospitalInsuranceCoverageUncheckedUpdateInput,
-  ): Promise<CoverageRow> {
-    return this.prisma.db.hospitalInsuranceCoverage.update({ where: { id }, data, select: COVERAGE });
+  /**
+   * Changes the row only while its dates are still the ones `read` had, which
+   * the caller checked the new window against. `null` when it was removed or
+   * its dates were changed in between.
+   */
+  async updateCoverage(
+    hospitalId: string,
+    read: Pick<CoverageRow, 'id' | 'startsOn' | 'endsOn'>,
+    data: Prisma.HospitalInsuranceCoverageUncheckedUpdateManyInput,
+  ): Promise<CoverageRow | null> {
+    const [row] = await this.prisma.db.hospitalInsuranceCoverage.updateManyAndReturn({
+      where: { id: read.id, hospitalId, startsOn: read.startsOn, endsOn: read.endsOn },
+      data,
+      select: COVERAGE,
+    });
+    return row ?? null;
   }
 
-  /** Coverage is configuration, not a record: a removed row leaves only its audit entry. */
-  async deleteCoverage(id: string): Promise<void> {
-    await this.prisma.db.hospitalInsuranceCoverage.delete({ where: { id } });
+  /**
+   * Coverage is configuration, not a record: a removed row leaves only its
+   * audit entry. False when another request had already removed it.
+   */
+  async deleteCoverage(hospitalId: string, id: string): Promise<boolean> {
+    const { count } = await this.prisma.db.hospitalInsuranceCoverage.deleteMany({ where: { id, hospitalId } });
+    return count > 0;
   }
 }

@@ -2752,6 +2752,7 @@
               "professional_number_taken",
               "validation_failed",
               "unauthorized",
+              "session_locked",
               "forbidden",
               "not_found",
               "conflict",
@@ -9345,6 +9346,13 @@
       "ReassignmentCandidateView": {
         "additionalProperties": false,
         "properties": {
+          "availability": {
+            "enum": [
+              "active",
+              "vacation"
+            ],
+            "type": "string"
+          },
           "department": {
             "additionalProperties": false,
             "properties": {
@@ -9372,6 +9380,7 @@
           }
         },
         "required": [
+          "availability",
           "department",
           "displayName",
           "doctorId"
@@ -35982,6 +35991,60 @@
         }
       }
     },
+    "/api/v1/me/sessions/activity": {
+      "post": {
+        "operationId": "AccountSecurity_recordActivity",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "secondsAgo": {
+                    "maximum": 86400,
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "secondsAgo"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Success, with no response body."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error envelope of BACKEND_API_CONTRACT.md §0.3, as AllExceptionsFilter sends it."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "tags": [
+          "AccountSecurity"
+        ],
+        "x-medora-authz": {
+          "authenticated": true,
+          "can": [],
+          "public": false,
+          "roles": []
+        }
+      }
+    },
     "/api/v1/me/sessions/revoke-others": {
       "post": {
         "operationId": "AccountSecurity_revokeOthers",
@@ -48946,14 +49009,14 @@
     }
   ],
   "x-medora-coverage": {
-    "operations": 388,
-    "withAnyRequestSchema": 233,
+    "operations": 389,
+    "withAnyRequestSchema": 234,
     "withoutRequestSchema": 155,
     "withQuery": 73,
     "withQuerySchema": 70,
     "withQueryWithoutSchema": 3,
-    "withRequestBody": 163,
-    "withRequestBodySchema": 163,
+    "withRequestBody": 164,
+    "withRequestBodySchema": 164,
     "withRequestBodyWithoutSchema": 0
   }
 }

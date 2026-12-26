@@ -16,6 +16,9 @@ import { malformedResponse } from './http';
 
 type UnauthorizedHandler = () => Promise<string | null>;
 
+/** `sentAt` is the refused request's own start, on `performance.now()`. */
+type SessionLockedHandler = (sentAt: number) => void;
+
 /** Per-request options a caller may pass alongside the path. */
 export interface RequestOptions {
   /** Cancels the request — TanStack Query passes one to every `queryFn`. */
@@ -82,6 +85,12 @@ function transportOptions(options: RequestOptions): TransportOptions {
  */
 const TOKEN_FAILURE_CODES: ReadonlySet<string> = new Set(['unauthorized']);
 
+/**
+ * The 401 of a session that went unused past the server's idle limit. It is
+ * alive, so a refresh changes nothing: only the lock screen's password does.
+ */
+const SESSION_LOCKED_CODE = 'session_locked';
+
 async function isTokenFailure(response: Response): Promise<boolean> {
   try {
     const body = (await response.clone().json()) as { readonly code?: unknown };
@@ -135,11 +144,19 @@ function abandoned(): Promise<never> {
  */
 const SESSION_BOUNDARY = /^\/auth\/(login|logout|otp\/)/;
 
+interface Credential {
+  readonly token: string | null;
+  readonly session: number;
+}
+
 export class ApiClient {
   private accessToken: string | null = null;
-  /** Counts session ends, so a late answer is matched to the session that asked. */
+  /** Counts sessions, so a late answer is matched to the session that asked. */
   private session = 0;
+  /** The session just signed out of, for what was asked in the same instant. */
+  private leaving: Credential | null = null;
   private onUnauthorized: UnauthorizedHandler | null = null;
+  private onSessionLocked: SessionLockedHandler | null = null;
   private refreshInFlight: Promise<string | null> | null = null;
 
   constructor(private readonly baseUrl: string) {}
@@ -148,13 +165,55 @@ export class ApiClient {
   setAccessToken(token: string | null): void {
     // Dropping a held token is how a session ends here (sign-out, a refused
     // refresh); a rotated token is the same session continuing.
-    if (token === null && this.accessToken !== null) this.session += 1;
+    if (token === null && this.accessToken !== null) {
+      this.session += 1;
+      // Whoever comes next does not wait for this session's refresh.
+      this.refreshInFlight = null;
+    }
+    if (token !== null && this.accessToken === null) {
+      this.leaving = null;
+      // Nor may anything sent between two sessions, without a token. Before
+      // the first one there is nobody to confuse it with, and a refresh asked
+      // for by a request here continues the session it belongs to.
+      if (this.session > 0 && this.refreshInFlight === null) this.session += 1;
+    }
     this.accessToken = token;
+  }
+
+  /** Whether someone is signed in here, also before the app has said so. */
+  get holdsSession(): boolean {
+    return this.accessToken !== null;
+  }
+
+  /**
+   * Lets the session go at the user's own sign-out, and returns its credential
+   * on a client of its own, or `null` without one. That is for the sign-out
+   * call, whose answer must neither refresh nor replay anything under whichever
+   * account signs in next. Called by the auth feature only.
+   */
+  leave(): ApiClient | null {
+    if (!this.accessToken) return null;
+    const client = new ApiClient(this.baseUrl);
+    client.accessToken = this.accessToken;
+    // A save asked for just before the sign-out only reaches `fetch` a moment
+    // after it. It is still that session's, and must not pass for the next's.
+    const leaving = { token: this.accessToken, session: this.session };
+    this.leaving = leaving;
+    setTimeout(() => {
+      if (this.leaving === leaving) this.leaving = null;
+    });
+    this.setAccessToken(null);
+    return client;
   }
 
   /** Registers the single-flight refresh handler (Phase 4). */
   setUnauthorizedHandler(handler: UnauthorizedHandler | null): void {
     this.onUnauthorized = handler;
+  }
+
+  /** Registers what locks the screen when the server says the session is locked. */
+  setSessionLockedHandler(handler: SessionLockedHandler | null): void {
+    this.onSessionLocked = handler;
   }
 
   get<T>(path: string, params?: Record<string, unknown>, options: RequestOptions = {}): Promise<T> {
@@ -196,7 +255,8 @@ export class ApiClient {
     // M1: a mock-only build (the public demo) sends nothing, ever. Checked
     // before the URL exists, so no request — and no refresh replay — can start.
     assertMockTransportAllowed(method);
-    const { session } = this;
+    const { token, session } = this.credentialFor(path);
+    const sentAt = performance.now();
     const outlived = () => session !== this.session && !SESSION_BOUNDARY.test(path);
     const url = new URL(path.replace(/^\//, ''), `${this.baseUrl.replace(/\/?$/, '/')}`);
     if (options.params) {
@@ -236,7 +296,7 @@ export class ApiClient {
           ...(options.body !== undefined && !(options.body instanceof FormData)
             ? { 'Content-Type': 'application/json' }
             : {}),
-          ...(this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {}),
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
           // Replayed unchanged by the 401 → refresh → retry path below, which
           // is what makes that retry safe on a route that already executed.
           ...(options.idempotencyKey === undefined
@@ -280,6 +340,9 @@ export class ApiClient {
     if (!response.ok) {
       const failure = await normalizeHttpError(response);
       if (outlived()) return abandoned();
+      if (response.status === 401 && failure.code === SESSION_LOCKED_CODE) {
+        this.onSessionLocked?.(sentAt);
+      }
       throw failure;
     }
 
@@ -290,12 +353,21 @@ export class ApiClient {
     return outlived() ? abandoned() : body;
   }
 
+  private credentialFor(path: string): Credential {
+    // The auth routes are what the sign-in page itself calls.
+    if (this.leaving !== null && !path.startsWith('/auth/')) return this.leaving;
+    return { token: this.accessToken, session: this.session };
+  }
+
   /** Single-flight refresh: concurrent 401s share one refresh promise. */
   private async refreshOnce(): Promise<string | null> {
     if (!this.onUnauthorized) return null;
-    this.refreshInFlight ??= this.onUnauthorized().finally(() => {
-      this.refreshInFlight = null;
-    });
+    if (this.refreshInFlight === null) {
+      const refresh = this.onUnauthorized().finally(() => {
+        if (this.refreshInFlight === refresh) this.refreshInFlight = null;
+      });
+      this.refreshInFlight = refresh;
+    }
     return this.refreshInFlight;
   }
 }

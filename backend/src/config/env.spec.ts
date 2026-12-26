@@ -73,7 +73,7 @@ describe('loadEnv (RM M3.1)', () => {
     // The frontend's seeded SecurityPolicySettings.
     expect(env.SECURITY_LOGIN_ATTEMPT_LIMIT).toBe(5);
     expect(env.SECURITY_PASSWORD_EXPIRY_DAYS).toBe(180);
-    expect(env.SECURITY_SESSION_TIMEOUT_MINUTES).toBe(30);
+    expect(env.SECURITY_SESSION_TIMEOUT_MINUTES).toBe(60);
     expect(env.SECURITY_TWO_FACTOR_REQUIRED).toBe(false);
     expect(env.SECURITY_SINGLE_SESSION_PER_USER).toBe(false);
     // M6.2 — a backend default, not a transcription (ADR-025).

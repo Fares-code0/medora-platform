@@ -139,6 +139,11 @@ export function outcomeUnknown(error: unknown): boolean {
   return !isApiError(error) || error.kind === 'network' || error.kind === 'server';
 }
 
+/** The plan is a duplicate, as opposed to a write that lost to another one. */
 export function isConflict(error: unknown): boolean {
-  return isApiError(error) && error.kind === 'conflict';
+  return isApiError(error) && error.kind === 'conflict' && !isStale(error);
+}
+
+export function isStale(error: unknown): boolean {
+  return isApiError(error) && error.code === 'stale_write';
 }

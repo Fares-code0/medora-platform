@@ -217,7 +217,7 @@ function LocalDoctorProfileProvider({ children }: { children: ReactNode }) {
  * upload (`uploadPhoto`), because the server takes it as bytes, not a value.
  */
 function ServerDoctorProfileProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, status } = useAuth();
   const queryClient = useQueryClient();
   const userId = user?.id ?? null;
   const queryKey = useMemo(() => ['me', 'profile', userId] as const, [userId]);
@@ -228,8 +228,9 @@ function ServerDoctorProfileProvider({ children }: { children: ReactNode }) {
     // `/me/profile` answers 404 without a practitioner record. The staff
     // roles (DEC-006a) never show a profile, so they do not ask; the admin's
     // own "My Settings → Profile" keeps its current behaviour until DEC-007.
+    // Nor does a locked session ask for anything until it is unlocked.
     enabled:
-      userId !== null && (user?.role === 'doctor' || user?.role === 'admin'),
+      status === 'authenticated' && (user?.role === 'doctor' || user?.role === 'admin'),
     staleTime: 5 * 60_000,
   });
 

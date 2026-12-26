@@ -102,6 +102,7 @@ async function mount(
   const auth = {
     refresh: jest.fn(options.refresh ?? (() => Promise.resolve(PATIENT_A))),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
   } as unknown as AuthService & { logout: jest.Mock };
 
   const view = render(

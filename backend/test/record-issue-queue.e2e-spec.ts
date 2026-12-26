@@ -186,6 +186,19 @@ function move(token: string, id: string, status: string) {
 }
 
 /**
+ * Puts this suite's event first in the queue. A drain claims the oldest
+ * event first, and behind the pending events of the files running in
+ * parallel this one was not reached within the test's timeout.
+ */
+async function moveToFront(issueId: string): Promise<void> {
+  const { count } = await harness.prisma.domainEvent.updateMany({
+    where: { topic: TOPIC, payload: { path: ['issueId'], equals: issueId } },
+    data: { createdAt: new Date(0) },
+  });
+  if (count !== 1) throw new Error(`expected one event for issue ${issueId}, moved ${String(count)}`);
+}
+
+/**
  * Drains until this administrator's notification for the record exists.
  *
  * Not "until the event is claimed": another suite's drain may claim it
@@ -200,7 +213,8 @@ async function drainUntilNotified(): Promise<void> {
     });
     if (found > 0) return;
 
-    await dispatch.drain();
+    // One event per pass: a full batch goes on into the other files' events.
+    await dispatch.drain(1);
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
 
@@ -289,7 +303,7 @@ describe('RM M12.7 verify — a report notifies the administrators', () => {
   });
 
   it('puts a pointer to the record in every administrator’s feed', async () => {
-    await report('The visit type should be follow-up.', true);
+    await moveToFront(await report('The visit type should be follow-up.', true));
 
     await drainUntilNotified();
 

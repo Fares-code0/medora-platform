@@ -91,7 +91,7 @@ export function CancelDialog({
         {error ? (
           <Alert
             variant="error"
-            title={error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was cancelled'}
+            title={error.title ?? (error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was cancelled')}
           >
             {error.message}
           </Alert>

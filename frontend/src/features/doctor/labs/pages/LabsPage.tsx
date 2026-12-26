@@ -18,6 +18,7 @@ import { ExportButton, FilterBar, SearchBar } from '@/components/patterns';
 import { Breadcrumb, Button, DataTable, IconButton, Pagination, Tabs, Tooltip } from '@/components/ui';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useSearchBox } from '@/hooks/useSearchBox';
 import { formatDate } from '@/i18n';
 import { routes } from '@/routes';
 import { runExport, type ExportDataset } from '@/utils/export';
@@ -103,8 +104,11 @@ export function LabsPage() {
   const { data, isPending, isError, isFetching, refetch } = useLabTestsQuery();
   const actions = useLabReviewActions();
 
-  const [searchInput, setSearchInput] = useState(list.q);
-  useEffect(() => setSearchInput(list.q), [list.q]);
+  const {
+    text: searchInput,
+    setText: setSearchInput,
+    applyFromBox,
+  } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
 
@@ -301,7 +305,7 @@ export function LabsPage() {
                 placeholder="Search patient, MRN, lab ID, test name, doctor…"
                 value={searchInput}
                 onValueChange={setSearchInput}
-                onDebouncedChange={list.setQuery}
+                onDebouncedChange={applyFromBox}
                 resultCount={isPending ? null : filtered.length}
               />
             }

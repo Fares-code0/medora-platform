@@ -97,6 +97,7 @@ function stubAuthService(): AuthService {
     resendOtp: jest.fn(),
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
     register: jest.fn(),
     verifyEmail: jest.fn(),
     resendVerification: jest.fn(),

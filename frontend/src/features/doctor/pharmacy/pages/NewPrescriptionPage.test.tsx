@@ -375,6 +375,30 @@ describe('NewPrescriptionPage — what the services say', () => {
     expect(screen.queryByRole('radio')).not.toBeInTheDocument();
   });
 
+  it.each([
+    ['its answer was lost', { kind: 'network' }],
+    ['it was already issued', { kind: 'conflict', code: 'idempotency_request_committed', detail: 'x' }],
+    ['an error of the server’s own', { kind: 'server', ref: 'req-1' }],
+  ])('does not claim nothing was issued after: %s, nor after a refused retry', async (_name, answer) => {
+    const user = userEvent.setup();
+    const sign = vi
+      .spyOn(prescriptionService, 'sign')
+      .mockRejectedValueOnce(Object.assign(new Error('API error'), answer))
+      .mockRejectedValue(Object.assign(new Error('API error'), { kind: 'not_found' }));
+    renderFlow('?patient=PT-1005');
+    await fillToDosage(user);
+    await runSafetyScreen(user);
+
+    const button = await screen.findByRole('button', { name: /Sign & issue/ }, CHECK_TIMEOUT);
+    await user.click(button);
+    expect(await screen.findByText('The outcome is not known', undefined, CHECK_TIMEOUT)).toBeInTheDocument();
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    await waitFor(() => expect(sign).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getAllByText('The outcome is not known')).toHaveLength(2));
+    expect(screen.queryByText(/Could not sign|Nothing was issued/)).toBeNull();
+  }, 20_000);
+
   it('a refused signature reports the server’s reason, not a generic retry', async () => {
     const user = userEvent.setup();
     vi.spyOn(prescriptionService, 'sign').mockRejectedValue(

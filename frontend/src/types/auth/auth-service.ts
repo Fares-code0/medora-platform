@@ -29,9 +29,9 @@ import type { SessionUser } from './index';
  *    on an API built from `backend`; against one without the route it
  *    falls back to spending a real `POST /auth/login`. See its doc comment
  *    in the HTTP adapter.
- *  · **Idle auto-lock** (A-11) is a pure client concern and stays in
- *    `AuthProvider`, on both paths. The server's own session timeout is
- *    a separate, longer clock.
+ *  · **Idle auto-lock** (A-11): the timer is `AuthProvider`'s, on both
+ *    paths. The server enforces the same limit on what `reportActivity`
+ *    tells it, and answers 401 `session_locked` past it.
  */
 
 /** A live session. `accessToken` is memory-only (FE §6.2) — never stored. */
@@ -137,6 +137,13 @@ export interface RegisterResult {
   readonly email: string;
 }
 
+/**
+ * How a sign-out ended on the server. `ended`: there is no session left.
+ * `unconfirmed`: the server was not reached, so there may be. `superseded`:
+ * the browser's session is a newer one, which was left alone.
+ */
+export type SignOutOutcome = 'ended' | 'unconfirmed' | 'superseded';
+
 export interface AuthService {
   /**
    * Restore a session on boot, or `null` when there is none.
@@ -145,6 +152,12 @@ export interface AuthService {
    * refresh the shell has always been specified to do (FE §6.3).
    */
   restore(): Promise<AuthSession | null>;
+
+  /**
+   * `POST /me/sessions/activity` — the user did something this long ago. For
+   * real input only: polling and refreshes must never pass for it.
+   */
+  reportActivity(secondsAgo: number): Promise<void>;
 
   login(input: LoginInput): Promise<LoginOutcome>;
 
@@ -194,8 +207,27 @@ export interface AuthService {
    */
   reauthenticate(email: string, password: string): Promise<AuthSession | null>;
 
-  /** `POST /auth/logout` — revokes the session and clears the cookie. */
-  logout(): Promise<void>;
+  /**
+   * `POST /auth/logout` — revokes the account's session and clears the cookie.
+   *
+   * Takes the session's credential before it returns, so the caller can drop
+   * the session at once and does not have to wait. If that has expired, the
+   * refresh cookie stands in for it, as in `finishLogout`.
+   */
+  logout(userId: string | null, wanted?: () => boolean): Promise<SignOutOutcome>;
+
+  /**
+   * Goes on with an earlier sign-out of `userId`, by the refresh cookie, only
+   * while that is still this account's and `wanted` still answers true. It
+   * never touches a session this tab holds: that is a later sign-in's.
+   */
+  finishLogout(userId: string | null, wanted: () => boolean): Promise<SignOutOutcome>;
+
+  /**
+   * Whether a sign-in replaces the session of every tab. HTTP: yes, the
+   * refresh cookie is the browser's. Mock: no, a tab keeps its own.
+   */
+  readonly tabsShareSession: boolean;
 
   /**
    * Make a session durable across reloads, honouring Remember Me.

@@ -1,5 +1,6 @@
 import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
 
+import { AllowIdleSession } from '../../../common/auth/allow-idle-session.decorator';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { CurrentUser } from '../../../common/auth/current-user.decorator';
 import { Authenticated, OutsideClinicalStanding } from '../../../shared/authz';
@@ -42,8 +43,10 @@ export class AccountPasswordController {
    * The lock screen's re-authentication (`docs/handoff/auth-seam.md`
    * §4.1). 204 for the right password, and nothing is issued — the
    * session being unlocked is the one that stays. See
-   * `ReauthenticationService` for the shared guess budget.
+   * `ReauthenticationService` for the shared guess budget. The one route a
+   * session locked for inactivity may still call, because it unlocks it.
    */
+  @AllowIdleSession()
   @Post('verify')
   @HttpCode(HttpStatus.NO_CONTENT)
   verify(

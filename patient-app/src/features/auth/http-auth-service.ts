@@ -82,6 +82,10 @@ export const httpAuthService: AuthService = {
     await authEndpoints.logout(options?.skipRefresh === true ? { skipRefresh: true } : {});
   },
 
+  async reportActivity(secondsAgo) {
+    await authEndpoints.reportActivity({ secondsAgo });
+  },
+
   async forgotPassword(email) {
     await authEndpoints.forgotPassword({ email });
   },

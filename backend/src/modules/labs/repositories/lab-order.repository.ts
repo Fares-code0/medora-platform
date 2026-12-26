@@ -629,9 +629,14 @@ export interface SpecimenInput {
  * neither is needed at H — the locum's critical potassium on a colleague's
  * patient is visible to every doctor of H. Still an `AND` operand, never
  * spread (see `whereFor`).
+ *
+ * Asked of the row's own hospital record rather than of its patient (#175):
+ * `lab_orders_hospital_scope_pair_check` and the (record, hospital,
+ * patient) foreign key make the two the same rows, and this way the list
+ * does not read the patient, and the patient's policies, for every row.
  */
 function visibleTo(hospitalId: string): Prisma.LabOrderWhereInput {
-  return { hospitalId, patient: { hospitalMedicalRecords: { some: { hospitalId } } } };
+  return { hospitalId, hospitalMedicalRecord: { is: { hospitalId } } };
 }
 
 /** Whose worklist, at which hospital. */
@@ -645,19 +650,25 @@ export interface LabWorklist {
  * hospital: an order this doctor placed, or one on a patient in their live
  * care there — the locum's potassium on the caller's patient included. It
  * shapes the list only; any order of the hospital opens by id through
- * `visibleTo`. One `AND`, both operands `OR`-free at the top, never spread.
+ * `visibleTo`. One `AND`, never spread.
+ *
+ * `visibleTo`'s hospital record is asked for as "has one" here (#175): the
+ * constraints it names leave no order of this hospital whose record is
+ * another hospital's, and the list then reads that table once, not twice.
  */
 function onWorklist(worklist: LabWorklist): Prisma.LabOrderWhereInput {
   return {
     AND: [
-      visibleTo(worklist.hospitalId),
+      { hospitalId: worklist.hospitalId, hospitalMedicalRecordId: { not: null } },
       {
         OR: [
           { orderedBy: worklist.doctorId },
           {
-            patient: {
-              careAssignments: {
-                some: { doctorId: worklist.doctorId, hospitalId: worklist.hospitalId, revokedAt: null },
+            hospitalMedicalRecord: {
+              is: {
+                assignments: {
+                  some: { doctorId: worklist.doctorId, hospitalId: worklist.hospitalId, revokedAt: null },
+                },
               },
             },
           },

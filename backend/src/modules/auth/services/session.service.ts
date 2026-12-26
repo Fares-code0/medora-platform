@@ -34,6 +34,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const REFRESH_GRACE_WINDOW_SECONDS = 30;
 
 /**
+ * How long a session may go without the user doing anything before it is
+ * locked (owner decision 2026-12-24: 60 minutes for every role, superseding
+ * the role-specific limits of OD-005; ADR-007).
+ *
+ * Enforced here, not only by the client's timer: `AccessTokenGuard` refuses
+ * every request of a session past it until the password is given again
+ * (`POST /me/password/verify`). "Remember me" and a refresh do not extend it.
+ *
+ * A constant for the reason `REFRESH_GRACE_WINDOW_SECONDS` is one. The
+ * administrator's `security.sessionTimeoutMinutes` still does not drive it.
+ */
+export const SESSION_IDLE_LIMIT_MINUTES = 60;
+
+/**
  * Bounds on `SessionService.refresh`'s transaction (ADR-045 §Concurrency).
  *
  * - `REFRESH_TX_MAX_WAIT_MS` — Prisma's wait to obtain a pooled connection.
@@ -422,14 +436,15 @@ export class SessionService {
             // The predicate restates what the lock already guarantees; a
             // count other than 1 would mean the lock did not hold, and the
             // transaction is rolled back rather than issuing anything.
+            // `last_active_at` is left alone: a client refreshes by itself, so
+            // a refresh does not show that anybody is there.
             const updated = await tx.$executeRaw`
             UPDATE sessions
                SET refresh_token_hash  = ${this.secrets.hash(refreshToken)},
                    previous_token_hash = ${presentedHash},
                    rotated_at          = date_trunc('milliseconds', clock_timestamp()),
                    successor_token_ct  = ${ciphertext},
-                   expires_at          = clock_timestamp() + ${ttlSeconds}::int * interval '1 second',
-                   last_active_at      = clock_timestamp()
+                   expires_at          = clock_timestamp() + ${ttlSeconds}::int * interval '1 second'
              WHERE id = ${row.id}::uuid
                AND refresh_token_hash = ${presentedHash}
                AND revoked_at IS NULL`;
@@ -638,11 +653,15 @@ export class SessionService {
    * puts the version on the principal; the permission cache is keyed by it
    * (multi-hospital §2.8–§2.10), so it is read here, in the one query every
    * request already makes, never taken from the token.
+   *
+   * A session idle past `SESSION_IDLE_LIMIT_MINUTES` answers `null` too,
+   * unless `allowIdle` asks only whether it could be unlocked.
    */
   async liveAuthzVersion(
     sessionId: string,
     userId: string,
     roleCode?: string,
+    options: { readonly allowIdle?: boolean } = {},
   ): Promise<number | null> {
     if (!UUID.test(sessionId) || !UUID.test(userId)) return null;
 
@@ -659,7 +678,12 @@ export class SessionService {
         deletedAt: null,
         ...(roleCode === undefined ? {} : { role: { is: { code: roleCode } } }),
         sessions: {
-          some: { id: sessionId, revokedAt: null, expiresAt: { gt: new Date() } },
+          some: {
+            id: sessionId,
+            revokedAt: null,
+            expiresAt: { gt: new Date() },
+            ...(options.allowIdle === true ? {} : { lastActiveAt: { gt: idleCutoff() } }),
+          },
         },
       },
       select: { authzVersion: true },
@@ -690,12 +714,42 @@ export class SessionService {
     return session !== null;
   }
 
-  async touch(sessionId: string): Promise<void> {
-    await this.prisma.db.session.updateMany({
-      where: { id: sessionId },
-      data: { lastActiveAt: new Date() },
-    });
+  /**
+   * Records that the user did something `secondsAgo`.
+   *
+   * It only moves the time forward, and only while the session is still
+   * within the idle limit: once that has passed, nothing a client reports
+   * reopens it. `resume` does, after a password.
+   */
+  async recordActivity(sessionId: string, userId: string, secondsAgo: number): Promise<void> {
+    const at = new Date(Date.now() - Math.max(0, secondsAgo) * 1_000);
+    await asTokenSubject(userId, () =>
+      this.prisma.db.session.updateMany({
+        where: {
+          id: sessionId,
+          userId,
+          revokedAt: null,
+          AND: [{ lastActiveAt: { lt: at } }, { lastActiveAt: { gt: idleCutoff() } }],
+        },
+        data: { lastActiveAt: at },
+      }),
+    );
   }
+
+  /** Reopens a session, idle or not, whose user has just given the password. */
+  async resume(sessionId: string, userId: string): Promise<void> {
+    await asTokenSubject(userId, () =>
+      this.prisma.db.session.updateMany({
+        where: { id: sessionId, userId, revokedAt: null },
+        data: { lastActiveAt: new Date() },
+      }),
+    );
+  }
+}
+
+/** A session last used at or before this moment is locked. */
+function idleCutoff(): Date {
+  return new Date(Date.now() - SESSION_IDLE_LIMIT_MINUTES * 60_000);
 }
 
 /** Runs `work` as the access token's verified subject (`self` scope, D-02). */

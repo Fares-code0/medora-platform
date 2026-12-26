@@ -934,6 +934,22 @@ describe('a 401 from a session that has since ended (A-P3)', () => {
     expect(client.hasAccessToken()).toBe(true);
   });
 
+  it("does not announce a timeout of A's request to B", async () => {
+    global.fetch = jest.fn(
+      (_input: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+        }),
+    ) as unknown as typeof fetch;
+    const client = new ApiClient(BASE);
+    client.setAccessToken('token-a');
+    const outcome = client.patch('me/account', {}, { timeoutMs: 5 }).catch((error: unknown) => error);
+    client.setAccessToken(null);
+    client.setAccessToken('token-b');
+
+    expect(await outcome).toMatchObject({ kind: 'cancelled' });
+  });
+
   it('does not replay when the session changes while the refresh is running', async () => {
     const { calls, answer } = deferredFetch();
     const client = new ApiClient(BASE);

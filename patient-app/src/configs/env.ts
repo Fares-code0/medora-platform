@@ -204,12 +204,14 @@ const envSchema = z
      */
     EXPO_PUBLIC_PHI_SWEEP_MINUTES: z.coerce.number().int().positive().max(1440).default(5),
     /**
-     * Minutes in the background after which the session ends and the
-     * patient must sign in again (checklist T-11). Deliberately longer
+     * Minutes unused, in the background or not, after which the session
+     * ends and the patient must sign in again (checklist T-11). 60 is the
+     * owner's decision of 2026-12-24 for every Medora client, and the
+     * server refuses an idle session at 60, so no more can be set. Deliberately longer
      * than the sweep: a waiting room is not an abandoned phone, and a
      * gate that fires every five minutes is a gate patients work around.
      */
-    EXPO_PUBLIC_REAUTH_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
+    EXPO_PUBLIC_REAUTH_MINUTES: z.coerce.number().int().positive().max(60).default(60),
     /**
      * Where "Update Medora" sends the patient when the forced-upgrade
      * gate trips (checklist W-06). Optional, and deliberately so: there

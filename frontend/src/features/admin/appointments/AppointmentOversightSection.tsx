@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import {
   AlertTriangle,
@@ -35,6 +35,7 @@ import { AsyncSection, GridEmpty, Panel } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 
 import { oversightFailure, reassignFailure, type OversightFailure } from './api/oversight-failure';
+import { ReminderBatchError } from './api/oversight-service';
 import {
   oversightCapabilities,
   useOversightDocument,
@@ -193,6 +194,15 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
   const [reassigning, setReassigning] = useState<OversightAppointment | null>(null);
   const [cancelling, setCancelling] = useState<OversightAppointment | null>(null);
   const [actionError, setActionError] = useState<OversightFailure | null>(null);
+  /**
+   * One intervention per opening of a dialog, freed by a failure. `isPending`
+   * turns on only at the next render, too late to stop a quick second press,
+   * and a second reminder reaches the patient. Only one dialog is open at a
+   * time, so they share it.
+   */
+  const inFlight = useRef(false);
+  /** An earlier attempt from this dialog may have been applied. */
+  const mayHaveRun = useRef(false);
 
   const actor = user?.name ?? 'Administrator';
   // Reassign offers a doctor from the roster; without the roster there is
@@ -281,8 +291,34 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
 
   /* ── Interventions ──────────────────────────────────────────── */
 
+  /** A fresh dialog: nothing sent from it yet, and no earlier dialog's error. */
+  const beginAction = () => {
+    inFlight.current = false;
+    mayHaveRun.current = false;
+    setActionError(null);
+  };
+
+  /**
+   * Frees the dialog for a retry. A refused retry (a rate limit, say) tells
+   * nothing about an earlier attempt whose answer was lost, so the dialog goes
+   * on saying the outcome is unknown.
+   */
+  const failed = (failure: OversightFailure): OversightFailure => {
+    inFlight.current = false;
+    mayHaveRun.current ||= failure.unknown;
+    return mayHaveRun.current ? { ...failure, unknown: true } : failure;
+  };
+
+  /** A dialog stays open until its answer is in: closed early, it could be reopened and sent twice. */
+  const closeUnlessSending = (close: () => void) => () => {
+    if (inFlight.current) return;
+    close();
+    setActionError(null);
+  };
 
   const runNudge = (message: string) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     const targets = nudging ?? [];
     setActionError(null);
     nudge.mutate(
@@ -300,14 +336,35 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
             description: 'Recorded on each appointment history.',
           });
         },
-        onError: (error) => setActionError(oversightFailure(error)),
+        onError: (error) => {
+          const failure = failed(oversightFailure(error));
+          if (error instanceof ReminderBatchError) {
+            // Rows that have had their reminder leave the dialog, so a retry
+            // sends only the rest and never reports these as failures.
+            const reminded = new Set([...error.sent, ...error.recent]);
+            const left = targets.filter((entry) => !reminded.has(entry.id));
+            setSelected((current) => current.filter((id) => !reminded.has(id)));
+            if (left.length === 0) {
+              setNudging(null);
+              toast({
+                variant: 'info',
+                title: failure.title ?? failure.message,
+                description: failure.message,
+              });
+              return;
+            }
+            setNudging(left);
+          }
+          setActionError(failure);
+        },
       },
     );
   };
 
   const runReassign = (doctorId: string, reason: string) => {
     const appointment = reassigning;
-    if (appointment === null) return;
+    if (appointment === null || inFlight.current) return;
+    inFlight.current = true;
     setActionError(null);
     reassign.mutate(
       { id: appointment.id, toDoctorId: doctorId, actor, reason },
@@ -328,13 +385,13 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
           // §3.5: a refused reassign changes nothing and notifies no one; one
           // whose answer was lost may have done both. The dialog stays open
           // holding the reason, so the attempt is not lost.
-          const failure = reassignFailure(error);
+          const failure = failed(reassignFailure(error));
           setActionError(failure);
           toast({
             variant: 'error',
-            title: t(
-              failure.unknown ? 'ui.refusal.unknownTitle' : 'oversight.reassign.failed',
-            ),
+            title:
+              failure.title ??
+              t(failure.unknown ? 'ui.refusal.unknownTitle' : 'oversight.reassign.failed'),
             description: failure.message,
           });
         },
@@ -344,7 +401,8 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
 
   const runCancel = (category: CancelCategory, reason: string) => {
     const appointment = cancelling;
-    if (appointment === null) return;
+    if (appointment === null || inFlight.current) return;
+    inFlight.current = true;
     setActionError(null);
     cancel.mutate(
       { id: appointment.id, category, actor, reason },
@@ -357,7 +415,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
             description: 'The patient has been notified with the apology template.',
           });
         },
-        onError: (error) => setActionError(oversightFailure(error)),
+        onError: (error) => setActionError(failed(oversightFailure(error))),
       },
     );
   };
@@ -516,7 +574,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
         label: toPatient ? t('oversight.nudge.action') : 'Nudge doctor',
         icon: BellRing,
         onSelect: () => {
-          setActionError(null);
+          beginAction();
           setNudging([row]);
         },
       });
@@ -527,7 +585,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
         label: 'Reassign',
         icon: ArrowRightLeft,
         onSelect: () => {
-          setActionError(null);
+          beginAction();
           setReassigning(row);
         },
       });
@@ -541,7 +599,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
           icon: Ban,
           destructive: true,
           onSelect: () => {
-            setActionError(null);
+            beginAction();
             setCancelling(row);
           },
         },
@@ -575,7 +633,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
             leadingIcon={BellRing}
             disabled={selectedRows.length === 0}
             onClick={() => {
-              setActionError(null);
+              beginAction();
               setNudging(selectedRows);
             }}
           >
@@ -738,7 +796,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
         canNudgeNow={detail !== null && canNudge(detail, now)}
         onNudge={(appointment) => {
           setDetail(null);
-          setActionError(null);
+          beginAction();
           setNudging([appointment]);
         }}
       />
@@ -748,10 +806,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
         appointments={nudging ?? []}
         submitting={nudge.isPending}
         error={actionError}
-        onClose={() => {
-          setNudging(null);
-          setActionError(null);
-        }}
+        onClose={closeUnlessSending(() => setNudging(null))}
         onConfirm={runNudge}
       />
 
@@ -762,10 +817,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
         ownHospitalOnly={inHospital}
         submitting={reassign.isPending}
         error={actionError}
-        onClose={() => {
-          setReassigning(null);
-          setActionError(null);
-        }}
+        onClose={closeUnlessSending(() => setReassigning(null))}
         onConfirm={runReassign}
       />
 
@@ -774,10 +826,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
         appointment={cancelling}
         submitting={cancel.isPending}
         error={actionError}
-        onClose={() => {
-          setCancelling(null);
-          setActionError(null);
-        }}
+        onClose={closeUnlessSending(() => setCancelling(null))}
         onConfirm={runCancel}
       />
     </SectionShell>

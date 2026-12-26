@@ -24,6 +24,12 @@ export interface AuthContextValue {
    * sign-in page is reached with no `returnTo` (A-W1, `RequireAuth`).
    */
   readonly signedOut: boolean;
+  /**
+   * The last sign-out ended here, but the server could not be told, so the
+   * session may still be open there. The sign-in page says so. It is retried
+   * while the page is open, and cleared once it succeeds or by the next sign-in.
+   */
+  readonly signOutUnconfirmed: boolean;
   readonly login: (
     email: string,
     password: string,

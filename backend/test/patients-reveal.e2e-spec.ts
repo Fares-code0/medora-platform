@@ -308,10 +308,9 @@ describe('AZ-04 — a custom role derived from doctor reveals only within reach'
       where: { code: 'doctor' },
       select: { id: true, permissions: { select: { permissionId: true } } },
     });
-    // At most 20 characters: `audit_events.actor_role` is VARCHAR(20) while
-    // `POST /roles` accepts 30 (AZ-11, a Database dependency) — a longer code
-    // would make every fail-closed audit refuse this holder.
-    const code = `az04${randomUUID().replace(/-/g, '').slice(0, 12)}`;
+    // The longest code `POST /roles` accepts: a fail-closed audit must be able
+    // to record it (AZ-11, #414).
+    const code = `az04${randomUUID().replace(/-/g, '').slice(0, 26)}`;
     const role = await harness.prisma.role.create({
       data: { code, label: `AZ-04 ${code}`, isSystem: false, baseRoleId: base.id, hospitalId },
       select: { id: true },

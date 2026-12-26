@@ -1,6 +1,6 @@
 # Medora Backend
 
-The API service for the Medora healthcare platform. NestJS 10 · TypeScript strict · Node 20.
+The API service for the Medora healthcare platform. NestJS 10 · TypeScript strict · Node 24.
 
 **Status: Milestone 6 of 43**, plus M7's authorization core. The transport layer, health endpoints, development stack, module layout, shared kernel, validated configuration, the database foundations, the full physical schema — and, from M6, **the complete authentication lifecycle**: registration with email verification, password sign-in with lockout, rotating refresh tokens with reuse detection, TOTP two-factor, and the password flows.
 

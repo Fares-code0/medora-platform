@@ -6,7 +6,7 @@ import { isolate } from '@/accessibility/bidi';
 import { AsyncBoundary, Avatar, Card, Icon, Screen, Section, Text } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
 import type { IconName } from '@/components/Icon';
-import { useAppointments } from '@/features/appointments/hooks';
+import { useAppointments, useRefreshAppointmentsOnFocus } from '@/features/appointments/hooks';
 import { useIdentity } from '@/features/auth/SessionProvider';
 import { LinkRecordBanner } from '@/features/patient-link/components/LinkRecordBanner';
 import { useUnlinkedEmptyState } from '@/features/profile/useRecordLink';
@@ -89,6 +89,7 @@ export function HomeScreen() {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const identity = useIdentity();
   const upcoming = useAppointments('upcoming');
+  useRefreshAppointmentsOnFocus();
   // F-09: an account with no clinical record gets an explanation, not
   // "Nothing booked" — `useRecordLink.ts` carries why.
   const unlinked = useUnlinkedEmptyState();

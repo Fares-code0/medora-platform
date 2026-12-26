@@ -8,6 +8,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { Animated } from 'react-native';
 
+import { BookingFlow } from '@/features/appointments/booking/BookingFlow';
 import { appointmentService } from '@/features/appointments/service';
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
 import { SessionProvider } from '@/features/auth/SessionProvider';
@@ -50,6 +51,7 @@ function renderApp() {
   const authService = {
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
   } as unknown as AuthService;
   const navigationRef = createNavigationContainerRef<ParamListBase>();
 
@@ -61,6 +63,11 @@ function renderApp() {
       <NavigationContainer ref={navigationRef}>
         <RootStack.Navigator screenOptions={{ headerShown: false }}>
           <RootStack.Screen name="Tabs" component={AppTabs} />
+          <RootStack.Screen
+            name="Booking"
+            component={BookingFlow as never}
+            options={{ presentation: 'fullScreenModal' }}
+          />
         </RootStack.Navigator>
       </NavigationContainer>
     </SessionProvider>,
@@ -415,5 +422,93 @@ describe('a request that resolves after the patient has left', () => {
     );
     expect(stackOf(app, 'AppointmentsTab')).toEqual(['AppointmentsRoot']);
     expect(app.getByTestId('appointments-screen')).toBeTruthy();
+  });
+});
+
+const settle = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  });
+
+describe('after booking from a doctor’s profile', () => {
+  it('Discover is back at its root, not on the doctor just booked', async () => {
+    const app = await start();
+    await openTab(app, 'Discover', 'discover-screen');
+    await press(app, 'doctor-card-DR-1001');
+    await press(app, 'doctor-profile-book');
+    await press(app, 'booking-to-time');
+    await waitFor(
+      () => expect(app.getAllByTestId(/^booking-slot-/).length).toBeGreaterThan(0),
+      WAIT,
+    );
+    await act(async () => void fireEvent.press(app.getAllByTestId(/^booking-slot-/)[0]));
+    await press(app, 'booking-to-reason');
+    await act(
+      async () =>
+        void fireEvent.changeText(app.getByTestId('booking-reason'), 'Ongoing chest pain'),
+    );
+    await press(app, 'booking-to-confirm');
+    await press(app, 'booking-submit');
+    await waitFor(() => expect(app.queryByTestId('booking-flow')).toBeNull(), WAIT);
+    await waitFor(() => expect(app.getByTestId('home-screen')).toBeTruthy(), WAIT);
+    await settle();
+
+    await pressTab(app, 'Discover');
+    await settle();
+    expect(stackOf(app, 'DiscoverTab')).toEqual(['DiscoverRoot']);
+  });
+});
+
+describe('the clinic moves an appointment to another doctor, then cancels it', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('the patient sees it on opening the appointment, and on the list on coming back to the tab', async () => {
+    const realList = appointmentService.list.bind(appointmentService);
+    const realGet = appointmentService.getById.bind(appointmentService);
+    let moved = false;
+    const change = <T extends { id: string }>(a: T): T =>
+      moved && a.id === 'APT-2001'
+        ? {
+            ...a,
+            status: 'cancelled',
+            doctor: {
+              ...(a as unknown as { doctor: object }).doctor,
+              id: 'DR-9',
+              fullName: 'Nadia Replacement',
+            },
+          }
+        : a;
+    const list = jest.spyOn(appointmentService, 'list').mockImplementation(async (scope, page) => {
+      const answer = await realList(scope, page);
+      return { ...answer, items: answer.items.map(change) };
+    });
+    jest
+      .spyOn(appointmentService, 'getById')
+      .mockImplementation(async (id) => change(await realGet(id)));
+
+    const app = await start();
+    await openTab(app, 'Appointments', 'appointments-screen');
+    await waitFor(() => expect(app.getByTestId('appointment-card-APT-2001')).toBeTruthy(), WAIT);
+    await openTab(app, 'Profile', 'profile-screen');
+    await settle();
+
+    // Ten minutes later: every cached answer is long past the 30 s staleTime.
+    moved = true;
+    const now = Date.now();
+    jest.spyOn(Date, 'now').mockImplementation(() => now + 10 * 60_000);
+    const before = list.mock.calls.length;
+
+    await openTab(app, 'Appointments', 'appointments-screen');
+    await press(app, 'appointment-card-APT-2001');
+    await waitFor(() => expect(app.getByTestId('appointment-detail-screen')).toBeTruthy(), WAIT);
+    await waitFor(
+      () => expect(app.getAllByText(/Nadia Replacement/).length).toBeGreaterThan(0),
+      WAIT,
+    );
+
+    await act(async () => app.navigationRef.goBack());
+    await settle();
+    expect(list.mock.calls.length).toBeGreaterThan(before);
+    expect(app.queryAllByText(/Nadia Replacement/).length).toBeGreaterThan(0);
   });
 });

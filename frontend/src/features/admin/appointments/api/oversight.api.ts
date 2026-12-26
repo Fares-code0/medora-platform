@@ -546,6 +546,7 @@ export const oversightApi = {
         },
         ...entry.events,
       ],
+      // The doctor who loses it gets no notice (owner decision, #437).
       notifications: [
         {
           id: writeId('nt'),
@@ -564,15 +565,6 @@ export const oversightApi = {
           status: 'delivered' as const,
           at,
           subject: `${entry.reference} has been assigned to you`,
-        },
-        {
-          id: writeId('nt'),
-          party: 'doctor' as const,
-          recipientLabel: previousDoctor,
-          channel: 'in-app' as const,
-          status: 'delivered' as const,
-          at,
-          subject: `${entry.reference} was reassigned away from your list`,
         },
         ...entry.notifications,
       ],

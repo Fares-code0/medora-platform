@@ -3,7 +3,7 @@
 > **Proposed, not accepted. No implementation before the Clinical Lead, Pharmacy Lead and Database Lead have reviewed it.**
 > This document authorizes no code, schema, migration, policy, permission, route or screen.
 
-**Status:** Proposed (Backend, 2026-12-23)
+**Status:** Proposed (Backend, 2026-12-23) · owner decisions on enforcement and slot delegation added the same day (sections 2.1 and 14); still Proposed
 **Decision register:** [docs/DECISIONS.md](../DECISIONS.md)
 **Builds on:** [ADR-046 and ADR-047](../DECISIONS.md) (both Proposed), [ADR-053](ADR-053-global-hospital-policy.md) ("Blocked" item 1), [ADR-054](ADR-054-clinical-exposure-boundaries.md) (O6 to O8), [ADR-061](ADR-061-owner-product-and-operational-decisions.md)
 **Issues:** #72 (slots), #132 (pharmacy), #134 (nurse and custom roles), #201 and #272 (check-in and waiting room), #202 (laboratory)
@@ -37,6 +37,17 @@ reach, and who decided that? Without one model, each would invent its own.
 | A doctor grants slot publishing to individually chosen receptionists and may revoke it at any time. The grant covers that doctor and that hospital, is audited, and is enforced on the server | Owner decision, 2026-12-23 (#72); ADR-061 item 3 |
 | Reception may publish and withdraw slots for doctors it is authorized to manage | #72 |
 | Slots may be published up to 90 days ahead | ADR-061 item 3 |
+
+### 2.1 Added by the owner on 2026-12-23, after the first draft
+
+| Decision | Effect here |
+|---|---|
+| Database-level enforcement is approved in principle. It is **mandatory before** any affected Reception, Laboratory or Pharmacy workflow is enabled. Checks in the application alone are not enough | Section 6 becomes a release gate (section 6.1). The SQL still needs the Database Lead |
+| One shared assignment design. No separate structure per department | Confirms the direction of section 3.3. The table itself is still D5 |
+| Publishing is granted to one receptionist at a time, for one doctor at one hospital | Section 14 |
+| Revoking takes effect at once for new publishing and for unauthorized changes. Slots already published stay. The doctor and authorized administrators keep a controlled way to withdraw them. All of it is audited | Answers the first half of D9. Section 14 |
+
+These do not accept this ADR. The Clinical, Pharmacy and Database Leads still review it.
 
 Everything below is a proposal. Section 11 lists what is still open and who decides it.
 
@@ -155,6 +166,18 @@ RLS limits rows, not columns, and one runtime role serves everyone. The field li
 therefore enforced by API projections with tests on the exact keys. The Database Lead may prefer
 restricted views (D5).
 
+### 6.1 Release gate per workflow
+
+A workflow stays off until every box in its row is proven as the restricted runtime role.
+
+| Workflow | Database rule that must be live first |
+|---|---|
+| Reception: check-in and queue | Queue and arrival rows writable only by the hospital's reception category, for that hospital |
+| Reception: delegated publishing | A slot insert or withdrawal by anyone but the doctor needs a live delegation, or an authorized administrator's withdrawal |
+| Laboratory | Deny first, then only assigned orders and their children |
+| Pharmacy | Deny first, then only assigned prescriptions and the approved children |
+| Nurse | Deny first, then only assigned patients |
+
 ## 7. Revocation timing
 
 These follow ADR-046, as corrected on 2026-12-23.
@@ -168,7 +191,7 @@ These follow ADR-046, as corrected on 2026-12-23.
 | File link already issued | Works until it expires, 60 s at most |
 
 Slots that were already published when a delegation ends stay published, and booked appointments stand.
-The doctor can withdraw unbooked slots. This needs the owner's confirmation (D9).
+The doctor and an authorized administrator can withdraw unbooked slots (owner decision, 2026-12-23; section 14).
 
 ## 8. Concurrency
 
@@ -211,8 +234,8 @@ the hospital, never names or clinical text.
 |---|---|---|
 | 1 | Restrictive policies for laboratory, pharmacy and nurse ("deny first") | Database Lead. It only removes access, and the API refuses these roles already, so it can go first. Confirm by test that no current screen depends on it |
 | 2 | `staff_assignments`, its policies and the automatic-end triggers | D5 |
-| 3 | Slot delegation, `published_by` and the 90-day limit | D9. It does not depend on the clinical decisions |
-| 4 | Queue link to the appointment, check-in, waiting-room filter | D11 |
+| 3 | Slot delegation, `published_by` and the 90-day limit | D5, D9 (second half), D13. It does not depend on the clinical decisions |
+| 4 | Queue link to the appointment, check-in, waiting-room filter | D11, D12 |
 | 5 | Laboratory permission, claim, worklist and policy exception | D1, D4, D7, D8 |
 | 6 | Pharmacy fulfilment | D2, D4, D7, D8, D10 |
 | 7 | Nurse | D3, D4, D7, #134 |
@@ -265,9 +288,11 @@ Recommendations are engineering input. The named role decides.
 | D6 | How long may the holder read finished work? | (a) not at all; (b) a fixed period; (c) always | (b), with the period set by the leads and the privacy owner | Clinical Lead, Pharmacy Lead, privacy owner |
 | D7 | Who may assign or transfer work for others? No supervisor role exists | (a) nobody, claims only; (b) a supervisor permission; (c) the Hospital Admin | (a) for laboratory and pharmacy at first. Nurses need (b). Not (c), because that role holds no clinical access | Clinical Lead and Pharmacy Lead; Product Owner for a new role |
 | D8 | Should laboratory and pharmacy lose `patients.view`, and laboratory lose `records.view` and `labs.review`? | (a) remove; (b) keep | (a), when the new permissions arrive | Clinical Lead, Security Lead |
-| D9 | Slots: what happens to published slots after a revoke? Does a delegated publish count as the "explicit doctor approval" #72 requires for generated slots? | (a) stay or withdraw; (b) counts or not | They stay. A delegated publish counts for hand-picked slots; generated candidates still need the doctor | Product Owner |
+| D9 | Slots. First half, **decided 2026-12-23**: published slots stay after a revoke. Second half, open: does a delegated publish count as the "explicit doctor approval" #72 requires for generated slots? | (a) counts; (b) does not | It counts for hand-picked slots. Generated candidates still need the doctor | Product Owner |
 | D10 | Dispensing: partial quantities, refusal reasons, refills, controlled medicines, who may reverse | None drafted | No recommendation. These are pharmacy rules | Pharmacy Lead |
 | D11 | Check-in storage: `queue_entries` and `waiting_room_entries` overlap | (a) one arrival row with a status, and the waiting room reads it; (b) write both in one transaction | (a). Two copies of one state drift apart. The trigger that copies check-in time to the appointment must move with it | Database Lead |
+| D12 | Check-in and queue: is an active affiliation enough, or does each receptionist need an individual assignment? | (a) affiliation; (b) individual row | (a), for operational rows with the reception fields of section 4 only. Publishing always needs an individual grant | Product Owner, Security Lead |
+| D13 | Which administrators may withdraw a published slot? | (a) the hospital's own Hospital Admin; (b) also Platform Admin | (a). D-02 gives a Platform Admin no operational writes | Product Owner |
 
 ## 12. Alternatives considered
 
@@ -292,3 +317,76 @@ Recommendations are engineering input. The named role decides.
 - Emergency access for these roles is not designed here. Break-glass stays doctor-only (ADR-059).
 - This does not implement the doctor's care-relationship rule (ADR-054 O5). The table could carry it
   later, but that is a separate decision.
+
+## 14. Slot publishing delegation (#72, #91)
+
+This uses `staff_assignments` with kind `slot_publishing`. It adds no second structure.
+
+### 14.1 Rules
+
+| Topic | Rule |
+|---|---|
+| Who grants | The doctor, for their own active employment. Nobody else |
+| Who receives | One named receptionist with an active affiliation at the same hospital. Several receptionists need several grants |
+| Scope | One doctor's employment at one hospital. A new employment needs a new grant |
+| Duplicates | One live grant per receptionist and employment (unique index). A repeat returns the existing one |
+| What it allows | Publish, and withdraw unbooked slots, for that doctor. The working hours, time off, overlap and 90-day rules are the same as for the doctor |
+| What it does not allow | Changing working hours or time off, granting to others, or opening patient data |
+| End | The doctor revokes, the affiliation ends, or the employment ends |
+| After it ends | The next publish or withdrawal by that receptionist is refused, including slots they published themselves |
+| Slots already published | Stay bookable. Booked appointments stand |
+| Withdrawal afterwards | By the doctor or an authorized administrator (D13), for unbooked slots only. A booked slot answers 409 `slot_booked`, as today |
+| Audit | Grant, revoke, automatic end, publish and withdraw. Each records who acted, for which doctor, and the grant used. Written in the same transaction as the change |
+| Refusals | Same shape as #91: a machine-readable reason in `fieldErrors`, and a 0-based `slotIndex` when one slot is the cause |
+
+### 14.2 What is blocked and what is not
+
+| Work | Existing structure enough? | Waits for |
+|---|---|---|
+| A receptionist publishes or withdraws for a doctor | **No.** Nothing stores who may act for whom | D5, then a migration |
+| Grant and revoke by the doctor | **No** | D5, then a migration |
+| The database refuses publishing without a grant | **No.** It has nothing to check a grant against | D5 and policy review |
+| Record the publisher and the grant on the slot | **No.** `published_slots` has no such columns | D5, then a migration |
+| The doctor publishes, lists and withdraws their own slots | **Yes.** Works today (`src/modules/appointments/services/published-slot.service.ts:116-307`) | Nothing |
+| The 90-day limit for the doctor | **Yes.** A request check | Permission to do the work |
+| Publish and withdraw events in the same transaction | **Yes.** Today they are recorded after the commit (`:212-221`, `:258-267`) | Permission to do the work |
+| Withdrawal by the Hospital Admin | **Yes** for storage; the table has `withdrawn_at` and the audit event names the actor. No route exists today | D13, a permission choice, and the section 6.1 gate |
+
+Existing features are not a safe substitute. `appointments.manageOwn` and per-user overrides cover every
+doctor, `patient_doctor_assignments` is about patients, and shifts say only when someone works.
+
+### 14.3 Acceptance criteria
+
+1. With a grant from doctor A, a receptionist publishes for A and is refused for doctor B of the same hospital.
+2. The same receptionist is refused for a doctor at another hospital, with the same 404 as an unknown id.
+3. After a revoke, the next publish and the next withdrawal are refused with the same token. Earlier slots remain bookable.
+4. A publish and a revoke at the same moment: the first to commit decides. No slot is written after the revoke commits.
+5. Ending the affiliation or the employment ends the grant in the same transaction.
+6. Only the granting doctor can create a grant. A Hospital Admin, a Platform Admin and the receptionist cannot.
+7. The doctor and the authorized administrator can withdraw an unbooked delegated slot. Nobody can withdraw a booked one.
+8. Every action has one audit event, and the change rolls back if the event cannot be written.
+9. Criteria 1 to 6 also hold by direct SQL as the restricted runtime role.
+
+## 15. Approval sheet
+
+Approve or reject each item. "Owner" is the Product Owner. Section 11 has the options.
+
+| Item | Recommendation | Clinical | Pharmacy | Database | Security | Owner |
+|---|---|---|---|---|---|---|
+| D1 Laboratory: pool, then claim | (c) | ☐ | | | | |
+| D2 Pharmacy: pool, then claim | (c) | ☐ | ☐ | | | |
+| D3 Nurse: named patients | (a) | ☐ | | | | |
+| D4 Minimum fields | Per-role list | ☐ | ☐ | | | |
+| D5 One table, foreign keys, policies | One table | | | ☐ | | |
+| D6 Reading finished work | A fixed period; also needs the privacy owner | ☐ | ☐ | | | |
+| D7 Who assigns for others | Nobody at first | ☐ | ☐ | | | ☐ (new role only) |
+| D8 Remove the broad permissions | Remove | ☐ | | | ☐ | |
+| D9 Second half: generated slots | Doctor still approves | | | | | ☐ |
+| D10 Dispensing rules | None drafted | | ☐ | | | |
+| D11 One arrival row | (a) | | | ☐ | | |
+| D12 Reception desk by affiliation | (a) | | | | ☐ | ☐ |
+| D13 Hospital Admin withdraws slots | (a) | | | | | ☐ |
+| Section 6.1 release gate | Approve | | | ☐ | ☐ | Decided |
+
+**Accepting the ADR** needs D1 to D5, D8 and section 6.1 approved, and an independent review. A rejected
+item sends its section back. Slot delegation (section 14) can go first once D5, D9 and D13 are settled.

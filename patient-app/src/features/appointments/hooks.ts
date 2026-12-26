@@ -1,5 +1,6 @@
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 
+import { useFocusEffect } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { usePagedQuery, type PagedQuery } from '@/api/paged';
@@ -33,6 +34,25 @@ export function useAppointments(scope: 'upcoming' | 'past'): PagedQuery<Appointm
     queryKey: appointmentKeys.list({ scope }),
     queryFn: (page) => appointmentService.list(scope, page),
   });
+}
+
+/**
+ * Re-reads a stale appointment list when its screen comes back into view.
+ *
+ * Tab screens stay mounted, so nothing else re-reads them, and the clinic can
+ * cancel an appointment or move it to another doctor in the meantime. Within
+ * `staleTime` it does nothing, and a read already on its way is left to finish.
+ */
+export function useRefreshAppointmentsOnFocus(): void {
+  const queryClient = useQueryClient();
+  useFocusEffect(
+    useCallback(() => {
+      void queryClient.refetchQueries(
+        { queryKey: appointmentKeys.lists(), type: 'active', stale: true },
+        { cancelRefetch: false },
+      );
+    }, [queryClient]),
+  );
 }
 
 export function useAppointment(id: string) {

@@ -746,6 +746,34 @@ describe('medication search (D-18, API §7.1 `q`)', () => {
 });
 
 describe('the session boundary', () => {
+  it('keeps the draft and the key a retry repeats when only the account’s grant changes', async () => {
+    const spec = await formulary();
+    const draft = draftFor();
+    await httpPrescriptionService.saveDraft(draft);
+    const signable = await signableFor(spec, draft);
+    const { requests } = stubApi({
+      'POST /prescriptions': () => {
+        throw new TypeError('Failed to fetch');
+      },
+    });
+    const sign = () => httpPrescriptionService.sign(signable).catch(() => undefined);
+    const keys = () => requests.map((request) => request.headers['Idempotency-Key']);
+    await sign();
+
+    clearSessionMemory({ sameAccount: true });
+
+    expect((await httpPrescriptionService.listDrafts()).map(({ id }) => id)).toEqual([draft.id]);
+    await sign();
+    expect(keys()[0]).toBeTruthy();
+    expect(keys()[1]).toBe(keys()[0]);
+
+    // At the end of the session both go.
+    clearSessionMemory();
+    expect(await httpPrescriptionService.listDrafts()).toEqual([]);
+    await sign();
+    expect(keys()[2]).not.toBe(keys()[0]);
+  });
+
   it('drops the drafts and the formulary, so the next account starts from nothing', async () => {
     const { requests } = stubApi({ 'GET /medications': () => pageOf([LIPITOR]) });
     await httpPrescriptionService.saveDraft(draftFor());

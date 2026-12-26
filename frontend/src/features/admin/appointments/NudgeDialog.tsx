@@ -81,7 +81,7 @@ export function NudgeDialog({
         {error ? (
           <Alert
             variant="error"
-            title={error.unknown ? t('oversight.nudge.notAllConfirmed') : 'Nothing was sent'}
+            title={error.title ?? (error.unknown ? t('oversight.nudge.notAllConfirmed') : 'Nothing was sent')}
           >
             {error.message}
           </Alert>

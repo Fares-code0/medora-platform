@@ -12,7 +12,7 @@ import type { AppointmentsStackParamList, RootStackParamList } from '@/navigatio
 import { useTheme } from '@/theme';
 
 import { AppointmentCard } from '../components/AppointmentCard';
-import { useAppointments } from '../hooks';
+import { useAppointments, useRefreshAppointmentsOnFocus } from '../hooks';
 
 type Props = NativeStackScreenProps<AppointmentsStackParamList, 'AppointmentsRoot'>;
 
@@ -56,6 +56,7 @@ export function AppointmentsScreen({ navigation }: Props) {
   const rootNavigation = useNavigation<NavigationProp<RootStackParamList>>();
   const [scope, setScope] = useState<Scope>('upcoming');
   const appointments = useAppointments(scope);
+  useRefreshAppointmentsOnFocus();
   // F-09: with no clinical record both segments are empty by construction;
   // say why instead of "Nothing booked" (`useRecordLink.ts`).
   const unlinked = useUnlinkedEmptyState();

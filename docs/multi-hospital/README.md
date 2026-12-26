@@ -33,6 +33,8 @@ integration remain incomplete, so the schema does not enable real multi-hospital
 | 11 | [`AI_CHECKLIST.md`](AI_CHECKLIST.md) | AI, Backend |
 | 12 | [`SECURITY_AND_DATA_ISOLATION.md`](SECURITY_AND_DATA_ISOLATION.md) | Security, Testing, everyone |
 | 12a | [`BACKEND_ENFORCEMENT_INVENTORY.md`](BACKEND_ENFORCEMENT_INVENTORY.md) | Backend, Security. Where isolation must be enforced; staged plan (2026-11-23) |
+| 12b | [`TREATMENT_RELATIONSHIP_ACCESS.md`](TREATMENT_RELATIONSHIP_ACCESS.md) | Security, Clinical, Database Leads. Proposed doctor access rule (O5) and where access is hospital-wide today |
+| 12c | [`DEPARTMENT_PROVISIONING_AT_ONBOARDING.md`](DEPARTMENT_PROVISIONING_AT_ONBOARDING.md) | Product Owner. Proposed standard departments for a new hospital (#265 Q1) |
 | 13 | [`MIGRATION_AND_COMPATIBILITY.md`](MIGRATION_AND_COMPATIBILITY.md) | Database, Backend, Architecture |
 
 ## The architecture in one screen

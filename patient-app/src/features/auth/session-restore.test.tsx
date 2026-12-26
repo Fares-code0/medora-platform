@@ -63,6 +63,7 @@ function authServiceStub(overrides: Partial<AuthService> = {}): AuthService {
     resendOtp: jest.fn(),
     refresh: jest.fn(() => Promise.resolve(SIGNED_IN)),
     logout: jest.fn(() => Promise.resolve()),
+    reportActivity: jest.fn(() => Promise.resolve()),
     forgotPassword: jest.fn(),
     resetPassword: jest.fn(),
     changePassword: jest.fn(),
@@ -518,6 +519,7 @@ describe("a mid-session refresh, on the backend's own 401 (H1)", () => {
             : response(401, REFRESH_REFUSED_401),
         );
       }
+      if (url.endsWith('/me/sessions/activity')) return Promise.resolve(new Response(null, { status: 204 }));
       return Promise.resolve(response(401, GUARD_401));
     });
     const storage = await storageWith('refresh-1');

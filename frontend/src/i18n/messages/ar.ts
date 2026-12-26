@@ -39,6 +39,9 @@ export const ar: Messages = {
   'login.error.invalid': 'البريد الإلكتروني أو كلمة المرور غير صحيحة. حاول مرة أخرى.',
   'login.error.generic': 'حدث خطأ أثناء تسجيل الدخول. حاول مرة أخرى.',
   'login.sessionEnded': 'انتهت جلستك. سجّل الدخول من جديد للمتابعة.',
+  'login.signOutUnconfirmed.title': 'لم يكتمل تسجيل الخروج',
+  'login.signOutUnconfirmed.body':
+    'تم تسجيل خروجك من هذا الجهاز، لكن الخادم لم يؤكد بعد انتهاء جلستك لديه. ستستمر المحاولة ما دامت هذه الصفحة مفتوحة. إذا كان الجهاز مشتركًا فابقَ حتى تختفي هذه الرسالة.',
   'login.error.inactive': 'هذا الحساب غير نشط. تواصل مع المسؤول.',
   'login.error.twoFactorRequired': 'يتطلب هذا الحساب المصادقة الثنائية. تواصل مع المسؤول.',
   'login.error.rateLimited': 'محاولات تسجيل دخول كثيرة جدًا. انتظر بضع دقائق ثم حاول مرة أخرى.',
@@ -341,6 +344,8 @@ export const ar: Messages = {
     'يخص هذا الإجراء مستشفى واحدًا، وجلستك لا تعمل ضمن مستشفى واحد، لذلك رفضه الخادم.',
   'ui.refusal.clinicalStanding.write':
     'رفض الخادم هذا لأن حسابك لا يملك حاليًا وصولًا سريريًا. إذا كنت تتوقع أن يكون لديك وصول، فتواصل مع مسؤول المستشفى.',
+  'records.create.failed.toast': 'تعذّر إنشاء السجل',
+  'records.create.failed.title': 'لم يُنشأ السجل',
   'records.create.unconfirmed':
     'لم يؤكد الخادم هذا، لذلك قد يكون السجل موجودًا بالفعل. مسودتك كما تركتها. تحقّق من سجلات المريض قبل تعديلها؛ إرسال المسودة نفسها مرة أخرى لن ينشئ سجلًا ثانيًا.',
   'records.create.noteUnconfirmed.title':
@@ -1497,6 +1502,25 @@ export const ar: Messages = {
   'lab.attachment.addendum': 'ملحق',
   'lab.attachment.external': 'خارجي',
   'lab.attachment.raw': 'بيانات خام',
+  'lab.order.refused': 'لم يُقدَّم الطلب',
+  'lab.order.unknown':
+    'لم يؤكد الخادم هذا الطلب، لذلك لا يُعرف ما إذا كان قد قُدِّم. يمكنك تقديمه مرة أخرى دون تغييره: لن يُقدَّم مرتين.',
+  'lab.order.inProgress.title': 'ما زال هذا الطلب قيد المعالجة',
+  'lab.order.inProgress.body':
+    'ما زال الخادم يعالج محاولتك السابقة. انتظر قليلًا، ثم قدّم الطلب مرة أخرى دون تغييره: لن يُقدَّم مرتين.',
+  'lab.order.partial.title': 'لم يتأكد سوى جزء من هذا الطلب',
+  'lab.order.partial.placed': 'قُدِّم: {tests}.',
+  'lab.order.partial.unconfirmed': 'لم يتأكد: {tests}.',
+  'lab.order.partial.refused': 'لم يُقدَّم: {tests}. {reason}',
+  'lab.order.partial.lastRefused': 'رُفضت المحاولة الأخيرة لفحص {tests}. {reason}',
+  'lab.order.partial.notSent': 'لم يُرسَل: {tests}.',
+  'lab.order.partial.retry':
+    'لن يؤدي تقديم الطلب مرة أخرى دون تغييره إلى تكرار أي فحص. قبل تغيير المريض أو الأولوية أو القسم أو الدواعي السريرية، أزل الفحوصات التي قُدِّمت أو لم تتأكد.',
+  'lab.order.notFound': 'لم يعد المريض أو الفحص متاحًا لك.',
+  'lab.order.earlier.title': 'ربما قُدِّمت نسخة سابقة من هذا الطلب',
+  'lab.order.earlier': 'قبل تغيير الطلب، للمريض {patient}:',
+  'lab.order.earlier.advice':
+    'الطلب بعد تغييره طلب جديد: أزل أي فحص مذكور هنا للمريض نفسه، ما لم يكن تكراره مطلوبًا.',
   'patient.status.active': 'نشط',
   'patient.status.underTreatment': 'قيد العلاج',
   'patient.status.critical': 'حرج',
@@ -2470,11 +2494,11 @@ export const ar: Messages = {
   'oversight.reassign.checkedOnSubmit': 'يُتحقَّق من التخصص والتوفّر عند التأكيد',
   'oversight.reassign.unknownNote':
     'لا تتضمّن قائمة الأطباء التخصصات. وحيث لا يظهر التخصص، يتحقّق منه الخادم عند التأكيد ويرفض الطبيب ذا التخصص المختلف، ولا يتغيّر شيء في هذه الحالة.',
-  'oversight.reassign.patientNotified': 'يُخطَر المريض',
-  'oversight.reassign.tellDoctors':
-    'يُرسل الإشعار بعد تأكيد التغيير. أبلغ الطبيبين بنفسك: لا يؤكد Medora إخطارهما.',
-  'oversight.reassign.done': 'الموعد الآن مع {doctor}. يُخطَر المريض. أبلغ الطبيبين بالتغيير.',
-  'oversight.reassign.doneUnnamed': 'يُخطَر المريض. أبلغ الطبيبين بالتغيير.',
+  'oversight.reassign.patientNotified': 'يُخطَر المريض والطبيب الجديد',
+  'oversight.reassign.whenNotified':
+    'يُرسل الإشعار بعد تأكيد التغيير. لا يُخطَر الطبيب السابق.',
+  'oversight.reassign.done': 'الموعد الآن مع {doctor}. يُخطَر المريض والطبيب الجديد.',
+  'oversight.reassign.doneUnnamed': 'يُخطَر المريض والطبيب الجديد.',
   'oversight.reassign.failed': 'تعذّرت إعادة الإسناد',
   'oversight.nudge.action':
     'إرسال تذكير',
@@ -2487,6 +2511,20 @@ export const ar: Messages = {
   'oversight.nudge.tellThese':
     'المواعيد والأطباء الذين يجب التواصل معهم',
   'oversight.nudge.notAllConfirmed': 'لم تتأكد جميع التذكيرات',
+  'oversight.nudge.recent.title': 'أُرسل تذكير بالفعل',
+  'oversight.nudge.recent.body':
+    'أُرسل تذكير بشأن هذا الموعد قبل أقل من {minutes} دقيقة، وربما كان من محاولتك السابقة، لذلك لم يُرسل تذكير آخر. يمكنك إرسال التذكير التالي بعد انقضاء هذه المدة.',
+  'oversight.nudge.batch.sent': 'التذكيرات المرسلة: {sent} من {total}.',
+  'oversight.nudge.batch.recent':
+    'أُرسل لها تذكير قبل أقل من {minutes} دقيقة، لذلك لم يُرسل مرة أخرى: {count}.',
+  'oversight.nudge.batch.rest': 'لم تتأكد وما زال بإمكانك إرسالها مجددًا: {count}. {reason}',
+  'oversight.nudge.batch.done': 'لا توجد تذكيرات متبقية للإرسال',
+  'oversight.reassign.already.title': 'الموعد مع هذا الطبيب بالفعل',
+  'oversight.reassign.already.body':
+    'الموعد مُسند بالفعل إلى الطبيب الذي اخترته، وربما لأن محاولتك السابقة قد نُفّذت. لم يتغيّر شيء آخر.',
+  'oversight.closed.title': 'هذا الموعد مغلق بالفعل',
+  'oversight.closed.body':
+    'سبق أن أُلغي هذا الموعد أو اكتمل أو سُجّل كعدم حضور، لذلك لم يتغيّر شيء آخر. إذا حاولت إلغاءه ولم يصلك رد، فربما نُفّذت تلك المحاولة. تعرض القائمة حالته الحالية.',
   'oversight.reassign.search': 'ابحث عن طبيب',
   'oversight.reassign.noMatch': 'لا يوجد طبيب يطابق هذا الاسم.',
   'oversight.reassign.none.title': 'لا يوجد من يمكن الإسناد إليه',
@@ -2690,6 +2728,7 @@ export const ar: Messages = {
   'hospitalAdmin.insurance.emptyBody': 'لا يستطيع المرضى المؤمَّن عليهم الحجز في هذا المستشفى قبل إضافة تغطية. لا يتأثر المرضى غير المؤمَّن عليهم.',
   'hospitalAdmin.insurance.noMatch': 'لا توجد تغطية تطابق عوامل التصفية هذه.',
   'hospitalAdmin.insurance.duplicate': 'لدى هذا المستشفى رمز الخطة هذا لشركة التأمين هذه بالفعل.',
+  'hospitalAdmin.insurance.stale': 'كان شخص آخر يغيّر هذه الخطة في الوقت نفسه، لذلك لم يُحفظ تغييرك. راجع القائمة ثم حاول مرة أخرى.',
   'hospitalAdmin.insurance.outcomeUnknown': 'النتيجة غير معروفة',
   'hospitalAdmin.insurance.outcomeUnknownBody': 'لم يؤكد Medora التغيير، فقد يكون طُبّق أو لم يُطبّق. تُعاد قراءة القائمة الآن. راجعها قبل المحاولة مرة أخرى.',
   'hospitalAdmin.insurance.insurersError': 'تعذّر تحميل قائمة شركات التأمين',

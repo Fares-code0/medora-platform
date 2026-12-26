@@ -268,7 +268,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
     kind: UPDATE,
     audiences: ['patient', 'doctor'],
     title: 'Appointment reassigned',
-    source: 'API §5.10 — "both parties notified"',
+    source: 'API §5.10 + owner decision 2026-12-24 (#437) — the patient and the receiving doctor, never the previous one',
   },
 
   'appointment.cancelled_administratively': {

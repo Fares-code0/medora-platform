@@ -34,10 +34,9 @@ const SEARCH_FROM = 8;
  * specialty (#309). A doctor whose specialty is not known is still offered, and
  * labelled as checked on submit; the server refuses a mismatch.
  *
- * A reason is mandatory. The patient is notified, and only after the service
- * confirms the move. Nothing is claimed about the doctors: the server's
- * `appointment.reassigned` notice does not reach them, so the dialog asks the
- * administrator to tell them.
+ * A reason is mandatory. The patient and the receiving doctor are notified,
+ * and only after the service confirms the move (#416). The previous doctor gets
+ * no notice of any kind (owner decision 2026-12-24, #437).
  */
 export function ReassignDialog({
   open,
@@ -132,7 +131,7 @@ export function ReassignDialog({
         {error ? (
           <Alert
             variant="error"
-            title={error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was changed'}
+            title={error.title ?? (error.unknown ? t('ui.refusal.unknownTitle') : 'Nothing was changed')}
           >
             {error.message}
           </Alert>
@@ -197,7 +196,7 @@ export function ReassignDialog({
             />
             <div className="flex flex-wrap items-center gap-2 text-caption text-text-secondary">
               <Badge variant="info">{t('oversight.reassign.patientNotified')}</Badge>
-              <span>{t('oversight.reassign.tellDoctors')}</span>
+              <span>{t('oversight.reassign.whenNotified')}</span>
             </div>
           </>
         ) : null}

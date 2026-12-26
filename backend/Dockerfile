@@ -1,11 +1,11 @@
 # Multi-stage build (RM M1.6; hardened further at M35.1).
 #
-# Node 20 is the version the roadmap fixes, and the frontend's `engines`
+# Node 24 is the version the roadmap fixes, and the frontend's `engines`
 # field agrees. Alpine keeps the runtime image small; the build stage
 # needs the full toolchain, the runtime stage does not.
 
 # ── Stage 1: dependencies ──────────────────────────────────────────────
-FROM node:20-alpine AS deps
+FROM node:24-alpine AS deps
 WORKDIR /app
 
 # Copied separately so a source-only change reuses the cached install.
@@ -23,7 +23,7 @@ COPY prisma/schema ./prisma/schema
 RUN npm ci
 
 # ── Stage 2: build ─────────────────────────────────────────────────────
-FROM node:20-alpine AS build
+FROM node:24-alpine AS build
 WORKDIR /app
 
 COPY --from=deps /app/node_modules ./node_modules
@@ -41,7 +41,7 @@ RUN npm run build
 RUN npm prune --omit=dev
 
 # ── Stage 3: runtime ───────────────────────────────────────────────────
-FROM node:20-alpine AS runtime
+FROM node:24-alpine AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production

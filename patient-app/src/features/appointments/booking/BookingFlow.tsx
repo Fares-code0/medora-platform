@@ -27,6 +27,7 @@ import { useDoctor, useDoctorSearch } from '@/features/doctors/hooks';
 import { useT, useDateFormat } from '@/i18n';
 import type { RootStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
+import { isCancelled } from '@/types/api';
 import { dayOffsetIn, isDeviceTimeZone, startOfDayIn } from '@/utils/datetime';
 import { useRetryWait } from '@/utils/useRetryWait';
 
@@ -346,6 +347,7 @@ export function BookingFlow({ route }: Props) {
       await booking.mutateAsync(request);
       finish();
     } catch (error) {
+      if (isCancelled(error)) return;
       let classified = classifyActionError(error);
       // An earlier attempt whose answer was lost did go through.
       if (classified.kind === 'already_applied') {

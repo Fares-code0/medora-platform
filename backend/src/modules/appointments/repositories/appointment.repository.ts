@@ -99,6 +99,11 @@ export interface TransitionInput {
    * statement that writes; a stale version is `null`, like a lost status.
    */
   readonly expectedUpdatedAt?: Date | undefined;
+  /**
+   * The doctor acting on their own appointment. Part of the same `WHERE`: a
+   * reassignment meanwhile is a lost race, as for a patient's cancellation.
+   */
+  readonly expectedDoctorId?: string | undefined;
 }
 
 /** The transaction `withDoctorScheduleLock` hands to its work. */
@@ -262,7 +267,8 @@ export interface TransitionResult {
 
 /**
  * An open employment that lets a doctor practise at `hospitalId` (F-07): the
- * hospital is active, the doctor verified and neither deleted nor suspended.
+ * hospital is active, the doctor verified and neither deleted nor suspended,
+ * and their account can sign in.
  * `reassign`, its in-transaction recheck and the candidate list share it, so
  * the list cannot drift from what the move accepts.
  */
@@ -272,14 +278,20 @@ function practisingEmploymentAt(hospitalId: string): Prisma.DoctorEmploymentWher
     endedAt: null,
     hospital: { is: { status: 'ACTIVE', deletedAt: null } },
     doctor: {
-      is: { deletedAt: null, verificationStatus: 'VERIFIED', practiceStatus: { in: ['ACTIVE', 'VACATION'] } },
+      is: {
+        deletedAt: null,
+        verificationStatus: 'VERIFIED',
+        practiceStatus: { in: ['ACTIVE', 'VACATION'] },
+        // #408: a doctor who cannot sign in would never see the appointment.
+        user: { is: { status: 'ACTIVE', emailVerifiedAt: { not: null }, deletedAt: null } },
+      },
     },
   };
 }
 
 const CANDIDATE_SELECT = {
   doctorId: true,
-  doctor: { select: { fullName: true } },
+  doctor: { select: { fullName: true, practiceStatus: true } },
   department: { select: { id: true, name: true, deletedAt: true } },
 } satisfies Prisma.DoctorEmploymentSelect;
 
@@ -739,6 +751,7 @@ export class AppointmentRepository {
         deletedAt: null,
         status: input.from,
         ...(input.expectedUpdatedAt === undefined ? {} : { updatedAt: input.expectedUpdatedAt }),
+        ...(input.expectedDoctorId === undefined ? {} : { doctorId: input.expectedDoctorId }),
       },
       data: {
         status: input.to,
@@ -849,7 +862,8 @@ export class AppointmentRepository {
    *
    * Separate from `transition()` because it is genuinely a different
    * operation: the row does not move, so there is no predicate to
-   * compare and set and no race to lose.
+   * compare and set. A caller whose write depends on earlier events (the
+   * nudge cooldown) reads them under `underAppointmentDoctorLock` first.
    */
   async recordEvent(
     input: {
@@ -967,15 +981,16 @@ export class AppointmentRepository {
   /** Reschedule counts and last-nudge times, for the oversight flags. */
   async oversightSignals(
     appointmentIds: readonly string[],
+    tx?: ScheduleTx,
   ): Promise<Readonly<Record<string, { reschedules: number; lastNudgedAt: Date | null }>>> {
     if (appointmentIds.length === 0) return {};
 
-    const rows = await this.prisma.db.appointmentEvent.findMany({
+    const rows = await this.client(tx).appointmentEvent.findMany({
       where: {
         appointmentId: { in: [...appointmentIds] },
         action: { in: ['RESCHEDULE', 'NUDGED'] },
       },
-      select: { appointmentId: true, action: true, occurredAt: true },
+      select: { appointmentId: true, action: true, occurredAt: true, detail: true },
       orderBy: { occurredAt: 'desc' },
     });
 
@@ -984,7 +999,7 @@ export class AppointmentRepository {
     for (const row of rows) {
       const bucket = (signals[row.appointmentId] ??= { reschedules: 0, lastNudgedAt: null });
       if (row.action === 'RESCHEDULE') bucket.reschedules += 1;
-      else bucket.lastNudgedAt ??= row.occurredAt;
+      else if (!isHandover(row.detail)) bucket.lastNudgedAt ??= row.occurredAt;
     }
 
     return signals;
@@ -1238,6 +1253,8 @@ export class AppointmentRepository {
    * current status, which is the field this write is racing on. Two
    * administrators reassigning the same appointment concurrently produce
    * one 200 and one 409, for the same reason and by the same mechanism.
+   *
+   * `moveId` is the `REASSIGNED` history row this move wrote: one per move.
    */
   async reassignTo(
     input: {
@@ -1249,7 +1266,7 @@ export class AppointmentRepository {
       readonly reason: string;
     },
     outer?: ScheduleTx,
-  ): Promise<BookRow | null> {
+  ): Promise<{ readonly row: BookRow; readonly moveId: string } | null> {
     return this.inTransaction(outer, async (tx) => {
       // F-07: ownership is the hospital's and never moves. The new doctor
       // must practise at the appointment's own hospital now — an active
@@ -1286,7 +1303,7 @@ export class AppointmentRepository {
 
       if (updated.count === 0) return null;
 
-      await tx.appointmentEvent.create({
+      const move = await tx.appointmentEvent.create({
         data: {
           appointmentId: input.appointmentId,
           action: 'REASSIGNED',
@@ -1295,6 +1312,7 @@ export class AppointmentRepository {
           reason: input.reason,
           detail: { fromDoctorId: input.fromDoctorId, toDoctorId: input.toDoctorId },
         },
+        select: { id: true },
       });
 
       // #71 / ADR-049: a pending patient request names a slot of the
@@ -1302,14 +1320,16 @@ export class AppointmentRepository {
       // any clinic proposal are superseded in this same transaction.
       await this.expireProposals(input.appointmentId, tx);
 
-      return tx.appointment.findUniqueOrThrow({
+      const row = await tx.appointment.findUniqueOrThrow({
         where: { id: input.appointmentId },
         select: BOOK_SELECT,
       });
+
+      return { row, moveId: move.id };
     });
   }
 
-  /** Whether the doctor holds an active, clinical employment at `hospitalId` (F-07). */
+  /** Whether the doctor can take an appointment at `hospitalId`: `practisingEmploymentAt` (F-07, #408). */
   async practisesAt(doctorId: string, hospitalId: string): Promise<boolean> {
     if (!UUID.test(doctorId)) return false;
     const row = await this.prisma.db.doctorEmployment.findFirst({
@@ -1337,8 +1357,7 @@ export class AppointmentRepository {
   /**
    * The doctors `reassign` would accept for an appointment held by `current`
    * (#309): practising at the hospital by the rule `reassign` itself applies,
-   * of the same specialty, and not the doctor who already has it. An account
-   * that cannot sign in is left out as well, which `reassign` does not check.
+   * of the same specialty, and not the doctor who already has it.
    * One open employment per doctor (partial unique index), so no duplicates.
    */
   async reassignmentCandidates(
@@ -1353,12 +1372,7 @@ export class AppointmentRepository {
         practisingEmploymentAt(hospitalId),
         {
           doctorId: { not: current.id },
-          doctor: {
-            is: {
-              specialty: current.specialty,
-              user: { is: { status: 'ACTIVE', emailVerifiedAt: { not: null }, deletedAt: null } },
-            },
-          },
+          doctor: { is: { specialty: current.specialty } },
         },
       ],
     };
@@ -1584,6 +1598,11 @@ export function countOpenFutureAppointments(
         where: { patientId, deletedAt: null, status: { in: [...LIVE_STATUSES] }, startsAt: { gt: now } },
       }),
   );
+}
+
+/** A doctor's time-off handover is filed as `NUDGED` too, but nobody was reminded. */
+function isHandover(detail: unknown): boolean {
+  return (detail as { resolution?: unknown } | null)?.resolution === 'handover';
 }
 
 /** Takes the patient lock, then refuses the booking at the cap (D1). */

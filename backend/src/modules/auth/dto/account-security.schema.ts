@@ -24,6 +24,17 @@ export const DEVICE_PLATFORMS = [
 export type DevicePlatformWire = (typeof DEVICE_PLATFORMS)[number];
 
 /**
+ * `POST /me/sessions/activity`: how many seconds ago the user last did
+ * something. An age, not a time, so a wrong device clock cannot matter. A day
+ * is the most a client may say; past the idle limit it changes nothing.
+ */
+export const sessionActivitySchema = z.object({
+  secondsAgo: z.number().int().min(0).max(86_400),
+});
+
+export type SessionActivityInput = z.infer<typeof sessionActivitySchema>;
+
+/**
  * `POST /me/devices`.
  *
  * `name` is the user's own label for a machine ("Amelia's MacBook"), so

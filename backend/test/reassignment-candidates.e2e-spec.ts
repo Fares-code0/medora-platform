@@ -3,6 +3,11 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { AppointmentStatus } from '../src/generated/prisma/enums';
+import {
+  AppointmentRepository,
+  CrossHospitalReassignment,
+} from '../src/modules/appointments/repositories/appointment.repository';
+import { runAsSystem } from '../src/shared/database';
 
 import {
   type AuthHarness,
@@ -41,6 +46,7 @@ interface Candidate {
   doctorId: string;
   displayName: string;
   department: { id: string; name: string } | null;
+  availability: string;
 }
 interface Page {
   items: Candidate[];
@@ -193,7 +199,7 @@ beforeAll(async () => {
 
   for (const name of ['current', 'open', 'second', 'vacation']) await seedDoctor(name);
   // One reason each, and nothing else wrong with them.
-  for (const name of ['unverified', 'rejected', 'suspended', 'deleted', 'ended', 'inactive', 'locked', 'unconfirmed-email']) {
+  for (const name of ['unverified', 'rejected', 'suspended', 'deleted', 'ended', 'inactive', 'locked', 'unconfirmed-email', 'deleted-account']) {
     await seedDoctor(name);
   }
   await seedDoctor('elsewhere', hospitalB);
@@ -215,6 +221,11 @@ beforeAll(async () => {
   await prisma.user.update({
     where: { email: doctors['unconfirmed-email']!.email },
     data: { emailVerifiedAt: null },
+  });
+
+  await prisma.user.update({
+    where: { email: doctors['deleted-account']!.email },
+    data: { deletedAt: new Date() },
   });
 
   chart = await seedChart(doctors['current']!.token, 'Layla Candidate Morsi');
@@ -327,14 +338,36 @@ describe('whose appointment', () => {
 });
 
 describe('what a row carries', () => {
-  it('is an id, a name and a department, and nothing about the patient or the account', async () => {
+  it('is an id, a name, a department and a vacation flag, and nothing about the patient or the account', async () => {
     const response = await read(tokens['reception']!).expect(200);
     const body = JSON.stringify(response.body);
 
     for (const item of dataOf<Page>(response).items) {
-      expect(Object.keys(item).sort()).toEqual(['department', 'displayName', 'doctorId']);
+      expect(Object.keys(item).sort()).toEqual(['availability', 'department', 'displayName', 'doctorId']);
     }
     expect(body).not.toMatch(/Layla|PT-|@|\+20|license|licence|userId|status/i);
+  });
+
+  it('says which doctors are on vacation, and follows a change', async () => {
+    const availability = async (token: string) =>
+      Object.fromEntries(
+        dataOf<Page>(await read(token).expect(200)).items.map((item) => [nameOf(item.doctorId), item.availability]),
+      );
+    const before = { open: 'active', second: 'active', vacation: 'vacation' };
+    expect(await availability(tokens['reception']!)).toEqual(before);
+    expect(await availability(tokens['hospitalAdmin']!)).toEqual(before);
+
+    const set = (practiceStatus: 'ACTIVE' | 'VACATION' | 'SUSPENDED') =>
+      harness.prisma.doctor.update({ where: { id: doctors['second']!.id }, data: { practiceStatus } });
+    try {
+      await set('VACATION');
+      expect(await availability(tokens['reception']!)).toEqual({ ...before, second: 'vacation' });
+      // A suspended doctor is left out, never labelled.
+      await set('SUSPENDED');
+      expect(await availability(tokens['reception']!)).toEqual({ open: 'active', vacation: 'vacation' });
+    } finally {
+      await set('ACTIVE');
+    }
   });
 
   it('names the hospital’s own department, and none once it is deleted', async () => {
@@ -426,6 +459,45 @@ describe('the routes around it', () => {
     }
     // Three reassignments with their rosters, more than the 5 s default allows on a busy runner.
   }, 30_000);
+
+  it('refuses a doctor whose account cannot sign in, as it refuses any other who is not eligible (#408)', async () => {
+    const id = await seedAppointment('current', chart);
+    const refusal = async (name: string) => {
+      const response = await request(harness.server)
+        .post(`${BOOK}/${id}/reassign`)
+        .set(as(tokens['reception']!))
+        .send({ doctorId: doctors[name]!.id, reason: 'Covering for a colleague' });
+      const { code, message, fieldErrors } = errorBody(response);
+      return { status: response.status, code, message, fieldErrors };
+    };
+
+    const ended = await refusal('ended');
+    expect(ended).toMatchObject({ status: 422, code: 'cross_hospital_reassignment' });
+    for (const name of ['inactive', 'locked', 'unconfirmed-email', 'deleted-account']) {
+      expect({ name, ...(await refusal(name)) }).toEqual({ name, ...ended });
+    }
+    const row = await harness.prisma.appointment.findUniqueOrThrow({
+      where: { publicId: id },
+      select: { doctorId: true },
+    });
+    expect(row.doctorId).toBe(doctors['current']!.id);
+  });
+
+  it('checks the account again inside the move (#408)', async () => {
+    const id = await seedAppointment('current', chart);
+    const row = await harness.prisma.appointment.findUniqueOrThrow({ where: { publicId: id }, select: { id: true } });
+    const move = runAsSystem(() =>
+      harness.app.get(AppointmentRepository).reassignTo({
+        appointmentId: row.id,
+        fromDoctorId: doctors['current']!.id,
+        toDoctorId: doctors['inactive']!.id,
+        actorId: 'test',
+        actorName: 'Test',
+        reason: 'The account was closed after the first check',
+      }),
+    );
+    await expect(move).rejects.toBeInstanceOf(CrossHospitalReassignment);
+  });
 
   it('stops answering when the reader’s affiliation ends', async () => {
     const { prisma } = harness;

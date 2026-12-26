@@ -23,10 +23,13 @@ import type {
 import {
   historyQuerySchema,
   registerDeviceSchema,
+  sessionActivitySchema,
   type HistoryQuery,
   type RegisterDeviceInput,
+  type SessionActivityInput,
 } from '../dto/account-security.schema';
 import { AccountSecurityService } from '../services/account-security.service';
+import { SessionService } from '../services/session.service';
 
 /**
  * Sessions, trusted devices and sign-in history (RM M8.3–M8.5,
@@ -55,7 +58,10 @@ import { AccountSecurityService } from '../services/account-security.service';
 @OutsideClinicalStanding()
 @Controller('me')
 export class AccountSecurityController {
-  constructor(private readonly security: AccountSecurityService) {}
+  constructor(
+    private readonly security: AccountSecurityService,
+    private readonly sessionState: SessionService,
+  ) {}
 
   /** API §2.4 — the live sessions, current one flagged. */
   @NotPhi('the caller’s own sessions')
@@ -77,6 +83,23 @@ export class AccountSecurityController {
   @HttpCode(HttpStatus.OK)
   revokeOthers(@CurrentUser() user: AuthenticatedUser): Promise<{ revoked: number }> {
     return this.security.revokeOtherSessions(user);
+  }
+
+  /**
+   * The user did something, `secondsAgo`. 204.
+   *
+   * The only thing besides a password that keeps a session from its idle
+   * lock. A client sends it for real input (a key, a click, a touch), never
+   * on a timer alone: polling and refreshes do not count as activity. A
+   * session already idle is refused by the guard before it gets here.
+   */
+  @Post('sessions/activity')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  recordActivity(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body(zodBody(sessionActivitySchema)) body: SessionActivityInput,
+  ): Promise<void> {
+    return this.sessionState.recordActivity(user.sessionId, user.id, body.secondsAgo);
   }
 
   /** API §2.5 — revoke one. 404 for a session that is not the caller's. */

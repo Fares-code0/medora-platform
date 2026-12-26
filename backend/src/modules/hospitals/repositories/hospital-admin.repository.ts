@@ -9,7 +9,7 @@
 import { Injectable } from '@nestjs/common';
 
 import type { Prisma } from '../../../generated/prisma/client';
-import { PrismaService } from '../../../shared/database';
+import { lockHospitalRooms, PrismaService } from '../../../shared/database';
 
 export interface HospitalRow {
   readonly id: string;
@@ -287,8 +287,13 @@ export class HospitalAdminRepository {
     return this.prisma.db.hospitalDepartment.create({ data, select: DEPARTMENT });
   }
 
-  updateDepartment(id: string, data: Prisma.HospitalDepartmentUncheckedUpdateInput): Promise<DepartmentRow> {
+  updateDepartment(
+    id: string,
+    hospitalId: string,
+    data: Prisma.HospitalDepartmentUncheckedUpdateInput,
+  ): Promise<DepartmentRow> {
     return this.prisma.$transaction(async (tx) => {
+      await lockHospitalRooms(tx, hospitalId);
       // eslint-disable-next-line local/soft-delete-write-where -- hospitals, clinics, locations and departments are deactivated by status, never soft-deleted by the application, and the service resolves the row through a filtered read first
       const row = await tx.hospitalDepartment.update({ where: { id }, data, select: DEPARTMENT });
       // #287: a room's `department_id` is derived from this link, so the rooms follow it.

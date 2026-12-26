@@ -22,10 +22,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import type { TenantScope } from '../src/shared/database/tenant-context';
 
+import { CLUSTER_ROLE_LOCK_TIMEOUT_MS } from './support/cluster-role-window';
 import { contextStatement, installContextKey } from './support/context-key';
+import { closeThenDrop, createIsolatedDatabase } from './support/isolated-database';
 import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
+const ROLLBACK_414 = readFileSync(
+  join(__dirname, '../prisma/rollbacks/20261223100000_audit_actor_role_width.down.sql'),
+  'utf8',
+);
 const ROLE = 'medora_db_audit_e2e';
 const PASSWORD = `rt_${randomUUID().replace(/-/g, '')}`;
 
@@ -231,6 +237,98 @@ describe('the actor is the context user', () => {
     expect(eventId).toMatch(/^[0-9a-f-]{36}$/);
     expect((await stored(eventId))?.actor_role).toBe('doctor');
   });
+
+  it('stamps a custom role code as long as `roles.code` allows (#414)', async () => {
+    const code = `${'r'.repeat(21)}_${tag}`;
+    expect(code).toHaveLength(30);
+    const role = id();
+    await owner.query(
+      `INSERT INTO roles (id, code, label, is_system, hospital_id, updated_at) VALUES ($1, $2, 'Long code', false, $3, now())`,
+      [role, code, ids.hospitalA],
+    );
+    await owner.query('UPDATE users SET role_id = $1 WHERE id = $2', [role, ids.doctorUserA]);
+    try {
+      const eventId = await append(doctorA(), { actorId: ids.doctorUserA, sessionId: ids.sessionA });
+      expect(eventId).toMatch(/^[0-9a-f-]{36}$/);
+      expect((await stored(eventId))?.actor_role).toBe(code);
+    } finally {
+      await owner.query(`UPDATE users SET role_id = (SELECT id FROM roles WHERE code = 'doctor') WHERE id = $1`, [
+        ids.doctorUserA,
+      ]);
+      await owner.query('DELETE FROM roles WHERE id = $1', [role]);
+    }
+  });
+
+  it('keeps every partition as wide as the role code it copies (#414)', async () => {
+    const widths = await owner.query<{ width: number }>(
+      `SELECT DISTINCT a.atttypmod - 4 AS width FROM pg_attribute a
+        WHERE a.attname = 'actor_role'
+          AND a.attrelid IN (SELECT relid FROM pg_partition_tree('public.audit_events'))
+       UNION SELECT atttypmod - 4 FROM pg_attribute WHERE attrelid = 'public.roles'::regclass AND attname = 'code'`,
+    );
+    expect(widths.rows).toEqual([{ width: 30 }]);
+  });
+
+  it('its rollback refuses while a longer role code exists, and narrows every partition otherwise (#414)', async ({ onTestFinished }) => {
+    const rollback = ROLLBACK_414.replace(/^BEGIN;$/m, '').replace(/^COMMIT;$/m, '');
+    expect(rollback).not.toMatch(/^(BEGIN|COMMIT);/m);
+    // In a database of its own: the rollback takes ACCESS EXCLUSIVE on the ledger
+    // and SHARE on `roles`, and rewrites the catalog rows of every partition. On
+    // the shared database that collided with role templates granting on the same
+    // tables (`tuple concurrently updated`) and deadlocked other files.
+    const isolated = await createIsolatedDatabase(OWNER_URL, 'auditwidth');
+    const own = new Client({ connectionString: isolated.url });
+    // Not a `finally`: a failed cleanup there would replace the test's own error.
+    onTestFinished(() => closeThenDrop(own, isolated), 60_000);
+    const attempt = async (): Promise<string> => {
+      await own.query('SAVEPOINT attempt');
+      try {
+        await own.query(rollback);
+        return 'narrowed';
+      } catch (error) {
+        await own.query('ROLLBACK TO SAVEPOINT attempt');
+        return (error as Error).message;
+      }
+    };
+    const long = 'r'.repeat(21);
+    await own.connect();
+    await own.query(`INSERT INTO hospitals (id, public_id, name, updated_at) VALUES ($1, $2, 'Audit Hospital', now())`, [
+      ids.hospitalA,
+      `hsp_dap_${tag}`,
+    ]);
+    await own.query(
+      `INSERT INTO audit_events (actor_role, category, event_type, summary) VALUES ('doctor', 'security', $1, 'width probe')`,
+      [EVENT],
+    );
+    await own.query('BEGIN');
+    // The ledger is append-only; replica mode is what lets a test vary it.
+    await own.query('SET LOCAL session_replication_role = replica');
+    await own.query(`UPDATE audit_events SET actor_role = 'doctor' WHERE length(actor_role) > 20`);
+    await own.query('UPDATE roles SET code = left(id::text, 20) WHERE length(code) > 20');
+
+    await own.query('SAVEPOINT clean');
+    await own.query(
+      `INSERT INTO roles (id, code, label, is_system, hospital_id, updated_at) VALUES ($1, $2, 'Long code', false, $3, now())`,
+      [id(), long, ids.hospitalA],
+    );
+    expect(await attempt()).toMatch(/^roles\.code holds codes longer than 20/);
+    await own.query('ROLLBACK TO SAVEPOINT clean');
+
+    await own.query(
+      'UPDATE audit_events SET actor_role = $1 WHERE id = (SELECT id FROM audit_events ORDER BY occurred_at DESC LIMIT 1)',
+      [long],
+    );
+    expect(await attempt()).toMatch(/^audit_events\.actor_role holds codes longer than 20/);
+    await own.query('ROLLBACK TO SAVEPOINT clean');
+
+    expect(await attempt()).toBe('narrowed');
+    const widths = await own.query<{ width: number }>(
+      `SELECT DISTINCT atttypmod - 4 AS width FROM pg_attribute
+        WHERE attname = 'actor_role' AND attrelid IN (SELECT relid FROM pg_partition_tree('public.audit_events'))`,
+    );
+    expect(widths.rows).toEqual([{ width: 20 }]);
+    // createIsolatedDatabase may first wait for the cluster-role lock (#257).
+  }, 120_000 + CLUSTER_ROLE_LOCK_TIMEOUT_MS);
 
   it('keeps unauthenticated events (no user, no hospital) possible without a context', async () => {
     const eventId = await append({}, { actorRole: 'admin' });

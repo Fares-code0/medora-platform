@@ -3,13 +3,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FilePlus2 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
-import { writeRefusal } from '@/api/write-refusal';
+import { createUnconfirmed, writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
 import { Breadcrumb, Button, Card } from '@/components/ui';
 import { env } from '@/configs/env';
 import { usePatientDirectoryQuery } from '@/features/shared-domain/patient-identity';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 
@@ -81,13 +82,15 @@ import { prescriptionService } from '../service';
  * §7.7) — and never a generic "try again" for a refusal that retrying will
  * not change.
  */
-function refusalOf(error: Error): string {
-  if (isApiError(error) && error.kind === 'conflict') return error.detail;
+function refusalOf(error: Error, fallback: string): string {
+  if (isApiError(error) && error.kind === 'conflict' && !writeUnconfirmed(error)) {
+    return error.detail;
+  }
   if (isApiError(error) && error.kind === 'validation') {
     const first = Object.values(error.fieldErrors)[0]?.[0];
     if (first !== undefined) return first;
   }
-  return writeRefusal(error) ?? 'Nothing was issued. Please try again.';
+  return writeRefusal(error) ?? fallback;
 }
 
 export function NewPrescriptionPage() {
@@ -193,6 +196,7 @@ function AuthoringFlow({
 }: AuthoringFlowProps) {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const t = useT();
 
   const prescriptionsQuery = usePrescriptionsQuery();
   const saveDraft = useSaveDraftMutation();
@@ -303,6 +307,12 @@ function AuthoringFlow({
     });
   }, [saveDraft, flow.draft, toast]);
 
+  /*
+   * An attempt from this form may have issued the prescription. It stays so: a
+   * refused retry (a rate limit, an ended session) says nothing about it.
+   */
+  const mayBeIssued = useRef(false);
+
   const onSign = useCallback(
     (signable: NonNullable<SignabilityResult['signable']>) => {
       signPrescription.mutate(signable, {
@@ -317,10 +327,18 @@ function AuthoringFlow({
           navigate(routes.doctor.prescription(prescription.id));
         },
         onError: (error) => {
+          mayBeIssued.current ||= createUnconfirmed(error);
           toast({
             variant: 'error',
-            title: 'Could not sign the prescription',
-            description: refusalOf(error),
+            title: mayBeIssued.current
+              ? t('ui.refusal.unknownTitle')
+              : 'Could not sign the prescription',
+            description: refusalOf(
+              error,
+              mayBeIssued.current
+                ? t('ui.refusal.unknownWrite')
+                : 'Nothing was issued. Please try again.',
+            ),
           });
           // The server's screen disagreed, so any verdict or screen from before
           // its answer is out of date and the screen runs again (#439). After an
@@ -330,7 +348,7 @@ function AuthoringFlow({
         },
       });
     },
-    [signPrescription, toast, navigate],
+    [signPrescription, toast, navigate, t],
   );
 
   const blockedNotice =

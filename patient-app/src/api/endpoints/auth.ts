@@ -169,6 +169,10 @@ export const authEndpoints = {
     );
   },
 
+  async reportActivity(body: { secondsAgo: number }) {
+    await apiClient.post<unknown>('me/sessions/activity', body);
+  },
+
   /** Always 202, whether or not the address exists (anti-enumeration). */
   async forgotPassword(body: { email: string }) {
     await apiClient.post<unknown>('auth/forgot-password', body);

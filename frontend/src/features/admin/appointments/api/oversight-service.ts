@@ -27,6 +27,25 @@ export interface OversightCapabilities {
   readonly nudgeReaches: 'doctor' | 'patient';
 }
 
+/**
+ * A bulk reminder that did not go out to every row as asked. `sent` and
+ * `recent` (the server's cooldown: reminded less than an hour ago) have had
+ * their reminder, so a retry leaves them out; `reasons` say why each of the
+ * other rows is not confirmed.
+ */
+export class ReminderBatchError extends Error {
+  constructor(
+    message: string,
+    readonly total: number,
+    readonly sent: readonly string[],
+    readonly recent: readonly string[],
+    readonly reasons: readonly unknown[],
+  ) {
+    super(message);
+    this.name = 'ReminderBatchError';
+  }
+}
+
 export type OversightWrite = Promise<OversightDocument | null>;
 
 export interface OversightService {

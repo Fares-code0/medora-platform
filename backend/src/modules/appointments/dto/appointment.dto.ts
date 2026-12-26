@@ -146,8 +146,9 @@ export interface AppointmentAdminSummaryView extends AppointmentSummaryView {
 }
 
 /**
- * API §5.10 — a doctor an appointment may be reassigned to (#309). A name and
- * a department only: no contact, licence, account or practice-status field.
+ * API §5.10 — a doctor an appointment may be reassigned to (#309). A name, a
+ * department and a practice status of active or vacation (owner decision
+ * 2026-12-23): no contact, licence, account or time-off field.
  */
 export interface ReassignmentCandidateView {
   /** `doctors.id`, as the reassign body takes it. */
@@ -155,6 +156,8 @@ export interface ReassignmentCandidateView {
   readonly displayName: string;
   /** The hospital's own department for this doctor; null when none is set. */
   readonly department: { readonly id: string; readonly name: string } | null;
+  /** The status an administrator set. Booked time off is not in it; `reassign` checks that. */
+  readonly availability: 'active' | 'vacation';
 }
 
 /** API §5.10 — a row of the cross-doctor oversight table. */

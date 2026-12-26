@@ -68,8 +68,8 @@ Applied whenever two documents disagree. Derived from the roadmap header, `PROJE
 | [ADR-042](#adr-042--hospital-is-the-isolation-boundary) | Hospital Is the Isolation Boundary | **Accepted** (2026-11-22) |
 | [ADR-044](#adr-044--discarding-an-unsigned-prescription-draft-is-a-soft-delete) | Discarding an Unsigned Prescription Draft Is a Soft Delete | **Accepted** (BR-DEC-002) |
 | [ADR-045](#adr-045--refresh-rotation-is-idempotent-for-30-seconds) | Refresh Rotation Is Idempotent for 30 Seconds | **Accepted** — owner decision, 2026-11-21 (amends ADR-026) |
-| [ADR-046](#adr-046--an-access-token-is-refused-once-its-role-claim-is-stale) | An Access Token Is Refused Once Its Role Claim Is Stale | **Proposed** (Backend, 2026-11-23) — implemented with audit F3 (#23); permission timing corrected 2026-12-23; awaiting owner acceptance |
-| [ADR-047](#adr-047--multi-hospital-authorization-is-enforced-standing-scope-dr-05-controlled-access-and-rls) | Multi-Hospital Authorization Is Enforced: Standing, Scope, DR-05, Controlled Access and RLS | **Proposed** (Backend + Database, 2026-11-23) — implemented (#61); [reviewed 2026-12-23](audits/ADR-046-047-ACCEPTANCE-REVIEW.md); awaiting owner acceptance |
+| [ADR-046](#adr-046--an-access-token-is-refused-once-its-role-claim-is-stale) | An Access Token Is Refused Once Its Role Claim Is Stale | **Proposed** (Backend, 2026-11-23) — implemented with audit F3 (#23); permission timing corrected 2026-12-23; acceptance needs an independent human review first (owner, 2026-12-23; [evidence sheet](audits/ADR-046-EVIDENCE-SHEET.md)) |
+| [ADR-047](#adr-047--multi-hospital-authorization-is-enforced-standing-scope-dr-05-controlled-access-and-rls) | Multi-Hospital Authorization Is Enforced: Standing, Scope, DR-05, Controlled Access and RLS | **Proposed** (Backend + Database, 2026-11-23) — implemented (#61); [reviewed 2026-12-23](audits/ADR-046-047-ACCEPTANCE-REVIEW.md); rule 4 to be replaced by treatment-relationship access (owner preference, 2026-12-23; [proposal](multi-hospital/TREATMENT_RELATIONSHIP_ACCESS.md)) |
 | [ADR-048](#adr-048--staff-mediated-patient-account-linking) | Staff-Mediated Patient Account Linking | **Accepted** — owner decision, 2026-11-26 (resolves the method of RA-030.1 / OQ-02) |
 | [ADR-049](#adr-049--patient-appointment-actions-booking-cancellation-reschedule-requests) | Patient Appointment Actions: Booking, Cancellation, Reschedule Requests | **Accepted** — owner decisions, 2026-11-26 (answers ADR-033 Q1/Q2) |
 | [ADR-050](#adr-050--patient-facing-information-layer-and-patient-ai) | Patient-Facing Information Layer and Patient AI | **Accepted** — owner decision, 2026-11-26 (ADR-031 stays proposed) |
@@ -85,6 +85,7 @@ Applied whenever two documents disagree. Derived from the roadmap header, `PROJE
 | [ADR-061](adr/ADR-061-owner-product-and-operational-decisions.md) | Owner Product and Operational Decisions | **Owner-selected policy direction** — 2026-12-10 · clinical/legal/security approvals and implementation contracts remain explicitly gated |
 | [ADR-062](adr/ADR-062-issue-261-ownership-decisions.md) | Platform and Hospital Ownership of Administration Data (Issue #261) | **Accepted** — owner decisions D-261-01 to D-261-07, 2026-12-19 · announcements and policies implemented on `claude/issue-261-owner-decisions` (not pushed); policy uniqueness per hospital approved by the owner (ADR-062 §8 Q-1) |
 | [ADR-063](adr/ADR-063-staff-assignment-and-access-control.md) | Staff Assignment and Access Control | 🟠 **Proposed** (Backend, 2026-12-23) — no implementation before Clinical, Pharmacy and Database Lead review |
+| [ADR-064](adr/ADR-064-ai-architecture.md) | AI Architecture: Assistant Inside the Backend, External Model Provider | 🟠 **Proposed** (Backend, 2026-12-23) — owner preference recorded (#249); named approvals pending; no implementation, provider call or real patient data authorized |
 
 **Numbering notes (swept 2026-11-22).** ADR-042 is registered below. ADR-040 and ADR-041 remain
 Accepted with their full text in [`backend/docs/PENDING_ADRS.md`](../backend/docs/PENDING_ADRS.md).
@@ -92,7 +93,7 @@ ADR-043 remains reserved by Phase 20 for a possible split of cross-hospital acce
 ADR-053 to ADR-059 are registered in the table above (2026-12-06); their texts are the files in `docs/adr/`, and those whose pull request has not merged are not yet on `main`. ADR-060 (legacy import) was not needed: the legacy import validation and dry run (#192, merged) is documented in `docs/multi-hospital/LEGACY_IMPORT_VALIDATION.md`; the number stays reserved.
 ADR-044 to ADR-052 are registered (ADR-048, ADR-049 and ADR-050 allocated 2026-11-26 by the Patient App end-to-end work after the `CLAUDE.md` sweep found them free on every remote branch).
 
-The next unallocated number is **ADR-064** (ADR-063 allocated 2026-12-23 to the proposed staff-assignment model, after the sweep found it free on `main`, every remote branch and every open pull request; ADR-062 allocated 2026-12-19 to the Issue #261 ownership decisions). (ADR-053 to ADR-060 were reserved 2026-12-05 for the owner-approved decisions implemented in the PRs stacked on #181: ADR-053 Global Hospital Policy, ADR-054 Clinical exposure boundaries, ADR-055 If-Match/ETag, ADR-056 UTC and staging boot checks, ADR-057 Connection pooling and PgBouncer, ADR-058 Retention framework, ADR-059 Break-glass infrastructure, ADR-060 legacy import tooling if needed; each ADR text lives in `docs/adr/ADR-0NN-*.md` in its PR.) (ADR-052 was allocated 2026-12-04 to inline schedule slot leases, #138, after the sweep found it free on every remote branch. ADR-051 was allocated 2026-12-04 to durable dead letters, #137.) Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
+The next unallocated number is **ADR-065** (ADR-064 allocated 2026-12-23 to the proposed AI architecture, #249, after the sweep found it free on `main` and every remote branch; ADR-063 allocated 2026-12-23 to the proposed staff-assignment model, after the sweep found it free on `main`, every remote branch and every open pull request; ADR-062 allocated 2026-12-19 to the Issue #261 ownership decisions). (ADR-053 to ADR-060 were reserved 2026-12-05 for the owner-approved decisions implemented in the PRs stacked on #181: ADR-053 Global Hospital Policy, ADR-054 Clinical exposure boundaries, ADR-055 If-Match/ETag, ADR-056 UTC and staging boot checks, ADR-057 Connection pooling and PgBouncer, ADR-058 Retention framework, ADR-059 Break-glass infrastructure, ADR-060 legacy import tooling if needed; each ADR text lives in `docs/adr/ADR-0NN-*.md` in its PR.) (ADR-052 was allocated 2026-12-04 to inline schedule slot leases, #138, after the sweep found it free on every remote branch. ADR-051 was allocated 2026-12-04 to durable dead letters, #137.) Earlier allocations: (ADR-047 was allocated 2026-11-23 to multi-hospital
 authorization enforcement after the sweep below found it free on every remote branch; ADR-046 was allocated 2026-11-23 to the stale role
 claim, audit F3, after the sweep below found it free on every remote branch; ADR-045 was allocated
 2026-11-21 to the refresh grace window the same way; ADR-044 was allocated 2026-10-24 to BR-DEC-002
@@ -702,12 +703,23 @@ These are not part of the retention slice but are retention questions and are es
 | Refresh token (default) | 12 hours, sliding | API §1.2, `session-store.ts:14` |
 | Access token | ≤ 15 minutes | MG §11.1, API §1.2 (`expiresIn: 900`) |
 | Email-verification token | 24 hours, single use | API §1.1 |
-| Idle lock | Role-specific, backend-enforced (OD-005): **admin 30 · doctor 45 · reception 45 · laboratory 45 · pharmacy 45 · patient 90** minutes. Polling, automated requests and heartbeats never extend a session. **Decided, not yet enforced** | OD-005 (FINAL 2026-11-05); supersedes the single seeded `security.sessionTimeoutMinutes` = 30 as the policy value |
+| Idle lock | **60 minutes for every role**, enforced by the server. Polling, refreshes and "Remember me" never extend it | Owner decision 2026-12-24; supersedes OD-005's role-specific limits (FINAL 2026-11-05) and the seeded `security.sessionTimeoutMinutes` = 30 |
 | Password expiry | `security.passwordExpiryDays` = **180** (seeded) | Seed |
 
 **Contradiction resolved.** `frontend/src/configs/session.ts` sets `idleLockMs` to 10 minutes while the platform-settings seed sets `sessionTimeoutMinutes` to 30. DB §14.5-13 resolves it explicitly: **the platform_settings security slice is the single source**, and the file's own comment agrees ("admin-configurable server-side; these are the client defaults **used until the session payload overrides them**"). The 10-minute value is a pre-server fallback, not a competing policy. The client uses what the server sends.
 
 **Amended 2026-11-07 (OD-005).** What the server sends is no longer one value. The owner fixed role-specific inactivity limits — admin 30; doctor, reception, laboratory and pharmacy 45; patient 90 minutes — and made them **backend-enforced**: an expired idle window is refused by the server, not merely locked by the client. Only user-initiated requests count as activity; polling, automated requests and heartbeats never extend a session. The precedence rule above is unchanged (server is the single source, client defaults are fallbacks). Not yet implemented: the session payload does not carry a per-role limit, the server does not enforce inactivity, and how the existing `security.sessionTimeoutMinutes` field relates to the per-role limits is not decided here — it is an implementation question for the task that enforces OD-005, not a policy this ADR sets.
+
+**Amended 2026-12-24 (owner decision: 60 minutes).** This replaces the limits above and the web client's 10-minute value.
+
+- After 60 minutes without use, a session of any role needs the password again. OD-005's other rules stand: the server enforces it, and only what the user does counts.
+- **Server.** `SESSION_IDLE_LIMIT_MINUTES` in `session.service.ts`, checked against `sessions.last_active_at` on every authenticated request. An idle session is refused with **401 `session_locked`** everywhere but `POST /me/password/verify`, which reopens it, and `POST /auth/logout`.
+- **What counts.** Clients report real input to `POST /me/sessions/activity`, as an age in seconds. No other request counts, a refresh included. A report never reopens a session that is already idle.
+- **Web.** Locks at the same limit and keeps the session behind the lock screen. A reload goes on counting.
+- **Patient app.** Has no lock screen that keeps a session (`patient-app/docs/ARCHITECTURE.md`), so the session ends and the patient signs in again. `EXPO_PUBLIC_REAUTH_MINUTES` is 60.
+- **"Remember me"** still sets how long a sign-in survives (30 days or 12 hours). It has no effect on the idle limit.
+- **Order of release.** A client from before this change reports no use and does not know `session_locked`: once the server enforces the limit, such a client is refused 60 minutes after its last sign-in, however much it is used. Release the web client before the server, and ship the app build (or raise the minimum app version) before it too. The new clients work against the old server. A web tab that is already open keeps the old client until it is reloaded, so leave time between the two releases or ask users to reload.
+- **Not decided:** whether an administrator may change the limit. `security.sessionTimeoutMinutes` is still stored and still drives nothing; its default is now 60, and values already stored are left as they are.
 
 #### Supplied by the project owner (2026-08-12)
 
@@ -4944,6 +4956,13 @@ Tests: `permission-resolver.service.spec.ts`, `redis-permission-cache.spec.ts` a
 `session-validation.e2e-spec.ts` cover these rows. No test covers the release row or a change that
 commits while a stream is open.
 
+### Owner decision (2026-12-23): how this ADR can be accepted
+
+It can be accepted only after an independent, qualified human reviewer confirms the correction above.
+This replaces "accepted when its pull request is approved" in the header. The
+[evidence sheet](audits/ADR-046-EVIDENCE-SHEET.md) lists each claim with its code and test, and what is
+not tested. Until then the ADR stays **Proposed**.
+
 ---
 
 ## ADR-047 — Multi-Hospital Authorization Is Enforced: Standing, Scope, DR-05, Controlled Access and RLS
@@ -5051,6 +5070,19 @@ Three limits this ADR did not state:
   valid therapeutic relationship and is not implemented.
 - **Custom roles.** `TenantContextResolver` matches system role codes only, so a custom-role account
   gets no hospital context and hospital rows stay hidden from it (#134). This fails closed.
+
+### Owner decision (2026-12-23): doctor reach
+
+- Access based on a treatment relationship is the preferred default. Hospital membership alone must not
+  give hospital-wide patient access. This confirms O5 and replaces the access rule of DR-05 in rule 4
+  once the new rule is approved and built. Rule 4 still describes the code.
+- Any interim broad-access exception needs explicit approval from both the Security Lead and the
+  Clinical Lead, with a justification, audit and a review period. None is recorded yet.
+- Isolation between hospitals does not change.
+
+The definition, today's inventory and the approval table are in
+[Doctor access based on a treatment relationship](multi-hospital/TREATMENT_RELATIONSHIP_ACCESS.md). The
+ADR stays **Proposed**.
 
 ---
 

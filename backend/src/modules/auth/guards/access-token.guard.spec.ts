@@ -16,6 +16,7 @@ import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AllowEndedSession } from '../../../common/auth/allow-ended-session.decorator';
+import { AllowIdleSession } from '../../../common/auth/allow-idle-session.decorator';
 import {
   AUTHENTICATED_USER,
   type AuthenticatedUser,
@@ -35,6 +36,9 @@ class FixtureController {
 
   @AllowEndedSession()
   logout(): void {}
+
+  @AllowIdleSession()
+  unlock(): void {}
 }
 
 /** A controller-level marker — which the guard must ignore. */
@@ -72,10 +76,17 @@ function contextFor(
   return { context, request };
 }
 
+type LiveCheck = (
+  sid: string,
+  sub: string,
+  role?: string,
+  options?: { readonly allowIdle?: boolean },
+) => Promise<number | null>;
+
 let verify: ReturnType<typeof vi.fn<(token: string) => Promise<AuthenticatedUser | null>>>;
 /** `SessionService.liveAuthzVersion`: the live account's version, or null. */
 let isActive: ReturnType<
-  typeof vi.fn<(sid: string, sub: string, role?: string) => Promise<number | null>>
+  typeof vi.fn<LiveCheck>
 >;
 const AUTHZ_VERSION = 7;
 let belongsTo: ReturnType<typeof vi.fn<(sid: string, sub: string) => Promise<boolean>>>;
@@ -85,7 +96,7 @@ beforeEach(() => {
   verify = vi.fn<(token: string) => Promise<AuthenticatedUser | null>>(() =>
     Promise.resolve(PRINCIPAL),
   );
-  isActive = vi.fn<(sid: string, sub: string, role?: string) => Promise<number | null>>(() =>
+  isActive = vi.fn<LiveCheck>(() =>
     Promise.resolve(AUTHZ_VERSION),
   );
   belongsTo = vi.fn<(sid: string, sub: string) => Promise<boolean>>(() => Promise.resolve(true));
@@ -143,7 +154,7 @@ describe('AccessTokenGuard', () => {
   });
 
   it('refuses a validly signed token whose session is no longer live — 401 unauthorized', async () => {
-    isActive.mockResolvedValueOnce(null);
+    isActive.mockResolvedValue(null);
     const { context, request } = contextFor('guarded', 'Bearer good');
 
     const error = await refusal(guard.canActivate(context));
@@ -152,6 +163,30 @@ describe('AccessTokenGuard', () => {
     expect(error.code).toBe('unauthorized');
     // No principal is attached: a later guard or handler must not see one.
     expect(request[AUTHENTICATED_USER]).toBeUndefined();
+  });
+
+  it('answers a session that is live but idle 401 session_locked', async () => {
+    isActive.mockImplementation((_sid, _sub, _role, options) =>
+      Promise.resolve(options?.allowIdle === true ? AUTHZ_VERSION : null),
+    );
+    const { context, request } = contextFor('guarded', 'Bearer good');
+
+    const error = await refusal(guard.canActivate(context));
+
+    expect(error.getStatus()).toBe(HttpStatus.UNAUTHORIZED);
+    expect(error.code).toBe('session_locked');
+    expect(request[AUTHENTICATED_USER]).toBeUndefined();
+  });
+
+  it('lets @AllowIdleSession() through an idle session, and not through an ended one', async () => {
+    isActive.mockImplementation((_sid, _sub, _role, options) =>
+      Promise.resolve(options?.allowIdle === true ? AUTHZ_VERSION : null),
+    );
+    await expect(guard.canActivate(contextFor('unlock', 'Bearer good').context)).resolves.toBe(true);
+
+    isActive.mockImplementation(() => Promise.resolve(null));
+    const error = await refusal(guard.canActivate(contextFor('unlock', 'Bearer good').context));
+    expect(error.code).toBe('unauthorized');
   });
 
   it('lets @AllowEndedSession() through an ended session, waiving liveness only', async () => {
