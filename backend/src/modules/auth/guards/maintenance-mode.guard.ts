@@ -74,7 +74,8 @@ const ADMIN_ROLE = 'admin';
  * "off", so falling back to it would let everyone in while an administrator
  * has the platform closed. A read that succeeds and finds no stored switch, or
  * one that is not a boolean, still means the environment default
- * (`PolicyService`).
+ * (`PolicyService`). A doctor's switch is read by the authorization guard's
+ * statement, so on most routes that guard fails first, with a 500.
  *
  * Signing out is the exception (owner decision, 2026-12-26): when the read
  * fails, the `@AllowEndedSession()` route, `POST /auth/logout`, goes ahead.
