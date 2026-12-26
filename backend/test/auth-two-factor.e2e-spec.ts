@@ -700,6 +700,15 @@ describe('the ten-minute absolute challenge lifetime', () => {
     });
   }
 
+  /**
+   * A deadline one millisecond ago. The issue time moves back too: a row just
+   * issued may carry this same millisecond, and the database refuses a
+   * deadline that is not after it (`otp_codes_expires_after_creation`, #458).
+   */
+  function expiredJustNow(): { expiresAt: Date; createdAt: Date } {
+    return { expiresAt: new Date(Date.now() - 1), createdAt: new Date(Date.now() - 31_000) };
+  }
+
   it('issues a deadline ten minutes after issue, in the row and in the token', async () => {
     const email = await seedAccount('julian');
     await enrol(email);
@@ -742,7 +751,7 @@ describe('the ten-minute absolute challenge lifetime', () => {
     const row = await harness.prisma.otpCode.findFirstOrThrow({ where: { user: { email } } });
     await harness.prisma.otpCode.update({
       where: { id: row.id },
-      data: { expiresAt: new Date(Date.now() - 1) },
+      data: expiredJustNow(),
     });
 
     const response = await request(harness.server)
@@ -814,7 +823,7 @@ describe('the ten-minute absolute challenge lifetime', () => {
     const expired = await harness.prisma.otpCode.findFirstOrThrow({ where: { user: { email } } });
     await harness.prisma.otpCode.update({
       where: { id: expired.id },
-      data: { expiresAt: new Date(Date.now() - 1) },
+      data: expiredJustNow(),
     });
     expect(
       (
