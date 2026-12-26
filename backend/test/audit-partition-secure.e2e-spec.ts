@@ -63,11 +63,18 @@ describe('audit_events_secure_partition on an already-secure partition', () => {
   }, 120_000 + CLUSTER_ROLE_LOCK_TIMEOUT_MS);
 
   afterAll(async () => {
-    await other?.query('ROLLBACK').catch(() => undefined);
-    await owner?.query(`DROP TABLE IF EXISTS public.${NAME}`).catch(() => undefined);
-    await owner?.query(`DROP ROLE IF EXISTS ${STRAY_ROLE}`).catch(() => undefined);
-    await other?.end().catch(() => undefined);
-    await closeThenDrop(owner, isolated);
+    // Reports a failed step here and a failed drop, and drops the database either way.
+    const end = async (): Promise<void> => {
+      try {
+        await other?.query('ROLLBACK').catch(() => undefined);
+        await owner?.query(`DROP TABLE IF EXISTS public.${NAME}`);
+        await owner?.query(`DROP ROLE IF EXISTS ${STRAY_ROLE}`).catch(() => undefined);
+      } finally {
+        await other?.end();
+        await owner?.end();
+      }
+    };
+    await closeThenDrop({ end }, isolated);
   }, 60_000);
 
   it('starts secure: RLS on and no grantee but the owner', async () => {
