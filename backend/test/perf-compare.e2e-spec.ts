@@ -70,12 +70,43 @@ describe('the baseline comparison', () => {
       expect(verdict.metrics.map((metric) => metric.level)).toEqual(['no slowdown', 'slowdown']);
   });
 
-  it('averages ratios geometrically and gives a 95% interval', () => {
-    const result = summarise('read', [2, 0.5, 2, 0.5]);
-    expect(result.ratio).toBeCloseTo(1);
-    // sd of the logs = ln 2 × √(4/3); t(3) = 3.182; n = 4.
-    expect(Math.log(result.high)).toBeCloseTo((3.182 * Math.LN2 * Math.sqrt(4 / 3)) / 2);
-    expect(result.low).toBeCloseTo(1 / result.high);
+  it('takes the median of the pairs, with the second smallest and largest as interval', () => {
+    const result = summarise('read', [1.6, 0.5, 1.1, 1, 0.9, 1.21, 1.3, 9]);
+    // Sorted: 0.5 0.9 1 1.1 | 1.21 1.3 1.6 9.
+    expect(result.ratio).toBeCloseTo(Math.sqrt(1.1 * 1.21));
+    expect([result.low, result.high]).toEqual([0.9, 1.6]);
+  });
+
+  it('gives the inverse when the versions are swapped', () => {
+    const ratios = [0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 5];
+    const swapped = summarise(
+      'read',
+      ratios.map((ratio) => 1 / ratio),
+    );
+    expect(swapped.ratio).toBeCloseTo(1 / summarise('read', ratios).ratio);
+  });
+
+  // Run 51946564490 compared one commit with itself; the runner stalled during
+  // a single run (the 329). Read p95 in ms, by pair.
+  const stalled = [46, 62, 57, 59, 329, 72, 63, 64];
+  const steady = [42, 54, 58, 57, 76, 60, 65, 58];
+  const compare = (baseline: readonly number[], current: readonly number[]) =>
+    judge(
+      runs(1).map((item) => {
+        const read = (item.side === 'baseline' ? baseline : current)[item.pair - 1] ?? Number.NaN;
+        return { ...item, p95: { read, badge: read } };
+      }),
+    );
+
+  it('does not let one stalled run decide, on either side', () => {
+    expect(compare(stalled, steady)).toMatchObject({ valid: true, level: 'no slowdown' });
+    const verdict = compare(steady, stalled);
+    expect(verdict.valid && verdict.level).not.toBe('slowdown');
+  });
+
+  it('still finds a real slowdown when a run stalled', () => {
+    const slower = steady.map((ms) => ms * 1.4);
+    expect(compare(stalled, slower)).toMatchObject({ valid: true, level: 'slowdown' });
   });
 
   it.each<[string, readonly Run[]]>([

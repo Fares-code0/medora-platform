@@ -111,7 +111,7 @@ function report(): void {
     lines.push(
       `- Comparison: **${verdict.level.toUpperCase()}** (${MEANING[verdict.level]})`,
       '',
-      '| p95 | Current / baseline | 95% interval |',
+      '| p95 | Current / baseline (median of the pairs) | 93% interval |',
       '|---|---:|---:|',
       ...verdict.metrics.map(
         (m) =>
