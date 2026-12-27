@@ -375,6 +375,8 @@ POST /api/v1/appointments/APT-3007/reject
 | 7.9a | `DELETE /prescriptions/{id}` **[BR-DEC-002, ADR-044]** | Discard an **unsigned draft** — soft delete → **204**; anything past `draft` → 409 `prescription_not_draft`; not the caller's prescription or already discarded → 404. Audited `prescription.discard` | can:`prescriptions.create` (prescriber only) |
 | 7.10 | `POST /prescriptions/{id}/notes` · `GET /prescriptions/summary` · `GET /prescriptions/export` | Notes, cards, export. **[Export implemented 2026-11-05]** §7.3's filters, the prescriber's own list, CSV, same rules as §4.10; audited `prescription.export` | doctor |
 
+**7.5 detail — what is not checked (#483).** The answer also carries `notChecked: string[]`, the kinds **not** screened — always `["dosage"]` until a clinically approved dose rule exists (#483, PD-13.2). A client must say so wherever it shows the result, a clean one included.
+
 Example — blocked sign:
 ```http
 POST /api/v1/prescriptions/RX-200003/sign

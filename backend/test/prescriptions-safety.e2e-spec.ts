@@ -66,6 +66,7 @@ interface SafetyCheckView {
   warnings: SafetyWarningView[];
   blocking: boolean;
   requiresAcknowledgment: string[];
+  notChecked: string[];
 }
 
 interface Doctor {
@@ -286,6 +287,22 @@ describe('RM M13.2 verify — penicillin-allergic patient + Amoxil', () => {
       { kind: 'allergy', severity: 'info', blocking: false, against: ['Recorded allergy: Penicillin'] },
     ]);
     expect(view.requiresAcknowledgment).toEqual([]);
+  });
+});
+
+describe('what the screen did not check (#483)', () => {
+  it('says the dose was not checked, on a clean result and on a blocked one', async () => {
+    const doctor = await seedDoctor('not-checked');
+    const clean = await seedPatient(doctor.token);
+    const allergic = await seedPatient(doctor.token, [
+      { allergen: 'Penicillin', severity: 'severe', reaction: 'Anaphylaxis' },
+    ]);
+
+    const cleanView = dataOf<SafetyCheckView>(await check(doctor.token, clean, amoxilId));
+    expect(cleanView).toMatchObject({ warnings: [], blocking: false, notChecked: ['dosage'] });
+
+    const blockedView = dataOf<SafetyCheckView>(await check(doctor.token, allergic, amoxilId));
+    expect(blockedView).toMatchObject({ blocking: true, notChecked: ['dosage'] });
   });
 });
 

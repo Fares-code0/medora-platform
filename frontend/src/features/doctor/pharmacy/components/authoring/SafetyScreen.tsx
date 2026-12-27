@@ -37,6 +37,9 @@ import { SafetyWarningAlert } from './SafetyWarningAlert';
  * re-render. The failure banner is additionally `role="alert"` by virtue of
  * `Alert`'s error variant, which is the one interruption worth making.
  *
+ * **The dose is not checked (#483).** Every completed screen says so, and a
+ * clean one names the three things it did check instead of claiming safety.
+ *
  * **Whose record (WEB-8, DR-03/DR-04).** The screen says it checked *this
  * hospital's* record. A patient has one Medical Record per hospital, and a
  * clean screen here says nothing about allergies another hospital holds.
@@ -57,7 +60,10 @@ export interface SafetyScreenProps {
   children?: React.ReactNode;
 }
 
-function announcement(props: Pick<SafetyScreenProps, 'phase' | 'verdict'>): string {
+function announcement(
+  props: Pick<SafetyScreenProps, 'phase' | 'verdict'>,
+  t: ReturnType<typeof useT>,
+): string {
   const { phase, verdict } = props;
   if (phase === 'running')
     return 'Checking interactions. The prescription cannot be signed until this completes.';
@@ -65,11 +71,11 @@ function announcement(props: Pick<SafetyScreenProps, 'phase' | 'verdict'>): stri
   if (verdict.status === 'failed') {
     return `${verdict.message} The prescription cannot be signed. Retry the check or save it as a draft.`;
   }
-  if (verdict.warnings.length === 0) return 'Safety screen complete. No warnings were raised.';
+  if (verdict.warnings.length === 0) return t('rx.screen.announce.clean');
   const critical = verdict.warnings.filter((warning) => warning.severity === 'critical').length;
   return `Safety screen complete. ${String(verdict.warnings.length)} warning${
     verdict.warnings.length === 1 ? '' : 's'
-  } raised, ${String(critical)} critical. Review and acknowledge each one before signing.`;
+  } raised, ${String(critical)} critical. Review and acknowledge each one before signing. ${t('rx.dose.notChecked')}.`;
 }
 
 export function SafetyScreen(props: SafetyScreenProps) {
@@ -118,11 +124,12 @@ export function SafetyScreen(props: SafetyScreenProps) {
       title="Safety screen"
       headingAs="h3"
       subtitle="Allergy conflicts, drug–drug interactions, and duplicate therapy, screened against this hospital's record of the patient."
-      tone={failed ? 'error' : blocking.length > 0 ? 'error' : 'success'}
+      // Never the success tone: the dose is not part of the screen (#483).
+      tone={failed || blocking.length > 0 ? 'error' : 'none'}
     >
       {/* One live region for the whole screen (F-18). */}
       <p aria-live="polite" className="sr-only" data-testid="safety-announcement">
-        {announcement({ phase, verdict })}
+        {announcement({ phase, verdict }, t)}
       </p>
 
       {/* Focus target while the screen blocks. Not a heading — the card's
@@ -184,12 +191,12 @@ export function SafetyScreen(props: SafetyScreenProps) {
               <StatusBadge
                 status={
                   completed.warnings.length === 0
-                    ? 'normal'
+                    ? 'info'
                     : SAFETY_WARNING_SEVERITY_META[completed.warnings[0]?.severity ?? 'info'].kind
                 }
                 label={
                   completed.warnings.length === 0
-                    ? 'Checked — no warnings'
+                    ? t('rx.screen.clean.badge')
                     : `Checked — ${String(completed.warnings.length)} warning${completed.warnings.length === 1 ? '' : 's'}`
                 }
               />
@@ -200,8 +207,14 @@ export function SafetyScreen(props: SafetyScreenProps) {
               <p className="text-caption text-text-tertiary">{t(evidence.detailKey)}</p>
             ) : null}
 
+            {/* On every completed screen, whatever it found: no dose rule
+                exists, and silence about it would read as a checked dose. */}
+            <Alert variant="warning" title={t('rx.dose.notChecked')}>
+              {t('rx.dose.notChecked.detail')}
+            </Alert>
+
             {completed.warnings.length === 0 ? (
-              <Alert variant="success" title="No safety warnings">
+              <Alert variant="info" title={t('rx.screen.clean.title')}>
                 No allergy conflict, interaction, or duplicate therapy was found against the
                 allergies and active medications in this hospital&apos;s record of the patient.
                 Older visit records with no known hospital are not part of this check.

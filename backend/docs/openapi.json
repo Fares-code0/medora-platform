@@ -10192,6 +10192,12 @@
           "blocking": {
             "type": "boolean"
           },
+          "notChecked": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "requiresAcknowledgment": {
             "items": {
               "type": "string"
@@ -10207,6 +10213,7 @@
         },
         "required": [
           "blocking",
+          "notChecked",
           "requiresAcknowledgment",
           "warnings"
         ],
