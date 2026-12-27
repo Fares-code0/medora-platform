@@ -5,7 +5,11 @@ import { isApiError } from '@/types/api';
 
 import type { PrescriptionDraft } from '../model/authoring';
 import type { Formulary, MedicationMonograph } from '../model/catalogue';
-import { PRESCRIPTION_NOT_FOUND, type MedicationOnRecord } from '../model/prescription-service';
+import {
+  PRESCRIPTION_NOT_FOUND,
+  type AllergiesOnRecord,
+  type MedicationOnRecord,
+} from '../model/prescription-service';
 import type { Prescription, PrescriptionSummary } from '../model/types';
 import { prescriptionService } from '../service';
 
@@ -104,6 +108,21 @@ export function useCurrentMedicationsQuery(patientId: string | null) {
     queryFn: () => prescriptionService.listCurrentMedications(patientId ?? ''),
     enabled: patientId !== null,
     staleTime: 30_000,
+  });
+}
+
+/**
+ * The patient's recorded allergies, read again for each safety result
+ * (`screenId`, `null` before the first): the server screens the record as it
+ * is, so an older list beside a newer result can contradict it (#439). Never
+ * served as fresh from the cache, for the same reason.
+ */
+export function useRecordedAllergiesQuery(patientId: string | null, screenId: string | null) {
+  return useQuery<AllergiesOnRecord>({
+    queryKey: [...prescriptionKeys.all, 'recorded-allergies', patientId, screenId] as const,
+    queryFn: () => prescriptionService.listRecordedAllergies(patientId ?? ''),
+    enabled: patientId !== null,
+    staleTime: 0,
   });
 }
 

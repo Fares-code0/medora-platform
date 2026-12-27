@@ -385,6 +385,15 @@ describe('listCurrentMedications', () => {
   });
 });
 
+describe('listRecordedAllergies', () => {
+  it('reads the demo directory’s patient, and refuses one it does not hold', async () => {
+    expect(await mockPrescriptionService.listRecordedAllergies('PT-1002')).toMatchObject({
+      allergies: expect.arrayContaining(['Penicillin']) as unknown,
+    });
+    await expect(mockPrescriptionService.listRecordedAllergies('PT-NOBODY')).rejects.toThrow();
+  });
+});
+
 describe('discarding an unsigned draft (BR-DEC-002)', () => {
   it('removes the draft from every list and read, as the server does', async () => {
     const draft = await seeded('draft');

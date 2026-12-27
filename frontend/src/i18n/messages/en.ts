@@ -1490,6 +1490,11 @@ export const en = {
   'rx.warning.interaction': 'Drug interaction',
   'rx.warning.allergy': 'Allergy conflict',
   'rx.warning.allergyUnmatched': 'Allergies to check',
+  'rx.allergies.none': 'No allergies recorded at this hospital',
+  'rx.allergies.checking': 'Checking the patient’s record…',
+  'rx.allergies.failed': 'Couldn’t load the current allergies.',
+  'rx.allergies.failedMayBeOld':
+    'Couldn’t load the current allergies. This list may be out of date.',
   'rx.warning.duplicate': 'Duplicate therapy',
   'rx.warning.dosage': 'Dosage alert',
   'rx.severity.info': 'Info',

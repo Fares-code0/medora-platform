@@ -56,11 +56,11 @@ describe('SafetyScreen provenance', () => {
     ).toBeInTheDocument();
   });
 
-  it('says that visit-record allergies are not part of a clean result', () => {
+  it('says what a clean result does not cover', () => {
     renderScreen(CLEAN, 'settled');
 
     expect(
-      screen.getByText(/written only in a visit record are not part of this check/i),
+      screen.getByText(/older visit records with no known hospital are not part of this check/i),
     ).toBeInTheDocument();
   });
 

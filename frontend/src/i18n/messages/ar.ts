@@ -1563,6 +1563,11 @@ export const ar: Messages = {
   'rx.warning.interaction': 'تداخل دوائي',
   'rx.warning.allergy': 'تعارض مع حساسية المريض',
   'rx.warning.allergyUnmatched': 'حساسية تحتاج إلى مراجعة',
+  'rx.allergies.none': 'لا توجد حساسية مسجَّلة في هذا المستشفى',
+  'rx.allergies.checking': 'جارٍ التحقق من سجل المريض…',
+  'rx.allergies.failed': 'تعذّر تحميل بيانات الحساسية الحالية.',
+  'rx.allergies.failedMayBeOld':
+    'تعذّر تحميل بيانات الحساسية الحالية. قد تكون هذه القائمة غير محدَّثة.',
   'rx.warning.duplicate': 'علاج مكرر',
   'rx.warning.dosage': 'تنبيه الجرعة',
   'rx.severity.info': 'معلومة',

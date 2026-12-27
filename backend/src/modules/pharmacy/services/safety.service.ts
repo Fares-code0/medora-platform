@@ -108,8 +108,9 @@ export class SafetyService {
       );
     }
 
-    const [allergies, current, legacyAllergies, legacyCurrent] = await Promise.all([
+    const [allergies, visitAllergens, current, legacyAllergies, legacyCurrent] = await Promise.all([
       this.safety.allergiesFor(patient.id, reach.hospitalId, tx),
+      this.safety.visitAllergensFor(patient.id, reach.hospitalId, tx),
       this.safety.currentMedicationsFor(
         patient.id,
         reach.hospitalId,
@@ -175,6 +176,7 @@ export class SafetyService {
     }));
 
     const result = screenPrescription({
+      patientId: patient.publicId,
       patientName: patient.fullName,
       allergies: [
         ...allergies.map((allergy) => ({ allergen: allergy.allergen, severity: allergy.severity })),
@@ -184,6 +186,7 @@ export class SafetyService {
           legacy: true,
         })),
       ],
+      visitAllergens,
       medicationId: medication.id,
       brandName: medication.name,
       genericName: medication.genericName,

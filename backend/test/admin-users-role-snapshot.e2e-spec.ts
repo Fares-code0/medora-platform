@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PlatformUserRepository } from '../src/modules/users/repositories/platform-user.repository';
 import { runAsSystem } from '../src/shared/database';
 import { type AuthHarness, createAuthHarness } from './support/auth-app';
+import { beginWithBriefLock } from './support/brief-table-lock';
 
 /**
  * #352 — `GET /admin/users` and `GET /admin/users/:id` answered 500 when a
@@ -74,8 +75,7 @@ async function raceRoleDeletion<T>(
   target: { userId: string; roleId: string },
   read: () => Promise<T>,
 ): Promise<T> {
-  await owner.query('BEGIN');
-  await owner.query('LOCK TABLE public.roles IN ACCESS EXCLUSIVE MODE');
+  await beginWithBriefLock(owner, () => owner.query('LOCK TABLE public.roles IN ACCESS EXCLUSIVE MODE'));
   const pending = read();
   pending.catch(() => undefined);
   try {
@@ -115,7 +115,8 @@ afterAll(async () => {
   await harness?.close();
 });
 
-describe('#352: a user and its role are read from one snapshot', () => {
+// The time is for waiting its turn at the lock (`brief-table-lock.ts`), not for the read.
+describe('#352: a user and its role are read from one snapshot', { timeout: 120_000 }, () => {
   it('list: a role deleted mid-read still comes back with its user (GET /admin/users)', async () => {
     const target = await victim();
     const result = await raceRoleDeletion(target, () =>

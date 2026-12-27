@@ -228,7 +228,7 @@
   "features/doctor/pharmacy/components/authoring/DosageStep.tsx": 17,
   "features/doctor/pharmacy/components/authoring/MedicationStep.tsx": 22,
   "features/doctor/pharmacy/components/authoring/MonographDrawer.tsx": 14,
-  "features/doctor/pharmacy/components/authoring/PatientContextStrip.tsx": 13,
+  "features/doctor/pharmacy/components/authoring/PatientContextStrip.tsx": 12,
   "features/doctor/pharmacy/components/authoring/PatientStep.tsx": 8,
   "features/doctor/pharmacy/components/authoring/ReviewStep.tsx": 17,
   "features/doctor/pharmacy/components/authoring/SafetyScreen.tsx": 23,
