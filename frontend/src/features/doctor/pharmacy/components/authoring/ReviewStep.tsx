@@ -94,7 +94,7 @@ export function ReviewStep({
           signs, not only after — and it is said from the adapter in use. */}
       <p className="text-caption text-text-tertiary">
         {transmits
-          ? 'Signing sends this prescription to the prescribing service, which re-runs the safety screen before issuing it and refuses it if anything has changed.'
+          ? 'Signing sends this prescription to the prescribing service, which re-runs the safety screen before issuing it and refuses it if a warning that blocks it, or one you must acknowledge, is new or has changed. A new notice does not stop it, for example about an allergy that could not be matched.'
           : 'Signing records the prescription in this session only. No pharmacy system is connected to this build, so nothing is transmitted to a dispenser.'}
       </p>
     </Stack>

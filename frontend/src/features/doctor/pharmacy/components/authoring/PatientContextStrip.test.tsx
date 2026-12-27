@@ -111,18 +111,18 @@ describe('PatientContextStrip — recorded allergies', () => {
   it('shows the record, not the copy the draft carries', () => {
     const strip = renderAllergies({ status: 'success', onRecord: PENICILLIN });
     expect(strip.getByText('Penicillin')).toBeInTheDocument();
-    expect(strip.queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+    expect(strip.queryByText('No allergies on this hospital’s allergy list')).not.toBeInTheDocument();
   });
 
   it('says none are known only when the record answered with none', () => {
     const strip = renderAllergies({ status: 'success', onRecord: PATIENT });
-    expect(strip.getByText('No allergies recorded at this hospital')).toBeInTheDocument();
+    expect(strip.getByText('No allergies on this hospital’s allergy list')).toBeInTheDocument();
   });
 
   it('claims nothing while the read is pending, and keeps what is already known', () => {
     const strip = renderAllergies({ status: 'pending', lastKnown: PATIENT });
     expect(strip.getByText('Checking the patient’s record…')).toBeInTheDocument();
-    expect(strip.queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+    expect(strip.queryByText('No allergies on this hospital’s allergy list')).not.toBeInTheDocument();
   });
 
   it('shows a failed read as an error with a retry, beside the allergies already known', async () => {
@@ -137,7 +137,7 @@ describe('PatientContextStrip — recorded allergies', () => {
   it('never turns a failed read into "none recorded"', () => {
     const strip = renderAllergies({ status: 'error', lastKnown: PATIENT, retry: vi.fn() });
     expect(strip.getByRole('alert')).toHaveTextContent('Couldn’t load the current allergies.');
-    expect(strip.queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+    expect(strip.queryByText('No allergies on this hospital’s allergy list')).not.toBeInTheDocument();
   });
 });
 

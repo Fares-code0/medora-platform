@@ -1564,7 +1564,7 @@ export const ar: Messages = {
   'rx.warning.interaction': 'تداخل دوائي',
   'rx.warning.allergy': 'تعارض مع حساسية المريض',
   'rx.warning.allergyUnmatched': 'حساسية تحتاج إلى مراجعة',
-  'rx.allergies.none': 'لا توجد حساسية مسجَّلة في هذا المستشفى',
+  'rx.allergies.none': 'لا توجد حساسية في قائمة الحساسية لدى هذا المستشفى',
   'rx.allergies.checking': 'جارٍ التحقق من سجل المريض…',
   'rx.allergies.failed': 'تعذّر تحميل بيانات الحساسية الحالية.',
   'rx.allergies.failedMayBeOld':
@@ -1594,6 +1594,8 @@ export const ar: Messages = {
   'rx.screen.clean.title': 'لا تنبيهات بشأن الحساسية أو التداخلات أو تكرار العلاج',
   'rx.screen.announce.clean': 'اكتمل فحص السلامة. لا تنبيهات بشأن الحساسية أو التداخلات أو تكرار العلاج. لم يتم التحقق من الجرعة.',
   'rx.safety.caption': 'فحص آلي للتداخلات والحساسية وتكرار العلاج.',
+  'rx.safety.draft':
+    'هذه المسودة غير موقَّعة، لذلك لا توجد نتيجة فحص سلامة محفوظة لها. لا يعني هذا أنها خالية من التنبيهات: يُجرى الفحص عند التوقيع.',
   'rx.safety.none': 'لم تظهر لهذه الوصفة تنبيهات بشأن التداخلات أو الحساسية أو تكرار العلاج.',
   'rx.evidence.demoFormulary': 'دستور أدوية تجريبي',
   'rx.evidence.demoFormulary.detail':
