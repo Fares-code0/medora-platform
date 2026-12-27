@@ -65,6 +65,9 @@ export type ScreenSeverity = 'info' | 'warning' | 'critical';
 /** The screened categories, `SafetyWarningKind` in wire form. */
 export type ScreenKind = 'interaction' | 'allergy' | 'duplicate' | 'dosage';
 
+/** Kinds in the vocabulary that no rule here raises (PD-13.2, #483). */
+export const NOT_CHECKED: readonly ScreenKind[] = ['dosage'];
+
 export interface ScreenWarning {
   /**
    * Names this exact warning: the patient, the candidate drug, and

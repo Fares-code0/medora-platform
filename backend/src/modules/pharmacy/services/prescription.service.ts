@@ -71,6 +71,7 @@ import { InteractionSourceUnavailable } from './interaction-source';
 import { toPrescriptionDetailView, toPrescriptionView } from './prescription-projection';
 import { assertDiscontinuable, signedStatusFor } from './prescription-status.machine';
 import {
+  NOT_CHECKED,
   blockingWarnings,
   warningsNeedingAcknowledgment,
   type ScreenWarning,
@@ -902,6 +903,7 @@ export function toSafetyCheckView(
     warnings: warnings.map(toWarningView),
     blocking,
     requiresAcknowledgment: warningsNeedingAcknowledgment(warnings).map((warning) => warning.id),
+    notChecked: NOT_CHECKED,
   };
 }
 
