@@ -36,6 +36,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { beginWithBriefLock } from './support/brief-table-lock';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
 
 const TAG = 'phr';
@@ -117,12 +118,26 @@ const phiReads = () =>
  * chosen as the victim, so the failure surfaced in this file or in
  * audit-ledger. `LOCK TABLE audit_events`, in the same transaction, takes
  * the parent first and then every partition: the order every other session
- * uses. The DDL now waits for in-flight queries instead of deadlocking.
+ * uses. The DDL now waits for in-flight queries instead of deadlocking, in
+ * short attempts, so that no other file waits behind it (`brief-table-lock.ts`).
  */
 
 /** This file's advisory-lock key space (`phr1`); the second key is `hashtext(event_type)`. */
 const ARM_KEY = 0x70687231;
 let armed: Client | undefined;
+
+/** Runs `ddl` as the owner under a lock on the ledger, in one transaction. */
+async function changeLedger(mode: string, ddl: readonly string[]): Promise<void> {
+  const owner = new Client({ connectionString: (process.env['DATABASE_URL'] ?? '').replace(/\?.*$/, '') });
+  await owner.connect();
+  try {
+    await beginWithBriefLock(owner, () => owner.query(`LOCK TABLE public.audit_events IN ${mode} MODE`));
+    for (const statement of ddl) await owner.query(statement);
+    await owner.query('COMMIT');
+  } finally {
+    await owner.end();
+  }
+}
 
 /** Makes the ledger refuse this doctor's `event_type` rows, as an outage would. */
 async function refuseLedger(eventType: string): Promise<void> {
@@ -146,8 +161,8 @@ async function restoreLedger(): Promise<void> {
 /** Installs the (unarmed) refusal trigger, once for the file. */
 async function installLedgerTrigger(): Promise<void> {
   await removeLedgerTrigger();
-  await harness.prisma.$transaction([
-    harness.prisma.$executeRawUnsafe(`
+  await changeLedger('SHARE ROW EXCLUSIVE', [
+    `
     CREATE FUNCTION test_phr_refuse_ledger() RETURNS trigger LANGUAGE plpgsql AS $$
     BEGIN
       IF NEW.actor_id = '${doctorUserId}'::uuid THEN
@@ -161,11 +176,8 @@ async function installLedgerTrigger(): Promise<void> {
         END IF;
       END IF;
       RETURN NEW;
-    END $$`),
-    harness.prisma.$executeRawUnsafe('LOCK TABLE audit_events IN SHARE ROW EXCLUSIVE MODE'),
-    harness.prisma.$executeRawUnsafe(
-      'CREATE TRIGGER phr_refuse BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION test_phr_refuse_ledger()',
-    ),
+    END $$`,
+    'CREATE TRIGGER phr_refuse BEFORE INSERT ON audit_events FOR EACH ROW EXECUTE FUNCTION test_phr_refuse_ledger()',
   ]);
 }
 
@@ -178,10 +190,7 @@ async function removeLedgerTrigger(): Promise<void> {
     `SELECT 1 FROM pg_trigger WHERE tgname = 'phr_refuse' AND tgrelid = 'public.audit_events'::regclass`,
   );
   if (installed.length > 0) {
-    await harness.prisma.$transaction([
-      harness.prisma.$executeRawUnsafe('LOCK TABLE audit_events IN ACCESS EXCLUSIVE MODE'),
-      harness.prisma.$executeRawUnsafe('DROP TRIGGER IF EXISTS phr_refuse ON audit_events'),
-    ]);
+    await changeLedger('ACCESS EXCLUSIVE', ['DROP TRIGGER IF EXISTS phr_refuse ON audit_events']);
   }
   await harness.prisma.$executeRawUnsafe('DROP FUNCTION IF EXISTS test_phr_refuse_ledger()');
 }

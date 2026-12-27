@@ -115,6 +115,14 @@ describe('Input', () => {
     expect(onChangeText).toHaveBeenCalledWith('sara@example.com');
   });
 
+  it('says a field is required in the language of the app', () => {
+    const { getByTestId } = renderWithProviders(
+      <Input label="البريد" value="" onChangeText={() => undefined} required testID="email" />,
+      { locale: 'ar' },
+    );
+    expect(getByTestId('email').props.accessibilityLabel).toBe('البريد، حقل مطلوب');
+  });
+
   it('marks a required field in its accessible label', () => {
     const { getByTestId } = renderWithProviders(
       <Input label="Email" value="" onChangeText={jest.fn()} required testID="email" />,

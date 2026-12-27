@@ -260,9 +260,25 @@ export type AppointmentPage = PagedResult<Appointment> & {
   readonly clinicTimezone?: string | null;
 };
 
+/**
+ * Which appointments a list holds. `upcoming` is everything after now,
+ * whatever its status; `next` is the part of it still going ahead, for a
+ * card that names one visit and shows no status.
+ */
+export type AppointmentScope = 'upcoming' | 'next' | 'past';
+
+/** Every status but the closed ones: completed, cancelled and no-show. */
+export const OPEN_APPOINTMENT_STATUSES: readonly AppointmentStatus[] = [
+  'scheduled',
+  'confirmed',
+  'pending',
+  'rescheduled',
+  'awaiting-patient',
+];
+
 export interface AppointmentService {
   /** `page` is 1-based, as the contract's `page` parameter is. */
-  list(scope: 'upcoming' | 'past', page?: number): Promise<AppointmentPage>;
+  list(scope: AppointmentScope, page?: number): Promise<AppointmentPage>;
   getById(id: string): Promise<AppointmentDetail>;
   /** Returns slots the SERVER computed. Never a rule the client applies. */
   listSlots(doctorId: string, fromIso: string, toIso: string): Promise<readonly BookableSlot[]>;

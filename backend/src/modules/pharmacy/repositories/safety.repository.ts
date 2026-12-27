@@ -111,6 +111,25 @@ export class SafetyRepository {
   }
 
   /**
+   * Allergens written in this hospital's visit records for the patient. They
+   * are stored apart from the allergy list, so the screen can only say that
+   * they exist (#477). Every live record counts, a draft too.
+   */
+  async visitAllergensFor(
+    patientId: string,
+    hospitalId: string,
+    tx?: Db,
+  ): Promise<readonly string[]> {
+    const rows = await this.client(tx).recordAllergy.findMany({
+      where: { deletedAt: null, record: { patientId, hospitalId, deletedAt: null } },
+      select: { allergen: true },
+      orderBy: { allergen: 'asc' },
+    });
+
+    return rows.map((row) => row.allergen);
+  }
+
+  /**
    * The patient's **legacy** allergies: rows written before hospital
    * attribution (`hospital_id IS NULL`), whose source hospital is unknown
    * (security remediation H2; owner decision #17, 2026-11-24).

@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { Client, Pool, type PoolClient } from 'pg';
 
 import { contextStatement } from './support/context-key';
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import type { TenantScope } from '../src/shared/database/tenant-context';
 
 export interface TenantContext {
@@ -34,8 +34,11 @@ export interface ClinicalDb {
   close(): Promise<void>;
 }
 
-export async function openClinicalDb(suffix: string): Promise<ClinicalDb> {
-  const ownerUrl = process.env['DATABASE_URL'] ?? '';
+/** `ownerUrl`: the shared test database, or a suite's own isolated one. */
+export async function openClinicalDb(
+  suffix: string,
+  ownerUrl: string = process.env['DATABASE_URL'] ?? '',
+): Promise<ClinicalDb> {
   const role = `${process.env['E2E_CLINICAL_RUNTIME_ROLE'] ?? 'medora_runtime_clinical_e2e'}_${suffix}`;
   const password = `rt_${randomUUID().replace(/-/g, '')}`;
 
@@ -83,8 +86,7 @@ export async function openClinicalDb(suffix: string): Promise<ClinicalDb> {
     async close(): Promise<void> {
       await pool.end();
       await withRoleProvisioningLock(owner, async () => {
-        await applyRoleStatement(owner, `DROP OWNED BY ${role}`).catch(() => undefined);
-        await owner.query(`DROP ROLE IF EXISTS ${role}`);
+        await dropTestRole(owner, role);
       });
       await owner.end();
     },

@@ -296,14 +296,21 @@ const hospitalAdminWorkspace: RouteObject = {
             // mounted in the scope that manages them. The routes are
             // `@Roles('admin')` + `@HospitalScope()` and ask for no capability,
             // so no guard beyond the admin role; the server confines every
-            // read and write to this administrator's own hospital.
+            // read and write to this administrator's own hospital. A room names
+            // one of that hospital's departments (#287).
             {
               path: 'rooms',
               handle: { titleKey: 'admin.section.rooms' } satisfies RouteHandle,
               lazy: async () => {
                 const { LiveRoomsSection } =
                   await import('@/features/admin/rooms/LiveRoomsSection');
-                return { Component: () => <LiveRoomsSection scope="hospital" /> };
+                return {
+                  Component: () => (
+                    <OwnHospital>
+                      {(id) => <LiveRoomsSection scope="hospital" ownHospitalId={id} />}
+                    </OwnHospital>
+                  ),
+                };
               },
             },
             {
@@ -416,14 +423,13 @@ const hospitalAdminWorkspace: RouteObject = {
                 return { Component: LiveWaitingRoomSection };
               },
             },
-            // Appointments (#120 journey 5): the admin oversight screen, given
-            // this hospital's own doctors (`HospitalAppointmentsSection`).
+            // Appointments (#120 journey 5): the admin oversight screen, on
+            // this hospital's clock (`HospitalAppointmentsSection`).
             // `/admin/appointments` is `can:appointments.reassign` +
             // `@HospitalScope()` (list, summary, nudge, reassign), so the deep
             // link needs the same capability. Administrative cancel also needs
             // `appointments.cancelAdministratively`, which the screen checks
-            // itself. Reassign offers the hospital's active employments and so
-            // needs `doctors.manage` too; without it the book still loads.
+            // itself. Reassign lists the server's own candidates for the row (#309).
             // Patient identifiers on its rows go through the ADM-10 gate, as on
             // reception's mount, so they render masked rather than unguarded.
             {

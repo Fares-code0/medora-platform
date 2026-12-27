@@ -27,21 +27,21 @@ const RESEND_SECONDS = 30;
 type Mode = 'authenticator' | 'recovery';
 
 /**
- * The challenge's lifetime — backend `OTP_CHALLENGE_TTL_SECONDS` (5 min),
- * restarted by every "more time" (`StepUpService.resend` sets a fresh
- * `expiresAt`).
+ * The challenge's lifetime — backend `OTP_CHALLENGE_TTL_SECONDS`: ten minutes,
+ * absolute from issue. A resend does not extend it (C-11), so it does not
+ * restart this page's clock either.
  *
  * The server answers an expired challenge with the same `401 otp_invalid`
  * as a wrong code — deliberately, so nothing distinguishes them to a
  * guesser. But the page knows when the challenge began, and a refusal after
  * its lifetime cannot be a wrong code worth retyping: every code, right or
- * wrong, now fails. Measured live: a valid code entered at 5 min 20 s was
+ * wrong, now fails. Measured live: a valid code entered past the window was
  * answered "That code is incorrect", inviting retries that could never
  * succeed. Past the window the page says the sign-in expired and offers the
  * way back instead. Nothing the server withholds is revealed — the client
  * is reading its own clock.
  */
-const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 
 export default function VerifyOtpPage() {
   const t = useT();
@@ -51,6 +51,7 @@ export default function VerifyOtpPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [resending, setResending] = useState(false);
+  const [resent, setResent] = useState(false);
   const { remaining, done, restart } = useCountdown(RESEND_SECONDS);
   const [mode, setMode] = useState<Mode>('authenticator');
   const [recoveryCode, setRecoveryCode] = useState('');
@@ -81,6 +82,7 @@ export default function VerifyOtpPage() {
   const switchMode = (next: Mode) => {
     setMode(next);
     setFormError(null);
+    setResent(false);
     setCode('');
     setRecoveryCode('');
   };
@@ -130,12 +132,14 @@ export default function VerifyOtpPage() {
 
   const handleResend = async () => {
     setResending(true);
+    setFormError(null);
+    setResent(false);
     try {
       await resendOtp();
-      // The server set a fresh expiry; so does the page.
-      challengeStartedAt.current = Date.now();
       restart();
+      setResent(true);
     } catch (error) {
+      if (endsTheSignIn(error)) return;
       // A real backend rate-limits this (429). Surface it and leave the
       // countdown running; unhandled, it would reject into nothing.
       setFormError(t(authErrorKey(error, {}, 'otp.error.generic')));
@@ -250,6 +254,10 @@ export default function VerifyOtpPage() {
             {t('otp.resend')}
           </Button>
           {!done ? <Countdown label={t('otp.resendIn')} seconds={remaining} /> : null}
+          {/* Always mounted: a live region added with its text may go unread. */}
+          <p role="status" className="text-center text-body-sm text-text-secondary">
+            {resent ? t('otp.resent') : null}
+          </p>
           <Button
             type="button"
             variant="ghost"

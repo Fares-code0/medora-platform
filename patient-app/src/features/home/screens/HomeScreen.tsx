@@ -88,7 +88,9 @@ export function HomeScreen() {
   const t = useT();
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
   const identity = useIdentity();
-  const upcoming = useAppointments('upcoming');
+  // Only visits still going ahead: this card shows no status, so a cancelled
+  // one would be presented as the next to attend.
+  const upcoming = useAppointments('next');
   useRefreshAppointmentsOnFocus();
   // F-09: an account with no clinical record gets an explanation, not
   // "Nothing booked" — `useRecordLink.ts` carries why.

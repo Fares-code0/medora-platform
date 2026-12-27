@@ -31,7 +31,13 @@ export function lastUserActivity(): number {
   return lastUsedAt;
 }
 
-/** Sees every touch on its way to what was touched, and takes none. */
+/**
+ * Sees every touch on its way to what was touched, and takes none.
+ *
+ * A TalkBack double tap is not a touch: Android sends the control a click and
+ * no responder event, so without `onClickCapture` a patient using a screen
+ * reader never counted as using the app and was signed out in the middle of it.
+ */
 export function UserActivityCapture({ children }: { readonly children: ReactNode }) {
   return (
     <View
@@ -41,6 +47,7 @@ export function UserActivityCapture({ children }: { readonly children: ReactNode
         noteUserActivity();
         return false;
       }}
+      onClickCapture={noteUserActivity}
     >
       {children}
     </View>

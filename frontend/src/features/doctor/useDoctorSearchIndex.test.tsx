@@ -3,11 +3,12 @@ import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider } from '@/app/providers/AuthProvider';
 import { MOCK_PATIENTS } from '@/features/shared-domain/patient-identity';
 
+import { appointmentService } from './appointments/service';
 import { labKeys } from './labs/api/useLabTestsQuery';
 import { useDoctorSearchIndex } from './useDoctorSearchIndex';
 
@@ -218,5 +219,30 @@ describe('what survives the seven-row panel', () => {
     // Interleaving is within a score band only — "labs" is a prefix match on
     // the destination and must not be displaced by weaker matches elsewhere.
     expect(result.current.search('lab')[0]?.path).toBe('/doctor/labs');
+  });
+
+  it('dates an appointment on its own hospital’s calendar, not the browser’s', async () => {
+    const [seed] = await appointmentService.listAppointments();
+    if (seed === undefined) throw new Error('the demo book is empty');
+    // One instant, two civil days: one of the two differs from any browser's.
+    const at = (id: string, timeZone: string) => ({
+      ...seed,
+      id,
+      patient: { ...seed.patient, name: 'Zed Quill' },
+      dateTime: '2026-10-04T11:30:00.000Z',
+      timeZone,
+    });
+    vi.spyOn(appointmentService, 'listAppointments').mockResolvedValue([
+      at('APT-EAST', 'Pacific/Kiritimati'),
+      at('APT-WEST', 'Pacific/Pago_Pago'),
+    ]);
+    const result = await readyIndex();
+
+    const hints = Object.fromEntries(
+      result.current.search('Zed Quill').map((entry) => [entry.id, entry.hint]),
+    );
+    expect(hints['appointment-APT-EAST']).toBe('Appointment · Oct 5, 2026');
+    expect(hints['appointment-APT-WEST']).toBe('Appointment · Oct 4, 2026');
+    vi.restoreAllMocks();
   });
 });

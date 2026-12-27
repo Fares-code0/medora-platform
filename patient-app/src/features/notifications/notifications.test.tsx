@@ -595,3 +595,20 @@ describe('marking one unread (O-01)', () => {
     expect(mockNavigate).not.toHaveBeenCalled();
   });
 });
+
+describe('the undo is reachable by a screen reader', () => {
+  it('is not inside the accessible row, which would hide it from VoiceOver', async () => {
+    stub('list').mockResolvedValue(
+      page([{ ...UNREAD, id: 'NT-READ', readAt: '2026-09-08T10:00:00.000Z' }]),
+    );
+    const { findByTestId } = renderWithProviders(<NotificationsScreen />);
+
+    const undo = await findByTestId('notification-NT-READ-mark-unread');
+    expect((await findByTestId('notification-NT-READ')).props.accessible).toBe(true);
+    for (let node = undo.parent; node !== null; node = node.parent) {
+      if (node.props.testID !== 'notification-NT-READ-mark-unread') {
+        expect(node.props.accessible).not.toBe(true);
+      }
+    }
+  });
+});

@@ -11,6 +11,11 @@
  *    (25006). Negative control: the fingerprint DOES change after a real write;
  *  - the import copies only eligible rows, is idempotent, never writes the
  *    active allergy/medication tables, and never marks anything verified.
+ *
+ * In a database of its own (#257): the catalogue fingerprint covers every table,
+ * so a parallel file's DDL between the two readings failed it, and this file's
+ * own DDL (`lid_probe`, a dropped constraint) ran under the files sharing
+ * `medora_test`.
  */
 
 import { randomUUID } from 'node:crypto';
@@ -31,14 +36,15 @@ import {
 import {
   type ClinicalDb,
   type ClinicalWorld,
-  dropClinicalWorld,
   openClinicalDb,
   seedClinicalWorld,
 } from './db-clinical-support';
+import { createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
 
 const sql = (name: string): string =>
   readFileSync(join(__dirname, '../prisma/backfill/legacy-clinical', name), 'utf8');
 
+let isolated: IsolatedDatabase | undefined;
 let db: ClinicalDb;
 let world: ClinicalWorld;
 let owner: Client;
@@ -159,7 +165,8 @@ const allCodes = (report: DryRunReport): Set<string> =>
   );
 
 beforeAll(async () => {
-  db = await openClinicalDb('ld');
+  isolated = await createIsolatedDatabase(process.env['DATABASE_URL'] ?? '', 'legacydry');
+  db = await openClinicalDb('ld', isolated.url);
   owner = db.owner;
   world = await seedClinicalWorld(owner, 1, [0]);
   id.p = world.patient;
@@ -289,28 +296,15 @@ beforeAll(async () => {
     `INSERT INTO record_allergies (id, record_id, allergen, severity, reaction, updated_at) VALUES ($1, $2, 'Kiwi', 'mild', 'Rash', now())`,
     [e.deletedParent, id.recDeleted],
   );
-}, 120_000);
+}, 600_000);
 
 afterAll(async () => {
-  if (db === undefined) return;
-  await owner.query('BEGIN');
-  await owner.query('SET LOCAL session_replication_role = replica');
-  await owner.query('DELETE FROM legacy_clinical_entries WHERE patient_id = ANY($1::uuid[])', [
-    patientIds,
-  ]);
-  await owner.query('DELETE FROM patient_allergies WHERE patient_id = ANY($1::uuid[])', [
-    patientIds,
-  ]);
-  await owner.query('DELETE FROM patient_medications WHERE patient_id = ANY($1::uuid[])', [
-    patientIds,
-  ]);
-  await owner.query('DELETE FROM medical_records WHERE patient_id = ANY($1::uuid[])', [patientIds]);
-  await owner.query('DELETE FROM patients WHERE id = ANY($1::uuid[])', [
-    [id.deletedPatient, id.dupA, id.dupB],
-  ]);
-  await owner.query('COMMIT');
-  if (world !== undefined) await dropClinicalWorld(owner, world);
-  await db.close();
+  // The role is cluster-wide: `close` drops it. The rows go with the database.
+  try {
+    await db?.close();
+  } finally {
+    await isolated?.drop();
+  }
 }, 120_000);
 
 describe('legacy import validation — reason codes on synthetic data', () => {

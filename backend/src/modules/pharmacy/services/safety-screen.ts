@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 /**
  * The prescribing safety screen (RM M13.2 — API §7.5).
  *
@@ -65,11 +67,13 @@ export type ScreenKind = 'interaction' | 'allergy' | 'duplicate' | 'dosage';
 
 export interface ScreenWarning {
   /**
-   * Stable within one screening run, and derived from what was found —
-   * never random. M13.3 has the client echo these back as
-   * `acknowledgedWarningIds`, and the server re-runs the screen
-   * in-transaction before comparing, so an id that changed between the
-   * two runs would make every acknowledgment fail to match.
+   * Names this exact warning: the patient, the candidate drug, and
+   * everything the prescriber is shown (`identified`). M13.3 has the client
+   * echo the ids it showed as `acknowledgedWarningIds`, and the server
+   * re-runs the screen in-transaction before comparing. An unchanged
+   * finding gets the same id in both runs; one that changed in any way,
+   * its severity included, gets another, so an acknowledgment never covers
+   * a warning that was not shown.
    */
   readonly id: string;
   readonly kind: ScreenKind;
@@ -119,8 +123,12 @@ export interface PatientAllergy {
 }
 
 export interface ScreenSubject {
+  /** The chart's public reference. Part of every warning's id. */
+  readonly patientId: string;
   readonly patientName: string;
   readonly allergies: readonly PatientAllergy[];
+  /** Allergens written in this hospital's visit records, a separate list. */
+  readonly visitAllergens: readonly string[];
   /** The candidate. */
   readonly medicationId: string;
   readonly brandName: string;
@@ -157,6 +165,39 @@ function sameTerm(left: string, right: string): boolean {
 }
 
 /**
+ * Gives a finding its id: a readable prefix, and a digest of the patient, the
+ * candidate drug and every part of the warning.
+ *
+ * The prefix alone is not enough. "Same class" (`warning`) and "same drug
+ * already active" (`critical`) are both `safety-duplicate`, so a tick on the
+ * first used to sign past the second. 128 bits keep the longest id, an
+ * interaction's, inside the 120 characters `signPrescriptionSchema` accepts.
+ */
+function identified(
+  subject: ScreenSubject,
+  prefix: string,
+  finding: Omit<ScreenWarning, 'id'>,
+): ScreenWarning {
+  const digest = createHash('sha256')
+    .update(
+      JSON.stringify([
+        subject.patientId,
+        subject.medicationId,
+        finding.kind,
+        finding.severity,
+        finding.title,
+        finding.detail,
+        finding.against,
+        finding.blocking,
+      ]),
+    )
+    .digest('hex')
+    .slice(0, 32);
+
+  return { id: `${prefix}-${digest}`, ...finding };
+}
+
+/**
  * Rule 1 — allergy. Blocking, always, and there is no override path.
  *
  * The match is against `allergy_class`, which DB §F1's column comment
@@ -181,13 +222,7 @@ function sameTerm(left: string, right: string): boolean {
  * grading that decision.
  */
 function allergyWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
-  const candidateTerms = [subject.allergyClass, subject.genericName, subject.brandName].filter(
-    (term): term is string => term !== null && term.trim() !== '',
-  );
-
-  const matched = subject.allergies.filter((allergy) =>
-    candidateTerms.some((term) => sameTerm(term, allergy.allergen)),
-  );
+  const matched = subject.allergies.filter((allergy) => matchesCandidate(subject, allergy));
 
   if (matched.length === 0) return [];
 
@@ -201,8 +236,7 @@ function allergyWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
   const anyLegacy = matched.some((allergy) => allergy.legacy === true);
 
   return [
-    {
-      id: 'safety-allergy',
+    identified(subject, 'safety-allergy', {
       kind: 'allergy',
       severity: hasSevere ? 'critical' : 'warning',
       title: `Allergy conflict — ${label}`,
@@ -217,7 +251,66 @@ function allergyWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
           `Recorded allergy: ${allergy.allergen}${allergy.legacy === true ? ` (${LEGACY_MARK})` : ''}`,
       ),
       blocking: true,
-    },
+    }),
+  ];
+}
+
+/** Whether an allergy is written exactly as one of the candidate's own terms. */
+function matchesCandidate(subject: ScreenSubject, allergy: PatientAllergy): boolean {
+  return [subject.allergyClass, subject.genericName, subject.brandName].some(
+    (term) => term !== null && term.trim() !== '' && sameTerm(term, allergy.allergen),
+  );
+}
+
+/**
+ * The recorded allergies rule 1 could not match, said out loud.
+ *
+ * "Penicillins", "بنسلين" or "Augmentin" does not match the class
+ * "Penicillin". No match is therefore not evidence that the drug is safe, and
+ * an empty warning list read as "No safety warnings". Whether two terms mean
+ * the same allergy is a clinical rule nobody has supplied, so none is guessed
+ * here: the prescriber is shown what was not matched and asked to compare.
+ *
+ * `info`: it neither blocks nor needs a tick. Making it stricter is the
+ * Clinical Lead's decision.
+ *
+ * A legacy allergy is counted, not named. The H2 exception names one only
+ * when it matches the drug; the chart leaves the others out.
+ *
+ * An allergy written only in a visit record is counted too, even when it is
+ * written like the drug. It is not on the allergy list rule 1 reads, and
+ * whether it should block is open (#477); until then it is never silent.
+ */
+function unmatchedAllergyNotice(subject: ScreenSubject): readonly ScreenWarning[] {
+  const unmatched = subject.allergies.filter((allergy) => !matchesCandidate(subject, allergy));
+  const named = unmatched.filter((allergy) => allergy.legacy !== true);
+  const legacyCount = unmatched.length - named.length;
+  const visitCount = subject.visitAllergens.filter(
+    (term, index, all) =>
+      all.findIndex((other) => sameTerm(other, term)) === index &&
+      !subject.allergies.some((allergy) => sameTerm(allergy.allergen, term)),
+  ).length;
+
+  if (unmatched.length + visitCount === 0) return [];
+
+  return [
+    identified(subject, 'safety-allergy-unmatched', {
+      kind: 'allergy',
+      severity: 'info',
+      title: 'Recorded allergies not matched to this medication — check them yourself',
+      detail:
+        `The automatic check only finds an allergy on the patient's allergy list, written ` +
+        `exactly like the name or class of ${subject.brandName} (${subject.genericName}). It ` +
+        `cannot tell whether these are related to it, so this is not a clear result.`,
+      against: [
+        ...named.map((allergy) => `Recorded allergy: ${allergy.allergen}`),
+        ...(legacyCount === 0 ? [] : [`${String(legacyCount)} more: ${LEGACY_MARK}, not named here`]),
+        ...(visitCount === 0
+          ? []
+          : [`${String(visitCount)} written only in a visit record, not named here`]),
+      ],
+      blocking: false,
+    }),
   ];
 }
 
@@ -250,9 +343,8 @@ function interactionWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
     const label = `${partner.name} (${partner.genericName})${legacyNote(partner)}`;
 
     return [
-      {
-        id: `safety-interaction-${finding.partnerMedicationId}`,
-        kind: 'interaction' as const,
+      identified(subject, `safety-interaction-${finding.partnerMedicationId}`, {
+        kind: 'interaction',
         severity: finding.severity,
         title: finding.title,
         detail:
@@ -261,7 +353,7 @@ function interactionWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
           `${finding.management === null ? '' : ` ${finding.management}`}`,
         against: [label],
         blocking: false,
-      },
+      }),
     ];
   });
 }
@@ -286,8 +378,7 @@ function duplicateWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
     );
 
     return [
-      {
-        id: 'safety-duplicate',
+      identified(subject, 'safety-duplicate', {
         kind: 'duplicate',
         severity: 'critical',
         title: `Duplicate therapy — ${subject.genericName} is already active`,
@@ -297,7 +388,7 @@ function duplicateWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
           `dose unless the existing prescription is cancelled first.`,
         against: names,
         blocking: false,
-      },
+      }),
     ];
   }
 
@@ -312,8 +403,7 @@ function duplicateWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
   );
 
   return [
-    {
-      id: 'safety-duplicate',
+    identified(subject, 'safety-duplicate', {
       kind: 'duplicate',
       severity: 'warning',
       title: `Duplicate therapy — another ${subject.category.toLowerCase()} is active`,
@@ -322,7 +412,7 @@ function duplicateWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
         `class (${subject.category}). Confirm both are intended.`,
       against: names,
       blocking: false,
-    },
+    }),
   ];
 }
 
@@ -343,6 +433,7 @@ export function screenPrescription(subject: ScreenSubject): ScreenResult {
     ...allergyWarnings(subject),
     ...interactionWarnings(subject),
     ...duplicateWarnings(subject),
+    ...unmatchedAllergyNotice(subject),
   ].sort((left, right) => SEVERITY_ORDER[left.severity] - SEVERITY_ORDER[right.severity]);
 
   return {

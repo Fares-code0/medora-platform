@@ -288,6 +288,37 @@ describe('listCurrentMedications', () => {
   });
 });
 
+describe('listRecordedAllergies', () => {
+  const read = () => httpPrescriptionService.listRecordedAllergies('PT-1001');
+  const answer = (rows: unknown) =>
+    stubApi({ 'GET /patients/PT-1001/allergies': () => envelope(rows) });
+
+  it('reads the patient’s allergy record, and is severe when any entry is', async () => {
+    const { requests } = answer([
+      { id: 'alg-1', allergen: 'Latex', severity: 'mild' },
+      { id: 'alg-2', allergen: 'Penicillin', severity: 'severe' },
+    ]);
+    expect(await read()).toEqual({ allergies: ['Latex', 'Penicillin'], hasSevereAllergy: true });
+    expect(requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+      'GET /patients/PT-1001/allergies',
+    ]);
+  });
+
+  it('answers none for an empty record', async () => {
+    answer([]);
+    expect(await read()).toEqual({ allergies: [], hasSevereAllergy: false });
+  });
+
+  it('surfaces a failed or unreadable answer as an error, never as no allergies', async () => {
+    stubApi({ 'GET /patients/PT-1001/allergies': () => json({ message: 'Internal' }, 500) });
+    await expect(read()).rejects.toMatchObject({ kind: 'server' });
+    answer({ items: [] });
+    await expect(read()).rejects.toThrow();
+    answer([{ id: 'alg-1' }]);
+    await expect(read()).rejects.toThrow();
+  });
+});
+
 describe('checkSafety — the server’s screen, not a second one', () => {
   it('posts the patient and the medication, and returns the server’s warnings as the clinical service’s', async () => {
     const spec = await formulary();

@@ -332,16 +332,8 @@ const STORAGE_KEY = 'medora.admin.appointments.v1';
 
 export interface OversightDocument {
   readonly appointments: readonly OversightAppointment[];
+  /** The demo's roster. A live document carries none: see `candidates`. */
   readonly doctors: readonly PlatformDoctor[];
-  /**
-   * The server refused the doctor roster (`GET /doctors` is
-   * `can:doctors.manage`, platform-tier), so `doctors` is empty because it
-   * could not be read, not because there are none. Reception holds
-   * `appointments.reassign` but not `doctors.manage`. Reassign needs the
-   * roster to offer a doctor, so it is not offered. (A Hospital Admin never
-   * asks for it: see `HospitalOversight`.)
-   */
-  readonly rosterRefused?: boolean;
 }
 
 export const DEFAULT_OVERSIGHT: OversightDocument = {
@@ -518,7 +510,7 @@ export const oversightApi = {
         `${target.name} practises ${target.specialty}; this is a ${appointment.specialty} appointment.`,
       );
     }
-    if (target.availability === 'unavailable' || (target.openSlotsToday ?? 0) <= 0) {
+    if (target.availability === 'unavailable' || target.openSlotsToday <= 0) {
       throw new OversightError(
         `${target.name} has no capacity left today. Nothing was changed and no one was notified.`,
       );
@@ -575,7 +567,7 @@ export const oversightApi = {
         ...withAppointment,
         doctors: withAppointment.doctors.map((doctor) =>
           doctor.id === target.id
-            ? { ...doctor, openSlotsToday: Math.max(0, (doctor.openSlotsToday ?? 0) - 1) }
+            ? { ...doctor, openSlotsToday: Math.max(0, doctor.openSlotsToday - 1) }
             : doctor,
         ),
       }),

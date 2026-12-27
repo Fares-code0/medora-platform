@@ -34,6 +34,8 @@ export const hospitalAdminKeys = {
     ['hospital-admin', hospitalId, kind, 'list', query] as const,
   detail: (hospitalId: string, kind: EntityKind, id: string) =>
     ['hospital-admin', hospitalId, kind, 'detail', id] as const,
+  /** The platform's catalogue: the same for every hospital. */
+  catalogueDepartments: () => ['hospital-admin', 'catalogue-departments'] as const,
 };
 
 /** The hospital the session confines this administrator to, or `null`. */
@@ -122,6 +124,16 @@ export function useEntity<K extends EntityKind>(kind: K, id: string) {
   return result;
 }
 
+/** The department catalogue a hospital department can be linked to (#287, #430). */
+export function useCatalogueDepartments(enabled = true) {
+  return useQuery({
+    queryKey: hospitalAdminKeys.catalogueDepartments(),
+    queryFn: ({ signal }) => hospitalAdminService.catalogueDepartments(signal),
+    enabled,
+    retry: false,
+  });
+}
+
 /**
  * Create, edit and (de)activate. Nothing is optimistic: the list and the
  * detail are invalidated on success and re-read from the server, so what is
@@ -138,6 +150,8 @@ export function useEntityMutations<K extends EntityKind>(kind: K) {
       queryClient.invalidateQueries({ queryKey: hospitalAdminKeys.kind(hospitalId, kind) }),
     onError: (error: unknown) => {
       if (isForbidden(error)) invalidateScope();
+      // A failed write may still have been stored; the server says which.
+      void queryClient.invalidateQueries({ queryKey: hospitalAdminKeys.kind(hospitalId, kind) });
     },
   };
 

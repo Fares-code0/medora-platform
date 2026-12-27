@@ -131,11 +131,14 @@ export const en = {
   'otp.hint': 'Demo code: 123456',
   'otp.submit': 'Verify',
   // The second factor is an authenticator app's code: nothing is sent, and
-  // `POST /auth/otp/resend` extends the challenge window instead (backend
-  // StepUpService). "Resend code" promised a message that never arrives.
+  // `POST /auth/otp/resend` does not extend the challenge either: it ends ten
+  // minutes after it was issued (backend OtpChallengeService). So neither
+  // "Resend code" nor "more time" may be promised here.
   // When email or SMS delivery exists (RM M19) the wording goes back.
-  'otp.resend': 'Need more time?',
-  'otp.resendIn': 'More time available in',
+  'otp.resend': 'Need a newer code?',
+  'otp.resendIn': 'Ask again in',
+  'otp.resent':
+    'Your authenticator app shows a new code every 30 seconds. This sign-in ends 10 minutes after it began.',
   'otp.error.invalid': 'That code is incorrect. Please try again.',
   'otp.error.generic': 'We could not verify the code. Please try again.',
   'otp.error.expired': 'This sign-in has expired. Go back and sign in again.',
@@ -1327,6 +1330,23 @@ export const en = {
   'admin.hospitals.toast.created': 'Hospital added',
   'admin.hospitals.toast.updated': 'Hospital details saved',
   'admin.hospitals.toast.statusChanged': 'Hospital status changed',
+  'admin.platformAdmins.title': 'Platform administrators',
+  'admin.platformAdmins.help':
+    'Accounts granted Platform Admin scope, which covers every hospital. This list is read-only.',
+  'admin.platformAdmins.search': 'Search platform administrators',
+  'admin.platformAdmins.filter.label': 'Show grants',
+  'admin.platformAdmins.filter.active': 'In force',
+  'admin.platformAdmins.filter.revoked': 'Revoked',
+  'admin.platformAdmins.filter.all': 'All',
+  'admin.platformAdmins.state.active': 'In force',
+  'admin.platformAdmins.state.dormant': 'Not in force',
+  'admin.platformAdmins.state.revoked': 'Revoked',
+  'admin.platformAdmins.dormantHelp':
+    'Not revoked, but the account is deactivated or is no longer an administrator. It would be in force again if that were undone.',
+  'admin.platformAdmins.since': 'Granted {date}',
+  'admin.platformAdmins.revokedOn': 'Revoked {date}',
+  'admin.platformAdmins.empty': 'No grants to show',
+  'admin.platformAdmins.emptySearch': 'No grants match this search',
   'admin.hospitals.admins.title': 'Hospital administrators',
   'admin.hospitals.admins.help': 'Accounts that administer this hospital. Assigning or revoking scope is recorded with your reason.',
   'admin.hospitals.admins.notActive': 'This hospital is not active, so the API assigns no administrator to it. Accounts that administered it are listed below.',
@@ -1469,6 +1489,12 @@ export const en = {
   'rx.refill.pending': 'Refill pending',
   'rx.warning.interaction': 'Drug interaction',
   'rx.warning.allergy': 'Allergy conflict',
+  'rx.warning.allergyUnmatched': 'Allergies to check',
+  'rx.allergies.none': 'No allergies recorded at this hospital',
+  'rx.allergies.checking': 'Checking the patient’s record…',
+  'rx.allergies.failed': 'Couldn’t load the current allergies.',
+  'rx.allergies.failedMayBeOld':
+    'Couldn’t load the current allergies. This list may be out of date.',
   'rx.warning.duplicate': 'Duplicate therapy',
   'rx.warning.dosage': 'Dosage alert',
   'rx.severity.info': 'Info',
@@ -2324,16 +2350,21 @@ export const en = {
   'appointmentStatus.noShow': 'No-show',
   'appointmentStatus.awaitingPatient': 'Awaiting patient',
   'oversight.status.all': 'All statuses',
-  'oversight.rosterRefused.title': 'Reassignment is not available here',
-  'oversight.rosterRefused.body':
-    'This account cannot read the doctor roster, so there is no doctor to offer for reassignment. The rest of this page is unaffected.',
-  'oversight.rosterFailed.title': 'The doctor list could not be loaded',
-  'oversight.rosterFailed.body':
-    'Reassignment is not offered until it loads. The rest of this page is unaffected.',
+  'oversight.zone.hospital': 'Appointment times are in the hospital’s time zone ({zone}).',
+  'oversight.zone.device':
+    'Appointment times are shown in this device’s time zone, which may differ from the hospital’s.',
+  'oversight.candidates.loading': 'Loading the doctors who can take this appointment',
+  'oversight.candidates.failed.title': 'The doctor list could not be loaded',
+  'oversight.candidates.failed.body': 'The doctors who can take this appointment could not be read. Try again.',
+  'oversight.candidates.notFound':
+    'This appointment is no longer available to your hospital. Close this and check the list.',
+  'oversight.candidates.closed':
+    'It was cancelled, completed or marked as a no-show, so it cannot be reassigned. The list shows its current status.',
+  'oversight.reassign.onVacation': 'On vacation',
+  'oversight.reassign.checkedOnSubmit': 'Availability is checked when you confirm',
+  'oversight.reassign.none.body':
+    'No other doctor of the same specialty can take this appointment at the moment. Try again once the roster changes, or have the appointment cancelled and rebooked for the patient.',
   'oversight.reassign.department': 'Department: {name}',
-  'oversight.reassign.checkedOnSubmit': 'Specialty and availability are checked when you confirm',
-  'oversight.reassign.unknownNote':
-    'The doctor list does not include specialties. Where one is not shown, the server checks it when you confirm and refuses a doctor of a different specialty; nothing changes if it does.',
   'oversight.reassign.patientNotified': 'Patient and new doctor notified',
   'oversight.reassign.whenNotified':
     'Sent once the change is confirmed. The previous doctor is not notified.',
@@ -2368,10 +2399,6 @@ export const en = {
   'oversight.reassign.search': 'Find a doctor',
   'oversight.reassign.noMatch': 'No doctor matches that name.',
   'oversight.reassign.none.title': 'No one to move this to',
-  'oversight.reassign.none.alone':
-    'No other doctor is actively employed at this hospital. Cancel administratively and rebook the patient, or try again once the roster changes.',
-  'oversight.reassign.none.specialty':
-    'Every other doctor at this hospital is in a different specialty. Cancel administratively and rebook the patient, or try again once the roster changes.',
   'oversight.reassign.refusal.specialty':
     'That doctor is in a different specialty from this appointment. Choose another doctor.',
   'oversight.reassign.refusal.hospital':
@@ -2643,6 +2670,14 @@ export const en = {
   'hospitalAdmin.field.email': 'Email',
   'hospitalAdmin.field.reference': 'Reference',
   'hospitalAdmin.field.description': 'Description',
+  'hospitalAdmin.field.catalogueDepartment': 'Catalogue department',
+  'hospitalAdmin.catalogue.none': 'Not linked',
+  'hospitalAdmin.catalogue.linked': 'Linked',
+  'hospitalAdmin.catalogue.current': 'Current link (no longer in the catalogue)',
+  'hospitalAdmin.catalogue.help':
+    'The platform department this one stands for. Rooms can be added only to a linked department.',
+  'hospitalAdmin.catalogue.failed':
+    'The department catalogue could not be loaded, so the link cannot be changed now.',
   'hospitalAdmin.field.addressLine1': 'Address line 1',
   'hospitalAdmin.field.addressLine2': 'Address line 2',
   'hospitalAdmin.field.city': 'City',
@@ -3028,8 +3063,16 @@ export const en = {
   'admin.shifts.toast.removeFailed': 'Could not remove the shift',
   'admin.hospitalFilter.label': 'Filter by hospital',
   'admin.hospitalFilter.all': 'All hospitals',
-  'admin.rooms.departmentsUnavailable':
-    'Rooms cannot be added here yet. A room must belong to a department, and the department list is not open to hospital administrators. You can still edit, set the status of, or delete the existing rooms.',
+  'admin.rooms.departmentsFailed.title': 'The hospital’s departments could not be loaded',
+  'admin.rooms.departmentsFailed.body':
+    'A new room must belong to a department, so none can be added until they load. You can still edit, set the status of, or delete the existing rooms.',
+  'admin.rooms.department.none': 'No hospital department recorded',
+  'admin.rooms.department.placeholder': 'Choose a department',
+  'admin.rooms.department.unlinked': '{name} (not linked to the catalogue)',
+  'admin.rooms.department.unlinkedHelp':
+    'A department must be linked to a catalogue department before it can have rooms. Link it on the Departments page.',
+  'admin.rooms.department.noneYet':
+    'This hospital has no active departments yet. Add one on the Departments page first.',
   'admin.rooms.platformReadOnly': 'Read-only. Rooms belong to a hospital, and only that hospital’s administrator can change them. Rooms do not show their hospital; filter by hospital to see one hospital’s rooms.',
   'admin.rooms.new': 'Add room',
   'admin.rooms.search.placeholder': 'Search rooms…',

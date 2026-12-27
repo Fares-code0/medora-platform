@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import {
   CalendarPlus,
@@ -29,6 +29,7 @@ import { DEFAULT_PAGE_SIZE } from '@/constants';
 import type { Patient } from '@/features/shared-domain/patient-identity';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useSearchBox } from '@/hooks/useSearchBox';
 import { routes } from '@/routes';
 import { runExport, type ExportDataset } from '@/utils/export';
 import { pageSlice } from '@/utils/pagination';
@@ -130,8 +131,7 @@ export function PatientsPage() {
     condition === null ? caseload : byCondition;
 
   // The input mirrors the URL `q`; the debounced commit writes it back.
-  const [searchInput, setSearchInput] = useState(list.q);
-  useEffect(() => setSearchInput(list.q), [list.q]);
+  const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
 
@@ -155,8 +155,7 @@ export function PatientsPage() {
 
   const clearSearchAndFilters = () => {
     setSearchInput('');
-    list.setQuery('');
-    list.clearFilters();
+    list.clearSearchAndFilters();
   };
 
   const emptyState = hasSearchOrFilters ? (
@@ -251,7 +250,6 @@ export function PatientsPage() {
                 placeholder="Search name, MRN, patient ID, phone…"
                 value={searchInput}
                 onValueChange={setSearchInput}
-                onDebouncedChange={list.setQuery}
                 resultCount={isPending ? null : filtered.length}
               />
             }

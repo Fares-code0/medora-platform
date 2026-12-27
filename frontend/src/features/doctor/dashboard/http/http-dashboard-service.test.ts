@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { envelope, pageOf, stubApi, json, type StubbedRequest } from '@/test/api-stub';
 
+import { formatTimeIn } from '../../appointments/model/clinic-time';
 import type { DashboardOverview } from '../model/dashboard-service';
 import { waitedFor } from '../model/elapsed';
 
@@ -203,6 +204,34 @@ describe('httpDashboardService.getOverview', () => {
       ['APT-3', 'Confirmed', false],
     ]);
     expect(kpis[0]?.caption).toBe(`Next at ${schedule[1]?.time ?? '?'} · 1 completed`);
+  });
+
+  it('shows each visit at its own hospital’s time, not the browser’s', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(NOW);
+    const at = (id: string, timezone: string) => ({
+      ...todayAppointment(id, '11:00', 'scheduled'),
+      dateTime: '2026-10-04T11:00:00.000Z',
+      timezone,
+    });
+    stubApi({
+      ...routes(),
+      'GET /appointments': () =>
+        pageOf([
+          at('APT-TOKYO', 'Asia/Tokyo'),
+          at('APT-DUBAI', 'Asia/Dubai'),
+          at('APT-BAD', 'Not/AZone'),
+        ]),
+    });
+
+    const { schedule } = await httpDashboardService.getOverview();
+
+    expect(schedule.map((entry) => entry.time)).toEqual([
+      '20:00',
+      '15:00',
+      // An unusable zone falls back to the device's, as the book does.
+      formatTimeIn('2026-10-04T11:00:00.000Z', null),
+    ]);
   });
 
   it('turns the action queue into decision rows that link where the decision is made', async () => {

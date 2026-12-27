@@ -16,8 +16,9 @@ import type { StatisticDelta, StatusKind } from '@/components/patterns';
 import { httpPatientDirectory } from '@/features/shared-domain/patient-identity';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
-import { formatTime } from '@/utils/dates';
 
+import { zoneOrDevice } from '../../appointments/model/availability';
+import { formatTimeIn } from '../../appointments/model/clinic-time';
 import {
   CRITICAL_ALERT_KINDS,
   alertDetail,
@@ -176,13 +177,15 @@ function toScheduleRows(items: readonly unknown[]): readonly TodayRow[] {
       const patient = asRecord(dto.patient, `${what}.patient`);
       const status = readString(dto, 'status', what);
       const dateTime = readString(dto, 'dateTime', what);
+      // The visit's own hospital zone (#101, #120), as the appointment book shows it.
+      const zone = zoneOrDevice(typeof dto.timezone === 'string' ? dto.timezone : null);
       const meta = SCHEDULE_STATUS[status] ?? { kind: 'info' as const, label: status };
       return {
         startsAt: new Date(dateTime).getTime(),
         status,
         entry: {
           id: readString(dto, 'id', what),
-          time: formatTime(dateTime),
+          time: formatTimeIn(dateTime, zone),
           patientName: readString(patient, 'name', what),
           patientAge: readNumber(patient, 'age', what),
           visitType: readString(dto, 'visitType', what),

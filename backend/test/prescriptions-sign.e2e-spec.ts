@@ -87,6 +87,8 @@ const createdCharts: string[] = [];
 let amoxilId = '';
 let coumadinId = '';
 let eltroxinId = '';
+/** Synthetic: Amoxil's class, another drug. The seed has no two drugs of one class. */
+let sameClassId = '';
 
 async function seedDoctor(local: string, hospital = 'a'): Promise<string> {
   const email = testEmail(local);
@@ -172,6 +174,29 @@ function detail(token: string, reference: string) {
     .set('Authorization', `Bearer ${token}`);
 }
 
+interface ScreenedWarning {
+  id: string;
+  kind: string;
+  severity: string;
+}
+
+/** The warnings the screen shows the doctor now, with the ids a signature must echo. */
+async function warningsShown(
+  token: string,
+  patientId: string,
+  medicationId: string,
+): Promise<ScreenedWarning[]> {
+  const response = await request(harness.server)
+    .post(`${PRESCRIPTIONS}/safety-check`)
+    .set('Authorization', `Bearer ${token}`)
+    .send({ patientId, medicationId });
+  expect(response.status).toBe(200);
+
+  return dataOf<{ warnings: ScreenedWarning[] }>(response).warnings;
+}
+
+const idsOf = (warnings: ScreenedWarning[]): string[] => warnings.map((warning) => warning.id);
+
 /** Everything a refused signature must NOT have left behind. */
 async function expectUntouchedDraft(token: string, reference: string): Promise<void> {
   const view = dataOf<PrescriptionDetailView>(await detail(token, reference));
@@ -243,6 +268,24 @@ beforeAll(async () => {
   amoxilId = await byName('Amoxil');
   coumadinId = await byName('Coumadin');
   eltroxinId = await byName('Eltroxin');
+
+  const { category } = await harness.prisma.medication.findUniqueOrThrow({
+    where: { id: amoxilId },
+    select: { category: true },
+  });
+  sameClassId = (
+    await harness.prisma.medication.create({
+      data: {
+        name: 'RxSign SameClass',
+        genericName: 'rxsign-sameclass',
+        category,
+        form: 'TABLET',
+        route: 'ORAL',
+        manufacturer: 'Test',
+      },
+      select: { id: true },
+    })
+  ).id;
 }, 60_000);
 
 afterAll(async () => {
@@ -265,6 +308,8 @@ afterAll(async () => {
     );
     await harness.prisma.patient.deleteMany({ where: { publicId: { in: createdCharts } } });
   }
+
+  if (sameClassId !== '') await harness.prisma.medication.delete({ where: { id: sameClassId } });
 
   await harness.reset();
   await harness.close();
@@ -452,9 +497,11 @@ describe('409 branch 1 — allergy_conflict, with no override path', () => {
       { allergen: 'Penicillin', severity: 'severe', reaction: 'Anaphylaxis' },
     ]);
     const draft = await createDraft(token, patientId, amoxilId);
+    const shown = await warningsShown(token, patientId, amoxilId);
+    expect(shown.map((warning) => warning.kind)).toEqual(['allergy']);
 
     const response = await sign(token, draft.id, {
-      acknowledgedWarningIds: ['safety-allergy'],
+      acknowledgedWarningIds: idsOf(shown),
       reason: 'Patient says the reaction was mild and long ago.',
     });
 
@@ -516,7 +563,7 @@ describe('409 branch 2 — acknowledgment_required', () => {
     const draft = await createDraft(token, patientId, amoxilId);
 
     const response = await sign(token, draft.id, {
-      acknowledgedWarningIds: [`safety-interaction-${coumadinId}`],
+      acknowledgedWarningIds: idsOf(await warningsShown(token, patientId, amoxilId)),
     });
 
     expect(response.status).toBe(409);
@@ -533,7 +580,7 @@ describe('409 branch 2 — acknowledgment_required', () => {
     const draft = await createDraft(token, patientId, amoxilId);
 
     const response = await sign(token, draft.id, {
-      acknowledgedWarningIds: [`safety-interaction-${coumadinId}`],
+      acknowledgedWarningIds: idsOf(await warningsShown(token, patientId, amoxilId)),
       reason: 'INR will be checked at day 3; benefit outweighs the risk.',
     });
 
@@ -572,6 +619,146 @@ describe('409 branch 2 — acknowledgment_required', () => {
     // Recorded on the prescription, but not acknowledged — nobody was
     // asked to tick it.
     expect(view.warnings.find((warning) => warning.severity === 'info')?.acknowledgedAt).toBeNull();
+  });
+});
+
+describe('an acknowledgment covers only the warning the doctor was shown', () => {
+  const REASON = 'Both are intended; reviewed with the patient.';
+
+  it('does not cover a critical duplicate that replaced the mild one acknowledged', async () => {
+    const token = await seedDoctor('ack-replaced');
+    const patientId = await seedPatient(token);
+    await livePrescriptionFor(patientId, sameClassId, token);
+    const draft = await createDraft(token, patientId, amoxilId);
+    const seen = await warningsShown(token, patientId, amoxilId);
+    expect(seen).toMatchObject([{ kind: 'duplicate', severity: 'warning' }]);
+
+    // The drug itself is prescribed after the doctor read the mild warning.
+    await livePrescriptionFor(patientId, amoxilId, token);
+
+    const refused = await sign(token, draft.id, {
+      acknowledgedWarningIds: idsOf(seen),
+      reason: REASON,
+    });
+    expect(refused.status).toBe(409);
+    expect(errorBody(refused).code).toBe('acknowledgment_required');
+    expect(errorBody(refused).detail).toContain('Amoxicillin is already active');
+    await expectUntouchedDraft(token, draft.id);
+
+    // Shown and acknowledged, the critical one can be signed as before.
+    const now = await warningsShown(token, patientId, amoxilId);
+    expect(now).toMatchObject([{ kind: 'duplicate', severity: 'critical' }]);
+    const signed = await sign(token, draft.id, {
+      acknowledgedWarningIds: [...idsOf(seen), ...idsOf(now)],
+      reason: REASON,
+    });
+    expect(signed.status).toBe(200);
+    expect(dataOf<PrescriptionDetailView>(signed).warnings).toMatchObject([
+      { severity: 'critical', acknowledgedReason: REASON },
+    ]);
+    // The outdated id acknowledged nothing, and the audit entry does not count it.
+    const entry = await harness.prisma.auditEvent.findFirstOrThrow({
+      where: { eventType: 'prescription.sign', target: `prescription:${draft.id}` },
+    });
+    expect(entry.payload).toMatchObject({ warnings: 1, acknowledged: 1 });
+  });
+
+  it('needs every warning: neither the mild nor the critical one covers the other', async () => {
+    const token = await seedDoctor('ack-both');
+    const patientId = await seedPatient(token);
+    await livePrescriptionFor(patientId, sameClassId, token);
+    await livePrescriptionFor(patientId, coumadinId, token);
+    const draft = await createDraft(token, patientId, amoxilId);
+    const seen = await warningsShown(token, patientId, amoxilId);
+    expect(seen).toMatchObject([
+      { kind: 'interaction', severity: 'critical' },
+      { kind: 'duplicate', severity: 'warning' },
+    ]);
+    const [critical, mild] = idsOf(seen) as [string, string];
+
+    for (const [only, missing] of [
+      [mild, 'Warfarin × Amoxicillin'],
+      [critical, 'Duplicate therapy'],
+    ] as const) {
+      const refused = await sign(token, draft.id, { acknowledgedWarningIds: [only], reason: REASON });
+      expect(refused.status).toBe(409);
+      expect(errorBody(refused).code).toBe('acknowledgment_required');
+      expect(errorBody(refused).detail).toContain(missing);
+      await expectUntouchedDraft(token, draft.id);
+    }
+
+    const signed = await sign(token, draft.id, { acknowledgedWarningIds: [mild, critical], reason: REASON });
+    expect(signed.status).toBe(200);
+    expect(
+      dataOf<PrescriptionDetailView>(signed).warnings.map((warning) => warning.acknowledgedReason),
+    ).toEqual([REASON, REASON]);
+  });
+
+  it('does not cover a critical warning that appeared beside the one acknowledged', async () => {
+    const token = await seedDoctor('ack-added');
+    const patientId = await seedPatient(token);
+    await livePrescriptionFor(patientId, sameClassId, token);
+    const draft = await createDraft(token, patientId, amoxilId);
+    const seen = await warningsShown(token, patientId, amoxilId);
+    await livePrescriptionFor(patientId, coumadinId, token);
+
+    const refused = await sign(token, draft.id, {
+      acknowledgedWarningIds: idsOf(seen),
+      reason: REASON,
+    });
+    expect(refused.status).toBe(409);
+    expect(errorBody(refused).detail).toContain('Warfarin × Amoxicillin');
+    await expectUntouchedDraft(token, draft.id);
+  });
+
+  it('does not cover the same finding once it names another prescription', async () => {
+    const token = await seedDoctor('ack-second-rx');
+    const patientId = await seedPatient(token);
+    await livePrescriptionFor(patientId, amoxilId, token);
+    const draft = await createDraft(token, patientId, amoxilId);
+    const seen = await warningsShown(token, patientId, amoxilId);
+    await livePrescriptionFor(patientId, amoxilId, token);
+
+    const refused = await sign(token, draft.id, {
+      acknowledgedWarningIds: idsOf(seen),
+      reason: REASON,
+    });
+    expect(refused.status).toBe(409);
+    expect(errorBody(refused).code).toBe('acknowledgment_required');
+    await expectUntouchedDraft(token, draft.id);
+  });
+
+  it('does not cover the same warning on another patient', async () => {
+    const token = await seedDoctor('ack-other-patient');
+    const first = await seedPatient(token);
+    const second = await seedPatient(token);
+    await livePrescriptionFor(first, coumadinId, token);
+    await livePrescriptionFor(second, coumadinId, token);
+    const draft = await createDraft(token, second, amoxilId);
+
+    const refused = await sign(token, draft.id, {
+      acknowledgedWarningIds: idsOf(await warningsShown(token, first, amoxilId)),
+      reason: REASON,
+    });
+    expect(refused.status).toBe(409);
+    expect(errorBody(refused).code).toBe('acknowledgment_required');
+    await expectUntouchedDraft(token, draft.id);
+  });
+
+  it('refuses an id that names only the kind of warning', async () => {
+    const token = await seedDoctor('ack-kind-only');
+    const patientId = await seedPatient(token);
+    await livePrescriptionFor(patientId, amoxilId, token);
+    await livePrescriptionFor(patientId, coumadinId, token);
+    const draft = await createDraft(token, patientId, amoxilId);
+
+    const refused = await sign(token, draft.id, {
+      acknowledgedWarningIds: ['safety-duplicate', `safety-interaction-${coumadinId}`],
+      reason: REASON,
+    });
+    expect(refused.status).toBe(409);
+    expect(errorBody(refused).code).toBe('acknowledgment_required');
+    await expectUntouchedDraft(token, draft.id);
   });
 });
 

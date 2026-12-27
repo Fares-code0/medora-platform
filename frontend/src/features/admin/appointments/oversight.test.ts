@@ -10,7 +10,7 @@ import {
   filterAppointments,
   flagsFor,
   formatAge,
-  hospitalRoster,
+  formatSlot,
   isStuckPending,
   matchesFilters,
   NUDGE_COOLDOWN_MINUTES,
@@ -291,42 +291,29 @@ describe('reassignment targets', () => {
   });
 });
 
-describe('a hospital’s own roster (#309)', () => {
-  const row = appointment({ doctorId: 'doc-a', specialty: 'Cardiology' });
-  const candidate = (id: string, department: string | null = null) => ({
-    id,
-    name: `Dr. ${id}`,
-    department,
+describe('the hospital’s clock (#120)', () => {
+  // 21:30 UTC on the 14th is already the 15th in Riyadh, and 14:30 in Los Angeles.
+  const at = '2026-10-14T21:30:00.000Z';
+  const row = appointment({ startsAt: at });
+
+  it('prints a slot in the zone it is given', () => {
+    expect(formatSlot(at, 'Asia/Riyadh')).toMatch(/15.*(00:30|12:30 AM)/);
+    expect(formatSlot(at, 'America/Los_Angeles')).toMatch(/14.*(14:30|02:30 PM)/);
   });
 
-  it('takes a specialty from the book only, never from the department', () => {
-    const roster = hospitalRoster([candidate('doc-c', 'Cardiology'), candidate('doc-b')], [
-      row,
-      appointment({ doctorId: 'doc-b', specialty: 'Cardiology' }),
-    ]);
-    expect(roster.map(({ id, specialty }) => [id, specialty])).toEqual([
-      ['doc-b', 'Cardiology'],
-      ['doc-c', null],
-    ]);
+  it('decides "today" on that clock', () => {
+    const now = new Date('2026-10-15T09:00:00.000Z').getTime();
+    const today = { ...EMPTY_FILTERS, range: 'today' as const };
+    expect(filterAppointments([row], today, now, 'Asia/Riyadh')).toHaveLength(1);
+    expect(filterAppointments([row], today, now, 'America/Los_Angeles')).toHaveLength(0);
   });
 
-  it('lists a doctor once, however many employments name them', () => {
-    expect(hospitalRoster([candidate('doc-b'), candidate('doc-b')], [])).toHaveLength(1);
-  });
-
-  it('offers known matches, then the unknown, and drops known mismatches', () => {
-    const roster = hospitalRoster(
-      [candidate('doc-a'), candidate('doc-b'), candidate('doc-c'), candidate('doc-d')],
-      [
-        row,
-        appointment({ doctorId: 'doc-c', specialty: 'Endocrinology' }),
-        appointment({ doctorId: 'doc-d', specialty: 'Cardiology' }),
-      ],
-    );
-    expect(eligibleReassignTargets(roster, row).map((entry) => entry.id)).toEqual([
-      'doc-d',
-      'doc-b',
-    ]);
+  it('counts the heatmap’s hours and weekdays on it too', () => {
+    const cell = (zone: string) => buildHeatmap([row], zone).cells.find((entry) => entry.count > 0);
+    // Wednesday 14 October 2026.
+    expect(cell('America/Los_Angeles')).toMatchObject({ weekday: 2, hour: 14 });
+    // Half past midnight is outside the hours the matrix covers.
+    expect(cell('Asia/Riyadh')).toBeUndefined();
   });
 });
 

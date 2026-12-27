@@ -63,11 +63,12 @@ export function DiscoverScreen({ navigation, route }: Props) {
   const hospitalName = routeParams?.hospitalName;
 
   // The same screen instance is re-used when a hospital screen navigates
-  // back here with a different hospital; follow the parameter.
-  const arrivedHospitalId = routeParams?.hospitalId;
+  // back here; follow the parameter. Keyed on the params object, which is
+  // new on every arrival: the patient may have cleared the filter and come
+  // back from the SAME hospital, whose id has not changed.
   useEffect(() => {
-    if (arrivedHospitalId !== undefined) setHospitalId(arrivedHospitalId);
-  }, [arrivedHospitalId]);
+    if (routeParams?.hospitalId !== undefined) setHospitalId(routeParams.hospitalId);
+  }, [routeParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(rawQuery), SEARCH_DEBOUNCE_MS);

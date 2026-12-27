@@ -18,8 +18,9 @@ import { join } from 'node:path';
 import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { beginWithBriefLock } from './support/brief-table-lock';
 import { contextStatement, installContextKey } from './support/context-key';
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import type { TenantScope } from '../src/shared/database';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
@@ -94,9 +95,10 @@ beforeAll(async () => {
   // bad-zone hospitals are written in one transaction that disables it and
   // re-enables it before COMMIT (never visible to other sessions). They prove
   // the queue trigger fails closed even if a bad zone is ever stored.
-  await owner.query('BEGIN');
+  await beginWithBriefLock(owner, () =>
+    owner.query('ALTER TABLE hospitals DISABLE TRIGGER hospitals_timezone_iana_trg'),
+  );
   try {
-    await owner.query('ALTER TABLE hospitals DISABLE TRIGGER hospitals_timezone_iana_trg');
     for (const [hospital, zone] of [
       [east, 'Pacific/Kiritimati'],
       [west, 'Pacific/Pago_Pago'],
@@ -127,8 +129,7 @@ afterAll(async () => {
   ]);
   await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[east, west, offset, stamp, ...oracle.values()]]);
   await withRoleProvisioningLock(owner, async () => {
-    await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
-    await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    await dropTestRole(owner, ROLE);
   });
   await owner.end();
 });

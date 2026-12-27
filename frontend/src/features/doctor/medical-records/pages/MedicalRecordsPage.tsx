@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
 import { Download, FilePlus2, FolderHeart, RefreshCw, SearchX, SlidersHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
@@ -11,6 +11,7 @@ import { Breadcrumb, Button, DataTable, IconButton, Pagination, Tooltip } from '
 import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
+import { useSearchBox } from '@/hooks/useSearchBox';
 import { formatDate } from '@/i18n';
 import { routes } from '@/routes';
 import { runExport, type ExportDataset } from '@/utils/export';
@@ -59,8 +60,7 @@ export function MedicalRecordsPage() {
   const list = useMedicalRecordListState();
   const { data, isPending, isError, isFetching, refetch } = useMedicalRecordsQuery();
 
-  const [searchInput, setSearchInput] = useState(list.q);
-  useEffect(() => setSearchInput(list.q), [list.q]);
+  const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
 
@@ -106,8 +106,7 @@ export function MedicalRecordsPage() {
           variant="secondary"
           onClick={() => {
             setSearchInput('');
-            list.setQuery('');
-            list.clearFilters();
+            list.clearSearchAndFilters();
           }}
         >
           Clear search & filters
@@ -187,7 +186,6 @@ export function MedicalRecordsPage() {
                   placeholder="Search patient, MRN, record ID, diagnosis, doctor…"
                   value={searchInput}
                   onValueChange={setSearchInput}
-                  onDebouncedChange={list.setQuery}
                   resultCount={isPending ? null : filtered.length}
                 />
               }

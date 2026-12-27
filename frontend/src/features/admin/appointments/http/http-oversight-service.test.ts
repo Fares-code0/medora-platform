@@ -6,7 +6,7 @@ import {
   httpOversightService,
   toOversightAppointment,
   toOversightSummary,
-  toPlatformDoctor,
+  toReassignTarget,
 } from './http-oversight-service';
 
 /** Appointment oversight over HTTP (FE-10.10) — API §5.10–5.11. */
@@ -37,23 +37,12 @@ function rowView(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function doctorView(overrides: Record<string, unknown> = {}) {
+function candidateView(overrides: Record<string, unknown> = {}) {
   return {
-    id: 'doc-uuid-2',
-    fullName: 'Dr. Salma Ibrahim',
-    title: null,
-    specialty: 'Cardiology',
-    departmentName: 'Cardiology',
-    licenseNumber: 'GM-1',
-    licenseExpiresOn: null,
-    professionalCategory: null,
-    verificationStatus: 'verified',
-    practiceStatus: 'active',
-    ratingAvg: 4.6,
-    lastActiveAt: null,
-    joinedAt: '2026-01-01T00:00:00.000Z',
-    patientsCount: 0,
-    appointments30d: 0,
+    doctorId: 'doc-uuid-2',
+    displayName: 'Dr. Salma Ibrahim',
+    department: { id: 'dep-1', name: 'Cardiology' },
+    availability: 'active',
     ...overrides,
   };
 }
@@ -79,17 +68,24 @@ describe('mapping', () => {
     expect(() => toOversightAppointment(rowView({ status: 'lost' }))).toThrow();
   });
 
-  it('leaves reassignment capacity unknown rather than inventing it', () => {
-    expect(toPlatformDoctor(doctorView())).toMatchObject({
-      availability: 'unknown',
-      openSlotsToday: null,
-      loadPercent: null,
-      note: null,
+  it('reads a reassignment candidate, with capacity unknown rather than invented', () => {
+    expect(toReassignTarget(candidateView())).toEqual({
+      id: 'doc-uuid-2',
+      name: 'Dr. Salma Ibrahim',
+      department: 'Cardiology',
+      onVacation: false,
+      capacity: null,
     });
-    expect(toPlatformDoctor(doctorView({ practiceStatus: 'vacation' }))).toMatchObject({
-      availability: 'unavailable',
-      note: 'On vacation',
+    expect(toReassignTarget(candidateView({ department: null }))).toMatchObject({
+      department: null,
     });
+    expect(toReassignTarget(candidateView({ availability: 'vacation' }))).toMatchObject({
+      onVacation: true,
+    });
+  });
+
+  it.each([undefined, null, 'on-call'])('takes a candidate whose availability is %s', (value) => {
+    expect(toReassignTarget(candidateView({ availability: value })).onVacation).toBe(false);
   });
 
   it('renders the server’s rate fractions as one-decimal percents', () => {
@@ -115,55 +111,40 @@ describe('mapping', () => {
 });
 
 describe('httpOversightService', () => {
-  it('reads the whole book and the roster together', async () => {
-    const { requests } = stubApi({
-      'GET /admin/appointments': () => pageOf([rowView()]),
-      'GET /doctors': () => pageOf([doctorView()]),
-    });
-    const document = await httpOversightService.list();
-    expect(document.appointments).toHaveLength(1);
-    expect(document.doctors[0]?.name).toBe('Dr. Salma Ibrahim');
-    expect(document.rosterRefused).toBeUndefined();
-    const book = requests.find((request) => request.path === '/admin/appointments');
-    expect(book?.query.get('sort')).toBe('startsAt:asc');
-  });
-
-  // A Hospital Admin's roster is its hospital's employment list, so the
-  // platform-tier one it would be refused is not asked for.
-  it('reads the book alone, without the platform roster', async () => {
+  // `GET /doctors` is platform-tier: neither caller of this screen may read it.
+  it('reads the whole book, and no doctor roster', async () => {
     const { requests } = stubApi({ 'GET /admin/appointments': () => pageOf([rowView()]) });
-    await expect(httpOversightService.book()).resolves.toHaveLength(1);
-    expect(requests.map((request) => request.path)).toEqual(['/admin/appointments']);
-  });
-
-  // `GET /doctors` is `can:doctors.manage`, platform-tier. Reception lacks the
-  // permission but reaches the book (`appointments.reassign`); refusing it the
-  // whole screen for the roster was the defect.
-  it('shows the book when only the roster is refused, and says the roster was refused', async () => {
-    stubApi({
-      'GET /admin/appointments': () => pageOf([rowView()]),
-      'GET /doctors': () => json({ code: 'forbidden', message: 'Forbidden' }, 403),
+    await expect(httpOversightService.list()).resolves.toMatchObject({
+      appointments: [{ id: 'APT-10001' }],
+      doctors: [],
     });
-    const document = await httpOversightService.list();
-    expect(document.appointments).toHaveLength(1);
-    expect(document.doctors).toEqual([]);
-    expect(document.rosterRefused).toBe(true);
+    expect(requests.map((request) => request.path)).toEqual(['/admin/appointments']);
+    expect(requests[0]?.query.get('sort')).toBe('startsAt:asc');
   });
 
   it('fails the load when the book is refused', async () => {
     stubApi({
       'GET /admin/appointments': () => json({ code: 'forbidden', message: 'Forbidden' }, 403),
-      'GET /doctors': () => pageOf([doctorView()]),
     });
     await expect(httpOversightService.list()).rejects.toMatchObject({ kind: 'forbidden' });
   });
 
-  it('fails the load when the roster fails for any reason but a refusal', async () => {
-    stubApi({
-      'GET /admin/appointments': () => pageOf([rowView()]),
-      'GET /doctors': () => json({ code: 'internal', ref: 'E' }, 500),
+  it('reads every page of one appointment’s candidates, 100 at a time', async () => {
+    const { requests } = stubApi({
+      'GET /admin/appointments/APT-1/reassignment-candidates': (request) => {
+        const page = Number(request.query.get('page'));
+        return envelope({
+          items: [candidateView({ doctorId: `doc-${String(page)}` })],
+          page,
+          pageSize: 100,
+          totalItems: 101,
+          totalPages: 2,
+        });
+      },
     });
-    await expect(httpOversightService.list()).rejects.toMatchObject({ kind: 'server' });
+    const candidates = await httpOversightService.candidates('APT-1');
+    expect(candidates.map((entry) => entry.id)).toEqual(['doc-1', 'doc-2']);
+    expect(requests.map((request) => request.query.get('pageSize'))).toEqual(['100', '100']);
   });
 
   it('reads the KPI strip from the summary route', async () => {

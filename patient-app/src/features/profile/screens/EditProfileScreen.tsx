@@ -20,7 +20,7 @@ import { useFieldChain } from '@/components/form/useFieldChain';
 import { useDraft } from '@/drafts/draft-store';
 import { useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { useTheme } from '@/theme';
-import { isCancelled } from '@/types/api';
+import { isApiError, isCancelled } from '@/types/api';
 
 import { profileKeys } from '../keys';
 import type { ProfileFieldId } from '../model/types';
@@ -189,6 +189,17 @@ export function EditProfileScreen() {
       if (!isCancelled(error)) toast.show(t('profile.edit.saveFailed'), 'error');
     },
   });
+  // A 422 names the field it refused, and the phone is the one field the
+  // live route takes. "Try again" alone would have the patient resend a
+  // number the server refuses every time. The app's own sentence: the
+  // server's is English only. It is about the number that was SENT, so it
+  // shows only while that number is the one in the field: the patient can
+  // type on while the save is in flight.
+  const phoneRefused =
+    isApiError(save.error) &&
+    save.error.kind === 'validation' &&
+    save.error.fieldErrors.phone !== undefined &&
+    draft.phone === save.variables?.phone;
 
   // Next moves down the editable fields; Done on the last one only closes
   // the keyboard. It never saves: saving is explicit (see above), and a
@@ -212,22 +223,29 @@ export function EditProfileScreen() {
             <View style={{ rowGap: theme.space[5] }}>
               <Section title={t('profile.edit.editable')}>
                 <View style={{ rowGap: theme.space[4] }}>
-                  {editable.map((field, index) => (
-                    <Input
-                      key={field.id}
-                      testID={`edit-profile-${field.id}`}
-                      label={t(FIELD_LABEL[field.id])}
-                      value={draft[field.id] ?? ''}
-                      onChangeText={(value) =>
-                        setEdits((current) => ({
-                          ...current,
-                          [field.id]: { value, base: field.value ?? '' },
-                        }))
-                      }
-                      {...FIELD_INPUT[field.id]}
-                      {...chain.field(index)}
-                    />
-                  ))}
+                  {editable.map((field, index) => {
+                    const error =
+                      field.id === 'phone' && phoneRefused
+                        ? t('validation.phone.invalid')
+                        : undefined;
+                    return (
+                      <Input
+                        key={field.id}
+                        testID={`edit-profile-${field.id}`}
+                        label={t(FIELD_LABEL[field.id])}
+                        value={draft[field.id] ?? ''}
+                        onChangeText={(value) =>
+                          setEdits((current) => ({
+                            ...current,
+                            [field.id]: { value, base: field.value ?? '' },
+                          }))
+                        }
+                        {...(error === undefined ? {} : { error })}
+                        {...FIELD_INPUT[field.id]}
+                        {...chain.field(index)}
+                      />
+                    );
+                  })}
                 </View>
 
                 <View style={{ rowGap: theme.space[2] }}>
@@ -249,7 +267,10 @@ export function EditProfileScreen() {
                     size="lg"
                     fullWidth
                     testID="edit-profile-cancel"
-                    onPress={clearEdits}
+                    onPress={() => {
+                      if (save.isError) save.reset();
+                      clearEdits();
+                    }}
                   />
                 </View>
               </Section>

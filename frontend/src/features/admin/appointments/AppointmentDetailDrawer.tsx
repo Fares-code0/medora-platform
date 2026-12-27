@@ -68,11 +68,14 @@ function attribution(role: string, actor: string): string {
 
 export function AppointmentDetailDrawer({
   appointment,
+  timeZone,
   onClose,
   onNudge,
   canNudgeNow,
 }: {
   appointment: OversightAppointment | null;
+  /** The hospital's zone, or `null` for this device's. */
+  timeZone: string | null;
   onClose: () => void;
   onNudge: (appointment: OversightAppointment) => void;
   canNudgeNow: boolean;
@@ -122,7 +125,7 @@ export function AppointmentDetailDrawer({
 
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
               <Fact label="When">
-                {formatSlot(appointment.startsAt)} · {String(appointment.durationMin)} min
+                {formatSlot(appointment.startsAt, timeZone)} · {String(appointment.durationMin)} min
               </Fact>
               <Fact label="Doctor">{appointment.doctorName}</Fact>
               <Fact label="Type">
@@ -154,7 +157,7 @@ export function AppointmentDetailDrawer({
               <Fact label="Last nudged">
                 {appointment.lastNudgedAt === null
                   ? 'Never'
-                  : formatTimestamp(appointment.lastNudgedAt)}
+                  : formatTimestamp(appointment.lastNudgedAt, timeZone)}
               </Fact>
             </dl>
           </section>

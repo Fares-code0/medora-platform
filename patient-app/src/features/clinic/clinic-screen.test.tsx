@@ -9,6 +9,7 @@ import { Linking, Text as RNText } from 'react-native';
 import { doctorService } from '@/features/doctors/service';
 import type { DiscoverStackParamList } from '@/navigation/routes';
 import { renderWithProviders } from '@/test/render';
+import * as datetime from '@/utils/datetime';
 
 import type { ClinicProfile, Holiday, OpeningDay } from './model/types';
 import { ClinicScreen } from './screens/ClinicScreen';
@@ -385,6 +386,18 @@ describe('published closures (H-04)', () => {
 
     expect(await view.findByText('Eid al-Fitr')).toBeTruthy();
     expect(view.getByText(/2027/)).toBeTruthy();
+  });
+
+  it('formats the date as the calendar day it is, not in the phone’s zone', async () => {
+    // The backend's holiday is `row.date.toISOString().slice(0, 10)` over a
+    // `@db.Date` column: a day with no time. Any phone west of UTC would
+    // otherwise read 19 March.
+    const format = jest.spyOn(datetime, 'formatLongDate');
+    installed.push(format);
+    const view = await renderClinic({ holidays: [holiday({ id: 'H-1', date: '2027-03-20' })] });
+
+    expect(await view.findByTestId('clinic-holiday-H-1')).toBeTruthy();
+    expect(format).toHaveBeenCalledWith('2027-03-20', 'en', 'UTC');
   });
 
   it('puts the soonest first whatever order the server sent', async () => {

@@ -123,7 +123,7 @@ const isSend = (request: StubbedRequest) =>
 async function switchTo(user: ReturnType<typeof userEvent.setup>, topic: string) {
   const row = screen.getAllByRole('listitem').find((item) => item.textContent?.includes(topic));
   if (row === undefined) throw new Error(`no conversation row for ${topic}`);
-  await user.click(row);
+  await user.click(within(row).getByRole('link'));
   await screen.findByLabelText(`Messages with ${topic}`, undefined, LOAD);
 }
 

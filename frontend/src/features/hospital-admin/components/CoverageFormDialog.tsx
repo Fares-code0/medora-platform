@@ -4,7 +4,7 @@ import { Alert } from '@/components/feedback';
 import { Button, Checkbox, Input, Modal, Select } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 
-import { refusalKey, serverFieldNames } from '../model/errors';
+import { refusalText, serverFieldNames } from '../model/errors';
 import {
   coverageChanges,
   coverageInput,
@@ -250,15 +250,13 @@ export function CoverageFailure({ titleKey, error }: { titleKey: MessageKey; err
       variant="error"
       title={t(unknown ? 'hospitalAdmin.insurance.outcomeUnknown' : titleKey)}
     >
-      {t(
-        unknown
-          ? 'hospitalAdmin.insurance.outcomeUnknownBody'
-          : isStale(error)
-            ? 'hospitalAdmin.insurance.stale'
-            : isConflict(error)
-              ? 'hospitalAdmin.insurance.duplicate'
-              : refusalKey(error),
-      )}
+      {unknown
+        ? t('hospitalAdmin.insurance.outcomeUnknownBody')
+        : isStale(error)
+          ? t('hospitalAdmin.insurance.stale')
+          : isConflict(error)
+            ? t('hospitalAdmin.insurance.duplicate')
+            : refusalText(error, t)}
     </Alert>
   );
 }

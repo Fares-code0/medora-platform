@@ -1,3 +1,4 @@
+import { mockPatientDirectory } from '@/features/shared-domain/patient-identity/mock-directory';
 import {
   prescriptionStore,
   resetPrescriptionStore,
@@ -243,6 +244,14 @@ export const mockPrescriptionService: PrescriptionService = {
         prescriptionId: prescription.id,
         isHighRisk: prescription.medication.isHighRisk,
       }));
+  },
+
+  /** The demo directory's patient, which the chart records new allergies on. */
+  async listRecordedAllergies(patientId) {
+    const patients = await mockPatientDirectory.listPatients({ condition: null });
+    const patient = patients.find((candidate) => candidate.id === patientId);
+    if (patient === undefined) throw new Error('PATIENT_NOT_FOUND');
+    return { allergies: patient.allergies, hasSevereAllergy: patient.hasSevereAllergy };
   },
 
   async getPrescription(prescriptionId) {

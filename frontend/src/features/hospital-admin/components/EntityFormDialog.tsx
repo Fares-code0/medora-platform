@@ -13,6 +13,7 @@ import {
 } from '../model/form';
 import type { EntityKind } from '../model/types';
 
+import { CatalogueDepartmentField } from './CatalogueDepartmentField';
 import { RefusalAlert } from './RefusalAlert';
 
 /**
@@ -41,15 +42,18 @@ export function EntityFormDialog<K extends EntityKind>({
   /** The last save's failure, or `null`. */
   error: unknown;
   onClose: () => void;
-  onSubmit: (draft: DraftOf[K]) => void;
+  /** `opened` is the draft as it was when the form opened. */
+  onSubmit: (draft: DraftOf[K], opened: DraftOf[K]) => void;
 }) {
   const t = useT();
   const [draft, setDraft] = useState<DraftOf[K]>(initial);
+  const [opened, setOpened] = useState<DraftOf[K]>(initial);
   const [errors, setErrors] = useState<Readonly<Record<string, MessageKey>>>({});
 
   useEffect(() => {
     if (open) {
       setDraft(initial);
+      setOpened(initial);
       setErrors({});
     }
     // A new opening starts from `initial`; edits while open must not reset it.
@@ -70,7 +74,7 @@ export function EntityFormDialog<K extends EntityKind>({
   const submit = () => {
     const found = validate(kind, draft);
     setErrors(found);
-    if (Object.keys(found).length === 0) onSubmit(draft);
+    if (Object.keys(found).length === 0) onSubmit(draft, opened);
   };
 
   return (
@@ -161,6 +165,11 @@ function renderFields<K extends EntityKind>(
           maxLength={300}
           showCount
           rows={3}
+        />
+        <CatalogueDepartmentField
+          value={department.catalogueDepartmentId}
+          onChange={set('catalogueDepartmentId')}
+          error={fieldError('catalogueDepartmentId')}
         />
       </>
     );

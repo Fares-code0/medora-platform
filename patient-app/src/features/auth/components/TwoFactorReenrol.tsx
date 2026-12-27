@@ -12,7 +12,7 @@ import type { TwoFactorReenrollment } from '../model/types';
 import { isOtpauthUrl } from '../otpauth';
 import { authService } from '../service';
 import { useSession } from '../SessionProvider';
-import { useAuthError } from '../useAuthErrorMessage';
+import { useReauthenticationError } from '../useAuthErrorMessage';
 
 
 import { FormBanner } from './FormBanner';
@@ -56,7 +56,7 @@ export interface TwoFactorReenrolProps {
 export function TwoFactorReenrol({ onCancel, onReplaced }: TwoFactorReenrolProps) {
   const t = useT();
   const theme = useTheme();
-  const authError = useAuthError();
+  const authError = useReauthenticationError();
   const { logout } = useSession();
   const [step, setStep] = useState<Step>('verify');
   const [password, setPassword] = useState('');

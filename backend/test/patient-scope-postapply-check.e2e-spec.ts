@@ -26,7 +26,7 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { closeThenDrop, createIsolatedDatabase, type IsolatedDatabase } from './support/isolated-database';
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 
 const BACKEND = join(__dirname, '..');
 const SHARED_URL = process.env['DATABASE_URL'] ?? '';
@@ -95,8 +95,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (owner !== undefined) {
     await withRoleProvisioningLock(owner, async () => {
-      await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
-      await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+      await dropTestRole(owner, ROLE);
     });
   }
   await closeThenDrop(owner, isolated);

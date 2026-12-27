@@ -22,7 +22,7 @@ import type {
   SafetyWarningKind,
   SafetyWarningSeverity,
 } from '../../../generated/prisma/enums';
-import { hospitalStampFor, PrismaService } from '../../../shared/database';
+import { hospitalStampFor, PrismaService, withPatientPrescribingLock } from '../../../shared/database';
 import { AppException } from '../../../common/errors/app.exception';
 
 /**
@@ -226,9 +226,12 @@ export class PrescriptionRepository {
    * own transaction — reads almost the same and is not the same: a drug
    * added to the patient's list between the two would be screened
    * against and then ignored.
+   *
+   * A transaction alone does not stop two signatures for one patient from
+   * each missing the other; the patient's prescribing lock does.
    */
-  runInTransaction<T>(fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
-    return this.prisma.$transaction(fn);
+  runSigning<T>(patientId: string, fn: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return withPatientPrescribingLock(this.prisma, patientId, fn);
   }
 
   /** The draft as the signing transaction sees it, locked against a race. */

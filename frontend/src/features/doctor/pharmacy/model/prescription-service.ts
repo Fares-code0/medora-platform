@@ -5,7 +5,7 @@ import type {
   SafetyEvidenceSource,
   SignablePrescription,
 } from './safety-check';
-import type { Prescription, PrescriptionSummary } from './types';
+import type { Prescription, PrescriptionPatientSnapshot, PrescriptionSummary } from './types';
 
 /**
  * The pharmacy port — `api/seam.ts`'s pattern, one feature, one port.
@@ -48,6 +48,12 @@ export interface PrescriptionService {
    * clinician's warfarin.
    */
   listCurrentMedications(patientId: string): Promise<readonly MedicationOnRecord[]>;
+  /**
+   * The allergies on the patient's record right now — not the copy a draft
+   * took when the patient was chosen, which goes out of date when someone
+   * records an allergy while the prescription is being written (#439).
+   */
+  listRecordedAllergies(patientId: string): Promise<AllergiesOnRecord>;
 
   /* ── Drafts (D-19: save as draft) ──────────────────────────── */
   listDrafts(): Promise<readonly PrescriptionDraft[]>;
@@ -137,6 +143,9 @@ export interface MedicationOnRecord {
   /** `null` where the source does not say — never guessed as `false`. */
   readonly isHighRisk: boolean | null;
 }
+
+/** A patient's recorded allergies, in the shape the patient directory carries them. */
+export type AllergiesOnRecord = Pick<PrescriptionPatientSnapshot, 'allergies' | 'hasSevereAllergy'>;
 
 export const PRESCRIPTION_NOT_FOUND = 'PRESCRIPTION_NOT_FOUND';
 

@@ -2,7 +2,7 @@ import { NavigationContainer, createNavigationContainerRef } from '@react-naviga
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { QueryClient } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
-import { Text as RNText } from 'react-native';
+import { BackHandler, Text as RNText } from 'react-native';
 
 import { doctorService } from '@/features/doctors/service';
 import type { RootStackParamList } from '@/navigation/routes';
@@ -729,5 +729,76 @@ describe('times at more than one hospital, or in another zone (#41)', () => {
     renderBooking();
     await walkToConfirm();
     expect(screen.queryByTestId('booking-confirm-zone')).toBeNull();
+  });
+});
+
+describe('changing the day after choosing a time', () => {
+  it('drops the time, so another day’s time is not carried on unseen', async () => {
+    renderBooking();
+    fireEvent.press((await screen.findAllByTestId(/^booking-doctor-/))[0]);
+    fireEvent.press(await screen.findByTestId('booking-to-time'));
+    fireEvent.press((await screen.findAllByTestId(/^booking-slot-/))[0]);
+
+    fireEvent.press(screen.getByTestId('booking-back'));
+    fireEvent.press(screen.getByTestId('booking-day-3'));
+    fireEvent.press(screen.getByTestId('booking-to-time'));
+    await screen.findAllByTestId(/^booking-slot-/);
+    expect(screen.getByTestId('booking-to-reason').props.accessibilityState.disabled).toBe(true);
+  });
+
+  it('keeps it when the patient only looks at the dates again', async () => {
+    renderBooking();
+    fireEvent.press((await screen.findAllByTestId(/^booking-doctor-/))[0]);
+    fireEvent.press(await screen.findByTestId('booking-day-1'));
+    fireEvent.press(screen.getByTestId('booking-to-time'));
+    fireEvent.press((await screen.findAllByTestId(/^booking-slot-/))[0]);
+
+    fireEvent.press(screen.getByTestId('booking-back'));
+    fireEvent.press(screen.getByTestId('booking-day-1'));
+    fireEvent.press(screen.getByTestId('booking-to-time'));
+    expect(screen.getByTestId('booking-to-reason').props.accessibilityState.disabled).toBe(false);
+  });
+});
+
+describe('Android’s Back button', () => {
+  it('goes back a step, and meets the discard guard on the first', async () => {
+    // React Native asks the newest listener first and stops at the first
+    // that answers `true`.
+    const listeners: (() => boolean | null | undefined)[] = [];
+    jest.spyOn(BackHandler, 'addEventListener').mockImplementation((_event, listener) => {
+      listeners.push(listener as () => boolean);
+      return {
+        remove: () => {
+          const at = listeners.lastIndexOf(listener as () => boolean);
+          if (at !== -1) listeners.splice(at, 1);
+        },
+      };
+    });
+    const back = () => act(() => void [...listeners].reverse().some((ask) => ask() === true));
+
+    // Opened over the tabs, as the app opens it: the container's own
+    // listener could close the modal, and must not be reached.
+    const ref = createNavigationContainerRef<RootStackParamList>();
+    queryClient = renderWithProviders(
+      <NavigationContainer ref={ref}>
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="Tabs" component={TabsStub} />
+          <Stack.Screen name="Booking" component={BookingFlow} />
+        </Stack.Navigator>
+      </NavigationContainer>,
+    ).queryClient;
+    act(() => ref.navigate('Booking', {}));
+
+    fireEvent.press((await screen.findAllByTestId(/^booking-doctor-/))[0]);
+    fireEvent.press(await screen.findByTestId('booking-to-time'));
+    expect(screen.getByText('Step 3 of 5')).toBeTruthy();
+
+    back();
+    expect(screen.getByText('Step 2 of 5')).toBeTruthy();
+    back();
+    expect(screen.getByText('Step 1 of 5')).toBeTruthy();
+    back();
+    expect(await screen.findByTestId('booking-discard-confirm')).toBeTruthy();
+    expect(ref.getCurrentRoute()?.name).toBe('Booking');
   });
 });
