@@ -38,7 +38,7 @@ import type {
   PatientStatus,
   RiskLevel,
 } from '../../../generated/prisma/enums';
-import { PrismaService } from '../../../shared/database';
+import { PrismaService, withPatientPrescribingLock } from '../../../shared/database';
 import type { ChartScope } from './patient-tabs.repository';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -538,7 +538,8 @@ export class PatientRepository {
     readonly reaction: string;
     readonly notes?: string | null | undefined;
   }): Promise<{ readonly row: AllergyRow; readonly restored: boolean }> {
-    return this.prisma.$transaction(async (tx) => {
+    // A signature under way must not miss this allergy.
+    return withPatientPrescribingLock(this.prisma, input.scope.patientId, async (tx) => {
       const withdrawn = await tx.patientAllergy.findFirst({
         where: {
           hospitalMedicalRecordId: input.scope.hospitalMedicalRecordId,
@@ -621,25 +622,28 @@ export class PatientRepository {
   ): Promise<AllergyRow | null> {
     if (!UUID.test(allergyId)) return null;
 
-    const moved = await this.prisma.db.patientAllergy.updateMany({
-      // `deletedAt: null`: the soft-delete extension does not filter
-      // `updateMany`, so without it a removed allergy was still edited (200)
-      // and removed again (204). A removed row answers 404, like an unknown id.
-      where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId, deletedAt: null },
-      data: {
-        ...(data.allergen === undefined ? {} : { allergen: data.allergen }),
-        ...(data.severity === undefined ? {} : { severity: data.severity }),
-        ...(data.reaction === undefined ? {} : { reaction: data.reaction }),
-        ...(data.notes === undefined ? {} : { notes: data.notes }),
-        ...(UUID.test(actorId) ? { updatedBy: actorId } : {}),
-      },
-    });
+    // A signature under way must not miss the allergy's new name.
+    return withPatientPrescribingLock(this.prisma, scope.patientId, async (tx) => {
+      const moved = await tx.patientAllergy.updateMany({
+        // `deletedAt: null`: the soft-delete extension does not filter
+        // `updateMany`, so without it a removed allergy was still edited (200)
+        // and removed again (204). A removed row answers 404, like an unknown id.
+        where: { id: allergyId, patientId: scope.patientId, hospitalId: scope.hospitalId, deletedAt: null },
+        data: {
+          ...(data.allergen === undefined ? {} : { allergen: data.allergen }),
+          ...(data.severity === undefined ? {} : { severity: data.severity }),
+          ...(data.reaction === undefined ? {} : { reaction: data.reaction }),
+          ...(data.notes === undefined ? {} : { notes: data.notes }),
+          ...(UUID.test(actorId) ? { updatedBy: actorId } : {}),
+        },
+      });
 
-    if (moved.count === 0) return null;
+      if (moved.count === 0) return null;
 
-    return this.prisma.db.patientAllergy.findUniqueOrThrow({
-      where: { id: allergyId },
-      select: ALLERGY_SELECT,
+      return tx.patientAllergy.findUniqueOrThrow({
+        where: { id: allergyId },
+        select: ALLERGY_SELECT,
+      });
     });
   }
 

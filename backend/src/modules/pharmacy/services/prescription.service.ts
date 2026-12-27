@@ -313,8 +313,9 @@ export class PrescriptionService {
     const reason = input.reason?.trim() ?? '';
 
     // Everything below runs in one transaction, and every refusal throws
-    // out of it — so a refused signature leaves no trace at all.
-    const signed = await this.prescriptions.runInTransaction(async (tx) => {
+    // out of it — so a refused signature leaves no trace at all. One
+    // signature at a time per patient, so the screen sees the last one.
+    const signed = await this.prescriptions.runSigning(current.patient.id, async (tx) => {
       const outcome = await this.screenForSigning(
         user,
         current.patient.publicId,
