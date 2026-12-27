@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
 
 import { MEDORA_INTRO_TIMING, markMedoraIntroPlayed, prefersReducedMotion } from './intro-session';
@@ -47,7 +47,11 @@ export function MedoraIntro({ onReveal, onFinish, allowSkip = true }: MedoraIntr
   const wipeRight = `medora-wipe-r-${uid}`;
 
   const [skipping, setSkipping] = useState(false);
+  /** The full run has begun to leave by itself; there is nothing left to skip. */
+  const [leaving, setLeaving] = useState(false);
   const [gone, setGone] = useState(false);
+  /** When the full run's own exit is due, on the `performance.now()` clock. */
+  const exitDue = useRef(Infinity);
 
   const skip = useCallback(() => setSkipping(true), []);
 
@@ -56,7 +60,12 @@ export function MedoraIntro({ onReveal, onFinish, allowSkip = true }: MedoraIntr
     if (skipping) return;
     const timing = prefersReducedMotion() ? MEDORA_INTRO_TIMING.reduced : MEDORA_INTRO_TIMING.full;
 
-    const revealTimer = window.setTimeout(() => onReveal?.(), timing.reveal);
+    exitDue.current = performance.now() + timing.reveal;
+
+    const revealTimer = window.setTimeout(() => {
+      setLeaving(true);
+      onReveal?.();
+    }, timing.reveal);
     const finishTimer = window.setTimeout(() => {
       markMedoraIntroPlayed();
       setGone(true);
@@ -82,15 +91,20 @@ export function MedoraIntro({ onReveal, onFinish, allowSkip = true }: MedoraIntr
   }, [skipping, onReveal, onFinish]);
 
   useEffect(() => {
-    if (!allowSkip || skipping) return;
-    const handle = () => skip();
+    // A skip during the exit would replay it from full opacity, and swallow the
+    // click of a press the page could already receive.
+    if (!allowSkip || skipping || leaving) return;
+    const handle = () => {
+      // A busy page can run a queued press before the late reveal timer.
+      if (performance.now() < exitDue.current) skip();
+    };
     window.addEventListener('pointerdown', handle, { once: true });
     window.addEventListener('keydown', handle, { once: true });
     return () => {
       window.removeEventListener('pointerdown', handle);
       window.removeEventListener('keydown', handle);
     };
-  }, [allowSkip, skipping, skip]);
+  }, [allowSkip, skipping, leaving, skip]);
 
   if (gone) return null;
 

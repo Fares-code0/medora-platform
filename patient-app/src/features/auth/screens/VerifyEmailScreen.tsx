@@ -36,6 +36,7 @@ export function VerifyEmailScreen({ navigation, route }: Props) {
   const { email } = route.params;
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
 
   useEffect(() => {
@@ -46,12 +47,16 @@ export function VerifyEmailScreen({ navigation, route }: Props) {
 
   const resend = async () => {
     setError(null);
+    setNotice(null);
+    setResending(true);
     try {
       await authService.resendVerification(email);
       setNotice(t('auth.verify.resent'));
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (caught) {
       setError(authError(caught));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -82,6 +87,7 @@ export function VerifyEmailScreen({ navigation, route }: Props) {
         size="lg"
         fullWidth
         disabled={cooldown > 0}
+        loading={resending}
         testID="verify-resend"
         onPress={() => void resend()}
       />

@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -28,7 +28,7 @@ const auth = {
 const mode = vi.hoisted(() => ({ mocks: true }));
 const cooldown = vi.hoisted(() => ({ open: false }));
 
-// The "more time" button opens after a 30-second cooldown; one test opens it.
+// The resend button opens after a 30-second cooldown; some tests open it.
 vi.mock('../components', async (importOriginal) => {
   const actual: typeof Components = await importOriginal();
   return {
@@ -192,18 +192,19 @@ describe('VerifyOtpPage — what the live step says', () => {
     expect(screen.queryByText(/Demo code/)).not.toBeInTheDocument();
   });
 
-  it('offers more time, not a code that nobody will send', () => {
-    // The factor is an authenticator app: `/auth/otp/resend` extends the
-    // challenge window and delivers nothing.
+  it('does not offer to resend a code that nobody will send', () => {
+    // The factor is an authenticator app: `/auth/otp/resend` delivers
+    // nothing, and does not extend the challenge.
     renderPage();
     expect(screen.queryByRole('button', { name: /resend/i })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Need more time?' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Need a newer code?' })).toBeInTheDocument();
+    expect(screen.getByText(/Ask again in/)).toBeInTheDocument();
   });
 });
 
-describe('VerifyOtpPage — a challenge past its five minutes is named as expired', () => {
+describe('VerifyOtpPage — a challenge past its ten minutes is named as expired', () => {
   const T0 = 1_800_000_000_000;
-  const FIVE_MIN = 5 * 60 * 1000;
+  const TTL = 10 * 60 * 1000;
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -223,7 +224,7 @@ describe('VerifyOtpPage — a challenge past its five minutes is named as expire
     const user = userEvent.setup();
     renderPage();
 
-    now.mockReturnValue(T0 + FIVE_MIN - 1000);
+    now.mockReturnValue(T0 + TTL - 1000);
     await typeCode(user);
 
     expect(
@@ -237,7 +238,7 @@ describe('VerifyOtpPage — a challenge past its five minutes is named as expire
     const user = userEvent.setup();
     renderPage();
 
-    now.mockReturnValue(T0 + FIVE_MIN + 1000);
+    now.mockReturnValue(T0 + TTL + 1000);
     await typeCode(user);
 
     expect(
@@ -254,7 +255,7 @@ describe('VerifyOtpPage — a challenge past its five minutes is named as expire
     renderPage();
     await user.click(screen.getByRole('button', { name: 'Use a recovery code instead' }));
 
-    now.mockReturnValue(T0 + FIVE_MIN + 1000);
+    now.mockReturnValue(T0 + TTL + 1000);
     await user.type(screen.getByLabelText('Recovery code'), '0a1b2-c3d4e');
     await user.click(screen.getByRole('button', { name: 'Verify recovery code' }));
 
@@ -263,7 +264,7 @@ describe('VerifyOtpPage — a challenge past its five minutes is named as expire
     ).toBeInTheDocument();
   });
 
-  it('restarts the window when the server grants more time', async () => {
+  it('does not extend the window on a resend, as the server does not', async () => {
     cooldown.open = true;
     const now = vi.spyOn(Date, 'now').mockReturnValue(T0);
     auth.resendOtp.mockResolvedValue(undefined);
@@ -271,14 +272,49 @@ describe('VerifyOtpPage — a challenge past its five minutes is named as expire
     const user = userEvent.setup();
     renderPage();
 
-    now.mockReturnValue(T0 + 4 * 60 * 1000);
-    await user.click(screen.getByRole('button', { name: 'Need more time?' }));
-    now.mockReturnValue(T0 + 4 * 60 * 1000 + FIVE_MIN - 1000);
+    now.mockReturnValue(T0 + 9 * 60 * 1000);
+    await user.click(screen.getByRole('button', { name: 'Need a newer code?' }));
+    expect(auth.resendOtp).toHaveBeenCalled();
+    now.mockReturnValue(T0 + TTL + 1000);
     await typeCode(user);
 
     expect(
-      await screen.findByText('That code is incorrect. Please try again.'),
+      await screen.findByText('This sign-in has expired. Go back and sign in again.'),
     ).toBeInTheDocument();
+  });
+
+  it('announces where the newer code is, and when this sign-in ends, after a resend', async () => {
+    cooldown.open = true;
+    auth.resendOtp.mockResolvedValue(undefined);
+    const user = userEvent.setup();
+    renderPage();
+    // Already in the page and empty, so a screen reader hears it fill.
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+
+    await user.click(screen.getByRole('button', { name: 'Need a newer code?' }));
+
+    await waitFor(() =>
+      expect(status).toHaveTextContent(
+        'Your authenticator app shows a new code every 30 seconds. This sign-in ends 10 minutes after it began.',
+      ),
+    );
+  });
+
+  it('says the sign-in expired when a resend is refused after the window', async () => {
+    cooldown.open = true;
+    const now = vi.spyOn(Date, 'now').mockReturnValue(T0);
+    auth.resendOtp.mockRejectedValue(new AuthError('otp_invalid'));
+    const user = userEvent.setup();
+    renderPage();
+
+    now.mockReturnValue(T0 + TTL + 1000);
+    await user.click(screen.getByRole('button', { name: 'Need a newer code?' }));
+
+    expect(
+      await screen.findByText('This sign-in has expired. Go back and sign in again.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not verify the code/)).not.toBeInTheDocument();
   });
 
   it('does not treat a throttle as expiry', async () => {
@@ -287,7 +323,7 @@ describe('VerifyOtpPage — a challenge past its five minutes is named as expire
     const user = userEvent.setup();
     renderPage();
 
-    now.mockReturnValue(T0 + FIVE_MIN + 1000);
+    now.mockReturnValue(T0 + TTL + 1000);
     await typeCode(user);
 
     expect(

@@ -60,11 +60,7 @@ export function MedicalRecordsPage() {
   const list = useMedicalRecordListState();
   const { data, isPending, isError, isFetching, refetch } = useMedicalRecordsQuery();
 
-  const {
-    text: searchInput,
-    setText: setSearchInput,
-    applyFromBox,
-  } = useSearchBox(list.q, list.setQuery);
+  const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
 
@@ -110,8 +106,7 @@ export function MedicalRecordsPage() {
           variant="secondary"
           onClick={() => {
             setSearchInput('');
-            list.setQuery('');
-            list.clearFilters();
+            list.clearSearchAndFilters();
           }}
         >
           Clear search & filters
@@ -191,7 +186,6 @@ export function MedicalRecordsPage() {
                   placeholder="Search patient, MRN, record ID, diagnosis, doctor…"
                   value={searchInput}
                   onValueChange={setSearchInput}
-                  onDebouncedChange={applyFromBox}
                   resultCount={isPending ? null : filtered.length}
                 />
               }

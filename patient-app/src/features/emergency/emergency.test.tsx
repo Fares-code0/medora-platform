@@ -1,4 +1,4 @@
-import { fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { Linking } from 'react-native';
 
 import { catalogues } from '@/i18n';
@@ -141,6 +141,24 @@ describe('two-step dial (N-03, R-6)', () => {
     await waitFor(() => {
       expect(Linking.openURL).toHaveBeenCalledWith('tel:112');
     });
+  });
+
+  it('drops the failure notice once a later call goes through', async () => {
+    (Linking.openURL as jest.Mock).mockRejectedValueOnce(new Error('no dialler'));
+    const { getByTestId, findByTestId, queryByTestId } = renderWithProviders(
+      <EmergencyCallButton label="the ambulance service" number="112" testID="call" />,
+    );
+    const call = async () => {
+      fireEvent.press(getByTestId('call'));
+      await act(async () => {
+        fireEvent.press(getByTestId('call-confirm-sheet-confirm'));
+      });
+    };
+
+    await call();
+    expect(await findByTestId('call-fallback-number')).toBeTruthy();
+    await call();
+    expect(queryByTestId('call-fallback-number')).toBeNull();
   });
 
   it('cancels without dialling', () => {

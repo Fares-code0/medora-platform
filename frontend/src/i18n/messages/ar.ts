@@ -119,8 +119,10 @@ export const ar: Messages = {
   'otp.subtitle': 'أدخل الرمز المكوّن من 6 أرقام من تطبيق المصادقة.',
   'otp.hint': 'الرمز التجريبي: 123456',
   'otp.submit': 'تحقّق',
-  'otp.resend': 'تحتاج إلى مزيد من الوقت؟',
-  'otp.resendIn': 'يتوفر مزيد من الوقت خلال',
+  'otp.resend': 'هل تحتاج إلى رمز أحدث؟',
+  'otp.resendIn': 'يمكنك الطلب مجددًا خلال',
+  'otp.resent':
+    'يعرض تطبيق المصادقة رمزًا جديدًا كل 30 ثانية. تنتهي محاولة تسجيل الدخول هذه بعد 10 دقائق من بدئها.',
   'otp.error.invalid': 'الرمز غير صحيح. حاول مرة أخرى.',
   'otp.error.generic': 'تعذّر التحقّق من الرمز. حاول مرة أخرى.',
   'otp.error.expired': 'انتهت صلاحية تسجيل الدخول هذا. ارجع وسجّل الدخول مرة أخرى.',
@@ -1400,6 +1402,23 @@ export const ar: Messages = {
   'admin.hospitals.toast.created': 'أُضيف المستشفى',
   'admin.hospitals.toast.updated': 'حُفظت بيانات المستشفى',
   'admin.hospitals.toast.statusChanged': 'تغيّرت حالة المستشفى',
+  'admin.platformAdmins.title': 'مسؤولو المنصة',
+  'admin.platformAdmins.help':
+    'الحسابات الممنوحة صلاحية مسؤول المنصة، وهي تشمل جميع المستشفيات. هذه القائمة للقراءة فقط.',
+  'admin.platformAdmins.search': 'البحث في مسؤولي المنصة',
+  'admin.platformAdmins.filter.label': 'عرض الصلاحيات الممنوحة',
+  'admin.platformAdmins.filter.active': 'سارية',
+  'admin.platformAdmins.filter.revoked': 'مسحوبة',
+  'admin.platformAdmins.filter.all': 'الكل',
+  'admin.platformAdmins.state.active': 'سارية',
+  'admin.platformAdmins.state.dormant': 'غير سارية',
+  'admin.platformAdmins.state.revoked': 'مسحوبة',
+  'admin.platformAdmins.dormantHelp':
+    'لم تُسحب، لكن الحساب معطَّل أو لم يعد حساب مسؤول. ستسري مجددًا إذا زال ذلك.',
+  'admin.platformAdmins.since': 'مُنحت في {date}',
+  'admin.platformAdmins.revokedOn': 'سُحبت في {date}',
+  'admin.platformAdmins.empty': 'لا توجد صلاحيات لعرضها',
+  'admin.platformAdmins.emptySearch': 'لا توجد نتائج مطابقة لهذا البحث',
   'admin.hospitals.admins.title': 'مسؤولو المستشفى',
   'admin.hospitals.admins.help': 'الحسابات التي تدير هذا المستشفى. يُسجَّل منح الصلاحية أو سحبها مع السبب الذي تذكره.',
   'admin.hospitals.admins.notActive': 'هذا المستشفى غير نشط، لذلك لا تعيّن الواجهة البرمجية له مسؤولًا. الحسابات التي أدارته مدرجة أدناه.',
@@ -2484,16 +2503,21 @@ export const ar: Messages = {
   'appointmentStatus.noShow': 'لم يحضر',
   'appointmentStatus.awaitingPatient': 'بانتظار المريض',
   'oversight.status.all': 'كل الحالات',
-  'oversight.rosterRefused.title': 'إعادة الإسناد غير متاحة هنا',
-  'oversight.rosterRefused.body':
-    'لا يستطيع هذا الحساب قراءة قائمة الأطباء، فلا يوجد طبيب يمكن إعادة الإسناد إليه. بقية هذه الصفحة لا تتأثر.',
-  'oversight.rosterFailed.title': 'تعذّر تحميل قائمة الأطباء',
-  'oversight.rosterFailed.body':
-    'لا تُتاح إعادة الإسناد حتى يتم تحميلها. بقية هذه الصفحة لا تتأثر.',
+  'oversight.zone.hospital': 'مواعيد الحجز معروضة بالمنطقة الزمنية للمستشفى ({zone}).',
+  'oversight.zone.device':
+    'مواعيد الحجز معروضة بالمنطقة الزمنية لهذا الجهاز، وقد تختلف عن المنطقة الزمنية للمستشفى.',
+  'oversight.candidates.loading': 'جارٍ تحميل الأطباء الذين يمكنهم استلام هذا الموعد',
+  'oversight.candidates.failed.title': 'تعذّر تحميل قائمة الأطباء',
+  'oversight.candidates.failed.body': 'تعذّرت قراءة الأطباء الذين يمكنهم استلام هذا الموعد. حاول مجددًا.',
+  'oversight.candidates.notFound':
+    'لم يعد هذا الموعد متاحًا لمستشفاك. أغلق هذه النافذة وراجع القائمة.',
+  'oversight.candidates.closed':
+    'أُلغي هذا الموعد أو اكتمل أو سُجّل كعدم حضور، لذلك لا يمكن إعادة إسناده. تعرض القائمة حالته الحالية.',
+  'oversight.reassign.onVacation': 'في إجازة',
+  'oversight.reassign.checkedOnSubmit': 'يُتحقَّق من التوفّر عند التأكيد',
+  'oversight.reassign.none.body':
+    'لا يوجد حاليًا طبيب آخر من التخصص نفسه يمكنه استلام هذا الموعد. حاول مجددًا عند تغيّر القائمة، أو اطلب إلغاء الموعد وإعادة حجزه للمريض.',
   'oversight.reassign.department': 'القسم: {name}',
-  'oversight.reassign.checkedOnSubmit': 'يُتحقَّق من التخصص والتوفّر عند التأكيد',
-  'oversight.reassign.unknownNote':
-    'لا تتضمّن قائمة الأطباء التخصصات. وحيث لا يظهر التخصص، يتحقّق منه الخادم عند التأكيد ويرفض الطبيب ذا التخصص المختلف، ولا يتغيّر شيء في هذه الحالة.',
   'oversight.reassign.patientNotified': 'يُخطَر المريض والطبيب الجديد',
   'oversight.reassign.whenNotified':
     'يُرسل الإشعار بعد تأكيد التغيير. لا يُخطَر الطبيب السابق.',
@@ -2528,10 +2552,6 @@ export const ar: Messages = {
   'oversight.reassign.search': 'ابحث عن طبيب',
   'oversight.reassign.noMatch': 'لا يوجد طبيب يطابق هذا الاسم.',
   'oversight.reassign.none.title': 'لا يوجد من يمكن الإسناد إليه',
-  'oversight.reassign.none.alone':
-    'لا يوجد طبيب آخر يعمل حاليًا في هذا المستشفى. ألغِ الموعد إداريًا وأعد حجزه للمريض، أو حاول مجددًا عند تغيّر القائمة.',
-  'oversight.reassign.none.specialty':
-    'جميع الأطباء الآخرين في هذا المستشفى من تخصص مختلف. ألغِ الموعد إداريًا وأعد حجزه للمريض، أو حاول مجددًا عند تغيّر القائمة.',
   'oversight.reassign.refusal.specialty':
     'تخصص هذا الطبيب مختلف عن تخصص الموعد. اختر طبيبًا آخر.',
   'oversight.reassign.refusal.hospital':
@@ -2796,6 +2816,13 @@ export const ar: Messages = {
   'hospitalAdmin.field.email': 'البريد الإلكتروني',
   'hospitalAdmin.field.reference': 'المرجع',
   'hospitalAdmin.field.description': 'الوصف',
+  'hospitalAdmin.field.catalogueDepartment': 'القسم في الدليل',
+  'hospitalAdmin.catalogue.none': 'غير مرتبط',
+  'hospitalAdmin.catalogue.linked': 'مرتبط',
+  'hospitalAdmin.catalogue.current': 'الارتباط الحالي (لم يعد في الدليل)',
+  'hospitalAdmin.catalogue.help':
+    'قسم المنصة الذي يمثّله هذا القسم. لا يمكن إضافة غرف إلا إلى قسم مرتبط.',
+  'hospitalAdmin.catalogue.failed': 'تعذّر تحميل دليل الأقسام، لذلك لا يمكن تغيير الارتباط الآن.',
   'hospitalAdmin.field.addressLine1': 'سطر العنوان 1',
   'hospitalAdmin.field.addressLine2': 'سطر العنوان 2',
   'hospitalAdmin.field.city': 'المدينة',
@@ -3181,8 +3208,16 @@ export const ar: Messages = {
   'admin.shifts.toast.removeFailed': 'تعذّرت إزالة المناوبة',
   'admin.hospitalFilter.label': 'التصفية حسب المستشفى',
   'admin.hospitalFilter.all': 'كل المستشفيات',
-  'admin.rooms.departmentsUnavailable':
-    'لا يمكن إضافة غرف هنا بعد. يجب أن تتبع الغرفة قسمًا، وقائمة الأقسام غير متاحة لمسؤولي المستشفيات. لا يزال بإمكانك تعديل الغرف الحالية أو تغيير حالتها أو حذفها.',
+  'admin.rooms.departmentsFailed.title': 'تعذّر تحميل أقسام المستشفى',
+  'admin.rooms.departmentsFailed.body':
+    'يجب أن تتبع الغرفة الجديدة قسمًا، لذلك لا يمكن إضافة غرف حتى تُحمَّل الأقسام. لا يزال بإمكانك تعديل الغرف الحالية أو تغيير حالتها أو حذفها.',
+  'admin.rooms.department.none': 'لا يوجد قسم مسجَّل في المستشفى',
+  'admin.rooms.department.placeholder': 'اختر قسمًا',
+  'admin.rooms.department.unlinked': '{name} (غير مرتبط بالدليل)',
+  'admin.rooms.department.unlinkedHelp':
+    'يجب ربط القسم بقسم من الدليل قبل أن تُضاف إليه غرف. اربطه من صفحة الأقسام.',
+  'admin.rooms.department.noneYet':
+    'لا توجد أقسام نشطة في هذا المستشفى بعد. أضف قسمًا من صفحة الأقسام أولًا.',
   'admin.rooms.platformReadOnly': 'للعرض فقط. الغرف تابعة لمستشفى، ولا يغيّرها إلا مسؤول ذلك المستشفى. لا تُظهر الغرف مستشفاها؛ صفِّ حسب المستشفى لعرض غرف مستشفى واحد.',
   'admin.rooms.new': 'إضافة غرفة',
   'admin.rooms.search.placeholder': 'ابحث في الغرف…',

@@ -216,7 +216,10 @@ describe('the current password comes first (owner decision D2)', () => {
 
     startWithPassword(screen, 'wrong');
 
-    expect(await screen.findByTestId('two-factor-error')).toBeTruthy();
+    // The form has no email to check, so the sign-in wording would mislead.
+    expect((await screen.findByTestId('two-factor-error')).props.accessibilityLabel).toBe(
+      'That is not your current password.',
+    );
     expect(screen.queryByTestId('two-factor-secret')).toBeNull();
     expect(screen.queryByTestId('two-factor-recovery-codes')).toBeNull();
     // Still on the password step, with the field cleared for another try.
@@ -279,7 +282,9 @@ describe('turning it off', () => {
     fireEvent.changeText(screen.getByTestId('two-factor-password'), 'wrong');
     fireEvent.press(screen.getByTestId('two-factor-disable'));
 
-    expect(await screen.findByTestId('two-factor-error')).toBeTruthy();
+    expect((await screen.findByTestId('two-factor-error')).props.accessibilityLabel).toBe(
+      'That is not your current password.',
+    );
   });
 });
 
@@ -395,6 +400,19 @@ describe('replacing the authenticator app (owner decision Q7 / R4)', () => {
       await screen.findByText('That code did not match your current authenticator app.'),
     ).toBeTruthy();
     expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('names a wrong password as the password, not as an email and password', async () => {
+    stub('startTwoFactorReenrollment').mockRejectedValue({
+      kind: 'auth',
+      code: 'invalid_credentials',
+    });
+    const screen = renderEnabled();
+
+    await proveCurrentFactor(screen);
+
+    expect(await screen.findByText('That is not your current password.')).toBeTruthy();
+    expect(screen.queryByTestId('two-factor-reenrol-secret')).toBeNull();
   });
 
   it('treats the lockout as the end of the session, which the server revoked', async () => {

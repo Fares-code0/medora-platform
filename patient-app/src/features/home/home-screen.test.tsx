@@ -114,13 +114,15 @@ async function renderHome(
   options: {
     appointments?: readonly Appointment[];
     reject?: unknown;
+    answer?: (scope: string) => ReturnType<typeof appointmentService.list>;
     signedIn?: boolean;
     locale?: 'en' | 'ar';
     displayName?: string;
   } = {},
 ) {
   const list = spyOnList();
-  if (options.reject !== undefined) list.mockRejectedValue(options.reject);
+  if (options.answer !== undefined) list.mockImplementation(options.answer);
+  else if (options.reject !== undefined) list.mockRejectedValue(options.reject);
   else {
     const items = [...(options.appointments ?? [NEXT])];
     list.mockResolvedValue({ items, totalItems: items.length, hasMore: false });
@@ -695,5 +697,31 @@ describe('the header and the greeting row (2026-12-11)', () => {
 
     const node = getByTestId('destination') as { props: { children: string } };
     expect(JSON.parse(node.props.children)).toEqual({ screen: 'ProfileTab', params });
+  });
+});
+
+describe('the next appointment is one that is going ahead', () => {
+  it('asks the server for open visits only, so a page of cancelled ones hides nothing', async () => {
+    // As the server answers: the first page of `upcoming` is all cancelled,
+    // and the visit still going ahead is on the page after it.
+    const cancelled: Appointment = {
+      ...NEXT,
+      id: 'APT-CANCELLED',
+      status: 'cancelled',
+      doctor: { ...NEXT.doctor, fullName: 'Omar Nasser' },
+    };
+    const list = spyOnList();
+    const answer = (scope: string) =>
+      Promise.resolve(
+        scope === 'next'
+          ? { items: [NEXT], totalItems: 1, hasMore: false }
+          : { items: [cancelled], totalItems: 2, hasMore: true },
+      );
+    const { findByText, queryByText } = await renderHome({ answer });
+
+    expect(await findByText(/Layla Hassan/)).toBeTruthy();
+    expect(queryByText(/Omar Nasser/)).toBeNull();
+    expect(queryByText('Nothing booked')).toBeNull();
+    expect(list).toHaveBeenCalledWith('next', 1);
   });
 });

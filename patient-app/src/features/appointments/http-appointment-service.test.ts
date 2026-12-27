@@ -115,6 +115,23 @@ describe('list', () => {
     expect(url.searchParams.has('from')).toBe(false);
   });
 
+  it('has the server leave closed visits out of "next"', async () => {
+    const { calls } = stubFetch([json(200, listBody([SUMMARY]))]);
+
+    await httpAppointmentService.list('next');
+
+    const url = new URL(calls[0]?.url ?? '');
+    expect(url.searchParams.get('upcoming')).toBe('true');
+    expect(url.searchParams.get('sort')).toBe('startsAt:asc');
+    expect(url.searchParams.getAll('status')).toEqual([
+      'scheduled',
+      'confirmed',
+      'pending',
+      'rescheduled',
+      'awaiting-patient',
+    ]);
+  });
+
   it('uses the contract `to` parameter for past, because there is no server shorthand', async () => {
     const { calls } = stubFetch([json(200, listBody([]))]);
 

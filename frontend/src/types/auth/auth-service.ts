@@ -175,7 +175,10 @@ export interface AuthService {
     pending: PendingSignIn | null,
   ): Promise<AuthSession | null>;
 
-  /** `POST /auth/otp/resend` — buys more time on the challenge. */
+  /**
+   * `POST /auth/otp/resend` — restarts the resend cooldown only. The challenge
+   * still ends ten minutes after it was issued.
+   */
   resendOtp(pending: PendingSignIn | null): Promise<void>;
 
   /**

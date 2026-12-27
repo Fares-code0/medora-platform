@@ -139,7 +139,7 @@ export function Input({
             setFocused(false);
             onBlur?.(event);
           }}
-          accessibilityLabel={required ? `${label}, required` : label}
+          accessibilityLabel={required ? t('a11y.field.required', { label }) : label}
           {...(error === undefined ? {} : { 'aria-invalid': true, 'aria-errormessage': error })}
           {...(hint === undefined ? {} : { accessibilityHint: hint })}
           style={[

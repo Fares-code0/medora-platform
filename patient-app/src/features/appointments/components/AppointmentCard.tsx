@@ -2,6 +2,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { isolate } from '@/accessibility/bidi';
 import { Avatar, Card, Icon, StatusBadge, Text } from '@/components';
+import { statusPresentation } from '@/components/StatusBadge';
 import { useT, useDateFormat } from '@/i18n';
 import { useTheme } from '@/theme';
 import { isDeviceTimeZone } from '@/utils/datetime';
@@ -60,8 +61,13 @@ export function AppointmentCard({
       testID={testID}
       onPress={onPress}
       // The card's label replaces its children for a screen reader, so the
-      // zone note is part of it whenever it is on screen.
-      accessibilityLabel={otherZone ? `${summary}. ${t('appointment.clinicTime')}` : summary}
+      // status is part of it (a cancelled visit must not sound booked), and
+      // so is the zone note whenever it is on screen.
+      accessibilityLabel={[
+        summary,
+        t(statusPresentation(appointment.status).labelKey),
+        ...(otherZone ? [t('appointment.clinicTime')] : []),
+      ].join('. ')}
       accessibilityHint={t('appointments.card.hint')}
     >
       <View style={[styles.row, { columnGap: theme.space[3] }]}>

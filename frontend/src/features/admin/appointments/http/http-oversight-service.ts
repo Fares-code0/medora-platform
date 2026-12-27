@@ -17,7 +17,7 @@ import type {
   OversightAppointment,
   OversightStatus,
   OversightSummary,
-  PlatformDoctor,
+  ReassignTarget,
 } from '../oversight.types';
 
 /**
@@ -26,9 +26,8 @@ import type {
  *
  * | Port method              | Endpoint                                                |
  * | ------------------------ | ------------------------------------------------------- |
- * | `list` (appointments)    | `GET /admin/appointments` (every page)                  |
- * | `list` (roster)          | `GET /doctors` (every page) — the reassign picker       |
- * | `book`                   | `GET /admin/appointments` alone (Hospital Admin)        |
+ * | `list`                   | `GET /admin/appointments` (every page)                  |
+ * | `candidates`             | `GET /admin/appointments/{id}/reassignment-candidates`  |
  * | `summary`                | `GET /admin/appointments/summary`                       |
  * | `nudge`                  | `POST /admin/appointments/{id}/nudge`, once per row     |
  * | `reassign`               | `POST /admin/appointments/{id}/reassign`                |
@@ -45,9 +44,9 @@ import type {
  *   yet and never fires, so `complaint` is `null`. Stuck-pending and
  *   repeated-reschedules are recomputed on the client with the same
  *   thresholds the server uses (24 h, 3), from the same fields.
- * - **Reassignment capacity.** The roster carries practice status but not
- *   today's free slots; capacity is `null` and the server checks it when
- *   the move is submitted, refusing with its reason if the doctor is busy.
+ * - **Reassignment capacity.** The candidates are the doctors the server would
+ *   accept, not the ones who are free: `capacity` is `null` and the time is
+ *   checked when the move is submitted, refused with its reason if it is taken.
  *
  * The book is read whole, as the screen filters on the client — bounded by
  * `fetchAllPages`' ceiling, past which the section shows its error state
@@ -94,22 +93,22 @@ export function toOversightAppointment(value: unknown): OversightAppointment {
   };
 }
 
-/** A roster row as the reassign picker reads it — with capacity unknown. */
-export function toPlatformDoctor(value: unknown): PlatformDoctor {
-  const what = 'doctor';
+/**
+ * One candidate of `GET /admin/appointments/{id}/reassignment-candidates`.
+ * Only `vacation` is read from `availability`: a row without it, or with a
+ * value this client does not know, is an ordinary candidate.
+ */
+export function toReassignTarget(value: unknown): ReassignTarget {
+  const what = 'reassignment candidate';
   const dto = asRecord(value, what);
-  const practice = readString(dto, 'practiceStatus', what);
+  const department = dto['department'] ?? null;
   return {
-    id: readString(dto, 'id', what),
-    name: readString(dto, 'fullName', what),
-    specialty: readString(dto, 'specialty', what),
-    department: readOptionalString(dto, 'departmentName', what) ?? NO_DEPARTMENT,
-    // A suspended doctor or one on vacation is plainly not taking the case;
-    // anyone else may be, and the server decides on submit.
-    availability: practice === 'active' ? 'unknown' : 'unavailable',
-    openSlotsToday: null,
-    loadPercent: null,
-    note: practice === 'vacation' ? 'On vacation' : practice === 'suspended' ? 'Suspended' : null,
+    id: readString(dto, 'doctorId', what),
+    name: readString(dto, 'displayName', what),
+    department:
+      department === null ? null : readString(asRecord(department, what), 'name', what),
+    onVacation: dto['availability'] === 'vacation',
+    capacity: null,
   };
 }
 
@@ -134,52 +133,34 @@ function appointmentPath(id: string, action: string): string {
   return `/admin/appointments/${encodeURIComponent(id)}/${action}`;
 }
 
-async function readBook(): Promise<readonly OversightAppointment[]> {
-  const rows = await fetchAllPages(
-    (page, pageSize) =>
-      apiClient.get('/admin/appointments', { page, pageSize, sort: 'startsAt:asc' }),
-    'oversight appointments',
-  );
-  return rows.map(toOversightAppointment);
-}
-
 export const httpOversightService: OversightService = {
   capabilities: { history: false, nudgeReaches: 'patient' },
 
-  /**
-   * The book and the roster together. The roster is `GET /doctors`,
-   * `can:doctors.manage` and platform-tier. Reception reaches the book
-   * (`appointments.reassign`) without `doctors.manage`, so it is refused the
-   * roster. A 403 on the roster alone therefore still shows the book, with
-   * `rosterRefused` set so the screen withholds reassign. Any other failure
-   * of either half fails the load: a partial book is not shown as whole.
-   */
   async list() {
-    const [appointments, roster] = await Promise.all([
-      readBook(),
-      fetchAllPages((page, pageSize) => apiClient.get('/doctors', { page, pageSize }), 'doctors').then(
-        (rows) => ({ rows, refused: false }),
-        (error: unknown) => {
-          if (isApiError(error) && error.kind === 'forbidden') {
-            return { rows: [] as unknown[], refused: true };
-          }
-          throw error;
-        },
-      ),
-    ]);
-    return {
-      appointments,
-      doctors: roster.rows.map(toPlatformDoctor),
-      ...(roster.refused ? { rosterRefused: true } : {}),
-    };
+    const rows = await fetchAllPages(
+      (page, pageSize) =>
+        apiClient.get('/admin/appointments', { page, pageSize, sort: 'startsAt:asc' }),
+      'oversight appointments',
+    );
+    return { appointments: rows.map(toOversightAppointment), doctors: [] };
   },
 
   /**
-   * A Hospital Admin is refused `GET /doctors` whatever its permissions
-   * (platform-tier), so it is not asked for: its roster is the hospital's own
-   * employment list, which the app layer supplies (#309).
+   * `appointments.reassign` + `@HospitalScope()`, so reception and a Hospital
+   * Admin both reach it (#309). Read whole, so no eligible doctor is left out.
    */
-  book: readBook,
+  async candidates(appointmentId, signal) {
+    const rows = await fetchAllPages(
+      (page, pageSize) =>
+        apiClient.get(
+          appointmentPath(appointmentId, 'reassignment-candidates'),
+          { page, pageSize },
+          signal === undefined ? {} : { signal },
+        ),
+      'reassignment candidates',
+    );
+    return rows.map(toReassignTarget);
+  },
 
   async summary() {
     return toOversightSummary(

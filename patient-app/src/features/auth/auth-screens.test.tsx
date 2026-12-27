@@ -350,7 +350,7 @@ describe('the OTP step-up (D-07)', () => {
   });
 
   // An expired challenge is also `401 otp_invalid` from the server; the
-  // screen names expiry from its own clock (see the five-minute block below).
+  // screen names expiry from its own clock (see the ten-minute block below).
   it('says a wrong code is wrong', async () => {
     stub('verifyOtp').mockRejectedValue(apiError({ kind: 'auth', code: 'otp_invalid' }));
     const view = await renderOtp();
@@ -372,15 +372,33 @@ describe('the OTP step-up (D-07)', () => {
     });
 
     expect(resend).toHaveBeenCalledWith('OTP-TOKEN');
-    // Nothing is delivered: the endpoint extends the window, and the
-    // confirmation says exactly that.
-    expect(view.getByText(/You have more time/i)).toBeTruthy();
+    // Nothing is delivered and no time is added, so the confirmation
+    // promises neither.
+    expect(view.getByText(/This sign-in ends 10 minutes after it began/)).toBeTruthy();
     // Disabled locally so a patient does not tap twice. The real limit is
     // the server's 429, which this timer neither enforces nor claims to
     // (T-07) — the countdown is in the label, and nothing else gates it.
     const button = view.getByTestId('otp-resend');
     expect(button.props.accessibilityState.disabled).toBe(true);
-    expect(button.props.accessibilityLabel).toMatch(/I need more time \(\d+s\)/);
+    expect(button.props.accessibilityLabel).toMatch(/I need a newer code \(\d+s\)/);
+  });
+
+  it('asks once however often the button is pressed while the answer is on its way', async () => {
+    let answer: () => void = () => undefined;
+    const resend = stub('resendOtp').mockReturnValue(
+      new Promise<void>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const view = await renderOtp();
+
+    fireEvent.press(view.getByTestId('otp-resend'));
+    fireEvent.press(view.getByTestId('otp-resend'));
+    expect(resend).toHaveBeenCalledTimes(1);
+    expect(view.getByTestId('otp-resend').props.accessibilityState.busy).toBe(true);
+
+    await act(async () => answer());
+    expect(view.getByText(/This sign-in ends 10 minutes after it began/)).toBeTruthy();
   });
 
   it('surfaces a 429 on resend with the wait the server asked for', async () => {
@@ -435,6 +453,23 @@ describe('confirming an email address (D-09)', () => {
     const button = view.getByTestId('verify-resend');
     expect(button.props.accessibilityState.disabled).toBe(true);
     expect(button.props.accessibilityLabel).toMatch(/Send the link again \(\d+s\)/);
+  });
+
+  it('asks once however often the button is pressed while the answer is on its way', async () => {
+    let answer: () => void = () => undefined;
+    const resend = stub('resendVerification').mockReturnValue(
+      new Promise<void>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    const view = renderVerify();
+
+    fireEvent.press(view.getByTestId('verify-resend'));
+    fireEvent.press(view.getByTestId('verify-resend'));
+    expect(resend).toHaveBeenCalledTimes(1);
+
+    await act(async () => answer());
+    expect(view.getByText(/sent the link again/i)).toBeTruthy();
   });
 
   it('shows a failure without losing the address', async () => {
@@ -534,9 +569,9 @@ describe('the step-up says what the factor is (an authenticator app)', () => {
   });
 });
 
-describe('a challenge past its five minutes is named as expired', () => {
+describe('a challenge past its ten minutes is named as expired', () => {
   const T0 = 1_800_000_000_000;
-  const FIVE_MIN = 5 * 60 * 1000;
+  const TEN_MIN = 10 * 60 * 1000;
 
   afterEach(() => {
     jest.restoreAllMocks();
@@ -547,7 +582,7 @@ describe('a challenge past its five minutes is named as expired', () => {
     stub('verifyOtp').mockRejectedValue(apiError({ kind: 'auth', code: 'otp_invalid' }));
     const view = await renderOtp();
 
-    now.mockReturnValue(T0 + FIVE_MIN - 1000);
+    now.mockReturnValue(T0 + TEN_MIN - 1000);
     fireEvent.changeText(view.getByTestId('otp-code'), '123456');
     await act(async () => {
       fireEvent.press(view.getByTestId('otp-submit'));
@@ -562,7 +597,7 @@ describe('a challenge past its five minutes is named as expired', () => {
     stub('verifyOtp').mockRejectedValue(apiError({ kind: 'auth', code: 'otp_invalid' }));
     const view = await renderOtp();
 
-    now.mockReturnValue(T0 + FIVE_MIN + 1000);
+    now.mockReturnValue(T0 + TEN_MIN + 1000);
     fireEvent.changeText(view.getByTestId('otp-code'), '123456');
     await act(async () => {
       fireEvent.press(view.getByTestId('otp-submit'));
@@ -573,23 +608,39 @@ describe('a challenge past its five minutes is named as expired', () => {
     expect(view.navigation.replace).toHaveBeenCalledWith('Login');
   });
 
-  it('restarts the window when the server grants more time', async () => {
+  it('says so when it is the request for a newer code that is refused', async () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(T0);
+    stub('resendOtp').mockRejectedValue(apiError({ kind: 'auth', code: 'otp_invalid' }));
+    const view = await renderOtp();
+
+    now.mockReturnValue(T0 + TEN_MIN + 1000);
+    await act(async () => {
+      fireEvent.press(view.getByTestId('otp-resend'));
+    });
+
+    expect(view.getByTestId('otp-expired')).toBeTruthy();
+    expect(view.queryByTestId('otp-error')).toBeNull();
+    expect(view.getByTestId('otp-back-to-sign-in')).toBeTruthy();
+  });
+
+  // `StepUpService.resend` leaves `expires_at` exactly as issued.
+  it('does not restart the window on a resend, because the server does not', async () => {
     const now = jest.spyOn(Date, 'now').mockReturnValue(T0);
     stub('resendOtp').mockResolvedValue(undefined);
     stub('verifyOtp').mockRejectedValue(apiError({ kind: 'auth', code: 'otp_invalid' }));
     const view = await renderOtp();
 
-    now.mockReturnValue(T0 + 4 * 60 * 1000);
+    now.mockReturnValue(T0 + 9 * 60 * 1000);
     await act(async () => {
       fireEvent.press(view.getByTestId('otp-resend'));
     });
-    now.mockReturnValue(T0 + 4 * 60 * 1000 + FIVE_MIN - 1000);
+    now.mockReturnValue(T0 + TEN_MIN + 1000);
     fireEvent.changeText(view.getByTestId('otp-code'), '123456');
     await act(async () => {
       fireEvent.press(view.getByTestId('otp-submit'));
     });
 
-    expect(view.queryByTestId('otp-expired')).toBeNull();
-    expect(view.getByTestId('otp-error')).toBeTruthy();
+    expect(view.getByTestId('otp-expired')).toBeTruthy();
+    expect(view.queryByTestId('otp-error')).toBeNull();
   });
 });

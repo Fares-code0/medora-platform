@@ -1,7 +1,11 @@
 import { z } from 'zod';
 
 import { envelopeSchema, paginatedSchema, parseResponse } from '@/schemas/envelope';
-import { APPOINTMENT_PRIORITIES, APPOINTMENT_STATUSES } from '@/types/vocabularies';
+import {
+  APPOINTMENT_PRIORITIES,
+  APPOINTMENT_STATUSES,
+  type AppointmentStatus,
+} from '@/types/vocabularies';
 
 import { apiClient } from '../client';
 
@@ -216,6 +220,8 @@ export type WireAppointmentEvent = z.infer<typeof eventSchema>;
 export interface AppointmentListQuery {
   readonly upcoming?: boolean | undefined;
   readonly to?: string | undefined;
+  /** Repeated on the wire (`?status=a&status=b`), as the query schema accepts it. */
+  readonly status?: readonly AppointmentStatus[] | undefined;
   readonly sort?: 'startsAt:asc' | 'startsAt:desc' | undefined;
   readonly page?: number | undefined;
 }
@@ -226,6 +232,7 @@ export const appointmentEndpoints = {
       params: {
         upcoming: query.upcoming === true ? 'true' : undefined,
         to: query.to,
+        status: query.status,
         sort: query.sort,
         page: query.page,
       },

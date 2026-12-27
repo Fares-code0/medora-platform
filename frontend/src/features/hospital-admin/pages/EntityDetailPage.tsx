@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { ArrowLeft, Pencil, Power } from 'lucide-react';
 import { useParams } from 'react-router-dom';
@@ -11,17 +11,22 @@ import { Button, Card, ConfirmationDialog, LinkButton } from '@/components/ui';
 import { formatDateTime, isolate, useT } from '@/i18n';
 import { isApiError } from '@/types/api';
 
-import { useEntity, useEntityMutations, type EntityOf } from '../api/queries';
+import {
+  useCatalogueDepartments,
+  useEntity,
+  useEntityMutations,
+  type EntityOf,
+} from '../api/queries';
 import { EntityFormDialog } from '../components/EntityFormDialog';
 import { RefusalAlert } from '../components/RefusalAlert';
 import { StatusBadge } from '../components/StatusBadge';
 import { ENTITY } from '../model/entities';
-import { isRetryable, refusalKey } from '../model/errors';
+import { isRetryable, refusalText } from '../model/errors';
 import {
   draftFromClinic,
   draftFromDepartment,
   draftFromLocation,
-  toInput,
+  toChanges,
   type DraftOf,
 } from '../model/form';
 import type { EntityKind } from '../model/types';
@@ -60,7 +65,12 @@ export function EntityDetailPage<K extends EntityKind>({ kind }: { kind: K }) {
     );
   }
 
-  if (entity.isError || entity.data === undefined) {
+  // A re-read that merely failed keeps the record, and any form open over it;
+  // one the server refused takes it away.
+  const refused =
+    isApiError(entity.error) &&
+    (entity.error.kind === 'forbidden' || entity.error.kind === 'not_found');
+  if (entity.data === undefined || refused) {
     const notFound = isApiError(entity.error) && entity.error.kind === 'not_found';
     return (
       <PageContainer width="lg">
@@ -74,7 +84,7 @@ export function EntityDetailPage<K extends EntityKind>({ kind }: { kind: K }) {
           ) : (
             <ErrorState
               title={t('hospitalAdmin.detail.error')}
-              {...(entity.isError ? { description: t(refusalKey(entity.error)) } : {})}
+              {...(entity.isError ? { description: refusalText(entity.error, t) } : {})}
               onRetry={
                 !entity.isError || isRetryable(entity.error)
                   ? () => void entity.refetch()
@@ -111,13 +121,26 @@ function EntityDetail<K extends EntityKind>({
   const active = row.status === 'ACTIVE';
   const nextStatus = active ? 'INACTIVE' : 'ACTIVE';
 
-  const submitEdit = (draft: DraftOf[K]) => {
+  /** Fields of a save whose answer was lost: the server may have stored them. */
+  const attempted = useRef(new Set<string>());
+
+  const submitEdit = (draft: DraftOf[K], opened: DraftOf[K]) => {
+    // Not against `row`: a refetch may have changed it since the form opened.
+    const input = toChanges(kind, draft, opened, attempted.current);
+    if (Object.keys(input).length === 0) {
+      setEditing(false);
+      return;
+    }
     update.mutate(
-      { id: row.id, input: toInput(kind, draft) },
+      { id: row.id, input },
       {
         onSuccess: () => {
           setEditing(false);
           toast({ variant: 'success', title: t(meta.savedKey) });
+        },
+        onError: (error) => {
+          if (!isRetryable(error)) return;
+          for (const field of Object.keys(input)) attempted.current.add(field);
         },
       },
     );
@@ -156,6 +179,7 @@ function EntityDetail<K extends EntityKind>({
                     leadingIcon={Pencil}
                     onClick={() => {
                       update.reset();
+                      attempted.current.clear();
                       setEditing(true);
                     }}
                   >
@@ -237,6 +261,15 @@ function draftOf<K extends EntityKind>(kind: K, row: EntityOf[K]): DraftOf[K] {
   return draftFromDepartment(row as EntityOf['departments']) as DraftOf[K];
 }
 
+/** The linked catalogue entry by name; "Linked" where the name cannot be read. */
+function CatalogueLink({ id }: { id: string | null }) {
+  const t = useT();
+  const catalogue = useCatalogueDepartments(id !== null);
+  if (id === null) return <>{t('hospitalAdmin.catalogue.none')}</>;
+  const entry = catalogue.data?.find((candidate) => candidate.id === id);
+  return <>{entry?.name ?? t('hospitalAdmin.catalogue.linked')}</>;
+}
+
 function facts<K extends EntityKind>(
   kind: K,
   row: EntityOf[K],
@@ -250,9 +283,14 @@ function facts<K extends EntityKind>(
   if (kind === 'departments') {
     const department = row as EntityOf['departments'];
     return (
-      <Fact label={t('hospitalAdmin.field.description')}>
-        {department.description === '' ? notSet : department.description}
-      </Fact>
+      <>
+        <Fact label={t('hospitalAdmin.field.description')}>
+          {department.description === '' ? notSet : department.description}
+        </Fact>
+        <Fact label={t('hospitalAdmin.field.catalogueDepartment')}>
+          <CatalogueLink id={department.catalogueDepartmentId} />
+        </Fact>
+      </>
     );
   }
   const location = row as EntityOf['locations'];

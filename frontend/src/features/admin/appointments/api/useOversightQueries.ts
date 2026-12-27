@@ -1,11 +1,9 @@
 /**
  * Appointment oversight — TanStack Query hooks (ADM-05, FE-10.10).
  *
- * One query holds the book and the roster together, because a reassignment
- * moves both: it changes an appointment *and* consumes the receiving
- * doctor's slot. Splitting them would let the picker offer capacity that
- * has already been spent. The KPI strip is a second query — the live API
- * computes it server-side (API §5.11) rather than from the page in hand.
+ * The book is one query and the KPI strip another — the live API computes it
+ * server-side (API §5.11) rather than from the page in hand. The doctors an
+ * appointment may be moved to are read per appointment, when its dialog opens.
  *
  * A write resolves to the patched demo document, seeded straight into the
  * cache, or to `null` from the live adapter, which re-reads the book. The
@@ -14,6 +12,8 @@
  */
 
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+
+import { isApiError } from '@/types/api';
 
 import type { CancelInput, NudgeInput, OversightDocument, ReassignInput } from './oversight.api';
 import { oversightService } from './service';
@@ -29,24 +29,23 @@ export const oversightKeys = {
     [...oversightKeys.all, 'hospital', hospitalId, 'book'] as const,
   hospitalSummary: (hospitalId: string) =>
     [...oversightKeys.all, 'hospital', hospitalId, 'summary'] as const,
+  /**
+   * Outside `all`: a write that failed re-reads the book, and the list in the
+   * open dialog must not change under the doctor already chosen in it.
+   */
+  candidates: (hospitalId: string | undefined, appointmentId: string) =>
+    ['admin', 'reassignment-candidates', hospitalId ?? null, appointmentId] as const,
 } as const;
 
 /** What this build's oversight service can show. */
 export const oversightCapabilities = oversightService.capabilities;
 
-/**
- * The book, with the roster `list()` reads. Given a hospital (the Hospital
- * Admin workspace), the book alone: that tier's roster comes from the
- * hospital's employment list instead.
- */
+/** The book, keyed by the hospital where the workspace names one. */
 export function useOversightDocument(hospitalId?: string) {
   return useQuery<OversightDocument>({
     queryKey:
       hospitalId === undefined ? oversightKeys.document() : oversightKeys.hospitalBook(hospitalId),
-    queryFn: async () =>
-      hospitalId === undefined
-        ? oversightService.list()
-        : { appointments: await oversightService.book(), doctors: [] },
+    queryFn: () => oversightService.list(),
     staleTime: STALE_MS,
   });
 }
@@ -57,6 +56,34 @@ export function useOversightSummary(hospitalId?: string) {
       hospitalId === undefined ? oversightKeys.summary() : oversightKeys.hospitalSummary(hospitalId),
     queryFn: () => oversightService.summary(),
     staleTime: STALE_MS,
+  });
+}
+
+/**
+ * Who one appointment may be moved to; `null` while no dialog is open. Read on
+ * every opening and held still while it is open. A 404 or 409 means the row on
+ * screen is out of date, so the book is read again.
+ */
+export function useReassignCandidates(appointmentId: string | null, hospitalId?: string) {
+  const queryClient = useQueryClient();
+  return useQuery({
+    queryKey: oversightKeys.candidates(hospitalId, appointmentId ?? ''),
+    queryFn: async ({ signal }) => {
+      try {
+        return await oversightService.candidates(appointmentId ?? '', signal);
+      } catch (error) {
+        if (isApiError(error) && (error.kind === 'not_found' || error.kind === 'conflict')) {
+          void queryClient.invalidateQueries({ queryKey: oversightKeys.all });
+        }
+        throw error;
+      }
+    },
+    enabled: appointmentId !== null,
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 }
 

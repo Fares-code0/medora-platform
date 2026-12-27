@@ -21,16 +21,16 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'Otp'>;
 const RESEND_COOLDOWN_SECONDS = 30;
 
 /**
- * The challenge's lifetime — backend `OTP_CHALLENGE_TTL_SECONDS` (5 min),
- * restarted by every "more time" (`StepUpService.resend` sets a fresh
- * expiry). The server answers an expired challenge with the same
+ * The challenge's lifetime — backend `OTP_CHALLENGE_TTL_SECONDS`: ten minutes
+ * from the moment it is issued, and `StepUpService.resend` never moves it
+ * (owner decision 2026-11-06; `auth-error-parity.test.ts` compares the two).
+ * The server answers an expired challenge with the same
  * `401 otp_invalid` as a wrong code, deliberately; but this screen knows
  * when the challenge began, and past its lifetime every code — right or
- * wrong — fails. Measured on the web client against a live API: a valid code
- * at 5 min 20 s was called incorrect. Past the window the screen says the
- * sign-in expired and offers the way back, reading only its own clock.
+ * wrong — fails. Past the window the screen says the sign-in expired and
+ * offers the way back, reading only its own clock.
  */
-const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+export const CHALLENGE_TTL_MS = 10 * 60 * 1000;
 
 /**
  * The OTP step-up.
@@ -57,6 +57,7 @@ export function OtpScreen({ navigation }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [resending, setResending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [expired, setExpired] = useState(false);
   const challengeStartedAt = useRef(0);
@@ -138,14 +139,17 @@ export function OtpScreen({ navigation }: Props) {
 
   const resend = async () => {
     setError(null);
+    setNotice(null);
+    setResending(true);
     try {
       await resendOtp();
-      // The server set a fresh expiry; so does the screen.
-      challengeStartedAt.current = Date.now();
       setNotice(t('auth.otp.resent'));
       setCooldown(RESEND_COOLDOWN_SECONDS);
     } catch (caught) {
+      if (refusedAsExpired(caught)) return;
       setError(authError(caught));
+    } finally {
+      setResending(false);
     }
   };
 
@@ -261,6 +265,7 @@ export function OtpScreen({ navigation }: Props) {
           }
           tone="ghost"
           disabled={cooldown > 0}
+          loading={resending}
           testID="otp-resend"
           onPress={() => void resend()}
         />

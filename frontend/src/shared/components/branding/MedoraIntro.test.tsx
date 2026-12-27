@@ -111,6 +111,35 @@ describe('<MedoraIntro />', () => {
     expect(container.querySelector('.medora-intro')).toBeNull();
   });
 
+  it('does not come back over the app when pressed after its own exit has begun', () => {
+    const onReveal = vi.fn();
+    const onFinish = vi.fn();
+    const { container } = render(<MedoraIntro onReveal={onReveal} onFinish={onFinish} />);
+
+    // The overlay has let the page go but is not unmounted yet. Starting the
+    // skip here replays an exit from full opacity, and the press loses its click.
+    act(() => void vi.advanceTimersByTime(MEDORA_INTRO_TIMING.full.total - 1));
+    act(() => void window.dispatchEvent(new Event('pointerdown')));
+    expect(container.querySelector('.medora-intro')).not.toHaveAttribute('data-skipping');
+
+    act(() => void vi.advanceTimersByTime(1));
+    expect(container.querySelector('.medora-intro')).toBeNull();
+    expect(onReveal).toHaveBeenCalledTimes(1);
+    expect(onFinish).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes by the clock, not the reveal timer, when a busy page delays the timer', () => {
+    const { container } = render(<MedoraIntro />);
+
+    // The main thread was blocked past the reveal: the queued press runs first.
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockReturnValue(performance.now() + MEDORA_INTRO_TIMING.full.reveal);
+    act(() => void window.dispatchEvent(new Event('pointerdown')));
+    clock.mockRestore();
+    expect(container.querySelector('.medora-intro')).not.toHaveAttribute('data-skipping');
+  });
+
   it('ignores the skip when it is turned off', () => {
     const { container } = render(<MedoraIntro allowSkip={false} />);
 

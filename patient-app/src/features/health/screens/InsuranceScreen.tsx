@@ -32,10 +32,12 @@ function PolicyCard({ policy }: { policy: InsuranceOnFile }) {
   const { formatLongDate } = useDateFormat();
 
   const number = t('health.insurance.policy', { last4: policy.policyNumberLast4 });
+  // `validUntil` is a calendar date with no time, which parses as midnight
+  // UTC: formatted in a zone west of it, it would read as the day before.
   const valid =
     policy.validUntil === null
       ? t('health.insurance.noEnd')
-      : t('health.insurance.validUntil', { date: formatLongDate(policy.validUntil) });
+      : t('health.insurance.validUntil', { date: formatLongDate(policy.validUntil, 'UTC') });
   const state = t(policy.isActive ? 'health.insurance.active' : 'health.insurance.inactive');
 
   const label = [

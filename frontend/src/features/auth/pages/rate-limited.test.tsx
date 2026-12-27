@@ -112,7 +112,7 @@ describe('a throttled credential request says so', () => {
     const user = userEvent.setup();
     renderAt(<VerifyOtpPage />);
 
-    await user.click(screen.getByRole('button', { name: 'Need more time?' }));
+    await user.click(screen.getByRole('button', { name: 'Need a newer code?' }));
 
     expect(await screen.findByText(RATE_LIMITED)).toBeInTheDocument();
   });

@@ -244,3 +244,141 @@ describe('the screen', () => {
     expect(queryByTestId('category-security')).toBeNull();
   });
 });
+
+describe('two edits in quick succession', () => {
+  it('keeps the second while the first is still being saved, and stores them in order', async () => {
+    let stored = PREFERENCES;
+    const releases: (() => void)[] = [];
+    const read = stub('getPreferences').mockImplementation(() => Promise.resolve(stored));
+    const write = stub('updatePreferences').mockImplementation(
+      (next) =>
+        new Promise((resolve) => {
+          releases.push(() => {
+            stored = next;
+            resolve(next);
+          });
+        }),
+    );
+    const { findByTestId } = renderWithProviders(<NotificationPrefsScreen />);
+
+    const sms = await findByTestId('channel-sms');
+    const email = await findByTestId('channel-email');
+    await act(async () => {
+      fireEvent.press(sms);
+    });
+    await waitFor(() => expect(sms.props.accessibilityState.checked).toBe(true));
+    await act(async () => {
+      fireEvent.press(email);
+    });
+    await waitFor(() => expect(email.props.accessibilityState.checked).toBe(false));
+
+    // The first write lands while the second has not.
+    await act(async () => {
+      releases[0]?.();
+    });
+    // Long enough for a re-read to have come back, had one been sent.
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+    expect(sms.props.accessibilityState.checked).toBe(true);
+    expect(email.props.accessibilityState.checked).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await waitFor(() => expect(write).toHaveBeenCalledTimes(2));
+    await act(async () => {
+      releases[1]?.();
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    expect(stored.channels).toMatchObject({ sms: true, email: false });
+    expect(email.props.accessibilityState.checked).toBe(false);
+  });
+});
+
+describe('a save that fails because the connection is gone', () => {
+  it('keeps the settings on screen when the re-read after it fails too', async () => {
+    const offline = Object.assign(new Error('offline'), { kind: 'network' as const });
+    const read = stub('getPreferences')
+      .mockResolvedValueOnce(PREFERENCES)
+      .mockRejectedValue(offline);
+    stub('updatePreferences').mockRejectedValue(offline);
+    const { findByTestId, getByTestId } = renderWithProviders(<NotificationPrefsScreen />);
+
+    const sms = await findByTestId('channel-sms');
+    await act(async () => {
+      fireEvent.press(sms);
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+    expect(getByTestId('channel-sms').props.accessibilityState.checked).toBe(false);
+  });
+});
+
+/**
+ * Two overlapping saves, every way they can end, with the re-read after them
+ * failing too, so the screen has only its own bookkeeping to go on. What it
+ * shows must be what the server holds.
+ */
+describe('two overlapping saves, and no re-read to correct the screen', () => {
+  const OFFLINE = Object.assign(new Error('offline'), { kind: 'network' as const });
+
+  it.each([
+    ['success', 'success', { sms: true, email: false }],
+    ['fail', 'fail', { sms: false, email: true }],
+    ['fail', 'success', { sms: false, email: false }],
+    ['success', 'fail', { sms: true, email: true }],
+  ] as const)('%s, then %s: shows what is stored', async (first, second, expected) => {
+    let stored = PREFERENCES;
+    const releases: (() => void)[] = [];
+    const outcomes = [first, second];
+    const read = stub('getPreferences')
+      .mockResolvedValueOnce(PREFERENCES)
+      .mockRejectedValue(OFFLINE);
+    const write = stub('updatePreferences').mockImplementation(
+      (next) =>
+        new Promise((resolve, reject) => {
+          const outcome = outcomes[releases.length];
+          releases.push(() => {
+            if (outcome === 'fail') return reject(OFFLINE);
+            stored = next;
+            resolve(next);
+          });
+        }),
+    );
+    const { findByTestId } = renderWithProviders(<NotificationPrefsScreen />);
+    const checked = async (id: string) =>
+      (await findByTestId(id)).props.accessibilityState.checked as boolean;
+
+    fireEvent.press(await findByTestId('channel-sms'));
+    await waitFor(async () => expect(await checked('channel-sms')).toBe(true));
+    fireEvent.press(await findByTestId('channel-email'));
+    await waitFor(async () => expect(await checked('channel-email')).toBe(false));
+
+    await waitFor(() => expect(releases).toHaveLength(1));
+    await act(async () => releases[0]?.());
+    await waitFor(() => expect(releases).toHaveLength(2));
+    await act(async () => releases[1]?.());
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+    expect(stored.channels).toMatchObject(expected);
+    expect({ sms: await checked('channel-sms'), email: await checked('channel-email') }).toEqual(
+      expected,
+    );
+    // Refused once is refused: no third write, and none carrying it along.
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(write.mock.calls[1]?.[0].channels.sms).toBe(first === 'success');
+  });
+
+  it('puts the quiet hours fields back when their save is refused', async () => {
+    stub('updatePreferences').mockRejectedValue(OFFLINE);
+    const { findByTestId, findByText } = renderPrefs({
+      ...PREFERENCES,
+      quietHours: { enabled: true, from: '22:00', to: '07:00' },
+    });
+
+    fireEvent.changeText(await findByTestId('quiet-hours-to'), '08:00');
+    expect(await findByText('That setting could not be saved. It has been put back.')).toBeTruthy();
+    await waitFor(async () =>
+      expect((await findByTestId('quiet-hours-to')).props.value).toBe('07:00'),
+    );
+  });
+});

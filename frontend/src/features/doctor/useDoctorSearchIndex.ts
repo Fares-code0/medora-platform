@@ -8,6 +8,7 @@ import { routes } from '@/routes';
 import { formatDate } from '@/utils/dates';
 
 import { useAppointmentsQuery } from './appointments/api/useAppointmentsQuery';
+import { formatDateIn } from './appointments/model/clinic-time';
 import { useLabTestsQuery } from './labs/api/useLabTestsQuery';
 import { useMedicalRecordsQuery } from './medical-records/api/useMedicalRecordsQuery';
 import { usePatientsQuery } from './patients/api/usePatientsQuery';
@@ -284,7 +285,7 @@ export function useDoctorSearchIndex(): ShellSearchValue {
         {
           id: `appointment-${appointment.id}`,
           label: `${appointment.patient.name} — ${appointment.visitType}`,
-          hint: `Appointment · ${formatDate(appointment.dateTime)}`,
+          hint: `Appointment · ${formatDateIn(appointment.dateTime, appointment.timeZone ?? null)}`,
           path: routes.doctor.appointment(appointment.id),
         },
         [

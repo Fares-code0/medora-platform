@@ -3,6 +3,7 @@ import { malformedResponse, readData, readPage } from '@/api/http';
 
 import type {
   ActiveStatus,
+  CatalogueDepartment,
   Clinic,
   ClinicInput,
   Department,
@@ -195,6 +196,26 @@ export const hospitalAdminService = {
   clinics: entityApi<Clinic, ClinicInput>('clinics', parseClinic),
   locations: entityApi<HospitalLocation, LocationInput>('locations', parseLocation),
   departments: entityApi<Department, DepartmentInput>('departments', parseDepartment),
+  /**
+   * `GET /patient/departments`: the active catalogue, by name. Any signed-in
+   * user may read it (#430); `GET /administration/departments` is platform-tier.
+   */
+  async catalogueDepartments(signal?: AbortSignal): Promise<readonly CatalogueDepartment[]> {
+    const what = 'catalogue departments';
+    const rows = readData(
+      await apiClient.get<unknown>(
+        '/patient/departments',
+        undefined,
+        signal === undefined ? {} : { signal },
+      ),
+      what,
+    );
+    if (!Array.isArray(rows)) throw malformedResponse(what);
+    return (rows as readonly unknown[]).map((row) => {
+      const r = asRecord(row, what);
+      return { id: str(r, 'id', what), name: str(r, 'name', what) };
+    });
+  },
 };
 
 export type HospitalAdminService = typeof hospitalAdminService;

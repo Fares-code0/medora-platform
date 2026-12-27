@@ -8,15 +8,16 @@ import {
   type WireVisitType,
 } from '@/api/endpoints/appointments';
 
-import type {
-  Appointment,
-  AppointmentDetail,
-  AppointmentEvent,
-  AppointmentPage,
-  AppointmentService,
-  BookableSlot,
-  RescheduleRequest,
-  VisitType,
+import {
+  OPEN_APPOINTMENT_STATUSES,
+  type Appointment,
+  type AppointmentDetail,
+  type AppointmentEvent,
+  type AppointmentPage,
+  type AppointmentService,
+  type BookableSlot,
+  type RescheduleRequest,
+  type VisitType,
 } from './model/types';
 
 /**
@@ -139,8 +140,16 @@ function toVisitType(wire: WireVisitType): VisitType {
 export const httpAppointmentService: AppointmentService = {
   async list(scope, page = 1): Promise<AppointmentPage> {
     const response =
-      scope === 'upcoming'
-        ? await appointmentEndpoints.list({ upcoming: true, sort: 'startsAt:asc', page })
+      scope !== 'past'
+        ? await appointmentEndpoints.list({
+            upcoming: true,
+            // Filtered by the server, not here: a page of closed visits
+            // would otherwise read as "nothing booked" while an open one
+            // waits on the page after it.
+            ...(scope === 'next' ? { status: OPEN_APPOINTMENT_STATUSES } : {}),
+            sort: 'startsAt:asc',
+            page,
+          })
         : await appointmentEndpoints.list({
             to: new Date().toISOString(),
             sort: 'startsAt:desc',

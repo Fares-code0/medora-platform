@@ -102,3 +102,26 @@ describe('Select typeahead', () => {
     expect(onChange).toHaveBeenCalledWith('30');
   });
 });
+
+describe('Select inside a dialog', () => {
+  it('keeps the Escape that closes its list from closing the dialog as well', async () => {
+    const user = userEvent.setup();
+    const onKeyDown = vi.fn((event: React.KeyboardEvent) => event.defaultPrevented);
+    render(
+      <div onKeyDown={onKeyDown}>
+        <Select options={OPTIONS} value="all" onChange={() => undefined} aria-label="Status" />
+      </div>,
+    );
+    const trigger = screen.getByRole('combobox', { name: 'Status' });
+
+    // A native dialog cancels on an Escape keydown nobody prevented.
+    await user.click(trigger);
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).not.toBeInTheDocument();
+    expect(onKeyDown).toHaveLastReturnedWith(true);
+
+    // With the list closed, Escape is the dialog's again.
+    await user.keyboard('{Escape}');
+    expect(onKeyDown).toHaveLastReturnedWith(false);
+  });
+});

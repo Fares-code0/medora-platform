@@ -75,26 +75,17 @@ function rowView(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function doctorView(id: string, fullName: string, overrides: Record<string, unknown> = {}) {
+function candidateView(doctorId: string, displayName: string, overrides: Record<string, unknown> = {}) {
   return {
-    id,
-    fullName,
-    title: null,
-    specialty: 'Cardiology',
-    departmentName: 'Cardiology',
-    licenseNumber: 'CA-1',
-    licenseExpiresOn: null,
-    professionalCategory: null,
-    verificationStatus: 'verified',
-    practiceStatus: 'active',
-    ratingAvg: null,
-    lastActiveAt: null,
-    joinedAt: '2026-01-01T00:00:00.000Z',
-    patientsCount: 0,
-    appointments30d: 0,
+    doctorId,
+    displayName,
+    department: { id: 'dep-1', name: 'Cardiology' },
+    availability: 'active',
     ...overrides,
   };
 }
+
+const CANDIDATES = '/admin/appointments/APT-10001/reassignment-candidates';
 
 const SUMMARY = {
   today: 4,
@@ -111,8 +102,7 @@ function routes(overrides: Record<string, Parameters<typeof stubApi>[0][string]>
   return stubApi({
     'GET /admin/appointments': () => pageOf([rowView()]),
     'GET /admin/appointments/summary': () => envelope(SUMMARY),
-    'GET /doctors': () =>
-      pageOf([doctorView('doc-1', 'Dr. Omar Khalil'), doctorView('doc-2', 'Dr. Salma Ibrahim')]),
+    [`GET ${CANDIDATES}`]: () => pageOf([candidateView('doc-2', 'Dr. Salma Ibrahim')]),
     ...overrides,
   });
 }
@@ -195,8 +185,8 @@ describe('live appointment oversight', () => {
     await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
     await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
     const dialog = await screen.findByRole('dialog', undefined, LOAD);
-    const target = within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ });
-    expect(within(dialog).getByText(/capacity checked when you confirm/)).toBeInTheDocument();
+    const target = await within(dialog).findByRole('radio', { name: /Dr. Salma Ibrahim/ });
+    expect(within(dialog).getByText(/Availability is checked when you confirm/)).toBeInTheDocument();
     await user.click(target);
     await user.type(
       within(dialog).getByLabelText('Why is this being moved?'),
@@ -224,7 +214,7 @@ describe('live appointment oversight', () => {
     await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
     await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
     const dialog = await screen.findByRole('dialog', undefined, LOAD);
-    await user.click(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ }));
+    await user.click(await within(dialog).findByRole('radio', { name: /Dr. Salma Ibrahim/ }));
     await user.type(
       within(dialog).getByLabelText('Why is this being moved?'),
       'Dr. Khalil is on emergency cover until Thursday.',
@@ -248,7 +238,7 @@ describe('live appointment oversight', () => {
     await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
     await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
     const dialog = await screen.findByRole('dialog', undefined, LOAD);
-    await user.click(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ }));
+    await user.click(await within(dialog).findByRole('radio', { name: /Dr. Salma Ibrahim/ }));
     await user.type(
       within(dialog).getByLabelText('Why is this being moved?'),
       'Dr. Khalil is on emergency cover until Thursday.',
@@ -319,11 +309,11 @@ describe('live appointment oversight', () => {
     await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
     await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
     const dialog = await screen.findByRole('dialog', undefined, LOAD);
-    expect(within(dialog).getByText('Patient and new doctor notified')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Patient and new doctor notified')).toBeInTheDocument();
     expect(
       within(dialog).getByText('Sent once the change is confirmed. The previous doctor is not notified.'),
     ).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ }));
+    await user.click(await within(dialog).findByRole('radio', { name: /Dr. Salma Ibrahim/ }));
     await user.type(
       within(dialog).getByLabelText('Why is this being moved?'),
       'Dr. Khalil is on emergency cover until Thursday.',
@@ -346,34 +336,51 @@ describe('live appointment oversight', () => {
     );
   });
 
-  // Reception mounts this screen with `appointments.reassign` but without
-  // `doctors.manage`, so `GET /doctors` answers 403 in a live build.
-  it('shows the book to an account refused the roster, without reassign or a doctor filter', async () => {
-    routes({ 'GET /doctors': () => json({ code: 'forbidden', message: 'Forbidden' }, 403) });
+  // Reception mounts this screen without `doctors.manage`; the list needs only
+  // `appointments.reassign`, so nothing platform-tier is asked for (#309).
+  it('asks for the doctors of the appointment being moved, and never for the platform roster', async () => {
+    const { requests } = routes();
     const user = userEvent.setup();
     renderPage();
 
-    const table = await screen.findByRole(
-      'table',
-      { name: /Appointments across every doctor/ },
-      LOAD,
-    );
-    expect(within(table).getByText('APT-10001')).toBeInTheDocument();
-    expect(screen.getByText('Reassignment is not available here')).toBeInTheDocument();
-    expect(screen.queryByLabelText('Filter by doctor')).not.toBeInTheDocument();
-    expect(screen.queryByText("Couldn't load this section")).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Actions for APT-10001' }));
-    expect(screen.getByRole('menuitem', { name: 'View detail' })).toBeInTheDocument();
-    expect(screen.queryByRole('menuitem', { name: 'Reassign' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
+    expect(requests.some((request) => request.path === CANDIDATES)).toBe(false);
+    await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    expect(await within(dialog).findAllByRole('radio')).toHaveLength(1);
+    expect(requests.filter((request) => request.path === CANDIDATES)).toHaveLength(1);
+    expect(requests.some((request) => request.path === '/doctors')).toBe(false);
   });
 
-  // With the roster refused the doctor filter is not on screen, so a
-  // `?doctor=` link (the doctor directory's "View appointments") must not
-  // narrow the table to rows the reader cannot see why are missing.
-  it('ignores a ?doctor= deep link when the roster is refused', async () => {
-    routes({ 'GET /doctors': () => json({ code: 'forbidden', message: 'Forbidden' }, 403) });
-    renderPage('/admin/appointments?doctor=doc-2');
+  it('says the times are this device’s when no hospital zone is known', async () => {
+    routes();
+    renderPage();
+    expect(
+      await screen.findByText(/shown in this device’s time zone/, undefined, LOAD),
+    ).toBeInTheDocument();
+  });
+
+  it('honours the wait a rate limit names when the list is refused', async () => {
+    routes({
+      [`GET ${CANDIDATES}`]: () =>
+        new Response(JSON.stringify({ code: 'rate_limited' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '42' },
+        }),
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
+    await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    expect(await within(dialog).findByText(/Try again in 42 seconds/)).toBeInTheDocument();
+  });
+
+  // A `?doctor=` link must not narrow the table to rows the reader cannot see
+  // why are missing: the filter only names doctors the book holds.
+  it('ignores a ?doctor= deep link to a doctor the filter cannot name', async () => {
+    routes();
+    renderPage('/admin/appointments?doctor=doc-9');
 
     const table = await screen.findByRole(
       'table',
@@ -381,7 +388,9 @@ describe('live appointment oversight', () => {
       LOAD,
     );
     expect(within(table).getByText('APT-10001')).toBeInTheDocument();
-    expect(screen.queryByText('No appointments match these filters.')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Filter by doctor' })).toHaveTextContent(
+      'All doctors',
+    );
   });
 });
 
@@ -402,7 +411,7 @@ async function openAction(user: ReturnType<typeof userEvent.setup>, action: stri
   await user.click(screen.getByRole('menuitem', { name: action }));
   if (action === 'Reassign') {
     const dialog = await screen.findByRole('dialog', undefined, LOAD);
-    await user.click(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ }));
+    await user.click(await within(dialog).findByRole('radio', { name: /Dr. Salma Ibrahim/ }));
     await user.type(within(dialog).getByLabelText('Why is this being moved?'), REASON);
     return dialog;
   }

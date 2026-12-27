@@ -1,4 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
+import { fetch as streamingFetch } from 'expo/fetch';
 
 import { ResponseContractError } from '@/schemas/envelope';
 import { isApiError, isTokenExpiryError } from '@/types/api';
@@ -7,6 +8,8 @@ import { ApiClient } from './client';
 import { normalizeHttpError, normalizeNetworkError, normalizeTimeoutError } from './errors';
 import { createQueryClient, shouldRetry } from './query-client';
 import { EndpointNotImplementedError, selectImplementation, unavailableService } from './seam';
+
+jest.mock('expo/fetch', () => ({ fetch: jest.fn() }));
 
 /**
  * Transport tests.
@@ -260,6 +263,71 @@ describe('ApiClient error normalisation', () => {
     const promise = new ApiClient(BASE).get('slow', { signal: controller.signal });
     controller.abort();
     await expect(promise).rejects.toMatchObject({ kind: 'cancelled' });
+  });
+
+  // Expo's `fetch` (the global one since SDK 58) resolves on the headers, and
+  // on Android a body whose connection dropped never settles.
+  describe('a body that never arrives', () => {
+    const never = () => new Promise<never>(() => undefined);
+    const headersOnly = (status: number) =>
+      ({
+        ok: status < 300,
+        status,
+        headers: new Headers(),
+        text: never,
+        json: never,
+      }) as unknown as Response;
+
+    it.each([200, 502])('times out after the headers of a %i', async (status) => {
+      stubFetch([headersOnly(status)]);
+      await expect(new ApiClient(BASE).get('slow', { timeoutMs: 5 })).rejects.toMatchObject({
+        kind: 'timeout',
+      });
+    });
+
+    it('still ends when the caller cancels', async () => {
+      stubFetch([headersOnly(200)]);
+      const controller = new AbortController();
+      const outcome = new ApiClient(BASE)
+        .get('slow', { signal: controller.signal })
+        .catch((error: unknown) => error);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      controller.abort();
+      await expect(outcome).resolves.toMatchObject({ kind: 'cancelled' });
+    });
+
+    it('releases every request that waits on a refresh', async () => {
+      const client = new ApiClient(BASE);
+      client.setAccessToken('old');
+      client.setRefreshHandler(() =>
+        client.post<string>('auth/refresh', {}, { timeoutMs: 5, skipRefresh: true }),
+      );
+      const lost = jest.fn();
+      client.setSessionLostHandler(lost);
+      stubFetch([json(401, GUARD_401), headersOnly(200)]);
+
+      await expect(client.get('me/appointments')).rejects.toMatchObject({ kind: 'timeout' });
+      expect(lost).not.toHaveBeenCalled();
+    });
+
+    it('times out a refused stream too', async () => {
+      (streamingFetch as unknown as jest.Mock).mockResolvedValueOnce(headersOnly(503));
+      await expect(
+        new ApiClient(BASE).openStream('me/ai/x/messages', {}, { connectTimeoutMs: 5 }),
+      ).rejects.toMatchObject({ kind: 'timeout' });
+    });
+  });
+
+  it('reports a connection lost part-way through the body as kind network', async () => {
+    stubFetch([
+      {
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        text: () => Promise.reject(new Error('connection lost')),
+      } as unknown as Response,
+    ]);
+    await expect(new ApiClient(BASE).get('thing')).rejects.toMatchObject({ kind: 'network' });
   });
 
   it('never sends a request whose signal was aborted before it started', async () => {

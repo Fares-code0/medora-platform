@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { AppProviders } from '@/app/providers';
 
@@ -108,6 +108,20 @@ async function changeAsApplied(first: string, next: string) {
   }
 }
 
+/**
+ * From here the debounce runs only when `elapse` says so, so "within 300 ms" is
+ * certain and not a matter of how fast the runner is.
+ */
+const holdTimers = () => vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+const elapse = () =>
+  act(() => {
+    vi.advanceTimersByTime(SETTLED_MS);
+  });
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeAll(() => {
   const proto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>;
   proto['showModal'] ??= function showModal(this: HTMLDialogElement) {
@@ -118,7 +132,7 @@ beforeAll(() => {
   };
 });
 
-describe.each(PAGES)('the search box on %s', (_name, Page) => {
+describe.each(PAGES)('the search box on %s', (name, Page) => {
   it('stays empty when it is cleared just as the search is applied', async () => {
     await renderPage(Page);
     await changeAsApplied('zzz', '');
@@ -162,4 +176,120 @@ describe.each(PAGES)('the search box on %s', (_name, Page) => {
     expect(box()).toHaveValue('');
     expect(applied()).toBe('');
   }, CASE_TIMEOUT);
+
+  it(
+    'applies a clear made before the debounce has seen a linked search',
+    async () => {
+      await renderPage(Page);
+      await settle();
+      holdTimers();
+
+      act(() => void navigate('/?q=bravo'));
+      expect(box()).toHaveValue('bravo');
+      act(() => type(''));
+      elapse();
+
+      expect(box()).toHaveValue('');
+      expect(applied()).toBe('');
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    'applies a clear made before the debounce has seen a search restored by Back',
+    async () => {
+      await renderPage(Page, '/?q=bravo');
+      act(() => void navigate('/'));
+      await settle();
+      holdTimers();
+
+      act(() => void navigate(-1));
+      expect(box()).toHaveValue('bravo');
+      act(() => type(''));
+      elapse();
+
+      expect(box()).toHaveValue('');
+      expect(applied()).toBe('');
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    'keeps the page number of a linked search',
+    async () => {
+      await renderPage(Page);
+      await settle();
+      holdTimers();
+
+      act(() => void navigate('/?q=bravo&page=2'));
+      elapse();
+
+      expect(search).toBe('?q=bravo&page=2');
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    'drops the search and the filters from the URL in one step, and Back restores them',
+    async () => {
+      await renderPage(Page, '/?q=zzzzzz&from=2026-01-01&category=lab&status=active');
+      const [clear] = await screen.findAllByRole('button', { name: CLEAR_ALL }, LOAD);
+      holdTimers();
+
+      fireEvent.click(clear!);
+      // Before any timer has run.
+      expect(applied()).toBe('');
+      expect(box()).toHaveValue('');
+      // Patients has no `from`; on notifications `status` is the view, which stays.
+      expect(new URLSearchParams(search).has(name === 'patients' ? 'status' : 'from')).toBe(false);
+      elapse();
+      expect(applied()).toBe('');
+
+      act(() => void navigate(-1));
+      elapse();
+      expect(box()).toHaveValue('zzzzzz');
+      expect(applied()).toBe('zzzzzz');
+    },
+    CASE_TIMEOUT,
+  );
+
+  it(
+    'does not apply an abandoned search over one that arrived by link',
+    async () => {
+      await renderPage(Page);
+      await settle();
+      holdTimers();
+
+      act(() => type('zzz'));
+      act(() => void navigate('/?q=bravo'));
+      elapse();
+
+      expect(box()).toHaveValue('bravo');
+      expect(applied()).toBe('bravo');
+    },
+    CASE_TIMEOUT,
+  );
+});
+
+describe('the search box on notifications', () => {
+  it(
+    'keeps the search when the tab is switched before it is applied',
+    async () => {
+      await renderPage(NotificationsPage);
+      await settle();
+      const [inbox, messages] = screen.getAllByRole('tab');
+      holdTimers();
+
+      act(() => type('zzz'));
+      fireEvent.click(messages!);
+      expect(new URLSearchParams(search).get('tab')).toBe('messages');
+      elapse();
+      expect(search).toBe('?tab=messages&q=zzz');
+
+      fireEvent.click(inbox!);
+      expect(box()).toHaveValue('zzz');
+      expect(applied()).toBe('zzz');
+    },
+    CASE_TIMEOUT,
+  );
 });

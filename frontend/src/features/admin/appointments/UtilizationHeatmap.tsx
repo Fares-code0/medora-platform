@@ -58,10 +58,13 @@ function intensityClasses(intensity: number): string {
 }
 export function UtilizationHeatmap({
   appointments,
+  timeZone,
 }: {
   appointments: readonly OversightAppointment[];
+  /** The hospital's zone, or `null` for this device's. */
+  timeZone: string | null;
 }) {
-  const { cells, peak, total } = buildHeatmap(appointments);
+  const { cells, peak, total } = buildHeatmap(appointments, timeZone);
 
   if (total < HEATMAP_MIN_APPOINTMENTS) {
     return (

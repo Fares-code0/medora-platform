@@ -122,80 +122,81 @@ export function ConversationListPane({
             const matches =
               bodyMatches?.get(conversation.id) ?? messageMatchCount(conversation, query.trim());
             return (
-              <a
-                key={conversation.id}
-                data-row
-                role="listitem"
-                href={routes.doctor.conversation(conversation.id)}
-                aria-current={active ? 'true' : undefined}
-                className={cn(
-                  'flex w-full items-start gap-2.5 rounded-surface p-2.5 text-start transition-colors duration-fast',
-                  active
-                    ? 'bg-primary-subtle shadow-[inset_2px_0_0_0_var(--color-primary)]'
-                    : 'hover:bg-surface-sunken',
-                )}
-              >
-                <Avatar
-                  name={conversationTitle(conversation, contacts)}
-                  size="sm"
-                  status={contact?.presence === 'online' ? 'online' : undefined}
-                  decorative
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <p
-                      className={cn(
-                        'min-w-0 flex-1 truncate text-body-sm text-text-primary',
-                        conversation.unreadCount > 0 ? 'font-semibold' : 'font-medium',
-                      )}
-                    >
-                      {conversationTitle(conversation, contacts)}
-                    </p>
-                    {conversation.pinned ? (
-                      <Pin
-                        aria-label="Pinned"
-                        className="h-3 w-3 shrink-0 text-text-tertiary"
-                        strokeWidth={2}
-                      />
-                    ) : null}
-                    {conversation.starred ? (
-                      <Star
-                        aria-label="Starred"
-                        className="h-3 w-3 shrink-0 fill-warning text-warning"
-                        strokeWidth={2}
-                      />
-                    ) : null}
-                    <span className="shrink-0 text-caption text-text-tertiary">
-                      {relativeDayLabel(conversation.lastActivityAt)}
-                    </span>
-                  </div>
-                  <div className="mt-0.5 flex items-center gap-1.5">
-                    <p
-                      className={cn(
-                        'min-w-0 flex-1 truncate text-caption',
-                        conversation.draft !== ''
-                          ? 'italic text-warning'
-                          : conversation.unreadCount > 0
-                            ? 'font-medium text-text-secondary'
-                            : 'text-text-tertiary',
-                      )}
-                    >
-                      {conversationPreview(conversation)}
-                    </p>
-                    {matches > 0 ? (
-                      <span className="shrink-0 rounded-pill bg-info-subtle px-1.5 text-caption font-medium text-info">
-                        {matches} match{matches === 1 ? '' : 'es'}
+              // The role is on a wrapper: on the anchor it would replace `link`.
+              <div key={conversation.id} role="listitem">
+                <a
+                  data-row
+                  href={routes.doctor.conversation(conversation.id)}
+                  aria-current={active ? 'true' : undefined}
+                  className={cn(
+                    'flex w-full items-start gap-2.5 rounded-surface p-2.5 text-start transition-colors duration-fast',
+                    active
+                      ? 'bg-primary-subtle shadow-[inset_2px_0_0_0_var(--color-primary)]'
+                      : 'hover:bg-surface-sunken',
+                  )}
+                >
+                  <Avatar
+                    name={conversationTitle(conversation, contacts)}
+                    size="sm"
+                    status={contact?.presence === 'online' ? 'online' : undefined}
+                    decorative
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p
+                        className={cn(
+                          'min-w-0 flex-1 truncate text-body-sm text-text-primary',
+                          conversation.unreadCount > 0 ? 'font-semibold' : 'font-medium',
+                        )}
+                      >
+                        {conversationTitle(conversation, contacts)}
+                      </p>
+                      {conversation.pinned ? (
+                        <Pin
+                          aria-label="Pinned"
+                          className="h-3 w-3 shrink-0 text-text-tertiary"
+                          strokeWidth={2}
+                        />
+                      ) : null}
+                      {conversation.starred ? (
+                        <Star
+                          aria-label="Starred"
+                          className="h-3 w-3 shrink-0 fill-warning text-warning"
+                          strokeWidth={2}
+                        />
+                      ) : null}
+                      <span className="shrink-0 text-caption text-text-tertiary">
+                        {relativeDayLabel(conversation.lastActivityAt)}
                       </span>
-                    ) : null}
-                    {conversation.unreadCount > 0 ? (
-                      <CountBadge
-                        count={conversation.unreadCount}
-                        aria-label={`${String(conversation.unreadCount)} unread messages`}
-                      />
-                    ) : null}
+                    </div>
+                    <div className="mt-0.5 flex items-center gap-1.5">
+                      <p
+                        className={cn(
+                          'min-w-0 flex-1 truncate text-caption',
+                          conversation.draft !== ''
+                            ? 'italic text-warning'
+                            : conversation.unreadCount > 0
+                              ? 'font-medium text-text-secondary'
+                              : 'text-text-tertiary',
+                        )}
+                      >
+                        {conversationPreview(conversation)}
+                      </p>
+                      {matches > 0 ? (
+                        <span className="shrink-0 rounded-pill bg-info-subtle px-1.5 text-caption font-medium text-info">
+                          {matches} match{matches === 1 ? '' : 'es'}
+                        </span>
+                      ) : null}
+                      {conversation.unreadCount > 0 ? (
+                        <CountBadge
+                          count={conversation.unreadCount}
+                          aria-label={`${String(conversation.unreadCount)} unread messages`}
+                        />
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-              </a>
+                </a>
+              </div>
             );
           })}
         </div>

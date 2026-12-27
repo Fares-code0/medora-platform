@@ -1,4 +1,4 @@
-import type { MessageKey } from '@/i18n';
+import type { MessageKey, TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 /**
@@ -40,6 +40,13 @@ export function refusalKey(error: unknown): MessageKey {
     case 'server':
       return 'hospitalAdmin.error.server';
   }
+}
+
+/** `refusalKey` as a sentence; a 429 says how long the server asked to wait. */
+export function refusalText(error: unknown, t: TranslateFn): string {
+  return isApiError(error) && error.kind === 'rate_limited' && error.retryAfterSeconds > 0
+    ? t('admin.refusal.rateLimited', { seconds: error.retryAfterSeconds })
+    : t(refusalKey(error));
 }
 
 /** Whether retrying the same request could succeed (not for a refusal). */
