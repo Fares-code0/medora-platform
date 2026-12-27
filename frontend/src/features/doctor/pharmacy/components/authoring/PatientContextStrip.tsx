@@ -26,8 +26,12 @@ import type { PrescriptionPatientSnapshot } from '../../model/types';
  * is not evidence for it.
  *
  * **Neither are allergies the draft's copy (#439).** They are read from the
- * record, and "No known allergies" is said only once that read has answered.
+ * record, and an empty list is reported only once that read has answered.
  * Until then, or when it fails, the allergies already known still show.
+ *
+ * **An empty list is this hospital's, not "none known".** The safety screen
+ * also reads legacy allergies whose hospital is unknown, which the chart
+ * leaves out on purpose, so it can refuse for one this list does not hold.
  */
 
 export type CurrentMedicationsState =
@@ -104,7 +108,7 @@ function RecordedAllergies({ state }: { state: RecordedAllergiesState }) {
         </div>
       ) : state.status === 'success' ? (
         <div className="flex flex-wrap gap-1.5">
-          <StatusBadge status="normal" label="No known allergies" />
+          <StatusBadge status="normal" label={t('rx.allergies.none')} />
         </div>
       ) : null}
       {state.status === 'pending' ? (

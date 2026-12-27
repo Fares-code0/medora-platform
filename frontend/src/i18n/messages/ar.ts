@@ -1543,7 +1543,8 @@ export const ar: Messages = {
   'rx.refill.pending': 'إعادة الصرف قيد الانتظار',
   'rx.warning.interaction': 'تداخل دوائي',
   'rx.warning.allergy': 'تعارض مع حساسية المريض',
-  'rx.allergies.checking': 'جارٍ التحقق من السجل…',
+  'rx.allergies.none': 'لا توجد حساسية مسجَّلة في هذا المستشفى',
+  'rx.allergies.checking': 'جارٍ التحقق من سجل المريض…',
   'rx.allergies.failed': 'تعذّر تحميل بيانات الحساسية الحالية.',
   'rx.allergies.failedMayBeOld':
     'تعذّر تحميل بيانات الحساسية الحالية. قد تكون هذه القائمة غير محدَّثة.',

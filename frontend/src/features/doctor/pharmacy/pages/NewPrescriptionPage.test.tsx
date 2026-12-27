@@ -502,7 +502,7 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
 
   const allergyStrip = () => within(screen.getByRole('region', { name: 'Recorded allergies' }));
 
-  it('the patient panel shows the allergy that caused the refusal, never "No known allergies"', async () => {
+  it('the patient panel shows the allergy that caused the refusal, never that there are none', async () => {
     const record = vi
       .spyOn(prescriptionService, 'listRecordedAllergies')
       .mockResolvedValue({ allergies: [], hasSevereAllergy: false });
@@ -518,16 +518,16 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
     // The directory behind the patient picker is read again too.
     expect(directory).toHaveBeenCalledTimes(2);
     // While the new screen runs, the old answer is no longer stated as fact.
-    expect(allergyStrip().queryByText('No known allergies')).not.toBeInTheDocument();
-    expect(allergyStrip().getByText('Checking the record…')).toBeInTheDocument();
+    expect(allergyStrip().queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+    expect(allergyStrip().getByText('Checking the patient’s record…')).toBeInTheDocument();
 
     answer([ALLERGY]);
     expect(await allergyStrip().findByText('Penicillin')).toBeInTheDocument();
-    expect(allergyStrip().queryByText('No known allergies')).not.toBeInTheDocument();
+    expect(allergyStrip().queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
     expect(screen.getByText(/Allergy conflict \(test\)/)).toBeInTheDocument();
   }, 20_000);
 
-  it('a panel read that fails after the refusal says so, never "No known allergies"', async () => {
+  it('a panel read that fails after the refusal says so, never that there are none', async () => {
     const record = vi
       .spyOn(prescriptionService, 'listRecordedAllergies')
       .mockResolvedValue({ allergies: [], hasSevereAllergy: false });
@@ -541,7 +541,7 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
     expect(await allergyStrip().findByRole('alert', undefined, CHECK_TIMEOUT)).toHaveTextContent(
       'Couldn’t load the current allergies.',
     );
-    expect(allergyStrip().queryByText('No known allergies')).not.toBeInTheDocument();
+    expect(allergyStrip().queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
   }, 20_000);
 
   it('withdraws the clear result and signing while the new screen is running', async () => {

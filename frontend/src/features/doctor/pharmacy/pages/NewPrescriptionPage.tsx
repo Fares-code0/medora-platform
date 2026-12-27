@@ -275,7 +275,7 @@ function AuthoringFlow({
   /*
    * The strip's allergies, read from the record again after every safety
    * result. While a screen runs or a read is in flight they are unconfirmed,
-   * so "No known allergies" never stands beside a newer finding (#439). The
+   * so an empty list never stands beside a newer finding (#439). The
    * last answer is kept, so a failed read never hides an allergy it showed.
    */
   const [screenId, setScreenId] = useState<string | null>(null);
