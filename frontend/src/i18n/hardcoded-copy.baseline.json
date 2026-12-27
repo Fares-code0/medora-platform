@@ -251,7 +251,7 @@
   "features/doctor/pharmacy/components/PrescriptionCardList.tsx": 7,
   "features/doctor/pharmacy/components/PrescriptionRowActions.tsx": 10,
   "features/doctor/pharmacy/hooks/usePrescriptionAuthoring.ts": 1,
-  "features/doctor/pharmacy/hooks/usePrescriptionLifecycle.ts": 8,
+  "features/doctor/pharmacy/hooks/usePrescriptionLifecycle.ts": 7,
   "features/doctor/pharmacy/model/authoring.ts": 23,
   "features/doctor/pharmacy/model/filters.ts": 9,
   "features/doctor/pharmacy/model/safety-check.ts": 6,
