@@ -160,18 +160,18 @@ The budgets say whether a run was fast enough; a slow runner misses them too. So
 profile the nightly runs a fixed older commit and the current one **on the same runner, in turn**,
 and reports how their p95 compare.
 
-**It is report-only.** A slowdown of 20% or more, or a comparison that is not valid, shows a warning
+**It is report-only.** A slowdown of 20% or more, or a comparison without a conclusion, shows a warning
 and the run stays as the budgets left it. Making the 20% rule fail a run needs the acceptance criteria
 of the pull request that added it, and the owner's explicit approval. A failed **security check** on
 either version does fail the run.
 
-| Budgets | Comparison  | Meaning                                     |
-| ------- | ----------- | ------------------------------------------- |
-| Met     | No slowdown | Healthy                                     |
-| Met     | Slowdown    | Medora got slower                           |
-| Missed  | Slowdown    | Medora probably got slower                  |
-| Missed  | No slowdown | No large slowdown found: look at the runner |
-| Any     | Not valid   | No conclusion; the summary gives the reason |
+| Budgets | Comparison    | Meaning                                                    |
+| ------- | ------------- | ---------------------------------------------------------- |
+| Met     | No slowdown   | Healthy                                                    |
+| Met     | Slowdown      | Medora got slower                                          |
+| Missed  | Slowdown      | Medora probably got slower                                 |
+| Missed  | No slowdown   | No large slowdown found: look at the runner                |
+| Any     | No conclusion | **Not a pass.** Too many unusable pairs; the summary lists |
 
 **The baseline** is the full commit SHA in [`compare/baseline.json`](compare/baseline.json). Nothing
 updates it: small slowdowns would each become the new normal. It changes only in an approved pull
@@ -199,10 +199,22 @@ the check for that.
 **The result** per metric (general reads, badge count) is the **median** of the 8 ratios of p95,
 current / baseline, so a pair in which the runner stalled during one run cannot decide it. The second
 smallest and second largest ratio give a 93% interval. The verdict takes the worse of the two metrics:
-from 1.10 a warning, from 1.20 a slowdown. A run with requests that were never sent, 1% or more
-failures, a missing pair or an unexpected request count is not valid, and is never repeated until it
-passes.
+from 1.10 a warning, from 1.20 a slowdown.
+
+**A pair is unusable** if in either run requests were never sent, 1% or more failed, the request count
+is unexpected, or k6 gave no result. All 8 pairs are always measured, none is repeated, and every
+unusable one is listed. None is dropped either, because a slower Medora may be what spoiled it: the
+result is calculated as if the current version had been infinitely fast in those pairs, and again as if
+infinitely slow. If the two differ, there is **no conclusion**. With 4 or more unusable pairs there
+never is one. A usable pair whose ratio is 1.5 times away from the median is listed as disturbed, and
+counts like the others.
+
+**A slow runner or a slower Medora?** When a budget is missed, the summary also shows the badge p95 of
+the baseline in the comparison. In 32 runs up to 2026-12-27 it was 10 to 14 ms where the 50 ms badge
+budget was met and 17 to 26 ms where it was missed: slow machines, not a slower version. The number is
+for information only, and the run stays failed.
 
 **Validating the method.** A manual run takes `comparison`: `self` (this commit against itself; must
 find nothing), `self-slowed` (every response of one side 40% slower, `compare/slow-down.ts`; must be
-found) and `self-busy` (two CPU-bound loops beside both; must find nothing).
+found) and `self-busy` (two CPU-bound loops beside both; must find nothing). A false _warning_ is possible:
+one in 19 same-version runs, at ×1.144.

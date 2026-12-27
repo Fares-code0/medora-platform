@@ -13,7 +13,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { judge, order, PAIRS, problemsOf, type Run, type Side, type Verdict } from './verdict';
+import { judge, median, order, PAIRS, problemsOf, type Run, type Side } from './verdict';
 
 const PORTS: Readonly<Record<Side, number>> = { baseline: 3201, current: 3202 };
 const RESULTS = resolve(process.env['COMPARE_DIR'] ?? 'perf/results/comparison');
@@ -43,8 +43,7 @@ function measure(pair: number, side: Side): Run {
     { stdio: ['ignore', 'ignore', 'inherit'] },
   );
   // 99 is a breached error-rate threshold: the summary exists and says which.
-  if (k6.status !== 0 && k6.status !== 99)
-    throw new Error(`k6 exited with ${String(k6.status)} (pair ${String(pair)}, ${side})`);
+  if (k6.status !== 0 && k6.status !== 99) throw new Error(`k6 exited with ${String(k6.status)}`);
   const { metrics } = JSON.parse(
     readFileSync(resolve(out, 'summary-compare.json'), 'utf8'),
   ) as K6Summary;
@@ -64,20 +63,34 @@ function measure(pair: number, side: Side): Run {
   };
 }
 
+/** A run without a result is recorded as one, and the comparison goes on. */
+function attempt(pair: number, side: Side): Run {
+  try {
+    return measure(pair, side);
+  } catch (error) {
+    const nothing = Number.NaN;
+    return {
+      ...{ pair, side, p95: { read: nothing, badge: nothing } },
+      ...{ requests: nothing, failedRate: nothing, dropped: nothing },
+      error: error instanceof Error ? error.message : String(error),
+    };
+  }
+}
+
 function pairs(): void {
   mkdirSync(RESULTS, { recursive: true });
   const runs: Run[] = [];
   for (let pair = 1; pair <= PAIRS; pair += 1) {
     for (const side of order(pair)) {
-      const run = measure(pair, side);
+      const run = attempt(pair, side);
       runs.push(run);
       writeFileSync(RUNS, JSON.stringify(runs, null, 2));
       console.info(
         `pair ${String(pair)} ${side.padEnd(8)} read p95 ${run.p95.read.toFixed(1)} ms, badge p95 ${run.p95.badge.toFixed(1)} ms, ${String(run.requests)} requests`,
       );
-      // An unusable run is never repeated: the comparison stops, not valid.
-      const problems = problemsOf(run);
-      if (problems.length > 0) throw new Error(problems.join('; '));
+      // An unusable run is never repeated, and does not stop the others.
+      for (const problem of problemsOf(run))
+        console.info(`pair ${String(pair)} is unusable: ${problem}`);
     }
   }
 }
@@ -88,49 +101,75 @@ const MEANING = {
   slowdown: '20% or more slower than the baseline: Medora probably got slower',
 } as const;
 
+const factor = (ratio: number) =>
+  ratio === 0 || !Number.isFinite(ratio) ? 'no limit' : `×${ratio.toFixed(3)}`;
+const between = (a: number, b: number) => (a === b ? factor(a) : `${factor(a)} to ${factor(b)}`);
+const ms = (value: number | null) =>
+  value !== null && Number.isFinite(value) ? value.toFixed(1) : '–';
+const count = (value: number | null) => (value === null ? '–' : String(value));
+
 function report(): void {
   const runs = existsSync(RUNS) ? (JSON.parse(readFileSync(RUNS, 'utf8')) as Run[]) : [];
-  const verdict: Verdict = judge(runs);
+  const { level, metrics, unusable, disturbed } = judge(runs);
   const mode = process.env['COMPARE_MODE'] ?? 'baseline';
-  const budgets = process.env['LOAD_OUTCOME'] === 'success' ? 'met' : 'NOT met';
+  const met = process.env['LOAD_OUTCOME'] === 'success';
   const lines = [
     '## Comparison with the baseline (report-only)',
     '',
     `Baseline \`${process.env['BASELINE_SHA'] ?? '?'}\`, current \`${process.env['CURRENT_SHA'] ?? '?'}\`.` +
       (mode === 'baseline' ? '' : ` **Validation mode: \`${mode}\`.**`),
     '',
-    `- Existing limits (full load, enforced separately): **${budgets}**`,
+    `- Existing limits (full load, enforced separately): **${met ? 'met' : 'NOT met'}**`,
   ];
-  if (!verdict.valid) {
-    lines.push('- Comparison: **NOT VALID**, no conclusion', '');
-    for (const problem of verdict.problems.slice(0, 10)) lines.push(`  - ${problem}`);
-    console.error(
-      `::warning title=Performance comparison::Not valid: ${verdict.problems[0] ?? ''}`,
-    );
-  } else {
+  const reference = runs
+    .filter((run) => run.side === 'baseline' && problemsOf(run).length === 0)
+    .map((run) => run.p95.badge);
+  if (!met && reference.length > 0)
     lines.push(
-      `- Comparison: **${verdict.level.toUpperCase()}** (${MEANING[verdict.level]})`,
-      '',
-      '| p95 | Current / baseline (median of the pairs) | 93% interval |',
-      '|---|---:|---:|',
-      ...verdict.metrics.map(
-        (m) =>
-          `| ${m.metric === 'read' ? 'General reads' : 'Badge count'} | ×${m.ratio.toFixed(3)} | ×${m.low.toFixed(3)} to ×${m.high.toFixed(3)} |`,
-      ),
+      `  - Badge p95 of the baseline on this machine: **${median(reference).toFixed(1)} ms** (median of ${String(reference.length)} runs). For information only: it excuses nothing. See perf/README.md.`,
     );
-    if (verdict.level !== 'no slowdown')
-      console.error(`::warning title=Performance comparison::${MEANING[verdict.level]}`);
-  }
+  lines.push(
+    level === null
+      ? '- Comparison: **NO CONCLUSION**. This is not a pass: the unusable pairs could change the result'
+      : `- Comparison: **${level.toUpperCase()}** (${MEANING[level]})`,
+    `- Usable pairs: **${String(PAIRS - unusable.length)} of ${String(PAIRS)}**`,
+  );
+  for (const { pair, reasons } of unusable)
+    lines.push(`  - pair ${String(pair)} is unusable: ${reasons.join('; ')}`);
+  for (const { pair, reasons } of disturbed)
+    lines.push(`  - pair ${String(pair)} was disturbed, and is counted: ${reasons.join('; ')}`);
+  lines.push(
+    '',
+    '| p95 | Current / baseline (median of the pairs) | 93% interval |',
+    '|---|---:|---:|',
+    ...metrics.map(
+      (m) =>
+        `| ${m.metric === 'read' ? 'General reads' : 'Badge count'} | ${between(m.fast, m.slow)} | ${between(m.low, m.high)} |`,
+    ),
+  );
+  if (unusable.length > 0)
+    lines.push('', 'The ranges allow for any result in the unusable pairs, however fast or slow.');
+
+  const bad = `${String(unusable.length)} of ${String(PAIRS)} pairs unusable`;
+  const warnings = [
+    ...(level === null ? [`No conclusion: ${bad}`] : unusable.length > 0 ? [bad] : []),
+    ...(level === null || level === 'no slowdown' ? [] : [MEANING[level]]),
+  ];
+  if (warnings.length > 0)
+    console.error(`::warning title=Performance comparison::${warnings.join('; ')}`);
   if (runs.length > 0) {
     lines.push('', '| Pair | Version | Reads p95 (ms) | Badge p95 (ms) | Requests |');
     lines.push('|---:|---|---:|---:|---:|');
     for (const run of runs)
       lines.push(
-        `| ${String(run.pair)} | ${run.side} | ${run.p95.read.toFixed(1)} | ${run.p95.badge.toFixed(1)} | ${String(run.requests)} |`,
+        `| ${String(run.pair)} | ${run.side} | ${ms(run.p95.read)} | ${ms(run.p95.badge)} | ${count(run.requests)} |`,
       );
   }
   mkdirSync(RESULTS, { recursive: true });
-  writeFileSync(resolve(RESULTS, 'verdict.json'), JSON.stringify({ mode, ...verdict }, null, 2));
+  writeFileSync(
+    resolve(RESULTS, 'verdict.json'),
+    JSON.stringify({ mode, level, metrics, unusable, disturbed }, null, 2),
+  );
   console.info(lines.join('\n'));
 }
 
