@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppProviders } from '@/app/providers';
+import { patientDirectory } from '@/features/shared-domain/patient-identity';
 import { expectSoundHeadingOutline } from '@/test/heading-outline';
 
 import { __resetPharmacyStore } from '../mock/mock-prescription-service';
@@ -497,6 +498,50 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
     expectNoClearResultAndNoSigning();
     expect(check).toHaveBeenCalledTimes(2);
     expect(sign).toHaveBeenCalledTimes(1);
+  }, 20_000);
+
+  const allergyStrip = () => within(screen.getByRole('region', { name: 'Recorded allergies' }));
+
+  it('the patient panel shows the allergy that caused the refusal, never "No known allergies"', async () => {
+    const record = vi
+      .spyOn(prescriptionService, 'listRecordedAllergies')
+      .mockResolvedValue({ allergies: [], hasSevereAllergy: false });
+    const directory = vi.spyOn(patientDirectory, 'listPatients');
+    let answer: (warnings: readonly AuthoringSafetyWarning[]) => void = () => undefined;
+    await signAndBeRefused('allergy_conflict', () => {
+      record.mockResolvedValue({ allergies: ['Penicillin'], hasSevereAllergy: true });
+      return new Promise((resolve) => {
+        answer = resolve;
+      });
+    });
+
+    // The directory behind the patient picker is read again too.
+    expect(directory).toHaveBeenCalledTimes(2);
+    // While the new screen runs, the old answer is no longer stated as fact.
+    expect(allergyStrip().queryByText('No known allergies')).not.toBeInTheDocument();
+    expect(allergyStrip().getByText('Checking the record…')).toBeInTheDocument();
+
+    answer([ALLERGY]);
+    expect(await allergyStrip().findByText('Penicillin')).toBeInTheDocument();
+    expect(allergyStrip().queryByText('No known allergies')).not.toBeInTheDocument();
+    expect(screen.getByText(/Allergy conflict \(test\)/)).toBeInTheDocument();
+  }, 20_000);
+
+  it('a panel read that fails after the refusal says so, never "No known allergies"', async () => {
+    const record = vi
+      .spyOn(prescriptionService, 'listRecordedAllergies')
+      .mockResolvedValue({ allergies: [], hasSevereAllergy: false });
+    await signAndBeRefused('allergy_conflict', () => {
+      record.mockRejectedValue(
+        Object.assign(new Error('API error: server'), { kind: 'server', detail: 'down' }),
+      );
+      return Promise.resolve([ALLERGY]);
+    });
+
+    expect(await allergyStrip().findByRole('alert', undefined, CHECK_TIMEOUT)).toHaveTextContent(
+      'Couldn’t load the current allergies.',
+    );
+    expect(allergyStrip().queryByText('No known allergies')).not.toBeInTheDocument();
   }, 20_000);
 
   it('withdraws the clear result and signing while the new screen is running', async () => {

@@ -20,6 +20,7 @@ import {
   useFormularyQuery,
   usePrescriptionDraftsQuery,
   usePrescriptionsQuery,
+  useRecordedAllergiesQuery,
 } from '../api/usePrescriptionsQuery';
 import { AuthoringStepper } from '../components/authoring/AuthoringStepper';
 import { DosageStep } from '../components/authoring/DosageStep';
@@ -27,6 +28,7 @@ import { MedicationStep } from '../components/authoring/MedicationStep';
 import {
   PatientContextStrip,
   type CurrentMedicationsState,
+  type RecordedAllergiesState,
 } from '../components/authoring/PatientContextStrip';
 import { PatientStep } from '../components/authoring/PatientStep';
 import { ReviewStep } from '../components/authoring/ReviewStep';
@@ -42,7 +44,10 @@ import {
   type PrescriptionDraft,
 } from '../model/authoring';
 import type { Formulary } from '../model/catalogue';
-import { CURRENT_PRESCRIPTION_STATUSES } from '../model/prescription-service';
+import {
+  CURRENT_PRESCRIPTION_STATUSES,
+  type AllergiesOnRecord,
+} from '../model/prescription-service';
 import {
   isCompleted,
   isSafetyRefusal,
@@ -264,6 +269,33 @@ function AuthoringFlow({
   }, [flow]);
 
   const selectedPatientId = flow.draft.patient?.id ?? null;
+
+  /*
+   * The strip's allergies, read from the record again after every safety
+   * result. While a screen runs or a read is in flight they are unconfirmed,
+   * so "No known allergies" never stands beside a newer finding (#439). The
+   * last answer is kept, so a failed read never hides an allergy it showed.
+   */
+  const [screenId, setScreenId] = useState<string | null>(null);
+  if (flow.verdict !== null && flow.verdict.id !== screenId) setScreenId(flow.verdict.id);
+  const allergiesQuery = useRecordedAllergiesQuery(selectedPatientId, screenId);
+  const [lastRead, setLastRead] = useState<{
+    readonly patientId: string | null;
+    readonly onRecord: AllergiesOnRecord;
+  } | null>(null);
+  if (allergiesQuery.data !== undefined && allergiesQuery.data !== lastRead?.onRecord) {
+    setLastRead({ patientId: selectedPatientId, onRecord: allergiesQuery.data });
+  }
+  const recordedAllergiesFor = (patient: PrescriptionPatientSnapshot): RecordedAllergiesState => {
+    const lastKnown = lastRead?.patientId === patient.id ? lastRead.onRecord : patient;
+    if (flow.safetyPhase === 'running' || allergiesQuery.isFetching) {
+      return { status: 'pending', lastKnown };
+    }
+    if (allergiesQuery.isSuccess) return { status: 'success', onRecord: allergiesQuery.data };
+    return allergiesQuery.isError
+      ? { status: 'error', lastKnown, retry: () => void allergiesQuery.refetch() }
+      : { status: 'pending', lastKnown };
+  };
   useEffect(() => {
     setPatientId(selectedPatientId);
   }, [selectedPatientId]);
@@ -526,6 +558,7 @@ function AuthoringFlow({
               ) : (
                 <PatientContextStrip
                   patient={flow.draft.patient}
+                  recordedAllergies={recordedAllergiesFor(flow.draft.patient)}
                   currentMedications={currentMedicationsState}
                 />
               )}
