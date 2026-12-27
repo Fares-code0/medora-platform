@@ -204,6 +204,7 @@ export function SafetyScreen(props: SafetyScreenProps) {
               <Alert variant="success" title="No safety warnings">
                 No allergy conflict, interaction, or duplicate therapy was found against the
                 allergies and active medications in this hospital&apos;s record of the patient.
+                Allergies written only in a visit record are not part of this check.
               </Alert>
             ) : (
               <Stack gap={3}>

@@ -173,6 +173,20 @@ export const SAFETY_WARNING_KIND_META: Record<
   dosage: { label: 'Dosage alert', labelKey: 'rx.warning.dosage', icon: CircleAlert },
 };
 
+/**
+ * The label for one warning. An allergy finding of `info` severity is not a
+ * conflict: it lists recorded allergies the server could not match to the
+ * drug. A real match is never `info`.
+ */
+export function warningKindLabelKey(warning: {
+  readonly kind: SafetyWarningKind;
+  readonly severity: SafetyWarningSeverity;
+}): MessageKey {
+  return warning.kind === 'allergy' && warning.severity === 'info'
+    ? 'rx.warning.allergyUnmatched'
+    : SAFETY_WARNING_KIND_META[warning.kind].labelKey;
+}
+
 /** Severity → P8 vocabulary (badges) and Alert variant (banners). */
 export const SAFETY_WARNING_SEVERITY_META: Record<
   SafetyWarningSeverity,

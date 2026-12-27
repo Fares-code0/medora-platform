@@ -55,4 +55,41 @@ describe('SafetyScreen provenance', () => {
       screen.getByText(/active medications in this hospital's record of the patient/i),
     ).toBeInTheDocument();
   });
+
+  it('says that visit-record allergies are not part of a clean result', () => {
+    renderScreen(CLEAN, 'settled');
+
+    expect(
+      screen.getByText(/written only in a visit record are not part of this check/i),
+    ).toBeInTheDocument();
+  });
+
+  it('never calls the screen clear when a recorded allergy was not matched', () => {
+    renderScreen(
+      {
+        ...CLEAN,
+        warnings: [
+          {
+            id: 'safety-allergy-unmatched',
+            kind: 'allergy',
+            severity: 'info',
+            title: 'Recorded allergies not matched to this medication — check them yourself',
+            detail: 'This is not a clear result.',
+            against: ['Recorded allergy: بنسلين'],
+            blocking: false,
+            source: 'clinical-service',
+          },
+        ],
+      },
+      'settled',
+    );
+
+    expect(screen.queryByText('No safety warnings')).not.toBeInTheDocument();
+    expect(screen.queryByText(/no warnings/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/بنسلين/)).toBeInTheDocument();
+    // Not a conflict: nothing matched.
+    expect(screen.getByText('Allergies to check')).toBeInTheDocument();
+    expect(screen.queryByText('Allergy conflict')).not.toBeInTheDocument();
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+  });
 });

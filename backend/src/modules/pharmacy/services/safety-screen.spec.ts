@@ -59,6 +59,9 @@ function medication(overrides: Partial<CurrentMedication> = {}): CurrentMedicati
   };
 }
 
+/** What stands in for a clear result when an allergy could not be matched. */
+const UNMATCHED = { id: 'safety-allergy-unmatched', kind: 'allergy', severity: 'info', blocking: false };
+
 describe('a clear prescription', () => {
   it('returns no warnings and does not block', () => {
     const result = screenPrescription(subject());
@@ -161,7 +164,7 @@ describe('rule 1 — allergy', () => {
       subject({ allergies: [{ allergen: 'Sulfa', severity: 'severe' }] }),
     );
 
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toMatchObject([UNMATCHED]);
     expect(result.blocking).toBe(false);
   });
 
@@ -175,7 +178,8 @@ describe('rule 1 — allergy', () => {
       }),
     );
 
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toMatchObject([UNMATCHED]);
+    expect(result.blocking).toBe(false);
   });
 
   it('reports every matching allergen when more than one matches', () => {
@@ -201,7 +205,7 @@ describe('rule 1 — allergy', () => {
       subject({ allergyClass: null, allergies: [{ allergen: 'Iodine', severity: 'mild' }] }),
     );
 
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toMatchObject([UNMATCHED]);
   });
 
   it('ignores a blank allergy class rather than matching a blank allergen', () => {
@@ -214,7 +218,8 @@ describe('rule 1 — allergy', () => {
       }),
     );
 
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toMatchObject([UNMATCHED]);
+    expect(result.blocking).toBe(false);
   });
 });
 
@@ -772,5 +777,65 @@ describe('H2 — a legacy row is screened like any other, and marked where it is
     // Every other case compares against the constant, so a change to the
     // constant itself would pass them all.
     expect(LEGACY_MARK).toBe('legacy record, source hospital unknown');
+  });
+});
+
+describe('a recorded allergy that was not matched is never a clear result', () => {
+  // No rule says these mean Penicillin, and none is guessed: the prescriber
+  // is told they were not matched. Which of them should count as a match is a
+  // clinical decision.
+  it.each([
+    ['another form of the word', 'Penicillins'],
+    ['Arabic', 'بنسلين'],
+    ['a brand of the same class', 'Augmentin'],
+    ['a sentence', 'Allergic to penicillin'],
+    ['a misspelling', 'Penicilin'],
+    ['a generic of the same class', 'Ampicillin'],
+    ['an allergy to something else', 'Latex'],
+  ])('%s', (_what, allergen) => {
+    const result = screenPrescription(subject({ allergies: [{ allergen, severity: 'severe' }] }));
+
+    expect(result.warnings).toMatchObject([
+      { ...UNMATCHED, against: [`Recorded allergy: ${allergen}`] },
+    ]);
+    expect(result.warnings[0]?.detail).toContain('this is not a clear result');
+    expect(result.blocking).toBe(false);
+    expect(warningsNeedingAcknowledgment(result.warnings)).toEqual([]);
+  });
+
+  it('stands beside a real match without changing it, and lists only the others', () => {
+    const { warnings, blocking } = screenPrescription(
+      subject({
+        allergies: [
+          { allergen: 'Penicillin', severity: 'mild' },
+          { allergen: 'Latex', severity: 'mild' },
+        ],
+      }),
+    );
+
+    expect(blocking).toBe(true);
+    expect(warnings).toMatchObject([
+      { title: 'Allergy conflict — Penicillin', severity: 'warning', blocking: true },
+      { ...UNMATCHED, against: ['Recorded allergy: Latex'] },
+    ]);
+  });
+
+  it('counts a legacy allergy without naming it', () => {
+    const { warnings } = screenPrescription(
+      subject({
+        allergies: [
+          { allergen: 'Latex', severity: 'mild' },
+          { allergen: 'Sulfa', severity: 'severe', legacy: true },
+        ],
+      }),
+    );
+
+    expect(warnings).toMatchObject([
+      {
+        ...UNMATCHED,
+        against: ['Recorded allergy: Latex', `1 more: ${LEGACY_MARK}, not named here`],
+      },
+    ]);
+    expect(JSON.stringify(warnings)).not.toContain('Sulfa');
   });
 });

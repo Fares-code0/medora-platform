@@ -270,7 +270,11 @@ describe('RM M13.2 verify — penicillin-allergic patient + Amoxil', () => {
     const view = dataOf<SafetyCheckView>(await check(doctor.token, patientId, eltroxinId));
 
     expect(view.blocking).toBe(false);
-    expect(view.warnings).toEqual([]);
+    // Nothing matched, so nothing blocks. The allergy is still shown.
+    expect(view.warnings).toMatchObject([
+      { kind: 'allergy', severity: 'info', blocking: false, against: ['Recorded allergy: Penicillin'] },
+    ]);
+    expect(view.requiresAcknowledgment).toEqual([]);
   });
 });
 
@@ -614,5 +618,18 @@ describe('legacy clinical records in the safety screen (H2)', () => {
       .set('Authorization', `Bearer ${doctor.token}`);
     expect(list.status).toBe(200);
     expect(JSON.stringify(list.body)).not.toContain('Sulfa');
+  });
+
+  it('says that an unmatched legacy allergy exists, without naming it', async () => {
+    const doctor = await seedDoctor('h2-unmatched');
+    const patientId = await seedPatient(doctor.token);
+    await legacyAllergy(patientId, 'Sulfa');
+
+    const response = await check(doctor.token, patientId, amoxilId);
+    expect(dataOf<SafetyCheckView>(response).warnings).toMatchObject([
+      { kind: 'allergy', severity: 'info', blocking: false, against: [`1 more: ${LEGACY}, not named here`] },
+    ]);
+    expect(JSON.stringify(response.body)).not.toContain('Sulfa');
+    expect(await legacyReads(patientId)).toHaveLength(1);
   });
 });
