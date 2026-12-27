@@ -17,6 +17,7 @@ import {
   registrationBody,
   testEmail,
 } from './support/auth-app';
+import { runtimeRoleRequired } from './support/runtime-role';
 
 /**
  * G-3 (database readiness audit, 2026-12-16): the doctor's patient list
@@ -38,19 +39,42 @@ const PATIENTS = '/api/v1/patients';
 const PASSWORD = 'Medora123!';
 const TAG = `G3${randomUUID().replaceAll('-', '').slice(0, 6)}`;
 const CLONES = 3000;
-/** The page of rows, the total, and two for the rows' own details. */
-const STATEMENTS = 4;
 /**
- * Healthy: up to 5,628 pages (8 KB each) over 40 runs. With statistics from
- * before the load: 39,000 to 59,000 (#396).
+ * Two separate limits on the database's work (#396, owner decision
+ * 2026-12-27), counted in 8 KB pages because pages do not depend on how busy
+ * the machine is. They detect a regression; they do not make the list fast.
+ * The cost still grows with the caseload.
+ *
+ * 1. The list queries alone, without Row-Level Security, in both CI jobs: the
+ *    page of rows, the total, and two for the rows' own details. Healthy: up
+ *    to 5,628 pages over 40 runs. With statistics from before the load:
+ *    39,000 to 59,000.
  */
+const STATEMENTS = 4;
 const MAX_PAGES = 10_000;
+/**
+ * 2. The whole request as production runs it: the restricted role, Row-Level
+ *    Security and the signed context. Most in healthy runs / least with
+ *    statistics from before the load, PostgreSQL 16 and 19 together:
+ *      severe 12,766 / 65,531 · any 24,784 / 65,531 · all 36,927 / 51,151
+ *      blood type 36,933 / 51,151 · none and late page 51,357 / 60,698
+ */
+const REQUEST_STATEMENTS = 48;
+const CASES: readonly [what: string, query: Record<string, string | number>, requestPages: number][] = [
+  ['the whole caseload', {}, 45_000],
+  ['any allergy', { allergy: 'any' }, 35_000],
+  ['no allergy', { allergy: 'none' }, 60_000],
+  ['a severe allergy', { allergy: 'severe' }, 20_000],
+  ['a blood type', { bloodType: 'O-' }, 45_000],
+  ['a late page', { allergy: 'none', page: 18 }, 60_000],
+];
 const BLOOD = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
 
 let harness: AuthHarness;
 let tokenA: string;
 let tokenB: string;
 let doctorA: string;
+let hospitalA: string;
 const charts: string[] = [];
 
 interface Page<T> {
@@ -87,51 +111,80 @@ async function register(token: string, name: string, bloodType: string, allergie
   return id;
 }
 
-/**
- * The statements of one list request that read the caseload (#396), as the
- * application sent them.
- */
 interface Statement {
   readonly text: string;
   readonly values?: unknown[] | undefined;
 }
-let sent: Statement[] | null = null;
 type Query = (...args: unknown[]) => unknown;
 const client = pg.Client.prototype as unknown as { query: Query };
 const originalQuery = client.query;
 const CASELOAD = /^\s*SELECT[\s\S]*"(patients|patient_allergies|patient_doctor_assignments|hospital_medical_records)"/i;
+const READ = /^\s*(SELECT|WITH)\b/i;
 
-function recorded(this: unknown, ...args: unknown[]): unknown {
-  const [first, second] = args as [string | Statement, unknown[] | undefined];
-  const statement = typeof first === 'string' ? { text: first, values: second } : first;
-  if (CASELOAD.test(statement.text)) sent?.push({ text: statement.text, values: statement.values });
-  return originalQuery.apply(this, args);
+/** Runs `work` with every statement the application sends passed through `seen` first. */
+async function whileRecording(
+  seen: (statement: Statement, on: (sql: Statement) => Promise<{ rows: unknown[] }>) => Promise<void> | void,
+  work: () => Promise<unknown>,
+): Promise<void> {
+  client.query = function (this: unknown, ...args: unknown[]): unknown {
+    const [first, second] = args as [string | Statement, unknown[] | undefined];
+    const statement = typeof first === 'string' ? { text: first, values: second } : first;
+    // On one connection statements run in the order they are sent, so `seen`
+    // must send all of its own before it first waits: the transaction that
+    // carries the tenant context may otherwise be over.
+    const before = seen(
+      { text: statement.text, values: statement.values },
+      (sql) => originalQuery.call(this, sql) as Promise<{ rows: unknown[] }>,
+    );
+    const answer = originalQuery.apply(this, args);
+    return before === undefined ? answer : before.then(() => answer);
+  };
+  try {
+    await work();
+  } finally {
+    client.query = originalQuery;
+  }
 }
 
-/**
- * The 8 KB pages the statements touch. Pages, not milliseconds: they do not
- * depend on how busy the machine is. Asked on the owner connection, so the
- * number is the query's own in both CI jobs; under the restricted role the
- * Row-Level Security policies add their own reads on top (#396).
- */
-async function pagesRead(statements: readonly Statement[]): Promise<number> {
+/** The rows one statement returns and the 8 KB pages it touches, asked through `on`. */
+async function costOf(
+  { text, values }: Statement,
+  on: (sql: Statement) => Promise<{ rows: unknown[] }>,
+): Promise<{ rows: number; pages: number }> {
+  const { rows } = await on({ text: `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`, values });
+  const plan = (rows as { 'QUERY PLAN': [{ Plan: Record<string, number> }] }[])[0]?.['QUERY PLAN'][0].Plan ?? {};
+  return {
+    rows: plan['Actual Rows'] ?? 0,
+    pages: (plan['Shared Hit Blocks'] ?? Infinity) + (plan['Shared Read Blocks'] ?? Infinity),
+  };
+}
+
+/** On the owner connection, which Row-Level Security does not bind. */
+async function pagesReadByOwner(statements: readonly Statement[]): Promise<number> {
   const owner = new pg.Client({ connectionString: loadEnv().DATABASE_URL.replace(/\?.*$/, '') });
   await owner.connect();
   try {
     let pages = 0;
-    for (const { text, values } of statements) {
-      const { rows } = await owner.query<{ 'QUERY PLAN': [{ Plan: Record<string, number> }] }>(
-        `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`,
-        values,
-      );
-      const plan = rows[0]?.['QUERY PLAN'][0].Plan ?? {};
-      pages += (plan['Shared Hit Blocks'] ?? Infinity) + (plan['Shared Read Blocks'] ?? Infinity);
+    for (const statement of statements) {
+      pages += (await costOf(statement, ({ text, values = [] }) => owner.query({ text, values }))).pages;
     }
     return pages;
   } finally {
     await owner.end();
   }
 }
+
+/** Who asks, under which protection: read on the connection of the list query itself. */
+const PROTECTION = `SELECT r.rolsuper OR r.rolbypassrls AS "bypasses",
+    bool_and(row_security_active(t.name)) AS "rlsActive",
+    app_rls.context_signing_enforced() AS "signingEnforced",
+    app_rls.context_ok() AS "contextOk",
+    current_setting('app.scope', true) AS "scope",
+    current_setting('app.hospital_id', true) AS "hospitalId"
+  FROM pg_roles r, unnest(ARRAY['patients', 'patient_allergies', 'patient_doctor_assignments',
+                                'hospital_medical_records']) AS t(name)
+ WHERE r.rolname = current_user
+ GROUP BY r.rolsuper, r.rolbypassrls`;
 
 function list(token: string, query: Record<string, string | number>): Promise<Page<Row>> {
   return request(harness.server)
@@ -163,6 +216,7 @@ beforeAll(async () => {
   const a = await seedDoctor(`g3a-${TAG}`, 'a');
   tokenA = a.token;
   doctorA = a.doctorId;
+  hospitalA = await fixtureHospital(harness.prisma, 'a');
   tokenB = (await seedDoctor(`g3b-${TAG}`, 'b')).token;
 
   const template = await register(tokenA, `${TAG} Template`, 'A+', []);
@@ -307,26 +361,72 @@ describe('GET /patients filters blood type and allergies on the server (G-3)', (
     expect((await list(tokenB, { allergy: 'severe', pageSize: 1 })).totalItems).toBe(0);
   });
 
-  it.each([
-    ['the whole caseload', {}],
-    ['any allergy', { allergy: 'any' }],
-    ['no allergy', { allergy: 'none' }],
-    ['a severe allergy', { allergy: 'severe' }],
-    ['a blood type', { bloodType: 'O-' }],
-    ['a late page', { allergy: 'none', page: 18 }],
-  ])('does bounded work for %s', async (_what, query) => {
+  it.each(CASES)('does bounded work for %s: the list queries alone', async (what, query) => {
     const statements: Statement[] = [];
-    client.query = recorded;
-    sent = statements;
-    try {
-      await list(tokenA, { pageSize: 100, ...query });
-    } finally {
-      sent = null;
-      client.query = originalQuery;
-    }
+    await whileRecording(
+      (statement) => {
+        if (CASELOAD.test(statement.text)) statements.push(statement);
+      },
+      () => list(tokenA, { pageSize: 100, ...query }),
+    );
     expect(statements).toHaveLength(STATEMENTS);
-    expect(await pagesRead(statements)).toBeLessThan(MAX_PAGES);
+    const pages = await pagesReadByOwner(statements);
+    console.log(`[#396 query] ${what}: ${String(pages)} pages of ${String(MAX_PAGES)}`);
+    expect(pages).toBeLessThan(MAX_PAGES);
   });
+
+  // Only the restricted-role run has that role and its context to measure.
+  it.runIf(runtimeRoleRequired()).each(CASES)(
+    'does bounded work for %s: the whole request under Row-Level Security',
+    async (what, query, maxPages) => {
+      let sent = 0;
+      let pages = 0;
+      let mostRows = 0;
+      let items = -1;
+      const protection: unknown[] = [];
+      await whileRecording(
+        async (statement, on) => {
+          sent += 1;
+          if (!READ.test(statement.text)) return;
+          const caseload = CASELOAD.test(statement.text);
+          // Sent together: the context is shown to hold before and after the measurement.
+          const [before, cost, after] = await Promise.all([
+            caseload ? on({ text: PROTECTION }) : null,
+            costOf(statement, on),
+            caseload ? on({ text: PROTECTION }) : null,
+          ]);
+          pages += cost.pages;
+          if (!caseload) return;
+          protection.push(before?.rows[0], after?.rows[0]);
+          mostRows = Math.max(mostRows, cost.rows);
+        },
+        async () => {
+          items = (await list(tokenA, { pageSize: 100, ...query })).items.length;
+        },
+      );
+
+      // Without these the number below would not be the number that was asked for.
+      expect(protection).toHaveLength(2 * STATEMENTS);
+      for (const row of protection) {
+        expect(row).toEqual({
+          bypasses: false,
+          rlsActive: true,
+          signingEnforced: true,
+          contextOk: true,
+          scope: 'hospital',
+          hospitalId: hospitalA,
+        });
+      }
+      // Measured without the context, Row-Level Security hides every row and the cost is nearly nothing.
+      expect(items).toBeGreaterThan(0);
+      expect(mostRows).toBeGreaterThanOrEqual(items);
+      console.log(
+        `[#396 request] ${what}: ${String(pages)} pages of ${String(maxPages)}, ${String(sent)} statements`,
+      );
+      expect(sent).toBeLessThanOrEqual(REQUEST_STATEMENTS);
+      expect(pages).toBeLessThan(maxPages);
+    },
+  );
 
   it('refuses values outside the vocabulary', async () => {
     for (const query of [{ bloodType: 'C+' }, { allergy: 'some' }]) {
