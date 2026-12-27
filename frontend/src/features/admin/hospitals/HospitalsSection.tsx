@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Pencil, Plus, RefreshCcw } from 'lucide-react';
+import { Pencil, Plus, RefreshCcw, ShieldCheck } from 'lucide-react';
 
 import { useCan, useToast } from '@/app/providers';
 import { StatusBadge, type StatusKind } from '@/components/patterns';
@@ -35,6 +35,7 @@ import {
   type HospitalListQuery,
   type HospitalStatus,
 } from './hospitals';
+import { PlatformAdminsPanel } from './PlatformAdminsPanel';
 
 /**
  * Hospitals (#121): the platform's hospital inventory and its governance.
@@ -49,6 +50,9 @@ import {
  *   status with a reason;
  * - `roles.manage`: the hospital's administrator roster, assign and revoke
  *   (`HospitalAdminsPanel`).
+ *
+ * `roles.manage` also opens the read-only list of Platform Admins
+ * (`PlatformAdminsPanel`, #288).
  *
  * This section is mounted on the platform tier only (`RequireAdminScope
  * tier="platform"`). Hiding a control is not the boundary: every write is
@@ -86,7 +90,9 @@ export function HospitalsSection() {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const canManage = service.writable && can('settings.manageSystem');
+  const canManageAdmins = service.writable && can('roles.manage');
   const [creating, setCreating] = useState(false);
+  const [showingAdmins, setShowingAdmins] = useState(false);
   const [page, setPage] = useState(1);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<HospitalStatus | 'all'>('all');
@@ -165,16 +171,29 @@ export function HospitalsSection() {
     <SectionShell
       slug="hospitals"
       actions={
-        canManage ? (
-          <Button
-            leadingIcon={Plus}
-            onClick={() => {
-              create.reset();
-              setCreating(true);
-            }}
-          >
-            {t('admin.hospitals.action.add')}
-          </Button>
+        canManage || canManageAdmins ? (
+          <>
+            {canManageAdmins ? (
+              <Button
+                variant="secondary"
+                leadingIcon={ShieldCheck}
+                onClick={() => setShowingAdmins(true)}
+              >
+                {t('admin.platformAdmins.title')}
+              </Button>
+            ) : null}
+            {canManage ? (
+              <Button
+                leadingIcon={Plus}
+                onClick={() => {
+                  create.reset();
+                  setCreating(true);
+                }}
+              >
+                {t('admin.hospitals.action.add')}
+              </Button>
+            ) : null}
+          </>
         ) : undefined
       }
       toolbar={
@@ -264,9 +283,18 @@ export function HospitalsSection() {
             key={selectedId}
             hospitalId={selectedId}
             canManage={canManage}
-            canManageAdmins={service.writable && can('roles.manage')}
+            canManageAdmins={canManageAdmins}
           />
         )}
+      </Drawer>
+
+      <Drawer
+        open={showingAdmins}
+        onClose={() => setShowingAdmins(false)}
+        title={t('admin.platformAdmins.title')}
+        size="md"
+      >
+        {showingAdmins ? <PlatformAdminsPanel /> : null}
       </Drawer>
 
       <HospitalFormDialog

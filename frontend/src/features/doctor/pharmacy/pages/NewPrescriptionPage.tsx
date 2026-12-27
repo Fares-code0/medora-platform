@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { FilePlus2 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -9,7 +10,7 @@ import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
 import { Breadcrumb, Button, Card } from '@/components/ui';
 import { env } from '@/configs/env';
-import { usePatientDirectoryQuery } from '@/features/shared-domain/patient-identity';
+import { patientKeys, usePatientDirectoryQuery } from '@/features/shared-domain/patient-identity';
 import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
@@ -20,6 +21,7 @@ import {
   useFormularyQuery,
   usePrescriptionDraftsQuery,
   usePrescriptionsQuery,
+  useRecordedAllergiesQuery,
 } from '../api/usePrescriptionsQuery';
 import { AuthoringStepper } from '../components/authoring/AuthoringStepper';
 import { DosageStep } from '../components/authoring/DosageStep';
@@ -27,6 +29,7 @@ import { MedicationStep } from '../components/authoring/MedicationStep';
 import {
   PatientContextStrip,
   type CurrentMedicationsState,
+  type RecordedAllergiesState,
 } from '../components/authoring/PatientContextStrip';
 import { PatientStep } from '../components/authoring/PatientStep';
 import { ReviewStep } from '../components/authoring/ReviewStep';
@@ -42,7 +45,10 @@ import {
   type PrescriptionDraft,
 } from '../model/authoring';
 import type { Formulary } from '../model/catalogue';
-import { CURRENT_PRESCRIPTION_STATUSES } from '../model/prescription-service';
+import {
+  CURRENT_PRESCRIPTION_STATUSES,
+  type AllergiesOnRecord,
+} from '../model/prescription-service';
 import {
   isCompleted,
   isSafetyRefusal,
@@ -198,6 +204,7 @@ function AuthoringFlow({
   const { toast } = useToast();
   const t = useT();
 
+  const queryClient = useQueryClient();
   const prescriptionsQuery = usePrescriptionsQuery();
   const saveDraft = useSaveDraftMutation();
   const signPrescription = useSignPrescriptionMutation();
@@ -264,6 +271,33 @@ function AuthoringFlow({
   }, [flow]);
 
   const selectedPatientId = flow.draft.patient?.id ?? null;
+
+  /*
+   * The strip's allergies, read from the record again after every safety
+   * result. While a screen runs or a read is in flight they are unconfirmed,
+   * so an empty list never stands beside a newer finding (#439). The
+   * last answer is kept, so a failed read never hides an allergy it showed.
+   */
+  const [screenId, setScreenId] = useState<string | null>(null);
+  if (flow.verdict !== null && flow.verdict.id !== screenId) setScreenId(flow.verdict.id);
+  const allergiesQuery = useRecordedAllergiesQuery(selectedPatientId, screenId);
+  const [lastRead, setLastRead] = useState<{
+    readonly patientId: string | null;
+    readonly onRecord: AllergiesOnRecord;
+  } | null>(null);
+  if (allergiesQuery.data !== undefined && allergiesQuery.data !== lastRead?.onRecord) {
+    setLastRead({ patientId: selectedPatientId, onRecord: allergiesQuery.data });
+  }
+  const recordedAllergiesFor = (patient: PrescriptionPatientSnapshot): RecordedAllergiesState => {
+    const lastKnown = lastRead?.patientId === patient.id ? lastRead.onRecord : patient;
+    if (flow.safetyPhase === 'running' || allergiesQuery.isFetching) {
+      return { status: 'pending', lastKnown };
+    }
+    if (allergiesQuery.isSuccess) return { status: 'success', onRecord: allergiesQuery.data };
+    return allergiesQuery.isError
+      ? { status: 'error', lastKnown, retry: () => void allergiesQuery.refetch() }
+      : { status: 'pending', lastKnown };
+  };
   useEffect(() => {
     setPatientId(selectedPatientId);
   }, [selectedPatientId]);
@@ -343,12 +377,16 @@ function AuthoringFlow({
           // The server's screen disagreed, so any verdict or screen from before
           // its answer is out of date and the screen runs again (#439). After an
           // edit there is neither: signing already waits for a new screen.
+          // The patient picker's copy may be out of date too.
+          if (isSafetyRefusal(error)) {
+            void queryClient.invalidateQueries({ queryKey: patientKeys.all });
+          }
           const { safetyPhase, runCheck } = latestFlow.current;
           if (isSafetyRefusal(error) && safetyPhase !== 'idle') runCheck();
         },
       });
     },
-    [signPrescription, toast, navigate, t],
+    [signPrescription, toast, navigate, t, queryClient],
   );
 
   const blockedNotice =
@@ -526,6 +564,7 @@ function AuthoringFlow({
               ) : (
                 <PatientContextStrip
                   patient={flow.draft.patient}
+                  recordedAllergies={recordedAllergiesFor(flow.draft.patient)}
                   currentMedications={currentMedicationsState}
                 />
               )}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { signPrescriptionSchema } from '../dto/prescription.schema';
 import {
   blockingWarnings,
   LEGACY_MARK,
@@ -34,8 +35,10 @@ const NO_INTERACTIONS: readonly InteractionFinding[] = [];
 
 function subject(overrides: Partial<ScreenSubject> = {}): ScreenSubject {
   return {
+    patientId: 'PT-100001',
     patientName: 'Layla Morsi',
     allergies: NO_ALLERGIES,
+    visitAllergens: [],
     medicationId: 'med-amoxil',
     brandName: 'Amoxil',
     genericName: 'Amoxicillin',
@@ -58,6 +61,9 @@ function medication(overrides: Partial<CurrentMedication> = {}): CurrentMedicati
     ...overrides,
   };
 }
+
+/** What stands in for a clear result when an allergy could not be matched. */
+const UNMATCHED = { id: expect.stringMatching(/^safety-allergy-unmatched-/) as string, kind: 'allergy', severity: 'info', blocking: false };
 
 describe('a clear prescription', () => {
   it('returns no warnings and does not block', () => {
@@ -161,7 +167,7 @@ describe('rule 1 — allergy', () => {
       subject({ allergies: [{ allergen: 'Sulfa', severity: 'severe' }] }),
     );
 
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toMatchObject([UNMATCHED]);
     expect(result.blocking).toBe(false);
   });
 
@@ -175,7 +181,8 @@ describe('rule 1 — allergy', () => {
       }),
     );
 
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toMatchObject([UNMATCHED]);
+    expect(result.blocking).toBe(false);
   });
 
   it('reports every matching allergen when more than one matches', () => {
@@ -201,7 +208,7 @@ describe('rule 1 — allergy', () => {
       subject({ allergyClass: null, allergies: [{ allergen: 'Iodine', severity: 'mild' }] }),
     );
 
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toMatchObject([UNMATCHED]);
   });
 
   it('ignores a blank allergy class rather than matching a blank allergen', () => {
@@ -214,7 +221,8 @@ describe('rule 1 — allergy', () => {
       }),
     );
 
-    expect(result.warnings).toEqual([]);
+    expect(result.warnings).toMatchObject([UNMATCHED]);
+    expect(result.blocking).toBe(false);
   });
 });
 
@@ -327,8 +335,8 @@ describe('rule 2 — drug–drug interaction', () => {
     // the per-pair management advice.
     expect(result.warnings.map((warning) => warning.title)).toEqual(['A', 'B']);
     expect(result.warnings.map((warning) => warning.id)).toEqual([
-      'safety-interaction-med-warfarin',
-      'safety-interaction-med-eltroxin',
+      expect.stringMatching(/^safety-interaction-med-warfarin-[0-9a-f]{32}$/),
+      expect.stringMatching(/^safety-interaction-med-eltroxin-[0-9a-f]{32}$/),
     ]);
   });
 
@@ -589,9 +597,7 @@ describe('the selectors M13.3 signs against', () => {
       }),
     ).warnings;
 
-    expect(warningsNeedingAcknowledgment(warnings).map((warning) => warning.id)).toEqual([
-      'safety-interaction-med-warfarin',
-    ]);
+    expect(warningsNeedingAcknowledgment(warnings).map((warning) => warning.title)).toEqual(['Pair']);
   });
 
   it('excludes an `info` finding from the tick list', () => {
@@ -621,7 +627,7 @@ describe('the selectors M13.3 signs against', () => {
     ).warnings;
 
     expect(warningsNeedingAcknowledgment(warnings)).toEqual([]);
-    expect(blockingWarnings(warnings).map((warning) => warning.id)).toEqual(['safety-allergy']);
+    expect(blockingWarnings(warnings).map((warning) => warning.kind)).toEqual(['allergy']);
   });
 
   it('reports no blocking warnings on a clear screen', () => {
@@ -772,5 +778,158 @@ describe('H2 — a legacy row is screened like any other, and marked where it is
     // Every other case compares against the constant, so a change to the
     // constant itself would pass them all.
     expect(LEGACY_MARK).toBe('legacy record, source hospital unknown');
+  });
+});
+
+describe('a recorded allergy that was not matched is never a clear result', () => {
+  // No rule says these mean Penicillin, and none is guessed: the prescriber
+  // is told they were not matched. Which of them should count as a match is a
+  // clinical decision.
+  it.each([
+    ['another form of the word', 'Penicillins'],
+    ['Arabic', 'بنسلين'],
+    ['a brand of the same class', 'Augmentin'],
+    ['a sentence', 'Allergic to penicillin'],
+    ['a misspelling', 'Penicilin'],
+    ['a generic of the same class', 'Ampicillin'],
+    ['an allergy to something else', 'Latex'],
+  ])('%s', (_what, allergen) => {
+    const result = screenPrescription(subject({ allergies: [{ allergen, severity: 'severe' }] }));
+
+    expect(result.warnings).toMatchObject([
+      { ...UNMATCHED, against: [`Recorded allergy: ${allergen}`] },
+    ]);
+    expect(result.warnings[0]?.detail).toContain('this is not a clear result');
+    expect(result.blocking).toBe(false);
+    expect(warningsNeedingAcknowledgment(result.warnings)).toEqual([]);
+  });
+
+  it('stands beside a real match without changing it, and lists only the others', () => {
+    const { warnings, blocking } = screenPrescription(
+      subject({
+        allergies: [
+          { allergen: 'Penicillin', severity: 'mild' },
+          { allergen: 'Latex', severity: 'mild' },
+        ],
+      }),
+    );
+
+    expect(blocking).toBe(true);
+    expect(warnings).toMatchObject([
+      { title: 'Allergy conflict — Penicillin', severity: 'warning', blocking: true },
+      { ...UNMATCHED, against: ['Recorded allergy: Latex'] },
+    ]);
+  });
+
+  it('counts a legacy allergy without naming it', () => {
+    const { warnings } = screenPrescription(
+      subject({
+        allergies: [
+          { allergen: 'Latex', severity: 'mild' },
+          { allergen: 'Sulfa', severity: 'severe', legacy: true },
+        ],
+      }),
+    );
+
+    expect(warnings).toMatchObject([
+      {
+        ...UNMATCHED,
+        against: ['Recorded allergy: Latex', `1 more: ${LEGACY_MARK}, not named here`],
+      },
+    ]);
+    expect(JSON.stringify(warnings)).not.toContain('Sulfa');
+  });
+
+  it('is not clear while an allergy stands only in a visit record, matching or not', () => {
+    const { warnings, blocking } = screenPrescription(
+      subject({ visitAllergens: ['Penicillin', 'penicillin ', 'Latex'] }),
+    );
+
+    // Two terms in three records. Counted, not judged: whether a visit record
+    // may block is a clinical decision.
+    expect(warnings).toMatchObject([
+      { ...UNMATCHED, against: ['2 written only in a visit record, not named here'] },
+    ]);
+    expect(blocking).toBe(false);
+  });
+
+  it('does not repeat a visit-record allergy that is on the allergy list', () => {
+    const { warnings } = screenPrescription(
+      subject({
+        allergies: [{ allergen: 'Penicillin', severity: 'mild' }],
+        visitAllergens: [' PENICILLIN'],
+      }),
+    );
+
+    expect(warnings).toMatchObject([{ title: 'Allergy conflict — Penicillin', blocking: true }]);
+    expect(warnings).toHaveLength(1);
+  });
+});
+
+describe('a warning id names one exact warning', () => {
+  const warfarin = medication();
+  const amoxil = medication({
+    prescriptionId: 'RX-200002',
+    medicationId: 'med-amoxil',
+    name: 'Amoxil',
+    genericName: 'Amoxicillin',
+    category: 'Antibiotics',
+    isHighRisk: false,
+  });
+  const keflex = { ...amoxil, medicationId: 'med-keflex', name: 'Keflex', genericName: 'Cefalexin' };
+  const pair: InteractionFinding = {
+    partnerMedicationId: 'med-warfarin',
+    severity: 'warning',
+    title: 'Pair',
+    detail: 'x.',
+    management: null,
+  };
+  const idOf = (overrides: Partial<ScreenSubject>): string => {
+    const { warnings } = screenPrescription(subject(overrides));
+    expect(warnings).toHaveLength(1);
+    return warnings[0]?.id ?? '';
+  };
+  const interaction = (
+    finding: Partial<InteractionFinding> = {},
+    overrides: Partial<ScreenSubject> = {},
+  ): string =>
+    idOf({ currentMedications: [warfarin], interactions: [{ ...pair, ...finding }], ...overrides });
+
+  it('is the same in both runs while nothing has changed', () => {
+    expect(interaction()).toBe(interaction());
+    expect(idOf({ currentMedications: [amoxil] })).toBe(idOf({ currentMedications: [amoxil] }));
+  });
+
+  it('differs between the same class and the same drug', () => {
+    expect(idOf({ currentMedications: [keflex] })).not.toBe(idOf({ currentMedications: [amoxil] }));
+  });
+
+  it.each([
+    ['the severity', interaction({ severity: 'critical' })],
+    ['the title', interaction({ title: 'Another pair' })],
+    ['the mechanism', interaction({ detail: 'y.' })],
+    ['the management advice', interaction({ management: 'Check INR.' })],
+    ['the patient', interaction({}, { patientId: 'PT-100002' })],
+    ['the drug being prescribed', interaction({}, { medicationId: 'med-other' })],
+  ])('changes with %s', (_what, changed) => {
+    expect(changed).not.toBe(interaction());
+  });
+
+  it('changes when the finding names another prescription', () => {
+    const second = { ...amoxil, prescriptionId: 'RX-200003' };
+    expect(idOf({ currentMedications: [amoxil, second] })).not.toBe(
+      idOf({ currentMedications: [amoxil] }),
+    );
+  });
+
+  it('fits what the signing request accepts, with a real medication id', () => {
+    const partner = '3f2b8c1e-5d47-4a90-9c36-7e1f0a2b4c5d';
+    const id = idOf({
+      currentMedications: [{ ...warfarin, medicationId: partner }],
+      interactions: [{ ...pair, partnerMedicationId: partner }],
+    });
+    expect(signPrescriptionSchema.parse({ acknowledgedWarningIds: [id] })).toEqual({
+      acknowledgedWarningIds: [id],
+    });
   });
 });

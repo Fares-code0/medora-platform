@@ -4,7 +4,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { PrescriptionPatientSnapshot } from '../../model/types';
 
-import { PatientContextStrip, type CurrentMedicationsState } from './PatientContextStrip';
+import {
+  PatientContextStrip,
+  type CurrentMedicationsState,
+  type RecordedAllergiesState,
+} from './PatientContextStrip';
 
 /**
  * The pinned strip's "Current medications" is a clinical statement made at
@@ -26,7 +30,13 @@ const PATIENT: PrescriptionPatientSnapshot = {
 };
 
 function renderStrip(state: CurrentMedicationsState) {
-  render(<PatientContextStrip patient={PATIENT} currentMedications={state} />);
+  render(
+    <PatientContextStrip
+      patient={PATIENT}
+      recordedAllergies={{ status: 'success', onRecord: PATIENT }}
+      currentMedications={state}
+    />,
+  );
   return within(screen.getByRole('region', { name: 'Current medications' }));
 }
 
@@ -83,6 +93,54 @@ describe('PatientContextStrip — current medications', () => {
   });
 });
 
+/** #439 — "none recorded" is said only when the record has just said so. */
+describe('PatientContextStrip — recorded allergies', () => {
+  const PENICILLIN = { allergies: ['Penicillin'], hasSevereAllergy: true };
+
+  function renderAllergies(state: RecordedAllergiesState) {
+    render(
+      <PatientContextStrip
+        patient={PATIENT}
+        recordedAllergies={state}
+        currentMedications={{ status: 'success', medications: [] }}
+      />,
+    );
+    return within(screen.getByRole('region', { name: 'Recorded allergies' }));
+  }
+
+  it('shows the record, not the copy the draft carries', () => {
+    const strip = renderAllergies({ status: 'success', onRecord: PENICILLIN });
+    expect(strip.getByText('Penicillin')).toBeInTheDocument();
+    expect(strip.queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+  });
+
+  it('says none are known only when the record answered with none', () => {
+    const strip = renderAllergies({ status: 'success', onRecord: PATIENT });
+    expect(strip.getByText('No allergies recorded at this hospital')).toBeInTheDocument();
+  });
+
+  it('claims nothing while the read is pending, and keeps what is already known', () => {
+    const strip = renderAllergies({ status: 'pending', lastKnown: PATIENT });
+    expect(strip.getByText('Checking the patient’s record…')).toBeInTheDocument();
+    expect(strip.queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+  });
+
+  it('shows a failed read as an error with a retry, beside the allergies already known', async () => {
+    const retry = vi.fn();
+    const strip = renderAllergies({ status: 'error', lastKnown: PENICILLIN, retry });
+    expect(strip.getByText('Penicillin')).toBeInTheDocument();
+    expect(strip.getByRole('alert')).toHaveTextContent('This list may be out of date.');
+    await userEvent.click(strip.getByRole('button', { name: 'Retry' }));
+    expect(retry).toHaveBeenCalledTimes(1);
+  });
+
+  it('never turns a failed read into "none recorded"', () => {
+    const strip = renderAllergies({ status: 'error', lastKnown: PATIENT, retry: vi.fn() });
+    expect(strip.getByRole('alert')).toHaveTextContent('Couldn’t load the current allergies.');
+    expect(strip.queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+  });
+});
+
 /**
  * Medora uses no coloured card edges. A severe allergy used to paint the
  * strip's top edge red; it is now carried by the allergies themselves, as
@@ -94,7 +152,11 @@ describe('PatientContextStrip — severe allergy', () => {
   it('marks a severe allergy with critical badges, and no coloured card edge', () => {
     const { container } = render(
       <PatientContextStrip
-        patient={{ ...PATIENT, allergies: ['Penicillin'], hasSevereAllergy: true }}
+        patient={PATIENT}
+        recordedAllergies={{
+          status: 'success',
+          onRecord: { allergies: ['Penicillin'], hasSevereAllergy: true },
+        }}
         currentMedications={{ status: 'success', medications: [] }}
       />,
     );

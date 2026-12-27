@@ -1,4 +1,4 @@
-import { summarize } from '../oversight';
+import { eligibleReassignTargets, summarize } from '../oversight';
 
 import type { OversightService } from './oversight-service';
 import { oversightApi } from './oversight.api';
@@ -7,7 +7,11 @@ import { oversightApi } from './oversight.api';
 export const mockOversightService: OversightService = {
   capabilities: { history: true, nudgeReaches: 'doctor' },
   list: () => oversightApi.list(),
-  book: async () => (await oversightApi.list()).appointments,
+  candidates: async (id) => {
+    const { appointments, doctors } = await oversightApi.list();
+    const appointment = appointments.find((entry) => entry.id === id);
+    return appointment === undefined ? [] : eligibleReassignTargets(doctors, appointment);
+  },
   summary: async () => summarize((await oversightApi.list()).appointments, Date.now()),
   nudge: (input) => oversightApi.nudge(input),
   reassign: (input) => oversightApi.reassign(input),

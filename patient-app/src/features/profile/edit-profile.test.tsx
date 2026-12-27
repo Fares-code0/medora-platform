@@ -423,3 +423,53 @@ describe('the keyboard fills and walks the form (S-05)', () => {
     expect(phone.autoComplete).toBe('tel');
   });
 });
+
+describe('a phone number the server refuses (422)', () => {
+  it('says so on the field, and stops saying it once the number is edited', async () => {
+    const view = await renderEdit(PROFILE([EDITABLE_PHONE]));
+    view.update.mockRejectedValue(
+      Object.assign(new Error('API error: validation'), {
+        kind: 'validation' as const,
+        fieldErrors: { phone: ['Use at least 7 characters'] },
+      }),
+    );
+
+    fireEvent.changeText(view.getByTestId('edit-profile-phone'), '123');
+    await act(async () => {
+      fireEvent.press(view.getByTestId('edit-profile-save'));
+    });
+    expect(await view.findByText('Enter a valid phone number')).toBeTruthy();
+    expect(view.getByTestId('edit-profile-phone').props.value).toBe('123');
+
+    await act(async () => {
+      fireEvent.changeText(view.getByTestId('edit-profile-phone'), '1234');
+    });
+    expect(view.queryByText('Enter a valid phone number')).toBeNull();
+  });
+
+  it('does not blame a number typed while the refused one was being sent', async () => {
+    const view = await renderEdit(PROFILE([EDITABLE_PHONE]));
+    let refuse: () => void = () => undefined;
+    view.update.mockReturnValue(
+      new Promise((_resolve, reject) => {
+        refuse = () =>
+          reject(
+            Object.assign(new Error('API error: validation'), {
+              kind: 'validation' as const,
+              fieldErrors: { phone: ['Use at least 7 characters'] },
+            }),
+          );
+      }),
+    );
+
+    fireEvent.changeText(view.getByTestId('edit-profile-phone'), '123');
+    await act(async () => {
+      fireEvent.press(view.getByTestId('edit-profile-save'));
+    });
+    fireEvent.changeText(view.getByTestId('edit-profile-phone'), '+962791111111');
+    await act(async () => refuse());
+
+    expect(await view.findByText(/were not saved/i)).toBeTruthy();
+    expect(view.queryByText('Enter a valid phone number')).toBeNull();
+  });
+});

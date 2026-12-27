@@ -10,6 +10,7 @@ import { randomId } from '@/utils/id';
 
 import type {
   Appointment,
+  AppointmentScope,
   BookingRequest,
   CancelRequest,
   RescheduleSubmission,
@@ -29,7 +30,7 @@ export const appointmentKeys = createKeyFactory('appointments');
  * The scope is part of the query key, so switching segment reads its own
  * cache rather than paging into the other one.
  */
-export function useAppointments(scope: 'upcoming' | 'past'): PagedQuery<Appointment> {
+export function useAppointments(scope: AppointmentScope): PagedQuery<Appointment> {
   return usePagedQuery({
     queryKey: appointmentKeys.list({ scope }),
     queryFn: (page) => appointmentService.list(scope, page),

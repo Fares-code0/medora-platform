@@ -156,11 +156,7 @@ export function NotificationsPage() {
   const deleteMutation = useDeleteNotificationsMutation();
   const archiveReadMutation = useArchiveAllReadMutation();
 
-  const {
-    text: searchInput,
-    setText: setSearchInput,
-    applyFromBox,
-  } = useSearchBox(list.q, list.setQuery);
+  const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
@@ -343,7 +339,6 @@ export function NotificationsPage() {
             placeholder={t('notifications.search.placeholder')}
             value={searchInput}
             onValueChange={setSearchInput}
-            onDebouncedChange={applyFromBox}
             resultCount={listQuery.isPending ? null : filtered.length}
           />
         </div>

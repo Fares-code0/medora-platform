@@ -124,6 +124,10 @@ function tree(client: QueryClient, path: string) {
             path="/hospital-admin/departments"
             element={<EntityListPage kind="departments" />}
           />
+          <Route
+            path="/hospital-admin/departments/:id"
+            element={<EntityDetailPage kind="departments" />}
+          />
         </Routes>
         <Where />
       </MemoryRouter>
@@ -298,6 +302,24 @@ describe('Hospital Admin: collections', () => {
     await waitFor(() => expect(invalidateScope).toHaveBeenCalled());
   });
 
+  it('says how long a throttled request must wait', async () => {
+    stubApi({
+      [`GET /hospitals/${HOSPITAL_ID}/clinics`]: () => page([]),
+      [`POST /hospitals/${HOSPITAL_ID}/clinics`]: () =>
+        new Response(JSON.stringify({ code: 'rate_limited' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '42' },
+        }),
+    });
+    renderAt('/hospital-admin/clinics');
+    await screen.findByText('No clinics yet');
+    await userEvent.click(screen.getByRole('button', { name: 'New clinic' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New clinic' });
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'Dental Clinic');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText(/Try again in 42 seconds/)).toBeInTheDocument();
+  });
+
   it('offers no create, edit or status action without settings.manageSystem', async () => {
     can.permissions = [];
     stubApi({
@@ -313,6 +335,236 @@ describe('Hospital Admin: collections', () => {
     await screen.findByText('CL-c1');
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Deactivate' })).not.toBeInTheDocument();
+  });
+});
+
+/** #287, #430: a department with no catalogue link can hold no room, and is fixed here. */
+describe('Hospital Admin: a department’s catalogue link', () => {
+  const CARDIOLOGY = 'ca000000-0000-4000-8000-000000000001';
+  const GONE = 'ca000000-0000-4000-8000-000000000009';
+  const department = (catalogueDepartmentId: string | null) => ({
+    id: 'd1',
+    hospitalId: HOSPITAL_ID,
+    name: 'Heart unit',
+    description: '',
+    status: 'ACTIVE',
+    catalogueDepartmentId,
+    ...STAMP,
+  });
+  const PATH = `/hospitals/${HOSPITAL_ID}/departments/d1`;
+  const catalogue = {
+    'GET /patient/departments': () => envelope([{ id: CARDIOLOGY, name: 'Cardiology' }]),
+  };
+  const edit = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    return screen.findByRole('dialog');
+  };
+  const patchBody = (api: { requests: readonly StubbedRequest[] }) =>
+    api.requests.find((request) => request.method === 'PATCH')?.body;
+
+  it('links an unlinked department', async () => {
+    const api = stubApi({
+      ...catalogue,
+      [`GET ${PATH}`]: () => envelope(department(null)),
+      [`PATCH ${PATH}`]: () => envelope(department(CARDIOLOGY)),
+    });
+    renderAt('/hospital-admin/departments/d1');
+    expect(await screen.findByText('Not linked')).toBeInTheDocument();
+    const dialog = await edit();
+    const field = within(dialog).getByRole('combobox', { name: 'Catalogue department' });
+    await waitFor(() => expect(field).toBeEnabled());
+    await userEvent.click(field);
+    await userEvent.click(await screen.findByRole('option', { name: 'Cardiology' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patchBody(api)).toEqual({ catalogueDepartmentId: CARDIOLOGY }));
+  });
+
+  it('keeps, and does not resend, a link to an entry that left the catalogue', async () => {
+    const api = stubApi({
+      ...catalogue,
+      [`GET ${PATH}`]: () => envelope(department(GONE)),
+      [`PATCH ${PATH}`]: () => envelope(department(GONE)),
+    });
+    renderAt('/hospital-admin/departments/d1');
+    const dialog = await edit();
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('combobox', { name: 'Catalogue department' }),
+      ).toHaveTextContent(/no longer in the catalogue/),
+    );
+    await userEvent.type(within(dialog).getByLabelText('Name'), ' 2');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patchBody(api)).toEqual({ name: 'Heart unit 2' }));
+  });
+
+  it('does not revert another administrator’s link that arrives while the form is open', async () => {
+    let row = department(null);
+    const api = stubApi({
+      ...catalogue,
+      [`GET ${PATH}`]: () => envelope(row),
+      [`PATCH ${PATH}`]: () => envelope(row),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(tree(client, '/hospital-admin/departments/d1'));
+    const dialog = await edit();
+
+    // Someone else links it and rewrites its description; a refetch brings both.
+    row = { ...department(CARDIOLOGY), description: 'Theirs' };
+    await client.invalidateQueries();
+    expect(await screen.findByText('Theirs')).toBeInTheDocument();
+
+    await userEvent.type(within(dialog).getByLabelText('Name'), ' 2');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patchBody(api)).toEqual({ name: 'Heart unit 2' }));
+  });
+
+  it('sends a field again after a lost answer, even when it is typed back', async () => {
+    const api = stubApi({
+      ...catalogue,
+      [`GET ${PATH}`]: () => envelope(department(null)),
+      [`PATCH ${PATH}`]: () => json({ code: 'internal', ref: 'E' }, 502),
+    });
+    renderAt('/hospital-admin/departments/d1');
+    const dialog = await edit();
+    const name = within(dialog).getByLabelText('Name');
+    const patches = () => api.requests.filter((request) => request.method === 'PATCH');
+    await userEvent.type(name, ' 2');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches()).toHaveLength(1));
+    await within(dialog).findByRole('alert');
+
+    // The rename may have been stored, so the old name is a change to send.
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Heart unit');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]?.body).toEqual({ name: 'Heart unit' });
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['a gateway failure', 502, 'internal'],
+    ['a rate limit', 429, 'rate_limited'],
+  ])('keeps the form and what was typed when the re-read meets %s too', async (_, status, code) => {
+    let saved = false;
+    const api = stubApi({
+      ...catalogue,
+      [`GET ${PATH}`]: () =>
+        saved ? json({ code, ref: 'E' }, status) : envelope(department(null)),
+      [`PATCH ${PATH}`]: () => {
+        saved = true;
+        return json({ code: 'internal', ref: 'E' }, 502);
+      },
+    });
+    renderAt('/hospital-admin/departments/d1');
+    const dialog = await edit();
+    const reads = () =>
+      api.requests.filter((request) => request.method === 'GET' && request.path === PATH).length;
+    const before = reads();
+    await userEvent.type(within(dialog).getByLabelText('Name'), ' 2');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await within(dialog).findByRole('alert');
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // Long enough for the failed re-read to reach the page.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    const form = screen.getByRole('dialog');
+    expect(within(form).getByLabelText('Name')).toHaveValue('Heart unit 2');
+    expect(within(form).getByRole('alert')).toBeInTheDocument();
+  });
+
+  it('stops showing the record once the server refuses to read it', async () => {
+    let refused = false;
+    stubApi({
+      ...catalogue,
+      [`GET ${PATH}`]: () =>
+        refused ? json({ code: 'forbidden', ref: 'E' }, 403) : envelope(department(null)),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(tree(client, '/hospital-admin/departments/d1'));
+    expect(await screen.findByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    refused = true;
+    await client.invalidateQueries();
+    await waitFor(() => expect(screen.queryByText('Heart unit')).not.toBeInTheDocument());
+  });
+
+  it('does not send again a field the server definitely refused', async () => {
+    let row = department(null);
+    let refuse = true;
+    const api = stubApi({
+      ...catalogue,
+      [`GET ${PATH}`]: () => envelope(row),
+      [`PATCH ${PATH}`]: () => {
+        if (!refuse) return envelope(row);
+        refuse = false;
+        return json({ code: 'conflict', ref: 'E' }, 409);
+      },
+    });
+    renderAt('/hospital-admin/departments/d1');
+    const dialog = await edit();
+    const name = within(dialog).getByLabelText('Name');
+    // Another administrator renames it meanwhile.
+    row = { ...row, name: 'Theirs' };
+    await userEvent.type(name, ' 2');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await within(dialog).findByRole('alert');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Heart unit');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: /Description/ }), 'x');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const patches = () => api.requests.filter((request) => request.method === 'PATCH');
+    await waitFor(() => expect(patches()).toHaveLength(2));
+    expect(patches()[1]?.body).toEqual({ description: 'x' });
+  });
+
+  it('sends nothing when nothing was changed, and closes', async () => {
+    const api = stubApi({ ...catalogue, [`GET ${PATH}`]: () => envelope(department(null)) });
+    renderAt('/hospital-admin/departments/d1');
+    const dialog = await edit();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(patchBody(api)).toBeUndefined();
+  });
+
+  it('does not say a link left the catalogue while the catalogue is loading', async () => {
+    let answer: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    stubApi({ ...catalogue, [`GET ${PATH}`]: () => envelope(department(CARDIOLOGY)) });
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: URL | string, init?: RequestInit) => {
+      if (String(input).includes('/patient/departments')) await gate;
+      return stubbed(input, init);
+    });
+    renderAt('/hospital-admin/departments/d1');
+    const dialog = await edit();
+    const field = within(dialog).getByRole('combobox', { name: 'Catalogue department' });
+    expect(field).toHaveTextContent('Linked');
+    expect(field).not.toHaveTextContent(/no longer in the catalogue/);
+    answer();
+    await waitFor(() => expect(field).toHaveTextContent('Cardiology'));
+  });
+
+  it('still saves the rest when the catalogue cannot be read', async () => {
+    const api = stubApi({
+      'GET /patient/departments': () => json({ code: 'internal', ref: 'E' }, 500),
+      [`GET ${PATH}`]: () => envelope(department(CARDIOLOGY)),
+      [`PATCH ${PATH}`]: () => envelope(department(CARDIOLOGY)),
+    });
+    renderAt('/hospital-admin/departments/d1');
+    const dialog = await edit();
+    expect(
+      await within(dialog).findByText(/department catalogue could not be loaded/),
+    ).toBeInTheDocument();
+    const field = within(dialog).getByRole('combobox', { name: 'Catalogue department' });
+    expect(field).toBeDisabled();
+    // Unread is not the same as gone.
+    expect(field).toHaveTextContent('Linked');
+    expect(field).not.toHaveTextContent(/no longer in the catalogue/);
+    await userEvent.type(within(dialog).getByLabelText('Name'), ' 2');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(patchBody(api)).toEqual({ name: 'Heart unit 2' }));
   });
 });
 

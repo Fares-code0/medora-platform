@@ -1,8 +1,9 @@
 import { randomBytes } from 'node:crypto';
 
-import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
+import { describeError } from '../../../common/logging/error-description';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { PolicyService } from '../../../config';
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
@@ -104,6 +105,8 @@ export interface RequestContext {
 
 @Injectable()
 export class LoginService {
+  private readonly logger = new Logger(LoginService.name);
+
   constructor(
     private readonly identity: IdentityRepository,
     private readonly passwords: PasswordService,
@@ -217,8 +220,7 @@ export class LoginService {
     // user on a code screen no code could pass, answering `otp_invalid`
     // until the attempts ran out. ADR-035 §7's reason for refusing rather
     // than challenging applies to every role the policy reaches.
-    const { twoFactorRequired } = await this.policy.current();
-    if (twoFactorRequired && !user.twoFactorEnabled) {
+    if (!user.twoFactorEnabled && (await this.secondFactorDemanded(user, context, email))) {
       await this.fail(email, user.id, 'two_factor_required', context);
       throw new AppException(HttpStatus.FORBIDDEN, {
         message: 'This account requires two-factor authentication. Contact your administrator.',
@@ -235,6 +237,36 @@ export class LoginService {
     }
 
     return this.establishSession(user, input.rememberMe, context);
+  }
+
+  /**
+   * Whether the platform demands a second factor of everyone.
+   *
+   * When that cannot be determined the sign-in is refused, 503 (#468): the
+   * environment default is "off", so falling back to it would let the password
+   * alone open an account an administrator said it must not. Asked only for an
+   * account without a second factor, so administrators and enrolled accounts
+   * can still sign in and put the settings right. The answer does not mention
+   * two-factor, because whether it is required is what is not known.
+   */
+  private async secondFactorDemanded(
+    user: UserWithCredentials,
+    context: RequestContext,
+    attemptedEmail: string,
+  ): Promise<boolean> {
+    try {
+      return await this.policy.twoFactorRequirement();
+    } catch (error) {
+      this.logger.error(
+        { err: describeError(error) },
+        'Two-factor requirement unknown; refusing the sign-in',
+      );
+      await this.fail(attemptedEmail, user.id, 'policy_unavailable', context);
+      throw new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+        message: 'The service is temporarily unavailable. Please try again.',
+        code: 'service_unavailable',
+      });
+    }
   }
 
   /**

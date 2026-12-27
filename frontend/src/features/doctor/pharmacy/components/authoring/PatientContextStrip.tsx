@@ -2,8 +2,9 @@ import { CircleAlert, Pill } from 'lucide-react';
 
 import { StatusBadge } from '@/components/patterns';
 import { Button, Card } from '@/components/ui';
+import { useT } from '@/i18n';
 
-import type { MedicationOnRecord } from '../../model/prescription-service';
+import type { AllergiesOnRecord, MedicationOnRecord } from '../../model/prescription-service';
 import type { PrescriptionPatientSnapshot } from '../../model/types';
 
 /**
@@ -23,6 +24,14 @@ import type { PrescriptionPatientSnapshot } from '../../model/types';
  * for a patient on someone else's anticoagulant. And a list that failed to
  * load says so: "nothing on record" is a clinical statement, and an error
  * is not evidence for it.
+ *
+ * **Neither are allergies the draft's copy (#439).** They are read from the
+ * record, and an empty list is reported only once that read has answered.
+ * Until then, or when it fails, the allergies already known still show.
+ *
+ * **An empty list is this hospital's, not "none known".** The safety screen
+ * also reads legacy allergies whose hospital is unknown, which the chart
+ * leaves out on purpose, so it can refuse for one this list does not hold.
  */
 
 export type CurrentMedicationsState =
@@ -30,14 +39,26 @@ export type CurrentMedicationsState =
   | { readonly status: 'error'; readonly retry: () => void }
   | { readonly status: 'success'; readonly medications: readonly MedicationOnRecord[] };
 
+export type RecordedAllergiesState =
+  | { readonly status: 'pending'; readonly lastKnown: AllergiesOnRecord }
+  | {
+      readonly status: 'error';
+      readonly lastKnown: AllergiesOnRecord;
+      readonly retry: () => void;
+    }
+  | { readonly status: 'success'; readonly onRecord: AllergiesOnRecord };
+
 export interface PatientContextStripProps {
   patient: PrescriptionPatientSnapshot;
+  recordedAllergies: RecordedAllergiesState;
   currentMedications: CurrentMedicationsState;
 }
 
-export function PatientContextStrip({ patient, currentMedications }: PatientContextStripProps) {
-  const hasAllergies = patient.allergies.length > 0;
-
+export function PatientContextStrip({
+  patient,
+  recordedAllergies,
+  currentMedications,
+}: PatientContextStripProps) {
   return (
     <Card
       /* A string, so `Card` emits a real h3 — see the note in SafetyScreen. */
@@ -54,19 +75,7 @@ export function PatientContextStrip({ patient, currentMedications }: PatientCont
             <CircleAlert aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
             Allergies
           </p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {hasAllergies ? (
-              patient.allergies.map((allergy) => (
-                <StatusBadge
-                  key={allergy}
-                  status={patient.hasSevereAllergy ? 'critical' : 'expiring'}
-                  label={allergy}
-                />
-              ))
-            ) : (
-              <StatusBadge status="normal" label="No known allergies" />
-            )}
-          </div>
+          <RecordedAllergies state={recordedAllergies} />
         </section>
 
         <section aria-label="Current medications">
@@ -78,6 +87,44 @@ export function PatientContextStrip({ patient, currentMedications }: PatientCont
         </section>
       </div>
     </Card>
+  );
+}
+
+function RecordedAllergies({ state }: { state: RecordedAllergiesState }) {
+  const t = useT();
+  const { allergies, hasSevereAllergy } =
+    state.status === 'success' ? state.onRecord : state.lastKnown;
+  return (
+    <div className="mt-1.5 flex flex-col gap-1.5">
+      {allergies.length > 0 ? (
+        <div className="flex flex-wrap gap-1.5">
+          {allergies.map((allergy) => (
+            <StatusBadge
+              key={allergy}
+              status={hasSevereAllergy ? 'critical' : 'expiring'}
+              label={allergy}
+            />
+          ))}
+        </div>
+      ) : state.status === 'success' ? (
+        <div className="flex flex-wrap gap-1.5">
+          <StatusBadge status="normal" label={t('rx.allergies.none')} />
+        </div>
+      ) : null}
+      {state.status === 'pending' ? (
+        <p className="text-body-sm text-text-secondary">{t('rx.allergies.checking')}</p>
+      ) : null}
+      {state.status === 'error' ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-body-sm text-error">
+            {t(allergies.length > 0 ? 'rx.allergies.failedMayBeOld' : 'rx.allergies.failed')}
+          </p>
+          <Button size="sm" variant="secondary" onClick={state.retry}>
+            {t('ui.retry')}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

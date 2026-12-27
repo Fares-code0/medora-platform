@@ -94,7 +94,18 @@ export function RescheduleRequestScreen({ navigation, route }: Props) {
       <Text variant="h1" {...headingA11y(t('reschedule.title'))}>
         {t('reschedule.title')}
       </Text>
-      <AsyncBoundary query={appointment} testID="reschedule-appointment" loading={<SkeletonCard />}>
+      {/*
+        `keepDataOnRefreshError`: every attempt re-reads the appointment, so
+        a dropped connection fails that read too. Swapping in the error state
+        would unmount the form, and with it the message about what failed and
+        the idempotency key its retry must be sent under.
+      */}
+      <AsyncBoundary
+        query={appointment}
+        testID="reschedule-appointment"
+        loading={<SkeletonCard />}
+        keepDataOnRefreshError
+      >
         {(data) =>
           data.availableActions.includes('reschedule') ? (
             <RescheduleForm appointment={data} onDone={leave} />

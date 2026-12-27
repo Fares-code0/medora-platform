@@ -5,7 +5,7 @@ import { useT } from '@/i18n';
 
 import type { AuthoringSafetyWarning } from '../../model/safety-check';
 import { SAFETY_EVIDENCE_META } from '../../model/safety-check';
-import { SAFETY_WARNING_KIND_META, SAFETY_WARNING_SEVERITY_META } from '../../model/types';
+import { SAFETY_WARNING_SEVERITY_META, warningKindLabelKey } from '../../model/types';
 
 /**
  * One safety warning, in the visual language `detail/SafetyWarningsSection`
@@ -33,7 +33,7 @@ export interface SafetyWarningAlertProps {
 export function SafetyWarningAlert({ warning, acknowledgement }: SafetyWarningAlertProps) {
   const t = useT();
   const severity = SAFETY_WARNING_SEVERITY_META[warning.severity];
-  const kind = SAFETY_WARNING_KIND_META[warning.kind];
+  const kindLabel = t(warningKindLabelKey(warning));
   const evidence = SAFETY_EVIDENCE_META[warning.source];
 
   return (
@@ -48,7 +48,7 @@ export function SafetyWarningAlert({ warning, acknowledgement }: SafetyWarningAl
             status={severity.kind}
             label={t('rx.severityBadge', { severity: t(severity.labelKey) })}
           />
-          <StatusBadge status="info" label={t(kind.labelKey)} />
+          <StatusBadge status="info" label={kindLabel} />
           {warning.blocking ? (
             <StatusBadge status="critical" label={t('rx.cannotOverride')} />
           ) : null}
@@ -78,7 +78,7 @@ export function SafetyWarningAlert({ warning, acknowledgement }: SafetyWarningAl
             onChange={acknowledgement.onToggle}
             label={t('rx.acknowledge', {
               severity: t(severity.labelKey).toLowerCase(),
-              kind: t(kind.labelKey).toLowerCase(),
+              kind: kindLabel.toLowerCase(),
             })}
             containerClassName="mt-1"
           />

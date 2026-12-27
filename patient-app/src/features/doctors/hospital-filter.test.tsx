@@ -1,4 +1,4 @@
-import { NavigationContainer } from '@react-navigation/native';
+import { createNavigationContainerRef, NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { Text as RNText } from 'react-native';
@@ -149,5 +149,40 @@ describe('the hospital filter reaches the search', () => {
       fireEvent.press(view.getByTestId('discover-hospital-all'));
     });
     await waitFor(() => expect(last()).not.toHaveProperty('hospitalId'));
+  });
+});
+
+describe('coming back to Discover from a hospital', () => {
+  it('narrows to that hospital again after the patient cleared the filter', async () => {
+    stubHospitals([HOSPITAL('HOS-1', 'North Hospital'), HOSPITAL('HOS-2', 'South Hospital')]);
+    installed.push(
+      jest
+        .spyOn(doctorService, 'search')
+        .mockResolvedValue({ items: [doctor()], totalItems: 1, hasMore: false }),
+      jest.spyOn(doctorService, 'listSpecialties').mockResolvedValue([]),
+    );
+    const Stack = createNativeStackNavigator<DiscoverStackParamList>();
+    const ref = createNavigationContainerRef<DiscoverStackParamList>();
+    const view = renderWithProviders(
+      <NavigationContainer ref={ref}>
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          <Stack.Screen name="DiscoverRoot" component={DiscoverScreen} />
+        </Stack.Navigator>
+      </NavigationContainer>,
+    );
+    const arrive = () =>
+      act(async () => {
+        ref.navigate('DiscoverRoot', { hospitalId: 'HOS-1', hospitalName: 'North Hospital' });
+      });
+    const selected = async () =>
+      (await view.findByTestId('discover-hospital-HOS-1')).props.accessibilityState.selected;
+
+    await arrive();
+    expect(await selected()).toBe(true);
+    fireEvent.press(view.getByTestId('discover-hospital-all'));
+    expect(await selected()).toBe(false);
+
+    await arrive();
+    expect(await selected()).toBe(true);
   });
 });

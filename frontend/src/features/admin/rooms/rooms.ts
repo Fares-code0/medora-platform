@@ -1,6 +1,7 @@
 import { apiClient } from '@/api/client';
 import {
   asRecord,
+  fetchAllPages,
   malformedResponse,
   readData,
   readEnum,
@@ -30,7 +31,11 @@ import type { MessageKey } from '@/i18n';
  * | `update`    | `PATCH /administration/rooms/:id`          |
  * | `remove`    | `DELETE /administration/rooms/:id` (204)   |
  *
- * `departmentId` is required and must name a live department (else 422).
+ * A room's department is one of its own hospital's (#287), sent as
+ * `hospitalDepartmentId`. The server derives the catalogue `departmentId` from
+ * that department's link and answers 422 on `hospitalDepartmentId` when it is
+ * another hospital's or has no link. `departmentId` is never sent: alone, it
+ * would clear the room's hospital department.
  * `capacity` is a positive integer up to 500.
  */
 
@@ -64,7 +69,10 @@ export interface LiveRoom {
   readonly status: LiveRoomStatus;
   readonly capacity: number;
   readonly note: string;
+  /** The catalogue department, which the server derives. */
   readonly departmentId: string;
+  /** This hospital's department; null on a room saved before #287. */
+  readonly hospitalDepartmentId: string | null;
 }
 
 export interface NewRoom {
@@ -73,7 +81,16 @@ export interface NewRoom {
   readonly status: LiveRoomStatus;
   readonly capacity: number;
   readonly note: string;
-  readonly departmentId: string;
+  readonly hospitalDepartmentId: string;
+}
+
+/** A department of one hospital, as a room form needs it. */
+export interface RoomDepartment {
+  readonly id: string;
+  readonly name: string;
+  readonly active: boolean;
+  /** Linked to a catalogue department; without a link it can hold no room. */
+  readonly linked: boolean;
 }
 
 /** Only the fields to change; `PATCH` leaves the rest alone. */
@@ -85,7 +102,8 @@ export type OperationalScope = 'platform' | 'hospital';
 /**
  * The same choice for a section whose cache is keyed by hospital. In the
  * hospital scope it needs that hospital's id, as the session reports it, for
- * the cache key only: it is never sent.
+ * the cache key only: it is never sent. (Rooms also read that hospital's
+ * departments, whose route names the hospital in its path.)
  */
 export type OwnedSectionProps =
   { readonly scope: 'platform' } | { readonly scope: 'hospital'; readonly ownHospitalId: string };
@@ -113,6 +131,7 @@ function toRoom(value: unknown): LiveRoom {
     capacity: readNumber(record, 'capacity', what),
     note: readOptionalString(record, 'note', what) ?? '',
     departmentId: readString(record, 'departmentId', what),
+    hospitalDepartmentId: readOptionalString(record, 'hospitalDepartmentId', what),
   };
 }
 
@@ -144,7 +163,37 @@ export const httpRoomsService: RoomsService = {
   },
 };
 
+/**
+ * `GET /hospitals/:id/departments`, every page: `settings.manageSystem` +
+ * `@HospitalScope()`, so a Hospital Admin reads its own hospital's only.
+ */
+export async function listRoomDepartments(
+  hospitalId: string,
+  signal?: AbortSignal,
+): Promise<readonly RoomDepartment[]> {
+  const what = 'hospital departments';
+  const rows = await fetchAllPages(
+    (page, pageSize) =>
+      apiClient.get(
+        `/hospitals/${encodeURIComponent(hospitalId)}/departments`,
+        { page, pageSize },
+        signal === undefined ? {} : { signal },
+      ),
+    what,
+  );
+  return rows.map((row) => {
+    const record = asRecord(row, what);
+    return {
+      id: readString(record, 'id', what),
+      name: readString(record, 'name', what),
+      active: readString(record, 'status', what) === 'ACTIVE',
+      linked: readOptionalString(record, 'catalogueDepartmentId', what) !== null,
+    };
+  });
+}
+
 export const roomKeys = {
+  departments: (hospitalId: string) => ['admin', 'room-departments', hospitalId] as const,
   /** Prefix of every rooms list; invalidating it refreshes each filter. */
   list: ['admin', 'rooms', 'live'] as const,
   filtered: (hospitalId: string | null) => ['admin', 'rooms', 'live', hospitalId ?? 'all'] as const,

@@ -64,10 +64,9 @@ export function EmergencyCallButton({
     // number was dialled is a fact about the patient's situation.
     track('emergency.call_confirmed');
     void dial(number).then((ok) => {
-      if (!ok) {
-        setFailed(true);
-        announce(t('emergency.call.failedAnnouncement', { number }));
-      }
+      // Cleared by a call that goes through, so the notice never contradicts it.
+      setFailed(!ok);
+      if (!ok) announce(t('emergency.call.failedAnnouncement', { number }));
     });
   }, [number, t]);
 

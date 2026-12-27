@@ -37,8 +37,10 @@ export interface SafetyCheckView {
   /**
    * The warning ids a signature must carry in `acknowledgedWarningIds`
    * (API §7.7). Served so the stepper ticks exactly what the server will
-   * demand, rather than deriving the rule a second time — the ids are
-   * stable within a run, so an echo can be compared.
+   * demand, rather than deriving the rule a second time. An id names one
+   * exact warning: send back only ids that were shown, unparsed. If the
+   * finding has changed since, the signature is refused and the screen has
+   * to be run and acknowledged again.
    */
   readonly requiresAcknowledgment: readonly string[];
 }

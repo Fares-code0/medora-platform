@@ -66,20 +66,21 @@ export function DiscoverScreen({ navigation, route }: Props) {
   const [hospitalId, setHospitalId] = useState<string | undefined>(routeParams?.hospitalId);
   const hospitalName = routeParams?.hospitalName;
 
-  // The same screen instance is re-used when a hospital screen navigates
-  // back here with a different hospital; follow the parameter.
   // Open when the patient arrives with a hospital, so the filter in force is
   // on screen. While closed, the button carries how many are applied.
   const [filtersOpen, setFiltersOpen] = useState(routeParams?.hospitalId !== undefined);
   const hiddenFilterCount =
     (departmentId === undefined ? 0 : 1) + (hospitalId === undefined ? 0 : 1);
 
-  const arrivedHospitalId = routeParams?.hospitalId;
+  // The same screen instance is re-used when a hospital screen navigates
+  // back here; follow the parameter. Keyed on the params object, which is
+  // new on every arrival: the patient may have cleared the filter and come
+  // back from the SAME hospital, whose id has not changed.
   useEffect(() => {
-    if (arrivedHospitalId === undefined) return;
-    setHospitalId(arrivedHospitalId);
+    if (routeParams?.hospitalId === undefined) return;
+    setHospitalId(routeParams.hospitalId);
     setFiltersOpen(true);
-  }, [arrivedHospitalId]);
+  }, [routeParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => setQuery(rawQuery), SEARCH_DEBOUNCE_MS);

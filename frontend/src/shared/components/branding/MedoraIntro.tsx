@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import type { AnimationEvent, CSSProperties } from 'react';
+import type { CSSProperties } from 'react';
 
 import { MEDORA_INTRO_TIMING, markMedoraIntroPlayed, prefersReducedMotion } from './intro-session';
 import {
@@ -27,10 +27,7 @@ export interface MedoraIntroProps {
   onReveal?: () => void;
   /** Fires once the overlay has finished leaving. */
   onFinish?: () => void;
-  /**
-   * Let a tap or a key press cut the sequence short. Defaults to true. Only
-   * until the exit starts: from then on input belongs to the page.
-   */
+  /** Let a tap or a key press cut the sequence short. Defaults to true. */
   allowSkip?: boolean;
 }
 
@@ -50,31 +47,23 @@ export function MedoraIntro({ onReveal, onFinish, allowSkip = true }: MedoraIntr
   const wipeRight = `medora-wipe-r-${uid}`;
 
   const [skipping, setSkipping] = useState(false);
+  /** The full run has begun to leave by itself; there is nothing left to skip. */
+  const [leaving, setLeaving] = useState(false);
   const [gone, setGone] = useState(false);
+  /** When the full run's own exit is due, on the `performance.now()` clock. */
+  const exitDue = useRef(Infinity);
 
-  /**
-   * The overlay has started its own exit, so there is nothing left to skip.
-   * Skipping here would restart the fade from full opacity over a page the
-   * reader is already using, and swallow the press that did it. Set by
-   * whichever clock gets there first: the CSS animation or the reveal timer.
-   */
-  const leaving = useRef(false);
-
-  const skip = useCallback(() => {
-    if (!leaving.current) setSkipping(true);
-  }, []);
-
-  const onAnimationStart = (event: AnimationEvent<HTMLDivElement>) => {
-    if (event.animationName === 'mi-exit') leaving.current = true;
-  };
+  const skip = useCallback(() => setSkipping(true), []);
 
   // Normal run: reveal the app, then unmount.
   useEffect(() => {
     if (skipping) return;
     const timing = prefersReducedMotion() ? MEDORA_INTRO_TIMING.reduced : MEDORA_INTRO_TIMING.full;
 
+    exitDue.current = performance.now() + timing.reveal;
+
     const revealTimer = window.setTimeout(() => {
-      leaving.current = true;
+      setLeaving(true);
       onReveal?.();
     }, timing.reveal);
     const finishTimer = window.setTimeout(() => {
@@ -102,25 +91,25 @@ export function MedoraIntro({ onReveal, onFinish, allowSkip = true }: MedoraIntr
   }, [skipping, onReveal, onFinish]);
 
   useEffect(() => {
-    if (!allowSkip || skipping) return;
-    const handle = () => skip();
+    // A skip during the exit would replay it from full opacity, and swallow the
+    // click of a press the page could already receive.
+    if (!allowSkip || skipping || leaving) return;
+    const handle = () => {
+      // A busy page can run a queued press before the late reveal timer.
+      if (performance.now() < exitDue.current) skip();
+    };
     window.addEventListener('pointerdown', handle, { once: true });
     window.addEventListener('keydown', handle, { once: true });
     return () => {
       window.removeEventListener('pointerdown', handle);
       window.removeEventListener('keydown', handle);
     };
-  }, [allowSkip, skipping, skip]);
+  }, [allowSkip, skipping, leaving, skip]);
 
   if (gone) return null;
 
   return (
-    <div
-      className="medora-intro"
-      data-skipping={skipping || undefined}
-      aria-hidden="true"
-      onAnimationStart={onAnimationStart}
-    >
+    <div className="medora-intro" data-skipping={skipping || undefined} aria-hidden="true">
       <svg
         className="medora-intro__logo"
         viewBox={MEDORA_LOCKUP_VIEWBOX}

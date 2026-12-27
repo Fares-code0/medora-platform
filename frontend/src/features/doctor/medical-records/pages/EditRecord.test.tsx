@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { AppProviders } from '@/app/providers';
 
+import { EditRecordDialog } from '../components/EditRecordDialog';
 import { __resetRecordsStore } from '../mock/mock-record-service';
 import {
   emptyDraft,
@@ -12,6 +13,7 @@ import {
   withDiagnosisAdded,
   type CompleteRecordDraft,
 } from '../model/authoring';
+import type { MedicalRecord } from '../model/types';
 import { recordService } from '../service';
 
 import { MedicalRecordDetailPage } from './MedicalRecordDetailPage';
@@ -354,4 +356,35 @@ describe('Editing a draft record — DEC-004', () => {
     },
     CASE_TIMEOUT,
   );
+});
+
+describe('EditRecordDialog — a refetch while it is open', () => {
+  const dialogFor = (record: MedicalRecord) => (
+    <MemoryRouter>
+      <AppProviders>
+        <EditRecordDialog open record={record} onClose={() => undefined} />
+      </AppProviders>
+    </MemoryRouter>
+  );
+  const complaint = () => screen.getByLabelText(/^Chief complaint/);
+
+  it('keeps what was typed when nothing the form edits has changed', async () => {
+    const record = await recordService.createRecord(completeDraft(), 'Doctor');
+    const { rerender } = render(dialogFor(record));
+    fireEvent.change(complaint(), { target: { value: 'Routine review, plus new cough' } });
+
+    rerender(dialogFor({ ...record, updatedAt: '2026-08-02T09:00:00.000Z' }));
+
+    expect(complaint()).toHaveValue('Routine review, plus new cough');
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+  });
+
+  it('starts again from the record when its own content changed elsewhere', async () => {
+    const record = await recordService.createRecord(completeDraft(), 'Doctor');
+    const { rerender } = render(dialogFor(record));
+
+    rerender(dialogFor({ ...record, chiefComplaint: 'Changed in another tab' }));
+
+    expect(complaint()).toHaveValue('Changed in another tab');
+  });
 });

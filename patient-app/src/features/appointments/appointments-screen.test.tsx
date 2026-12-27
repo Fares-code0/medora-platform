@@ -11,7 +11,7 @@ import { APPOINTMENT_STATUSES } from '@/types/vocabularies';
 import { formatDateTime, formatRelative } from '@/utils/datetime';
 
 import { AppointmentCard } from './components/AppointmentCard';
-import type { Appointment, AppointmentPage } from './model/types';
+import type { Appointment, AppointmentPage, AppointmentScope } from './model/types';
 import { AppointmentsScreen } from './screens/AppointmentsScreen';
 import { appointmentService } from './service';
 
@@ -88,7 +88,7 @@ jest.mock('@react-navigation/native', () => ({
  * seam is what decides which adapter is live and a test that swapped it
  * would stop proving that this screen goes through it.
  */
-async function renderAppointments(list: (scope: 'upcoming' | 'past') => Promise<Appointment[]>) {
+async function renderAppointments(list: (scope: AppointmentScope) => Promise<Appointment[]>) {
   // One page, and the last one. Every test below this line predates
   // paging and is about something else; `renderPaged` is what the
   // paging tests use.
@@ -98,7 +98,7 @@ async function renderAppointments(list: (scope: 'upcoming' | 'past') => Promise<
 }
 
 async function renderPagedAppointments(
-  list: (scope: 'upcoming' | 'past', page: number) => Promise<AppointmentPage>,
+  list: (scope: AppointmentScope, page: number) => Promise<AppointmentPage>,
 ) {
   navigate.mockClear();
   mockRootNavigate.mockClear();
@@ -443,7 +443,7 @@ describe('the card (I-02)', () => {
 describe('a history longer than one page (I-01)', () => {
   /** Two pages of one appointment each, keyed by page number. */
   function twoPages() {
-    return jest.fn(async (_scope: 'upcoming' | 'past', page: number) =>
+    return jest.fn(async (_scope: AppointmentScope, page: number) =>
       page === 1
         ? { items: [appointment({ id: 'APT-P1' })], totalItems: 2, hasMore: true }
         : { items: [appointment({ id: 'APT-P2' })], totalItems: 2, hasMore: false },
@@ -563,5 +563,20 @@ describe('an account with no clinical record (F-09)', () => {
 
     expect(await view.findByText(en['appointments.empty.upcoming.title'])).toBeTruthy();
     expect(view.queryByText(en['profile.unlinked.title'])).toBeNull();
+  });
+});
+
+describe('the status, for a screen reader', () => {
+  it('is part of the card’s label, which replaces everything inside the card', () => {
+    const view = renderWithProviders(
+      <AppointmentCard
+        testID="card"
+        appointment={appointment({ status: 'cancelled' })}
+        onPress={jest.fn()}
+      />,
+    );
+    expect(view.getByTestId('card').props.accessibilityLabel).toContain(
+      en['appointment.status.cancelled'],
+    );
   });
 });

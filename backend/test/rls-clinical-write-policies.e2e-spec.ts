@@ -22,7 +22,7 @@ import { Client, Pool } from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { contextStatement, installContextKey } from './support/context-key';
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 import type { TenantScope } from '../src/shared/database';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
@@ -819,8 +819,7 @@ afterAll(async () => {
     [id.hospitalA, id.hospitalB],
   ]);
   await withRoleProvisioningLock(owner, async () => {
-    await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
-    await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    await dropTestRole(owner, ROLE);
   });
   await owner.end();
 });

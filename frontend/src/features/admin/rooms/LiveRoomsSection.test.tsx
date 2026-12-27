@@ -30,21 +30,44 @@ function row(overrides: Record<string, unknown> = {}) {
     status: 'available',
     capacity: 2,
     note: null,
-    departmentId: 'd1',
+    departmentId: 'cat1',
+    hospitalDepartmentId: 'd1',
     ...overrides,
   };
 }
 
-const DEPARTMENT = {
-  id: 'd1',
-  name: 'Cardiology',
-  description: null,
-  status: 'active',
-  headStaffId: null,
-  staffCount: 0,
+const HOSPITAL_ID = 'hosp-1';
+const DEPARTMENTS = `/hospitals/${HOSPITAL_ID}/departments`;
+
+/** A department of this hospital, linked to the catalogue unless said otherwise. */
+function department(id: string, name: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    hospitalId: HOSPITAL_ID,
+    name,
+    description: '',
+    status: 'ACTIVE',
+    catalogueDepartmentId: 'cat1',
+    ...overrides,
+  };
+}
+
+/** The catalogue, which only the platform tier may read. */
+const CATALOGUE = {
+  'GET /administration/departments': () =>
+    envelope([
+      {
+        id: 'cat1',
+        name: 'Cardiology',
+        description: null,
+        status: 'active',
+        headStaffId: null,
+        staffCount: 0,
+      },
+    ]),
 };
 
-const ROUTES = { 'GET /administration/departments': () => envelope([DEPARTMENT]) };
+const ROUTES = { [`GET ${DEPARTMENTS}`]: () => pageOf([department('d1', 'Cardiology')]) };
 
 /** Writes belong to the hospital tier since #260; the CRUD cases mount it there. */
 function renderSection(scope: OperationalScope = 'hospital') {
@@ -52,7 +75,11 @@ function renderSection(scope: OperationalScope = 'hospital') {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <LiveRoomsSection scope={scope} />
+        {scope === 'hospital' ? (
+          <LiveRoomsSection scope="hospital" ownHospitalId={HOSPITAL_ID} />
+        ) : (
+          <LiveRoomsSection scope="platform" />
+        )}
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -140,6 +167,20 @@ describe('LiveRoomsSection', () => {
     ).toBeInTheDocument();
   });
 
+  it('offers no Retry for departments the server refuses to list', async () => {
+    stubApi({
+      'GET /administration/rooms': () => envelope([row()]),
+      [`GET ${DEPARTMENTS}`]: () => json({ code: 'forbidden' }, 403),
+    });
+    renderSection();
+    expect(
+      await screen.findByText('The hospital’s departments could not be loaded', {}, LOAD),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Room 101', {}, LOAD)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/until they load/)).not.toBeInTheDocument();
+  });
+
   it('creates a room with the server contract', async () => {
     const api = stubApi({
       ...ROUTES,
@@ -148,9 +189,7 @@ describe('LiveRoomsSection', () => {
     });
     renderSection();
     await screen.findByText('No rooms have been added yet.', {}, LOAD);
-    await screen.findAllByRole('button', { name: 'Add room' });
-    await waitFor(() => expect(api.requests.some((r) => r.path === '/administration/departments')).toBe(true));
-    await userEvent.click(screen.getAllByRole('button', { name: 'Add room' })[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add room' }));
     const drawer = await screen.findByRole('dialog', { name: 'Add room' });
     await userEvent.type(within(drawer).getByLabelText(/Room name/), 'Room 7');
     const capacity = within(drawer).getByLabelText(/Capacity/);
@@ -164,15 +203,17 @@ describe('LiveRoomsSection', () => {
       status: 'available',
       capacity: 4,
       note: '',
-      departmentId: 'd1',
+      hospitalDepartmentId: 'd1',
     });
+    // The catalogue list would answer a Hospital Admin 403.
+    expect(api.requests.some((r) => r.path === '/administration/departments')).toBe(false);
   });
 
   it('rejects a capacity of zero locally', async () => {
     const api = stubApi({ ...ROUTES, 'GET /administration/rooms': () => envelope([]) });
     renderSection();
     await screen.findByText('No rooms have been added yet.', {}, LOAD);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Add room' })[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add room' }));
     const drawer = await screen.findByRole('dialog', { name: 'Add room' });
     await userEvent.type(within(drawer).getByLabelText(/Room name/), 'Room 7');
     const capacity = within(drawer).getByLabelText(/Capacity/);
@@ -207,11 +248,11 @@ describe('LiveRoomsSection', () => {
       ...ROUTES,
       'GET /administration/rooms': () => envelope([]),
       'POST /administration/rooms': () =>
-        json({ code: 'validation', fieldErrors: { departmentId: ['No such department'] } }, 422),
+        json({ code: 'validation', fieldErrors: { hospitalDepartmentId: ['The department is not linked to a catalogue department'] } }, 422),
     });
     renderSection();
     await screen.findByText('No rooms have been added yet.', {}, LOAD);
-    await userEvent.click(screen.getAllByRole('button', { name: 'Add room' })[0]!);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add room' }));
     const drawer = await screen.findByRole('dialog', { name: 'Add room' });
     await userEvent.type(within(drawer).getByLabelText(/Room name/), 'Room 7');
     await userEvent.click(within(drawer).getByRole('button', { name: 'Add room' }));
@@ -219,8 +260,12 @@ describe('LiveRoomsSection', () => {
       expect(toast).toHaveBeenCalledWith({
         variant: 'error',
         title: 'Could not save the room',
-        description: 'No such department.',
+        description: 'The department is not linked to a catalogue department.',
       }),
+    );
+    // Beside the field it is about.
+    expect(within(drawer).getByRole('combobox', { name: /Department/ })).toHaveAccessibleDescription(
+      'The department is not linked to a catalogue department',
     );
     expect(within(drawer).getByLabelText(/Room name/)).toHaveValue('Room 7');
   });
@@ -312,20 +357,20 @@ describe('LiveRoomsSection', () => {
 });
 
 /**
- * Today's server: `GET /administration/departments` is platform-tier, so a
- * Hospital Admin is refused it (403). Rooms stay manageable, but none can be
- * added (a new room must name a department) and none is named as "unknown".
+ * `GET /hospitals/:id/departments` needs `settings.manageSystem`, and can fail.
+ * Rooms stay manageable, but none can be added (a new room must name a
+ * department) and none is named as "unknown".
  */
 describe('LiveRoomsSection in the hospital scope without the department list', () => {
   const REFUSED = {
-    'GET /administration/departments': () => json({ code: 'forbidden' }, 403),
+    [`GET ${DEPARTMENTS}`]: () => json({ code: 'forbidden' }, 403),
   };
 
   it('offers no add, says why, and names no department', async () => {
     stubApi({ ...REFUSED, 'GET /administration/rooms': () => envelope([row()]) });
     renderSection('hospital');
     await screen.findByText('Room 101', {}, LOAD);
-    expect(await screen.findByText(/Rooms cannot be added here yet/, {}, LOAD)).toBeInTheDocument();
+    expect(await screen.findByText('The hospital’s departments could not be loaded', {}, LOAD)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add room' })).not.toBeInTheDocument();
     expect(screen.queryByText('Unknown department')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit Room 101' })).toBeInTheDocument();
@@ -338,7 +383,7 @@ describe('LiveRoomsSection in the hospital scope without the department list', (
       'PATCH /administration/rooms/r1': () => envelope(row({ name: 'Room 102' })),
     });
     renderSection('hospital');
-    await screen.findByText(/Rooms cannot be added here yet/, {}, LOAD);
+    await screen.findByText('The hospital’s departments could not be loaded', {}, LOAD);
     await userEvent.click(screen.getByRole('button', { name: 'Edit Room 101' }));
     const drawer = await screen.findByRole('dialog', { name: 'Edit room' });
     expect(within(drawer).queryByRole('combobox', { name: /Department/ })).not.toBeInTheDocument();
@@ -366,7 +411,7 @@ describe('LiveRoomsSection in the hospital scope without the department list', (
         ),
     });
     renderSection('hospital');
-    await screen.findByText(/Rooms cannot be added here yet/, {}, LOAD);
+    await screen.findByText('The hospital’s departments could not be loaded', {}, LOAD);
     await userEvent.click(screen.getByRole('button', { name: 'Edit Room 101' }));
     const drawer = await screen.findByRole('dialog', { name: 'Edit room' });
     const name = within(drawer).getByLabelText(/Room name/);
@@ -395,6 +440,108 @@ describe('LiveRoomsSection in the hospital scope without the department list', (
   });
 });
 
+/** #287: a room names one of its own hospital's departments. */
+describe('the department of a room', () => {
+  const drawerFor = async (name: string) => {
+    await userEvent.click(await screen.findByRole('button', { name }, LOAD));
+    return screen.findByRole('dialog', { name: name === 'Add room' ? name : 'Edit room' });
+  };
+  const pick = (drawer: HTMLElement) =>
+    userEvent.click(within(drawer).getByRole('combobox', { name: /Department/ }));
+
+  it('lists an unlinked department but does not let it be chosen, and says how to fix it', async () => {
+    const api = stubApi({
+      [`GET ${DEPARTMENTS}`]: () =>
+        pageOf([
+          department('d1', 'Cardiology'),
+          department('d2', 'Radiology'),
+          department('d3', 'Day surgery', { catalogueDepartmentId: null }),
+          department('d4', 'Old wing', { status: 'INACTIVE' }),
+        ]),
+      'GET /administration/rooms': () => envelope([]),
+    });
+    renderSection();
+    const drawer = await drawerFor('Add room');
+    // More than one could be meant, so none is chosen for the administrator.
+    await userEvent.type(within(drawer).getByLabelText(/Room name/), 'Room 7');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Add room' }));
+    expect(await within(drawer).findByText('Choose a department.')).toBeInTheDocument();
+    expect(api.requests.some((request) => request.method === 'POST')).toBe(false);
+
+    await pick(drawer);
+    expect(
+      (await screen.findAllByRole('option')).map((option) => option.textContent),
+    ).toEqual(['Cardiology', 'Radiology', 'Day surgery (not linked to the catalogue)']);
+    expect(
+      screen.getByRole('option', { name: /Day surgery/ }),
+    ).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('explains the unlinked departments under the field', async () => {
+    stubApi({
+      [`GET ${DEPARTMENTS}`]: () =>
+        pageOf([department('d3', 'Day surgery', { catalogueDepartmentId: null })]),
+      'GET /administration/rooms': () => envelope([]),
+    });
+    renderSection();
+    const drawer = await drawerFor('Add room');
+    expect(within(drawer).getByText(/must be linked to a catalogue department/)).toBeInTheDocument();
+  });
+
+  it('sends the hospital department, and only it, when an edit changes it', async () => {
+    const api = stubApi({
+      [`GET ${DEPARTMENTS}`]: () =>
+        pageOf([department('d1', 'Cardiology'), department('d2', 'Radiology')]),
+      'GET /administration/rooms': () => envelope([row()]),
+      'PATCH /administration/rooms/r1': () => envelope(row({ hospitalDepartmentId: 'd2' })),
+    });
+    renderSection();
+    await screen.findByText('Cardiology', {}, LOAD);
+    const drawer = await drawerFor('Edit Room 101');
+    await pick(drawer);
+    await userEvent.click(await screen.findByRole('option', { name: 'Radiology' }));
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(api.requests.find((request) => request.method === 'PATCH')?.body).toEqual({
+        hospitalDepartmentId: 'd2',
+      }),
+    );
+  });
+
+  it('edits a room saved without a hospital department, and says it has none', async () => {
+    const api = stubApi({
+      ...ROUTES,
+      'GET /administration/rooms': () => envelope([row({ hospitalDepartmentId: null })]),
+      'PATCH /administration/rooms/r1': () => envelope(row({ note: 'x' })),
+    });
+    renderSection();
+    expect(await screen.findByText('No hospital department recorded', {}, LOAD)).toBeInTheDocument();
+    const drawer = await drawerFor('Edit Room 101');
+    await userEvent.type(within(drawer).getByLabelText(/Note/), 'x');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() =>
+      expect(api.requests.find((request) => request.method === 'PATCH')?.body).toEqual({ note: 'x' }),
+    );
+  });
+
+  it('does not say the room was not saved when the answer was lost', async () => {
+    stubApi({
+      ...ROUTES,
+      'GET /administration/rooms': () => envelope([]),
+      'POST /administration/rooms': () => new Response('Bad gateway', { status: 502 }),
+    });
+    renderSection();
+    const drawer = await drawerFor('Add room');
+    await userEvent.type(within(drawer).getByLabelText(/Room name/), 'Room 7');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Add room' }));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'The outcome is not known' }),
+      ),
+    );
+  });
+});
+
 /**
  * Backend #260 (D-02): a Platform Admin reads every hospital's rooms
  * (audited) and may filter by `?hospitalId=`, but every write answers 403.
@@ -415,7 +562,7 @@ const NILE = {
 };
 
   it('is read-only: no add, edit, status or delete control, and says why', async () => {
-    stubApi({ ...ROUTES, 'GET /administration/rooms': () => envelope([row()]) });
+    stubApi({ ...CATALOGUE, 'GET /administration/rooms': () => envelope([row()]) });
     renderSection('platform');
     await screen.findByText('Room 101', {}, LOAD);
     expect(screen.getByText(/Rooms belong to a hospital/)).toBeInTheDocument();
@@ -429,7 +576,7 @@ const NILE = {
 
   it('narrows the list to one hospital with ?hospitalId=', async () => {
     const api = stubApi({
-      ...ROUTES, 'GET /administration/rooms': () => envelope([row()]),
+      ...CATALOGUE, 'GET /administration/rooms': () => envelope([row()]),
       'GET /hospitals': () => pageOf([NILE]),
     });
     renderSection('platform');
@@ -445,7 +592,7 @@ const NILE = {
 
   it('offers no filter when the hospitals cannot be read, and still lists', async () => {
     stubApi({
-      ...ROUTES, 'GET /administration/rooms': () => envelope([row()]),
+      ...CATALOGUE, 'GET /administration/rooms': () => envelope([row()]),
       'GET /hospitals': () => json({ code: 'forbidden' }, 403),
     });
     renderSection('platform');

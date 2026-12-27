@@ -41,6 +41,8 @@ export interface LocationDraft {
 export interface DepartmentDraft {
   name: string;
   description: string;
+  /** Blank for a department linked to none. */
+  catalogueDepartmentId: string;
 }
 
 export interface DraftOf {
@@ -72,7 +74,7 @@ export function emptyDraft<K extends EntityKind>(kind: K): DraftOf[K] {
       longitude: '',
       timezone: '',
     },
-    departments: { name: '', description: '' },
+    departments: { name: '', description: '', catalogueDepartmentId: '' },
   };
   return drafts[kind];
 }
@@ -100,7 +102,11 @@ export function draftFromLocation(location: HospitalLocation): LocationDraft {
 }
 
 export function draftFromDepartment(department: Department): DepartmentDraft {
-  return { name: department.name, description: department.description };
+  return {
+    name: department.name,
+    description: department.description,
+    catalogueDepartmentId: text(department.catalogueDepartmentId),
+  };
 }
 
 function checkName(value: string, max: number): MessageKey | undefined {
@@ -137,7 +143,9 @@ export function validateClinic(draft: ClinicDraft): DraftErrors<ClinicDraft> {
   return withoutUndefined<ClinicDraft>({ name: checkName(draft.name, NAME_MAX.clinics) });
 }
 
-export function validateDepartment(draft: DepartmentDraft): DraftErrors<DepartmentDraft> {
+export function validateDepartment(
+  draft: Pick<DepartmentDraft, 'name' | 'description'>,
+): DraftErrors<DepartmentDraft> {
   return withoutUndefined<DepartmentDraft>({
     name: checkName(draft.name, NAME_MAX.departments),
     description: checkLength(draft.description, 300, false),
@@ -190,7 +198,11 @@ export function clinicInput(draft: ClinicDraft): ClinicInput {
 }
 
 export function departmentInput(draft: DepartmentDraft): DepartmentInput {
-  return { name: draft.name.trim(), description: draft.description.trim() };
+  return {
+    name: draft.name.trim(),
+    description: draft.description.trim(),
+    catalogueDepartmentId: optional(draft.catalogueDepartmentId),
+  };
 }
 
 /** Only called on a draft `validateLocation` passed. */
@@ -207,6 +219,37 @@ export function locationInput(draft: LocationDraft): LocationInput {
     longitude: parseCoordinate(draft.longitude),
     timezone: optional(draft.timezone),
   };
+}
+
+/**
+ * An edit's body: only what the user changed since the form opened, so a save
+ * never puts back a value someone else has changed meanwhile, nor resends one
+ * the server would now refuse (a link to an entry that has left the
+ * catalogue). Every update route takes a partial body but refuses an empty
+ * one, so an empty result means there is nothing to send.
+ *
+ * `attempted` names the fields of an earlier save whose answer was lost. The
+ * server may have stored them, so they are sent again even when they are back
+ * to what they were.
+ */
+export function toChanges<K extends EntityKind>(
+  kind: K,
+  draft: DraftOf[K],
+  opened: DraftOf[K],
+  attempted: ReadonlySet<string> = new Set(),
+): Partial<InputOf[K]> {
+  const now = Object.entries(toInput(kind, draft));
+  const before = new Map(Object.entries(toInput(kind, opened)));
+  const changed = new Set(
+    now
+      .filter(([field, value]) => value !== before.get(field) || attempted.has(field))
+      .map(([field]) => field),
+  );
+  // Half a coordinate pair is refused, so the two travel together.
+  if (changed.has('latitude') || changed.has('longitude')) {
+    changed.add('latitude').add('longitude');
+  }
+  return Object.fromEntries(now.filter(([field]) => changed.has(field))) as Partial<InputOf[K]>;
 }
 
 /** The request body for a draft that passed its check. */

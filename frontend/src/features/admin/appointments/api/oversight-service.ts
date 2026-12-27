@@ -1,4 +1,4 @@
-import type { OversightAppointment, OversightSummary } from '../oversight.types';
+import type { OversightSummary, ReassignTarget } from '../oversight.types';
 
 import type { CancelInput, NudgeInput, OversightDocument, ReassignInput } from './oversight.api';
 
@@ -50,10 +50,10 @@ export type OversightWrite = Promise<OversightDocument | null>;
 
 export interface OversightService {
   readonly capabilities: OversightCapabilities;
-  /** Every doctor's appointments, and the roster a reassignment picks from. */
+  /** Every doctor's appointments. */
   list(): Promise<OversightDocument>;
-  /** The appointments alone, for the hospital tier, which brings its own roster. */
-  book(): Promise<readonly OversightAppointment[]>;
+  /** The doctors one appointment may be moved to. None is a normal answer. */
+  candidates(appointmentId: string, signal?: AbortSignal): Promise<readonly ReassignTarget[]>;
   /** The KPI strip — the server's own counts where there is a server. */
   summary(): Promise<OversightSummary>;
   nudge(input: NudgeInput): OversightWrite;

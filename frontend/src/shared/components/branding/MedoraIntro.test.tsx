@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { act, fireEvent, render } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -111,42 +111,33 @@ describe('<MedoraIntro />', () => {
     expect(container.querySelector('.medora-intro')).toBeNull();
   });
 
-  /*
-   * The lost sign-in click. The skip listener used to outlive the fade: a press
-   * in that window restarted the exit from full opacity over a page the reader
-   * was already using, and the logo took the click meant for "Sign in".
-   */
-  it.each([
-    ['a press', () => window.dispatchEvent(new Event('pointerdown'))],
-    ['a key', () => window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))],
-  ])('%s once the exit has started belongs to the page, not to the intro', (_name, press) => {
+  it('does not come back over the app when pressed after its own exit has begun', () => {
     const onReveal = vi.fn();
     const onFinish = vi.fn();
     const { container } = render(<MedoraIntro onReveal={onReveal} onFinish={onFinish} />);
 
-    act(() => void vi.advanceTimersByTime(MEDORA_INTRO_TIMING.full.reveal));
-    act(() => void press());
+    // The overlay has let the page go but is not unmounted yet. Starting the
+    // skip here replays an exit from full opacity, and the press loses its click.
+    act(() => void vi.advanceTimersByTime(MEDORA_INTRO_TIMING.full.total - 1));
+    act(() => void window.dispatchEvent(new Event('pointerdown')));
     expect(container.querySelector('.medora-intro')).not.toHaveAttribute('data-skipping');
 
-    // Still leaves on its own schedule, exactly once.
-    act(() => void vi.advanceTimersByTime(300));
+    act(() => void vi.advanceTimersByTime(1));
     expect(container.querySelector('.medora-intro')).toBeNull();
     expect(onReveal).toHaveBeenCalledTimes(1);
     expect(onFinish).toHaveBeenCalledTimes(1);
   });
 
-  it('goes by the fade itself when it starts before the timer does', () => {
+  it('goes by the clock, not the reveal timer, when a busy page delays the timer', () => {
     const { container } = render(<MedoraIntro />);
-    const overlay = container.querySelector('.medora-intro')!;
 
-    const started = (name: string) => {
-      const event = new Event('animationstart', { bubbles: true });
-      Object.defineProperty(event, 'animationName', { value: name });
-      fireEvent(overlay, event);
-    };
-    started('mi-exit');
+    // The main thread was blocked past the reveal: the queued press runs first.
+    const clock = vi
+      .spyOn(performance, 'now')
+      .mockReturnValue(performance.now() + MEDORA_INTRO_TIMING.full.reveal);
     act(() => void window.dispatchEvent(new Event('pointerdown')));
-    expect(overlay).not.toHaveAttribute('data-skipping');
+    clock.mockRestore();
+    expect(container.querySelector('.medora-intro')).not.toHaveAttribute('data-skipping');
   });
 
   it('still skips on a press while the logo is being drawn', () => {

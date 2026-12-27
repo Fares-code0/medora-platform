@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type {
   NativeStackNavigationProp,
   NativeStackScreenProps,
 } from '@react-navigation/native-stack';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { BackHandler, ScrollView, StyleSheet, View } from 'react-native';
 
 import { announce, headingA11y } from '@/accessibility/a11y';
 import { isolate } from '@/accessibility/bidi';
@@ -298,6 +298,24 @@ export function BookingFlow({ route }: Props) {
     if (previous !== undefined) setStep(previous);
   };
 
+  // Android's own Back does what the button above the steps does. Left to
+  // the navigator it closes the whole modal, past the discard guard, and
+  // everything typed goes with it. An open sheet is a `Modal` and takes
+  // its Back first.
+  const latestGoBack = useRef(goBack);
+  useEffect(() => {
+    latestGoBack.current = goBack;
+  });
+  useFocusEffect(
+    useCallback(() => {
+      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+        latestGoBack.current();
+        return true;
+      });
+      return () => subscription.remove();
+    }, []),
+  );
+
   const submit = async () => {
     if (doctorId === undefined || slotId === null || slotStartsAt === null) return;
     if (inFlight.current) return;
@@ -517,6 +535,15 @@ export function BookingFlow({ route }: Props) {
                 selected={dayOffset === offset}
                 onPress={() => {
                   dayPicked.current = true;
+                  if (offset !== dayOffset) {
+                    // A time belongs to its day. Kept, it would let Continue
+                    // go on with the other day's time while this day's list
+                    // shows nothing chosen.
+                    setSlotId(null);
+                    setSlotStartsAt(null);
+                    setSlotHospital(null);
+                    setSlotZone(null);
+                  }
                   setDayOffset(offset);
                 }}
               />

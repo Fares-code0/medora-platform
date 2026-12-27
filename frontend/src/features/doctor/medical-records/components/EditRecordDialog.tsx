@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Star, X } from 'lucide-react';
 
@@ -79,7 +79,13 @@ export function EditRecordDialog({
   const { toast } = useToast();
   const { user } = useAuth();
   const update = useUpdateRecordMutation();
-  const original = useMemo(() => editFormOf(record), [record]);
+  // A refetch hands over a new `record` even when only its attachments or its
+  // timestamp moved. That must not count as a new original: the effect below
+  // would wipe what the doctor has typed since opening.
+  const loaded = useMemo(() => editFormOf(record), [record]);
+  const held = useRef(loaded);
+  if (Object.keys(editChangesOf(held.current, loaded)).length > 0) held.current = loaded;
+  const original = held.current;
   const [form, setForm] = useState<RecordEditForm>(original);
   const [reason, setReason] = useState('');
   const [showIssues, setShowIssues] = useState(false);

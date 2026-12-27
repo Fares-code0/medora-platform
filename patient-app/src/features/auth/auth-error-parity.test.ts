@@ -3,6 +3,8 @@ import path from 'node:path';
 
 import { TOKEN_ERROR_CODES } from '@/types/api';
 
+import { CHALLENGE_TTL_MS } from './screens/OtpScreen';
+
 /**
  * Auth error-code parity with the backend — checklist A1.
  *
@@ -25,6 +27,10 @@ import { TOKEN_ERROR_CODES } from '@/types/api';
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 const BACKEND_CODES = path.join(ROOT, '..', 'backend', 'src', 'common', 'errors', 'error-codes.ts');
+const BACKEND_OTP = path.join(
+  ROOT,
+  '../backend/src/modules/auth/services/otp-challenge.service.ts',
+);
 const AUTH_DIR = __dirname;
 
 const backendPresent = fs.existsSync(BACKEND_CODES);
@@ -122,5 +128,11 @@ describeIfBackend('the auth client maps only codes the backend sends (A1)', () =
   it('gives account_inactive its own message', () => {
     expect(backendCodes.has('account_inactive')).toBe(true);
     expect(mappedCodes().has('account_inactive')).toBe(true);
+  });
+
+  it('agrees with the backend on how long a step-up lasts', () => {
+    const source = fs.readFileSync(BACKEND_OTP, 'utf8');
+    const minutes = /export const OTP_CHALLENGE_TTL_SECONDS = (\d+) \* 60;/.exec(source)?.[1];
+    expect(CHALLENGE_TTL_MS).toBe(Number(minutes) * 60_000);
   });
 });

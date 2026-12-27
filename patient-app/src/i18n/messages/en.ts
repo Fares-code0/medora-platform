@@ -152,7 +152,8 @@ export const en = {
   // A read-only row, as a screen reader announces it.
   'a11y.readOnly': '{value}, read only',
   'a11y.listSeparator': '{title}, {value}',
-  'a11y.required': '{label}, required',
+  // A required field's spoken label: the visible asterisk is not read out.
+  'a11y.field.required': '{label}, required',
   'a11y.password.show': 'Show password',
   'a11y.password.hide': 'Hide password',
   // Announced when a "Show more" brings a page in. Nothing moves focus
@@ -199,17 +200,19 @@ export const en = {
   'auth.login.forgotPassword': 'Forgot your password?',
 
   // The second factor is an authenticator app's code (backend StepUpService):
-  // nothing is sent, and `POST /auth/otp/resend` extends the challenge window.
-  // The previous copy told a patient to wait for a message that never comes.
+  // nothing is sent, and `POST /auth/otp/resend` neither delivers a code nor
+  // moves the challenge's expiry, ten minutes after it was issued. So the copy
+  // promises no message and no extra time: a newer code comes from the app.
   // When email or SMS delivery exists (RM M19) the wording changes back.
   'auth.otp.title': 'Two-step verification',
   'auth.otp.body':
     'Enter the 6-digit code from your authenticator app. The code changes every 30 seconds.',
   'auth.otp.field': 'Verification code',
   'auth.otp.submit': 'Verify',
-  'auth.otp.resend': 'I need more time',
-  'auth.otp.resendCooldown': 'I need more time ({seconds}s)',
-  'auth.otp.resent': 'You have more time. Enter the newest code from your app.',
+  'auth.otp.resend': 'I need a newer code',
+  'auth.otp.resendCooldown': 'I need a newer code ({seconds}s)',
+  'auth.otp.resent':
+    'Your app shows a new code every 30 seconds. This sign-in ends 10 minutes after it began.',
   'auth.otp.expired': 'This sign-in has expired. Go back and sign in again.',
   'auth.otp.useRecovery': 'Use a recovery code instead',
   'auth.otp.useAuthenticator': 'Use my authenticator app instead',

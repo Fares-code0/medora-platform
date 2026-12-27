@@ -115,19 +115,19 @@ describe('Input', () => {
     expect(onChangeText).toHaveBeenCalledWith('sara@example.com');
   });
 
+  it('says a field is required in the language of the app', () => {
+    const { getByTestId } = renderWithProviders(
+      <Input label="البريد" value="" onChangeText={() => undefined} required testID="email" />,
+      { locale: 'ar' },
+    );
+    expect(getByTestId('email').props.accessibilityLabel).toBe('البريد، حقل مطلوب');
+  });
+
   it('marks a required field in its accessible label', () => {
     const { getByTestId } = renderWithProviders(
       <Input label="Email" value="" onChangeText={jest.fn()} required testID="email" />,
     );
     expect(getByTestId('email').props.accessibilityLabel).toBe('Email, required');
-  });
-
-  it('says "required" in Arabic when the app is in Arabic', () => {
-    const { getByTestId } = renderWithProviders(
-      <Input label="البريد" value="" onChangeText={jest.fn()} required testID="email" />,
-      { locale: 'ar' },
-    );
-    expect(getByTestId('email').props.accessibilityLabel).toBe('البريد، مطلوب');
   });
 
   it('renders an error as text as well as colour (WCAG 1.4.1)', () => {

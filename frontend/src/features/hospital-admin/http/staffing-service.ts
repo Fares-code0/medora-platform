@@ -68,7 +68,7 @@ export function parseEmployment(value: unknown): Employment {
 }
 
 /** One row of either roster; the subject id is `doctorId` or `staffId`. */
-export function parseRosterEntry(value: unknown, kind: RosterKind): RosterEntry {
+function parseRosterEntry(value: unknown, kind: RosterKind): RosterEntry {
   const what = kind === 'employments' ? 'doctor employment' : 'staff affiliation';
   const r = asRecord(value, what);
   const department =

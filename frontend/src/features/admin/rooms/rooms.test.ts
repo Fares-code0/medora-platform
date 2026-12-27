@@ -18,7 +18,8 @@ function view(overrides: Record<string, unknown> = {}) {
     status: 'cleaning',
     capacity: 3,
     note: null,
-    departmentId: 'd1',
+    departmentId: 'cat1',
+    hospitalDepartmentId: 'd1',
     ...overrides,
   };
 }
@@ -48,7 +49,7 @@ describe('httpRoomsService', () => {
       status: 'available' as const,
       capacity: 2,
       note: '',
-      departmentId: 'd1',
+      hospitalDepartmentId: 'd1',
     };
     await httpRoomsService.create(draft);
     expect(api.requests[0]?.body).toEqual(draft);

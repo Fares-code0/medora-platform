@@ -138,6 +138,20 @@ export function useAuthError(): (error: unknown) => string {
   return (error: unknown) => resolveAuthMessage(t, authErrorKey(error));
 }
 
+/**
+ * The same, for a signed-in form that asks for the current password alone
+ * (two-factor setup, removal and replacement). `invalid_credentials` there is
+ * about that password; the sign-in wording names an email the form never
+ * asked for.
+ */
+export function useReauthenticationError(): (error: unknown) => string {
+  const t = useT();
+  return (error: unknown) =>
+    isApiError(error) && error.code === 'invalid_credentials'
+      ? t('auth.error.currentPasswordWrong')
+      : resolveAuthMessage(t, authErrorKey(error));
+}
+
 /** Where a failed password change belongs on the form. */
 export interface ChangePasswordErrors {
   /** Form-level message, or `null` when every message reached a field. */

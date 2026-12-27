@@ -24,7 +24,11 @@ import { SetMetadata, type CustomDecorator } from '@nestjs/common';
  * identity: the token's `sid` must still name a session row that belongs
  * to its `sub`, or the request is a 401 (`SessionService.belongsTo`).
  *
- * The guard reads this marker from the **handler only**, so it cannot be
+ * `MaintenanceModeGuard` reads it too: when the maintenance switch cannot be
+ * read, a marked route goes ahead instead of being refused, so a sign-out is
+ * not lost to a settings fault. A window that was read still refuses it.
+ *
+ * The access-token guard reads this marker from the **handler only**, so it cannot be
  * applied to a controller. `test/session-validation.e2e-spec.ts` asserts
  * that `POST /auth/logout` is the only handler that carries it. Do not add
  * it to any route that reads or changes data.

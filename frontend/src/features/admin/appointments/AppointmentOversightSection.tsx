@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   AlertTriangle,
@@ -15,7 +15,6 @@ import {
 import { useSearchParams } from 'react-router-dom';
 
 import { useAuth, useCan, useToast } from '@/app/providers';
-import { Alert } from '@/components/feedback';
 import { ExportButton, StatisticCard, StatusBadge, TILE_GRID_CLASS } from '@/components/patterns';
 import {
   Badge,
@@ -28,19 +27,26 @@ import {
   SearchInput,
   Select,
 } from '@/components/ui';
-import { useT, type TranslateFn } from '@/i18n';
+import { isolate, useT, type TranslateFn } from '@/i18n';
+import { isApiError } from '@/types/api';
 import type { ExportDataset } from '@/utils/export';
 
 import { AsyncSection, GridEmpty, Panel } from '../components/primitives';
 import { SectionShell, ToolbarGrow } from '../components/SectionShell';
 
-import { oversightFailure, reassignFailure, type OversightFailure } from './api/oversight-failure';
+import {
+  candidatesFailure,
+  oversightFailure,
+  reassignFailure,
+  type OversightFailure,
+} from './api/oversight-failure';
 import { ReminderBatchError } from './api/oversight-service';
 import {
   oversightCapabilities,
   useOversightDocument,
   useOversightMutations,
   useOversightSummary,
+  useReassignCandidates,
 } from './api/useOversightQueries';
 import { AppointmentDetailDrawer } from './AppointmentDetailDrawer';
 import { CancelDialog } from './CancelDialog';
@@ -57,7 +63,6 @@ import {
   flagsFor,
   formatAge,
   formatSlot,
-  hospitalRoster,
   isTerminal,
   STATUS_LABEL,
   STATUS_KIND,
@@ -72,7 +77,6 @@ import type {
   OversightFlag,
   OversightStatus,
   OversightSummary,
-  ReassignTarget,
 } from './oversight.types';
 import { PatientIdentity } from './PatientIdentity';
 import { ReassignDialog } from './ReassignDialog';
@@ -80,6 +84,8 @@ import { UtilizationHeatmap } from './UtilizationHeatmap';
 
 /** The live reminder goes to the patient, so nothing here says the doctor is nudged. */
 const toPatient = oversightCapabilities.nudgeReaches === 'patient';
+/** The demo's appointments are made on this device, so only a live build has a zone to name. */
+const live = !oversightCapabilities.history;
 
 /**
  * Appointment oversight (ADM-05 · UX §3.5) — the platform's scheduling
@@ -142,8 +148,11 @@ const RANGE_OPTIONS = (['today', '7d', '30d', 'all'] as const).map((range) => ({
 
 /**
  * `hospital` is given by the Hospital Admin workspace: the book is then keyed
- * by that hospital and reassignment offers its own employed doctors. Without
- * it (reception, the demo) the roster is the one the service reads.
+ * by that hospital and its times are read on that hospital's clock. Reception
+ * gives none: the book's rows carry no zone, and the one route it may call that
+ * names it (`GET /appointments/reschedule-requests`, on each request) answers
+ * nothing when there are no requests. So a live book says that its times are
+ * this device's.
  */
 export function AppointmentOversightSection({ hospital }: { hospital?: HospitalOversight }) {
   const document = useOversightDocument(hospital?.hospitalId);
@@ -205,30 +214,21 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
   const mayHaveRun = useRef(false);
 
   const actor = user?.name ?? 'Administrator';
-  // Reassign offers a doctor from the roster; without the roster there is
-  // nobody to offer, so the action is withheld rather than shown empty.
-  const rosterRefused =
-    hospital === undefined
-      ? document.data?.rosterRefused === true
-      : hospital.problem === 'forbidden';
-  const rosterReady = hospital === undefined ? !rosterRefused : hospital.doctors !== undefined;
-  // Waited for with the book, as `list()` does: a row menu never lacks Reassign
-  // merely because the roster is still on its way.
-  const rosterLoading = hospital !== undefined && !rosterReady && hospital.problem === null;
+  // Waited for with the book: an hour must not change under the reader.
+  const zoneLoading = hospital !== undefined && hospital.timeZone === undefined;
+  const timeZone = hospital?.timeZone ?? null;
   const permissions = {
-    canReassign: can('appointments.reassign') && rosterReady,
+    canReassign: can('appointments.reassign'),
     canCancel: can('appointments.cancelAdministratively'),
   };
 
   const appointments = useMemo(() => document.data?.appointments ?? [], [document.data]);
-  const candidates = hospital?.doctors;
-  const doctors = useMemo<readonly ReassignTarget[]>(
-    () =>
-      candidates === undefined
-        ? (document.data?.doctors ?? [])
-        : hospitalRoster(candidates, appointments),
-    [candidates, document.data, appointments],
-  );
+  const candidates = useReassignCandidates(reassigning?.id ?? null, hospital?.hospitalId);
+  const refused = isApiError(candidates.error) && candidates.error.kind === 'forbidden';
+  const onForbidden = hospital?.onForbidden;
+  useEffect(() => {
+    if (refused) onForbidden?.();
+  }, [refused, onForbidden]);
 
   // One clock per render, shared by every derived value — otherwise the KPI
   // strip and the table can disagree about what "24 hours" means.
@@ -236,33 +236,31 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
   // The KPI strip is the service's answer — the server's own counts in a
   // live build — so it cannot drift from what the API reports elsewhere.
   const summary = summaryQuery.data;
-  // With the roster refused there is no doctor filter on screen, so a
-  // `?doctor=` deep link must not narrow the table invisibly.
-  const effectiveFilters = useMemo<OversightFilters>(
-    () =>
-      rosterRefused && filters.doctorId !== 'all' ? { ...filters, doctorId: 'all' } : filters,
-    [rosterRefused, filters],
-  );
-  const rows = useMemo(
-    () => filterAppointments(appointments, effectiveFilters, now),
-    [appointments, effectiveFilters, now],
-  );
-
-  const inHospital = hospital !== undefined;
+  // The demo's roster, then everyone the book names: a live build is not served
+  // a roster for this screen, and doctors who have since left stay findable.
   const doctorOptions = useMemo(() => {
-    const names = new Map(doctors.map((doctor) => [doctor.id, doctor.name]));
-    // A hospital's roster is its current doctors; the book also holds rows of
-    // doctors who have since left, and those stay findable.
-    if (inHospital) {
-      for (const row of appointments) {
-        if (!names.has(row.doctorId)) names.set(row.doctorId, row.doctorName);
-      }
+    const names = new Map((document.data?.doctors ?? []).map(({ id, name }) => [id, name]));
+    for (const row of appointments) {
+      if (!names.has(row.doctorId)) names.set(row.doctorId, row.doctorName);
     }
     return [
       { value: 'all', label: 'All doctors' },
       ...[...names].map(([id, name]) => ({ value: id, label: name })),
     ];
-  }, [doctors, appointments, inHospital]);
+  }, [document.data, appointments]);
+  // A `?doctor=` link to someone the filter cannot name must not narrow the
+  // table to rows the reader cannot see why are missing.
+  const effectiveFilters = useMemo<OversightFilters>(
+    () =>
+      doctorOptions.some((option) => option.value === filters.doctorId)
+        ? filters
+        : { ...filters, doctorId: 'all' },
+    [doctorOptions, filters],
+  );
+  const rows = useMemo(
+    () => filterAppointments(appointments, effectiveFilters, now, timeZone),
+    [appointments, effectiveFilters, now, timeZone],
+  );
 
   const departmentOptions = useMemo(() => {
     const names = [...new Set(appointments.map((a) => a.department))].sort();
@@ -370,7 +368,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
       { id: appointment.id, toDoctorId: doctorId, actor, reason },
       {
         onSuccess: () => {
-          const receiving = doctors.find((entry) => entry.id === doctorId);
+          const receiving = candidates.data?.find((entry) => entry.id === doctorId);
           setReassigning(null);
           toast({
             variant: 'success',
@@ -442,7 +440,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
     ],
     rows: rows.map((row) => [
       row.reference,
-      formatSlot(row.startsAt),
+      formatSlot(row.startsAt, timeZone),
       row.doctorName,
       row.department,
       row.visitType,
@@ -476,7 +474,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
       cell: (row) => (
         <div>
           <div className="whitespace-nowrap font-medium text-text-primary">
-            {formatSlot(row.startsAt)}
+            {formatSlot(row.startsAt, timeZone)}
           </div>
           <div className="text-caption text-text-primary">{row.reference}</div>
         </div>
@@ -673,15 +671,13 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
             aria-label="Filter by status"
             containerClassName="sm:w-44"
           />
-          {rosterRefused ? null : (
-            <Select
-              options={doctorOptions}
-              value={filters.doctorId}
-              onChange={(value) => setFilters({ ...filters, doctorId: value })}
-              aria-label="Filter by doctor"
-              containerClassName="sm:w-52"
-            />
-          )}
+          <Select
+            options={doctorOptions}
+            value={effectiveFilters.doctorId}
+            onChange={(value) => setFilters({ ...filters, doctorId: value })}
+            aria-label="Filter by doctor"
+            containerClassName="sm:w-52"
+          />
           <Select
             options={departmentOptions}
             value={filters.department}
@@ -715,7 +711,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
       }
     >
       <AsyncSection
-        isLoading={document.isLoading || summaryQuery.isLoading || rosterLoading}
+        isLoading={document.isLoading || summaryQuery.isLoading || zoneLoading}
         isError={document.isError || summaryQuery.isError}
         error={document.error ?? summaryQuery.error}
         onRetry={() => {
@@ -724,27 +720,16 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
         }}
       >
         <div className="flex flex-col gap-4">
-          {rosterRefused ? (
-            <Alert variant="info" title={t('oversight.rosterRefused.title')}>
-              {t('oversight.rosterRefused.body')}
-            </Alert>
-          ) : null}
-          {hospital?.problem === 'failed' ? (
-            <Alert
-              variant="warning"
-              title={t('oversight.rosterFailed.title')}
-              actions={
-                <Button variant="secondary" size="sm" onClick={hospital.retry}>
-                  {t('ui.retry')}
-                </Button>
-              }
-            >
-              {t('oversight.rosterFailed.body')}
-            </Alert>
+          {live ? (
+            <p className="text-caption text-text-secondary">
+              {timeZone === null
+                ? t('oversight.zone.device')
+                : t('oversight.zone.hospital', { zone: isolate(timeZone) })}
+            </p>
           ) : null}
           {summary === undefined ? null : <SummaryStrip summary={summary} />}
 
-          {showHeatmap ? <UtilizationHeatmap appointments={rows} /> : null}
+          {showHeatmap ? <UtilizationHeatmap appointments={rows} timeZone={timeZone} /> : null}
 
           <Panel
             title="Appointments"
@@ -792,6 +777,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
 
       <AppointmentDetailDrawer
         appointment={detail}
+        timeZone={timeZone}
         onClose={() => setDetail(null)}
         canNudgeNow={detail !== null && canNudge(detail, now)}
         onNudge={(appointment) => {
@@ -813,8 +799,10 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
       <ReassignDialog
         open={reassigning !== null}
         appointment={reassigning}
-        doctors={doctors}
-        ownHospitalOnly={inHospital}
+        candidates={candidates.data}
+        candidatesError={candidates.isError ? candidatesFailure(candidates.error) : null}
+        onRetryCandidates={() => void candidates.refetch()}
+        timeZone={timeZone}
         submitting={reassign.isPending}
         error={actionError}
         onClose={closeUnlessSending(() => setReassigning(null))}
@@ -824,6 +812,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
       <CancelDialog
         open={cancelling !== null}
         appointment={cancelling}
+        timeZone={timeZone}
         submitting={cancel.isPending}
         error={actionError}
         onClose={closeUnlessSending(() => setCancelling(null))}

@@ -115,8 +115,8 @@ export const ar: Messages = {
 
   'a11y.readOnly': '{value}، للقراءة فقط',
   'a11y.listSeparator': '{title}، {value}',
-  'a11y.required': '{label}، مطلوب',
   'a11y.loading': 'جارٍ التحميل، يرجى الانتظار',
+  'a11y.field.required': '{label}، حقل مطلوب',
   'a11y.password.show': 'إظهار كلمة المرور',
   'a11y.password.hide': 'إخفاء كلمة المرور',
   'a11y.pageLoaded': 'تم التحميل. يتم عرض {shown} من {total}.',
@@ -162,9 +162,10 @@ export const ar: Messages = {
   'auth.otp.body': 'أدخل الرمز المكوّن من ٦ أرقام من تطبيق المصادقة. يتغيّر الرمز كل ٣٠ ثانية.',
   'auth.otp.field': 'رمز التحقق',
   'auth.otp.submit': 'تحقّق',
-  'auth.otp.resend': 'أحتاج إلى مزيد من الوقت',
-  'auth.otp.resendCooldown': 'أحتاج إلى مزيد من الوقت ({seconds} ث)',
-  'auth.otp.resent': 'لديك مزيد من الوقت. أدخل أحدث رمز من التطبيق.',
+  'auth.otp.resend': 'أحتاج إلى رمز أحدث',
+  'auth.otp.resendCooldown': 'أحتاج إلى رمز أحدث ({seconds} ث)',
+  'auth.otp.resent':
+    'يعرض تطبيق المصادقة رمزًا جديدًا كل ٣٠ ثانية. تنتهي محاولة تسجيل الدخول هذه بعد ١٠ دقائق من بدايتها.',
   'auth.otp.expired': 'انتهت صلاحية تسجيل الدخول هذا. ارجع وسجّل الدخول مرة أخرى.',
   'auth.otp.useRecovery': 'استخدام رمز استرداد بدلًا من ذلك',
   'auth.otp.useAuthenticator': 'استخدام تطبيق المصادقة بدلًا من ذلك',

@@ -313,8 +313,9 @@ export class PrescriptionService {
     const reason = input.reason?.trim() ?? '';
 
     // Everything below runs in one transaction, and every refusal throws
-    // out of it — so a refused signature leaves no trace at all.
-    const signed = await this.prescriptions.runInTransaction(async (tx) => {
+    // out of it — so a refused signature leaves no trace at all. One
+    // signature at a time per patient, so the screen sees the last one.
+    const signed = await this.prescriptions.runSigning(current.patient.id, async (tx) => {
       const outcome = await this.screenForSigning(
         user,
         current.patient.publicId,
@@ -420,7 +421,9 @@ export class PrescriptionService {
         status: prescriptionStatusToWire(row.status),
         medication: current.medication.name,
         warnings: signed.warnings.length,
-        acknowledged: acknowledged.length,
+        // What was accepted, not what was sent: an id that matched nothing
+        // acknowledged nothing.
+        acknowledged: signed.warnings.filter((warning) => acknowledged.includes(warning.id)).length,
         // The reason is stored on the warning rows; the audit entry
         // records that one was given, which is what a later review asks
         // first.

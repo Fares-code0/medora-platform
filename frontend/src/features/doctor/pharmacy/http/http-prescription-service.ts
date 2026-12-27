@@ -65,6 +65,7 @@ import {
  * | `listPrescriptions` | `GET /prescriptions` (every page, newest first)     |
  * | `getPrescription`   | `GET /prescriptions/{id}`                           |
  * | `listCurrentMedications` | `GET /patients/{id}/medications`, `active` only |
+ * | `listRecordedAllergies` | `GET /patients/{id}/allergies`                  |
  * | `checkSafety`       | `POST /prescriptions/safety-check`                  |
  * | `sign`              | `POST /prescriptions` (or `…/{from}/renew`), then `…/{id}/sign` |
  * | `renew`             | `GET /prescriptions/{id}` → a pre-filled local draft |
@@ -543,6 +544,27 @@ export const httpPrescriptionService: PrescriptionService = {
         },
       ];
     });
+  },
+
+  async listRecordedAllergies(patientId) {
+    const what = 'patient allergies';
+    const data = readData(
+      await apiClient.get(`/patients/${encodeURIComponent(patientId)}/allergies`),
+      what,
+    );
+    // An unreadable answer is an error, never an empty allergy list.
+    if (!Array.isArray(data)) throw malformedResponse(what);
+    const rows = data.map((value) => {
+      const dto = asRecord(value, what);
+      return {
+        allergen: readString(dto, 'allergen', what),
+        severity: readString(dto, 'severity', what),
+      };
+    });
+    return {
+      allergies: rows.map((row) => row.allergen),
+      hasSevereAllergy: rows.some((row) => row.severity === 'severe'),
+    };
   },
 
   getPrescription(prescriptionId) {

@@ -531,6 +531,20 @@ describe('refresh', () => {
       });
     });
 
+    /** Until `predicate` (SQL over `sessions s` for `id = $1`) is true on the DB clock. */
+    async function untilDb(sessionId: string, predicate: string): Promise<void> {
+      const deadline = Date.now() + 15_000;
+      for (;;) {
+        const { rows } = await observer.query<{ ok: boolean }>(
+          `SELECT (${predicate}) AS ok FROM sessions s WHERE s.id = $1`,
+          [sessionId],
+        );
+        if (rows[0]?.ok === true) return;
+        if (Date.now() > deadline) throw new Error(`database never reached: ${predicate}`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    }
+
     /**
      * Review finding 1. The holder locks and releases **without writing**,
      * so PostgreSQL has no newer row version to re-evaluate against: only a
@@ -539,20 +553,6 @@ describe('refresh', () => {
      * carried the row past its limit while the request was observed waiting.
      */
     describe('a lock wait across a time limit, behind a holder that writes nothing', () => {
-      /** Until `predicate` (SQL over `sessions s` for `id = $1`) is true on the DB clock. */
-      async function untilDb(sessionId: string, predicate: string): Promise<void> {
-        const deadline = Date.now() + 15_000;
-        for (;;) {
-          const { rows } = await observer.query<{ ok: boolean }>(
-            `SELECT (${predicate}) AS ok FROM sessions s WHERE s.id = $1`,
-            [sessionId],
-          );
-          if (rows[0]?.ok === true) return;
-          if (Date.now() > deadline) throw new Error(`database never reached: ${predicate}`);
-          await new Promise((resolve) => setImmediate(resolve));
-        }
-      }
-
       it('a retry that waited past 30 s is reuse, not grace — even though it queued at 28 s', async () => {
         const email = await seedAccount('wait-past-window');
         const { refreshToken: t0 } = await signIn(email);
@@ -639,7 +639,6 @@ describe('refresh', () => {
           const email = await seedAccount(`skip-locked-${tag}`);
           const { refreshToken } = await signIn(email);
           await startRefresh(refreshToken);
-          await endGraceWindow(harness.prisma, email);
           return { email, sessionId: await sessionIdOf(email) };
         }),
       );
@@ -647,7 +646,14 @@ describe('refresh', () => {
       if (held === undefined) throw new Error('fixture');
 
       // Another connection holds the row: a refresh, a revocation, anything.
+      // It takes the lock five seconds before the row lapses, and the row
+      // lapses under it: every application on this database runs the same
+      // sweep, and one in a parallel file cleared a row that had lapsed
+      // before it was locked (#461).
+      await rotatedSecondsAgo(harness.prisma, held.email, 25);
       const release = await holdRowLock(held.sessionId);
+      for (const one of free) await endGraceWindow(harness.prisma, one.email);
+      await untilDb(held.sessionId, `s.rotated_at <= clock_timestamp() - interval '30 seconds'`);
       const waited = Symbol('waited');
       const outcome = await Promise.race([
         harness.app.get(SessionService).clearLapsedSuccessors(),
@@ -673,7 +679,7 @@ describe('refresh', () => {
         (await harness.prisma.session.findUniqueOrThrow({ where: { id: held.sessionId } }))
           .successorTokenCt,
       ).toBeNull();
-    });
+    }, 20_000);
 
     it('N concurrent replays outside the window: identical 401s, one revocation, 1 critical + N−1 warning audits', async () => {
       const email = await seedAccount('burst-replay');

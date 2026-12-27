@@ -2,8 +2,8 @@ import { Alert } from '@/components/feedback';
 import { useT } from '@/i18n';
 
 import {
-  SAFETY_WARNING_KIND_META,
   SAFETY_WARNING_SEVERITY_META,
+  warningKindLabelKey,
   type Prescription,
   type SafetyWarning,
 } from '../../model/types';
@@ -22,11 +22,11 @@ import { EmptySectionNote, PharmacySectionCard } from './PharmacySectionCard';
 function WarningAlert({ warning }: { warning: SafetyWarning }) {
   const t = useT();
   const severity = SAFETY_WARNING_SEVERITY_META[warning.severity];
-  const kind = SAFETY_WARNING_KIND_META[warning.kind];
+  const kindLabel = t(warningKindLabelKey(warning));
   return (
     <Alert variant={severity.alert} critical={warning.severity === 'critical'} title={warning.title}>
       <p>
-        <span className="font-medium text-text-primary">{t(kind.labelKey)}.</span> {warning.detail}
+        <span className="font-medium text-text-primary">{kindLabel}.</span> {warning.detail}
       </p>
     </Alert>
   );

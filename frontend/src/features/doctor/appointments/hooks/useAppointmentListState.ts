@@ -180,6 +180,20 @@ export function useAppointmentListState(timeZone: string | null = null, zoneRead
     [update],
   );
 
+  /**
+   * One update, not `setQuery('')` then `clearFilters()`: both would start from
+   * the same params, and the second would put the old search back (#448).
+   */
+  const clearSearchAndFilters = useCallback(
+    () =>
+      update((params) => {
+        FILTER_KEYS.forEach((key) => params.delete(key));
+        params.delete('q');
+        params.delete('page');
+      }),
+    [update],
+  );
+
   const setSort = useCallback(
     (sort: SortState) =>
       update((params) => params.set('sort', `${sort.columnId}.${sort.direction}`), {
@@ -228,6 +242,7 @@ export function useAppointmentListState(timeZone: string | null = null, zoneRead
     setFilter,
     removeFilter,
     clearFilters,
+    clearSearchAndFilters,
     setSort,
     setPage,
     setPageSize,

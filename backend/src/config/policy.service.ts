@@ -78,12 +78,31 @@ export class PolicyService {
   /**
    * The effective policy, or a throw when the database layer cannot be read.
    *
-   * For a destructive operator command (audit retention): falling back to
-   * the environment defaults is right for login, wrong for a drop — it would
-   * apply a window the administrator never set.
+   * For a destructive operator command (audit retention) and the maintenance
+   * guard: falling back to the environment defaults is right for login, wrong
+   * for a drop, where it would apply a window the administrator never set,
+   * and wrong for the guard, where it would reopen a platform the
+   * administrator closed.
    */
   async currentStrict(): Promise<PolicySettings> {
     return applyOverrides(this.defaults, await this.source.load(), this.logger);
+  }
+
+  /**
+   * Whether every account needs a second factor, or a throw when that is not
+   * known: the settings cannot be read, or what is stored is not true/false
+   * (#468).
+   *
+   * `current()` would answer with the environment default, which is off unless
+   * a deployment sets it, and so drop a requirement an administrator switched
+   * on. A setting that was never stored is not a fault: the default applies.
+   */
+  async twoFactorRequirement(): Promise<boolean> {
+    const { twoFactorRequired, twoFactorRequiredMalformed } = await this.source.load();
+    if (twoFactorRequiredMalformed === true) {
+      throw new Error('The stored two-factor requirement is not true or false');
+    }
+    return twoFactorRequired ?? this.defaults.twoFactorRequired;
   }
 }
 

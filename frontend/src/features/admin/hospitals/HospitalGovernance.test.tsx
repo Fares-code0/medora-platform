@@ -837,3 +837,105 @@ describe('Hospital governance write safety (#121)', () => {
   });
 });
 
+
+/** #288: a read-only list, one row per grant. */
+describe('Platform administrators (#288, roles.manage)', () => {
+  const grant = (overrides: Record<string, unknown> = {}) => ({
+    userId: 'usr_lead',
+    displayName: 'Dana Lead',
+    startedAt: '2026-11-02T08:00:00.000Z',
+    revokedAt: null,
+    active: true,
+    ...overrides,
+  });
+  const open = async () => {
+    await userEvent.click(await screen.findByRole('button', { name: 'Platform administrators' }));
+    return screen.findByRole('dialog', { name: 'Platform administrators' });
+  };
+  const reads = (requests: readonly StubbedRequest[]) =>
+    requests.filter((request) => request.path === '/platform/admins');
+
+  it('is offered only with roles.manage, and is not read until opened', async () => {
+    granted.add('settings.manageSystem');
+    const api = stubApi({ 'GET /hospitals': () => page([NILE]) });
+    renderSection();
+    await screen.findByText('Nile General', {}, LOAD);
+    expect(screen.queryByRole('button', { name: 'Platform administrators' })).toBeNull();
+    expect(reads(api.requests)).toEqual([]);
+  });
+
+  it('tells a grant not in force from a revoked one, and offers no write', async () => {
+    granted.add('roles.manage');
+    const api = stubApi({
+      'GET /hospitals': () => page([NILE]),
+      'GET /platform/admins': () =>
+        page([
+          grant(),
+          grant({ userId: 'usr_off', displayName: 'Omar Off', active: false }),
+          // The same account, granted once before.
+          grant({
+            startedAt: '2026-10-01T08:00:00.000Z',
+            revokedAt: '2026-10-09T08:00:00.000Z',
+            active: false,
+          }),
+        ]),
+    });
+    renderSection();
+    const drawer = await open();
+    const rows = await within(drawer).findAllByRole('listitem', {}, LOAD);
+    expect(rows).toHaveLength(3);
+    expect(within(rows[0]!).getByText('In force')).toBeInTheDocument();
+    expect(within(rows[1]!).getByText('Not in force')).toBeInTheDocument();
+    expect(within(rows[1]!).queryByText(/^Revoked/)).toBeNull();
+    expect(within(rows[2]!).getByText('Revoked')).toBeInTheDocument();
+    for (const row of rows) expect(within(row).queryByRole('button')).toBeNull();
+    expect(reads(api.requests)[0]?.query.get('status')).toBe('active');
+    expect(writes(api.requests)).toEqual([]);
+  });
+
+  it('pages, filters and searches on the server, from the first page again', async () => {
+    granted.add('roles.manage');
+    const api = stubApi({
+      'GET /hospitals': () => page([NILE]),
+      'GET /platform/admins': ({ query }) =>
+        envelope({
+          items: [grant()],
+          page: Number(query.get('page')),
+          pageSize: 20,
+          totalItems: 45,
+          totalPages: 3,
+        }),
+    });
+    renderSection();
+    const drawer = await open();
+    await within(drawer).findByText('Dana Lead', {}, LOAD);
+    const last = () => reads(api.requests).at(-1)?.query;
+
+    await userEvent.click(within(drawer).getByRole('button', { name: /next/i }));
+    await waitFor(() => expect(last()?.get('page')).toBe('2'));
+    await userEvent.click(within(drawer).getByRole('combobox', { name: 'Show grants' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'All' }));
+    await waitFor(() => expect(last()?.get('status')).toBe('all'));
+    expect(last()?.get('page')).toBe('1');
+    await userEvent.type(
+      within(drawer).getByRole('searchbox', { name: 'Search platform administrators' }),
+      ' dana ',
+    );
+    await waitFor(() => expect(last()?.get('q')).toBe('dana'));
+  });
+
+  it('says when nothing matches, and offers a retry when the list fails', async () => {
+    granted.add('roles.manage');
+    let fail = true;
+    stubApi({
+      'GET /hospitals': () => page([NILE]),
+      'GET /platform/admins': () => (fail ? json({ code: 'internal', ref: 'E1' }, 500) : page([])),
+    });
+    renderSection();
+    const drawer = await open();
+    const retry = await within(drawer).findByRole('button', { name: /try again|retry/i }, LOAD);
+    fail = false;
+    await userEvent.click(retry);
+    expect(await within(drawer).findByText('No grants to show', {}, LOAD)).toBeInTheDocument();
+  });
+});

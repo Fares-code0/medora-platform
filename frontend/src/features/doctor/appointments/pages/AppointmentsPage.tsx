@@ -212,11 +212,7 @@ export function AppointmentsPage() {
   const { data, isPending, isError, error, isFetching, refetch } = useAppointmentsQuery();
   const mutation = useAppointmentActionMutation();
 
-  const {
-    text: searchInput,
-    setText: setSearchInput,
-    applyFromBox,
-  } = useSearchBox(list.q, list.setQuery);
+  const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
   const [dialog, setDialog] = useState<PendingDialog>(null);
@@ -330,8 +326,7 @@ export function AppointmentsPage() {
           variant="secondary"
           onClick={() => {
             setSearchInput('');
-            list.setQuery('');
-            list.clearFilters();
+            list.clearSearchAndFilters();
           }}
         >
           {t('appointments.page.clearSearchAndFilters')}
@@ -431,7 +426,6 @@ export function AppointmentsPage() {
                 placeholder={t('appointments.page.searchPlaceholder')}
                 value={searchInput}
                 onValueChange={setSearchInput}
-                onDebouncedChange={applyFromBox}
                 resultCount={isPending ? null : filtered.length}
               />
             }

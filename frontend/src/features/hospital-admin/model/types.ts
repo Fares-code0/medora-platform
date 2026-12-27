@@ -97,6 +97,18 @@ export interface LocationInput {
 export interface DepartmentInput {
   readonly name: string;
   readonly description: string;
+  /**
+   * The catalogue department it stands for, or `null` for none. Its rooms take
+   * their catalogue department from it, so without one it can hold no room
+   * (#287). Left out of an edit that does not change it.
+   */
+  readonly catalogueDepartmentId?: string | null;
+}
+
+/** An active entry of the platform's department catalogue. */
+export interface CatalogueDepartment {
+  readonly id: string;
+  readonly name: string;
 }
 
 /** The three collections a Hospital Admin manages in this workspace. */

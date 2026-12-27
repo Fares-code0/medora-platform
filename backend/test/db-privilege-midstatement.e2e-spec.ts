@@ -29,7 +29,7 @@ import {
 } from '../src/shared/database/tenant-context';
 
 import { installContextKey, testContextKey } from './support/context-key';
-import { applyRoleStatement, withRoleProvisioningLock } from './support/role-provisioning-lock';
+import { applyRoleStatement, dropTestRole, withRoleProvisioningLock } from './support/role-provisioning-lock';
 
 const OWNER_URL = process.env['DATABASE_URL'] ?? '';
 const ROLE = process.env['E2E_MIDSTATEMENT_ROLE'] ?? 'medora_midstatement_e2e';
@@ -219,8 +219,7 @@ afterAll(async () => {
   await owner.query('DELETE FROM users WHERE id = ANY($1::uuid[])', [allUsers]);
   await owner.query('DELETE FROM hospitals WHERE id = ANY($1::uuid[])', [[ids.hospitalA, ids.hospitalB]]);
   await withRoleProvisioningLock(owner, async () => {
-    await applyRoleStatement(owner, `DROP OWNED BY ${ROLE}`).catch(() => undefined);
-    await owner.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    await dropTestRole(owner, ROLE);
   });
   await owner.end();
 });

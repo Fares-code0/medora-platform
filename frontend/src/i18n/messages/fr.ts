@@ -126,8 +126,10 @@ export const fr: PartialMessages = {
   'otp.subtitle': 'Saisissez le code à 6 chiffres de votre application d’authentification.',
   'otp.hint': 'Code de démonstration : 123456',
   'otp.submit': 'Vérifier',
-  'otp.resend': 'Besoin de plus de temps ?',
-  'otp.resendIn': 'Plus de temps disponible dans',
+  'otp.resend': 'Besoin d’un code plus récent ?',
+  'otp.resendIn': 'Redemander dans',
+  'otp.resent':
+    'Votre application d’authentification affiche un nouveau code toutes les 30 secondes. Cette connexion prend fin 10 minutes après son début.',
   'otp.error.invalid': 'Ce code est incorrect. Veuillez réessayer.',
   'otp.error.generic': 'Nous n’avons pas pu vérifier le code. Veuillez réessayer.',
   'otp.error.expired': 'Cette connexion a expiré. Revenez en arrière et reconnectez-vous.',
