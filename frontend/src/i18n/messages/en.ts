@@ -1489,6 +1489,7 @@ export const en = {
   'rx.refill.pending': 'Refill pending',
   'rx.warning.interaction': 'Drug interaction',
   'rx.warning.allergy': 'Allergy conflict',
+  'rx.warning.allergyUnmatched': 'Allergies to check',
   'rx.allergies.none': 'No allergies recorded at this hospital',
   'rx.allergies.checking': 'Checking the patient’s record…',
   'rx.allergies.failed': 'Couldn’t load the current allergies.',

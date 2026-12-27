@@ -127,6 +127,8 @@ export interface ScreenSubject {
   readonly patientId: string;
   readonly patientName: string;
   readonly allergies: readonly PatientAllergy[];
+  /** Allergens written in this hospital's visit records, a separate list. */
+  readonly visitAllergens: readonly string[];
   /** The candidate. */
   readonly medicationId: string;
   readonly brandName: string;
@@ -220,13 +222,7 @@ function identified(
  * grading that decision.
  */
 function allergyWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
-  const candidateTerms = [subject.allergyClass, subject.genericName, subject.brandName].filter(
-    (term): term is string => term !== null && term.trim() !== '',
-  );
-
-  const matched = subject.allergies.filter((allergy) =>
-    candidateTerms.some((term) => sameTerm(term, allergy.allergen)),
-  );
+  const matched = subject.allergies.filter((allergy) => matchesCandidate(subject, allergy));
 
   if (matched.length === 0) return [];
 
@@ -255,6 +251,65 @@ function allergyWarnings(subject: ScreenSubject): readonly ScreenWarning[] {
           `Recorded allergy: ${allergy.allergen}${allergy.legacy === true ? ` (${LEGACY_MARK})` : ''}`,
       ),
       blocking: true,
+    }),
+  ];
+}
+
+/** Whether an allergy is written exactly as one of the candidate's own terms. */
+function matchesCandidate(subject: ScreenSubject, allergy: PatientAllergy): boolean {
+  return [subject.allergyClass, subject.genericName, subject.brandName].some(
+    (term) => term !== null && term.trim() !== '' && sameTerm(term, allergy.allergen),
+  );
+}
+
+/**
+ * The recorded allergies rule 1 could not match, said out loud.
+ *
+ * "Penicillins", "بنسلين" or "Augmentin" does not match the class
+ * "Penicillin". No match is therefore not evidence that the drug is safe, and
+ * an empty warning list read as "No safety warnings". Whether two terms mean
+ * the same allergy is a clinical rule nobody has supplied, so none is guessed
+ * here: the prescriber is shown what was not matched and asked to compare.
+ *
+ * `info`: it neither blocks nor needs a tick. Making it stricter is the
+ * Clinical Lead's decision.
+ *
+ * A legacy allergy is counted, not named. The H2 exception names one only
+ * when it matches the drug; the chart leaves the others out.
+ *
+ * An allergy written only in a visit record is counted too, even when it is
+ * written like the drug. It is not on the allergy list rule 1 reads, and
+ * whether it should block is open (#477); until then it is never silent.
+ */
+function unmatchedAllergyNotice(subject: ScreenSubject): readonly ScreenWarning[] {
+  const unmatched = subject.allergies.filter((allergy) => !matchesCandidate(subject, allergy));
+  const named = unmatched.filter((allergy) => allergy.legacy !== true);
+  const legacyCount = unmatched.length - named.length;
+  const visitCount = subject.visitAllergens.filter(
+    (term, index, all) =>
+      all.findIndex((other) => sameTerm(other, term)) === index &&
+      !subject.allergies.some((allergy) => sameTerm(allergy.allergen, term)),
+  ).length;
+
+  if (unmatched.length + visitCount === 0) return [];
+
+  return [
+    identified(subject, 'safety-allergy-unmatched', {
+      kind: 'allergy',
+      severity: 'info',
+      title: 'Recorded allergies not matched to this medication — check them yourself',
+      detail:
+        `The automatic check only finds an allergy on the patient's allergy list, written ` +
+        `exactly like the name or class of ${subject.brandName} (${subject.genericName}). It ` +
+        `cannot tell whether these are related to it, so this is not a clear result.`,
+      against: [
+        ...named.map((allergy) => `Recorded allergy: ${allergy.allergen}`),
+        ...(legacyCount === 0 ? [] : [`${String(legacyCount)} more: ${LEGACY_MARK}, not named here`]),
+        ...(visitCount === 0
+          ? []
+          : [`${String(visitCount)} written only in a visit record, not named here`]),
+      ],
+      blocking: false,
     }),
   ];
 }
@@ -378,6 +433,7 @@ export function screenPrescription(subject: ScreenSubject): ScreenResult {
     ...allergyWarnings(subject),
     ...interactionWarnings(subject),
     ...duplicateWarnings(subject),
+    ...unmatchedAllergyNotice(subject),
   ].sort((left, right) => SEVERITY_ORDER[left.severity] - SEVERITY_ORDER[right.severity]);
 
   return {

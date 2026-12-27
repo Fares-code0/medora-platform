@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto';
+
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -193,6 +195,12 @@ async function doctorIdFor(token: string): Promise<string> {
   return doctor.id;
 }
 
+async function patientRowId(publicId: string): Promise<string> {
+  return (
+    await harness.prisma.patient.findFirstOrThrow({ where: { publicId }, select: { id: true } })
+  ).id;
+}
+
 beforeAll(async () => {
   harness = await createAuthHarness('rx-safety');
 
@@ -216,6 +224,9 @@ afterAll(async () => {
 
   if (createdCharts.length > 0) {
     await harness.prisma.prescription.deleteMany({
+      where: { patient: { publicId: { in: createdCharts } } },
+    });
+    await harness.prisma.medicalRecord.deleteMany({
       where: { patient: { publicId: { in: createdCharts } } },
     });
     const patients = await harness.prisma.patient.findMany({
@@ -270,7 +281,11 @@ describe('RM M13.2 verify — penicillin-allergic patient + Amoxil', () => {
     const view = dataOf<SafetyCheckView>(await check(doctor.token, patientId, eltroxinId));
 
     expect(view.blocking).toBe(false);
-    expect(view.warnings).toEqual([]);
+    // Nothing matched, so nothing blocks. The allergy is still shown.
+    expect(view.warnings).toMatchObject([
+      { kind: 'allergy', severity: 'info', blocking: false, against: ['Recorded allergy: Penicillin'] },
+    ]);
+    expect(view.requiresAcknowledgment).toEqual([]);
   });
 });
 
@@ -403,6 +418,81 @@ describe('duplicate therapy', () => {
   });
 });
 
+describe('an allergy written only in a visit record (#477)', () => {
+  const written = (token: string, patientId: string) =>
+    request(harness.server)
+      .post('/api/v1/medical-records')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        patientId,
+        visitDate: '2026-09-10T09:00:00.000Z',
+        visitType: 'Consultation',
+        priority: 'normal',
+        chiefComplaint: 'Persistent headache for two weeks',
+        historyOfPresentIllness: 'Gradual onset.',
+        physicalExamination: 'Alert and oriented.',
+        allergies: [{ allergen: 'Penicillin', severity: 'severe', reaction: 'Anaphylaxis' }],
+      });
+
+  it('is never a clear result, and is counted without being named', async () => {
+    const doctor = await seedDoctor('visit-allergy');
+    const patientId = await seedPatient(doctor.token);
+    expect((await written(doctor.token, patientId)).status).toBe(201);
+
+    const response = await check(doctor.token, patientId, amoxilId);
+    const view = dataOf<SafetyCheckView>(response);
+    expect(view.warnings).toMatchObject([
+      {
+        kind: 'allergy',
+        severity: 'info',
+        blocking: false,
+        against: ['1 written only in a visit record, not named here'],
+      },
+    ]);
+    expect(JSON.stringify(view.warnings)).not.toContain('Penicillin');
+  });
+
+  it('is still said when a colleague at the hospital prescribes, not only its author', async () => {
+    const author = await seedDoctor('visit-author');
+    const patientId = await seedPatient(author.token);
+    expect((await written(author.token, patientId)).status).toBe(201);
+    const colleague = await seedDoctor('visit-colleague');
+    await harness.prisma.patientDoctorAssignment.create({
+      data: { patientId: await patientRowId(patientId), doctorId: await doctorIdFor(colleague.token), role: 'primary' },
+    });
+
+    const view = dataOf<SafetyCheckView>(await check(colleague.token, patientId, amoxilId));
+    expect(view.warnings).toMatchObject([{ kind: 'allergy', severity: 'info' }]);
+  });
+
+  it('says nothing about a visit record at another hospital', async () => {
+    const doctor = await seedDoctor('visit-here');
+    const patientId = await seedPatient(doctor.token);
+    const other = await doctorIdFor((await seedDoctor('visit-there', 'b')).token);
+    const id = await patientRowId(patientId);
+    await harness.prisma.hospitalMedicalRecord.create({
+      data: { patientId: id, hospitalId: await fixtureHospital(harness.prisma, 'b') },
+    });
+    await harness.prisma.medicalRecord.create({
+      data: {
+        ...(await clinicalStampFor(harness.prisma, other, id)),
+        publicId: `MR-T${randomUUID().slice(0, 8)}`,
+        patientId: id,
+        doctorId: other,
+        visitDate: new Date('2026-09-10'),
+        visitType: 'Consultation',
+        chiefComplaint: 'n/a',
+        historyOfPresentIllness: 'n/a',
+        physicalExamination: 'n/a',
+        allergies: { create: { allergen: 'Penicillin', severity: 'SEVERE', reaction: 'Anaphylaxis' } },
+      },
+    });
+
+    const view = dataOf<SafetyCheckView>(await check(doctor.token, patientId, amoxilId));
+    expect(view.warnings).toEqual([]);
+  });
+});
+
 describe('the screen is a scoped clinical read', () => {
   it('refuses a patient outside the caller’s care with 404, disclosing nothing', async () => {
     const owner = await seedDoctor('scope-owner');
@@ -473,12 +563,6 @@ describe('the screen is a scoped clinical read', () => {
  */
 describe('legacy clinical records in the safety screen (H2)', () => {
   const LEGACY = 'legacy record, source hospital unknown';
-
-  async function patientRowId(publicId: string): Promise<string> {
-    return (
-      await harness.prisma.patient.findFirstOrThrow({ where: { publicId }, select: { id: true } })
-    ).id;
-  }
 
   async function legacyAllergy(publicId: string, allergen: string): Promise<void> {
     await harness.prisma.patientAllergy.create({
@@ -614,5 +698,18 @@ describe('legacy clinical records in the safety screen (H2)', () => {
       .set('Authorization', `Bearer ${doctor.token}`);
     expect(list.status).toBe(200);
     expect(JSON.stringify(list.body)).not.toContain('Sulfa');
+  });
+
+  it('says that an unmatched legacy allergy exists, without naming it', async () => {
+    const doctor = await seedDoctor('h2-unmatched');
+    const patientId = await seedPatient(doctor.token);
+    await legacyAllergy(patientId, 'Sulfa');
+
+    const response = await check(doctor.token, patientId, amoxilId);
+    expect(dataOf<SafetyCheckView>(response).warnings).toMatchObject([
+      { kind: 'allergy', severity: 'info', blocking: false, against: [`1 more: ${LEGACY}, not named here`] },
+    ]);
+    expect(JSON.stringify(response.body)).not.toContain('Sulfa');
+    expect(await legacyReads(patientId)).toHaveLength(1);
   });
 });
