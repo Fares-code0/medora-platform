@@ -10812,13 +10812,20 @@
             "type": "object"
           },
           "type": "array"
+        },
+        "withoutNotice": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
         "action",
         "notified",
         "resolved",
-        "skipped"
+        "skipped",
+        "withoutNotice"
       ],
       "type": "object"
     },

@@ -85,7 +85,8 @@ describe('httpTimeOffService.resolve', () => {
           action: 'reschedule-proposal',
           resolved: ['APT-1'],
           skipped: [{ id: 'APT-2', reason: 'scheduled → awaiting-patient is not allowed' }],
-          notified: 1,
+          notified: 0,
+          withoutNotice: ['APT-1'],
         }),
     });
 
@@ -99,8 +100,21 @@ describe('httpTimeOffService.resolve', () => {
     expect(outcome).toEqual({
       resolved: ['APT-1'],
       skipped: [{ id: 'APT-2', reason: 'scheduled → awaiting-patient is not allowed' }],
-      notified: 1,
+      withoutNotice: ['APT-1'],
     });
+  });
+
+  it('assumes nobody was told when an older server does not say', async () => {
+    stubApi({
+      'POST /me/time-off/toff-1/resolve': () =>
+        envelope({ action: 'handover', resolved: ['APT-1'], skipped: [], notified: 1 }),
+    });
+
+    const outcome = await httpTimeOffService.resolve('toff-1', {
+      action: 'handover',
+      confirmedCount: 1,
+    });
+    expect(outcome.withoutNotice).toEqual(['APT-1']);
   });
 
   it('surfaces a changed blast radius as the server’s refusal — nothing was sent', async () => {
