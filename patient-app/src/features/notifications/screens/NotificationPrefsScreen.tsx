@@ -1,10 +1,10 @@
 import { useCallback, useState } from 'react';
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
-import { optimisticUpdate } from '@/api/optimistic';
+import { captureLive } from '@/api/live-cache';
 import {
   AsyncBoundary,
   Card,
@@ -42,8 +42,8 @@ import { notificationService } from '../service';
  * ── The row is the server's ──────────────────────────────────────────
  *
  * `GET`/`PUT /me/notification-preferences` (M19.4) holds it; every edit
- * is a whole-row `PUT`, applied optimistically and rolled back with a
- * toast when the server refuses. A read that fails renders the error
+ * is a whole-row `PUT`, shown at once and put back with a toast when the
+ * server refuses. A read that fails renders the error
  * state, never defaults — settings that are not the patient's are worse
  * than none. `preferences.ts` carries the rules; this file is the
  * rendering of them.
@@ -205,11 +205,14 @@ const TIME_FIELD = {
  */
 function QuietHoursFields({
   preferences,
+  refusals,
   onCommit,
   t,
 }: {
   readonly preferences: NotificationPreferences;
-  readonly onCommit: (next: NotificationPreferences) => void;
+  /** Goes up each time the server refuses an edit, whichever it was. */
+  readonly refusals: number;
+  readonly onCommit: (edit: PreferenceEdit) => void;
   readonly t: TranslateFn;
 }) {
   const theme = useTheme();
@@ -217,6 +220,21 @@ function QuietHoursFields({
     from: preferences.quietHours.from,
     to: preferences.quietHours.to,
   });
+
+  // The fields follow the row when it moves to a pair this screen did not
+  // just send: a refused edit was put back, or a re-read found another. Left
+  // alone they would go on showing a window the server does not hold.
+  // `refusals` is for an edit refused before the row was ever drawn with it.
+  const [committed, setCommitted] = useState(draft);
+  const [shown, setShown] = useState({ ...draft, refusals });
+  const { from, to } = preferences.quietHours;
+  if (from !== shown.from || to !== shown.to || refusals !== shown.refusals) {
+    setShown({ from, to, refusals });
+    if (from !== committed.from || to !== committed.to) {
+      setDraft({ from, to });
+      setCommitted({ from, to });
+    }
+  }
 
   const issue = quietHoursIssue(draft.from, draft.to);
   // From → Next → To → Done. There is nothing to submit: a valid pair
@@ -228,10 +246,11 @@ function QuietHoursFields({
       const next = { ...draft, [field]: value };
       setDraft(next);
       if (quietHoursIssue(next.from, next.to) === null) {
-        onCommit(setQuietHours(preferences, next));
+        setCommitted(next);
+        onCommit((row) => setQuietHours(row, next));
       }
     },
-    [draft, onCommit, preferences],
+    [draft, onCommit],
   );
 
   return (
@@ -279,31 +298,80 @@ function QuietHoursFields({
   );
 }
 
+const PREFERENCES_KEY = notificationKeys.preferences();
+/** Names this screen's writes, so they can be ordered and counted. */
+const SAVE_KEY = [...PREFERENCES_KEY, 'save'];
+
+/** One change, as a function of whatever row it lands on. */
+type PreferenceEdit = (row: NotificationPreferences) => NotificationPreferences;
+
 export function NotificationPrefsScreen() {
   const theme = useTheme();
   const t = useT();
   const queryClient = useQueryClient();
   const toast = useToast();
 
+  const [refusals, setRefusals] = useState(0);
+
   const preferences = useQuery({
-    queryKey: notificationKeys.preferences(),
+    queryKey: PREFERENCES_KEY,
     queryFn: () => notificationService.getPreferences(),
   });
 
-  const save = useMutation({
-    mutationFn: (next: NotificationPreferences) => notificationService.updatePreferences(next),
-    ...optimisticUpdate<NotificationPreferences, NotificationPreferences>({
-      queryClient,
-      queryKey: notificationKeys.preferences(),
-      // The variables ARE the next state: every edit is built from the
-      // current preferences by a pure function in `preferences.ts`, so
-      // there is nothing left to merge here.
-      apply: (_current, next) => next,
-      onRollback: () => toast.show(t('notificationPrefs.saveFailed'), 'error'),
-    }),
+  /**
+   * Edits not yet answered, oldest first. Read from the mutation cache, not
+   * from this screen's state: a patient who leaves and comes back while one
+   * is on the wire still sees it, and a sign-out clears it with the rest.
+   */
+  const pending = useMutationState({
+    filters: { mutationKey: SAVE_KEY, status: 'pending' },
+    select: (mutation) => mutation.state.variables as PreferenceEdit,
   });
 
-  const commit = useCallback((next: NotificationPreferences) => save.mutate(next), [save]);
+  /**
+   * The cached row is only ever one the SERVER sent. An edit is a function,
+   * applied over that row to draw the screen, and to the row as it stands
+   * when the edit's turn comes to make the whole-row `PUT` body.
+   *
+   * `scope` sends the edits one at a time, in the order they were made. So a
+   * body holds what the server has confirmed plus this one edit: an earlier
+   * edit it refused is in neither the row nor the body, and is never stored
+   * behind a message that said it was not saved.
+   */
+  const save = useMutation({
+    mutationKey: SAVE_KEY,
+    scope: { id: SAVE_KEY.join('/') },
+    mutationFn: (edit: PreferenceEdit) => {
+      const confirmed = queryClient.getQueryData<NotificationPreferences>(PREFERENCES_KEY);
+      if (confirmed === undefined) throw new Error('No preferences to edit');
+      return notificationService.updatePreferences(edit(confirmed));
+    },
+    onMutate: () => captureLive(queryClient, PREFERENCES_KEY),
+    onSuccess: async (row, _edit, live) => {
+      // A re-read on the wire may have been answered before this write.
+      await queryClient.cancelQueries({ queryKey: PREFERENCES_KEY });
+      // Never into a query that replaced this one after a sign-out.
+      for (const query of live.liveQueries()) queryClient.setQueryData(query.queryKey, row);
+    },
+    onError: (_error, _edit, live) => {
+      setRefusals((count) => count + 1);
+      if (live === undefined || live.isCurrent()) {
+        toast.show(t('notificationPrefs.saveFailed'), 'error');
+      }
+    },
+    onSettled: (_row, _error, _edit, live) => {
+      // Re-read once, after the last edit: this one still counts as running,
+      // so 1 means "only this one". Not awaited, or a failed edit would stay
+      // on screen, and hold up the next, until the read came back.
+      if (live?.isCurrent() === false) return;
+      if (queryClient.isMutating({ mutationKey: SAVE_KEY }) === 1) {
+        void queryClient.invalidateQueries({ queryKey: PREFERENCES_KEY });
+      }
+    },
+  });
+
+  const { mutate } = save;
+  const commit = useCallback((edit: PreferenceEdit) => mutate(edit), [mutate]);
 
   return (
     <Screen testID="notification-prefs-screen">
@@ -314,96 +382,104 @@ export function NotificationPrefsScreen() {
         {t('notificationPrefs.intro')}
       </Text>
 
-      <AsyncBoundary testID="notification-prefs" query={preferences}>
-        {(data) => (
-          <View style={{ rowGap: theme.space[5] }}>
-            <Section title={t('notificationPrefs.section.channels')}>
-              <Card>
-                <View style={{ rowGap: theme.space[3] }}>
-                  {PATIENT_CHANNELS.map((channel, index) => (
-                    <View key={channel} style={{ rowGap: theme.space[3] }}>
-                      {index === 0 ? null : <Divider />}
-                      {isChannelAvailable(channel) ? (
-                        <ToggleRow
-                          label={t(CHANNEL_LABEL[channel])}
-                          body={t(CHANNEL_BODY[channel])}
-                          checked={data.channels[channel]}
-                          onChange={(next) => commit(setChannel(data, channel, next))}
-                          testID={`channel-${channel}`}
-                        />
-                      ) : (
-                        <FixedRow
-                          label={t(CHANNEL_LABEL[channel])}
-                          body={t('notificationPrefs.channel.push.unavailable')}
-                          value={t('notificationPrefs.channel.unavailable')}
-                          testID={`channel-${channel}`}
-                        />
-                      )}
-                    </View>
-                  ))}
-                </View>
-              </Card>
-            </Section>
+      <AsyncBoundary testID="notification-prefs" query={preferences} keepDataOnRefreshError>
+        {(confirmed) => {
+          const data = pending.reduce((row, edit) => edit(row), confirmed);
+          return (
+            <View style={{ rowGap: theme.space[5] }}>
+              <Section title={t('notificationPrefs.section.channels')}>
+                <Card>
+                  <View style={{ rowGap: theme.space[3] }}>
+                    {PATIENT_CHANNELS.map((channel, index) => (
+                      <View key={channel} style={{ rowGap: theme.space[3] }}>
+                        {index === 0 ? null : <Divider />}
+                        {isChannelAvailable(channel) ? (
+                          <ToggleRow
+                            label={t(CHANNEL_LABEL[channel])}
+                            body={t(CHANNEL_BODY[channel])}
+                            checked={data.channels[channel]}
+                            onChange={(next) => commit((row) => setChannel(row, channel, next))}
+                            testID={`channel-${channel}`}
+                          />
+                        ) : (
+                          <FixedRow
+                            label={t(CHANNEL_LABEL[channel])}
+                            body={t('notificationPrefs.channel.push.unavailable')}
+                            value={t('notificationPrefs.channel.unavailable')}
+                            testID={`channel-${channel}`}
+                          />
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                </Card>
+              </Section>
 
-            <Section title={t('notificationPrefs.section.categories')}>
-              <Card>
-                <View style={{ rowGap: theme.space[3] }}>
-                  {PATIENT_CATEGORIES.map((category, index) => (
-                    <View key={category} style={{ rowGap: theme.space[3] }}>
-                      {index === 0 ? null : <Divider />}
-                      {isCategoryLocked(category) ? (
-                        <FixedRow
-                          label={t(CATEGORY_LABEL[category])}
-                          body={t(CATEGORY_BODY[category])}
-                          value={t('notificationPrefs.category.alwaysOn')}
-                          testID={`category-${category}`}
-                        />
-                      ) : (
-                        <ToggleRow
-                          label={t(CATEGORY_LABEL[category])}
-                          body={t(CATEGORY_BODY[category])}
-                          checked={data.categories[category]}
-                          onChange={(next) => commit(setCategory(data, category, next))}
-                          testID={`category-${category}`}
-                        />
-                      )}
-                    </View>
-                  ))}
-                </View>
-              </Card>
-            </Section>
+              <Section title={t('notificationPrefs.section.categories')}>
+                <Card>
+                  <View style={{ rowGap: theme.space[3] }}>
+                    {PATIENT_CATEGORIES.map((category, index) => (
+                      <View key={category} style={{ rowGap: theme.space[3] }}>
+                        {index === 0 ? null : <Divider />}
+                        {isCategoryLocked(category) ? (
+                          <FixedRow
+                            label={t(CATEGORY_LABEL[category])}
+                            body={t(CATEGORY_BODY[category])}
+                            value={t('notificationPrefs.category.alwaysOn')}
+                            testID={`category-${category}`}
+                          />
+                        ) : (
+                          <ToggleRow
+                            label={t(CATEGORY_LABEL[category])}
+                            body={t(CATEGORY_BODY[category])}
+                            checked={data.categories[category]}
+                            onChange={(next) => commit((row) => setCategory(row, category, next))}
+                            testID={`category-${category}`}
+                          />
+                        )}
+                      </View>
+                    ))}
+                  </View>
+                </Card>
+              </Section>
 
-            <Section title={t('notificationPrefs.section.quietHours')}>
-              <Card>
-                <View style={{ rowGap: theme.space[3] }}>
-                  <Checkbox
-                    label={t('notificationPrefs.quietHours.toggle')}
-                    checked={data.quietHours.enabled}
-                    onChange={(next) => commit(setQuietHours(data, { enabled: next }))}
-                    testID="quiet-hours-toggle"
-                  />
+              <Section title={t('notificationPrefs.section.quietHours')}>
+                <Card>
+                  <View style={{ rowGap: theme.space[3] }}>
+                    <Checkbox
+                      label={t('notificationPrefs.quietHours.toggle')}
+                      checked={data.quietHours.enabled}
+                      onChange={(next) => commit((row) => setQuietHours(row, { enabled: next }))}
+                      testID="quiet-hours-toggle"
+                    />
 
-                  {data.quietHours.enabled ? (
-                    <QuietHoursFields preferences={data} onCommit={commit} t={t} />
-                  ) : null}
-                </View>
-              </Card>
+                    {data.quietHours.enabled ? (
+                      <QuietHoursFields
+                        preferences={data}
+                        refusals={refusals}
+                        onCommit={commit}
+                        t={t}
+                      />
+                    ) : null}
+                  </View>
+                </Card>
 
-              {/*
-                Outside the card and always visible, enabled or not. It is
-                the one sentence on this screen that is a safety claim
-                rather than a setting, and a patient deciding whether to
-                silence their phone overnight needs it before they decide,
-                not after.
-              */}
-              <Card tone="sunken" testID="quiet-hours-urgent-note">
-                <Text variant="bodySm" color="textSecondary">
-                  {t('notificationPrefs.quietHours.urgent')}
-                </Text>
-              </Card>
-            </Section>
-          </View>
-        )}
+                {/*
+                  Outside the card and always visible, enabled or not. It is
+                  the one sentence on this screen that is a safety claim
+                  rather than a setting, and a patient deciding whether to
+                  silence their phone overnight needs it before they decide,
+                  not after.
+                */}
+                <Card tone="sunken" testID="quiet-hours-urgent-note">
+                  <Text variant="bodySm" color="textSecondary">
+                    {t('notificationPrefs.quietHours.urgent')}
+                  </Text>
+                </Card>
+              </Section>
+            </View>
+          );
+        }}
       </AsyncBoundary>
     </Screen>
   );

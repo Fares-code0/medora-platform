@@ -3,7 +3,9 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DoorOpen, Pencil, Plus, Trash2 } from 'lucide-react';
 
+import { failureTitle } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
+import { Alert } from '@/components/feedback';
 import { Grid } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import {
@@ -17,6 +19,7 @@ import {
 } from '@/components/ui';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useT } from '@/i18n';
+import { isApiError } from '@/types/api';
 
 import { ROOM_STATUS_KIND } from '../administration.meta';
 import { AsyncSection, Overline } from '../components/primitives';
@@ -32,12 +35,13 @@ import {
   ROOM_STATUS_KEY,
   ROOM_STATUSES,
   httpRoomsService as service,
+  listRoomDepartments,
   roomKeys,
   type LiveRoom,
   type LiveRoomKind,
   type LiveRoomStatus,
   type NewRoom,
-  type OperationalScope,
+  type OwnedSectionProps,
   type RoomChanges,
 } from './rooms';
 
@@ -54,15 +58,15 @@ import {
  *   (`?hospitalId=`) is how the list is narrowed to one.
  *
  * The list is the whole collection for its scope, so search and the kind and
- * status filters are honest client-side. A room belongs to a department,
- * which the server requires and checks (422 "No such department").
+ * status filters are honest client-side.
  *
- * The departments come from `GET /administration/departments`, a platform
- * route a Hospital Admin is refused (403: it is not `@HospitalScope()`). While
- * they cannot be read, no room can be added (a new room must name one), the
- * cards name no department rather than "unknown", and an edit leaves the
- * department as it is. Existing rooms can still be edited, re-statused and
- * deleted.
+ * A room belongs to one of its hospital's own departments (#287). They come
+ * from `GET /hospitals/:id/departments`, for the hospital the session names.
+ * While they cannot be read, no room can be added (a new room must name one),
+ * the cards name no department rather than "unknown", and an edit leaves the
+ * department as it is; existing rooms can still be edited, re-statused and
+ * deleted. The platform's list names catalogue departments instead, from
+ * `GET /administration/departments`, which only that tier may read.
  */
 
 interface FormState {
@@ -71,7 +75,7 @@ interface FormState {
   status: LiveRoomStatus;
   capacity: string;
   note: string;
-  departmentId: string;
+  hospitalDepartmentId: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -80,31 +84,54 @@ const EMPTY_FORM: FormState = {
   status: 'available',
   capacity: '1',
   note: '',
-  departmentId: '',
+  hospitalDepartmentId: '',
 };
 
-type FieldErrors = Partial<Record<'name' | 'capacity' | 'note' | 'departmentId', string>>;
+type FieldErrors = Partial<Record<'name' | 'capacity' | 'note' | 'hospitalDepartmentId', string>>;
 
-export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
+/** The fields a 422 named, with the server's words, for the form to show beside them. */
+function serverErrors(error: unknown): FieldErrors {
+  if (!isApiError(error) || error.kind !== 'validation') return {};
+  const { name, capacity, note, hospitalDepartmentId, departmentId } = error.fieldErrors;
+  const department = hospitalDepartmentId?.[0] ?? departmentId?.[0];
+  return {
+    ...(name?.[0] === undefined ? {} : { name: name[0] }),
+    ...(capacity?.[0] === undefined ? {} : { capacity: capacity[0] }),
+    ...(note?.[0] === undefined ? {} : { note: note[0] }),
+    ...(department === undefined ? {} : { hospitalDepartmentId: department }),
+  };
+}
+
+export function LiveRoomsSection(props: OwnedSectionProps) {
   const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
-  const canWrite = scope === 'hospital';
+  const canWrite = props.scope === 'hospital';
+  const ownHospitalId = props.scope === 'hospital' ? props.ownHospitalId : null;
   const [hospitalId, setHospitalId] = useState<string | null>(null);
 
   const query = useQuery({
-    queryKey: roomKeys.filtered(hospitalId),
+    queryKey: roomKeys.filtered(ownHospitalId ?? hospitalId),
     queryFn: () => service.list(hospitalId === null ? {} : { hospitalId }),
   });
-  const departments = useQuery({
+  /** The hospital's own departments: what a room names here. */
+  const own = useQuery({
+    queryKey: roomKeys.departments(ownHospitalId ?? ''),
+    queryFn: ({ signal }) => listRoomDepartments(ownHospitalId ?? '', signal),
+    enabled: ownHospitalId !== null,
+    retry: false,
+    // A department linked a moment ago on its own page must be choosable here.
+    staleTime: 0,
+  });
+  /** The platform's names for the catalogue department each row carries. */
+  const catalogue = useQuery({
     queryKey: departmentKeys.list,
     queryFn: () => httpDepartmentsService.list(),
+    enabled: !canWrite,
   });
 
-  /** The department list, once read; `undefined` while loading or refused. */
-  const knownDepartments = departments.data;
   /** A new room must name a department: none can be added without the list. */
-  const canAdd = canWrite && !departments.isError;
+  const canAdd = canWrite && own.data !== undefined;
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: roomKeys.list });
 
@@ -131,11 +158,42 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
   const [pendingDelete, setPendingDelete] = useState<LiveRoom | null>(null);
   const drawer = useDisclosure(false);
 
+  /** The room's department by name; `null` while the names are not known. */
   const departmentName = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const department of departments.data ?? []) map.set(department.id, department.name);
-    return (id: string) => map.get(id) ?? t('admin.rooms.department.unknown');
-  }, [departments.data, t]);
+    const list = canWrite ? own.data : catalogue.data;
+    if (list === undefined) return () => null;
+    const names = new Map(list.map(({ id, name }) => [id, name]));
+    return (room: LiveRoom) => {
+      const id = canWrite ? room.hospitalDepartmentId : room.departmentId;
+      if (id === null) return t('admin.rooms.department.none');
+      return names.get(id) ?? t('admin.rooms.department.unknown');
+    };
+  }, [canWrite, own.data, catalogue.data, t]);
+
+  /**
+   * Active departments, plus the one the room being edited already has. One
+   * with no catalogue link is listed but cannot be chosen: the server would
+   * refuse it (422), and the note under the field says how to fix that.
+   */
+  const offered = (own.data ?? []).filter(
+    (department) => department.active || department.id === editing?.hospitalDepartmentId,
+  );
+  const departmentOptions = offered.map(({ id, name, linked }) => ({
+    value: id,
+    label: linked ? name : t('admin.rooms.department.unlinked', { name }),
+    disabled: !linked,
+  }));
+  const departmentHelp =
+    own.data === undefined
+      ? undefined
+      : offered.length === 0
+        ? t('admin.rooms.department.noneYet')
+        : offered.some((department) => !department.linked)
+          ? t('admin.rooms.department.unlinkedHelp')
+          : undefined;
+
+  /** Asking again cannot help an account the server refused. */
+  const departmentsRefused = isApiError(own.error) && own.error.kind === 'forbidden';
 
   const tally = useMemo(() => {
     const counts: Record<LiveRoomStatus, number> = {
@@ -150,7 +208,10 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
 
   const openCreate = () => {
     setEditing(null);
-    setForm({ ...EMPTY_FORM, departmentId: departments.data?.[0]?.id ?? '' });
+    // Only the obvious choice is made for the administrator.
+    const choices = (own.data ?? []).filter(({ active, linked }) => active && linked);
+    const only = choices.length === 1 ? choices[0]?.id : undefined;
+    setForm({ ...EMPTY_FORM, hospitalDepartmentId: only ?? '' });
     setErrors({});
     drawer.open();
   };
@@ -163,7 +224,7 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
       status: item.status,
       capacity: String(item.capacity),
       note: item.note,
-      departmentId: item.departmentId,
+      hospitalDepartmentId: item.hospitalDepartmentId ?? '',
     });
     setErrors({});
     drawer.open();
@@ -172,10 +233,23 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
   const failed =
     (titleKey: 'admin.rooms.toast.saveFailed' | 'admin.rooms.toast.removeFailed') =>
     (error: unknown) => {
-      toast({ variant: 'error', title: t(titleKey), description: adminRefusal(error) });
+      toast({
+        variant: 'error',
+        title: failureTitle(error, t(titleKey)),
+        description: adminRefusal(error),
+      });
       // A failure does not prove nothing was stored: show the server's list.
       void query.refetch();
     };
+
+  /** A refused save keeps the drawer and the draft, and marks the fields it named. */
+  const saveFailed = (error: unknown) => {
+    const refused = serverErrors(error);
+    setErrors(refused);
+    // Its department was removed or unlinked since the list was read.
+    if (refused.hospitalDepartmentId !== undefined) void own.refetch();
+    failed('admin.rooms.toast.saveFailed')(error);
+  };
 
   const setRoomStatus = (room: LiveRoom, next: LiveRoomStatus) => {
     update.mutate(
@@ -210,7 +284,10 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
       found.capacity = t('admin.rooms.error.capacityInvalid');
     }
     if (note.length > ROOM_LIMITS.note) found.note = t('admin.rooms.error.noteTooLong');
-    if (form.departmentId === '') found.departmentId = t('admin.rooms.error.departmentRequired');
+    // A room saved before #287 may have none, and can be edited without one.
+    if (editing === null && form.hospitalDepartmentId === '') {
+      found.hospitalDepartmentId = t('admin.rooms.error.departmentRequired');
+    }
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
@@ -222,7 +299,9 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
         ...(form.status === editing.status ? {} : { status: form.status }),
         ...(capacity === editing.capacity ? {} : { capacity }),
         ...(note === editing.note ? {} : { note }),
-        ...(form.departmentId === editing.departmentId ? {} : { departmentId: form.departmentId }),
+        ...(form.hospitalDepartmentId === (editing.hospitalDepartmentId ?? '')
+          ? {}
+          : { hospitalDepartmentId: form.hospitalDepartmentId }),
       };
       if (Object.keys(changes).length === 0) {
         drawer.close();
@@ -235,7 +314,7 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
             toast({ variant: 'success', title: t('admin.rooms.toast.updated') });
             drawer.close();
           },
-          onError: failed('admin.rooms.toast.saveFailed'),
+          onError: saveFailed,
         },
       );
       return;
@@ -247,14 +326,14 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
         status: form.status,
         capacity,
         note,
-        departmentId: form.departmentId,
+        hospitalDepartmentId: form.hospitalDepartmentId,
       },
       {
         onSuccess: () => {
           toast({ variant: 'success', title: t('admin.rooms.toast.added') });
           drawer.close();
         },
-        onError: failed('admin.rooms.toast.saveFailed'),
+        onError: saveFailed,
       },
     );
   };
@@ -337,10 +416,22 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
           {canWrite ? null : (
             <p className="text-caption text-text-secondary">{t('admin.rooms.platformReadOnly')}</p>
           )}
-          {canWrite && departments.isError ? (
-            <p className="text-caption text-text-secondary">
-              {t('admin.rooms.departmentsUnavailable')}
-            </p>
+          {own.isError && own.data === undefined ? (
+            <Alert
+              variant="warning"
+              title={t('admin.rooms.departmentsFailed.title')}
+              actions={
+                departmentsRefused ? undefined : (
+                  <Button variant="secondary" size="sm" onClick={() => void own.refetch()}>
+                    {t('ui.retry')}
+                  </Button>
+                )
+              }
+            >
+              {departmentsRefused
+                ? adminRefusal(own.error)
+                : t('admin.rooms.departmentsFailed.body')}
+            </Alert>
           ) : null}
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {ROOM_STATUSES.map((key) => (
@@ -393,10 +484,8 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
                       {t('admin.rooms.capacity', { count: room.capacity })}
                     </span>
                   </div>
-                  {knownDepartments === undefined ? null : (
-                    <div className="text-caption text-text-secondary">
-                      {departmentName(room.departmentId)}
-                    </div>
+                  {departmentName(room) === null ? null : (
+                    <div className="text-caption text-text-secondary">{departmentName(room)}</div>
                   )}
                   {room.note === '' ? null : (
                     <p className="text-caption text-text-secondary">{room.note}</p>
@@ -478,16 +567,15 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
             />
           </Grid>
           <Grid columns={{ base: 1, md: 2 }} gap={4}>
-            {knownDepartments === undefined ? null : (
+            {own.data === undefined ? null : (
               <Select
                 label={t('admin.rooms.field.department')}
-                options={knownDepartments.map((department) => ({
-                  value: department.id,
-                  label: department.name,
-                }))}
-                value={form.departmentId}
-                onChange={(value) => setForm((f) => ({ ...f, departmentId: value }))}
-                error={errors.departmentId}
+                options={departmentOptions}
+                value={form.hospitalDepartmentId}
+                onChange={(value) => setForm((f) => ({ ...f, hospitalDepartmentId: value }))}
+                placeholder={t('admin.rooms.department.placeholder')}
+                error={errors.hospitalDepartmentId}
+                helperText={departmentHelp}
               />
             )}
             <Input

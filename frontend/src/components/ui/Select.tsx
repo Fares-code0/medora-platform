@@ -173,6 +173,11 @@ export function Select({
         commit(activeIndex);
         break;
       case 'Escape':
+        // Otherwise the native dialog around this field closes too, with its draft.
+        event.preventDefault();
+        close();
+        triggerRef.current?.focus();
+        break;
       case 'Tab':
         close();
         triggerRef.current?.focus();

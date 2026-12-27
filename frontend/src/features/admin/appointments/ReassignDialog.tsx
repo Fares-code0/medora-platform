@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { ArrowRightLeft } from 'lucide-react';
 
-import { Alert } from '@/components/feedback';
+import { Alert, Skeleton } from '@/components/feedback';
 import {
   Badge,
   Button,
@@ -14,8 +14,8 @@ import {
 } from '@/components/ui';
 import { useT, type TranslateFn } from '@/i18n';
 
-import type { OversightFailure } from './api/oversight-failure';
-import { eligibleReassignTargets, formatSlot, validateReason } from './oversight';
+import type { CandidatesFailure, OversightFailure } from './api/oversight-failure';
+import { formatSlot, validateReason } from './oversight';
 import type { OversightAppointment, ReassignTarget } from './oversight.types';
 
 /** Past this many doctors the list gets a name search. */
@@ -24,15 +24,12 @@ const SEARCH_FROM = 8;
 /**
  * Move an appointment to another doctor (ADM-05 · UX §3.5).
  *
- * The picker shows live availability rather than a flat list of names,
- * because the decision an administrator is actually making is "who has room
- * for this today", and it is filtered to the same specialty — a cardiology
+ * The doctors are the ones the service would accept for this appointment, read
+ * when the dialog opens: the same hospital and specialty, because a cardiology
  * follow-up handed to an endocrinologist is not a reassignment, it is a new
- * clinical problem.
- *
- * A Hospital Admin's list is the hospital's active employments, which carry no
- * specialty (#309). A doctor whose specialty is not known is still offered, and
- * labelled as checked on submit; the server refuses a mismatch.
+ * clinical problem. A doctor on vacation is labelled and can still be chosen.
+ * Being listed does not promise a free slot: that is decided on submit, and a
+ * refusal is shown here with the choice and the reason kept (#309).
  *
  * A reason is mandatory. The patient and the receiving doctor are notified,
  * and only after the service confirms the move (#416). The previous doctor gets
@@ -41,8 +38,10 @@ const SEARCH_FROM = 8;
 export function ReassignDialog({
   open,
   appointment,
-  doctors,
-  ownHospitalOnly = false,
+  candidates,
+  candidatesError,
+  onRetryCandidates,
+  timeZone,
   submitting,
   error,
   onClose,
@@ -50,9 +49,12 @@ export function ReassignDialog({
 }: {
   open: boolean;
   appointment: OversightAppointment | null;
-  doctors: readonly ReassignTarget[];
-  /** `doctors` is one hospital's employed doctors, so an empty list says that. */
-  ownHospitalOnly?: boolean;
+  /** Who it may be moved to; `undefined` while loading, or when that failed. */
+  candidates: readonly ReassignTarget[] | undefined;
+  candidatesError: CandidatesFailure | null;
+  onRetryCandidates: () => void;
+  /** The hospital's zone, or `null` for this device's. */
+  timeZone: string | null;
   submitting: boolean;
   error: OversightFailure | null;
   onClose: () => void;
@@ -77,7 +79,7 @@ export function ReassignDialog({
 
   if (appointment === null) return null;
 
-  const targets = eligibleReassignTargets(doctors, appointment);
+  const targets = candidates ?? [];
   const term = query.trim().toLocaleLowerCase();
   // The chosen doctor stays in view whatever is typed: it is what will be sent.
   const shown = targets.filter(
@@ -103,7 +105,7 @@ export function ReassignDialog({
       open={open}
       onClose={onClose}
       title={`Reassign ${appointment.reference}`}
-      description={`${appointment.visitType} · ${formatSlot(appointment.startsAt)} · currently with ${appointment.doctorName}`}
+      description={`${appointment.visitType} · ${formatSlot(appointment.startsAt, timeZone)} · currently with ${appointment.doctorName}`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
@@ -147,16 +149,29 @@ export function ReassignDialog({
           />
         ) : null}
 
-        {targets.length === 0 && ownHospitalOnly ? (
-          <Alert variant="info" title={t('oversight.reassign.none.title')}>
-            {doctors.some((doctor) => doctor.id !== appointment.doctorId)
-              ? t('oversight.reassign.none.specialty')
-              : t('oversight.reassign.none.alone')}
+        {candidatesError !== null ? (
+          <Alert
+            variant="error"
+            title={candidatesError.title}
+            actions={
+              candidatesError.retryable ? (
+                <Button variant="secondary" size="sm" onClick={onRetryCandidates}>
+                  {t('ui.retry')}
+                </Button>
+              ) : undefined
+            }
+          >
+            {candidatesError.message}
           </Alert>
+        ) : candidates === undefined ? (
+          <div role="status" className="flex flex-col gap-2">
+            <span className="sr-only">{t('oversight.candidates.loading')}</span>
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+          </div>
         ) : targets.length === 0 ? (
-          <Alert variant="info" title="No one available to take this">
-            No other {appointment.specialty} doctor is available. Try again once the roster changes,
-            or cancel administratively and rebook the patient.
+          <Alert variant="info" title={t('oversight.reassign.none.title')}>
+            {t('oversight.reassign.none.body')}
           </Alert>
         ) : (
           <RadioGroup
@@ -170,7 +185,7 @@ export function ReassignDialog({
                 key={doctor.id}
                 value={doctor.id}
                 label={doctor.name}
-                description={capacityLine(doctor, t)}
+                description={describe(doctor, t)}
               />
             ))}
           </RadioGroup>
@@ -179,9 +194,6 @@ export function ReassignDialog({
           <p role="status" className="text-body-sm text-text-secondary">
             {t('oversight.reassign.noMatch')}
           </p>
-        ) : null}
-        {targets.some((doctor) => doctor.specialty === null) ? (
-          <p className="text-caption text-text-secondary">{t('oversight.reassign.unknownNote')}</p>
         ) : null}
 
         {targets.length > 0 ? (
@@ -206,28 +218,24 @@ export function ReassignDialog({
 }
 
 /**
- * "Cardiology · 3 open slots today · 60% loaded". Capacity is left out where
- * the roster does not carry it — the live API checks it on submit instead,
- * and says so if the doctor is full (FE-10.10).
+ * Live: "Department: Cardiology · On vacation · Availability is checked when
+ * you confirm". The demo has the day's figures: "Cardiology · 3 open slots
+ * today · 60% loaded".
  */
-function capacityLine(doctor: ReassignTarget, t: TranslateFn): string {
-  if (doctor.specialty === null) {
+function describe({ department, onVacation, capacity }: ReassignTarget, t: TranslateFn): string {
+  if (capacity === null) {
     return [
-      ...(doctor.department === null
-        ? []
-        : [t('oversight.reassign.department', { name: doctor.department })]),
+      ...(department === null ? [] : [t('oversight.reassign.department', { name: department })]),
+      ...(onVacation ? [t('oversight.reassign.onVacation')] : []),
       t('oversight.reassign.checkedOnSubmit'),
     ].join(' · ');
   }
-  const parts = [doctor.specialty];
-  if (doctor.openSlotsToday !== null) {
-    parts.push(
-      `${String(doctor.openSlotsToday)} open ${doctor.openSlotsToday === 1 ? 'slot' : 'slots'} today`,
-    );
-  } else {
-    parts.push('capacity checked when you confirm');
-  }
-  if (doctor.loadPercent !== null) parts.push(`${String(doctor.loadPercent)}% loaded`);
-  if (doctor.note !== null) parts.push(doctor.note);
+  const { specialty, openSlotsToday, loadPercent, note } = capacity;
+  const parts = [
+    specialty,
+    `${String(openSlotsToday)} open ${openSlotsToday === 1 ? 'slot' : 'slots'} today`,
+    `${String(loadPercent)}% loaded`,
+  ];
+  if (note !== null) parts.push(note);
   return parts.join(' · ');
 }

@@ -108,56 +108,52 @@ export interface OversightAppointment {
   readonly notifications: readonly NotificationDelivery[];
 }
 
-/** A doctor as the reassign picker sees them: specialty plus live capacity. */
+/** A doctor on the demo's roster: specialty plus the day's capacity. */
 export interface PlatformDoctor {
   readonly id: string;
   readonly name: string;
   readonly specialty: string;
   readonly department: string;
-  /**
-   * `unknown` where the roster carries no capacity: the live API serves a
-   * doctor's practice status but not today's free slots, and checks
-   * availability itself when the reassignment is submitted (FE-10.10).
-   */
-  readonly availability: 'available' | 'limited' | 'unavailable' | 'unknown';
-  /** Null where capacity is not served — see `availability`. */
-  readonly openSlotsToday: number | null;
-  readonly loadPercent: number | null;
+  readonly availability: 'available' | 'limited' | 'unavailable';
+  readonly openSlotsToday: number;
+  readonly loadPercent: number;
   /** Shown in the picker when availability is not `available`. */
   readonly note: string | null;
 }
 
 /**
- * A row of the reassign picker. `specialty` is null where the source does not
- * say: a hospital's employment list names the doctor and the department only.
- * Such a doctor is offered without claiming a match, and the server checks it
- * on submit.
+ * A doctor one appointment may be moved to. The live list is the server's
+ * (`GET /admin/appointments/:id/reassignment-candidates`), which has already
+ * applied its own rules: this hospital, the same specialty, able to practise.
  */
-export type ReassignTarget = Omit<PlatformDoctor, 'specialty' | 'department'> & {
-  readonly specialty: string | null;
-  readonly department: string | null;
-};
-
-/** A doctor actively employed at the hospital, as its employment list names them. */
-export interface ReassignCandidate {
+export interface ReassignTarget {
   /** `doctors.id`, the id the reassign route takes. */
   readonly id: string;
   readonly name: string;
   readonly department: string | null;
+  /** Labelled, and still offered: the server accepts a doctor on vacation. */
+  readonly onVacation: boolean;
+  /** The demo's figures. Null live: the server checks the time on submit. */
+  readonly capacity: Pick<
+    PlatformDoctor,
+    'specialty' | 'openSlotsToday' | 'loadPercent' | 'note'
+  > | null;
 }
 
 /**
- * The hospital tier's scope for this screen (#120, #309): the session's
- * hospital, and its own doctors to reassign to. Supplied by the app layer,
- * because the employment list belongs to the hospital-admin feature.
+ * The Hospital Admin workspace's scope for this screen (#120). Supplied by the
+ * app layer, because the hospital belongs to the hospital-admin feature.
  */
 export interface HospitalOversight {
-  /** From the session's admin scope; it keys the cached book. */
+  /** From the session's admin scope; it keys the cached book. Never sent. */
   readonly hospitalId: string;
-  /** `undefined` while loading, or when `problem` says why there is none. */
-  readonly doctors: readonly ReassignCandidate[] | undefined;
-  readonly problem: 'forbidden' | 'failed' | null;
-  readonly retry: () => void;
+  /**
+   * The hospital's IANA zone, in which its appointments are read. `undefined`
+   * while it loads, `null` when it could not be read.
+   */
+  readonly timeZone: string | null | undefined;
+  /** The server refused this hospital's request: the scope may have moved. */
+  readonly onForbidden: () => void;
 }
 
 /** The three intervention signals §3.5 asks the toolbar to filter on. */

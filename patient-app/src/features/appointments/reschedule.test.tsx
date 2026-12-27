@@ -366,3 +366,31 @@ describe('describing a stored cancellation reason', () => {
     expect(describeCancelledReason('patient:unknown_code', t as never)).toBeNull();
   });
 });
+
+describe('a connection that is still down after the attempt', () => {
+  it('keeps the form, the reason it failed and the same key for the retry', async () => {
+    const offline = Object.assign(new Error('x'), { kind: 'network' as const });
+    jest
+      .spyOn(appointmentService, 'getById')
+      .mockResolvedValueOnce(detail())
+      .mockRejectedValue(offline);
+    jest.spyOn(appointmentService, 'listSlots').mockResolvedValue([slot('SL-2', 48)]);
+    const send = jest.spyOn(appointmentService, 'requestReschedule').mockRejectedValue(offline);
+    const view = renderWithProviders(<RescheduleRequestScreen {...props('RescheduleRequest')} />);
+
+    fireEvent.press(await view.findByTestId('reschedule-slot-SL-2'));
+    fireEvent.changeText(view.getByTestId('reschedule-note'), 'Mornings suit me');
+    await act(async () => {
+      fireEvent.press(view.getByTestId('reschedule-submit'));
+    });
+    await act(async () => undefined);
+
+    expect(view.getByTestId('reschedule-failure')).toBeTruthy();
+    expect(view.getByTestId('reschedule-note').props.value).toBe('Mornings suit me');
+    await act(async () => {
+      fireEvent.press(view.getByTestId('reschedule-submit'));
+    });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]?.[2]).toBe(send.mock.calls[0]?.[2]);
+  });
+});

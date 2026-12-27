@@ -131,11 +131,7 @@ export function PatientsPage() {
     condition === null ? caseload : byCondition;
 
   // The input mirrors the URL `q`; the debounced commit writes it back.
-  const {
-    text: searchInput,
-    setText: setSearchInput,
-    applyFromBox,
-  } = useSearchBox(list.q, list.setQuery);
+  const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
 
@@ -159,8 +155,7 @@ export function PatientsPage() {
 
   const clearSearchAndFilters = () => {
     setSearchInput('');
-    list.setQuery('');
-    list.clearFilters();
+    list.clearSearchAndFilters();
   };
 
   const emptyState = hasSearchOrFilters ? (
@@ -255,7 +250,6 @@ export function PatientsPage() {
                 placeholder="Search name, MRN, patient ID, phone…"
                 value={searchInput}
                 onValueChange={setSearchInput}
-                onDebouncedChange={applyFromBox}
                 resultCount={isPending ? null : filtered.length}
               />
             }

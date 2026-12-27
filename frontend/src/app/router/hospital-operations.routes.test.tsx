@@ -77,9 +77,9 @@ async function mounted(found: Found | null): Promise<ReactElement> {
 }
 
 describe.each([
-  ['rooms', routes.hospitalAdmin.rooms, LiveRoomsSection],
-  ['resources', routes.hospitalAdmin.resources, LiveResourcesSection],
-] as const)('Hospital Admin %s (#120)', (_name, path, Section) => {
+  ['rooms', routes.hospitalAdmin.rooms],
+  ['resources', routes.hospitalAdmin.resources],
+] as const)('Hospital Admin %s (#120)', (_name, path) => {
   const found = find(appRoutes, path);
 
   it('is mounted in the Hospital Admin workspace', () => {
@@ -92,12 +92,6 @@ describe.each([
     expect((role?.props as { role?: string } | undefined)?.role).toBe('admin');
     expect(scopes(found)).toEqual(['hospital']);
     expect(guards.some((element) => element.type === RequirePermission)).toBe(false);
-  });
-
-  it('renders the live section in the writable hospital scope', async () => {
-    const element = await mounted(found);
-    expect(element.type).toBe(Section);
-    expect((element.props as { scope?: string }).scope).toBe('hospital');
   });
 
   it('has a navigation entry open to every Hospital Admin', () => {
@@ -149,8 +143,15 @@ describe.each([
 });
 
 describe('what the Hospital Admin mounts for them', () => {
-  it('renders the week, holidays, announcements and policies in the writable hospital scope', async () => {
+  it('renders resources in the writable hospital scope', async () => {
+    const element = await mounted(find(appRoutes, routes.hospitalAdmin.resources));
+    expect(element.type).toBe(LiveResourcesSection);
+    expect((element.props as { scope?: string }).scope).toBe('hospital');
+  });
+
+  it('renders rooms, the week, holidays, announcements and policies in the writable hospital scope', async () => {
     for (const [path, Section] of [
+      [routes.hospitalAdmin.rooms, LiveRoomsSection],
       [routes.hospitalAdmin.schedule, LiveScheduleSection],
       [routes.hospitalAdmin.holidays, LiveHolidaysSection],
       [routes.hospitalAdmin.announcements, LiveAnnouncementsSection],

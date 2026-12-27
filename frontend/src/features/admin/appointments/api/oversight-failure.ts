@@ -2,7 +2,7 @@ import { writeOutcomeUnknown } from '@/api/write-refusal';
 import { formatLocale, translate, type MessageKey } from '@/i18n';
 import { isApiError } from '@/types/api';
 
-import { adminRefusal } from '../../refusal';
+import { adminRefusal, loadFailureDescription } from '../../refusal';
 import { NUDGE_COOLDOWN_MINUTES } from '../oversight';
 
 import { ReminderBatchError } from './oversight-service';
@@ -88,6 +88,36 @@ function failure(error: unknown, refusal: (error: unknown) => string): Oversight
   // name: importing its class would put the demo module in this one's bundle.
   const demo = error instanceof Error && error.name === 'OversightError';
   return { message: refusal(error), unknown: !demo && writeOutcomeUnknown(error) };
+}
+
+/** Why the doctors an appointment may be moved to could not be listed. */
+export interface CandidatesFailure {
+  readonly title: string;
+  readonly message: string;
+  /** Asking again can help: not for a closed or missing appointment, or a refusal. */
+  readonly retryable: boolean;
+}
+
+export function candidatesFailure(error: unknown): CandidatesFailure {
+  const title = say('oversight.candidates.failed.title');
+  if (isApiError(error)) {
+    if (error.kind === 'conflict' && error.code === 'invalid_status_transition') {
+      return {
+        title: say('oversight.closed.title'),
+        message: say('oversight.candidates.closed'),
+        retryable: false,
+      };
+    }
+    if (error.kind === 'not_found') {
+      return { title, message: say('oversight.candidates.notFound'), retryable: false };
+    }
+    if (error.kind === 'rate_limited') {
+      return { title, message: adminRefusal(error), retryable: true };
+    }
+    const refused = loadFailureDescription(error);
+    if (refused !== undefined) return { title, message: refused, retryable: false };
+  }
+  return { title, message: say('oversight.candidates.failed.body'), retryable: true };
 }
 
 export const oversightFailure = (error: unknown) => failure(error, adminRefusal);

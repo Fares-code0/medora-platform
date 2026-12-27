@@ -66,11 +66,7 @@ export function PharmacyPage() {
   const list = usePharmacyListState();
   const { data, isPending, isError, isFetching, refetch } = usePrescriptionsQuery();
 
-  const {
-    text: searchInput,
-    setText: setSearchInput,
-    applyFromBox,
-  } = useSearchBox(list.q, list.setQuery);
+  const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
 
@@ -122,8 +118,7 @@ export function PharmacyPage() {
           variant="secondary"
           onClick={() => {
             setSearchInput('');
-            list.setQuery('');
-            list.clearFilters();
+            list.clearSearchAndFilters();
           }}
         >
           Clear search & filters
@@ -192,7 +187,6 @@ export function PharmacyPage() {
                 placeholder="Search patient, MRN, Rx ID, medication, doctor…"
                 value={searchInput}
                 onValueChange={setSearchInput}
-                onDebouncedChange={applyFromBox}
                 resultCount={isPending ? null : filtered.length}
               />
             }

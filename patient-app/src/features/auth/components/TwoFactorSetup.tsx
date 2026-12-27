@@ -24,7 +24,7 @@ import {
   type SetupTwoFactorForm,
 } from '../schemas';
 import { authService } from '../service';
-import { useAuthError } from '../useAuthErrorMessage';
+import { useReauthenticationError } from '../useAuthErrorMessage';
 
 
 import { FormBanner } from './FormBanner';
@@ -84,7 +84,7 @@ export const twoFactorStatusKey = ['auth', 'two-factor-status'] as const;
 const LOW_CODES = 2;
 
 export function TwoFactorSetup() {
-  const authError = useAuthError();
+  const authError = useReauthenticationError();
   const theme = useTheme();
   const t = useT();
   const [stage, setStage] = useState<Stage>('idle');

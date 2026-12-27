@@ -20,7 +20,7 @@ import {
 import { EndAccessDialog } from '../components/EndAccessDialog';
 import { RefusalAlert } from '../components/RefusalAlert';
 import { StartAccessDialog } from '../components/StartAccessDialog';
-import { isRetryable, refusalKey } from '../model/errors';
+import { isRetryable, refusalText } from '../model/errors';
 import { isUuid, startBody, type Employment, type StartDraft } from '../model/staffing';
 
 /**
@@ -221,7 +221,7 @@ export function DoctorEmploymentsPage() {
           isRetryable(employments.error) ? (
             <ErrorState
               title={t('hospitalAdmin.staffing.employment.error')}
-              description={t(refusalKey(employments.error))}
+              description={refusalText(employments.error, t)}
               onRetry={() => void employments.refetch()}
             />
           ) : (

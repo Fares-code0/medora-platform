@@ -1,13 +1,14 @@
 import { FIXTURE_DOCTORS, MEDORA_HOSPITAL } from '@/features/doctors/fixtures/doctor-fixtures';
 
-import type {
-  Appointment,
-  AppointmentDetail,
-  AppointmentPage,
-  AppointmentService,
-  BookableSlot,
-  RescheduleRequest,
-  VisitType,
+import {
+  OPEN_APPOINTMENT_STATUSES,
+  type Appointment,
+  type AppointmentDetail,
+  type AppointmentPage,
+  type AppointmentService,
+  type BookableSlot,
+  type RescheduleRequest,
+  type VisitType,
 } from '../model/types';
 
 /**
@@ -259,13 +260,14 @@ function detailOf(appointment: Appointment): AppointmentDetail {
 
 export const fixtureAppointmentService: AppointmentService = {
   async list(scope, page = 1): Promise<AppointmentPage> {
-    const base = scope === 'upcoming' ? [...created, ...UPCOMING] : PAST;
+    const base = scope === 'past' ? PAST : [...created, ...UPCOMING];
     const sorted = base
       .map(current)
+      .filter(({ status }) => scope !== 'next' || OPEN_APPOINTMENT_STATUSES.includes(status))
       .sort((a, b) =>
-        scope === 'upcoming'
-          ? a.startsAt.localeCompare(b.startsAt)
-          : b.startsAt.localeCompare(a.startsAt),
+        scope === 'past'
+          ? b.startsAt.localeCompare(a.startsAt)
+          : a.startsAt.localeCompare(b.startsAt),
       );
     const start = (page - 1) * FIXTURE_PAGE_SIZE;
     const items = sorted.slice(start, start + FIXTURE_PAGE_SIZE);

@@ -6,6 +6,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { apiClient } from '@/api/client';
 import { patientInfoEndpoints } from '@/api/endpoints/patient-info';
 import { renderWithProviders } from '@/test/render';
+import * as datetime from '@/utils/datetime';
 
 import { fixtureHealthService } from './fixtures/health-fixtures';
 import { httpHealthService } from './http-health-service';
@@ -302,5 +303,24 @@ describe('the clinical record is not reachable', () => {
     ]);
     const tests = await fixtureHealthService.listLabTests(1);
     expect(JSON.stringify(tests)).not.toMatch(/value|flag|result|interpretation/i);
+  });
+});
+
+describe('the policy’s end date', () => {
+  it('is formatted as the calendar date it is, not in the phone’s zone', async () => {
+    const format = jest.spyOn(datetime, 'formatLongDate');
+    jest.spyOn(healthService, 'getInsurance').mockResolvedValue({
+      insurance: {
+        providerName: 'P',
+        plan: null,
+        policyNumberLast4: '1234',
+        validUntil: '2027-06-30',
+        isActive: true,
+      },
+    });
+    renderWithProviders(<InsuranceScreen />);
+    await screen.findByTestId('insurance-card');
+    // Without a zone, any phone west of UTC reads 29 June.
+    expect(format).toHaveBeenCalledWith('2027-06-30', 'en', 'UTC');
   });
 });

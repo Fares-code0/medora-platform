@@ -13,8 +13,8 @@ import { HospitalAppointmentsSection } from './HospitalAppointmentsSection';
 
 /**
  * The Hospital Admin's appointment book with reassignment (#120, #309), end to
- * end over the network stub: candidates are this hospital's active employments,
- * never the platform roster (`GET /doctors`) a Hospital Admin is refused.
+ * end over the network stub: candidates are the server's own list for the
+ * appointment, never the platform roster (`GET /doctors`) it would be refused.
  */
 
 const HOSPITAL_A = '11111111-1111-4111-8111-111111111111';
@@ -63,7 +63,8 @@ beforeAll(() => {
 });
 beforeEach(() => {
   scope.current = hospitalScope(HOSPITAL_A);
-  held.permissions = ['appointments.reassign', 'doctors.manage'];
+  // `doctors.manage` is not needed: the list is `appointments.reassign`'s own.
+  held.permissions = ['appointments.reassign'];
   invalidateScope.mockReset();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -92,18 +93,26 @@ function rowView(id: string, doctorId: string, doctorName: string, specialty: st
   };
 }
 
-function employment(doctorId: string, displayName: string, department: string | null = null) {
-  return {
-    id: `emp-${doctorId}`,
-    doctorId,
-    displayName,
-    role: 'doctor',
-    department: department === null ? null : { id: 'dep-1', name: department },
-    startedAt: '2026-10-01T08:00:00.000Z',
-    endedAt: null,
-    active: true,
-  };
+function candidate(
+  doctorId: string,
+  displayName: string,
+  overrides: Record<string, unknown> = {},
+) {
+  return { doctorId, displayName, department: null, availability: 'active', ...overrides };
 }
+
+const profile = (id: string, timezone = 'Asia/Riyadh') => ({
+  id,
+  publicId: 'hsp_a',
+  name: 'Al Noor',
+  legalName: null,
+  status: 'ACTIVE',
+  timezone,
+  phone: null,
+  email: null,
+  createdAt: '2026-10-01T08:00:00.000Z',
+  updatedAt: '2026-10-01T08:00:00.000Z',
+});
 
 const SUMMARY = {
   today: 0,
@@ -116,9 +125,9 @@ const SUMMARY = {
   window7dTotal: 0,
 };
 
-const employmentsPath = (hospitalId: string) => `/hospitals/${hospitalId}/doctor-employments`;
+const candidatesPath = (id: string) => `/admin/appointments/${id}/reassignment-candidates`;
 
-/** The book names Khalil and Ibrahim (cardiology) and Hassan (endocrinology); Said has no row. */
+/** Khalil holds APT-1. */
 function hospitalApi(overrides: Record<string, Parameters<typeof stubApi>[0][string]> = {}) {
   return stubApi({
     'GET /admin/appointments': () =>
@@ -128,12 +137,12 @@ function hospitalApi(overrides: Record<string, Parameters<typeof stubApi>[0][str
         rowView('APT-3', DOC.hassan, 'Dr. Amira Hassan', 'Endocrinology'),
       ]),
     'GET /admin/appointments/summary': () => envelope(SUMMARY),
-    [`GET ${employmentsPath(HOSPITAL_A)}`]: () =>
+    [`GET /hospitals/${HOSPITAL_A}`]: () => envelope(profile(HOSPITAL_A)),
+    [`GET /hospitals/${HOSPITAL_B}`]: () => envelope(profile(HOSPITAL_B)),
+    [`GET ${candidatesPath('APT-1')}`]: () =>
       pageOf([
-        employment(DOC.said, 'Dr. Hana Said', 'Outpatients'),
-        employment(DOC.khalil, 'Dr. Omar Khalil'),
-        employment(DOC.ibrahim, 'Dr. Salma Ibrahim'),
-        employment(DOC.hassan, 'Dr. Amira Hassan'),
+        candidate(DOC.ibrahim, 'Dr. Salma Ibrahim', { availability: 'vacation' }),
+        candidate(DOC.said, 'Dr. Hana Said', { department: { id: 'd', name: 'Outpatients' } }),
       ]),
     ...overrides,
   });
@@ -167,7 +176,7 @@ async function submitTo(
   dialog: HTMLElement,
   name: RegExp,
 ) {
-  await user.click(within(dialog).getByRole('radio', { name }));
+  await user.click(await within(dialog).findByRole('radio', { name }));
   await user.type(
     within(dialog).getByLabelText('Why is this being moved?'),
     'On emergency cover until Thursday.',
@@ -176,32 +185,91 @@ async function submitTo(
 }
 
 describe('HospitalAppointmentsSection', () => {
-  it('offers this hospital’s doctors: known matches first, unknown specialties labelled', async () => {
+  it('offers the server’s list for that appointment, with vacation labelled and selectable', async () => {
     const api = hospitalApi();
     const user = userEvent.setup();
     renderPage();
     const dialog = await openReassign(user);
 
-    const names = within(dialog)
-      .getAllByRole('radio')
-      .map((radio) => (radio as HTMLInputElement).value);
-    // Khalil holds it; Hassan is a known mismatch.
-    expect(names).toEqual([DOC.ibrahim, DOC.said]);
-    expect(within(dialog).getByText(/^Cardiology · capacity checked/)).toBeInTheDocument();
+    const onVacation = await within(dialog).findByRole('radio', { name: /Dr. Salma Ibrahim/ });
+    expect(
+      within(dialog).getByText('On vacation · Availability is checked when you confirm'),
+    ).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        'Department: Outpatients · Specialty and availability are checked when you confirm',
+        'Department: Outpatients · Availability is checked when you confirm',
       ),
     ).toBeInTheDocument();
-    expect(within(dialog).getByText(/does not include specialties/)).toBeInTheDocument();
+    await user.click(onVacation);
+    expect(within(dialog).getByRole('button', { name: 'Reassign and notify' })).toBeEnabled();
 
-    const roster = api.requests.filter((request) => request.path === employmentsPath(HOSPITAL_A));
-    expect(roster).toHaveLength(1);
-    expect(roster[0]?.query.get('status')).toBe('active');
-    expect(api.requests.some((request) => request.path === '/doctors')).toBe(false);
+    const reads = api.requests.filter((request) => request.path === candidatesPath('APT-1'));
+    expect(reads).toHaveLength(1);
+    expect(reads[0]?.query.get('pageSize')).toBe('100');
+    expect(api.requests.some((request) => /doctor-employments|^\/doctors/.test(request.path))).toBe(
+      false,
+    );
   });
 
-  it('sends the employment’s doctor id, and no hospital', async () => {
+  it('shows the book in the hospital’s time zone', async () => {
+    hospitalApi({
+      'GET /admin/appointments': () =>
+        pageOf([
+          {
+            ...rowView('APT-1', DOC.khalil, 'Dr. Omar Khalil', 'Cardiology'),
+            startsAt: new Date(new Date().setUTCHours(6, 5, 0, 0)).toISOString(),
+          },
+        ]),
+      [`GET /hospitals/${HOSPITAL_A}`]: () => envelope(profile(HOSPITAL_A, 'Asia/Kolkata')),
+    });
+    renderPage();
+    // 06:05 UTC; no other zone this suite runs in is at +05:30.
+    expect(await screen.findByText(/11:35/, undefined, LOAD)).toBeInTheDocument();
+    expect(screen.getByText(/in the hospital’s time zone \(.*Asia\/Kolkata/)).toBeInTheDocument();
+  });
+
+  it('keeps the book on screen while a failed hospital profile is read again', async () => {
+    let reads = 0;
+    let answer: () => void = () => undefined;
+    const second = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    hospitalApi({
+      [`GET /hospitals/${HOSPITAL_A}`]: () => json({ code: 'internal', ref: 'E' }, 500),
+    });
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal('fetch', async (input: URL | string, init?: RequestInit) => {
+      if (String(input).endsWith(`/hospitals/${HOSPITAL_A}`)) {
+        reads += 1;
+        if (reads === 2) await second;
+      }
+      return stubbed(input, init);
+    });
+    const client = newClient();
+    render(tree(client));
+    await screen.findByRole('button', { name: 'Actions for APT-1' }, LOAD);
+
+    const reread = client.invalidateQueries();
+    await waitFor(() => expect(reads).toBe(2));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.getByRole('button', { name: 'Actions for APT-1' })).toBeInTheDocument();
+    answer();
+    await reread;
+    expect(screen.getByRole('button', { name: 'Actions for APT-1' })).toBeInTheDocument();
+  });
+
+  it('still shows the book, in this device’s zone, when the hospital profile fails', async () => {
+    hospitalApi({
+      [`GET /hospitals/${HOSPITAL_A}`]: () => json({ code: 'internal', ref: 'E' }, 500),
+    });
+    renderPage();
+    expect(
+      await screen.findByText(/shown in this device’s time zone/, undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Actions for APT-1' })).toBeInTheDocument();
+  });
+
+  it('sends the candidate’s doctor id, and no hospital', async () => {
     const api = hospitalApi({
       'POST /admin/appointments/APT-1/reassign': () =>
         envelope(rowView('APT-1', DOC.said, 'Dr. Hana Said', 'Cardiology')),
@@ -254,15 +322,15 @@ describe('HospitalAppointmentsSection', () => {
     expect(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ })).toBeEnabled();
   });
 
-  it('reads every page of the employment list, and offers a name search', async () => {
+  it('reads every page of the list, and offers a name search', async () => {
     const many = Array.from({ length: 9 }, (_, index) =>
-      employment(`bbbbbbbb-0000-4000-8000-00000000000${String(index)}`, `Dr. Extra ${String(index)}`),
+      candidate(`bbbbbbbb-0000-4000-8000-00000000000${String(index)}`, `Dr. Extra ${String(index)}`),
     );
     const api = hospitalApi({
-      [`GET ${employmentsPath(HOSPITAL_A)}`]: (request) => {
+      [`GET ${candidatesPath('APT-1')}`]: (request) => {
         const page = Number(request.query.get('page'));
         return envelope({
-          items: page === 1 ? many : [employment(DOC.said, 'Dr. Hana Said')],
+          items: page === 1 ? many : [candidate(DOC.said, 'Dr. Hana Said')],
           page,
           pageSize: 100,
           totalItems: 10,
@@ -273,85 +341,74 @@ describe('HospitalAppointmentsSection', () => {
     const user = userEvent.setup();
     renderPage();
     const dialog = await openReassign(user);
-    expect(within(dialog).getAllByRole('radio')).toHaveLength(10);
+    expect(await within(dialog).findAllByRole('radio')).toHaveLength(10);
     await user.type(within(dialog).getByRole('searchbox', { name: 'Find a doctor' }), 'said');
     expect(within(dialog).getAllByRole('radio')).toHaveLength(1);
     expect(
-      api.requests.filter((request) => request.path === employmentsPath(HOSPITAL_A)),
+      api.requests.filter((request) => request.path === candidatesPath('APT-1')),
     ).toHaveLength(2);
   });
 
-  it('says why nobody can take it, claiming a specialty only when it is known', async () => {
-    hospitalApi({
-      [`GET ${employmentsPath(HOSPITAL_A)}`]: () =>
-        pageOf([employment(DOC.khalil, 'Dr. Omar Khalil')]),
-    });
-    const user = userEvent.setup();
-    const first = renderPage();
-    let dialog = await openReassign(user);
-    expect(within(dialog).getByText(/No other doctor is actively employed/)).toBeInTheDocument();
-    expect(within(dialog).queryByText(/specialty/)).not.toBeInTheDocument();
-    first.unmount();
-
-    hospitalApi({
-      [`GET ${employmentsPath(HOSPITAL_A)}`]: () =>
-        pageOf([
-          employment(DOC.khalil, 'Dr. Omar Khalil'),
-          employment(DOC.hassan, 'Dr. Amira Hassan'),
-        ]),
-    });
-    renderPage();
-    dialog = await openReassign(user);
-    expect(
-      within(dialog).getByText(/Every other doctor at this hospital is in a different specialty/),
-    ).toBeInTheDocument();
-  });
-
-  it('withholds reassign without doctors.manage, and requests no roster', async () => {
-    held.permissions = ['appointments.reassign'];
-    const api = hospitalApi();
+  it('says plainly when no doctor qualifies', async () => {
+    hospitalApi({ [`GET ${candidatesPath('APT-1')}`]: () => pageOf([]) });
     const user = userEvent.setup();
     renderPage();
-
-    await user.click(await screen.findByRole('button', { name: 'Actions for APT-1' }, LOAD));
-    expect(screen.queryByRole('menuitem', { name: 'Reassign' })).not.toBeInTheDocument();
-    expect(screen.getByText('Reassignment is not available here')).toBeInTheDocument();
-    expect(api.requests.some((request) => /doctor/.test(request.path))).toBe(false);
+    const dialog = await openReassign(user);
+    expect(await within(dialog).findByText('No one to move this to')).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Reassign and notify' })).toBeDisabled();
   });
 
-  it('keeps the book when the roster is refused, and rechecks the scope', async () => {
-    hospitalApi({
-      [`GET ${employmentsPath(HOSPITAL_A)}`]: () => json({ code: 'forbidden' }, 403),
-    });
+  it.each([
+    [
+      'a closed appointment',
+      409,
+      { code: 'invalid_status_transition', detail: 'Appointment is cancelled' },
+      'This appointment is already closed',
+    ],
+    ['a missing appointment', 404, { code: 'not_found' }, 'The doctor list could not be loaded'],
+  ])('explains %s without a Retry, and re-reads the book', async (_name, status, body, title) => {
+    const api = hospitalApi({ [`GET ${candidatesPath('APT-1')}`]: () => json(body, status) });
+    const user = userEvent.setup();
     renderPage();
+    const dialog = await openReassign(user);
+    expect(await within(dialog).findByText(title)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        api.requests.filter((request) => request.path === '/admin/appointments'),
+      ).toHaveLength(2),
+    );
+  });
+
+  it('rechecks the scope when the list is refused, and keeps the book', async () => {
+    hospitalApi({ [`GET ${candidatesPath('APT-1')}`]: () => json({ code: 'forbidden' }, 403) });
+    const user = userEvent.setup();
+    renderPage();
+    const dialog = await openReassign(user);
     expect(
-      await screen.findByText('Reassignment is not available here', undefined, LOAD),
+      await within(dialog).findByText('The doctor list could not be loaded'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Actions for APT-1' })).toBeInTheDocument();
     await waitFor(() => expect(invalidateScope).toHaveBeenCalled());
+    expect(screen.getByText('APT-1')).toBeInTheDocument();
   });
 
-  it('keeps the book when the roster fails, and offers reassign after a retry', async () => {
+  it('offers a Retry when the list fails, and recovers', async () => {
     let calls = 0;
     hospitalApi({
-      [`GET ${employmentsPath(HOSPITAL_A)}`]: () => {
+      [`GET ${candidatesPath('APT-1')}`]: () => {
         calls += 1;
         return calls === 1
           ? json({ code: 'internal', ref: 'E' }, 500)
-          : pageOf([employment(DOC.said, 'Dr. Hana Said')]);
+          : pageOf([candidate(DOC.said, 'Dr. Hana Said')]);
       },
     });
     const user = userEvent.setup();
     renderPage();
+    const dialog = await openReassign(user);
+    await user.click(await within(dialog).findByRole('button', { name: 'Retry' }));
     expect(
-      await screen.findByText('The doctor list could not be loaded', undefined, LOAD),
-    ).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() =>
-      expect(screen.queryByText('The doctor list could not be loaded')).not.toBeInTheDocument(),
-    );
-    expect(
-      within(await openReassign(user)).getByRole('radio', { name: /Dr. Hana Said/ }),
+      await within(dialog).findByRole('radio', { name: /Dr. Hana Said/ }),
     ).toBeInTheDocument();
   });
 
@@ -364,8 +421,8 @@ describe('HospitalAppointmentsSection', () => {
             ? rowView('APT-1', DOC.khalil, 'Dr. Omar Khalil', 'Cardiology')
             : rowView('APT-9', DOC.hassan, 'Dr. Amira Hassan', 'Endocrinology'),
         ]),
-      [`GET ${employmentsPath(HOSPITAL_B)}`]: () =>
-        pageOf([employment(DOC.ibrahim, 'Dr. Salma Ibrahim')]),
+      [`GET ${candidatesPath('APT-9')}`]: () =>
+        pageOf([candidate(DOC.ibrahim, 'Dr. Salma Ibrahim')]),
     });
     const user = userEvent.setup();
     const client = newClient();
@@ -379,9 +436,9 @@ describe('HospitalAppointmentsSection', () => {
     expect(screen.queryByText('APT-1')).not.toBeInTheDocument();
 
     const dialog = await openReassign(user, 'APT-9');
-    expect(within(dialog).getAllByRole('radio')).toHaveLength(1);
+    expect(await within(dialog).findAllByRole('radio')).toHaveLength(1);
     expect(within(dialog).getByRole('radio', { name: /Dr. Salma Ibrahim/ })).toBeInTheDocument();
-    expect(api.requests.some((request) => request.path === employmentsPath(HOSPITAL_B))).toBe(true);
+    expect(api.requests.some((request) => request.path === candidatesPath('APT-9'))).toBe(true);
   });
 
   it('requests nothing while the session holds no hospital', () => {

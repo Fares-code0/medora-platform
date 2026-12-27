@@ -376,7 +376,7 @@ describe('MessagesPage — live, end to end', TEST_BUDGET, () => {
     expect(row).toHaveTextContent('Cardiology referral');
     expect(requests.some((request) => request.path.endsWith('/messages'))).toBe(false);
 
-    await user.click(row);
+    await user.click(within(row).getByRole('link'));
     const timeline = await screen.findByLabelText(/Messages with/, undefined, LOAD);
     expect(await within(timeline).findByText('Thanks, received', undefined, LOAD)).toBeVisible();
 

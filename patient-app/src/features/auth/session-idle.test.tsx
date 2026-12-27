@@ -88,6 +88,13 @@ async function open({ offline = false } = {}) {
       };
       expect(capture.onStartShouldSetResponderCapture()).toBe(false);
     },
+    /** A TalkBack double tap: a click, with no touch before it. */
+    screenReaderPress: () => {
+      const capture = view.getByTestId('user-activity-capture').props as {
+        onClickCapture?: () => void;
+      };
+      capture.onClickCapture?.();
+    },
     move: (state: AppStateStatus) =>
       act(async () => {
         listeners.forEach((listener) => {
@@ -140,6 +147,18 @@ it('keeps a session in use, and tells the server about once a minute', async () 
   expect(app.reportActivity.mock.calls.length).toBeGreaterThan(100);
   expect(app.reportActivity.mock.calls.length).toBeLessThanOrEqual(121);
   expect(Math.max(...app.reportActivity.mock.calls.map(([ago]) => ago))).toBeLessThanOrEqual(60);
+});
+
+it('keeps a session a screen-reader user is working in, though nothing is touched', async () => {
+  const app = await open();
+
+  for (let spent = 0; spent < 90 * MINUTE; spent += 10 * MINUTE) {
+    app.screenReaderPress();
+    await pass(10 * MINUTE);
+  }
+
+  expect(app.state().status).toBe('authenticated');
+  expect(app.reportActivity.mock.calls.length).toBeGreaterThan(5);
 });
 
 it('says again what the server did not hear', async () => {

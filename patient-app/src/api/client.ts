@@ -125,8 +125,7 @@ export interface RequestOptions {
  * that still fails its contract. Logged like `parseResponse`: the endpoint,
  * never the body.
  */
-async function readJsonBody<T>(response: Response, path: string): Promise<T> {
-  const text = await response.text();
+function parseJsonBody<T>(text: string, path: string): T {
   if (text.trim() === '') return undefined as T;
   try {
     return JSON.parse(text) as T;
@@ -136,6 +135,24 @@ async function readJsonBody<T>(response: Response, path: string): Promise<T> {
     throw new ResponseContractError(endpoint, ['(body): not JSON']);
   }
 }
+
+/**
+ * A body read that ends when the request is aborted.
+ *
+ * The global `fetch` is Expo's (SDK 58, `expo/src/winter`), which resolves
+ * when the HEADERS arrive. Its `text()` and `json()` ignore the signal, and on
+ * Android they never settle at all if the connection drops part-way through
+ * the body. Without this race such a read waits for ever, past every timeout.
+ */
+function untilAborted<T>(signal: AbortSignal, read: Promise<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new Error('aborted'));
+    if (signal.aborted) stop();
+    else signal.addEventListener('abort', stop);
+    read.then(resolve, reject);
+  });
+}
+
 export class ApiClient {
   private accessToken: string | null = null;
   private onRefresh: RefreshHandler | null = null;
@@ -263,6 +280,7 @@ export class ApiClient {
 
     const sentGeneration = this.sessionGeneration;
     let response: Response;
+    let error: (ApiError & Error) | null = null;
     try {
       response = await streamingFetch(url, {
         method: 'POST',
@@ -270,6 +288,9 @@ export class ApiClient {
         headers: { ...this.buildHeaders({ body }), Accept: 'text/event-stream' },
         body: JSON.stringify(body),
       });
+      this.notifyResponse(response.headers);
+      // A refusal's body is read here, still bounded by the timer.
+      if (!response.ok) error = await untilAborted(controller.signal, normalizeHttpError(response));
     } catch {
       options.signal?.removeEventListener('abort', onCallerAbort);
       if (timedOut) throw normalizeTimeoutError();
@@ -279,11 +300,8 @@ export class ApiClient {
       clearTimeout(timer);
     }
 
-    this.notifyResponse(response.headers);
-
-    if (!response.ok) {
+    if (error !== null) {
       options.signal?.removeEventListener('abort', onCallerAbort);
-      const error = await normalizeHttpError(response);
       const refreshable =
         !isReplay &&
         this.onRefresh !== null &&
@@ -386,14 +404,26 @@ export class ApiClient {
     const hadToken = this.accessToken !== null;
     const outlived = () =>
       hadToken && sentGeneration !== this.sessionGeneration && !isAuthPath(path);
-    let response: Response;
+    let error: (ApiError & Error) | null = null;
+    /** The success body; null for a 204. */
+    let text: string | null = null;
+    // The timer and the caller's abort cover the body as well as the headers:
+    // `fetch` resolves before the body has arrived (`untilAborted`).
     try {
-      response = await fetch(url, {
+      const response = await fetch(url, {
         method,
         signal: controller.signal,
         headers: this.buildHeaders(options),
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
       });
+      // Before the ok/not-ok fork, so an operator can raise the floor on a
+      // client whose every call is failing — which is one of the states a
+      // forced upgrade exists to rescue.
+      this.notifyResponse(response.headers);
+      if (!response.ok) error = await untilAborted(controller.signal, normalizeHttpError(response));
+      else if (response.status !== 204) {
+        text = await untilAborted(controller.signal, response.text());
+      }
     } catch {
       if (outlived()) throw normalizeCancellationError();
       if (timedOut) throw normalizeTimeoutError();
@@ -404,16 +434,9 @@ export class ApiClient {
       options.signal?.removeEventListener('abort', onCallerAbort);
     }
 
-    // Before the ok/not-ok fork, so an operator can raise the floor on a
-    // client whose every call is failing — which is one of the states a
-    // forced upgrade exists to rescue.
-    this.notifyResponse(response.headers);
     if (outlived()) throw normalizeCancellationError();
 
-    if (!response.ok) {
-      const error = await normalizeHttpError(response);
-      if (outlived()) throw normalizeCancellationError();
-
+    if (error !== null) {
       // Never in answer to the refresh call itself: its 401 means the
       // refresh token is spent, and `refreshOnce` would hand that request
       // its own in-flight promise to wait on. Two guards for it: the
@@ -457,12 +480,8 @@ export class ApiClient {
       throw error;
     }
 
-    if (response.status === 204) {
-      return undefined as T;
-    }
-    const parsed = await readJsonBody<T>(response, path);
-    if (outlived()) throw normalizeCancellationError();
-    return parsed;
+    if (text === null) return undefined as T;
+    return parseJsonBody<T>(text, path);
   }
 
   /**

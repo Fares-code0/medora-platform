@@ -9,7 +9,7 @@ import { routes } from '@/routes';
 import { useEntityList, useHospitalProfile } from '../api/queries';
 import { useStaffingRoster } from '../api/staffing-queries';
 import { ENTITY } from '../model/entities';
-import { isRetryable, refusalKey } from '../model/errors';
+import { isRetryable, refusalText } from '../model/errors';
 import type { RosterKind } from '../model/staffing';
 import type { EntityKind } from '../model/types';
 
@@ -29,7 +29,7 @@ function widgetError(
   onRetry: () => void,
 ): { readonly title: string; readonly onRetry?: () => void } | undefined {
   if (error === null || error === undefined) return undefined;
-  const title = t(refusalKey(error));
+  const title = refusalText(error, t);
   return isRetryable(error) ? { title, onRetry } : { title };
 }
 

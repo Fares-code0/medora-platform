@@ -24,6 +24,7 @@ import type { CancelCategory, OversightAppointment } from './oversight.types';
 export function CancelDialog({
   open,
   appointment,
+  timeZone,
   submitting,
   error,
   onClose,
@@ -31,6 +32,8 @@ export function CancelDialog({
 }: {
   open: boolean;
   appointment: OversightAppointment | null;
+  /** The hospital's zone, or `null` for this device's. */
+  timeZone: string | null;
   submitting: boolean;
   error: OversightFailure | null;
   onClose: () => void;
@@ -68,7 +71,7 @@ export function CancelDialog({
       role="alertdialog"
       dismissible={false}
       title={`Cancel ${appointment.reference} on the clinic's behalf?`}
-      description={`${appointment.visitType} · ${formatSlot(appointment.startsAt)} · ${appointment.doctorName}`}
+      description={`${appointment.visitType} · ${formatSlot(appointment.startsAt, timeZone)} · ${appointment.doctorName}`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
@@ -127,7 +130,7 @@ export function CancelDialog({
             The patient receives
           </p>
           <p className="mt-1.5 text-body-sm text-text-secondary">
-            We are sorry — your appointment on {formatSlot(appointment.startsAt)} has been cancelled
+            We are sorry — your appointment on {formatSlot(appointment.startsAt, timeZone)} has been cancelled
             by the clinic. Someone will contact you to arrange a new time. We apologise for the
             disruption.
           </p>

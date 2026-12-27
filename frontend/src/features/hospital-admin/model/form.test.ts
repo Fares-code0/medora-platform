@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 
-import { validateClinic, validateDepartment, validateLocation, emptyDraft } from './form';
+import {
+  emptyDraft,
+  toChanges,
+  validateClinic,
+  validateDepartment,
+  validateLocation,
+} from './form';
 
 /** The hospital-tier form checks (#120) mirror the server's limits (`hospital-admin.schema.ts`). */
 
@@ -49,5 +55,32 @@ describe('hospital administration form checks', () => {
       timezone: 'hospitalAdmin.form.timezone',
     });
     expect(validateLocation({ ...valid, timezone: 'Asia/Amman' })).toEqual({});
+  });
+});
+
+describe('toChanges', () => {
+  const opened = {
+    name: 'North',
+    addressLine1: '1 King St',
+    addressLine2: '',
+    city: 'Amman',
+    region: '',
+    postalCode: '',
+    countryCode: 'JO',
+    latitude: '31.95',
+    longitude: '35.91',
+    timezone: '',
+  };
+
+  it('holds only what the user changed', () => {
+    expect(toChanges('clinics', { name: ' North ' }, { name: 'North' })).toEqual({});
+    expect(toChanges('locations', { ...opened, city: 'Zarqa' }, opened)).toEqual({ city: 'Zarqa' });
+  });
+
+  it('sends both coordinates when one changed: the API refuses half a pair', () => {
+    expect(toChanges('locations', { ...opened, latitude: '32' }, opened)).toEqual({
+      latitude: 32,
+      longitude: 35.91,
+    });
   });
 });

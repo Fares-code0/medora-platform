@@ -214,7 +214,8 @@ export function ClinicScreen({ navigation }: Props) {
                     <ListItem
                       title={holiday.name}
                       testID={`clinic-holiday-${holiday.id}`}
-                      value={formatLongDate(holiday.date)}
+                      // A date with no time is midnight UTC; format it there.
+                      value={formatLongDate(holiday.date, 'UTC')}
                       readOnly
                     />
                   </View>

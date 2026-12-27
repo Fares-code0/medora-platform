@@ -120,8 +120,10 @@ export const tr: PartialMessages = {
   'otp.subtitle': 'Kimlik doğrulama uygulamanızdaki 6 haneli kodu girin.',
   'otp.hint': 'Demo kodu: 123456',
   'otp.submit': 'Doğrula',
-  'otp.resend': 'Daha fazla süre mi gerekiyor?',
-  'otp.resendIn': 'Ek süre şu kadar sonra:',
+  'otp.resend': 'Daha yeni bir koda mı ihtiyacınız var?',
+  'otp.resendIn': 'Yeniden istemek için kalan süre:',
+  'otp.resent':
+    'Kimlik doğrulama uygulamanız her 30 saniyede bir yeni kod gösterir. Bu oturum açma işlemi, başladıktan 10 dakika sonra sona erer.',
   'otp.error.invalid': 'Bu kod hatalı. Lütfen yeniden deneyin.',
   'otp.error.generic': 'Kod doğrulanamadı. Lütfen yeniden deneyin.',
   'otp.error.expired': 'Bu oturum açma işleminin süresi doldu. Geri dönüp yeniden oturum açın.',

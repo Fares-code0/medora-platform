@@ -12,7 +12,7 @@
 
 import type { StatusKind } from '@/components/patterns';
 import type { BadgeVariant } from '@/components/ui';
-import { formatDateWith, formatLocale, translate } from '@/i18n';
+import { formatDateWith, formatLocale, translate, wallClockIn } from '@/i18n';
 
 import type {
   CancelCategory,
@@ -23,7 +23,7 @@ import type {
   OversightFlag,
   OversightStatus,
   OversightSummary,
-  ReassignCandidate,
+  PlatformDoctor,
   ReassignTarget,
 } from './oversight.types';
 
@@ -107,14 +107,10 @@ export function flagsFor(
 
 /* ── KPI strip ────────────────────────────────────────────────── */
 
-function isSameDay(iso: string, now: number): boolean {
-  const date = new Date(iso);
-  const today = new Date(now);
-  return (
-    date.getFullYear() === today.getFullYear() &&
-    date.getMonth() === today.getMonth() &&
-    date.getDate() === today.getDate()
-  );
+/** The same civil day on `zone`'s wall clock (`null`: this device's). */
+function isSameDay(iso: string, now: number, zone: string | null = null): boolean {
+  if (Number.isNaN(new Date(iso).getTime())) return false;
+  return wallClockIn(iso, zone).date === wallClockIn(now, zone).date;
 }
 
 function withinLastDays(iso: string, days: number, now: number): boolean {
@@ -161,9 +157,9 @@ export const DATE_RANGE_LABEL: Record<DateRangeKey, string> = {
 };
 
 /** Ranges are symmetric around now: oversight looks both ways. */
-function inRange(iso: string, range: DateRangeKey, now: number): boolean {
+function inRange(iso: string, range: DateRangeKey, now: number, zone: string | null): boolean {
   if (range === 'all') return true;
-  if (range === 'today') return isSameDay(iso, now);
+  if (range === 'today') return isSameDay(iso, now, zone);
   const at = new Date(iso).getTime();
   if (Number.isNaN(at)) return false;
   const span = (range === '7d' ? 7 : 30) * DAY_MS;
@@ -183,11 +179,12 @@ export function matchesFilters(
   appointment: OversightAppointment,
   filters: OversightFilters,
   now: number,
+  zone: string | null = null,
 ): boolean {
   if (filters.status !== 'all' && appointment.status !== filters.status) return false;
   if (filters.doctorId !== 'all' && appointment.doctorId !== filters.doctorId) return false;
   if (filters.department !== 'all' && appointment.department !== filters.department) return false;
-  if (!inRange(appointment.startsAt, filters.range, now)) return false;
+  if (!inRange(appointment.startsAt, filters.range, now, zone)) return false;
   if (filters.flag !== 'all' && !flagsFor(appointment, now).includes(filters.flag)) return false;
 
   const query = filters.query.trim().toLowerCase();
@@ -212,9 +209,10 @@ export function filterAppointments(
   appointments: readonly OversightAppointment[],
   filters: OversightFilters,
   now: number,
+  zone: string | null = null,
 ): readonly OversightAppointment[] {
   return appointments
-    .filter((appointment) => matchesFilters(appointment, filters, now))
+    .filter((appointment) => matchesFilters(appointment, filters, now, zone))
     .slice()
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
@@ -259,55 +257,32 @@ export function availableActions(
 }
 
 /**
- * A hospital's own doctors as the reassign picker reads them (#309). The
- * employment list carries no specialty, so it is taken from the book, where
- * each row states its doctor's specialty as the server holds it. A doctor with
- * no row in the book keeps `null`: unknown, never guessed from a department.
- */
-export function hospitalRoster(
-  candidates: readonly ReassignCandidate[],
-  appointments: readonly OversightAppointment[],
-): readonly ReassignTarget[] {
-  const specialties = new Map(appointments.map((row) => [row.doctorId, row.specialty]));
-  const byId = new Map(candidates.map((candidate) => [candidate.id, candidate]));
-  return [...byId.values()]
-    .map((candidate) => ({
-      ...candidate,
-      specialty: specialties.get(candidate.id) ?? null,
-      availability: 'unknown' as const,
-      openSlotsToday: null,
-      loadPercent: null,
-      note: null,
-    }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/**
- * Doctors an appointment may be moved to: same specialty, not the doctor who
- * already holds it, and with capacity. §3.5 requires the picker to show live
- * availability, which means it must also be able to show nobody.
- *
- * A doctor whose specialty is unknown is offered after the known matches: the
- * server refuses a mismatch (422 `specialty_mismatch`) and changes nothing.
+ * The demo's roster, narrowed to the doctors one appointment may be moved to:
+ * same specialty, not the doctor who already holds it, and with capacity. The
+ * live list arrives narrowed by the server.
  */
 export function eligibleReassignTargets(
-  doctors: readonly ReassignTarget[],
+  doctors: readonly PlatformDoctor[],
   appointment: OversightAppointment,
 ): readonly ReassignTarget[] {
-  const eligible = doctors.filter(
-    (doctor) =>
-      doctor.id !== appointment.doctorId &&
-      (doctor.specialty === null || doctor.specialty === appointment.specialty) &&
-      doctor.availability !== 'unavailable' &&
-      // Unknown capacity is offered, not hidden: the server checks it when
-      // the move is submitted, and its refusal is shown (FE-10.10).
-      (doctor.openSlotsToday === null || doctor.openSlotsToday > 0),
-  );
-  return [
-    ...eligible.filter((doctor) => doctor.specialty !== null),
-    ...eligible.filter((doctor) => doctor.specialty === null),
-  ];
+  return doctors
+    .filter(
+      (doctor) =>
+        doctor.id !== appointment.doctorId &&
+        doctor.specialty === appointment.specialty &&
+        doctor.availability !== 'unavailable' &&
+        doctor.openSlotsToday > 0,
+    )
+    .map(({ id, name, department, specialty, openSlotsToday, loadPercent, note }) => ({
+      id,
+      name,
+      department,
+      onVacation: false,
+      capacity: { specialty, openSlotsToday, loadPercent, note },
+    }));
 }
+
+/* ── Reasons ──────────────────────────────────────────────────── */
 
 export interface ReasonValidation {
   readonly ok: boolean;
@@ -372,20 +347,23 @@ export interface Heatmap {
  * Hour × weekday counts over whatever is currently filtered, normalised
  * against the busiest cell so the matrix reads as *relative* pressure. It
  * counts appointments that occupied the slot — cancellations never took the
- * capacity, so including them would overstate utilization.
+ * capacity, so including them would overstate utilization. Hours and days are
+ * `zone`'s, the clinic's own clock (`null`: this device's).
  */
-export function buildHeatmap(appointments: readonly OversightAppointment[]): Heatmap {
+export function buildHeatmap(
+  appointments: readonly OversightAppointment[],
+  zone: string | null = null,
+): Heatmap {
   const counts = new Map<string, number>();
   let total = 0;
 
   for (const appointment of appointments) {
     if (appointment.status === 'cancelled') continue;
-    const date = new Date(appointment.startsAt);
-    if (Number.isNaN(date.getTime())) continue;
-    const hour = date.getHours();
+    if (Number.isNaN(new Date(appointment.startsAt).getTime())) continue;
+    const clock = wallClockIn(appointment.startsAt, zone);
+    const hour = Math.floor(clock.minutes / 60);
     if (!HEATMAP_HOURS.includes(hour)) continue;
-    // JS weeks start on Sunday; the matrix starts on Monday.
-    const weekday = (date.getDay() + 6) % 7;
+    const weekday = HEATMAP_WEEKDAYS.indexOf(clock.weekday);
     const key = `${String(weekday)}:${String(hour)}`;
     counts.set(key, (counts.get(key) ?? 0) + 1);
     total += 1;
@@ -550,23 +528,29 @@ export function cancelCategoryLabel(id: CancelCategory): string {
   return CANCEL_CATEGORIES.find((entry) => entry.id === id)?.label ?? id;
 }
 
-/** `Tue 12 Aug · 14:30` — one cell, both facts. */
-export function formatSlot(iso: string): string {
+/**
+ * `Tue 12 Aug · 14:30` — one cell, both facts, on the wall clock of `zone`:
+ * the appointment's hospital's, or `null` for this device's.
+ */
+export function formatSlot(iso: string, zone: string | null = null): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
+  const inZone = zone === null ? {} : { timeZone: zone };
   const day = formatDateWith(date, {
+    ...inZone,
     weekday: 'short',
     day: 'numeric',
     month: 'short',
   });
-  const time = formatDateWith(date, { hour: '2-digit', minute: '2-digit' });
+  const time = formatDateWith(date, { ...inZone, hour: '2-digit', minute: '2-digit' });
   return `${day} · ${time}`;
 }
 
-export function formatTimestamp(iso: string): string {
+export function formatTimestamp(iso: string, zone: string | null = null): string {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso;
   return formatDateWith(date, {
+    ...(zone === null ? {} : { timeZone: zone }),
     day: 'numeric',
     month: 'short',
     hour: '2-digit',

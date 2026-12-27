@@ -104,11 +104,7 @@ export function LabsPage() {
   const { data, isPending, isError, isFetching, refetch } = useLabTestsQuery();
   const actions = useLabReviewActions();
 
-  const {
-    text: searchInput,
-    setText: setSearchInput,
-    applyFromBox,
-  } = useSearchBox(list.q, list.setQuery);
+  const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
   const [selectedIds, setSelectedIds] = useState<readonly string[]>([]);
 
@@ -211,8 +207,7 @@ export function LabsPage() {
           variant="secondary"
           onClick={() => {
             setSearchInput('');
-            list.setQuery('');
-            list.clearFilters();
+            list.clearSearchAndFilters();
           }}
         >
           Clear search &amp; filters
@@ -305,7 +300,6 @@ export function LabsPage() {
                 placeholder="Search patient, MRN, lab ID, test name, doctor…"
                 value={searchInput}
                 onValueChange={setSearchInput}
-                onDebouncedChange={applyFromBox}
                 resultCount={isPending ? null : filtered.length}
               />
             }
