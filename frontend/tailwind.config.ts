@@ -197,10 +197,10 @@ export default {
         slow: '250ms',
         entrance: '300ms',
         // Interaction scale — tokens.css / styles/motion.ts.
-        popover: '250ms',
-        menu: '350ms',
-        panel: '600ms',
-        expand: '700ms',
+        popover: '200ms',
+        menu: '250ms',
+        panel: '300ms',
+        expand: '300ms',
       },
       transitionTimingFunction: {
         out: 'cubic-bezier(0, 0, 0.2, 1)',

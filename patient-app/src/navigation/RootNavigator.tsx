@@ -2,15 +2,17 @@ import {
   createNativeStackNavigator,
   type NativeStackScreenProps,
 } from '@react-navigation/native-stack';
+import { StatusBar } from 'expo-status-bar';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 
+import { LaunchLogo } from '@/components/brand/MedoraLogo';
 import { BookingFlow } from '@/features/appointments/booking/BookingFlow';
 import { useSession } from '@/features/auth/SessionProvider';
 import { EmergencyScreen } from '@/features/emergency/screens/EmergencyScreen';
 import { PatientLinkProbe } from '@/features/patient-link/components/PatientLinkProbe';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
-
+import { AI_LAUNCHER_DISC, AI_LAUNCHER_INK } from '@/theme/ai-launcher-tokens';
 
 import { AccessDeniedStack } from './AccessDeniedStack';
 import { AppTabs } from './AppTabs';
@@ -49,7 +51,9 @@ function EmergencyModal({ navigation }: NativeStackScreenProps<RootStackParamLis
  * - **booting** — a splash while the refresh token is exchanged. Without
  *   it, every cold start flashes the login screen for the ~300ms the
  *   keychain read and the refresh take, and a patient who is signed in
- *   sees a sign-in form (checklist D-05).
+ *   sees a sign-in form (checklist D-05). It continues the platform splash:
+ *   the same blue (`AI_LAUNCHER_DISC.fallback` is `app.json`'s `#1268ad`),
+ *   the same lit mark in the same place.
  * - **unauthenticated** — `AuthStack`, which contains Emergency.
  * - **unconfirmed** — `SessionCheckStack`: a stored sign-in the server
  *   could not be reached to confirm. No tabs (there is no session), no
@@ -73,9 +77,11 @@ export function RootNavigator() {
       <View
         testID="root-booting"
         accessibilityLabel={t('app.booting')}
-        style={[styles.splash, { backgroundColor: theme.colors.background }]}
+        style={[styles.splash, { backgroundColor: AI_LAUNCHER_DISC.fallback }]}
       >
-        <ActivityIndicator size="large" color={theme.colors.primary} />
+        <StatusBar style="light" />
+        <LaunchLogo />
+        <ActivityIndicator size="large" color={AI_LAUNCHER_INK} style={styles.spinner} />
       </View>
     );
   }
@@ -131,5 +137,7 @@ export function RootNavigator() {
 }
 
 const styles = StyleSheet.create({
+  // Out of the layout, so the mark stays dead centre where the splash had it.
+  spinner: { bottom: '22%', position: 'absolute' },
   splash: { alignItems: 'center', flex: 1, justifyContent: 'center' },
 });

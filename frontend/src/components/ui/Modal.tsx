@@ -95,7 +95,7 @@ export function Modal({
           >
             <div className="flex shrink-0 items-start justify-between gap-4 p-4 sm:p-6">
               <div className="min-w-0">
-                <h2 id={titleId} className="text-h4 font-semibold text-text-primary">
+                <h2 id={titleId} className="text-h3 font-semibold text-text-primary">
                   {title}
                 </h2>
                 {description ? (

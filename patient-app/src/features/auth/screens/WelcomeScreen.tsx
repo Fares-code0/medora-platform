@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
 import { Button, Card, Icon, Screen, Text } from '@/components';
+import { MedoraLogo } from '@/components/brand/MedoraLogo';
 import { useT } from '@/i18n';
 import type { AuthStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
@@ -39,7 +40,7 @@ export function WelcomeScreen({ navigation }: Props) {
   return (
     <Screen edges={['top', 'bottom']} testID="welcome-screen">
       <View style={[styles.hero, { rowGap: theme.space[3], paddingVertical: theme.space[8] }]}>
-        <Icon name="medora" size={48} color="primary" />
+        <MedoraLogo size={64} />
         <Text variant="display" align="center" {...headingA11y('Medora')}>
           Medora
         </Text>

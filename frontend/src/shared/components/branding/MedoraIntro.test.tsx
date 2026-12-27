@@ -140,6 +140,13 @@ describe('<MedoraIntro />', () => {
     expect(container.querySelector('.medora-intro')).not.toHaveAttribute('data-skipping');
   });
 
+  it('still skips on a press while the logo is being drawn', () => {
+    const { container } = render(<MedoraIntro />);
+    act(() => void vi.advanceTimersByTime(1000));
+    act(() => void window.dispatchEvent(new Event('pointerdown')));
+    expect(container.querySelector('.medora-intro')).toHaveAttribute('data-skipping', 'true');
+  });
+
   it('ignores the skip when it is turned off', () => {
     const { container } = render(<MedoraIntro allowSkip={false} />);
 
@@ -280,6 +287,11 @@ describe('the exit reproduces the approved crossfade (NEW-22)', () => {
       /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?animation-duration: 0\.01ms !important;/,
     );
     expect(MEDORA_INTRO_TIMING.reduced.reveal).toBe(520);
+  });
+
+  it.each(['mi-exit', 'mi-exit-skip'])('%s lets presses through from its first frame', (name) => {
+    const first = new RegExp(`@keyframes ${name} \\{\\s*0% \\{([^}]*)\\}`).exec(css)?.[1] ?? '';
+    expect(first).toMatch(/pointer-events: none;/);
   });
 
   it('agrees with the JS timeline', () => {

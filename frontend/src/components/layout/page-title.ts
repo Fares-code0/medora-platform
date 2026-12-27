@@ -21,9 +21,13 @@
  *
  * The 16px step is deliberately off the `h4`/`h3` ladder — 14px is too quiet
  * for a page title and 16px (`h3`) carries the wrong line height here. It is
- * one of the declared exceptions in `scripts/check-retired-tokens.mjs`;
- * moving it here means there is now ONE exception rather than four sites that
- * would each have needed their own.
+ * written `1rem`, not `16px`, so it grows with the reader's text size.
  */
 export const PAGE_TITLE_CLASS =
-  'text-h4 font-semibold tracking-tight text-text-primary md:text-[16px] md:leading-6';
+  'text-h4 font-semibold tracking-tight text-text-primary md:text-[1rem] md:leading-6';
+
+/**
+ * The same `h1` where the navbar's breadcrumb names the page from md up:
+ * drawn on a phone, which has no breadcrumb, and screen-reader-only above.
+ */
+export const PHONE_PAGE_TITLE_CLASS = 'text-h2 font-semibold text-text-primary md:sr-only';

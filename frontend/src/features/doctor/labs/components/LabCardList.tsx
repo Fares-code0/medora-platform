@@ -35,7 +35,9 @@ export interface LabCardListProps {
   /** Per-card review affordances; same factory the table column uses. */
   rowReview?: ((test: LabTest) => LabRowActionsProps['review']) | undefined;
   loading: boolean;
-  error?: { readonly title?: string; readonly onRetry?: () => void } | undefined;
+  error?:
+    | { readonly title?: string; readonly onRetry?: () => void; readonly error?: unknown }
+    | undefined;
   emptyState: ReactNode;
 }
 
@@ -64,7 +66,7 @@ export function LabCardList({
   }
 
   if (error) {
-    return <ErrorState title={error.title ?? "Couldn't load laboratory tests"} onRetry={error.onRetry} />;
+    return <ErrorState title={error.title ?? "Couldn't load laboratory tests"} onRetry={error.onRetry} error={error.error} />;
   }
 
   if (tests.length === 0) {
@@ -77,7 +79,8 @@ export function LabCardList({
         <li key={test.id}>
           {/* UX §2.6's critical row tint, in its <md form. */}
           <Card padding="compact" className={cn(labRowClassName(test))}>
-            <div className="flex items-start justify-between gap-3">
+            {/* At large text the actions take a line of their own, at the end. */}
+            <div className="flex flex-wrap items-start justify-between gap-3 [&>*]:min-w-0 [&>:last-child]:ms-auto">
               <LabPatientCell test={test} />
               <LabRowActions
                 test={test}
@@ -93,7 +96,8 @@ export function LabCardList({
               <LabFlagCell test={test} />
               <LabReviewCell test={test} />
             </div>
-            <FactGrid className="mt-3">
+            {/* Two columns while the labels fit side by side, one at large text. */}
+            <FactGrid className="mt-3 grid-cols-[repeat(auto-fit,minmax(max(6.25rem,calc(50%-1rem)),1fr))]">
               <Fact label="Lab ID">
                 <span className="font-mono">{test.id}</span>
               </Fact>

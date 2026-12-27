@@ -72,7 +72,7 @@ function Stub({ testID }: { readonly testID: string }) {
 }
 
 function renderDiscover() {
-  return renderWithProviders(
+  const view = renderWithProviders(
     <NavigationContainer>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="DiscoverRoot" component={DiscoverScreen} />
@@ -83,6 +83,9 @@ function renderDiscover() {
       </Stack.Navigator>
     </NavigationContainer>,
   );
+  // Department and hospital are behind the Filters button.
+  fireEvent.press(view.getByTestId('discover-filters'));
+  return view;
 }
 
 function lastParams(search: jest.SpyInstance): DoctorSearchParams {
@@ -243,6 +246,7 @@ describe('the filter states', () => {
       </NavigationContainer>,
       { locale: 'ar' },
     );
+    fireEvent.press(view.getByTestId('discover-filters'));
 
     expect(await view.findByText('لا توجد أقسام للتصفية بها حتى الآن.')).toBeTruthy();
   });

@@ -206,8 +206,8 @@
   }
 
   dialog[data-motion]::backdrop {
-    animation: backdrop-in var(--dialog-motion, 600ms) cubic-bezier(0.22, 1, 0.36, 1);
-    transition: opacity var(--dialog-motion, 600ms) cubic-bezier(0.22, 1, 0.36, 1);
+    animation: backdrop-in var(--dialog-motion, 300ms) cubic-bezier(0.22, 1, 0.36, 1);
+    transition: opacity var(--dialog-motion, 300ms) cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   dialog[data-motion][data-closing]::backdrop {
@@ -317,5 +317,14 @@
   [dir='rtl'] .lucide-log-out,
   [dir='rtl'] .lucide-log-in {
     transform: scaleX(-1);
+  }
+
+  /*
+   * No tracking in Arabic and Persian. Their letters join, and letter-spacing
+   * pulls the joins apart, so an overline or a table header read as broken
+   * words. Text that stays left-to-right (codes, English) keeps its own.
+   */
+  [dir='rtl'] [class*='tracking-']:not([dir='ltr']) {
+    letter-spacing: normal;
   }
 }

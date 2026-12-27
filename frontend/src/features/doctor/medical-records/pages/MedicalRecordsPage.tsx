@@ -58,7 +58,7 @@ export function MedicalRecordsPage() {
   const filtersDrawer = useDisclosure();
 
   const list = useMedicalRecordListState();
-  const { data, isPending, isError, isFetching, refetch } = useMedicalRecordsQuery();
+  const { data, isPending, isError, error, isFetching, refetch } = useMedicalRecordsQuery();
 
   const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
@@ -123,7 +123,7 @@ export function MedicalRecordsPage() {
   );
 
   const tableError = isError
-    ? { title: "Couldn't load medical records", onRetry: () => void refetch() }
+    ? { title: "Couldn't load medical records", onRetry: () => void refetch(), error }
     : undefined;
 
   return (
@@ -169,13 +169,16 @@ export function MedicalRecordsPage() {
             `grid-cols-1` and `min-w-0` keep a wide table inside its own
             scroller. Without an explicit track below xl the grid's one
             implicit column sized itself to the table, and the whole page
-            scrolled sideways — cards and pagination cut off with it. */}
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-4">
+            scrolled sideways — cards and pagination cut off with it.
+
+            The rail is a quarter of the row, and wider only when large text
+            makes its longest word need it. */}
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(min-content,calc(25%-0.75rem))]">
           <aside className="xl:order-2">
             <MedicalRecordsSummaryCards summary={summary} loading={isPending} />
           </aside>
 
-          <Stack gap={4} className="min-w-0 xl:order-1 xl:col-span-3">
+          <Stack gap={4} className="min-w-0 xl:order-1">
             <FilterBar
               filters={activeChips}
               onRemove={list.removeFilter}

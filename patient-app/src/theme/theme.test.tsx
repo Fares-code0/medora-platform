@@ -38,7 +38,11 @@ describe.each([
     expect(contrast(colors.textPrimary, colors.surface)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors.textPrimary, colors.background)).toBeGreaterThanOrEqual(4.5);
     expect(contrast(colors.textSecondary, colors.surface)).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(colors.textTertiary, colors.surface)).toBeGreaterThanOrEqual(4.5);
+    // Provenance lines, timestamps, read-only values and placeholders use it,
+    // on every one of these grounds.
+    for (const ground of [colors.surface, colors.background, colors.surfaceSunken]) {
+      expect(contrast(colors.textTertiary, ground)).toBeGreaterThanOrEqual(4.5);
+    }
   });
 
   it('holds the filled-button foreground against every filled tone', () => {
@@ -47,6 +51,17 @@ describe.each([
     for (const tone of [colors.primary, colors.error, colors.success, colors.accent]) {
       expect(contrast(colors.textInverse, tone)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  it('holds the primary blue at AA as text on every ground it is set on', () => {
+    for (const ground of [colors.surface, colors.background, colors.surfaceSunken]) {
+      expect(contrast(colors.primary, ground)).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(colors.focusRing, ground)).toBeGreaterThanOrEqual(3);
+    }
+    if (colors.primarySubtle.startsWith('#')) {
+      expect(contrast(colors.primary, colors.primarySubtle)).toBeGreaterThanOrEqual(4.5);
+    }
+    expect(contrast(colors.textInverse, colors.primaryPressed)).toBeGreaterThanOrEqual(4.5);
   });
 
   it('holds control boundaries at 3:1 on all three grounds (WCAG 1.4.11)', () => {

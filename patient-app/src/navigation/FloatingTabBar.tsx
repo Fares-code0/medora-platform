@@ -17,6 +17,7 @@ import { useReducedMotion } from '@/accessibility/useReducedMotion';
 import { useKeyboardVisible } from '@/components/layout/screen-content';
 import { Text } from '@/components/Text';
 import { useTheme } from '@/theme';
+import { BRAND_GLOW } from '@/theme/ai-launcher-tokens';
 
 import { capsuleXForFinger, indexAtX, shouldClaimDrag, withAlpha } from './tab-drag';
 
@@ -109,6 +110,8 @@ const PILL_RADIUS = 28;
 const CAPSULE_RADIUS = 22;
 const ICON_SIZE = 24;
 const BADGE_MIN = 18;
+/** Every tab's share before its label is counted; keeps the shortest at 44dp. */
+const TAB_BASE_SHARE = 8;
 /** Gap between the capsule and the edges of the item it sits behind. */
 const CAPSULE_INSET = 2;
 /** How long a finger rests on the pill before it turns to glass. */
@@ -462,7 +465,8 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
                   [physicalLeftKey()]: 0,
                   width: Math.max(active.width - CAPSULE_INSET * 2, 0),
                   backgroundColor: theme.colors.primarySubtle,
-                  boxShadow: '0px 1px 4px rgba(15, 23, 42, 0.08)',
+                  // The Medora AI launcher's own soft light.
+                  boxShadow: BRAND_GLOW.soft,
                   transform: [{ translateX }, { scale: lensScale }],
                 },
               ]}
@@ -524,7 +528,14 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
                 onPress={onPress}
                 onLongPress={onLongPress}
                 onLayout={(event) => onItemLayout(route.key, event)}
-                style={[styles.item, { minHeight: theme.minTouchTarget }]}
+                style={[
+                  styles.item,
+                  // A share by label length, not a fifth each: at 360dp
+                  // "Appointments" is wider than a fifth and ran into its
+                  // neighbours. Counted rather than measured, so the bold
+                  // active label does not move the others.
+                  { flex: TAB_BASE_SHARE + label.length, minHeight: theme.minTouchTarget },
+                ]}
               >
                 {({ pressed }) => (
                   <View
@@ -615,7 +626,7 @@ const styles = StyleSheet.create({
     borderRadius: CAPSULE_RADIUS,
     borderWidth: 1,
   },
-  item: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  item: { alignItems: 'center', justifyContent: 'center' },
   content: { alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 2 },
   badge: {
     position: 'absolute',

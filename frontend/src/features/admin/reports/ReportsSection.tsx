@@ -202,7 +202,7 @@ export function ReportsSection() {
               if (isReportId(value)) setReportId(value);
             }}
             items={REPORT_IDS.map((id) => ({ value: id, label: REPORT_LABEL[id] }))}
-            className="sm:flex-1"
+            className="max-w-full sm:flex-1"
           />
           <Select
             aria-label="Reporting range"

@@ -48,7 +48,13 @@ export function LabSummaryCards({
   ];
 
   return (
-    <Grid columns={{ base: 1, md: 2, lg: 3, xl: 6 }} gap={4}>
+    // On a phone (two) and a desktop (six) the columns stay only while each
+    // keeps room for its words; fewer as the reader's text grows.
+    <Grid
+      columns={{ base: 2, lg: 3 }}
+      gap={3}
+      className="xl:grid-cols-[repeat(auto-fit,minmax(8.75rem,1fr))] [@media(max-width:455px)]:grid-cols-[repeat(auto-fit,minmax(min(100%,8.75rem),1fr))]"
+    >
       {cards.map((card) => (
         <StatisticCard
           key={card.id}

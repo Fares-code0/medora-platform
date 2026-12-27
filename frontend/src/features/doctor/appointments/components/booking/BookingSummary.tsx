@@ -12,11 +12,11 @@ import { formatBookingDate, formatBookingTime, type BookingDraft } from '../../m
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 py-2">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 py-2">
       <dt className="shrink-0 text-caption font-semibold uppercase tracking-wider text-text-tertiary">
         {label}
       </dt>
-      <dd className="min-w-0 text-end text-body-sm text-text-primary">{children}</dd>
+      <dd className="ms-auto min-w-0 text-end text-body-sm text-text-primary">{children}</dd>
     </div>
   );
 }

@@ -27,7 +27,9 @@ export interface AppointmentCardListProps {
   onOpenDetails: (appointment: Appointment) => void;
   onAction: (action: AppointmentAction, appointment: Appointment) => void;
   loading: boolean;
-  error?: { readonly title?: string; readonly onRetry?: () => void } | undefined;
+  error?:
+    | { readonly title?: string; readonly onRetry?: () => void; readonly error?: unknown }
+    | undefined;
   emptyState: ReactNode;
   /** The clinic's zone the times are shown in; `null` (default) for the device's. */
   timeZone?: string | null;
@@ -61,7 +63,7 @@ export function AppointmentCardList({
 
   if (error) {
     return (
-      <ErrorState title={error.title ?? t('appointments.page.loadError')} onRetry={error.onRetry} />
+      <ErrorState title={error.title ?? t('appointments.page.loadError')} onRetry={error.onRetry} error={error.error} />
     );
   }
 
@@ -74,7 +76,8 @@ export function AppointmentCardList({
       {appointments.map((appointment) => (
         <li key={appointment.id}>
           <Card padding="compact">
-            <div className="flex items-start justify-between gap-3">
+            {/* At large text the actions take a line of their own, at the end. */}
+            <div className="flex flex-wrap items-start justify-between gap-3 [&>*]:min-w-0 [&>:last-child]:ms-auto">
               <AppointmentPatientCell appointment={appointment} />
               <AppointmentRowActions
                 appointment={appointment}
@@ -86,7 +89,8 @@ export function AppointmentCardList({
               <AppointmentStatusBadge appointment={appointment} />
               <AppointmentPriorityBadge appointment={appointment} />
             </div>
-            <FactGrid className="mt-3">
+            {/* Two columns while the labels fit side by side, one at large text. */}
+            <FactGrid className="mt-3 grid-cols-[repeat(auto-fit,minmax(max(6.25rem,calc(50%-1rem)),1fr))]">
               <Fact label={t('appointments.card.appointment')}>
                 <span className="font-mono">{appointment.id}</span>
               </Fact>

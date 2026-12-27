@@ -142,29 +142,32 @@ export function Panel({
     <section
       aria-labelledby={title ? headingId : undefined}
       className={cn(
-        'flex flex-col overflow-hidden rounded-surface border border-border bg-surface',
+        'flex flex-col overflow-hidden rounded-surface border border-border bg-surface shadow-card',
         className,
       )}
     >
       {title ? (
         <header
           className={cn(
-            'flex items-start justify-between gap-3 border-b border-border px-5 py-4',
+            'flex items-start justify-between gap-3 border-b border-border py-4 sm:px-5',
+            // 1rem, less only on a small phone at large text.
+            'px-[clamp(0.5rem,calc((100vw-10rem)/6),1rem)]',
             /*
-             * A dashboard widget can be laid out as narrow as 20rem, where the
-             * title, an action and the ⋯ menu do not all fit on one line.
+             * On a phone, or in a dashboard widget laid out as narrow as 20rem,
+             * the title, an action and the ⋯ menu do not all fit on one line.
              * There the controls wrap beneath the title rather than truncating
              * it ("System he…"); anywhere they fit, nothing moves.
              */
-            menu && 'flex-wrap',
+            (action || menu) && 'flex-wrap',
           )}
         >
-          <div className={cn('flex min-w-0 items-start gap-3', menu && 'flex-1 basis-48')}>
+          <div className={cn('flex min-w-0 flex-wrap items-start gap-3', (action || menu) && 'flex-1 basis-48')}>
             {icon ? <IconTile icon={icon} tone={tone} /> : null}
-            <div className="min-w-0">
+            {/* Beneath the icon before a word of the title is split. */}
+            <div className="min-w-0 grow basis-[min-content]">
               <Heading
                 id={headingId}
-                className="truncate text-body font-semibold text-text-primary"
+                className="break-words text-h4 font-semibold text-text-primary"
               >
                 {title}
               </Heading>
@@ -174,14 +177,18 @@ export function Panel({
             </div>
           </div>
           {action || menu ? (
-            <div className={cn('flex shrink-0 items-center gap-2', menu && 'ms-auto')}>
+            <div className={cn(
+                'flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2',
+                '[&>button.h-7]:h-auto [&>button.h-7]:min-h-7 [&>button]:max-w-full [&>button]:whitespace-normal',
+                'ms-auto',
+              )}>
               {action}
               {menu ? <WidgetMenu title={title} entries={menu} /> : null}
             </div>
           ) : null}
         </header>
       ) : null}
-      <div className={cn('flex-1 p-5', bodyClassName)}>{children}</div>
+      <div className={cn('flex-1 p-4 sm:p-5', bodyClassName)}>{children}</div>
     </section>
   );
 }

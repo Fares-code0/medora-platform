@@ -62,8 +62,8 @@ export function ConversationListPanel({
 
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex items-center gap-2">
-        <div className="min-w-0 flex-1">
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="min-w-24 flex-1">
           <SearchInput
             aria-label="Search conversations"
             placeholder="Search chats…"

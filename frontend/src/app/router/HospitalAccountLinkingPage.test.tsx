@@ -383,7 +383,10 @@ describe('Hospital Admin: patient account linking', () => {
 
     const row = (await screen.findByText('A**** H*****')).closest('tr');
     if (row === null) throw new Error('row not rendered');
-    row.focus();
+    // The row's keyboard stop is the "Open" button inside it, not the row.
+    const open = within(row).getByRole('button', { name: 'Open PT-1001' });
+    for (let i = 0; i < 20 && document.activeElement !== open; i += 1) await userEvent.tab();
+    expect(open).toHaveFocus();
     await userEvent.keyboard('{Enter}');
     expect(await screen.findByRole('dialog', { name: 'Link patient account' })).toBeInTheDocument();
   });

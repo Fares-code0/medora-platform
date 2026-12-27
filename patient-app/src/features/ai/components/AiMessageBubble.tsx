@@ -134,7 +134,7 @@ export function AiMessageBubble({ message, failed = false, onRetry, testID }: Ai
             {t('ai.chat.bubble.failed')}
           </Text>
         ) : (
-          <Text variant="caption" color="textDisabled">
+          <Text variant="caption" color="textTertiary">
             {time}
           </Text>
         )}

@@ -45,6 +45,12 @@ export {
   type StatisticTone,
 } from './StatisticCard';
 export {
+  CARD_GRID_CLASS,
+  TILE_GRID_CLASS,
+  TILE_GRID_FIVE_CLASS,
+  TILE_GRID_SM_CLASS,
+} from './tile-grid';
+export {
   StatusBadge,
   STATUS_PRESENTATION,
   STATUS_VARIANTS,

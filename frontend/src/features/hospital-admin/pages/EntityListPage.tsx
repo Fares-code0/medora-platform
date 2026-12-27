@@ -142,7 +142,7 @@ export function EntityListPage<K extends EntityKind>({ kind }: { kind: K }) {
             loading={list.isPending && list.fetchStatus !== 'idle'}
             error={
               list.isError
-                ? { title: t('hospitalAdmin.list.error'), onRetry: () => void list.refetch() }
+                ? { title: t('hospitalAdmin.list.error'), onRetry: () => void list.refetch(), error: list.error }
                 : undefined
             }
             onRowClick={(row) => navigate(meta.detailPath(row.id))}

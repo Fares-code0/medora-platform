@@ -161,6 +161,9 @@ export function StaffHomePage({ role }: { role: StaffRole }) {
       <PageSections>
         <ContentHeader
           title={t(home.titleKey)}
+          // A workspace's home has no breadcrumb to name it at any width.
+          showTitle
+          showCaption
           caption={
             user === null ? undefined : t('staffHome.signedInAs', { name: isolate(user.name) })
           }
@@ -168,19 +171,22 @@ export function StaffHomePage({ role }: { role: StaffRole }) {
         />
 
         <section aria-labelledby="staff-available">
-          <h2 id="staff-available" className="mb-3 text-h5 text-text-primary">
+          <h2 id="staff-available" className="mb-3 text-h4 font-semibold text-text-primary">
             {t('staffHome.availableHeading')}
           </h2>
-          <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {/* Three on a desktop, fewer once large text needs the room. */}
+          <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-[repeat(auto-fill,minmax(max(17rem,calc(33.333%-1rem)),1fr))]">
             {available.map((destination) => {
               const Icon = destination.icon;
               return (
                 <li key={destination.href}>
                   <Card padding="compact" className="h-full">
                     <div className="flex h-full flex-col gap-3">
-                      <div className="flex items-center gap-2">
-                        <Icon aria-hidden="true" className="h-4 w-4 text-text-secondary" />
-                        <h3 className="text-body-sm font-semibold text-text-primary">
+                      <div className="flex items-center gap-3">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-surface bg-primary-subtle text-primary">
+                          <Icon aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
+                        </span>
+                        <h3 className="text-h5 font-semibold text-text-primary">
                           {t(destination.titleKey)}
                         </h3>
                       </div>
@@ -188,7 +194,12 @@ export function StaffHomePage({ role }: { role: StaffRole }) {
                         {t(destination.descriptionKey)}
                       </p>
                       <div>
-                        <LinkButton href={destination.href} variant="secondary" size="sm">
+                        <LinkButton
+                          href={destination.href}
+                          variant="secondary"
+                          size="sm"
+                          className="h-auto min-h-7 max-w-full whitespace-normal"
+                        >
                           {t(destination.openKey)}
                         </LinkButton>
                       </div>
@@ -201,7 +212,7 @@ export function StaffHomePage({ role }: { role: StaffRole }) {
         </section>
 
         <section aria-labelledby="staff-unavailable">
-          <h2 id="staff-unavailable" className="mb-3 text-h5 text-text-primary">
+          <h2 id="staff-unavailable" className="mb-3 text-h4 font-semibold text-text-primary">
             {t('dashboard.notAvailableYet')}
           </h2>
           <Card padding="compact">

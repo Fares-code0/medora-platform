@@ -100,8 +100,11 @@ export const Switch = forwardRef<HTMLButtonElement, SwitchProps>(function Switch
   if (!label) return control;
 
   return (
-    <div className={cn('flex items-center justify-between gap-4', className)}>
-      <label htmlFor={inputId} className={cn('flex flex-col', disabled && 'cursor-not-allowed')}>
+    <div className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-1', className)}>
+      <label htmlFor={inputId} className={cn(
+          'flex min-w-0 grow basis-[min-content] flex-col',
+          disabled && 'cursor-not-allowed',
+        )}>
         <span
           className={cn(
             'text-body-sm font-medium',

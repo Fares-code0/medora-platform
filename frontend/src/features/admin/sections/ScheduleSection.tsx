@@ -28,7 +28,7 @@ export function ScheduleSection() {
         onRetry={() => void schedule.refetch()}
       >
         <Panel title="This week" description="Clinic opening hours">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7">
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {(schedule.data ?? []).map((day) => (
               <div
                 key={day.day}
@@ -60,7 +60,7 @@ export function ScheduleSection() {
                 </div>
                 {day.open ? (
                   <>
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex items-center gap-1.5 [@media(max-width:359px)]:flex-col [@media(max-width:359px)]:items-stretch">
                       <Input
                         type="time"
                         value={day.start}
@@ -69,7 +69,7 @@ export function ScheduleSection() {
                           setDay.mutate({ day: day.day, changes: { start: event.target.value } })
                         }
                       />
-                      <span aria-hidden="true" className="text-text-tertiary">
+                      <span aria-hidden="true" className="text-text-tertiary [@media(max-width:359px)]:hidden">
                         –
                       </span>
                       <Input

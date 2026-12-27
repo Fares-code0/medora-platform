@@ -3,7 +3,7 @@ import { useRef, type KeyboardEvent } from 'react';
 import { Moon, Sun, type LucideIcon } from 'lucide-react';
 
 import { useTheme } from '@/app/providers/ThemeProvider';
-import { useT } from '@/i18n';
+import { useIsRtl, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 /**
@@ -50,6 +50,8 @@ export function ThemeSwitch({
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   const position = resolvedTheme === 'dark' ? 1 : 0;
   const vertical = orientation === 'vertical';
+  // The horizontal pair mirrors in Arabic and Farsi, so Left/Right do too.
+  const mirrored = useIsRtl() && !vertical;
 
   const choose = (index: number) => {
     const option = OPTIONS[index];
@@ -59,8 +61,8 @@ export function ThemeSwitch({
   };
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    const next = ['ArrowRight', 'ArrowDown'].includes(event.key);
-    const previous = ['ArrowLeft', 'ArrowUp'].includes(event.key);
+    const next = [mirrored ? 'ArrowLeft' : 'ArrowRight', 'ArrowDown'].includes(event.key);
+    const previous = [mirrored ? 'ArrowRight' : 'ArrowLeft', 'ArrowUp'].includes(event.key);
     if (!next && !previous) return;
     event.preventDefault();
     choose(next ? Math.min(position + 1, OPTIONS.length - 1) : Math.max(position - 1, 0));
@@ -112,6 +114,22 @@ export function ThemeSwitch({
             className={cn(
               'relative z-[1] inline-flex h-7 w-7 items-center justify-center rounded-pill',
               'transition-colors duration-fast ease-out',
+              // On a coarse pointer the target grows past the pill, outward
+              // only, so the halves never overlap and the pill looks the same.
+              "touch:after:absolute touch:after:content-['']",
+              vertical
+                ? cn(
+                    'touch:after:-inset-x-2',
+                    index === 0
+                      ? 'touch:after:-top-2 touch:after:bottom-0'
+                      : 'touch:after:-bottom-2 touch:after:top-0',
+                  )
+                : cn(
+                    'touch:after:-inset-y-2',
+                    index === 0
+                      ? 'touch:after:-start-2 touch:after:end-0'
+                      : 'touch:after:-end-2 touch:after:start-0',
+                  ),
               checked ? option.active : 'text-text-tertiary hover:text-text-primary',
             )}
           >

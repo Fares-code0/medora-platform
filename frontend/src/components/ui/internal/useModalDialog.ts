@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { lockBodyScroll } from './scroll-lock';
 
-/** Longer than the longest dialog exit (the 700ms customize panel). */
+/** Longer than the longest dialog exit (the 300ms panels). */
 const EXIT_BACKSTOP_MS = 1200;
 
 /**

@@ -322,8 +322,9 @@ export function BookingFlow({ route }: Props) {
     inFlight.current = true;
     setFailure(null);
     const finish = () => {
-      toast.show(t('booking.submitted.toast'), 'success');
-      announce(t('booking.submitted.a11y'));
+      toast.show(t('booking.submitted.toast'), 'success', {
+        detail: t('booking.submitted.a11y'),
+      });
       // The patient left while it was being sent: nothing here to close.
       if (!mounted.current) return;
       // Close the whole booking modal and land on the EXISTING Home tab.

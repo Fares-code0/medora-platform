@@ -3,7 +3,7 @@ import { useMemo, useState } from 'react';
 import { DoorOpen } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
-import { StatusBadge } from '@/components/patterns';
+import { CARD_GRID_CLASS, StatusBadge, TILE_GRID_SM_CLASS } from '@/components/patterns';
 import {Select} from '@/components/ui';
 
 import { ROOM_STATUS_KIND, ROOM_STATUS_LABEL } from '../administration.meta';
@@ -105,7 +105,7 @@ export function RoomsSection() {
         onRetry={() => void rooms.refetch()}
       >
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className={`${TILE_GRID_SM_CLASS} gap-3`}>
             {(Object.keys(tally) as RoomStatus[]).map((key) => (
               <div
                 key={key}
@@ -124,7 +124,7 @@ export function RoomsSection() {
               No rooms match these filters.
             </p>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className={`${CARD_GRID_CLASS} gap-4`}>
               {rows.map((room) => (
                 <article
                   key={room.id}
@@ -132,7 +132,7 @@ export function RoomsSection() {
                   // room's status is its badge.
                   className="flex flex-col gap-3 rounded-surface border border-border bg-surface p-4"
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex items-center gap-2">
                       <DoorOpen
                         aria-hidden="true"
@@ -146,7 +146,7 @@ export function RoomsSection() {
                       label={ROOM_STATUS_LABEL[room.status]}
                     />
                   </div>
-                  <div className="flex items-center justify-between text-caption text-text-tertiary">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 text-caption text-text-tertiary">
                     <span>{KIND_LABEL[room.kind]}</span>
                     <span className="tabular-nums">capacity {room.capacity}</span>
                   </div>

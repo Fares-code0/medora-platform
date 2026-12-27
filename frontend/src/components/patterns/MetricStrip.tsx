@@ -32,6 +32,12 @@ const TONE_TEXT: Record<StatisticTone, string> = {
   neutral: 'text-text-tertiary',
 };
 
+/** How the last cell fills the row it is left alone in, per grid width. */
+const LAST_CELL_SPAN: Readonly<Record<number, string>> = {
+  4: 'md:col-span-3',
+  5: 'col-span-2 xl:col-span-1',
+};
+
 export interface MetricStripProps {
   items: readonly MetricStripItem[];
   loading?: boolean;
@@ -47,10 +53,17 @@ export function MetricStrip({ items, loading = false, className }: MetricStripPr
         className,
       )}
     >
-      {items.map((item) => {
+      {items.map((item, index) => {
         const Icon = item.icon;
         return (
-          <div key={item.id} className="flex items-center gap-2.5 bg-surface px-3.5 py-2.5">
+          <div
+            key={item.id}
+            className={cn(
+              'flex items-center gap-2.5 bg-surface px-3.5 py-2.5',
+              // An odd last cell takes the whole row, rather than leaving a grey gap.
+              index === items.length - 1 && LAST_CELL_SPAN[items.length],
+            )}
+          >
             {Icon ? (
               <Icon
                 aria-hidden="true"

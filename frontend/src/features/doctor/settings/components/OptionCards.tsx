@@ -37,7 +37,13 @@ export function OptionCards<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className={cn('grid gap-3', columns === 3 ? 'grid-cols-2 sm:grid-cols-3' : 'grid-cols-2')}
+      className={cn(
+        'grid gap-3',
+        // Fewer columns once large text needs the room.
+        'grid-cols-[repeat(auto-fill,minmax(max(6.75rem,calc(50%-0.75rem)),1fr))]',
+        columns === 3 &&
+          'sm:grid-cols-[repeat(auto-fill,minmax(max(8rem,calc(33.333%-0.75rem)),1fr))]',
+      )}
     >
       {options.map((option) => {
         const selected = option.value === value;

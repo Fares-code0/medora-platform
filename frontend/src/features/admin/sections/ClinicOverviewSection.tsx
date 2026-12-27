@@ -16,7 +16,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { CircularProgress } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
-import { StatisticCard } from '@/components/patterns';
+import { StatisticCard, TILE_GRID_FIVE_CLASS } from '@/components/patterns';
 import { Badge, Button } from '@/components/ui';
 import { isolate, useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
@@ -124,7 +124,7 @@ export function ClinicOverviewSection() {
             />
 
             {/* Headline metrics */}
-            <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-5">
+            <div className={`${TILE_GRID_FIVE_CLASS} gap-4`}>
               <StatisticCard
                 layout="stacked"
                 size="lg"
@@ -173,16 +173,16 @@ export function ClinicOverviewSection() {
               />
             </div>
 
-            {/* Pulse + quick actions */}
-            <div className="grid gap-4 lg:grid-cols-3">
+            {/* Pulse + quick actions: two thirds and one, the actions never
+                narrower than their longest word. */}
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(min-content,calc(33.333%-0.6667rem))]">
               <Panel
                 title={t('admin.clinic.pulse')}
                 icon={Gauge}
                 tone="primary"
-                className="lg:col-span-2"
               >
                 <div className="flex flex-col gap-6">
-                  <div className="grid gap-6 sm:grid-cols-3">
+                  <div className="grid gap-6 sm:grid-cols-[repeat(auto-fill,minmax(max(8rem,calc(33.333%-1.25rem)),1fr))]">
                     <GaugeStat
                       label={t('admin.clinic.doctorUtilization')}
                       value={overview.data.doctorUtilization}
@@ -206,7 +206,7 @@ export function ClinicOverviewSection() {
 
                   <div>
                     <Overline>{t('admin.clinic.completedByHour')}</Overline>
-                    <div className="mt-3 flex items-end justify-between gap-2">
+                    <div className="mt-3 flex items-end justify-between gap-[min(0.5rem,8px,1.5vw)]">
                       {activity.map((point) => {
                         const ratio = point.count / maxActivity;
                         const height =
@@ -225,7 +225,7 @@ export function ClinicOverviewSection() {
                               className={cn('w-full rounded-t-control bg-primary', height)}
                               aria-hidden="true"
                             />
-                            <span className="text-caption text-text-tertiary tabular-nums">
+                            <span className="text-caption text-text-tertiary [font-size:min(var(--text-caption),4.5vw)] tabular-nums">
                               {point.hour}
                             </span>
                           </div>
@@ -288,12 +288,12 @@ export function ClinicOverviewSection() {
                   {nextUp.map((entry) => (
                     <li
                       key={entry.id}
-                      className="flex items-center gap-3 py-2.5 first:pt-0 last:pb-0"
+                      className="flex flex-wrap items-center gap-3 py-2.5 first:pt-0 last:pb-0"
                     >
                       <span className="inline-flex h-8 min-w-8 items-center justify-center rounded-surface bg-surface-sunken px-1.5 text-caption font-semibold text-text-secondary tabular-nums">
                         {entry.ticket}
                       </span>
-                      <span className="min-w-0 flex-1">
+                      <span className="min-w-24 flex-1">
                         <span className="block truncate text-body-sm font-medium text-text-primary">
                           <MaskedIdentifier
                             subjectId={entry.id}
@@ -392,14 +392,15 @@ function QuickAction({
     <button
       type="button"
       onClick={onClick}
-      className="flex items-center gap-3 rounded-surface border border-border bg-surface px-3 py-2.5 text-start text-body-sm font-medium text-text-primary transition-colors duration-fast hover:border-border-strong hover:bg-surface-sunken"
+      className="flex flex-wrap items-center gap-3 rounded-surface border border-border bg-surface px-3 py-2.5 text-start text-body-sm font-medium text-text-primary transition-colors duration-fast hover:border-border-strong hover:bg-surface-sunken"
     >
       <Icon
         aria-hidden="true"
         className="h-[18px] w-[18px] shrink-0 text-primary"
         strokeWidth={1.75}
       />
-      <span className="flex-1">{label}</span>
+      {/* Under the icon before a word is cut. */}
+      <span className="grow basis-[min-content]">{label}</span>
       <ArrowRight
         aria-hidden="true"
         className="h-4 w-4 shrink-0 text-text-disabled"

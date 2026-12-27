@@ -12,7 +12,7 @@ import { LinkRecordBanner } from '@/features/patient-link/components/LinkRecordB
 import { useUnlinkedEmptyState } from '@/features/profile/useRecordLink';
 import { useT, type MessageKey, useDateFormat } from '@/i18n';
 import type { RootStackParamList } from '@/navigation/routes';
-import { useTheme } from '@/theme';
+import { radius, useTheme } from '@/theme';
 import type { ColorToken } from '@/theme/tokens';
 import { isDeviceTimeZone } from '@/utils/datetime';
 
@@ -78,9 +78,9 @@ interface QuickAction {
   readonly onPress: () => void;
 }
 
-/** Shapes, by role — deliberately not one radius for everything. */
-const APPOINTMENT_RADIUS = 18;
-const TILE_RADIUS = 20;
+/** Both are cards, so both take the card radius. */
+const APPOINTMENT_RADIUS = radius.surface;
+const TILE_RADIUS = radius.surface;
 
 export function HomeScreen() {
   const theme = useTheme();
@@ -407,11 +407,11 @@ const styles = StyleSheet.create({
   },
   tileIcon: {
     alignItems: 'center',
-    borderRadius: 14,
+    borderRadius: radius.inset,
     height: 44,
     justifyContent: 'center',
     width: 44,
   },
   tiles: { flexDirection: 'row', flexWrap: 'wrap' },
-  when: { alignItems: 'center', borderRadius: 12, flexDirection: 'row' },
+  when: { alignItems: 'center', borderRadius: radius.inset, flexDirection: 'row' },
 });

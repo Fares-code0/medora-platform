@@ -22,7 +22,7 @@ function ScheduleRow({ entry }: { entry: ScheduleEntry }) {
   return (
     <li
       className={cn(
-        'flex items-center gap-3 rounded-surface px-3 py-2.5',
+        'flex flex-wrap items-center gap-3 rounded-surface px-3 py-2.5',
         entry.isNext && 'bg-primary-subtle',
       )}
     >
@@ -30,7 +30,7 @@ function ScheduleRow({ entry }: { entry: ScheduleEntry }) {
         {entry.time}
       </span>
       <Avatar name={entry.patientName} size="sm" decorative />
-      <div className="min-w-0 flex-1">
+      <div className="min-w-10 flex-1">
         <p className="truncate text-body-sm font-medium text-text-primary">
           <bdi>{entry.patientName}</bdi>
           <span className="font-normal text-text-tertiary"> · {String(entry.patientAge)}</span>

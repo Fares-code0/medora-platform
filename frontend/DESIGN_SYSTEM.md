@@ -103,7 +103,7 @@ The 23 primitives are the whole visual identity. Don't add one for looks: `palet
 | `--palette-white` | `#FFFFFF` | `surface`, `surface-overlay`, `text-inverse`, `primary-fill-text`, `control-knob`, `sidebar-active-text`, `ai-launcher` |
 | `--palette-gray-50` | `#F5F7FA` | `surface-sunken`; `sidebar-text`; dark `text-primary` and AI accent |
 | `--palette-gray-100` | `#F1F5F8` | `background` (the page) |
-| `--palette-gray-200` | `#E5EAF0` | `border` (separator), `accent-subtle` |
+| `--palette-gray-200` | `#E5EAF0` | `border` (separator), base of `accent-subtle` |
 | `--palette-gray-300` | `#A5AFBA` | `sidebar-text-muted`; dark `text-secondary`/`tertiary`; chart 4 |
 | `--palette-gray-400` | `#7E8B99` | `border-strong` (and `scrollbar-thumb`, its copy), `text-disabled` |
 | `--palette-gray-600` | `#5F6B78` | `text-secondary`, `text-tertiary` |
@@ -171,7 +171,7 @@ Ratios are against the card (`surface`) unless stated.
 | `tab-active-text` | gray-900 | gray-50 | Selected tab label, 14.88:1 / 14.49:1 |
 | `tab-indicator` | blue-700 | blue-400 | Selected tab underline, 5.82:1 / 5.98:1 against the card |
 | `accent` (AI) | gray-900 | gray-50 | Told apart by its left rule and "AI-generated" label, not by hue |
-| `accent-subtle` | gray-200 | ink-700 | AI panel and chat tint |
+| `accent-subtle` | gray-200 at 80% over white | ink-700 | AI panel and chat tint |
 | `ai-badge` / `ai-badge-text` | gray-200 / gray-900 | ink-700 / gray-50 | The AI badge, 12.30:1 / 12.51:1 |
 | `ai-launcher` / `ai-launcher-border` | white / ink-950 | white / ink-950 | The navbar Medora AI button — identical in both themes. Boundary: the edge 19.47:1 on the light navbar, the fill 15.55:1 on the dark one |
 | `focus-ring` | blue-600 | blue-400 | 4.66:1 / 5.98:1 |
@@ -542,7 +542,7 @@ Height 64px desktop / 56px mobile, `surface` bg, 1px bottom `border`, no shadow 
 
 ## 8.18 Card
 
-The base content container. `surface` bg, radius `surface`, 1px `border` + `shadow-card` (ADR-0005; *the shared Card adopts `shadow-card` in the component pass — until then it is border-only*), padding 24px (16px compact). Anatomy: optional header (h4 title + caption subtitle + trailing action or menu) - body - optional footer (top border, padding 16px 24px). Interactive cards (whole card clickable): hover `border-strong` + `shadow-popover` + translateY(-1px) over 150ms, focus ring on the card, and exactly **one** interactive element (the card itself) — inner buttons require a non-clickable card instead. Metric/KPI variant: overline label + 30px/700 value + delta badge. Never nest cards.
+The base content container. `surface` bg, radius `surface`, 1px `border` + `shadow-card` (ADR-0005), padding 24px (16px compact). Anatomy: optional header (h4 title + caption subtitle + trailing action or menu) - body - optional footer (top border, padding 16px 24px). Interactive cards (whole card clickable): hover `border-strong` + `shadow-popover` + translateY(-1px) over 150ms, focus ring on the card, and exactly **one** interactive element (the card itself) — inner buttons require a non-clickable card instead. Metric/KPI variant: overline label + 30px/700 value + delta badge. Never nest cards.
 
 ## 8.19 Table
 
@@ -665,6 +665,8 @@ Motion in Medora is **functional**: it directs attention, explains spatial relat
 
 Rule of thumb: the larger the element and the farther it travels, the longer the duration — but nothing in-app exceeds 400ms.
 
+Overlays and accordions have their own steps (`styles/motion.ts`, mirrored in `tokens.css` and `tailwind.config.ts`): `popover` 200ms, `menu` 250ms, `panel` (drawers, dialogs, the collapsing sidebar) 300ms, `expand` 300ms.
+
 ## 9.3 Easing Tokens
 
 | Token | Curve | Use |
@@ -776,6 +778,7 @@ Every new color pairing must be contrast-checked before it enters the token file
 ## 11.4 Focus Management
 
 - Universal indicator: `shadow-focus` double ring (2px surface gap + 2px `focus-ring` color), applied via `:focus-visible` so pointer clicks don't paint rings.
+- Every page has one `h1`. `ContentHeader` draws it below `md`, where the navbar has no breadcrumb, and keeps it screen-reader-only from `md` up, where the breadcrumb names the page.
 - Route changes move focus to the new page's `h1` (or main landmark) and update `document.title` — announced by screen readers.
 - Modals/drawers trap focus while open; background gets `inert`.
 - Multi-step forms: on step change, focus the step heading. On validation failure, focus the error summary.

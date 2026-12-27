@@ -347,6 +347,7 @@ export const en = {
   'ui.loadingShort': 'Loading',
   'ui.mainNavigation': 'Main',
   'ui.selectRow': 'Select row {id}',
+  'ui.openRow': 'Open',
   'ui.tableLoadError': "Couldn't load this table",
   'ui.tableEmpty': 'No records to show',
   'ui.sectionLoadError': "Couldn't load this section",

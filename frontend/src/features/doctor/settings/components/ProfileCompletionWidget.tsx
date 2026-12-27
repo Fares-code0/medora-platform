@@ -20,8 +20,8 @@ export function ProfileCompletionWidget({ completion }: ProfileCompletionWidgetP
 
   return (
     <div className="rounded-surface border border-border bg-gradient-to-b from-primary-subtle to-surface p-5">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex grow basis-[min-content] items-center gap-2">
           <span
             aria-hidden="true"
             className="flex h-8 w-8 items-center justify-center rounded-surface bg-primary-subtle text-primary"

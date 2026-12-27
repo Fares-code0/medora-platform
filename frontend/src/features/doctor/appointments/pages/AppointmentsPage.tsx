@@ -209,7 +209,7 @@ export function AppointmentsPage() {
 
   const clinic = useClinicZone();
   const list = useAppointmentListState(clinic.zone, clinic.ready);
-  const { data, isPending, isError, isFetching, refetch } = useAppointmentsQuery();
+  const { data, isPending, isError, error, isFetching, refetch } = useAppointmentsQuery();
   const mutation = useAppointmentActionMutation();
 
   const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
@@ -343,7 +343,7 @@ export function AppointmentsPage() {
   );
 
   const tableError = isError
-    ? { title: t('appointments.page.loadError'), onRetry: () => void refetch() }
+    ? { title: t('appointments.page.loadError'), onRetry: () => void refetch(), error }
     : undefined;
 
   const openDay = (date: string) => {
@@ -482,6 +482,7 @@ export function AppointmentsPage() {
                 { value: 'week', label: t('appointments.view.week') },
                 { value: 'month', label: t('appointments.view.month') },
               ]}
+              className="max-w-full"
             />
             {isCalendarView ? (
               <CalendarDateNavigator

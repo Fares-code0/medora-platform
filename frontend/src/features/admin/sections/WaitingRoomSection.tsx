@@ -4,7 +4,7 @@ import { Armchair, BellRing, DoorClosed, LogOut, Plus, Timer } from 'lucide-reac
 
 import { useAuth, useToast } from '@/app/providers';
 import { Grid } from '@/components/layout';
-import { StatisticCard } from '@/components/patterns';
+import { StatisticCard, TILE_GRID_CLASS } from '@/components/patterns';
 import { Badge, Button, ConfirmationDialog, Input, Select } from '@/components/ui';
 import { formatDateWith } from '@/i18n';
 
@@ -122,7 +122,7 @@ export function WaitingRoomSection() {
         onRetry={() => void waiting.refetch()}
       >
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className={`${TILE_GRID_CLASS} gap-4`}>
             <StatisticCard
               layout="stacked"
               size="lg"

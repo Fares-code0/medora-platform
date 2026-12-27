@@ -1,15 +1,18 @@
-import { useEffect, useId, useRef } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
 
 import { m } from 'framer-motion';
 
+import { useIsRtl } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 /**
  * Tabs — DS §8.20.
  * Line style (default) with a sliding 2px underline; enclosed style for
- * tight toggles. Roving tabindex, Left/Right/Home/End with automatic
- * activation. Maximum 6 tabs; overflow scrolls horizontally. Tabs switch
+ * tight toggles. Roving tabindex, Left/Right/Home/End (Left/Right follow the
+ * visual order, so they swap in right-to-left languages) with automatic
+ * activation. Maximum 6 tabs; overflow scrolls horizontally, and an edge with
+ * more tabs past it fades out so a cut-off row does not look complete. Tabs switch
  * views; they never trigger actions.
  */
 export interface TabItem {
@@ -38,6 +41,7 @@ export function Tabs({
   'aria-label': ariaLabel,
   className,
 }: TabsProps) {
+  const rtl = useIsRtl();
   const baseId = useId();
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const enabled = items.filter((item) => !item.disabled);
@@ -61,6 +65,34 @@ export function Tabs({
     }
   }, [value]);
 
+  // Which physical edges have tabs past them. Physical, because the mask is:
+  // `scrollLeft` runs from 0 down to negative in RTL.
+  const listRef = useRef<HTMLDivElement>(null);
+  const [cutOff, setCutOff] = useState({ left: false, right: false });
+  const measure = useCallback(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const hidden = list.scrollWidth - list.clientWidth;
+    const fromLeft = rtl ? hidden + list.scrollLeft : list.scrollLeft;
+    const left = hidden > 1 && fromLeft > 1;
+    const right = hidden > 1 && hidden - fromLeft > 1;
+    setCutOff((now) => (now.left === left && now.right === right ? now : { left, right }));
+  }, [rtl]);
+
+  useEffect(() => {
+    measure();
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [measure, items]);
+
+  const mask =
+    cutOff.left || cutOff.right
+      ? `linear-gradient(to right, ${cutOff.left ? 'transparent' : 'black'}, black 28px, black calc(100% - 28px), ${cutOff.right ? 'transparent' : 'black'})`
+      : undefined;
+
   const activate = (tabValue: string) => {
     onValueChange(tabValue);
     tabRefs.current.get(tabValue)?.focus();
@@ -70,11 +102,11 @@ export function Tabs({
     if (enabled.length === 0) return;
     const index = enabled.findIndex((item) => item.value === value);
     switch (event.key) {
-      case 'ArrowRight':
+      case rtl ? 'ArrowLeft' : 'ArrowRight':
         event.preventDefault();
         activate(enabled[(index + 1) % enabled.length]?.value ?? value);
         break;
-      case 'ArrowLeft':
+      case rtl ? 'ArrowRight' : 'ArrowLeft':
         event.preventDefault();
         activate(enabled[(index - 1 + enabled.length) % enabled.length]?.value ?? value);
         break;
@@ -92,7 +124,10 @@ export function Tabs({
   return (
     <div className={className}>
       <div
+        ref={listRef}
         role="tablist"
+        onScroll={measure}
+        style={mask === undefined ? undefined : { maskImage: mask, WebkitMaskImage: mask }}
         aria-label={ariaLabel}
         onKeyDown={onKeyDown}
         className={cn(

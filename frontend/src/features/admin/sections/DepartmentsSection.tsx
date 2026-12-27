@@ -4,6 +4,7 @@ import { Pencil, Plus, Trash2, Users } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
 import { Grid } from '@/components/layout';
+import { CARD_GRID_CLASS } from '@/components/patterns';
 import {
   Avatar,
   Badge,
@@ -114,20 +115,20 @@ export function DepartmentsSection() {
             No departments match these filters.
           </p>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className={`${CARD_GRID_CLASS} gap-4`}>
             {rows.map((dep) => (
               <article
                 key={dep.id}
                 className="flex flex-col gap-4 rounded-surface border border-border bg-surface p-5"
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <h2 className="text-body font-semibold text-text-primary">{dep.name}</h2>
                   <Badge variant={dep.status === 'active' ? 'success' : 'neutral'} dot>
                     {ACTIVE_LABEL[dep.status]}
                   </Badge>
                 </div>
                 <p className="text-body-sm text-text-secondary">{dep.description}</p>
-                <div className="mt-auto flex items-center justify-between border-t border-border pt-4">
+                <div className="mt-auto flex flex-wrap items-center justify-between gap-y-2 border-t border-border pt-4">
                   <div className="flex items-center gap-2">
                     <Avatar name={headName(dep.headStaffId)} size="xs" decorative />
                     <div className="flex flex-col">
@@ -137,7 +138,7 @@ export function DepartmentsSection() {
                       </span>
                     </div>
                   </div>
-                  <div className="flex items-center gap-1.5 text-text-tertiary">
+                  <div className="flex flex-wrap items-center gap-1.5 text-text-tertiary">
                     <Users aria-hidden="true" className="h-4 w-4" strokeWidth={1.75} />
                     <span className="text-body-sm font-semibold text-text-primary tabular-nums">
                       {dep.staffCount}

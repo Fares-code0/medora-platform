@@ -330,6 +330,7 @@ export const ar: Messages = {
   'ui.loadingShort': 'جارٍ التحميل',
   'ui.mainNavigation': 'التنقل الرئيسي',
   'ui.selectRow': 'تحديد الصف {id}',
+  'ui.openRow': 'فتح',
   'ui.tableLoadError': 'تعذّر تحميل هذا الجدول',
   'ui.tableEmpty': 'لا توجد سجلات لعرضها',
   'ui.sectionLoadError': 'تعذّر تحميل هذا القسم',

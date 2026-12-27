@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { axisTicks, niceCeil, xLabelIndexes } from './chart-utils';
+import { axisTicks, niceCeil, xLabelIndexes, xLabelWidth } from './chart-utils';
 
 /**
  * X-axis tick thinning.
@@ -98,5 +98,18 @@ describe('axisTicks', () => {
       const ticks = axisTicks(niceCeil(value));
       expect(new Set(ticks).size, `value=${String(value)}`).toBe(ticks.length);
     }
+  });
+});
+
+describe('xLabelWidth', () => {
+  it('reserves more for a full date than for a short one, so neither collides', () => {
+    expect(xLabelWidth(['Aug 1', 'Aug 12'])).toBe(LABEL_WIDTH);
+    const wide = xLabelWidth(['2026-08-12']);
+    expect(wide).toBeGreaterThan(LABEL_WIDTH);
+    const kept = xLabelIndexes(14, WIDTH, wide);
+    const step = WIDTH / 13;
+    kept.slice(1).forEach((index, i) => {
+      expect((index - (kept[i] ?? 0)) * step).toBeGreaterThanOrEqual(wide);
+    });
   });
 });

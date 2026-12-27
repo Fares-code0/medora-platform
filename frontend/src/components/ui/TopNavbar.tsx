@@ -31,7 +31,10 @@ export function TopNavbar({
   return (
     <header
       className={cn(
-        'flex h-12 w-full items-center gap-4 border-b border-border bg-surface px-4 md:h-[52px] md:px-6',
+        'flex h-12 w-full items-center border-b border-border bg-surface md:h-[52px] md:px-6',
+        // 1rem each, until a phone at large text has no room to spare: then
+        // the gutters give way before the controls overlap.
+        'gap-[clamp(0.25rem,calc((100vw-10rem)/4),1rem)] px-[clamp(0.25rem,calc((100vw-10rem)/4),1rem)]',
         'transition-shadow duration-base ease-out',
         sticky && 'sticky top-0 z-sticky',
         /*
@@ -52,7 +55,9 @@ export function TopNavbar({
       ) : (
         <div className="flex-1" />
       )}
-      {end ? <div className="flex shrink-0 items-center gap-2">{end}</div> : null}
+      {end ? <div className="flex shrink-0 items-center gap-[clamp(0rem,calc((100vw-10rem)/8),0.5rem)]">
+          {end}
+        </div> : null}
     </header>
   );
 }
