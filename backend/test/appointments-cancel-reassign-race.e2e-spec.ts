@@ -313,6 +313,11 @@ describe('the previous doctor acting on an appointment reassigned meanwhile', ()
       SELECT nextval('appointment_reference_seq') AS value`;
     const publicId = `APT-${String(sequence?.value)}`;
     await harness.prisma.appointment.create({ data: { ...row, publicId, startsAt, status: 'PENDING' } });
+    // Only the copy is used, and a patient may hold five.
+    await harness.prisma.appointment.update({
+      where: { publicId: reference },
+      data: { status: 'CANCELLED', cancelledReason: 'Fixture' },
+    });
     return publicId;
   }
 
@@ -328,7 +333,7 @@ describe('the previous doctor acting on an appointment reassigned meanwhile', ()
     const others = await harness.prisma.domainEvent.count({
       where: {
         payload: { path: ['appointmentId'], equals: reference },
-        topic: { in: ['appointment.cancelled', 'appointment.slots_requested', 'appointment.slots_proposed'] },
+        topic: { in: ['appointment.cancelled', 'appointment.slots_requested', 'appointment.slots_proposed', 'appointment.handover_requested'] },
       },
     });
     expect(others).toBe(0);
@@ -347,7 +352,7 @@ describe('the previous doctor acting on an appointment reassigned meanwhile', ()
     await expectOnlyMoved(reference, 'PENDING');
   });
 
-  it.each(['cancel-apology', 'reschedule-proposal'])('a time-off %s skips it and says so', async (action) => {
+  it.each(['cancel-apology', 'reschedule-proposal', 'handover'])('a time-off %s skips it and says so', async (action) => {
     const reference = await requested();
     const at = (await harness.prisma.appointment.findUniqueOrThrow({ where: { publicId: reference } })).startsAt;
     const block = await send(from.token, '/api/v1/me/time-off', {

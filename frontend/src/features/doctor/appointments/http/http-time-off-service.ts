@@ -96,11 +96,14 @@ export const httpTimeOffService: TimeOffService = {
       ),
       'resolution',
     );
-    return {
-      resolved: readArray(data, 'resolved', 'resolution').map((id) => {
-        if (typeof id !== 'string') throw malformedResponse('resolution.resolved');
+    const ids = (field: string) =>
+      readArray(data, field, 'resolution').map((id) => {
+        if (typeof id !== 'string') throw malformedResponse(`resolution.${field}`);
         return id;
-      }),
+      });
+    const resolved = ids('resolved');
+    return {
+      resolved,
       skipped: readArray(data, 'skipped', 'resolution').map((value) => {
         const entry = asRecord(value, 'resolution.skipped');
         return {
@@ -108,7 +111,8 @@ export const httpTimeOffService: TimeOffService = {
           reason: readString(entry, 'reason', 'resolution.skipped'),
         };
       }),
-      notified: readNumber(data, 'notified', 'resolution'),
+      // A server from before #449 does not say: then nobody is assumed told.
+      withoutNotice: data['withoutNotice'] === undefined ? resolved : ids('withoutNotice'),
     };
   },
 

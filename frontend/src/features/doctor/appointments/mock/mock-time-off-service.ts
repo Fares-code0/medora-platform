@@ -80,7 +80,7 @@ export const mockTimeOffService: TimeOffService = {
         resolved.push(appointment.id);
       }
     }
-    return { resolved, skipped, notified: resolved.length };
+    return { resolved, skipped, withoutNotice: action === 'cancel-apology' ? [] : resolved };
   },
 
   async listBlocks() {

@@ -1612,23 +1612,24 @@ export const en = {
   'timeOff.impact.leave': 'Leave them for now',
   'timeOff.impact.leaveHint':
     'The time stays blocked for new bookings; these appointments are unchanged.',
-  'timeOff.impact.notify': {
-    one: 'Notify {count} patient',
-    other: 'Notify {count} patients',
+  'timeOff.impact.apply': {
+    one: 'Apply to {count} appointment',
+    other: 'Apply to {count} appointments',
   },
-  'timeOff.impact.message': 'Message to patients',
+  'timeOff.outcome.withoutNotice': {
+    one: '{count} patient has not been told — contact them',
+    other: 'Patients of {count} appointments have not been told — contact them',
+  },
+  'timeOff.impact.message': 'Reason',
   'timeOff.impact.messagePlaceholder': 'e.g. The doctor is unavailable due to an emergency.',
   'timeOff.impact.close': 'Close',
   'timeOff.impact.reload': 'Review the list again',
-  'timeOff.resolution.reschedule': 'Ask patients to pick a new time',
-  'timeOff.resolution.reschedule.description':
-    'Each patient is told the slot is gone and asked to choose again. Applies to requests still awaiting your decision; booked appointments are reported as skipped.',
-  'timeOff.resolution.handover': 'Offer a colleague handover',
-  'timeOff.resolution.handover.description':
-    'Patients and the clinic are notified; the appointments stay as they are until an administrator reassigns them.',
+  'timeOff.resolution.reschedule': 'Mark as needing a new time',
+  'timeOff.resolution.reschedule.description': 'Medora does not tell the patient, and they cannot pick a time in the app: contact them. Applies to requests still awaiting your decision; booked appointments are reported as skipped.',
+  'timeOff.resolution.handover': 'Record that a colleague is needed',
+  'timeOff.resolution.handover.description': 'Adds this to each appointment’s history. Medora tells nobody: contact the clinic and the patients. The appointments stay as they are until an administrator reassigns them.',
   'timeOff.resolution.cancel': 'Cancel with an apology',
-  'timeOff.resolution.cancel.description':
-    'Each appointment is cancelled and the patient is sent the reason.',
+  'timeOff.resolution.cancel.description': 'Each appointment is cancelled. A patient with a Medora account gets a notice and can read the reason in the app; you will see who has none.',
   'timeOff.status.scheduled': 'Scheduled',
   'timeOff.status.confirmed': 'Confirmed',
   'timeOff.status.pending': 'Pending',
@@ -1640,7 +1641,7 @@ export const en = {
     one: '{count} appointment left as it is — open it from the appointment book.',
     other: '{count} appointments left as they are — open each from the appointment book.',
   },
-  'timeOff.outcome.summary': '{resolved} handled · {notified} notified',
+  'timeOff.outcome.summary': '{resolved} handled · patient notice queued for {notified}',
   'timeOff.outcome.skipped': '{count} skipped — still need a decision',
   'timeOff.outcome.view': 'View upcoming time off',
   /* ── New message (messaging: choose a patient or a colleague) ───────── */

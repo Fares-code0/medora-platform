@@ -1006,6 +1006,21 @@ export class AppointmentRepository {
   }
 
   /** `users.display_name`, for the `actor_name` snapshot (ADR-003 §4). */
+  /** The appointment is still this doctor's, in this status. */
+  async isUnchanged(row: BookRow, tx: ScheduleTx): Promise<boolean> {
+    const where = { id: row.id, doctorId: row.doctor.id, status: row.status, deletedAt: null };
+    return (await tx.appointment.count({ where })) === 1;
+  }
+
+  /** Of these charts, the ones linked to an account that can receive a notice. */
+  async patientsWithAccount(patientIds: readonly string[]): Promise<ReadonlySet<string>> {
+    const rows = await this.prisma.db.patient.findMany({
+      where: { id: { in: [...patientIds] }, userId: { not: null } },
+      select: { id: true },
+    });
+    return new Set(rows.map((row) => row.id));
+  }
+
   async displayNameForUser(userId: string): Promise<string | null> {
     if (!UUID.test(userId)) return null;
 

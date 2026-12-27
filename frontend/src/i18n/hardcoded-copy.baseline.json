@@ -107,7 +107,6 @@
   "features/doctor/appointments/components/booking/BookingScheduleStep.tsx": 23,
   "features/doctor/appointments/components/booking/BookingSummary.tsx": 9,
   "features/doctor/appointments/model/booking.ts": 19,
-  "features/doctor/appointments/model/time-off-service.ts": 6,
   "features/doctor/appointments/pages/NewAppointmentPage.tsx": 16,
   "features/doctor/clinic/pages/MyClinicPage.tsx": 21,
   "features/doctor/dashboard/http/http-dashboard-service.ts": 18,
