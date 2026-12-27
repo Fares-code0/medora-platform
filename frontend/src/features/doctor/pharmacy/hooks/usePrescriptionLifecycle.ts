@@ -3,7 +3,7 @@ import { useCallback, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 
-import { writeRefusal } from '@/api/write-refusal';
+import { writeFailure, writeRefusal } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { routes } from '@/routes';
 
@@ -86,7 +86,7 @@ export function usePrescriptionLifecycle(options: { onDiscarded?: () => void } =
           toast({
             variant: 'error',
             title: 'Could not start the renewal',
-            description: writeRefusal(error) ?? 'Please try again.',
+            description: writeFailure(error, 'Please try again.'),
           }),
       });
     },

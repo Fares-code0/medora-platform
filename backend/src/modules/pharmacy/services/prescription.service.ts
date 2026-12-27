@@ -186,6 +186,7 @@ export class PrescriptionService {
         'Unknown strength',
       );
     }
+    assertListedFrequency(input.frequency, medication.frequencies);
 
     // `authoring.ts:213`, verbatim and rank-1: a controlled medication
     // cannot carry refills. Enforced here rather than in the schema
@@ -306,6 +307,8 @@ export class PrescriptionService {
     }
 
     await this.scope.assertCanReach(principalOf(user), current.patient.publicId);
+    // Again here: a draft may be older than this rule or than today's catalogue.
+    await this.assertFrequencyOf(current);
 
     const actorName = await this.actorName(user);
     const signedAt = new Date();
@@ -668,6 +671,9 @@ export class PrescriptionService {
       );
     }
 
+    // A renewal copies the frequency and cannot change it.
+    await this.assertFrequencyOf(source);
+
     const durationDays = input.durationDays ?? source.durationDays;
     const startDate = input.startDate ?? new Date();
     const endDate = new Date(startDate);
@@ -747,6 +753,15 @@ export class PrescriptionService {
     await this.scope.assertCanReach(principalOf(user), row.patient.publicId);
 
     return toPrescriptionDetailView(row, new Date());
+  }
+
+  /** `assertListedFrequency` for a stored prescription, against today's catalogue. */
+  private async assertFrequencyOf(prescription: {
+    readonly frequency: string;
+    readonly medication: { readonly id: string };
+  }): Promise<void> {
+    const medication = await this.medications.findById(prescription.medication.id);
+    assertListedFrequency(prescription.frequency, medication?.frequencies ?? []);
   }
 
   /**
@@ -882,6 +897,25 @@ const EXPORT_COLUMNS: readonly CsvColumn<PrescriptionView>[] = [
   },
   { header: 'signedAt', value: (row) => row.signedAt },
 ];
+
+/**
+ * The rank-1 rule from `authoring.ts:233`, held by the server (#483): only a
+ * frequency the catalogue lists for this medication, letter for letter. It
+ * says nothing about whether the resulting daily dose is appropriate.
+ */
+function assertListedFrequency(frequency: string, listed: readonly string[]): void {
+  if (listed.includes(frequency)) return;
+  throw AppException.validation(
+    {
+      frequency: [
+        listed.length === 0
+          ? 'The catalogue lists no frequency for this medication, so it cannot be prescribed.'
+          : `This frequency is not listed for this medication. Listed: ${listed.join(', ')}.`,
+      ],
+    },
+    'Unknown frequency',
+  );
+}
 
 /** Wire severities and kinds back to the enum members the table stores. */
 function toPersistable(warning: ScreenWarning): PersistableWarning {
