@@ -64,8 +64,9 @@ export interface PairNote {
 }
 
 export interface Verdict {
-  /** `null`: no conclusion, because the unusable pairs could change it. */
+  /** `null`: no conclusion, for the reason in `inconclusive`. */
   readonly level: Level | null;
+  readonly inconclusive: string | null;
   readonly metrics: readonly MetricResult[];
   readonly unusable: readonly PairNote[];
   readonly disturbed: readonly PairNote[];
@@ -97,6 +98,17 @@ export function median(values: readonly number[]): number {
   // versions then gives exactly the inverse. Equal ends first: 0 and infinity.
   return a === b ? a : Math.sqrt(a * b);
 }
+
+/**
+ * Whether the pairs agree on `level`: a warning or slowdown needs a metric that
+ * reaches it with its whole interval above 1. Otherwise some of the evidence
+ * says "faster", as on a busy runner that made identical code look 25% slower.
+ */
+const supported = (level: Level, metrics: readonly MetricResult[]): boolean => {
+  if (level === 'no slowdown') return true;
+  const threshold = level === 'slowdown' ? SLOWDOWN : WARNING;
+  return metrics.some((metric) => metric.fast >= threshold && metric.low > 1);
+};
 
 /** `ratios` of the usable pairs, and how many pairs are missing from them. */
 export function summarise(
@@ -180,5 +192,14 @@ export function judge(runs: readonly Run[]): Verdict {
     );
     return reasons.length > 0 ? [{ pair, reasons }] : [];
   });
-  return { level: ifFast === ifSlow ? ifFast : null, metrics, unusable, disturbed };
+  const inconclusive =
+    ifFast !== ifSlow
+      ? 'the unusable pairs could change the result'
+      : supported(ifFast, metrics)
+        ? null
+        : `it looks like a ${ifFast}, but the interval is not entirely above ×1`;
+  return {
+    level: inconclusive === null ? ifFast : null,
+    ...{ inconclusive, metrics, unusable, disturbed },
+  };
 }

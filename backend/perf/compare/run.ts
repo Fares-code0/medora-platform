@@ -110,7 +110,7 @@ const count = (value: number | null) => (value === null ? '–' : String(value))
 
 function report(): void {
   const runs = existsSync(RUNS) ? (JSON.parse(readFileSync(RUNS, 'utf8')) as Run[]) : [];
-  const { level, metrics, unusable, disturbed } = judge(runs);
+  const { level, inconclusive, metrics, unusable, disturbed } = judge(runs);
   const mode = process.env['COMPARE_MODE'] ?? 'baseline';
   const met = process.env['LOAD_OUTCOME'] === 'success';
   const lines = [
@@ -130,7 +130,7 @@ function report(): void {
     );
   lines.push(
     level === null
-      ? '- Comparison: **NO CONCLUSION**. This is not a pass: the unusable pairs could change the result'
+      ? `- Comparison: **NO CONCLUSION**. This is not a pass: ${inconclusive ?? ''}`
       : `- Comparison: **${level.toUpperCase()}** (${MEANING[level]})`,
     `- Usable pairs: **${String(PAIRS - unusable.length)} of ${String(PAIRS)}**`,
   );
@@ -150,9 +150,11 @@ function report(): void {
   if (unusable.length > 0)
     lines.push('', 'The ranges allow for any result in the unusable pairs, however fast or slow.');
 
-  const bad = `${String(unusable.length)} of ${String(PAIRS)} pairs unusable`;
   const warnings = [
-    ...(level === null ? [`No conclusion: ${bad}`] : unusable.length > 0 ? [bad] : []),
+    ...(inconclusive === null ? [] : [`No conclusion: ${inconclusive}`]),
+    ...(unusable.length === 0
+      ? []
+      : [`${String(unusable.length)} of ${String(PAIRS)} pairs unusable`]),
     ...(level === null || level === 'no slowdown' ? [] : [MEANING[level]]),
   ];
   if (warnings.length > 0)
@@ -168,7 +170,7 @@ function report(): void {
   mkdirSync(RESULTS, { recursive: true });
   writeFileSync(
     resolve(RESULTS, 'verdict.json'),
-    JSON.stringify({ mode, level, metrics, unusable, disturbed }, null, 2),
+    JSON.stringify({ mode, level, inconclusive, metrics, unusable, disturbed }, null, 2),
   );
   console.info(lines.join('\n'));
 }

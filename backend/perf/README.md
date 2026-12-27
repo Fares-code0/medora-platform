@@ -209,10 +209,17 @@ infinitely slow. If the two differ, there is **no conclusion**. With 4 or more u
 never is one. A usable pair whose ratio is 1.5 times away from the median is listed as disturbed, and
 counts like the others.
 
+**The pairs must agree.** A warning or slowdown is reported only if the 93% interval of a metric that
+reaches it is entirely above ×1. Otherwise there is no conclusion: on a busy runner, identical code
+once came out at ×1.25 with an interval from ×0.78 to ×1.47. The summary then says what it looks like.
+With 2 or more unusable pairs the interval has no lower end, so a slowdown can only be suspected. "No slowdown" does not say how small a
+slowdown the run could have seen; the interval does.
+
 **A slow runner or a slower Medora?** When a budget is missed, the summary also shows the badge p95 of
-the baseline in the comparison. In 32 runs up to 2026-12-27 it was 10 to 14 ms where the 50 ms badge
-budget was met and 17 to 26 ms where it was missed: slow machines, not a slower version. The number is
-for information only, and the run stays failed.
+the baseline in the comparison. In 48 runs up to 2026-12-27 it was 9.9 to 15.7 ms where the 50 ms badge
+budget was met and 15.5 to 25.8 ms where it was missed. That points to slow machines, but the ranges
+touch, so a value near 15.6 ms decides nothing. The number is for information only, and the run stays
+failed.
 
 **Validating the method.** A manual run takes `comparison`: `self` (this commit against itself; must
 find nothing), `self-slowed` (every response of one side 40% slower, `compare/slow-down.ts`; must be

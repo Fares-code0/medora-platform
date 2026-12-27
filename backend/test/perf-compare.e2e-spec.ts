@@ -33,6 +33,20 @@ const runs = (factor: number, machine: (pair: number) => number = () => 1): Run[
     order(pair).map((side) => run(pair, side, machine(pair) * (side === 'current' ? factor : 1))),
   );
 
+/** One ratio per pair for each metric. */
+const byRatio = (read: readonly number[], badge: readonly number[]): Run[] =>
+  runs(1).map((item) =>
+    item.side === 'baseline'
+      ? item
+      : {
+          ...item,
+          p95: {
+            read: 100 * (read[item.pair - 1] ?? Number.NaN),
+            badge: 40 * (badge[item.pair - 1] ?? Number.NaN),
+          },
+        },
+  );
+
 const replace = (index: number, change: Partial<Run>): Run[] =>
   runs(1).map((item, i) => (i === index ? { ...item, ...change } : item));
 
@@ -153,8 +167,37 @@ describe('the baseline comparison', () => {
     expect(verdict.unusable).toHaveLength(1);
   });
 
+  // Run 52128128426 compared one commit with itself beside two busy loops.
+  it.each<[string, readonly number[], string | null]>([
+    ['a slowdown', [0.69, 0.777, 1.1, 1.22, 1.289, 1.4, 1.474, 3.39], 'slowdown'],
+    ['a warning', [0.7, 0.8, 1, 1.12, 1.15, 1.2, 1.3, 1.5], 'warning'],
+  ])('gives no conclusion when the pairs disagree about %s', (_, ratios, level) => {
+    const verdict = judge(byRatio(ratios, ratios));
+    expect(verdict).toMatchObject({ level: null, unusable: [] });
+    expect(verdict.inconclusive).toBe(
+      `it looks like a ${String(level)}, but the interval is not entirely above ×1`,
+    );
+  });
+
+  it('reports a slowdown on one metric although the other is noisy', () => {
+    const noisy = [0.48, 0.63, 1.3, 1.5, 1.54, 2, 2.44, 2.66];
+    const clear = [1.1, 1.12, 1.3, 1.35, 1.37, 1.4, 1.5, 1.6];
+    expect(judge(byRatio(noisy, clear))).toMatchObject({ level: 'slowdown', inconclusive: null });
+  });
+
+  it('does not let a clear warning stand in for an unclear slowdown', () => {
+    const unclear = [0.7, 0.8, 1.2, 1.25, 1.3, 1.4, 1.5, 1.6];
+    const warning = [1.01, 1.05, 1.1, 1.12, 1.14, 1.16, 1.18, 1.19];
+    expect(judge(byRatio(unclear, warning)).level).toBeNull();
+  });
+
   it('does not hide a slowdown that spoils its own runs', () => {
-    expect(judge(spoiled(1.4, [1, 4, 6])).level).toBe('slowdown');
+    expect(judge(spoiled(1.4, [4])).level).toBe('slowdown');
+    // From two on, the interval is open: suspected and named, never a pass.
+    expect(judge(spoiled(1.4, [1, 4, 6]))).toMatchObject({
+      level: null,
+      inconclusive: 'it looks like a slowdown, but the interval is not entirely above ×1',
+    });
     expect(judge(spoiled(1.4, [1, 4, 6, 7])).level).toBeNull();
   });
 
