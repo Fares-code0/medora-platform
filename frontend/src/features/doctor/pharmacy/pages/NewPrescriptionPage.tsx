@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import { useQueryClient } from '@tanstack/react-query';
 import { FilePlus2 } from 'lucide-react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
@@ -9,7 +10,7 @@ import { Alert, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
 import { Breadcrumb, Button, Card } from '@/components/ui';
 import { env } from '@/configs/env';
-import { usePatientDirectoryQuery } from '@/features/shared-domain/patient-identity';
+import { patientKeys, usePatientDirectoryQuery } from '@/features/shared-domain/patient-identity';
 import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
@@ -203,6 +204,7 @@ function AuthoringFlow({
   const { toast } = useToast();
   const t = useT();
 
+  const queryClient = useQueryClient();
   const prescriptionsQuery = usePrescriptionsQuery();
   const saveDraft = useSaveDraftMutation();
   const signPrescription = useSignPrescriptionMutation();
@@ -375,12 +377,16 @@ function AuthoringFlow({
           // The server's screen disagreed, so any verdict or screen from before
           // its answer is out of date and the screen runs again (#439). After an
           // edit there is neither: signing already waits for a new screen.
+          // The patient picker's copy may be out of date too.
+          if (isSafetyRefusal(error)) {
+            void queryClient.invalidateQueries({ queryKey: patientKeys.all });
+          }
           const { safetyPhase, runCheck } = latestFlow.current;
           if (isSafetyRefusal(error) && safetyPhase !== 'idle') runCheck();
         },
       });
     },
-    [signPrescription, toast, navigate, t],
+    [signPrescription, toast, navigate, t, queryClient],
   );
 
   const blockedNotice =

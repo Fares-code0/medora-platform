@@ -2,6 +2,7 @@ import { CircleAlert, Pill } from 'lucide-react';
 
 import { StatusBadge } from '@/components/patterns';
 import { Button, Card } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import type { AllergiesOnRecord, MedicationOnRecord } from '../../model/prescription-service';
 import type { PrescriptionPatientSnapshot } from '../../model/types';
@@ -86,6 +87,7 @@ export function PatientContextStrip({
 }
 
 function RecordedAllergies({ state }: { state: RecordedAllergiesState }) {
+  const t = useT();
   const { allergies, hasSevereAllergy } =
     state.status === 'success' ? state.onRecord : state.lastKnown;
   return (
@@ -106,17 +108,15 @@ function RecordedAllergies({ state }: { state: RecordedAllergiesState }) {
         </div>
       ) : null}
       {state.status === 'pending' ? (
-        <p className="text-body-sm text-text-secondary">Checking the record…</p>
+        <p className="text-body-sm text-text-secondary">{t('rx.allergies.checking')}</p>
       ) : null}
       {state.status === 'error' ? (
         <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-body-sm text-error">
-            {allergies.length > 0
-              ? 'Couldn’t load the current allergies. This list may be out of date.'
-              : 'Couldn’t load the current allergies.'}
+            {t(allergies.length > 0 ? 'rx.allergies.failedMayBeOld' : 'rx.allergies.failed')}
           </p>
           <Button size="sm" variant="secondary" onClick={state.retry}>
-            Retry
+            {t('ui.retry')}
           </Button>
         </div>
       ) : null}

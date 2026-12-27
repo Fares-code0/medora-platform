@@ -69,11 +69,6 @@ export function useSignPrescriptionMutation() {
     // could not run) are safety refusals the flow itself reports.
     onError: (error) => {
       if (!isApiError(error) || error.kind !== 'conflict') return;
-      // The record holds an allergy the directory's copy may not: the patient
-      // picker must not go on saying "No known allergies" (#439).
-      if (error.code === 'allergy_conflict') {
-        void queryClient.invalidateQueries({ queryKey: patientKeys.all });
-      }
       if (error.code !== 'conflict' && error.code !== 'invalid_status_transition') return;
       void queryClient.invalidateQueries({ queryKey: prescriptionKeys.all });
       void queryClient.invalidateQueries({ queryKey: prescriptionDraftKeys.all });
