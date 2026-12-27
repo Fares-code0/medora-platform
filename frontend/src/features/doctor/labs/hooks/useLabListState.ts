@@ -221,10 +221,12 @@ export function useLabListState() {
     [update],
   );
 
+  /** Clears the filters and, optionally, the search: one URL update, because two in one handler lose the first. */
   const clearFilters = useCallback(
-    () =>
+    (options?: { readonly query?: boolean }) =>
       update((params) => {
         ALL_FILTER_KEYS.forEach((key) => params.delete(key));
+        if (options?.query) params.delete('q');
         params.delete('critical');
         params.delete('page');
       }),

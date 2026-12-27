@@ -162,4 +162,64 @@ describe.each(PAGES)('the search box on %s', (_name, Page) => {
     expect(box()).toHaveValue('');
     expect(applied()).toBe('');
   }, CASE_TIMEOUT);
+
+  it('"Clear search & filters" drops the search from the URL at once, not after the debounce', async () => {
+    await renderPage(Page, '/?q=zzzzzz');
+    const [clear] = await screen.findAllByRole('button', { name: CLEAR_ALL }, LOAD);
+    fireEvent.click(clear!);
+
+    expect(applied()).toBe('');
+    expect(box()).toHaveValue('');
+  }, CASE_TIMEOUT);
+
+  it.each([
+    ['a link', () => navigate('/?q=charlie')],
+    ['Back', () => navigate(-1)],
+  ])('a search that came from %s and is cleared at once is cleared in the list too', async (_from, arrive) => {
+    await renderPage(Page, '/?q=charlie');
+    act(() => navigate('/'));
+    await waitFor(() => expect(box()).toHaveValue(''), LOAD);
+    await settle();
+
+    act(arrive);
+    await waitFor(() => expect(box()).toHaveValue('charlie'), { ...LOAD, interval: 5 });
+    act(() => type(''));
+    await settle();
+
+    expect(box()).toHaveValue('');
+    expect(applied()).toBe('');
+  }, CASE_TIMEOUT);
+
+  it('Back to a later page of a search stays on that page', async () => {
+    await renderPage(Page, '/?q=alpha&page=2');
+    act(() => navigate('/?q=bravo'));
+    await waitFor(() => expect(box()).toHaveValue('bravo'), LOAD);
+    await settle();
+
+    act(() => navigate(-1));
+    await settle();
+    expect(box()).toHaveValue('alpha');
+    expect(new URLSearchParams(search).get('page')).toBe('2');
+  }, CASE_TIMEOUT);
+});
+
+describe('the search box on notifications, across its tabs', () => {
+  const tab = (name: RegExp) => fireEvent.click(screen.getByRole('tab', { name }));
+
+  it.each([
+    ['typed', '/', 'zzz'],
+    ['cleared', '/?q=alpha', ''],
+    ['changed', '/?q=alpha', 'bravo'],
+  ])('a search %s just before switching tabs is the one applied on return', async (_what, entry, text) => {
+    await renderPage(NotificationsPage, entry);
+    act(() => type(text));
+    tab(/messages/i);
+    await settle();
+    tab(/notifications/i);
+    await screen.findByRole('searchbox', undefined, LOAD);
+    await settle();
+
+    expect(box()).toHaveValue(text);
+    expect(applied()).toBe(text);
+  }, CASE_TIMEOUT);
 });

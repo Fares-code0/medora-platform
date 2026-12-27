@@ -135,10 +135,12 @@ export function usePatientListState() {
     [update],
   );
 
+  /** Clears the filters and, optionally, the search: one URL update, because two in one handler lose the first. */
   const clearFilters = useCallback(
-    () =>
+    (options?: { readonly query?: boolean }) =>
       update((params) => {
         FILTER_KEYS.forEach((key) => params.delete(key));
+        if (options?.query) params.delete('q');
         params.delete('page');
       }),
     [update],
