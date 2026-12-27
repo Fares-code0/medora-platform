@@ -3,6 +3,7 @@ import { useCallback, useRef } from 'react';
 import { useFocusEffect } from '@react-navigation/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
+import { isOutcomeUnknown } from '@/api/errors';
 import { usePagedQuery, type PagedQuery } from '@/api/paged';
 import { createKeyFactory } from '@/api/query-keys';
 import { isApiError } from '@/types/api';
@@ -165,13 +166,6 @@ function useAttemptKey() {
 /** A 429: the attempt is not over, only paused until `Retry-After`. */
 function isRateLimited(error: unknown): boolean {
   return isApiError(error) && error.kind === 'rate_limited';
-}
-
-/** True when the request may or may not have been applied. */
-export function isOutcomeUnknown(error: unknown): boolean {
-  if (!isApiError(error)) return true;
-  if (error.code === 'idempotency_request_in_progress') return true;
-  return error.kind === 'network' || error.kind === 'timeout' || error.kind === 'server';
 }
 
 /**

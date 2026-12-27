@@ -33,4 +33,9 @@ export const notificationKeys = {
    * not the next patient's business.
    */
   preferences: () => [...base.all, 'preferences'] as const,
+  /**
+   * When the row on screen was read, if a later save got no answer (#480).
+   * Beside the row, not under it, so re-reading the row leaves it alone.
+   */
+  preferencesUnconfirmed: () => [...base.all, 'preferences-unconfirmed'] as const,
 };

@@ -9,6 +9,7 @@ import { BackHandler, ScrollView, StyleSheet, View } from 'react-native';
 
 import { announce, headingA11y } from '@/accessibility/a11y';
 import { isolate } from '@/accessibility/bidi';
+import { isOutcomeUnknown } from '@/api/errors';
 import {
   AsyncBoundary,
   Button,
@@ -34,13 +35,7 @@ import { useRetryWait } from '@/utils/useRetryWait';
 import { ActionFailureCard } from '../components/ActionFailureCard';
 import { AppointmentLocation } from '../components/AppointmentLocation';
 import { classifyActionError, waitsBeforeRetry, type ActionFailure } from '../errors';
-import {
-  isOutcomeUnknown,
-  useBookAppointment,
-  useClinicTimezone,
-  useSlots,
-  useVisitTypes,
-} from '../hooks';
+import { useBookAppointment, useClinicTimezone, useSlots, useVisitTypes } from '../hooks';
 import { openPatientLink } from '../link-account';
 import type { BookableSlot } from '../model/types';
 

@@ -418,6 +418,10 @@ export const ar: Messages = {
   'notificationPrefs.intro':
     'اختر كيف يصل إليك ميدورا وبماذا يخبرك. مستشفاك يسجّل كل شيء في الحالتين.',
   'notificationPrefs.saveFailed': 'تعذّر حفظ هذا الإعداد، وقد أُعيد كما كان.',
+  'notificationPrefs.saveUnknown': 'تعذّر التأكد من حفظ هذا التغيير. راجع الإعداد المعروض هنا.',
+  'notificationPrefs.unconfirmed':
+    'تعذّر على ميدورا التأكد من تغييرك الأخير. قد تختلف الإعدادات أدناه عمّا هو محفوظ.',
+  'notificationPrefs.unconfirmed.check': 'تحقّق مرة أخرى',
 
   'notificationPrefs.section.channels': 'كيف يصل إليك ميدورا',
   'notificationPrefs.channel.push': 'الإشعارات الفورية',

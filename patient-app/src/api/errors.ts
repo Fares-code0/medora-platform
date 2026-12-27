@@ -145,6 +145,13 @@ export function isStaleDataSafeError(error: unknown): boolean {
   return false;
 }
 
+/** True when the request may or may not have been applied. */
+export function isOutcomeUnknown(error: unknown): boolean {
+  if (!isApiError(error)) return true;
+  if (error.code === 'idempotency_request_in_progress') return true;
+  return error.kind === 'network' || error.kind === 'timeout' || error.kind === 'server';
+}
+
 export function normalizeNetworkError(): ApiError & Error {
   return toThrowable({ kind: 'network' });
 }

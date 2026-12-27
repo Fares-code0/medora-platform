@@ -475,6 +475,10 @@ export const en = {
   'notificationPrefs.intro':
     'Choose how Medora reaches you and what it tells you about. Your hospital still records everything either way.',
   'notificationPrefs.saveFailed': 'That setting could not be saved. It has been put back.',
+  'notificationPrefs.saveUnknown': 'We couldn’t confirm that change. Check the setting shown here.',
+  'notificationPrefs.unconfirmed':
+    'Medora could not confirm your last change. The settings below may not be what is saved.',
+  'notificationPrefs.unconfirmed.check': 'Check again',
 
   'notificationPrefs.section.channels': 'How Medora reaches you',
   'notificationPrefs.channel.push': 'Push notifications',

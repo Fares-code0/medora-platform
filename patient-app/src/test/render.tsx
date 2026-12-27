@@ -58,7 +58,7 @@ export function renderWithProviders(
   // wearing the shape of a failure about the screen.
   const queryClient = new QueryClient({
     defaultOptions: {
-      queries: { networkMode: 'always', retry: false, gcTime: 0 },
+      queries: { networkMode: 'always', refetchOnReconnect: true, retry: false, gcTime: 0 },
       mutations: { networkMode: 'always', retry: false, gcTime: Infinity },
     },
   });

@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { EndpointNotImplementedError } from '@/api/seam';
@@ -35,6 +36,14 @@ const PREFERENCES: NotificationPreferences = {
 };
 
 const installed: { mockRestore: () => void }[] = [];
+
+/** The server answered, and said no. */
+const REFUSED = Object.assign(new Error('refused'), {
+  kind: 'validation' as const,
+  fieldErrors: {},
+});
+/** No answer: the server may or may not have stored the change. */
+const OFFLINE = Object.assign(new Error('offline'), { kind: 'network' as const });
 
 function stub<K extends 'getPreferences' | 'updatePreferences'>(method: K) {
   const spy = jest.spyOn(notificationService, method);
@@ -176,11 +185,9 @@ describe('the screen', () => {
     await write.release({ ...PREFERENCES, channels: { ...PREFERENCES.channels, sms: true } });
   });
 
-  it('puts the switch back and says so when the write fails', async () => {
-    stub('updatePreferences').mockRejectedValue(
-      Object.assign(new Error('offline'), { kind: 'network' }),
-    );
-    const { findByTestId, findByText } = renderPrefs();
+  it('puts the switch back and says so when the server refuses', async () => {
+    stub('updatePreferences').mockRejectedValue(REFUSED);
+    const { findByTestId, findByText, queryByTestId } = renderPrefs();
 
     const sms = await findByTestId('channel-sms');
     fireEvent.press(sms);
@@ -189,6 +196,7 @@ describe('the screen', () => {
     await waitFor(() => {
       expect(sms.props.accessibilityState.checked).toBe(false);
     });
+    expect(queryByTestId('prefs-unconfirmed')).toBeNull();
   });
 
   it('shows the quiet window once both times are valid, and the fault while one is not', async () => {
@@ -294,11 +302,10 @@ describe('two edits in quick succession', () => {
 
 describe('a save that fails because the connection is gone', () => {
   it('keeps the settings on screen when the re-read after it fails too', async () => {
-    const offline = Object.assign(new Error('offline'), { kind: 'network' as const });
     const read = stub('getPreferences')
       .mockResolvedValueOnce(PREFERENCES)
-      .mockRejectedValue(offline);
-    stub('updatePreferences').mockRejectedValue(offline);
+      .mockRejectedValue(OFFLINE);
+    stub('updatePreferences').mockRejectedValue(OFFLINE);
     const { findByTestId, getByTestId } = renderWithProviders(<NotificationPrefsScreen />);
 
     const sms = await findByTestId('channel-sms');
@@ -318,8 +325,6 @@ describe('a save that fails because the connection is gone', () => {
  * shows must be what the server holds.
  */
 describe('two overlapping saves, and no re-read to correct the screen', () => {
-  const OFFLINE = Object.assign(new Error('offline'), { kind: 'network' as const });
-
   it.each([
     ['success', 'success', { sms: true, email: false }],
     ['fail', 'fail', { sms: false, email: true }],
@@ -337,7 +342,7 @@ describe('two overlapping saves, and no re-read to correct the screen', () => {
         new Promise((resolve, reject) => {
           const outcome = outcomes[releases.length];
           releases.push(() => {
-            if (outcome === 'fail') return reject(OFFLINE);
+            if (outcome === 'fail') return reject(REFUSED);
             stored = next;
             resolve(next);
           });
@@ -369,7 +374,7 @@ describe('two overlapping saves, and no re-read to correct the screen', () => {
   });
 
   it('puts the quiet hours fields back when their save is refused', async () => {
-    stub('updatePreferences').mockRejectedValue(OFFLINE);
+    stub('updatePreferences').mockRejectedValue(REFUSED);
     const { findByTestId, findByText } = renderPrefs({
       ...PREFERENCES,
       quietHours: { enabled: true, from: '22:00', to: '07:00' },
@@ -380,5 +385,114 @@ describe('two overlapping saves, and no re-read to correct the screen', () => {
     await waitFor(async () =>
       expect((await findByTestId('quiet-hours-to')).props.value).toBe('07:00'),
     );
+  });
+});
+
+/**
+ * #480: the server stored the change and the answer never arrived. The screen
+ * said "put back" and went on showing the old value as if it were the server's.
+ */
+describe('a save whose answer is lost', () => {
+  const PUT_BACK = 'That setting could not be saved. It has been put back.';
+
+  /** Stores every write; loses the answer to the first `lost` of them. */
+  function server({ lost = 1 } = {}) {
+    const state = { stored: PREFERENCES, readable: true };
+    const read = stub('getPreferences').mockImplementation(() =>
+      state.readable ? Promise.resolve(state.stored) : Promise.reject(OFFLINE),
+    );
+    let writes = 0;
+    stub('updatePreferences').mockImplementation((next) => {
+      state.stored = next;
+      writes += 1;
+      return writes <= lost ? Promise.reject(OFFLINE) : Promise.resolve(next);
+    });
+    return { state, read };
+  }
+
+  const settle = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+  async function turnLaboratoryOff({ readable }: { readonly readable: boolean }) {
+    const { state, read } = server();
+    const screen = renderWithProviders(<NotificationPrefsScreen />);
+    const laboratory = await screen.findByTestId('category-laboratory');
+    expect(laboratory.props.accessibilityState.checked).toBe(true);
+
+    state.readable = readable;
+    await act(async () => {
+      fireEvent.press(laboratory);
+    });
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(state.stored.categories.laboratory).toBe(false);
+    const shown = () =>
+      screen.getByTestId('category-laboratory').props.accessibilityState.checked as boolean;
+    return { ...screen, state, read, shown };
+  }
+
+  it('and the re-read fails: says the settings may not be the saved ones, and never "put back"', async () => {
+    const { getByTestId, queryByText } = await turnLaboratoryOff({ readable: false });
+
+    expect(getByTestId('prefs-unconfirmed')).toBeTruthy();
+    expect(queryByText(PUT_BACK)).toBeNull();
+  });
+
+  it('and the re-read succeeds: shows what the server holds, with no doubt left', async () => {
+    const { shown, queryByTestId, queryByText } = await turnLaboratoryOff({ readable: true });
+
+    expect(shown()).toBe(false);
+    expect(queryByTestId('prefs-unconfirmed')).toBeNull();
+    expect(queryByText(PUT_BACK)).toBeNull();
+  });
+
+  it('reads again when the connection returns, and drops the notice', async () => {
+    const { state, shown, queryByTestId } = await turnLaboratoryOff({ readable: false });
+
+    state.readable = true;
+    try {
+      await act(async () => {
+        onlineManager.setOnline(false);
+        onlineManager.setOnline(true);
+      });
+      await waitFor(() => expect(shown()).toBe(false));
+      expect(queryByTestId('prefs-unconfirmed')).toBeNull();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+
+  it('reads again on "Check again", and keeps the notice while that fails', async () => {
+    const { state, read, shown, getByTestId, queryByTestId } = await turnLaboratoryOff({
+      readable: false,
+    });
+
+    await act(async () => {
+      fireEvent.press(getByTestId('prefs-unconfirmed-check'));
+    });
+    await settle();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(getByTestId('prefs-unconfirmed')).toBeTruthy();
+
+    state.readable = true;
+    await act(async () => {
+      fireEvent.press(getByTestId('prefs-unconfirmed-check'));
+    });
+    await waitFor(() => expect(shown()).toBe(false));
+    expect(queryByTestId('prefs-unconfirmed')).toBeNull();
+  });
+
+  it('drops the notice when a later save is answered, whose row is the whole server row', async () => {
+    const { state, getByTestId, queryByTestId } = await turnLaboratoryOff({ readable: false });
+
+    await act(async () => {
+      fireEvent.press(getByTestId('category-pharmacy'));
+    });
+    await settle();
+    expect(queryByTestId('prefs-unconfirmed')).toBeNull();
+    for (const category of ['laboratory', 'pharmacy'] as const) {
+      expect(getByTestId(`category-${category}`).props.accessibilityState.checked).toBe(
+        state.stored.categories[category],
+      );
+    }
   });
 });

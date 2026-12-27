@@ -1,12 +1,20 @@
 import { useCallback, useState } from 'react';
 
-import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  skipToken,
+  useMutation,
+  useMutationState,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
+import { isOutcomeUnknown } from '@/api/errors';
 import { captureLive } from '@/api/live-cache';
 import {
   AsyncBoundary,
+  Button,
   Card,
   Divider,
   Input,
@@ -72,6 +80,13 @@ import { notificationService } from '../service';
  * A failure rolls the switch back **and says so**: a switch that
  * silently returns to its old position is a patient who believes they
  * have turned off a text message they will keep receiving.
+ *
+ * ── A lost answer is not a refusal ───────────────────────────────────
+ *
+ * When the connection drops after the `PUT` was sent, the server may hold
+ * the new value (#480). The screen then never says "put back": it reads the
+ * row again, and until a read succeeds it says that what it shows may not
+ * be what is saved.
  */
 
 const CHANNEL_LABEL: Record<NotificationChannel, MessageKey> = {
@@ -299,6 +314,7 @@ function QuietHoursFields({
 }
 
 const PREFERENCES_KEY = notificationKeys.preferences();
+const UNCONFIRMED_KEY = notificationKeys.preferencesUnconfirmed();
 /** Names this screen's writes, so they can be ordered and counted. */
 const SAVE_KEY = [...PREFERENCES_KEY, 'save'];
 
@@ -317,6 +333,18 @@ export function NotificationPrefsScreen() {
     queryKey: PREFERENCES_KEY,
     queryFn: () => notificationService.getPreferences(),
   });
+
+  /**
+   * In the cache for the same reason as `pending`: it survives leaving the
+   * screen, and a sign-out clears it. Any newer row from the server, read or
+   * returned by a later save, has another time and settles the doubt.
+   */
+  const { data: unconfirmedRow } = useQuery<number>({
+    queryKey: UNCONFIRMED_KEY,
+    queryFn: skipToken,
+    staleTime: Infinity,
+  });
+  const unconfirmed = unconfirmedRow !== undefined && unconfirmedRow === preferences.dataUpdatedAt;
 
   /**
    * Edits not yet answered, oldest first. Read from the mutation cache, not
@@ -353,11 +381,16 @@ export function NotificationPrefsScreen() {
       // Never into a query that replaced this one after a sign-out.
       for (const query of live.liveQueries()) queryClient.setQueryData(query.queryKey, row);
     },
-    onError: (_error, _edit, live) => {
+    onError: (error, _edit, live) => {
       setRefusals((count) => count + 1);
-      if (live === undefined || live.isCurrent()) {
+      if (live?.isCurrent() === false) return;
+      if (!isOutcomeUnknown(error)) {
         toast.show(t('notificationPrefs.saveFailed'), 'error');
+        return;
       }
+      const shown = queryClient.getQueryState(PREFERENCES_KEY)?.dataUpdatedAt;
+      if (shown !== undefined) queryClient.setQueryData(UNCONFIRMED_KEY, shown);
+      toast.show(t('notificationPrefs.saveUnknown'), 'error');
     },
     onSettled: (_row, _error, _edit, live) => {
       // Re-read once, after the last edit: this one still counts as running,
@@ -387,6 +420,23 @@ export function NotificationPrefsScreen() {
           const data = pending.reduce((row, edit) => edit(row), confirmed);
           return (
             <View style={{ rowGap: theme.space[5] }}>
+              {unconfirmed ? (
+                <Card tone="sunken" testID="prefs-unconfirmed">
+                  <View style={{ rowGap: theme.space[3] }}>
+                    <Text variant="bodySm" accessibilityLiveRegion="polite">
+                      {t('notificationPrefs.unconfirmed')}
+                    </Text>
+                    <Button
+                      label={t('notificationPrefs.unconfirmed.check')}
+                      tone="secondary"
+                      loading={preferences.isFetching}
+                      onPress={() => void preferences.refetch()}
+                      testID="prefs-unconfirmed-check"
+                    />
+                  </View>
+                </Card>
+              ) : null}
+
               <Section title={t('notificationPrefs.section.channels')}>
                 <Card>
                   <View style={{ rowGap: theme.space[3] }}>
