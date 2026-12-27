@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { writeFileSync } from 'node:fs';
 
+import pg from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { loadEnv } from '../src/config/env';
 
 import {
   type AuthHarness,
@@ -36,6 +38,13 @@ const PATIENTS = '/api/v1/patients';
 const PASSWORD = 'Medora123!';
 const TAG = `G3${randomUUID().replaceAll('-', '').slice(0, 6)}`;
 const CLONES = 3000;
+/** The page of rows, the total, and two for the rows' own details. */
+const STATEMENTS = 4;
+/**
+ * Healthy: up to 5,628 pages (8 KB each) over 40 runs. With statistics from
+ * before the load: 39,000 to 59,000 (#396).
+ */
+const MAX_PAGES = 10_000;
 const BLOOD = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
 
 let harness: AuthHarness;
@@ -78,20 +87,59 @@ async function register(token: string, name: string, bloodType: string, allergie
   return id;
 }
 
-/** Wall-clock milliseconds of every list request, reported at the end (G-3 volume). */
-const timings: number[] = [];
+/**
+ * The statements of one list request that read the caseload (#396), as the
+ * application sent them.
+ */
+interface Statement {
+  readonly text: string;
+  readonly values?: unknown[] | undefined;
+}
+let sent: Statement[] | null = null;
+type Query = (...args: unknown[]) => unknown;
+const client = pg.Client.prototype as unknown as { query: Query };
+const originalQuery = client.query;
+const CASELOAD = /^\s*SELECT[\s\S]*"(patients|patient_allergies|patient_doctor_assignments|hospital_medical_records)"/i;
+
+function recorded(this: unknown, ...args: unknown[]): unknown {
+  const [first, second] = args as [string | Statement, unknown[] | undefined];
+  const statement = typeof first === 'string' ? { text: first, values: second } : first;
+  if (CASELOAD.test(statement.text)) sent?.push({ text: statement.text, values: statement.values });
+  return originalQuery.apply(this, args);
+}
+
+/**
+ * The 8 KB pages the statements touch. Pages, not milliseconds: they do not
+ * depend on how busy the machine is. Asked on the owner connection, so the
+ * number is the query's own in both CI jobs; under the restricted role the
+ * Row-Level Security policies add their own reads on top (#396).
+ */
+async function pagesRead(statements: readonly Statement[]): Promise<number> {
+  const owner = new pg.Client({ connectionString: loadEnv().DATABASE_URL.replace(/\?.*$/, '') });
+  await owner.connect();
+  try {
+    let pages = 0;
+    for (const { text, values } of statements) {
+      const { rows } = await owner.query<{ 'QUERY PLAN': [{ Plan: Record<string, number> }] }>(
+        `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`,
+        values,
+      );
+      const plan = rows[0]?.['QUERY PLAN'][0].Plan ?? {};
+      pages += (plan['Shared Hit Blocks'] ?? Infinity) + (plan['Shared Read Blocks'] ?? Infinity);
+    }
+    return pages;
+  } finally {
+    await owner.end();
+  }
+}
 
 function list(token: string, query: Record<string, string | number>): Promise<Page<Row>> {
-  const started = Date.now();
   return request(harness.server)
     .get(PATIENTS)
     .query({ q: TAG, scope: 'name', ...query })
     .set('Authorization', `Bearer ${token}`)
     .expect(200)
-    .then((response) => {
-      timings.push(Date.now() - started);
-      return dataOf<Page<Row>>(response);
-    });
+    .then((response) => dataOf<Page<Row>>(response));
 }
 
 /** The oracle: this doctor's active-care charts carrying the tag, counted in SQL. */
@@ -174,9 +222,10 @@ beforeAll(async () => {
   // autovacuum next visits (up to a minute), the planner still believes they
   // are almost empty and may rescan every live patient or allergy once per
   // care assignment: the same request then took 5 s instead of 20 ms. A bulk
-  // load refreshes its own statistics; what is timed below is the query.
+  // load refreshes its own statistics; what is measured below is the query.
+  // VACUUM as well: rows an earlier run deleted would still be read.
   await harness.prisma.$executeRawUnsafe(
-    `ANALYZE patients, hospital_medical_records, patient_doctor_assignments, patient_allergies`,
+    `VACUUM (ANALYZE) patients, hospital_medical_records, patient_doctor_assignments, patient_allergies`,
   );
 }, 600_000);
 
@@ -258,15 +307,25 @@ describe('GET /patients filters blood type and allergies on the server (G-3)', (
     expect((await list(tokenB, { allergy: 'severe', pageSize: 1 })).totalItems).toBe(0);
   });
 
-  it('answers each list request in bounded time over the whole caseload', () => {
-    const sorted = [...timings].sort((a, b) => a - b);
-    const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? 0;
-    const summary = `G-3 list timings over ${String(sorted.length)} requests: median ${String(sorted[Math.floor(sorted.length / 2)])} ms, p95 ${String(p95)} ms, max ${String(sorted.at(-1))} ms`;
-    // The test setup silences console; an explicit file is the evidence when asked for.
-    if (process.env['G3_TIMINGS_OUT'] !== undefined) writeFileSync(process.env['G3_TIMINGS_OUT'], `${summary}
-`);
-    expect(sorted.length).toBeGreaterThan(20);
-    expect(p95).toBeLessThan(5_000);
+  it.each([
+    ['the whole caseload', {}],
+    ['any allergy', { allergy: 'any' }],
+    ['no allergy', { allergy: 'none' }],
+    ['a severe allergy', { allergy: 'severe' }],
+    ['a blood type', { bloodType: 'O-' }],
+    ['a late page', { allergy: 'none', page: 18 }],
+  ])('does bounded work for %s', async (_what, query) => {
+    const statements: Statement[] = [];
+    client.query = recorded;
+    sent = statements;
+    try {
+      await list(tokenA, { pageSize: 100, ...query });
+    } finally {
+      sent = null;
+      client.query = originalQuery;
+    }
+    expect(statements).toHaveLength(STATEMENTS);
+    expect(await pagesRead(statements)).toBeLessThan(MAX_PAGES);
   });
 
   it('refuses values outside the vocabulary', async () => {
