@@ -303,8 +303,15 @@ describe('RM M13.6 verify — signing an Rx adds a patient_medications row', () 
     // The renewal duplicates the therapy, so the screen reports duplicate
     // therapy — a critical, non-blocking finding that must be
     // acknowledged. That is the screen working, not an obstacle.
+    const screen = dataOf<{ requiresAcknowledgment: string[] }>(
+      await request(harness.server)
+        .post(`${PRESCRIPTIONS}/safety-check`)
+        .set('Authorization', `Bearer ${token}`)
+        .send({ patientId: patient.publicId, medicationId: amoxilId }),
+    );
+    expect(screen.requiresAcknowledgment).toHaveLength(1);
     const response = await sign(token, renewed.id, {
-      acknowledgedWarningIds: ['safety-duplicate'],
+      acknowledgedWarningIds: screen.requiresAcknowledgment,
       reason: 'Continuing the same course; the first is ending.',
     });
     expect(response.status).toBe(200);

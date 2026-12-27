@@ -420,7 +420,9 @@ export class PrescriptionService {
         status: prescriptionStatusToWire(row.status),
         medication: current.medication.name,
         warnings: signed.warnings.length,
-        acknowledged: acknowledged.length,
+        // What was accepted, not what was sent: an id that matched nothing
+        // acknowledged nothing.
+        acknowledged: signed.warnings.filter((warning) => acknowledged.includes(warning.id)).length,
         // The reason is stored on the warning rows; the audit entry
         // records that one was given, which is what a later review asks
         // first.

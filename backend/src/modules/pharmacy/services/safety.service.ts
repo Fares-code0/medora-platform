@@ -175,6 +175,7 @@ export class SafetyService {
     }));
 
     const result = screenPrescription({
+      patientId: patient.publicId,
       patientName: patient.fullName,
       allergies: [
         ...allergies.map((allergy) => ({ allergen: allergy.allergen, severity: allergy.severity })),
