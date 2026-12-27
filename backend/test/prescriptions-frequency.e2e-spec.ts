@@ -54,7 +54,7 @@ const create = (medication: CatalogueRow, frequency: string) =>
     patientId,
     medicationId: medication.id,
     strength: medication.strengths[0]?.strength,
-    dosage: '1 unit',
+    dosage: medication.strengths[0]?.strength,
     frequency,
     durationDays: 7,
     quantity: 7,

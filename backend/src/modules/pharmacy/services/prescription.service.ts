@@ -188,6 +188,7 @@ export class PrescriptionService {
       );
     }
     assertListedFrequency(input.frequency, medication.frequencies);
+    assertDoseIsStrength(input.dosage, input.strength);
 
     // `authoring.ts:213`, verbatim and rank-1: a controlled medication
     // cannot carry refills. Enforced here rather than in the schema
@@ -310,6 +311,7 @@ export class PrescriptionService {
     await this.scope.assertCanReach(principalOf(user), current.patient.publicId);
     // Again here: a draft may be older than this rule or than today's catalogue.
     await this.assertFrequencyOf(current);
+    assertDoseIsStrength(current.dosage, current.strength);
 
     const actorName = await this.actorName(user);
     const signedAt = new Date();
@@ -672,8 +674,9 @@ export class PrescriptionService {
       );
     }
 
-    // A renewal copies the frequency and cannot change it.
+    // A renewal copies the dose and the frequency and cannot change them.
     await this.assertFrequencyOf(source);
+    assertDoseIsStrength(source.dosage, source.strength);
 
     const durationDays = input.durationDays ?? source.durationDays;
     const startDate = input.startDate ?? new Date();
@@ -915,6 +918,19 @@ function assertListedFrequency(frequency: string, listed: readonly string[]): vo
       ],
     },
     'Unknown frequency',
+  );
+}
+
+/**
+ * The dose is the strength that was chosen: what the web form always sends
+ * (`http-prescription-service.ts`), and until #483 any text here was signed.
+ * It says nothing about whether the dose is safe; see `NOT_CHECKED`.
+ */
+function assertDoseIsStrength(dosage: string, strength: string): void {
+  if (dosage === strength) return;
+  throw AppException.validation(
+    { dosage: [`The dose must be the chosen strength: ${strength}.`] },
+    'Unknown dose',
   );
 }
 

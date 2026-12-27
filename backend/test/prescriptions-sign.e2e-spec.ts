@@ -134,7 +134,7 @@ function draftBody(patientId: string, medicationId: string, overrides: Record<st
     patientId,
     medicationId,
     strength: '500 mg',
-    dosage: '1 capsule',
+    dosage: '500 mg',
     frequency: 'Three times daily',
     durationDays: 7,
     quantity: 21,
@@ -441,6 +441,7 @@ describe('POST /prescriptions/{id}/sign (§7.7) — the clean path', () => {
     try {
       const draft = await createDraft(token, patientId, eltroxinId, {
         strength: '50 mcg',
+        dosage: '50 mcg',
         frequency: 'Once daily before breakfast',
       });
       const view = dataOf<PrescriptionDetailView>(await sign(token, draft.id));
@@ -613,6 +614,7 @@ describe('409 branch 2 — acknowledgment_required', () => {
     await livePrescriptionFor(patientId, glucophage.id, token);
     const draft = await createDraft(token, patientId, eltroxinId, {
         strength: '50 mcg',
+        dosage: '50 mcg',
         frequency: 'Once daily before breakfast',
       });
 

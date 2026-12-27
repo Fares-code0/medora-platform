@@ -172,7 +172,7 @@ async function chartWithEverything(index: number): Promise<void> {
         patientId: patient.id,
         medicationId: amoxilId,
         strength: '500 mg',
-        dosage: '1 capsule',
+        dosage: '500 mg',
         frequency: 'Three times daily',
         durationDays: 7,
         quantity: 21,

@@ -344,7 +344,7 @@ describe('RM M15.3 verify — the Prescriptions tab shows M13 data', () => {
           patientId: chart.id,
           medicationId: amoxilId,
           strength: '500 mg',
-          dosage: '1 capsule',
+          dosage: '500 mg',
           frequency: 'Three times daily',
           durationDays: 7,
           quantity: 21,
@@ -369,7 +369,7 @@ describe('RM M15.3 verify — the Prescriptions tab shows M13 data', () => {
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({
       name: 'Amoxil',
-      dosage: '1 capsule',
+      dosage: '500 mg',
       frequency: 'Three times daily',
       status: 'active',
       prescriptionId: draft.id,
@@ -392,7 +392,7 @@ describe('RM M15.3 verify — the Prescriptions tab shows M13 data', () => {
           patientId: chart.id,
           medicationId: amoxilId,
           strength: '500 mg',
-          dosage: '1 capsule',
+          dosage: '500 mg',
           frequency: 'Twice daily',
           durationDays: 5,
           quantity: 10,
