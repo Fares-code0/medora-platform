@@ -723,8 +723,8 @@ export const fr: PartialMessages = {
     'Les rendez-vous prévus à cette date apparaîtront sur la chronologie.',
   'appointments.dialog.rejectTitle': 'Refuser {reference} ?',
   'appointments.dialog.cancelTitle': 'Annuler {reference} ?',
-  'appointments.dialog.notifiedWithReason':
-    '{patient} recevra immédiatement une notification avec le motif.',
+  'appointments.dialog.patientNotice':
+    'Si {patient} a un compte Medora, un avis lui parvient sans le motif. Sinon, Medora ne lui dit rien : contactez cette personne.',
   'appointments.dialog.rejectConfirm': 'Refuser la demande',
   'appointments.dialog.completeTitle': 'Marquer {reference} comme terminé ?',
   'appointments.dialog.completeBody': 'La consultation sera enregistrée comme terminée.',

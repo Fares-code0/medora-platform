@@ -922,8 +922,8 @@ export const en = {
     'Appointments scheduled for this date will appear on the timeline.',
   'appointments.dialog.rejectTitle': 'Reject {reference}?',
   'appointments.dialog.cancelTitle': 'Cancel {reference}?',
-  'appointments.dialog.notifiedWithReason':
-    '{patient} will be notified immediately with the reason.',
+  'appointments.dialog.patientNotice':
+    'If {patient} has a Medora account, they get a notice without the reason. If not, Medora tells them nothing: contact them.',
   'appointments.dialog.rejectConfirm': 'Reject request',
   'appointments.dialog.completeTitle': 'Mark {reference} as completed?',
   'appointments.dialog.completeBody': 'The consultation will be recorded as completed.',
@@ -1638,7 +1638,7 @@ export const en = {
   'timeOff.resolution.handover': 'Record that a colleague is needed',
   'timeOff.resolution.handover.description': 'Adds this to each appointment’s history. Medora tells nobody: contact the clinic and the patients. The appointments stay as they are until an administrator reassigns them.',
   'timeOff.resolution.cancel': 'Cancel with an apology',
-  'timeOff.resolution.cancel.description': 'Each appointment is cancelled. A patient with a Medora account gets a notice and can read the reason in the app; you will see who has none.',
+  'timeOff.resolution.cancel.description': 'Each appointment is cancelled. A patient with a Medora account gets a notice without the reason; you will see who has none.',
   'timeOff.status.scheduled': 'Scheduled',
   'timeOff.status.confirmed': 'Confirmed',
   'timeOff.status.pending': 'Pending',
@@ -2375,11 +2375,13 @@ export const en = {
   'oversight.reassign.none.body':
     'No other doctor of the same specialty can take this appointment at the moment. Try again once the roster changes, or have the appointment cancelled and rebooked for the patient.',
   'oversight.reassign.department': 'Department: {name}',
-  'oversight.reassign.patientNotified': 'Patient and new doctor notified',
+  'oversight.reassign.patientNotice': 'Notice to the patient and new doctor',
   'oversight.reassign.whenNotified':
-    'Sent once the change is confirmed. The previous doctor is not notified.',
-  'oversight.reassign.done': 'Now with {doctor}. The patient and the new doctor are notified.',
-  'oversight.reassign.doneUnnamed': 'The patient and the new doctor are notified.',
+    'Queued once the change is confirmed. A patient without a Medora account gets nothing: contact them. The previous doctor is not notified.',
+  'oversight.reassign.done': 
+    'Now with {doctor}, who gets a notice. The patient gets one only with a Medora account: otherwise contact them.',
+  'oversight.reassign.doneUnnamed': 
+    'The new doctor gets a notice. The patient gets one only with a Medora account: otherwise contact them.',
   'oversight.reassign.failed': 'Reassignment failed',
   'oversight.nudge.action':
     'Send reminder',
@@ -2395,7 +2397,16 @@ export const en = {
   'oversight.nudge.recent.title': 'A reminder already went out',
   'oversight.nudge.recent.body':
     'This appointment had a reminder less than {minutes} minutes ago, possibly from your earlier attempt, so another one was not sent. You can send the next one once that time has passed.',
-  'oversight.nudge.batch.sent': 'Reminders sent: {sent} of {total}.',
+  'oversight.nudge.doneOne': 'Reminder recorded for {reference}',
+  'oversight.nudge.doneMany': '{count} reminders recorded',
+  'oversight.nudge.doneBody':
+    'A patient with a Medora account gets a notice. One without an account gets nothing: contact them.',
+  'oversight.cancel.noticeTitle': 'What the patient is told',
+  'oversight.cancel.notice':
+    'With a Medora account: a notice that the clinic cancelled, with the appointment reference only. No reason, apology or new time is sent. Without an account: nothing. Contact the patient to arrange a new time.',
+  'oversight.cancel.done':
+    'A patient with a Medora account gets a notice. One without an account gets nothing: contact them.',
+  'oversight.nudge.batch.sent': 'Reminders recorded: {sent} of {total}.',
   'oversight.nudge.batch.recent':
     'Already reminded less than {minutes} minutes ago, so not reminded again: {count}.',
   'oversight.nudge.batch.rest': 'Not confirmed, and left to send again: {count}. {reason}',

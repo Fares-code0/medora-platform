@@ -329,9 +329,9 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
             variant: 'success',
             title:
               targets.length === 1
-                ? `Reminder sent for ${targets[0]?.reference ?? 'the request'}`
-                : `${String(targets.length)} reminders sent`,
-            description: 'Recorded on each appointment history.',
+                ? t('oversight.nudge.doneOne', { reference: targets[0]?.reference ?? '' })
+                : t('oversight.nudge.doneMany', { count: targets.length }),
+            description: t('oversight.nudge.doneBody'),
           });
         },
         onError: (error) => {
@@ -410,7 +410,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
           toast({
             variant: 'success',
             title: `${appointment.reference} cancelled`,
-            description: 'The patient has been notified with the apology template.',
+            description: t('oversight.cancel.done'),
           });
         },
         onError: (error) => setActionError(failed(oversightFailure(error))),

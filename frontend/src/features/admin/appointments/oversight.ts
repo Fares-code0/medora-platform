@@ -482,7 +482,7 @@ export const EVENT_LABEL: Record<string, string> = {
   requested: 'Requested',
   confirmed: 'Confirmed',
   rescheduled: 'Rescheduled',
-  nudged: 'Reminder sent',
+  nudged: 'Reminder recorded',
   reassigned: 'Reassigned',
   cancelled: 'Cancelled',
   'cancelled-administratively': 'Cancelled administratively',

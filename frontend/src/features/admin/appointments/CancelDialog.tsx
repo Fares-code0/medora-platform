@@ -18,8 +18,9 @@ import type { CancelCategory, OversightAppointment } from './oversight.types';
  * sentence. The category makes the cancellations reviewable in aggregate;
  * the sentence makes this one defensible when the patient asks why.
  *
- * The apology the patient receives is shown before confirming — an
- * administrator should see what is about to arrive on someone's phone.
+ * What the patient is told is shown before confirming. It must match the
+ * `appointment.cancelled_administratively` notice: this dialog once showed an
+ * apology and a promise of contact that nobody sent (#449).
  */
 export function CancelDialog({
   open,
@@ -127,12 +128,10 @@ export function CancelDialog({
 
         <div className="rounded-surface border border-border bg-surface-sunken p-4">
           <p className="text-caption font-semibold uppercase tracking-[0.12em] text-text-tertiary">
-            The patient receives
+            {t('oversight.cancel.noticeTitle')}
           </p>
           <p className="mt-1.5 text-body-sm text-text-secondary">
-            We are sorry — your appointment on {formatSlot(appointment.startsAt, timeZone)} has been cancelled
-            by the clinic. Someone will contact you to arrange a new time. We apologise for the
-            disruption.
+            {t('oversight.cancel.notice')}
           </p>
         </div>
       </form>

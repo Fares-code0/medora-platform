@@ -987,7 +987,8 @@ export const ar: Messages = {
   'appointments.calendar.dayEmptyBody': 'ستظهر المواعيد المجدولة لهذا التاريخ على الخط الزمني.',
   'appointments.dialog.rejectTitle': 'رفض {reference}؟',
   'appointments.dialog.cancelTitle': 'إلغاء {reference}؟',
-  'appointments.dialog.notifiedWithReason': 'سيصل إشعار إلى {patient} فورًا مع ذكر السبب.',
+  'appointments.dialog.patientNotice':
+    'إذا كان لدى {patient} حساب في Medora فسيصله إشعار دون ذكر السبب. وإلا فلن يخبره Medora بشيء: تواصل معه.',
   'appointments.dialog.rejectConfirm': 'رفض الطلب',
   'appointments.dialog.completeTitle': 'تحديد {reference} كمكتمل؟',
   'appointments.dialog.completeBody': 'ستُسجَّل الاستشارة على أنها مكتملة.',
@@ -1723,7 +1724,7 @@ export const ar: Messages = {
   'timeOff.resolution.handover': 'تسجيل الحاجة إلى زميل',
   'timeOff.resolution.handover.description': 'يُضاف ذلك إلى سجل كل موعد. لا يُبلغ Medora أحدًا: تواصل مع العيادة ومع المرضى. تبقى المواعيد كما هي حتى يعيد مسؤول النظام إسنادها.',
   'timeOff.resolution.cancel': 'الإلغاء مع اعتذار',
-  'timeOff.resolution.cancel.description': 'يُلغى كل موعد. يصل إشعار إلى المريض الذي لديه حساب في Medora ويمكنه قراءة السبب في التطبيق، وسترى من ليس لديه حساب.',
+  'timeOff.resolution.cancel.description': 'يُلغى كل موعد. يصل إشعار دون ذكر السبب إلى المريض الذي لديه حساب في Medora، وسترى من ليس لديه حساب.',
   'timeOff.status.scheduled': 'مجدول',
   'timeOff.status.confirmed': 'مؤكَّد',
   'timeOff.status.pending': 'قيد الانتظار',
@@ -2539,11 +2540,13 @@ export const ar: Messages = {
   'oversight.reassign.none.body':
     'لا يوجد حاليًا طبيب آخر من التخصص نفسه يمكنه استلام هذا الموعد. حاول مجددًا عند تغيّر القائمة، أو اطلب إلغاء الموعد وإعادة حجزه للمريض.',
   'oversight.reassign.department': 'القسم: {name}',
-  'oversight.reassign.patientNotified': 'يُخطَر المريض والطبيب الجديد',
+  'oversight.reassign.patientNotice': 'إشعار المريض والطبيب الجديد',
   'oversight.reassign.whenNotified':
-    'يُرسل الإشعار بعد تأكيد التغيير. لا يُخطَر الطبيب السابق.',
-  'oversight.reassign.done': 'الموعد الآن مع {doctor}. يُخطَر المريض والطبيب الجديد.',
-  'oversight.reassign.doneUnnamed': 'يُخطَر المريض والطبيب الجديد.',
+    'يُدرج الإشعار للإرسال بعد تأكيد التغيير. المريض الذي ليس لديه حساب في Medora لا يصله شيء: تواصل معه. لا يُخطَر الطبيب السابق.',
+  'oversight.reassign.done': 
+    'الموعد الآن مع {doctor} وسيصله إشعار. لا يصل إشعار إلى المريض إلا إذا كان لديه حساب في Medora، وإلا فتواصل معه.',
+  'oversight.reassign.doneUnnamed':
+    'سيصل إشعار إلى الطبيب الجديد. لا يصل إشعار إلى المريض إلا إذا كان لديه حساب في Medora، وإلا فتواصل معه.',
   'oversight.reassign.failed': 'تعذّرت إعادة الإسناد',
   'oversight.nudge.action':
     'إرسال تذكير',
@@ -2559,7 +2562,16 @@ export const ar: Messages = {
   'oversight.nudge.recent.title': 'أُرسل تذكير بالفعل',
   'oversight.nudge.recent.body':
     'أُرسل تذكير بشأن هذا الموعد قبل أقل من {minutes} دقيقة، وربما كان من محاولتك السابقة، لذلك لم يُرسل تذكير آخر. يمكنك إرسال التذكير التالي بعد انقضاء هذه المدة.',
-  'oversight.nudge.batch.sent': 'التذكيرات المرسلة: {sent} من {total}.',
+  'oversight.nudge.doneOne': 'سُجّل التذكير للموعد {reference}',
+  'oversight.nudge.doneMany': 'التذكيرات المسجّلة: {count}',
+  'oversight.nudge.doneBody':
+    'يصل إشعار إلى المريض الذي لديه حساب في Medora. ومن ليس لديه حساب لا يصله شيء: تواصل معه.',
+  'oversight.cancel.noticeTitle': 'ما الذي يُبلَّغ به المريض',
+  'oversight.cancel.notice':
+    'إذا كان لديه حساب في Medora: إشعار بأن العيادة ألغت الموعد، مع رقم الموعد فقط. لا يُرسل سبب ولا اعتذار ولا موعد جديد. وإذا لم يكن لديه حساب فلا يصله شيء. تواصل مع المريض لترتيب موعد جديد.',
+  'oversight.cancel.done':
+    'يصل إشعار إلى المريض الذي لديه حساب في Medora. ومن ليس لديه حساب لا يصله شيء: تواصل معه.',
+  'oversight.nudge.batch.sent': 'التذكيرات المسجّلة: {sent} من {total}.',
   'oversight.nudge.batch.recent':
     'أُرسل لها تذكير قبل أقل من {minutes} دقيقة، لذلك لم يُرسل مرة أخرى: {count}.',
   'oversight.nudge.batch.rest': 'لم تتأكد وما زال بإمكانك إرسالها مجددًا: {count}. {reason}',
