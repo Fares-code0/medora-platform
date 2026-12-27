@@ -419,6 +419,7 @@ describe('external entries', () => {
     await giveExternalEntry(patient.id, 'Vitamin D (self-reported)');
     const draft = await createDraft(token, patient.publicId, eltroxinId, {
       strength: '50 mcg',
+      frequency: 'Once daily before breakfast',
       startDate: '2025-06-01T00:00:00.000Z',
       durationDays: 5,
     });

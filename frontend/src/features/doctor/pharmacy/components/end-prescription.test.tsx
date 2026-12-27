@@ -138,6 +138,22 @@ async function openMenu(surface: 'row' | 'detail', id: string) {
 }
 
 describe.each(['row', 'detail'] as const)('the %s menu', (surface) => {
+  it('says why the server refused a renewal (#483)', async () => {
+    const reason = 'This frequency is not listed for this medication. Listed: Twice daily.';
+    vi.spyOn(prescriptionService, 'renew').mockRejectedValueOnce(
+      Object.assign(new Error('API error: validation'), {
+        kind: 'validation',
+        fieldErrors: { frequency: [reason] },
+      }),
+    );
+    const prescription = inStatus('active');
+    renderSurface(prescription, surface);
+    const { user, menu } = await openMenu(surface, prescription.id);
+    await user.click(within(menu).getByRole('menuitem', { name: /renew/i }));
+
+    expect(await screen.findByText(reason)).toBeInTheDocument();
+  });
+
   it('offers only "Cancel prescription" while awaiting approval', async () => {
     const prescription = inStatus('pending-approval');
     renderSurface(prescription, surface);
