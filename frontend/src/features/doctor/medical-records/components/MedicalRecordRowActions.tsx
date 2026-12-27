@@ -78,7 +78,7 @@ export function MedicalRecordRowActions({ record, onOpenRecord }: MedicalRecordR
 
   return (
     <div
-      className="flex flex-wrap items-center justify-end gap-1"
+      className="flex flex-wrap items-center justify-end gap-1 md:flex-nowrap"
       onClick={(event) => event.stopPropagation()}
     >
       <Tooltip content="View record">

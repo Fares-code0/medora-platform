@@ -5,7 +5,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { ScrollView, StyleSheet, View } from 'react-native';
 
 import { headingA11y } from '@/accessibility/a11y';
-import { Card, Chip, Divider, Icon, Input, ListItem, Section, Text } from '@/components';
+import { Button, Card, Chip, Divider, Input, ListItem, Section, Text } from '@/components';
 import { useT } from '@/i18n';
 import type { DiscoverStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
@@ -40,6 +40,10 @@ const SEARCH_DEBOUNCE_MS = 300;
  * request — because narrowing twice in JS is the client-side filtering
  * G-05 exists to refuse.
  *
+ * Specialty stays on the screen; department and hospital sit behind one
+ * Filters button that carries how many are applied. With all three rows and
+ * two link cards open, a phone showed little or nothing of the first doctor.
+ *
  * There is no "verified only" toggle. Verified-and-active is the server's
  * default and not a client preference (checklist G-08).
  *
@@ -64,9 +68,17 @@ export function DiscoverScreen({ navigation, route }: Props) {
 
   // The same screen instance is re-used when a hospital screen navigates
   // back here with a different hospital; follow the parameter.
+  // Open when the patient arrives with a hospital, so the filter in force is
+  // on screen. While closed, the button carries how many are applied.
+  const [filtersOpen, setFiltersOpen] = useState(routeParams?.hospitalId !== undefined);
+  const hiddenFilterCount =
+    (departmentId === undefined ? 0 : 1) + (hospitalId === undefined ? 0 : 1);
+
   const arrivedHospitalId = routeParams?.hospitalId;
   useEffect(() => {
-    if (arrivedHospitalId !== undefined) setHospitalId(arrivedHospitalId);
+    if (arrivedHospitalId === undefined) return;
+    setHospitalId(arrivedHospitalId);
+    setFiltersOpen(true);
   }, [arrivedHospitalId]);
 
   useEffect(() => {
@@ -160,51 +172,51 @@ export function DiscoverScreen({ navigation, route }: Props) {
             </View>
           )}
 
-          <DepartmentFilter selectedId={departmentId} onChange={setDepartmentId} />
+          <View style={[styles.row, styles.wrap, { gap: theme.space[2] }]}>
+            <Button
+              label={
+                hiddenFilterCount === 0
+                  ? t('discover.filters')
+                  : t('discover.filters.active', { count: hiddenFilterCount })
+              }
+              hint={t('discover.filters.hint')}
+              icon="sliders"
+              tone="secondary"
+              size="sm"
+              expanded={filtersOpen}
+              testID="discover-filters"
+              onPress={() => setFiltersOpen((open) => !open)}
+            />
+            <Button
+              label={t('discover.hospitalsCard.title')}
+              hint={t('discover.hospitalsCard.hint')}
+              icon="mapPin"
+              tone="secondary"
+              size="sm"
+              testID="discover-hospitals-card"
+              onPress={() => navigation.navigate('Hospitals')}
+            />
+            <Button
+              label={t('discover.compareCard.title')}
+              hint={t('discover.compareCard.hint')}
+              icon="list"
+              tone="secondary"
+              size="sm"
+              testID="discover-compare-card"
+              onPress={() => navigation.navigate('CompareHospitals')}
+            />
+          </View>
 
-          <HospitalFilter
-            selectedId={hospitalId}
-            selectedName={hospitalName}
-            onChange={setHospitalId}
-          />
-
-          <Card
-            tone="sunken"
-            testID="discover-hospitals-card"
-            onPress={() => navigation.navigate('Hospitals')}
-            accessibilityLabel={t('discover.hospitalsCard.title')}
-            accessibilityHint={t('discover.hospitalsCard.hint')}
-          >
-            <View style={[styles.row, { columnGap: theme.space[3] }]}>
-              <Icon name="mapPin" size={20} color="primary" />
-              <View style={styles.grow}>
-                <Text variant="bodyStrong">{t('discover.hospitalsCard.title')}</Text>
-                <Text variant="caption" color="textTertiary">
-                  {t('discover.hospitalsCard.subtitle')}
-                </Text>
-              </View>
-              <Icon name="forward" size={18} color="textTertiary" />
-            </View>
-          </Card>
-
-          <Card
-            tone="sunken"
-            testID="discover-compare-card"
-            onPress={() => navigation.navigate('CompareHospitals')}
-            accessibilityLabel={t('discover.compareCard.title')}
-            accessibilityHint={t('discover.compareCard.hint')}
-          >
-            <View style={[styles.row, { columnGap: theme.space[3] }]}>
-              <Icon name="list" size={20} color="primary" />
-              <View style={styles.grow}>
-                <Text variant="bodyStrong">{t('discover.compareCard.title')}</Text>
-                <Text variant="caption" color="textTertiary">
-                  {t('discover.compareCard.subtitle')}
-                </Text>
-              </View>
-              <Icon name="forward" size={18} color="textTertiary" />
-            </View>
-          </Card>
+          {filtersOpen ? (
+            <>
+              <DepartmentFilter selectedId={departmentId} onChange={setDepartmentId} />
+              <HospitalFilter
+                selectedId={hospitalId}
+                selectedName={hospitalName}
+                onChange={setHospitalId}
+              />
+            </>
+          ) : null}
 
           {recent.length === 0 || !isBrowsing ? null : (
             <Section title={t('discover.recent')}>
@@ -250,6 +262,6 @@ export function DiscoverScreen({ navigation, route }: Props) {
 }
 
 const styles = StyleSheet.create({
-  grow: { flex: 1 },
   row: { alignItems: 'center', flexDirection: 'row' },
+  wrap: { flexWrap: 'wrap' },
 });

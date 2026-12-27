@@ -1,5 +1,5 @@
 import { Grid } from '@/components/layout';
-import { KpiWidget } from '@/components/patterns';
+import { KpiWidget, TILE_GRID_CLASS } from '@/components/patterns';
 import type { StatisticDelta, StatisticTone } from '@/components/patterns';
 
 import { formatKpiValue } from '../model/selectors';
@@ -39,10 +39,13 @@ function toDelta(percent: number): StatisticDelta {
   };
 }
 
+/** One column on the smallest phones, where two would split the labels. */
+const KPI_GRID = `${TILE_GRID_CLASS} [@media(max-width:359px)]:grid-cols-1`;
+
 export function KpiRow({ kpis, loading }: { kpis: readonly KpiDatum[]; loading?: boolean }) {
   if (loading) {
     return (
-      <Grid preset="kpi" gap={4}>
+      <Grid gap={3} className={KPI_GRID}>
         {Array.from({ length: 6 }, (_, i) => (
           <KpiWidget key={i} label="" value="" loading />
         ))}
@@ -51,7 +54,7 @@ export function KpiRow({ kpis, loading }: { kpis: readonly KpiDatum[]; loading?:
   }
 
   return (
-    <Grid preset="kpi" gap={4}>
+    <Grid gap={3} className={KPI_GRID}>
       {kpis.map((kpi) => (
         <KpiWidget
           key={kpi.id}

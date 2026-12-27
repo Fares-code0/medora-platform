@@ -220,14 +220,14 @@ function AnalyticsGridSkeleton() {
   return (
     <div className="flex flex-col gap-4">
       <div className="grid gap-4 lg:grid-cols-3">
-        <div className="h-72 animate-pulse rounded-surface border border-border bg-surface-sunken lg:col-span-2" />
-        <div className="h-72 animate-pulse rounded-surface border border-border bg-surface-sunken" />
+        <div className="h-72 animate-pulse rounded-surface border border-border bg-border lg:col-span-2" />
+        <div className="h-72 animate-pulse rounded-surface border border-border bg-border" />
       </div>
       <div className="grid gap-4 lg:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <div
             key={i}
-            className="h-64 animate-pulse rounded-surface border border-border bg-surface-sunken"
+            className="h-64 animate-pulse rounded-surface border border-border bg-border"
           />
         ))}
       </div>

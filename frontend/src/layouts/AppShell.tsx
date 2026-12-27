@@ -115,7 +115,10 @@ export function AppShell({ config }: { config: NavigationConfig }) {
           tabIndex={-1}
           className={cn(
             'relative flex-1 overflow-y-auto focus:outline-none',
-            !isMd && 'flex flex-col',
+            // The bottom bar floats over the page: a control reached with the
+            // keyboard scrolls clear of it, not underneath (WCAG 2.4.11), and
+            // the top of a tall panel's focus ring clear of the navbar.
+            !isMd && 'flex scroll-pb-40 scroll-pt-1.5 flex-col',
           )}
           onScroll={(event) => setElevated(event.currentTarget.scrollTop > 0)}
         >

@@ -31,7 +31,7 @@ const COLUMNS: ReadonlyArray<DataTableColumn<TestSpec>> = [
     id: 'code',
     header: 'Code',
     cell: (test) => (
-      <span className="font-mono" dir="ltr">
+      <span className="whitespace-nowrap font-mono" dir="ltr">
         {test.code}
       </span>
     ),
@@ -64,7 +64,7 @@ export function LabCataloguePage() {
           loading={query.isPending}
           error={
             query.isError
-              ? { title: "Couldn't load the test catalogue", onRetry: () => void query.refetch() }
+              ? { title: "Couldn't load the test catalogue", onRetry: () => void query.refetch(), error: query.error }
               : undefined
           }
           emptyState={

@@ -1,7 +1,6 @@
 /**
- * Chart geometry helpers — pure math shared by the SVG charts. Charts use a
- * fixed viewBox coordinate space and scale responsively via CSS (width:100%,
- * `preserveAspectRatio`). Colors are never computed here — they come from
+ * Chart geometry helpers — pure math shared by the SVG charts. The wide charts
+ * are drawn at their card's measured size (`useChartSize`). Colors are never computed here — they come from
  * design-system token utility classes (see palette.ts). This mirrors the
  * KpiWidget Sparkline precedent: hand-rolled token-styled SVG, no chart lib.
  */
@@ -135,8 +134,15 @@ const X_LABEL_WIDTH = 44;
  * where it ends) — and the stride is chosen so the final gap is never smaller
  * than the others, which is what produces a last label jammed against its
  * neighbour.
+ *
+ * `labelWidth` is for labels longer than the "Aug 12" the default reserves; a
+ * full ISO date needs more. See `xLabelWidth`.
  */
-export function xLabelIndexes(count: number, width = CHART_WIDTH - 60): readonly number[] {
+export function xLabelIndexes(
+  count: number,
+  width = CHART_WIDTH - 60,
+  labelWidth = X_LABEL_WIDTH,
+): readonly number[] {
   if (count <= 1) return count === 1 ? [0] : [];
 
   // Derive the stride from the spacing the points actually have, rather than
@@ -144,7 +150,7 @@ export function xLabelIndexes(count: number, width = CHART_WIDTH - 60): readonly
   // neighbours to land 40 units apart when the last index is appended instead
   // of stepped onto; this way the spacing guarantee is the definition.
   const stepX = width / (count - 1);
-  const stride = Math.max(1, Math.ceil(X_LABEL_WIDTH / stepX));
+  const stride = Math.max(1, Math.ceil(labelWidth / stepX));
 
   const kept: number[] = [];
   for (let i = 0; i < count - 1; i += stride) kept.push(i);
@@ -155,6 +161,12 @@ export function xLabelIndexes(count: number, width = CHART_WIDTH - 60): readonly
   while (kept.length > 1 && count - 1 - (kept[kept.length - 1] ?? 0) < stride) kept.pop();
   kept.push(count - 1);
   return kept;
+}
+
+/** Room to reserve for the longest of these labels: about 5.6 units a character, plus a gap. */
+export function xLabelWidth(labels: readonly string[]): number {
+  const longest = labels.reduce((max, label) => Math.max(max, label.length), 0);
+  return Math.max(X_LABEL_WIDTH, longest * 5.6 + 10);
 }
 
 export function plotArea(

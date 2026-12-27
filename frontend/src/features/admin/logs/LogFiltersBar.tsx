@@ -142,7 +142,7 @@ export function LogFiltersBar({ filters, onChange, actors, actions }: LogFilters
          * arrived from a table cell: an investigator who pivoted into a dead
          * end and cannot get out has lost the whole log, not one filter.
          */}
-        <div className="flex items-center gap-2 self-start sm:self-auto">
+        <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
           <Button variant="ghost" onClick={() => onChange(EMPTY_FILTERS)} disabled={active === 0}>
             {active === 0 ? 'Clear filters' : `Clear filters (${String(active)})`}
           </Button>
@@ -150,7 +150,7 @@ export function LogFiltersBar({ filters, onChange, actors, actions }: LogFilters
         </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Select
           label="Actor role"
           options={ROLE_OPTIONS}
@@ -179,12 +179,14 @@ export function LogFiltersBar({ filters, onChange, actors, actions }: LogFilters
         <Input
           type="datetime-local"
           label="From"
+          containerClassName="col-span-2 sm:col-span-1"
           value={filters.from}
           onChange={(event) => set({ from: event.target.value })}
         />
         <Input
           type="datetime-local"
           label="To"
+          containerClassName="col-span-2 sm:col-span-1"
           value={filters.to}
           onChange={(event) => set({ to: event.target.value })}
         />

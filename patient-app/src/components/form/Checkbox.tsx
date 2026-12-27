@@ -2,7 +2,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 
 import { pressableA11y } from '@/accessibility/a11y';
 import { useAnnounceOnChange } from '@/accessibility/useAnnounceOnChange';
-import { useTheme } from '@/theme';
+import { radius, useTheme } from '@/theme';
 
 import { Icon } from '../Icon';
 import { Text } from '../Text';
@@ -46,7 +46,6 @@ export function Checkbox({ label, checked, onChange, error, testID }: CheckboxPr
           style={[
             styles.box,
             {
-              borderRadius: theme.radius.control,
               borderColor: error
                 ? theme.colors.error
                 : checked
@@ -73,8 +72,11 @@ export function Checkbox({ label, checked, onChange, error, testID }: CheckboxPr
 }
 
 const styles = StyleSheet.create({
+  // Not `radius.control`: at 20 a 22dp box is a circle, which reads as a
+  // radio button — one choice of several, not a consent of its own.
   box: {
     alignItems: 'center',
+    borderRadius: radius.mark,
     borderWidth: 2,
     height: 22,
     justifyContent: 'center',

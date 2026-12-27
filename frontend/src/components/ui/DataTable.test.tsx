@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 
+import type { ApiError } from '@/types/api';
+
 import { DataTable, type DataTableColumn } from './DataTable';
 
 /**
@@ -59,6 +61,11 @@ describe('DataTable · naming and structure', () => {
       'Count',
     ]);
     expect(screen.getAllByRole('row')).toHaveLength(ROWS.length + 1);
+  });
+
+  it('contains visually hidden cell text, so it cannot widen the page', () => {
+    const { container } = renderTable();
+    expect(container.firstElementChild).toHaveClass('relative', 'overflow-x-auto');
   });
 
   it('keeps its own card container', () => {
@@ -246,6 +253,21 @@ describe('DataTable · loading, error and empty', () => {
     expect(onRetry).toHaveBeenCalled();
   });
 
+  it('says why a load was refused when it is given the failure', () => {
+    const refused: ApiError = {
+      kind: 'rate_limited',
+      retryAfterSeconds: 30,
+    };
+    renderTable({
+      error: {
+        title: 'Could not load staff',
+        error: refused,
+      },
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load staff');
+    expect(screen.getByRole('alert')).toHaveTextContent('30');
+  });
+
   it('KEEPS the header when empty, unlike DataGrid', () => {
     renderTable({ rows: [] });
     expect(screen.getByRole('table')).toBeInTheDocument();
@@ -325,11 +347,33 @@ describe('DataTable · keyboard row activation (2c-a)', () => {
     expect(row?.className ?? '').not.toContain('cursor-pointer');
   });
 
-  it('puts clickable rows in the tab order', () => {
+  it('gives each clickable row one button, named for the row, and no tab stop of its own', () => {
     renderTable({ onRowClick: vi.fn() });
-    for (const row of screen.getAllByRole('row').slice(1)) {
-      expect(row).toHaveAttribute('tabindex', '0');
-    }
+    const rows = screen.getAllByRole('row').slice(1);
+    rows.forEach((row, index) => {
+      expect(row).not.toHaveAttribute('tabindex');
+      expect(within(row).getAllByRole('button')).toHaveLength(1);
+      expect(
+        within(row).getByRole('button', { name: `Open ${ROWS[index]?.name ?? ''}` }),
+      ).toBeInTheDocument();
+    });
+  });
+
+  it('puts the button in the row-header cell when a column claims it', () => {
+    renderTable({
+      onRowClick: vi.fn(),
+      columns: [
+        { id: 'id', header: 'ID', cell: (r: Row) => r.id },
+        { id: 'name', header: 'Name', cell: (r: Row) => r.name, rowHeader: true },
+      ],
+    });
+    const cell = screen.getAllByRole('rowheader')[0] as HTMLElement;
+    expect(within(cell).getByRole('button', { name: 'Open Ada' })).toBeInTheDocument();
+  });
+
+  it('adds no button when rows are not clickable', () => {
+    renderTable();
+    expect(screen.queryByRole('button', { name: /^open/i })).not.toBeInTheDocument();
   });
 
   it('activates on click, Enter and Space', async () => {
@@ -340,35 +384,37 @@ describe('DataTable · keyboard row activation (2c-a)', () => {
     await userEvent.click(rows[0] as HTMLElement);
     expect(onRowClick).toHaveBeenLastCalledWith(ROWS[0]);
 
-    (rows[1] as HTMLElement).focus();
+    within(rows[1] as HTMLElement).getByRole('button').focus();
     await userEvent.keyboard('{Enter}');
     expect(onRowClick).toHaveBeenLastCalledWith(ROWS[1]);
 
-    (rows[2] as HTMLElement).focus();
+    within(rows[2] as HTMLElement).getByRole('button').focus();
     await userEvent.keyboard(' ');
     expect(onRowClick).toHaveBeenLastCalledWith(ROWS[2]);
+
+    // Once each: the button's click must not add a second activation.
+    expect(onRowClick).toHaveBeenCalledTimes(3);
   });
 
   it('ignores keys that are not Enter or Space', async () => {
     const onRowClick = vi.fn();
     renderTable({ onRowClick });
-    (screen.getAllByRole('row')[1] as HTMLElement).focus();
+    within(screen.getAllByRole('row')[1] as HTMLElement).getByRole('button').focus();
     await userEvent.keyboard('{Escape}x{ArrowDown}');
     expect(onRowClick).not.toHaveBeenCalled();
   });
 
   it('keeps rows as rows for assistive tech — the row is not relabelled a button', () => {
     // DataGrid used role="button", which costs the row its position in the
-    // grid ("row 2 of 40"). Keeping role=row and adding a tab stop preserves
-    // both the table semantics and the keyboard affordance.
+    // grid ("row 2 of 40"). Keeping role=row and putting the button inside a
+    // cell preserves both the table semantics and the keyboard affordance.
     renderTable({ onRowClick: vi.fn() });
     expect(screen.getAllByRole('row')).toHaveLength(ROWS.length + 1);
   });
 
   it('does not fire the row handler for a keypress aimed at a control inside a cell', async () => {
     /*
-     * Scoped to the KEYDOWN path, which is what 2c-a introduces. The row's
-     * own handler ignores events whose target is not the row.
+     * The row has no key handler; its own button is what Enter activates.
      *
      * The click path is deliberately left alone: an inner control's Enter
      * also produces a click, and that click bubbles to the row exactly as it

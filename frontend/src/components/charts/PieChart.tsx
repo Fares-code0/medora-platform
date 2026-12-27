@@ -68,7 +68,7 @@ export function PieChart({
     });
 
   return (
-    <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:gap-6">
+    <div className="flex flex-col items-center gap-4 sm:flex-row sm:flex-wrap sm:items-center sm:gap-6">
       <div className="relative shrink-0">
         <svg
           viewBox={`0 0 ${String(SIZE)} ${String(SIZE)}`}

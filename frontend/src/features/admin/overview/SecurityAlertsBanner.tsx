@@ -49,7 +49,7 @@ export function SecurityAlertsBanner({ alerts, isError, onRetry }: SecurityAlert
     >
       <ul className="flex flex-col divide-y divide-border">
         {alerts.map((alert) => (
-          <li key={alert.id} className="flex items-center gap-3 py-2">
+          <li key={alert.id} className="flex flex-wrap items-center gap-3 py-2">
             <Badge variant={ALERT_SEVERITY_VARIANT[alert.severity]}>
               {t(
                 alert.severity === 'critical'
@@ -57,7 +57,7 @@ export function SecurityAlertsBanner({ alerts, isError, onRetry }: SecurityAlert
                   : 'adminOverview.security.warning',
               )}
             </Badge>
-            <span dir="auto" className="min-w-0 flex-1 truncate text-body-sm text-text-primary">
+            <span dir="auto" className="min-w-16 flex-1 truncate text-body-sm text-text-primary">
               {alert.summary}
             </span>
             {/*

@@ -74,7 +74,7 @@ export function Pagination({
            * The text itself is hidden from assistive tech only because the
            * combobox already announces it — reading it twice adds nothing.
            */
-          <div className="flex items-center gap-2 me-2">
+          <div className="flex flex-wrap items-center gap-2 me-2">
             <span aria-hidden="true" className="whitespace-nowrap text-body-sm text-text-secondary">
               {t('ui.rowsPerPage')}
             </span>

@@ -3,8 +3,9 @@ import { AlertCircle, ArrowRight, ClipboardList, Info, RotateCw } from 'lucide-r
 import { Link } from 'react-router-dom';
 
 import { Skeleton } from '@/components/feedback';
-import { Badge, Button } from '@/components/ui';
+import { Button } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
+import { cn } from '@/utils/cn';
 
 import { oversightKeys, oversightService } from '../communications/live/oversight-service';
 import { Panel } from '../components/primitives';
@@ -60,6 +61,16 @@ export function LiveAdminOverviewSection() {
 
   // One clock for every row, as the demo dashboard does.
   const queue = deriveActionQueue(doctors.data?.doctors ?? [], [], [], Date.now());
+  const countOf = (row: (typeof queue)[number]) =>
+    ROWS[row.kind]?.source === 'flags' ? flags.data?.totalItems : row.count;
+  // Work that is waiting comes first. Only once both sources have settled, so
+  // no row moves under a pointer while the other is still loading; a source
+  // that failed keeps its place among the work, because nobody knows it is zero.
+  const settled = !doctors.isLoading && !flags.isLoading;
+  const isClear = (row: (typeof queue)[number]) => countOf(row) === 0;
+  const ordered = settled
+    ? [...queue.filter((row) => !isClear(row)), ...queue.filter(isClear)]
+    : queue;
 
   return (
     <SectionShell slug="overview">
@@ -72,7 +83,7 @@ export function LiveAdminOverviewSection() {
           bodyClassName="p-0"
         >
           <ul className="flex flex-col divide-y divide-border">
-            {queue.map((row) => {
+            {ordered.map((row) => {
               const meta = ROWS[row.kind];
               if (meta === undefined) return null;
               const source = sources[meta.source];
@@ -81,7 +92,7 @@ export function LiveAdminOverviewSection() {
                   key={row.kind}
                   label={t(meta.label)}
                   to={row.to}
-                  count={meta.source === 'flags' ? flags.data?.totalItems : row.count}
+                  count={countOf(row)}
                   isLoading={source.isLoading}
                   error={source.isError ? source.error : null}
                   isRetrying={source.isFetching}
@@ -151,7 +162,7 @@ function WorkRow({
   if (isLoading || count === undefined) {
     return (
       <li aria-busy="true" className="flex items-center gap-3 px-5 py-3">
-        <Skeleton className="h-5 w-8 rounded-surface" />
+        <Skeleton className="h-9 w-9 rounded-surface" />
         <span className="min-w-0 flex-1 truncate text-body-sm text-text-primary">{label}</span>
       </li>
     );
@@ -163,14 +174,25 @@ function WorkRow({
         to={to}
         className="flex items-center gap-3 px-5 py-3 transition-colors duration-fast hover:bg-surface-sunken focus-visible:bg-surface-sunken"
       >
-        <Badge variant={count === 0 ? 'neutral' : 'warning'}>
-          <span className="tabular-nums">{count}</span>
-        </Badge>
-        <span className="min-w-0 flex-1 truncate text-body-sm text-text-primary">{label}</span>
-        <ArrowRight
-          aria-hidden="true"
-          className="h-4 w-4 text-text-secondary rtl:rotate-180"
-        />
+        <span
+          className={cn(
+            'inline-flex h-9 min-w-9 shrink-0 items-center justify-center rounded-surface px-2 text-h3 font-bold tabular-nums',
+            count === 0
+              ? 'bg-surface-sunken text-text-secondary'
+              : 'bg-warning-subtle text-warning',
+          )}
+        >
+          {count}
+        </span>
+        <span
+          className={cn(
+            'min-w-0 flex-1 text-body-sm',
+            count === 0 ? 'text-text-secondary' : 'font-medium text-text-primary',
+          )}
+        >
+          {label}
+        </span>
+        <ArrowRight aria-hidden="true" className="h-4 w-4 text-text-secondary rtl:rotate-180" />
       </Link>
     </li>
   );

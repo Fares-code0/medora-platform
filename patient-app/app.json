@@ -34,7 +34,8 @@
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#2c5282"
+        "backgroundImage": "./assets/adaptive-background.png",
+        "backgroundColor": "#1268ad"
       },
       "permissions": [
         "android.permission.CALL_PHONE",
@@ -57,10 +58,10 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash.png",
+          "image": "./assets/splash-lit.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#2c5282"
+          "backgroundColor": "#1268ad"
         }
       ],
       "expo-asset",

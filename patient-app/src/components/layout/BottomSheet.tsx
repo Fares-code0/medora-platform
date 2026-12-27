@@ -1,4 +1,7 @@
+import { useEffect, useRef } from 'react';
+
 import {
+  Animated,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -50,9 +53,16 @@ import { useKeyboardVisible } from './screen-content';
  * header outside a `ScrollView` that holds the body: at 320x568 or a 1.6x
  * font the content scrolls, and the title and Close stay reachable. The
  * bottom safe-area padding is dropped while the keyboard is up, because the
- * keyboard then owns that edge. The slide animation is dropped under
- * reduce-motion.
+ * keyboard then owns that edge.
+ *
+ * The scrim fades while the sheet rises a short way: with the native slide
+ * the dark scrim travelled up the screen as one block with the sheet. The
+ * sheet is usable from the first frame, and under reduce-motion neither
+ * part moves.
  */
+/** How far below its resting place the sheet starts. */
+const RISE = 48;
+
 export interface BottomSheetProps {
   readonly visible: boolean;
   readonly onClose: () => void;
@@ -68,12 +78,28 @@ export function BottomSheet({ visible, onClose, title, children, testID }: Botto
   const { height: windowHeight } = useWindowDimensions();
   const keyboardVisible = useKeyboardVisible();
   const reducedMotion = useReducedMotion();
+  const rise = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!visible || reducedMotion) {
+      rise.setValue(0);
+      return;
+    }
+    rise.setValue(RISE);
+    const animation = Animated.timing(rise, {
+      toValue: 0,
+      duration: theme.duration.moderate,
+      useNativeDriver: true,
+    });
+    animation.start();
+    return () => animation.stop();
+  }, [visible, reducedMotion, rise, theme.duration.moderate]);
 
   return (
     <Modal
       visible={visible}
       transparent
-      animationType={reducedMotion ? 'none' : 'slide'}
+      animationType={reducedMotion ? 'none' : 'fade'}
       onRequestClose={onClose}
       statusBarTranslucent
     >
@@ -89,7 +115,7 @@ export function BottomSheet({ visible, onClose, title, children, testID }: Botto
             accessibilityElementsHidden
           />
 
-          <View
+          <Animated.View
             testID={testID}
             accessibilityViewIsModal
             style={[
@@ -99,12 +125,13 @@ export function BottomSheet({ visible, onClose, title, children, testID }: Botto
                 maxHeight: Math.max(windowHeight - insets.top, 0),
                 backgroundColor: theme.colors.surfaceOverlay,
                 borderColor: theme.colors.border,
-                borderTopLeftRadius: theme.radius.surface * 2,
-                borderTopRightRadius: theme.radius.surface * 2,
+                borderTopLeftRadius: theme.radius.sheet,
+                borderTopRightRadius: theme.radius.sheet,
                 paddingHorizontal: theme.screenGutter,
                 paddingTop: theme.space[4],
                 paddingBottom: (keyboardVisible ? 0 : insets.bottom) + theme.space[4],
                 rowGap: theme.space[4],
+                transform: [{ translateY: rise }],
               },
             ]}
           >
@@ -128,7 +155,7 @@ export function BottomSheet({ visible, onClose, title, children, testID }: Botto
             >
               {children}
             </ScrollView>
-          </View>
+          </Animated.View>
         </View>
       </KeyboardAvoidingView>
     </Modal>

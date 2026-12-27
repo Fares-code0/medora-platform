@@ -13,7 +13,7 @@ import {
 import { useNavigate, useSearchParams } from 'react-router-dom';
 
 import { useAuth, useCan, useToast } from '@/app/providers';
-import { ExportButton, StatisticCard, StatusBadge } from '@/components/patterns';
+import { ExportButton, StatisticCard, StatusBadge, TILE_GRID_CLASS } from '@/components/patterns';
 import {
   Badge,
   Button,
@@ -504,7 +504,7 @@ export function PatientsSection() {
         onRetry={() => void document.refetch()}
       >
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className={`${TILE_GRID_CLASS} gap-3`}>
             <StatisticCard
               layout="stacked"
               size="lg"

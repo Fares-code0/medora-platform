@@ -2,7 +2,7 @@ import { Activity, AlertTriangle, Clock, Download, MessagesSquare } from 'lucide
 
 import { useAuth } from '@/app/providers';
 import { LineAreaChart } from '@/components/charts';
-import { StatisticCard } from '@/components/patterns';
+import { StatisticCard, TILE_GRID_CLASS } from '@/components/patterns';
 import { Button } from '@/components/ui';
 import { exportCsv, type ExportDataset } from '@/utils/export';
 
@@ -69,7 +69,7 @@ export function OverviewTab({ overview }: { overview: CommunicationsOverview }) 
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className={`${TILE_GRID_CLASS} gap-3`}>
         <StatisticCard
           layout="stacked"
           size="lg"

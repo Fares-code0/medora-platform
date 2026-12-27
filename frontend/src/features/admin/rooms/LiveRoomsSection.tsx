@@ -5,7 +5,7 @@ import { DoorOpen, Pencil, Plus, Trash2 } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
 import { Grid } from '@/components/layout';
-import { StatusBadge } from '@/components/patterns';
+import { CARD_GRID_CLASS, StatusBadge, TILE_GRID_SM_CLASS } from '@/components/patterns';
 import {
   Button,
   ConfirmationDialog,
@@ -342,7 +342,7 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
               {t('admin.rooms.departmentsUnavailable')}
             </p>
           ) : null}
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+          <div className={`${TILE_GRID_SM_CLASS} gap-3`}>
             {ROOM_STATUSES.map((key) => (
               <div
                 key={key}
@@ -365,13 +365,13 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
               )}
             </p>
           ) : (
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <div className={`${CARD_GRID_CLASS} gap-4`}>
               {visible.map((room) => (
                 <article
                   key={room.id}
                   className="flex flex-col gap-3 rounded-surface border border-border bg-surface p-4"
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <div className="flex min-w-0 items-center gap-2">
                       <DoorOpen
                         aria-hidden="true"
@@ -387,7 +387,7 @@ export function LiveRoomsSection({ scope }: { scope: OperationalScope }) {
                       label={t(ROOM_STATUS_KEY[room.status])}
                     />
                   </div>
-                  <div className="flex items-center justify-between text-caption text-text-secondary">
+                  <div className="flex flex-wrap items-center justify-between gap-x-2 text-caption text-text-secondary">
                     <span>{t(ROOM_KIND_KEY[room.kind])}</span>
                     <span className="tabular-nums">
                       {t('admin.rooms.capacity', { count: room.capacity })}

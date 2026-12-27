@@ -132,7 +132,7 @@ export function LabRowActions({ test, onOpenTest, review }: LabRowActionsProps) 
 
   return (
     <div
-      className="flex flex-wrap items-center justify-end gap-1"
+      className="flex flex-wrap items-center justify-end gap-1 md:flex-nowrap"
       onClick={(event) => event.stopPropagation()}
     >
       {review?.canReview === true ? (

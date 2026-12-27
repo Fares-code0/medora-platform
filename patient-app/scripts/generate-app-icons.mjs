@@ -11,7 +11,7 @@
  * both platforms" is exactly the thing that drift breaks.
  *
  * So this reads the vector and rasterises it. Re-run it after any change
- * to the mark and the three PNGs are regenerated from the one source:
+ * to the mark and the five PNGs are regenerated from the one source:
  *
  *     node scripts/generate-app-icons.mjs
  *
@@ -41,9 +41,21 @@ const ROOT = path.resolve(HERE, '..');
 const SOURCE_SVG = path.resolve(ROOT, '..', 'frontend', 'public', 'favicon.svg');
 const OUT_DIR = path.join(ROOT, 'assets');
 
-/** `tokens.css` `--color-primary`, and `app.json`'s adaptive-icon background. */
-const BRAND = { r: 0x2c, g: 0x52, b: 0x82 };
+/** `tokens.css` `--color-primary`, and `app.json`'s fallback background. */
+const BRAND = { r: 0x12, g: 0x68, b: 0xad };
 const WHITE = { r: 0xff, g: 0xff, b: 0xff };
+
+/**
+ * `BRAND_GLOW.halo` in `src/theme/ai-launcher-tokens.ts`, the Medora AI
+ * button's own light. A script cannot import the TypeScript; `brand-light.
+ * test.tsx` fails if the images and the tokens disagree.
+ */
+const GLOW = { r: 90, g: 166, b: 234 };
+const GLOW_STOPS = [
+  [0, 0.45],
+  [0.28, 0.32],
+  [0.7, 0],
+];
 
 /** Edge quality. 4× in each axis is 16 samples per output pixel. */
 const SUPERSAMPLE = 4;
@@ -127,36 +139,112 @@ function rasterise(points, size, coverage) {
   return alpha;
 }
 
-/**
- * @param background `null` for transparent. **iOS refuses an app icon
- *   with an alpha channel**, so `icon.png` is the one that must not be.
- */
-function write(file, size, coverage, points, background, mark) {
+/** The bare mark on transparency. */
+function write(file, size, coverage, points, mark) {
   const alpha = rasterise(points, size, coverage);
   const png = new PNG({ width: size, height: size });
 
   for (let i = 0; i < size * size; i += 1) {
-    const a = alpha[i] / 255;
-    const at = i * 4;
-    if (background === null) {
-      png.data[at] = mark.r;
-      png.data[at + 1] = mark.g;
-      png.data[at + 2] = mark.b;
-      png.data[at + 3] = alpha[i];
-    } else {
-      png.data[at] = Math.round(background.r * (1 - a) + mark.r * a);
-      png.data[at + 1] = Math.round(background.g * (1 - a) + mark.g * a);
-      png.data[at + 2] = Math.round(background.b * (1 - a) + mark.b * a);
-      png.data[at + 3] = 255;
-    }
+    png.data[i * 4] = mark.r;
+    png.data[i * 4 + 1] = mark.g;
+    png.data[i * 4 + 2] = mark.b;
+    png.data[i * 4 + 3] = alpha[i];
   }
 
-  // An opaque image is written as colour type 2 — RGB, with no alpha
-  // CHANNEL at all, not merely an alpha channel that happens to be 255.
-  // That is what App Store Connect checks, and it is readable straight
-  // out of the IHDR, so `app-identity.test.ts` can assert it without
-  // decoding the file.
-  fs.writeFileSync(file, PNG.sync.write(png, background === null ? {} : { colorType: 2 }));
+  fs.writeFileSync(file, PNG.sync.write(png));
+  const kb = (fs.statSync(file).size / 1024).toFixed(1);
+  console.log(`  ${path.relative(ROOT, file)}  ${size}×${size}  ${kb} kB`);
+}
+
+/**
+ * `AI_LAUNCHER_DISC.background`: `radial-gradient(130% 130% at 30% 18%, …)`,
+ * each stop at the token's own alpha over `BRAND`, its opaque fallback.
+ */
+const SURFACE_STOPS = [
+  [0, { r: 22, g: 119, b: 200 }, 0.95],
+  [0.4, { r: 18, g: 104, b: 173 }, 0.95],
+  [1, { r: 14, g: 39, b: 64 }, 0.97],
+].map(([at, c, a]) => [
+  at,
+  ['r', 'g', 'b'].map((channel) => c[channel] * a + BRAND[channel] * (1 - a)),
+]);
+
+/** `u` and `v` run 0 to 1 across the visible icon. */
+function surfaceAt(u, v) {
+  const t = Math.min(Math.hypot((u - 0.3) / 1.3, (v - 0.18) / 1.3), 1);
+  for (let i = 1; i < SURFACE_STOPS.length; i += 1) {
+    const [from, a] = SURFACE_STOPS[i - 1];
+    const [to, b] = SURFACE_STOPS[i];
+    if (t <= to) return a.map((value, c) => value + ((b[c] - value) * (t - from)) / (to - from));
+  }
+  return SURFACE_STOPS[SURFACE_STOPS.length - 1][1];
+}
+
+/**
+ * The launcher's surface with its light at the centre, opaque, and the mark on
+ * top when there is one. `visible` is the part of the canvas that is shown:
+ * Android's adaptive layers are 108dp for a 72dp icon, so the gradient is laid
+ * over that middle two thirds and simply continues underneath the crop.
+ */
+function writeSurface(file, size, visible, mark) {
+  const alpha = mark === null ? null : rasterise(mark.points, size, mark.coverage);
+  const png = new PNG({ width: size, height: size });
+  const shown = size * visible;
+  const inset = (size - shown) / 2;
+
+  for (let i = 0; i < size * size; i += 1) {
+    const x = (i % size) + 0.5;
+    const y = Math.floor(i / size) + 0.5;
+    const ground = surfaceAt((x - inset) / shown, (y - inset) / shown);
+    const g = glowAt(Math.hypot(x - size / 2, y - size / 2), shown);
+    const m = alpha === null ? 0 : alpha[i] / 255;
+    [GLOW.r, GLOW.g, GLOW.b].forEach((light, c) => {
+      const lit = ground[c] * (1 - g) + light * g;
+      png.data[i * 4 + c] = Math.round(lit * (1 - m) + 255 * m);
+    });
+    png.data[i * 4 + 3] = 255;
+  }
+
+  // Colour type 2: RGB with no alpha CHANNEL at all, not merely one that is
+  // always 255. That is what App Store Connect checks, and it is readable
+  // straight out of the IHDR, so `app-identity.test.ts` can assert it.
+  fs.writeFileSync(file, PNG.sync.write(png, { colorType: 2 }));
+  const kb = (fs.statSync(file).size / 1024).toFixed(1);
+  console.log(`  ${path.relative(ROOT, file)}  ${size}×${size}  ${kb} kB`);
+}
+
+/** CSS `radial-gradient(circle at 50% 50%)`: 100% is the box's corner. */
+function glowAt(distance, size) {
+  const t = distance / (size * Math.SQRT1_2);
+  for (let i = 1; i < GLOW_STOPS.length; i += 1) {
+    const [from, a] = GLOW_STOPS[i - 1];
+    const [to, b] = GLOW_STOPS[i];
+    if (t <= to) return a + ((b - a) * (t - from)) / (to - from);
+  }
+  return 0;
+}
+
+/** The mark over the glow, on transparency. The mark itself is unchanged. */
+function writeLit(file, size, coverage, points, mark) {
+  const alpha = rasterise(points, size, coverage);
+  const png = new PNG({ width: size, height: size });
+  const centre = size / 2;
+
+  for (let i = 0; i < size * size; i += 1) {
+    const m = alpha[i] / 255;
+    const dx = (i % size) + 0.5 - centre;
+    const dy = Math.floor(i / size) + 0.5 - centre;
+    const g = glowAt(Math.hypot(dx, dy), size) * (1 - m);
+    const a = m + g;
+    const at = i * 4;
+    const mix = (over, under) => (a === 0 ? 0 : Math.round((over * m + under * g) / a));
+    png.data[at] = mix(mark.r, GLOW.r);
+    png.data[at + 1] = mix(mark.g, GLOW.g);
+    png.data[at + 2] = mix(mark.b, GLOW.b);
+    png.data[at + 3] = Math.round(a * 255);
+  }
+
+  fs.writeFileSync(file, PNG.sync.write(png));
   const kb = (fs.statSync(file).size / 1024).toFixed(1);
   console.log(`  ${path.relative(ROOT, file)}  ${size}×${size}  ${kb} kB`);
 }
@@ -167,13 +255,21 @@ console.log(`Medora app icons, from ${path.relative(path.resolve(ROOT, '..'), SO
 
 // The store icon. Opaque, because iOS rejects an alpha channel, and
 // 1024 because that is what App Store Connect and Play Console take.
-write(path.join(OUT_DIR, 'icon.png'), 1024, 0.62, points, BRAND, WHITE);
+// It wears the Medora AI button's surface and light.
+writeSurface(path.join(OUT_DIR, 'icon.png'), 1024, 1, { points, coverage: 0.62 });
 
-// Android's adaptive foreground. Transparent — `app.json` supplies the
-// background colour — and small enough to survive every mask shape: the
+// Android's adaptive foreground. Transparent, over the background layer
+// below, and small enough to survive every mask shape: the
 // launcher may crop to a circle, and only the inner 66% is guaranteed.
-write(path.join(OUT_DIR, 'adaptive-icon.png'), 1024, 0.44, points, null, WHITE);
+write(path.join(OUT_DIR, 'adaptive-icon.png'), 1024, 0.44, points, WHITE);
+
+// Its background: the same surface, which a colour in `app.json` cannot be.
+writeSurface(path.join(OUT_DIR, 'adaptive-background.png'), 1024, 72 / 108, null);
 
 // The splash mark. Transparent over `splash.backgroundColor`, and
 // smaller again: a splash logo that fills the screen reads as an error.
-write(path.join(OUT_DIR, 'splash.png'), 1024, 0.5, points, null, WHITE);
+write(path.join(OUT_DIR, 'splash.png'), 1024, 0.5, points, WHITE);
+
+// The same mark, lit, which is what `app.json` shows. The light has faded out
+// before the edge of the circle Android 12 and later crop a splash icon to.
+writeLit(path.join(OUT_DIR, 'splash-lit.png'), 1024, 0.5, points, WHITE);

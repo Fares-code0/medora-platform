@@ -219,7 +219,7 @@ export function SidebarItem({
  * children is the current page, so the area stays lit while its list is shut.
  *
  * Expanded sidebar: the list opens inline beneath the parent on a thin guide
- * rule. Its real height and its opacity transition together over 700ms on
+ * rule. Its real height and its opacity transition together over 300ms on
  * the emphasized curve (`--duration-expand`), and so does the close — the
  * list is never unmounted, only shut, so closing is as smooth as opening.
  * Because the groups are an accordion, opening one while another is open

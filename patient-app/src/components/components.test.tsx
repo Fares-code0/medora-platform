@@ -122,6 +122,14 @@ describe('Input', () => {
     expect(getByTestId('email').props.accessibilityLabel).toBe('Email, required');
   });
 
+  it('says "required" in Arabic when the app is in Arabic', () => {
+    const { getByTestId } = renderWithProviders(
+      <Input label="البريد" value="" onChangeText={jest.fn()} required testID="email" />,
+      { locale: 'ar' },
+    );
+    expect(getByTestId('email').props.accessibilityLabel).toBe('البريد، مطلوب');
+  });
+
   it('renders an error as text as well as colour (WCAG 1.4.1)', () => {
     const { getByText } = renderWithProviders(
       <Input label="Email" value="" onChangeText={jest.fn()} error="Enter a valid email address" />,

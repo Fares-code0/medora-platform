@@ -65,7 +65,9 @@ export function Skeleton({
           height,
           opacity: pulse,
           borderRadius: radius ?? theme.radius.control,
-          backgroundColor: theme.colors.surfaceSunken,
+          // `border`, not `surfaceSunken`: sunken on a white card is 1.1:1 and
+          // the pulse took it lower, so the placeholder could not be seen.
+          backgroundColor: theme.colors.border,
         },
         style,
       ]}

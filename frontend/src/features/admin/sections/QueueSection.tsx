@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 
 import { useAuth, useToast } from '@/app/providers';
-import { StatisticCard } from '@/components/patterns';
+import { StatisticCard, TILE_GRID_CLASS } from '@/components/patterns';
 import { Badge, Button, ConfirmationDialog, Select } from '@/components/ui';
 import { cn } from '@/utils/cn';
 
@@ -123,7 +123,7 @@ export function QueueSection() {
         onRetry={() => void queue.refetch()}
       >
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className={`${TILE_GRID_CLASS} gap-4`}>
             <StatisticCard
               layout="stacked"
               size="lg"
@@ -145,7 +145,7 @@ export function QueueSection() {
           {next ? (
             <Panel title="Next patient" icon={ArrowRightCircle} tone="success">
               <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4">
                   <span className="inline-flex h-12 min-w-12 items-center justify-center rounded-surface bg-primary text-body font-bold text-text-inverse tabular-nums">
                     {next.ticket}
                   </span>
@@ -161,7 +161,7 @@ export function QueueSection() {
                     <div className="text-body-sm text-text-secondary">{next.reason}</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <Badge variant={QUEUE_PRIORITY_VARIANT[next.priority]} dot>
                     {QUEUE_PRIORITY_LABEL[next.priority]}
                   </Badge>

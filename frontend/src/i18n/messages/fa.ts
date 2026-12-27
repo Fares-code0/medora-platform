@@ -1069,6 +1069,7 @@ export const fa: PartialMessages = {
   'ui.exportPdf': 'خروجی PDF',
   'ui.print': 'چاپ',
   'ui.selectRow': 'انتخاب ردیف {id}',
+  'ui.openRow': 'باز کردن',
   'ui.tableLoadError': 'بارگیری این جدول ممکن نشد',
   'ui.tableEmpty': 'رکوردی برای نمایش نیست',
   'nav.section.account': 'حساب کاربری',

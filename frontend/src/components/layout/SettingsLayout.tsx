@@ -91,8 +91,10 @@ export function SettingsLayout({
         />
       </div>
 
+      {/* The menu is 16rem, and gives way before large text leaves the page
+          itself no room. */}
       <div className="flex flex-1 flex-col lg:flex-row">
-        <aside className="border-b border-border px-4 py-3 md:px-6 lg:w-64 lg:shrink-0 lg:border-b-0 lg:border-e lg:bg-surface lg:p-0">
+        <aside className="border-b border-border px-4 py-3 md:px-6 lg:w-[min(16rem,38%)] lg:shrink-0 lg:border-b-0 lg:border-e lg:bg-surface lg:p-0">
           <div
             className={cn('lg:sticky lg:top-0 lg:overflow-y-auto lg:px-3 lg:py-5', STICKY_VIEWPORT)}
           >

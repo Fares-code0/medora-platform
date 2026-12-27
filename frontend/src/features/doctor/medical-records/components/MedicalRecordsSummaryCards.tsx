@@ -57,7 +57,14 @@ export function MedicalRecordsSummaryCards({
   ];
 
   return (
-    <Grid columns={{ base: 1, md: 2, xl: 1 }} gap={3}>
+    // Below 456px, two columns only while each keeps room for its words: one
+    // on the smallest phones, and one as the reader's text grows. In the xl
+    // rail, never narrower than the longest word.
+    <Grid
+      columns={{ base: 2 }}
+      gap={3}
+      className="xl:grid-cols-[minmax(min-content,1fr)] [@media(max-width:455px)]:grid-cols-[repeat(auto-fit,minmax(min(100%,8.75rem),1fr))]"
+    >
       {cards.map((card) => (
         <StatisticCard
           key={card.id}

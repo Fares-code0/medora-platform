@@ -2,9 +2,15 @@
  * Medora design tokens, ported to React Native.
  *
  * Source of truth: `frontend/src/styles/tokens.css` (DESIGN_SYSTEM.md §12.1,
- * revalued by ADR-0001). Every colour below is the same hex the web app
- * ships, so the two clients are recognisably one product and a revaluation
- * on either side is a one-file diff here.
+ * revalued by ADR-0001). The primary blue and the clinical status tones are
+ * the web app's own values, so the two clients are recognisably one product;
+ * the surfaces, the inks and the teal secondary are this app's own.
+ *
+ * The primary steps are the web's `--color-primary*` for the same mode, with
+ * its `color-mix()` hover and pressed values written out as hex. One token
+ * here serves both links and filled buttons, so it is the web's text blue
+ * (`#1268ad`) and not its lighter fill blue (`#1677c8`), which would fall
+ * below 4.5:1 as text on the tinted grounds.
  *
  * ── What changed on the way across, and why ──────────────────────────
  *
@@ -90,10 +96,10 @@ export interface ColorPalette {
 
 /** `:root` in tokens.css. */
 export const lightColors: ColorPalette = {
-  primary: '#2c5282',
-  primaryHover: '#21406a',
-  primaryPressed: '#17304e',
-  primarySubtle: '#eef2f8',
+  primary: '#1268ad',
+  primaryHover: '#165588',
+  primaryPressed: '#1a4569',
+  primarySubtle: '#e8f2fc',
   secondary: '#35706a',
   secondaryHover: '#2a5a55',
   secondarySubtle: '#eef5f4',
@@ -124,7 +130,7 @@ export const lightColors: ColorPalette = {
   textInverse: '#ffffff',
 
   controlKnob: '#ffffff',
-  focusRing: '#2c5282',
+  focusRing: '#1677c8',
   scrim: 'rgba(2, 6, 23, 0.55)',
 
   chart1: '#264a77',
@@ -156,10 +162,10 @@ export const lightColors: ColorPalette = {
  *   3.84, sunken 3.64). Do not darken it.
  */
 export const darkColors: ColorPalette = {
-  primary: '#8fb4e0',
-  primaryHover: '#a9c6e9',
-  primaryPressed: '#7ba3d2',
-  primarySubtle: 'rgba(143, 180, 224, 0.16)',
+  primary: '#5aa6ea',
+  primaryHover: '#a1ccf3',
+  primaryPressed: '#4698e0',
+  primarySubtle: 'rgba(90, 166, 234, 0.16)',
   secondary: '#6fb5ac',
   secondaryHover: '#8ac6be',
   secondarySubtle: 'rgba(111, 181, 172, 0.16)',
@@ -190,7 +196,7 @@ export const darkColors: ColorPalette = {
   textInverse: '#0d0d0f',
 
   controlKnob: '#ffffff',
-  focusRing: '#8fb4e0',
+  focusRing: '#5aa6ea',
   scrim: 'rgba(0, 0, 0, 0.72)',
 
   chart1: '#cedef1',

@@ -51,6 +51,7 @@ const GLYPHS = {
   plus: 'plus',
   refresh: 'refresh-cw',
   settings: 'settings',
+  sliders: 'sliders',
   lock: 'lock',
   logOut: 'log-out',
   shield: 'shield',

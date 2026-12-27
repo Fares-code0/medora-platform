@@ -140,7 +140,9 @@
      was never the only carrier (WCAG 1.4.1): AI surfaces are told apart by
      their left rule and the visible "AI-generated" label. */
   --color-accent: var(--palette-gray-900);
-  --color-accent-subtle: var(--palette-gray-200);
+  /* Gray-200 lightened by a fifth: at full strength the secondary and tertiary
+     inks sit at 4.49:1 on it, just under AA. */
+  --color-accent-subtle: color-mix(in srgb, var(--palette-gray-200) 80%, var(--palette-white));
   /* The AI badge — its own fill and ink, so the badge can be re-themed
      without moving the accent that marks every other AI surface (accent-
      subtle also tints AI panels and chat). Defaults are the values the badge
@@ -415,14 +417,14 @@
   /* Per-item entrance delay — see styles/motion.ts for the rationale. */
   --motion-stagger: 50ms;
   /* Interaction scale — styles/motion.ts says which surface takes which.
-     A larger surface travels further, so it takes longer: a sidebar group or
-     the floating customize panel 700ms, a drawer 600ms, a menu 350ms, a
-     popover 250ms. All share the emphasized curve, which leaves fast and
-     settles over a long tail, so even 700ms reads as responsive. */
-  --duration-popover: 250ms;
-  --duration-menu: 350ms;
-  --duration-panel: 600ms;
-  --duration-expand: 700ms;
+     A larger surface travels further, so it takes longer: a popover 200ms, a
+     menu 250ms, a drawer, dialog, sidebar group or the floating customize
+     panel 300ms. All share the emphasized curve, which leaves fast and
+     settles gently. Nothing a clinician waits on takes longer than 300ms. */
+  --duration-popover: 200ms;
+  --duration-menu: 250ms;
+  --duration-panel: 300ms;
+  --duration-expand: 300ms;
   --ease-emphasized: cubic-bezier(0.22, 1, 0.36, 1);
 
   /* ── Z-index ──────────────────────────────────── */

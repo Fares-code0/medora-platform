@@ -51,7 +51,7 @@ export function ScheduledReportsPanel({ scheduled }: { scheduled: readonly Sched
 
   return (
     <div className="rounded-surface border border-border bg-surface p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <span
             aria-hidden="true"

@@ -2,6 +2,7 @@ import { AlertCircle } from 'lucide-react';
 
 import { isNotConnected } from '@/api/http';
 import { contextRefusalOf, type ContextRefusal } from '@/api/write-refusal';
+import { Button } from '@/components/ui/Button';
 import { useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 import { cn } from '@/utils/cn';
@@ -117,13 +118,9 @@ export function ErrorState({
         <p className="text-body-sm text-text-secondary">{shownDescription}</p>
       ) : null}
       {retry ? (
-        <button
-          type="button"
-          onClick={retry}
-          className="mt-2 inline-flex h-8 items-center rounded-surface border border-border-strong bg-surface px-3 text-body-sm font-medium text-primary transition-colors duration-fast hover:bg-surface-sunken active:scale-[0.98]"
-        >
+        <Button variant="secondary" size="sm" className="mt-2" onClick={() => retry()}>
           {t('ui.retry')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

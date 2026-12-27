@@ -5,8 +5,8 @@ import { cn } from '@/utils/cn';
 
 /**
  * Card — DS §8.18.
- * Surface background, radius lg, a single 1px border and no shadow, 16px padding (14px
- * compact). Interactive cards (whole card clickable) hover to shadow-popover +
+ * Surface background, radius `surface`, a 1px border with `shadow-card`, 16px
+ * padding (14px compact). Interactive cards (whole card clickable) hover to shadow-popover +
  * translateY(-1px) and must contain exactly one interactive element — the
  * card itself. Never nest cards.
  */
@@ -81,7 +81,7 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(function Card(
       onClick={onClick}
       onKeyDown={clickable ? onKeyDown : undefined}
       className={cn(
-        'rounded-surface border border-border bg-surface',
+        'rounded-surface border border-border bg-surface shadow-card',
         tone !== 'none' &&
           cn(
             'relative overflow-hidden before:absolute before:inset-x-0 before:top-0 before:h-[3px]',
@@ -96,20 +96,21 @@ export const Card = forwardRef<HTMLDivElement, CardProps>(function Card(
       {title !== undefined || headerAction !== undefined ? (
         <div
           className={cn(
-            'flex items-start justify-between gap-4',
+            // The action drops below the title before a word of it is split.
+            'flex flex-wrap items-start justify-between gap-x-4 gap-y-2',
             pad,
             footer === undefined && children === undefined ? '' : 'pb-0',
           )}
         >
-          <div className="min-w-0">
+          <div className="min-w-0 grow basis-[min-content]">
             {typeof title === 'string' ? (
-              <Heading className="text-h5 font-semibold text-text-primary">{title}</Heading>
+              <Heading className="text-h4 font-semibold text-text-primary">{title}</Heading>
             ) : (
               title
             )}
             {subtitle ? <p className="mt-0.5 text-caption text-text-secondary">{subtitle}</p> : null}
           </div>
-          {headerAction ? <div className="shrink-0">{headerAction}</div> : null}
+          {headerAction ? <div className="max-w-full shrink-0 [&>.flex]:flex-wrap">{headerAction}</div> : null}
         </div>
       ) : null}
       {children !== undefined ? (

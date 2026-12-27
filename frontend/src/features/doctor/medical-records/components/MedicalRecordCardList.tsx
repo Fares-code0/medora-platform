@@ -20,7 +20,9 @@ export interface MedicalRecordCardListProps {
   records: readonly MedicalRecordSummary[];
   onOpenRecord: (record: MedicalRecordSummary) => void;
   loading: boolean;
-  error?: { readonly title?: string; readonly onRetry?: () => void } | undefined;
+  error?:
+    | { readonly title?: string; readonly onRetry?: () => void; readonly error?: unknown }
+    | undefined;
   emptyState: ReactNode;
 }
 
@@ -49,7 +51,7 @@ export function MedicalRecordCardList({
 
   if (error) {
     return (
-      <ErrorState title={error.title ?? "Couldn't load medical records"} onRetry={error.onRetry} />
+      <ErrorState title={error.title ?? "Couldn't load medical records"} onRetry={error.onRetry} error={error.error} />
     );
   }
 
@@ -62,7 +64,8 @@ export function MedicalRecordCardList({
       {records.map((record) => (
         <li key={record.id}>
           <Card padding="compact">
-            <div className="flex items-start justify-between gap-3">
+            {/* At large text the actions take a line of their own, at the end. */}
+            <div className="flex flex-wrap items-start justify-between gap-3 [&>*]:min-w-0 [&>:last-child]:ms-auto">
               <RecordPatientCell record={record} />
               <MedicalRecordRowActions
                 record={record}
@@ -73,7 +76,8 @@ export function MedicalRecordCardList({
               <RecordStatusBadge record={record} />
               <RecordPriorityBadge record={record} />
             </div>
-            <FactGrid className="mt-3">
+            {/* Two columns while the labels fit side by side, one at large text. */}
+            <FactGrid className="mt-3 grid-cols-[repeat(auto-fit,minmax(max(6.25rem,calc(50%-1rem)),1fr))]">
               <Fact label="Record">
                 <span className="font-mono">{record.id}</span>
               </Fact>

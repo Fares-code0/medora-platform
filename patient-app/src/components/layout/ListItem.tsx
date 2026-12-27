@@ -49,6 +49,13 @@ export function ListItem({
   const theme = useTheme();
   const t = useT();
 
+  // The separator is the locale's comma: "," in English, "،" in Arabic.
+  const spoken = [subtitle, value].reduce<string>(
+    (label, part) =>
+      part === undefined ? label : t('a11y.listSeparator', { title: label, value: part }),
+    title,
+  );
+
   const body = (
     <View style={[styles.row, { columnGap: theme.space[3], minHeight: theme.minTouchTarget }]}>
       {icon === undefined ? null : (
@@ -67,7 +74,7 @@ export function ListItem({
       </View>
 
       {value === undefined ? null : (
-        <Text variant="bodySm" color={readOnly ? 'textDisabled' : 'textSecondary'}>
+        <Text variant="bodySm" color={readOnly ? 'textTertiary' : 'textSecondary'}>
           {value}
         </Text>
       )}
@@ -82,11 +89,7 @@ export function ListItem({
         testID={testID}
         accessible
         accessibilityRole="text"
-        accessibilityLabel={(() => {
-          // The separator is the locale's comma: "," in English, "،" in Arabic.
-          const spoken = value === undefined ? title : t('a11y.listSeparator', { title, value });
-          return readOnly ? t('a11y.readOnly', { value: spoken }) : spoken;
-        })()}
+        accessibilityLabel={readOnly ? t('a11y.readOnly', { value: spoken }) : spoken}
         style={[styles.container, { paddingVertical: theme.space[2] }]}
       >
         {body}
@@ -99,7 +102,7 @@ export function ListItem({
       testID={testID}
       onPress={onPress}
       {...pressableA11y({
-        label: `${title}${value === undefined ? '' : `, ${value}`}`,
+        label: spoken,
         ...(accessibilityHint === undefined ? {} : { hint: accessibilityHint }),
       })}
       style={({ pressed }) => [

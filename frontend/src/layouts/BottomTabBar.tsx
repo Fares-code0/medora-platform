@@ -31,18 +31,23 @@ export interface BottomTabBarProps {
 
 function tabClasses(active: boolean): string {
   return cn(
-    // min-w-0 lets tabs shrink below their label width on 320px viewports.
     // No inline padding: a fifth of a 360px bar is ~69px, and the label needs
     // all of it (French "d’ensemble" alone is ~65px at the 12px touch size).
+    // min-w-[min-content]: never narrower than its longest word. The tabs are
+    // equal while they all fit; large text first shares the room out by need,
+    // then the bar takes a second row (`flex-wrap`) and no word is split.
     // min-h-12 keeps every target ≥44px tall. justify-start, not center: when
     // one label wraps to two lines the bar grows, and centred content would
     // lift that tab's icon above its neighbours'. Top-aligned, every icon sits
     // at the same py-1.5 offset and the labels hang below it.
-    'relative flex min-h-12 min-w-0 flex-1 flex-col items-center justify-start gap-0.5 rounded-surface px-0 py-1.5',
+    'relative flex min-h-12 min-w-[min-content] flex-1 flex-col items-center justify-start gap-0.5 rounded-surface px-0 py-1.5',
     'text-caption font-medium transition-colors duration-fast ease-out',
     active ? 'text-primary' : 'text-text-tertiary hover:text-text-primary',
   );
 }
+
+/** 20px, up to 28px as the text grows. */
+const TAB_ICON_CLASSES = 'h-[min(1.25rem,28px)] w-[min(1.25rem,28px)]';
 
 /**
  * A label wraps to a second line rather than truncating: "Vue d’ensemble",
@@ -74,7 +79,8 @@ function Tab({
   return (
     <a href={item.path} aria-current={active ? 'page' : undefined} className={tabClasses(active)}>
       <span className="relative">
-        <Icon aria-hidden="true" className="h-5 w-5" strokeWidth={active ? 2 : 1.75} />
+        {/* The icon stops growing first: the room goes to the words. */}
+        <Icon aria-hidden="true" className={TAB_ICON_CLASSES} strokeWidth={active ? 2 : 1.75} />
         {badgeCount > 0 ? (
           <CountBadge
             count={badgeCount}
@@ -113,7 +119,12 @@ export function BottomTabBar({ config, onMore }: BottomTabBarProps) {
     >
       <nav
         aria-label={t('shell.primary')}
-        className="medora-glass-frame flex items-stretch gap-0.5 px-0 py-1"
+        className={cn(
+          'medora-glass-frame flex flex-wrap items-stretch gap-0.5 px-0 py-1',
+          // 2px at normal text. Large text needs clear space between the words,
+          // as far as the phone has it to give.
+          'gap-x-[max(0.125rem,min((1rem-16px)*0.75,(100vw-330px)*0.4))]',
+        )}
       >
         {items.map((item) => (
           <Tab
@@ -125,7 +136,7 @@ export function BottomTabBar({ config, onMore }: BottomTabBarProps) {
           />
         ))}
         <button type="button" onClick={onMore} className={tabClasses(false)}>
-          <Menu aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
+          <Menu aria-hidden="true" className={TAB_ICON_CLASSES} strokeWidth={1.75} />
           <span className={TAB_LABEL_CLASSES}>{t('shell.more')}</span>
         </button>
       </nav>

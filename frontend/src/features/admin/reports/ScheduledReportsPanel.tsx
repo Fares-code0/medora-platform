@@ -116,7 +116,7 @@ function ScheduleRow({
 
   return (
     <li className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0">
-      <div className="flex min-w-[200px] flex-1 flex-col gap-1">
+      <div className="flex min-w-[min(100%,200px)] flex-1 flex-col gap-1 break-words">
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-body font-medium text-text-primary">{schedule.name}</span>
           {schedule.paused ? (

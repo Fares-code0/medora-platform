@@ -19,7 +19,7 @@ import { useModalDialog } from './internal/useModalDialog';
  *
  * Two variants:
  * - `edge` (default) is attached to the viewport's end edge and slides over
- *   600ms (`--duration-panel`).
+ *   300ms (`--duration-panel`).
  * - `floating` stands off the viewport by 12px (16px from sm) on the end,
  *   top and bottom, with every corner rounded, on a translucent blurred
  *   surface drawn from the theme's own overlay colour. It does not slide: it
@@ -117,7 +117,7 @@ export function Drawer({
             )}
           >
             <div className="flex items-start justify-between gap-4 border-b border-border p-6">
-              <h2 id={titleId} className="text-h4 font-semibold text-text-primary">
+              <h2 id={titleId} className="text-h3 font-semibold text-text-primary">
                 {title}
               </h2>
               <button

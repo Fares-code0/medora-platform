@@ -57,14 +57,15 @@ export function Alert({
   return (
     <div
       role={variant === 'error' || variant === 'warning' ? 'alert' : 'status'}
-      className={cn('flex items-start gap-3 rounded-surface border p-4', container, className)}
+      className={cn('flex flex-wrap items-start gap-3 rounded-surface border p-4', container, className)}
     >
       <Icon
         aria-hidden="true"
         className={cn('mt-0.5 h-5 w-5 shrink-0', heading)}
         strokeWidth={1.75}
       />
-      <div className="min-w-0 flex-1">
+      {/* Under the icon, at large text, before a word is cut. */}
+      <div className="min-w-0 flex-1 basis-[min-content]">
         <p className={cn('text-body-sm font-semibold', heading)}>{title}</p>
         {children !== undefined ? (
           <div className="mt-1 text-body-sm text-text-secondary">{children}</div>

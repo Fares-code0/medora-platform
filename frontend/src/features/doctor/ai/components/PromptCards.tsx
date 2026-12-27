@@ -52,7 +52,7 @@ export function PromptCards({
             <button
               type="button"
               onClick={() => onUse(prompt)}
-              className="flex w-full flex-col items-start gap-2 rounded-surface pe-8 text-start"
+              className="flex w-full flex-col items-start gap-2 rounded-surface pe-[clamp(0rem,calc((100vw-10rem)/4),2rem)] text-start"
             >
               <span
                 aria-hidden="true"

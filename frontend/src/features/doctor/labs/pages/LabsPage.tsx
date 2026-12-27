@@ -101,7 +101,7 @@ export function LabsPage() {
   const filtersDrawer = useDisclosure();
 
   const list = useLabListState();
-  const { data, isPending, isError, isFetching, refetch } = useLabTestsQuery();
+  const { data, isPending, isError, error, isFetching, refetch } = useLabTestsQuery();
   const actions = useLabReviewActions();
 
   const {
@@ -242,7 +242,7 @@ export function LabsPage() {
   );
 
   const tableError = isError
-    ? { title: "Couldn't load laboratory tests", onRetry: () => void refetch() }
+    ? { title: "Couldn't load laboratory tests", onRetry: () => void refetch(), error }
     : undefined;
 
   return (

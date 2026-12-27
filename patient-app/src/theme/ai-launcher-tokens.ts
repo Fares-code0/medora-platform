@@ -88,3 +88,22 @@ export const AI_LAUNCHER_MARK = {
   /** `.medora-ai-launcher .mal-float` is 22px wide (navbar disc). */
   discMarkSize: 22,
 } as const;
+
+/**
+ * The launcher's light, for the few other places that carry the brand: the
+ * logo, the primary button and the selected tab. Nothing new is mixed here.
+ * The colour is the launcher's own glow, `rgba(90, 166, 234, …)`, at the
+ * strengths it already uses (0.45 on the sphere, 0.32 on the disc).
+ *
+ * Not for cards, rows or anything clinical: a glow on everything points at
+ * nothing, and an emergency control must never look like a brand one.
+ */
+export const BRAND_GLOW = {
+  /**
+   * The logo's halo. A gradient behind the mark and not a `drop-shadow` on
+   * it: React Native's iOS renderer ignores that filter.
+   */
+  halo: 'radial-gradient(circle at 50% 50%, rgba(90, 166, 234, 0.45) 0%, rgba(90, 166, 234, 0.32) 28%, rgba(90, 166, 234, 0) 70%)',
+  /** The disc's outer glow alone, for a surface that keeps its own fill. */
+  soft: '0px 0px 10px rgba(90, 166, 234, 0.32)',
+} as const;

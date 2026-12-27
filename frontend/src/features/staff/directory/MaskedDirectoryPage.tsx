@@ -166,7 +166,7 @@ export function MaskedDirectoryPage({
             loading={query.isPending}
             error={
               query.isError
-                ? { title: t('staff.directory.loadFailed'), onRetry: () => void query.refetch() }
+                ? { title: t('staff.directory.loadFailed'), onRetry: () => void query.refetch(), error: query.error }
                 : undefined
             }
             emptyState={

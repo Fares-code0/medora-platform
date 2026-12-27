@@ -3,6 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ThemeProvider } from '@/app/providers/ThemeProvider';
+import { LOCALES } from '@/i18n';
+import { LocaleContext, type LocaleContextValue } from '@/i18n/locale-context';
 
 import { ThemeSwitch } from './ThemeSwitch';
 
@@ -157,5 +159,46 @@ describe('ThemeSwitch', () => {
     const group = screen.getByRole('radiogroup', { name: 'Theme' });
     expect(group).toHaveAttribute('aria-orientation', 'vertical');
     expect(group).toHaveClass('flex-col');
+  });
+});
+
+describe('ThemeSwitch in a right-to-left language', () => {
+  const RTL: LocaleContextValue = {
+    locale: 'ar',
+    dir: 'rtl',
+    setLocale: () => undefined,
+    locales: LOCALES,
+  };
+  const renderRtl = (orientation: 'horizontal' | 'vertical') =>
+    render(
+      <LocaleContext.Provider value={RTL}>
+        <ThemeProvider>
+          <ThemeSwitch orientation={orientation} />
+        </ThemeProvider>
+      </LocaleContext.Provider>,
+    );
+  const halves = () => screen.getAllByRole('radio');
+
+  it('swaps Left and Right with the mirrored pill, and leaves Up and Down alone', async () => {
+    prefersDark(false);
+    renderRtl('horizontal');
+    halves()[0]?.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(isDark()).toBe(false);
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(isDark()).toBe(true);
+    expect(halves()[1]).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(isDark()).toBe(false);
+    await userEvent.keyboard('{ArrowDown}');
+    expect(isDark()).toBe(true);
+  });
+
+  it('does not swap them when the halves are stacked', async () => {
+    prefersDark(false);
+    renderRtl('vertical');
+    halves()[0]?.focus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(isDark()).toBe(true);
   });
 });

@@ -31,7 +31,7 @@ export function Section({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             {title !== undefined ? (
-              <Heading className="text-h5 font-semibold text-text-primary">{title}</Heading>
+              <Heading className="text-h4 font-semibold text-text-primary">{title}</Heading>
             ) : null}
             {caption ? <p className="mt-0.5 text-body-sm text-text-secondary">{caption}</p> : null}
           </div>

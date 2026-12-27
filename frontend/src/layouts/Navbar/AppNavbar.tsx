@@ -95,8 +95,13 @@ export function AppNavbar({ config, elevated, onMenuToggle }: AppNavbarProps) {
               aria-keyshortcuts="Control+B"
               onClick={onMenuToggle}
             />
-            {/* Brand mark on mobile, where the sidebar is hidden behind the drawer. */}
-            <Logo size="sm" className="md:hidden" />
+            {/* Brand mark on mobile, where the sidebar is hidden behind the
+                drawer. All of it or none: once large text needs its room
+                (a bar under 15.5rem) it gives way, not lies under the search
+                button. */}
+            <span className="flex max-w-[calc((100vw-15.5rem)*999)] shrink-0 overflow-hidden md:hidden">
+              <Logo size="sm" />
+            </span>
             <AppBreadcrumb className="hidden md:block" />
           </>
         }

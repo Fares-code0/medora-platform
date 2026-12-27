@@ -16,7 +16,7 @@ import { useSearchParams } from 'react-router-dom';
 
 import { useAuth, useCan, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
-import { ExportButton, StatisticCard, StatusBadge } from '@/components/patterns';
+import { ExportButton, StatisticCard, StatusBadge, TILE_GRID_CLASS } from '@/components/patterns';
 import {
   Badge,
   Button,
@@ -836,7 +836,7 @@ export function AppointmentOversightSection({ hospital }: { hospital?: HospitalO
 /** The four headline numbers above the table. */
 function SummaryStrip({ summary }: { summary: OversightSummary }) {
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <div className={`${TILE_GRID_CLASS} gap-4`}>
       <StatisticCard
         layout="stacked"
         size="lg"

@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useId, useState } from 'react';
-import type { CSSProperties } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { AnimationEvent, CSSProperties } from 'react';
 
 import { MEDORA_INTRO_TIMING, markMedoraIntroPlayed, prefersReducedMotion } from './intro-session';
 import {
@@ -27,7 +27,10 @@ export interface MedoraIntroProps {
   onReveal?: () => void;
   /** Fires once the overlay has finished leaving. */
   onFinish?: () => void;
-  /** Let a tap or a key press cut the sequence short. Defaults to true. */
+  /**
+   * Let a tap or a key press cut the sequence short. Defaults to true. Only
+   * until the exit starts: from then on input belongs to the page.
+   */
   allowSkip?: boolean;
 }
 
@@ -49,14 +52,31 @@ export function MedoraIntro({ onReveal, onFinish, allowSkip = true }: MedoraIntr
   const [skipping, setSkipping] = useState(false);
   const [gone, setGone] = useState(false);
 
-  const skip = useCallback(() => setSkipping(true), []);
+  /**
+   * The overlay has started its own exit, so there is nothing left to skip.
+   * Skipping here would restart the fade from full opacity over a page the
+   * reader is already using, and swallow the press that did it. Set by
+   * whichever clock gets there first: the CSS animation or the reveal timer.
+   */
+  const leaving = useRef(false);
+
+  const skip = useCallback(() => {
+    if (!leaving.current) setSkipping(true);
+  }, []);
+
+  const onAnimationStart = (event: AnimationEvent<HTMLDivElement>) => {
+    if (event.animationName === 'mi-exit') leaving.current = true;
+  };
 
   // Normal run: reveal the app, then unmount.
   useEffect(() => {
     if (skipping) return;
     const timing = prefersReducedMotion() ? MEDORA_INTRO_TIMING.reduced : MEDORA_INTRO_TIMING.full;
 
-    const revealTimer = window.setTimeout(() => onReveal?.(), timing.reveal);
+    const revealTimer = window.setTimeout(() => {
+      leaving.current = true;
+      onReveal?.();
+    }, timing.reveal);
     const finishTimer = window.setTimeout(() => {
       markMedoraIntroPlayed();
       setGone(true);
@@ -95,7 +115,12 @@ export function MedoraIntro({ onReveal, onFinish, allowSkip = true }: MedoraIntr
   if (gone) return null;
 
   return (
-    <div className="medora-intro" data-skipping={skipping || undefined} aria-hidden="true">
+    <div
+      className="medora-intro"
+      data-skipping={skipping || undefined}
+      aria-hidden="true"
+      onAnimationStart={onAnimationStart}
+    >
       <svg
         className="medora-intro__logo"
         viewBox={MEDORA_LOCKUP_VIEWBOX}

@@ -12,6 +12,7 @@ export { Heatmap, type HeatmapProps } from './Heatmap';
 export { DistributionBars, type DistributionBarsProps } from './DistributionBars';
 export { ChartLegend, type ChartLegendProps, type LegendItem } from './ChartLegend';
 export { TONE_CLASSES, BG_SOLID, ORDERED_TONES, toneAt, type ToneClasses } from './palette';
+export { CHART_FRAME_CLASS } from './useChartSize';
 export type {
   AnalyticsTone,
   ChartTone,

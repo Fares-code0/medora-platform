@@ -337,8 +337,8 @@ export function ThreadScreen({ route }: Props) {
 
         {readOnly ? null : (
           <View style={[styles.row, { columnGap: theme.space[1] }]}>
-            <Icon name="paperclip" size={12} color="textDisabled" />
-            <Text variant="caption" color="textDisabled">
+            <Icon name="paperclip" size={12} color="textTertiary" />
+            <Text variant="caption" color="textTertiary">
               {t('thread.attachments')}
             </Text>
           </View>

@@ -135,6 +135,11 @@ describe('the hospital filter reaches the search', () => {
       </NavigationContainer>,
     );
 
+    const filters = view.getByTestId('discover-filters');
+    expect(view.queryByTestId('discover-hospital-filter')).toBeNull();
+    expect(filters.props.accessibilityState.expanded).toBe(false);
+    fireEvent.press(filters);
+    expect(view.getByTestId('discover-filters').props.accessibilityState.expanded).toBe(true);
     await act(async () => {
       fireEvent.press(await view.findByTestId('discover-hospital-HOS-1'));
     });

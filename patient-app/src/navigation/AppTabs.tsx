@@ -8,6 +8,7 @@ import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { OfflineBanner } from '@/components';
+import { useToastClearance } from '@/components/feedback/Toast';
 import {
   ScreenBottomClearanceContext,
   useKeyboardVisible,
@@ -339,6 +340,7 @@ export function AppTabs() {
     keyboardVisible || isTabBarHidden(focusedScreen)
       ? 0
       : Math.max(tabBarFootprint - insets.bottom, 0) + (fabVisible ? ASSISTANT_FAB_CLEARANCE : 0);
+  useToastClearance(bottomClearance);
   const openAssistant = useCallback(() => {
     // `pop` re-aims an AiChat already in the Home stack (dropping History
     // above it) instead of pushing a second one; `initial: false` keeps the

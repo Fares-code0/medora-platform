@@ -1,9 +1,10 @@
 import { Activity } from 'lucide-react';
 
-import { LineAreaChart, type NamedSeries } from '@/components/charts';
+import { CHART_FRAME_CLASS, LineAreaChart, type NamedSeries } from '@/components/charts';
 import { Skeleton } from '@/components/feedback';
 import { Button } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
+import { cn } from '@/utils/cn';
 
 import { AsyncSection, Panel } from '../components/primitives';
 
@@ -52,7 +53,7 @@ export function PlatformActivityChart({
       icon={Activity}
       tone="primary"
       action={
-        <div className="flex items-center gap-1">
+        <div className="flex flex-wrap items-center gap-1">
           {RANGES.map((option) => (
             <Button
               key={option.key}
@@ -83,15 +84,14 @@ export function PlatformActivityChart({
 
 /**
  * The default envelope skeleton is roughly half this chart's height, so the
- * panel body grows when the series land. `LineAreaChart` is a fixed-viewBox
- * SVG sized `h-auto w-full`, which makes its rendered height the body width
- * times 260/640 — reproducing that ratio here, plus the legend row it draws
+ * panel body grows when the series land. The chart's own
+ * frame classes give the placeholder the chart's height at any width; with the legend row it draws
  * underneath, keeps the body the same height before and after.
  */
 function ChartSkeleton() {
   return (
     <div>
-      <Skeleton className="aspect-[640/260] w-full rounded-surface" />
+      <Skeleton className={cn(CHART_FRAME_CLASS, 'rounded-surface')} />
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5">
         {['users', 'appointments', 'messages'].map((name) => (
           <Skeleton key={name} className="h-5 w-32 rounded-surface" />

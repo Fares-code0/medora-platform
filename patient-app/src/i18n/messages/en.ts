@@ -152,6 +152,7 @@ export const en = {
   // A read-only row, as a screen reader announces it.
   'a11y.readOnly': '{value}, read only',
   'a11y.listSeparator': '{title}, {value}',
+  'a11y.required': '{label}, required',
   'a11y.password.show': 'Show password',
   'a11y.password.hide': 'Hide password',
   // Announced when a "Show more" brings a page in. Nothing moves focus
@@ -675,6 +676,9 @@ export const en = {
   'discover.search.hint': 'Searching happens online, so results stay current.',
   'discover.specialty.all': 'All',
   'discover.specialty.label': 'Specialty',
+  'discover.filters': 'Filters',
+  'discover.filters.active': 'Filters ({count})',
+  'discover.filters.hint': 'Shows or hides the department and hospital filters',
   'discover.department.label': 'Department',
   'discover.department.all': 'Any department',
   'discover.department.error': 'Could not load departments.',
@@ -682,10 +686,8 @@ export const en = {
   'discover.hospital.label': 'Hospital',
   'discover.hospital.all': 'Any hospital',
   'discover.hospitalsCard.title': 'Hospitals',
-  'discover.hospitalsCard.subtitle': 'Where you can be seen, and who works there',
   'discover.hospitalsCard.hint': 'Opens the list of hospitals',
   'discover.compareCard.title': 'Compare hospitals',
-  'discover.compareCard.subtitle': 'Next free appointment, insurance and distance, side by side',
   'discover.compareCard.hint': 'Opens the hospital comparison',
   'discover.recent': 'Recently viewed',
   'discover.doctors': 'Doctors',

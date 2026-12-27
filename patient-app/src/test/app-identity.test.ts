@@ -39,7 +39,11 @@ interface ExpoConfig {
     readonly android?: {
       package?: string;
       allowBackup?: boolean;
-      adaptiveIcon?: { foregroundImage?: string; backgroundColor?: string };
+      adaptiveIcon?: {
+        foregroundImage?: string;
+        backgroundImage?: string;
+        backgroundColor?: string;
+      };
     };
   };
 }
@@ -82,19 +86,23 @@ function readPng(relative: string) {
   };
 }
 
-describe('the three images exist and are the ones app.json names', () => {
+describe('the images exist and are the ones app.json names', () => {
   it('declares an icon, an adaptive foreground and a splash mark', () => {
     // A missing declaration is how an Expo build silently ships the
     // default blank icon.
     expect(app.expo.icon).toBe('./assets/icon.png');
     expect(app.expo.android?.adaptiveIcon?.foregroundImage).toBe('./assets/adaptive-icon.png');
-    expect(splashOptions?.image).toBe('./assets/splash.png');
+    expect(app.expo.android?.adaptiveIcon?.backgroundImage).toBe(
+      './assets/adaptive-background.png',
+    );
+    expect(splashOptions?.image).toBe('./assets/splash-lit.png');
   });
 
   it.each([
     ['./assets/icon.png'],
     ['./assets/adaptive-icon.png'],
-    ['./assets/splash.png'],
+    ['./assets/adaptive-background.png'],
+    ['./assets/splash-lit.png'],
   ])('%s is a real PNG, 1024 square', (declared) => {
     const png = readPng(declared);
 
@@ -128,7 +136,7 @@ describe('what the stores refuse', () => {
 
 describe('branding is consistent across the two platforms', () => {
   it('paints both the splash and the adaptive background in the brand colour', () => {
-    // `#2c5282` is `--color-primary` in `frontend/src/styles/tokens.css`,
+    // `#1268ad` is `--color-primary` in `frontend/src/styles/tokens.css`,
     // ported into `theme/tokens.ts` by C-01. Hard-coding it in app.json
     // is unavoidable — a manifest cannot import a token — so this is
     // what stops the two drifting apart.

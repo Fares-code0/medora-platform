@@ -25,13 +25,13 @@ export const motionTokens = {
      * on fast/base.
      */
     /** Small popovers, tooltips, the collapsed rail's flyout. */
-    popover: 0.25,
+    popover: 0.2,
     /** Dropdown, select and context menus; the navbar search panel. */
-    menu: 0.35,
+    menu: 0.25,
     /** Drawers, side panels and modals. */
-    panel: 0.6,
+    panel: 0.3,
     /** Sidebar groups and the floating dashboard customize panel. */
-    expand: 0.7,
+    expand: 0.3,
   },
   /** Per-item entrance delay, in seconds. */
   stagger: 0.05,
@@ -44,7 +44,7 @@ export const EASE_OUT: [number, number, number, number] = [0, 0, 0.2, 1];
 
 /**
  * Emphasized easing for the interaction scale: leaves quickly and settles
- * over a long tail, so a 700ms panel still answers the click at once.
+ * over a long tail, so a panel answers the click at once.
  * Mirrors `--ease-emphasized`.
  */
 export const EASE_EMPHASIZED: [number, number, number, number] = [0.22, 1, 0.36, 1];
