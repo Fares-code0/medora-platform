@@ -3,7 +3,8 @@
  *
  * The web form always sends the chosen strength as the dose. The API stored
  * and signed any other text ("xyz", "20 capsules") without a warning. These
- * tests hold the server to what the form sends, on create, sign and renew.
+ * tests hold a new prescription to what the form sends. One that exists already
+ * is left as it is (owner decision 2026-12-28).
  *
  * This is not a dose limit: no number here is a clinical maximum. What still
  * needs a clinical decision is pinned in the last block.
@@ -160,43 +161,30 @@ describe('creating a prescription', () => {
   });
 });
 
-describe('a prescription stored before the rule', () => {
-  it('cannot be signed, stays a draft, and signs once the dose is its strength', async () => {
+describe('a prescription stored before the rule keeps working', () => {
+  it('a draft is signed as before, with its text unchanged', async () => {
     const { id } = dataOf<{ id: string }>(await create(drug('Amoxil')));
-    const strength = drug('Amoxil').strengths[0]?.strength ?? '';
-    await makeLegacy(id, '20 capsules');
+    await makeLegacy(id, '1 capsule');
 
-    const refused = await post(`${PRESCRIPTIONS}/${id}/sign`);
-    expect(refused.status).toBe(422);
-    expect(errorBody(refused).fieldErrors?.['dosage']?.[0]).toMatch(REFUSAL);
+    expect((await post(`${PRESCRIPTIONS}/${id}/sign`)).status).toBe(200);
     expect(
       await harness.prisma.prescription.findUniqueOrThrow({
         where: { publicId: id },
-        select: { status: true, signedAt: true },
+        select: { status: true, dosage: true },
       }),
-    ).toEqual({ status: 'DRAFT', signedAt: null });
-
-    await makeLegacy(id, strength);
-    expect((await post(`${PRESCRIPTIONS}/${id}/sign`)).status).toBe(200);
+    ).toEqual({ status: 'ACTIVE', dosage: '1 capsule' });
   });
 
-  it('cannot be renewed, and stays readable as it was written', async () => {
+  it('a signed one is renewed as before, as a draft with its text unchanged', async () => {
     const { id } = dataOf<{ id: string }>(await create(drug('Glucophage')));
     expect((await post(`${PRESCRIPTIONS}/${id}/sign`)).status).toBe(200);
-    await makeLegacy(id, 'xyz');
+    await makeLegacy(id, '1 tablet');
 
-    const before = await stored();
-    const refused = await post(`${PRESCRIPTIONS}/${id}/renew`);
-    expect(refused.status).toBe(422);
-    expect(errorBody(refused).fieldErrors?.['dosage']?.[0]).toMatch(REFUSAL);
-    expect(await stored()).toBe(before);
-
-    const read = await request(harness.server)
-      .get(`${PRESCRIPTIONS}/${id}`)
-      .set('Authorization', `Bearer ${token}`);
-    expect(dataOf<{ status: string; dosage: string }>(read)).toMatchObject({
-      status: 'active',
-      dosage: 'xyz',
+    const renewed = await post(`${PRESCRIPTIONS}/${id}/renew`);
+    expect(renewed.status, JSON.stringify(renewed.body)).toBe(201);
+    expect(dataOf<{ status: string; dosage: string }>(renewed)).toMatchObject({
+      status: 'draft',
+      dosage: '1 tablet',
     });
   });
 });

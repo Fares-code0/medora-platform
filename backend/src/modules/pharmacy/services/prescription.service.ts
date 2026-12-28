@@ -311,7 +311,6 @@ export class PrescriptionService {
     await this.scope.assertCanReach(principalOf(user), current.patient.publicId);
     // Again here: a draft may be older than this rule or than today's catalogue.
     await this.assertFrequencyOf(current);
-    assertDoseIsStrength(current.dosage, current.strength);
 
     const actorName = await this.actorName(user);
     const signedAt = new Date();
@@ -674,9 +673,8 @@ export class PrescriptionService {
       );
     }
 
-    // A renewal copies the dose and the frequency and cannot change them.
+    // A renewal copies the frequency and cannot change it.
     await this.assertFrequencyOf(source);
-    assertDoseIsStrength(source.dosage, source.strength);
 
     const durationDays = input.durationDays ?? source.durationDays;
     const startDate = input.startDate ?? new Date();
@@ -925,6 +923,10 @@ function assertListedFrequency(frequency: string, listed: readonly string[]): vo
  * The dose is the strength that was chosen: what the web form always sends
  * (`http-prescription-service.ts`), and until #483 any text here was signed.
  * It says nothing about whether the dose is safe; see `NOT_CHECKED`.
+ *
+ * Only for a prescription being written (owner decision 2026-12-28): one that
+ * exists already is signed and renewed as before, whatever its dose says.
+ * `prisma/ops/prescription-text-inventory.sql` counts those.
  */
 function assertDoseIsStrength(dosage: string, strength: string): void {
   if (dosage === strength) return;
