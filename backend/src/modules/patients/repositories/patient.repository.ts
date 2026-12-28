@@ -29,7 +29,7 @@
 
 import { Injectable } from '@nestjs/common';
 
-import { Prisma } from '../../../generated/prisma/client';
+import type { Prisma } from '../../../generated/prisma/client';
 import type {
   AlertSeverity,
   AllergySeverity,
@@ -871,9 +871,9 @@ export class PatientRepository {
 
   /**
    * The masked directory's filter: the hospital, and one search term. A term
-   * matches a **whole** name, phone number or MRN, or any part of the `PT-…`
-   * handle, which every row shows. Nothing else in `criteria` applies here
-   * (`PatientService` refuses it).
+   * is any part of the `PT-…` handle, which every row shows, or a **whole**
+   * name. Nothing else in `criteria` applies here, and a phone number or an
+   * MRN is not a search term (`PatientService` refuses both).
    */
   private async directoryWhere(
     { q, scope }: PatientListCriteria,
@@ -882,34 +882,27 @@ export class PatientRepository {
     const where: Prisma.PatientWhereInput = { hospitalMedicalRecords: { some: { hospitalId } } };
     if (q === undefined) return where;
 
-    const resolved = scope ?? detectScope(q);
-    if (resolved === 'id') return { ...where, publicId: { contains: q, mode: 'insensitive' } };
-    return { ...where, id: { in: await this.wholeMatches(resolved, q, hospitalId) } };
+    switch (scope ?? detectScope(q)) {
+      case 'id':
+        return { ...where, publicId: { contains: q, mode: 'insensitive' } };
+      case 'name':
+        return { ...where, id: { in: await this.namedExactly(q, hospitalId) } };
+      default:
+        return { ...where, id: { in: [] } };
+    }
   }
 
   /**
-   * Ids of the hospital's patients whose identifier equals the term: letter
-   * case is ignored, and a phone number is compared by its digits. SQL rather than
-   * Prisma's `equals` + `mode: 'insensitive'`, which compiles to `ILIKE` and
-   * would read `%` and `_` in the term as wildcards.
+   * Ids of the hospital's patients whose whole name is the term, in any letter
+   * case. SQL rather than Prisma's `equals` + `mode: 'insensitive'`, which
+   * compiles to `ILIKE` and would read `%` and `_` in the term as wildcards.
    */
-  private async wholeMatches(
-    scope: 'name' | 'phone' | 'mrn',
-    q: string,
-    hospitalId: string,
-  ): Promise<string[]> {
-    const digits = q.replace(/\D/g, '');
-    if (scope === 'phone' && digits === '') return [];
-    const matches = {
-      name: Prisma.sql`lower(p.full_name) = lower(${q})`,
-      phone: Prisma.sql`regexp_replace(p.phone, '[^0-9]', '', 'g') = ${digits}`,
-      mrn: Prisma.sql`lower(p.mrn) = lower(${q})`,
-    }[scope];
+  private async namedExactly(name: string, hospitalId: string): Promise<string[]> {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT p.id
         FROM patients p
         JOIN hospital_medical_records r ON r.patient_id = p.id AND r.hospital_id = ${hospitalId}::uuid
-       WHERE p.deleted_at IS NULL AND ${matches}`;
+       WHERE p.deleted_at IS NULL AND lower(p.full_name) = lower(${name})`;
     return rows.map((row) => row.id);
   }
 
@@ -1041,7 +1034,7 @@ function searchWhere(
  * Anything left is a name, which is the safe default — a name search
  * over a phone number returns nothing rather than something wrong.
  */
-function detectScope(q: string): NonNullable<PatientListCriteria['scope']> {
+export function detectScope(q: string): NonNullable<PatientListCriteria['scope']> {
   const trimmed = q.trim();
 
   if (/^pt-/i.test(trimmed)) return 'id';

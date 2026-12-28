@@ -27,8 +27,9 @@ import {
  * not who the patient is. Opening a chart is not offered: charts are reached
  * through a care relationship, which no staff role has.
  *
- * The server matches a whole name, phone number or MRN, so a search is sent
- * when the user asks for it, not while they type.
+ * The server matches a Patient ID or a whole name, so a search is sent when
+ * the user asks for it, not while they type. A phone number or an MRN is
+ * refused, and the page says so instead of showing an empty result.
  */
 
 const show = (value: string | null) => value ?? '—';
@@ -113,6 +114,7 @@ export function MaskedDirectoryPage({
   // only where the account's hospital or standing can change meanwhile.
   const refused = isApiError(query.error) && query.error.kind === 'forbidden';
   const canChange = contextRefusalOf(query.error) !== undefined;
+  const unsupported = isApiError(query.error) && query.error.code === 'directory_search_not_allowed';
 
   return (
     <PageContainer width="2xl">
@@ -163,7 +165,12 @@ export function MaskedDirectoryPage({
           </p>
         )}
 
-        {refused ? (
+        {unsupported ? (
+          <EmptyState
+            title={t('staff.directory.unsupported.title')}
+            description={t('staff.directory.unsupported.body')}
+          />
+        ) : refused ? (
           <ErrorState
             error={query.error}
             {...(canChange
@@ -199,7 +206,7 @@ export function MaskedDirectoryPage({
         />
         )}
 
-        {query.data !== undefined && query.data.totalItems > DIRECTORY_PAGE_SIZE ? (
+        {!unsupported && query.data !== undefined && query.data.totalItems > DIRECTORY_PAGE_SIZE ? (
           <Pagination
             page={query.data.page}
             pageSize={DIRECTORY_PAGE_SIZE}

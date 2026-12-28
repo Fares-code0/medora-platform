@@ -100,6 +100,7 @@ import type {
   UpdatePatientInput,
 } from '../dto/patient.schema';
 import {
+  detectScope,
   PatientRepository,
   type AlertRow,
   type AllergyRow,
@@ -140,7 +141,7 @@ export class PatientService {
    * gets the masked view rather than everyone's chart.
    *
    * The masked directory takes a search term and paging only
-   * (`assertDirectoryQuery`), and its search matches whole identifiers.
+   * (`assertDirectoryQuery`), and is searched by Patient ID or whole name.
    */
   async list(
     user: AuthenticatedUser,
@@ -930,9 +931,19 @@ function criteriaFor(
  *
  * Every other filter and order selects on a value the masked row does not
  * show. It is refused rather than ignored, so a client never takes an
- * unfiltered list for a filtered one.
+ * unfiltered list for a filtered one. A phone number or an MRN is refused for
+ * the same reason: "no match" would read as "not registered".
  */
 function assertDirectoryQuery(query: PatientExportQuery): void {
+  const searched = query.scope ?? (query.q === undefined ? undefined : detectScope(query.q));
+  if (searched === 'phone' || searched === 'mrn') {
+    throw AppException.validation(
+      { [query.scope === undefined ? 'q' : 'scope']: ['Search by Patient ID or full name'] },
+      'The patient directory is searched by Patient ID or full name',
+      'directory_search_not_allowed',
+    );
+  }
+
   const refused = [
     ...FILTERS_BEYOND_DIRECTORY.filter((name) => query[name] !== undefined),
     ...(query.sort === 'name:asc' ? [] : ['sort']),

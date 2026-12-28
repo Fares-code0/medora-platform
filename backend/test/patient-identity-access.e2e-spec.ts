@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { maskName } from '../src/shared/phi';
 import {
   type AuthHarness,
   createAuthHarness,
@@ -154,9 +155,7 @@ describe('the masked patient directory', () => {
 
     it.each([
       ['a whole name, in any letter case', NAME.toUpperCase()],
-      ['a whole MRN', MRN],
-      ['a whole phone number', PHONE],
-      ['a phone number written without spaces', '+201007339152'],
+      ['its Patient ID, in any letter case', `pt-t${TAG}0`],
     ])('finds a patient by %s, at its own hospital only', async (_label, q) => {
       expect(await idsOf(role, { q })).toEqual([here.publicId]);
       const csv = await csvOf(role, { q });
@@ -165,27 +164,51 @@ describe('the masked patient directory', () => {
       expectNoClearIdentity(csv);
     });
 
+    it.each(['Zephyrine', 'Quillfeathe', 'Z', 'Zephyrine%', '%', 'Zephyrine_Quillfeather', '6455', '733', '0100'])(
+      'does not match part of an identifier: %s',
+      async (q) => {
+        for (const query of [{ q }, { q, scope: 'name' }]) {
+          expect(await idsOf(role, query)).toEqual([]);
+          expect(await csvOf(role, query)).not.toContain(here.publicId);
+        }
+      },
+    );
+
     it.each([
-      ['name', 'Zephyrine'],
-      ['name', 'Quillfeathe'],
-      ['name', 'Z'],
-      ['name', 'Zephyrine%'],
-      ['name', '%'],
-      ['name', 'Zephyrine_Quillfeather'],
-      ['mrn', '918273-645'],
-      ['mrn', '18273-6455'],
-      ['mrn', '6455'],
-      ['mrn', '918273_6455'],
-      ['mrn', '%'],
-      ['phone', '733'],
-      ['phone', '1007339'],
-      ['phone', '%'],
-      ['phone', 'none'],
-    ])('does not match part of a %s: %s', async (scope, q) => {
-      expect(await idsOf(role, { q, scope })).toEqual([]);
-      expect(await csvOf(role, { q, scope })).not.toContain(here.publicId);
-      // The scope the server detects by itself answers the same.
-      if (q.length > 1) expect(await idsOf(role, { q })).toEqual([]);
+      ['q', { q: MRN }],
+      ['q', { q: '918273-645' }],
+      ['q', { q: PHONE }],
+      ['q', { q: '+201007339152' }],
+      ['q', { q: '1007339' }],
+      ['scope', { q: MRN, scope: 'mrn' }],
+      ['scope', { q: '%', scope: 'mrn' }],
+      ['scope', { q: PHONE, scope: 'phone' }],
+      ['scope', { q: '733', scope: 'phone' }],
+      ['scope', { q: NAME, scope: 'phone' }],
+      ['scope', { scope: 'mrn' }],
+    ])('refuses a phone number or an MRN as the term, on the list and the export: %s %o', async (field, query) => {
+      for (const response of [await list(role, query), await exported(role, query)]) {
+        expect(response.status, response.text).toBe(422);
+        expect(errorBody(response).code).toBe('directory_search_not_allowed');
+        expect(Object.keys(errorBody(response).fieldErrors ?? {})).toEqual([field]);
+        expect(response.text).not.toContain(here.publicId);
+      }
+    });
+
+    it('answers a phone number or an MRN that exists exactly as one that does not', async () => {
+      for (const [real, unknown] of [
+        [MRN, '000000-0000'],
+        [PHONE, '+20 100 000 0000'],
+      ] as const) {
+        const [one, other] = [await list(role, { q: real }), await list(role, { q: unknown })];
+        expect(one.status).toBe(other.status);
+        expect(one.body).toEqual(other.body);
+      }
+    });
+
+    // A name scope searches names only: identifiers typed under it match nobody.
+    it.each([MRN, PHONE])('matches nobody for %s under the name scope', async (q) => {
+      expect(await idsOf(role, { q, scope: 'name' })).toEqual([]);
     });
 
     it.each([
@@ -251,6 +274,8 @@ describe('a treating doctor’s own list', () => {
     { q: 'Zephyrine' },
     { q: 'quillf' },
     { q: '733 9152', scope: 'phone' },
+    { q: PHONE },
+    { q: MRN },
     { q: '918273-64' },
     { q: `PT-T${TAG}0` },
     { gender: 'female' },
@@ -272,6 +297,94 @@ describe('a treating doctor’s own list', () => {
   });
 });
 
+
+describe('the queue and the waiting room', () => {
+  const PERSON = 'Marisol Tanglewood';
+  const REASON = 'pia-visit-reason';
+  const QUEUE_KEYS = [
+    'delayed', 'enqueuedAt', 'estimatedMinutes', 'id', 'patientMrn', 'patientName',
+    'priority', 'reason', 'roomId', 'ticket', 'waitingMinutes',
+  ];
+  const WAITING_KEYS = [
+    'appointmentId', 'appointmentTime', 'area', 'checkedInAt', 'id', 'patientMrn', 'patientName',
+    'status', 'waitingMinutes',
+  ];
+  const ids: Record<'/queue' | '/waiting-room', string> = { '/queue': '', '/waiting-room': '' };
+  const PATHS = ['/queue', '/waiting-room'] as const;
+
+  const read = (who: string, path: string) =>
+    request(harness.server).get(`${API}/administration${path}`).set(as(tokens[who]!));
+  const act = (who: string, path: string) =>
+    request(harness.server).post(`${API}/administration${path}`).set(as(tokens[who]!)).send({});
+
+  beforeAll(async () => {
+    const row = { hospitalId: hospitalA, patientId: here.id, patientName: PERSON };
+    ids['/queue'] = (
+      await harness.prisma.db.queueEntry.create({
+        data: { ...row, ticket: 'PIA-001', reason: REASON, estimatedMinutes: 10 },
+        select: { id: true },
+      })
+    ).id;
+    ids['/waiting-room'] = (
+      await harness.prisma.db.waitingRoomEntry.create({ data: { ...row, area: 'Main' }, select: { id: true } })
+    ).id;
+  });
+
+  afterAll(async () => {
+    await harness.prisma.db.queueEntry.deleteMany({ where: { patientId: here.id } });
+    await harness.prisma.db.waitingRoomEntry.deleteMany({ where: { patientId: here.id } });
+  });
+
+  const rowOf = async (who: string, path: (typeof PATHS)[number]) => {
+    const response = await read(who, path);
+    expect(response.status, response.text).toBe(200);
+    // Neither list carries a phone number, an MRN or the visit reason.
+    for (const hidden of [PHONE, '9152', MRN, REASON, here.publicId]) expect(response.text).not.toContain(hidden);
+    return dataOf<Record<string, unknown>[]>(response).find((row) => row['id'] === ids[path]);
+  };
+
+  it.each(PATHS)('%s names the patient to reception and masks the name for the Hospital Admin', async (path) => {
+    const keys = path === '/queue' ? QUEUE_KEYS : WAITING_KEYS;
+    const desk = await rowOf('reception', path);
+    expect(Object.keys(desk!).sort()).toEqual(keys);
+    expect(desk!['patientName']).toBe(PERSON);
+
+    const admin = await rowOf('hospitalAdmin', path);
+    expect(Object.keys(admin!).sort()).toEqual(keys);
+    expect(admin!['patientName']).toBe(maskName(PERSON));
+    expect((await read('hospitalAdmin', path)).text).not.toContain('Tanglewood');
+  });
+
+  it.each(PATHS)('%s shows another hospital no row, and refuses every other role', async (path) => {
+    for (const who of ['receptionB', 'hospitalAdminB']) expect(await rowOf(who, path)).toBeUndefined();
+    for (const who of ['platformAdmin', 'doctorA', 'nurse', 'laboratory', 'pharmacy']) {
+      const response = await read(who, path);
+      expect(response.status, who).toBe(403);
+      expect(response.text).not.toContain('Marisol');
+    }
+  });
+
+  it('masks the name on the row an action answers with too', async () => {
+    for (const action of ['call', 'seat']) {
+      const response = await act('hospitalAdmin', `/waiting-room/${ids['/waiting-room']}/${action}`);
+      expect(response.status, response.text).toBe(200);
+      expect(dataOf<{ patientName: string }>(response).patientName).toBe(maskName(PERSON));
+    }
+    const { id: departmentId } = await harness.prisma.department.findFirstOrThrow({ select: { id: true } });
+    const room = await harness.prisma.room.create({
+      data: { name: `PIA ${here.publicId}`, kind: 'CONSULTATION', capacity: 1, departmentId, hospitalId: hospitalA },
+      select: { id: true },
+    });
+    const assigned = await request(harness.server)
+      .post(`${API}/administration/queue/${ids['/queue']}/assign-room`)
+      .set(as(tokens['hospitalAdmin']!))
+      .send({ roomId: room.id });
+    await harness.prisma.db.queueEntry.updateMany({ where: { roomId: room.id }, data: { roomId: null } });
+    await harness.prisma.room.delete({ where: { id: room.id } });
+    expect(assigned.status, assigned.text).toBe(200);
+    expect(assigned.text).not.toContain('Tanglewood');
+  });
+});
 
 describe('the audit row of an identity reveal', () => {
   const REASON = 'Confirming identity before a referral letter';

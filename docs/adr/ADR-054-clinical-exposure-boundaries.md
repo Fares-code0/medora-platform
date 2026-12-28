@@ -196,3 +196,18 @@ The owner has now selected the following policy directions. They supersede the c
 | Allergies and medications | **D: decide separately by data type; keep both denied for now** | No patient route, RLS allowance, backfill, or UI exposure is authorized. Each category needs its own owner/clinical decision and field-level contract. |
 
 **Status:** policy directions recorded. O5–O8 and O10 require detailed relationship/assignment/category contracts before implementation. O9's two-admin requirement is a future implementation requirement; it conflicts with the current single-admin Exceptional Access path, which remains unchanged until a separately reviewed design is approved. Patient instructions remain a future separate publication workflow. Allergies and medications remain denied to patient scope. No implementation, route, field exposure, RLS change, migration, backfill, or deployment is authorized by this addendum.
+
+## 15. Owner decision addendum — queue, waiting room and directory search (2026-12-28)
+
+**Queue and waiting-room lists** (`GET /administration/queue`, `GET /administration/waiting-room`, and the rows the call, seat and assign-room actions return). No role receives a phone number, an MRN, a date of birth, a visit reason or any clinical field.
+
+| Role | Patient name | Operational justification |
+|---|---|---|
+| Reception | Clear, own hospital | Checks people in at the desk and calls them by name |
+| Hospital Admin | Masked, own hospital | Oversees load and waiting times and moves rows; identifies a row by ticket, masked Patient ID and masked name |
+| Platform Admin | Refused (403) | No hospital of their own and no patient access (OD-07) |
+| Doctor, nurse, laboratory, pharmacy | Refused (403) | No task on these lists today; a doctor works from their own appointments |
+
+A role added later gets the masked name unless a decision here says otherwise. `priority` stays on the queue row: it sets the calling order. It is the one field that hints at urgency.
+
+**Patient directory search** (`GET /patients` and its export, every role but a treating doctor). By Patient ID, or by a whole name. A phone number and an MRN are not search terms. Reaching a patient by phone number needs a workflow authorized for it, not the directory. The per-account search allowance is an additional protection, not the boundary.

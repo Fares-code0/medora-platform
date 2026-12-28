@@ -84,16 +84,17 @@ describe('mockMaskedDirectoryService', () => {
     }
   });
 
-  it('matches a whole name, MRN or phone number, or part of a Patient ID', async () => {
+  it('matches a Patient ID or a whole name, and refuses a phone number or an MRN', async () => {
     const patient = MOCK_PATIENTS[0]!;
     const found = async (q: string) =>
       (await mockMaskedDirectoryService.list({ q, page: 1 })).items.map((row) => row.patientId);
 
-    for (const q of [patient.name.toUpperCase(), patient.mrn, patient.phone, patient.id]) {
+    for (const q of [patient.name.toUpperCase(), patient.id, patient.id.slice(0, -1)]) {
       expect(await found(q)).toContain(patient.id);
     }
-    for (const q of [patient.name.slice(0, -1), patient.mrn.slice(0, -1), patient.phone.slice(-4)]) {
-      expect(await found(q)).not.toContain(patient.id);
+    expect(await found(patient.name.slice(0, -1))).toEqual([]);
+    for (const q of [patient.mrn, patient.phone]) {
+      await expect(found(q)).rejects.toMatchObject({ code: 'directory_search_not_allowed' });
     }
   });
 });
@@ -142,6 +143,19 @@ describe('MaskedDirectoryPage', () => {
 
     await userEvent.clear(box);
     expect(await screen.findByText(MOCK_PATIENTS[0]?.id ?? '', undefined, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it('says a phone number is not a search term, rather than that nobody matches', async () => {
+    renderPage();
+    await screen.findByText(MOCK_PATIENTS[0]?.id ?? '', undefined, { timeout: 5000 });
+
+    await userEvent.type(screen.getByLabelText('Search patients'), '+20 100 733 9152{Enter}');
+
+    expect(
+      await screen.findByText('This directory is not searched by phone number or MRN', undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('No patients match this search')).not.toBeInTheDocument();
+    expect(screen.queryByText(MOCK_PATIENTS[0]?.id ?? '')).not.toBeInTheDocument();
   });
 
   it('says a refused account may not read the directory, without a retry that cannot help', async () => {
