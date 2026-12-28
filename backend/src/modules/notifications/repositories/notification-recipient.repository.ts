@@ -202,6 +202,36 @@ export class NotificationRecipientRepository {
     return rows.flatMap((row) => (row.staff.userId === null ? [] : [row.staff.userId]));
   }
 
+  /**
+   * The active Hospital Admins of the appointment's own hospital (#449, N1).
+   * No Platform Admin: a Platform Admin cannot open a hospital's appointments.
+   */
+  async hospitalAdministratorsFor(appointmentPublicId: string): Promise<readonly string[]> {
+    const appointment = await this.prisma.db.appointment.findFirst({
+      where: { publicId: appointmentPublicId, deletedAt: null },
+      select: { hospitalId: true },
+    });
+    if (appointment?.hospitalId == null) return [];
+
+    const rows = await this.prisma.db.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        role: { code: 'admin' },
+        hospitalRoleAssignments: {
+          some: {
+            hospitalId: appointment.hospitalId,
+            hospital: { is: { status: 'ACTIVE', deletedAt: null } },
+            revokedAt: null,
+            role: { is: { code: 'admin' } },
+          },
+        },
+      },
+      select: { id: true },
+    });
+
+    return rows.map((row) => row.id);
+  }
+
   /** The hospital a medical record belongs to (`null` if none, or no such record). */
   async recordHospital(publicId: string): Promise<string | null> {
     const row = await this.prisma.db.medicalRecord.findFirst({
