@@ -926,7 +926,7 @@ function assertListedFrequency(frequency: string, listed: readonly string[]): vo
  *
  * Only for a prescription being written (owner decision 2026-12-28): one that
  * exists already is signed and renewed as before, whatever its dose says.
- * `prisma/ops/prescription-text-inventory.sql` counts those.
+ * `prisma/ops/prescription-text-inventory.sql` counts those, per hospital.
  */
 function assertDoseIsStrength(dosage: string, strength: string): void {
   if (dosage === strength) return;
