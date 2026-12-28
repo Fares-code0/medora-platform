@@ -449,15 +449,15 @@ export const ar: Messages = {
   'notificationPrefs.category.alwaysOn': 'مفعّلة دائمًا',
 
   'notificationPrefs.section.quietHours': 'ساعات الهدوء',
-  'notificationPrefs.quietHours.toggle': 'تأجيل الإشعارات ليلًا',
+  'notificationPrefs.quietHours.toggle': 'تأجيل رسائل البريد ليلًا',
   'notificationPrefs.quietHours.from': 'من',
   'notificationPrefs.quietHours.to': 'حتى',
   'notificationPrefs.quietHours.hint': 'بنظام 24 ساعة، مثل 22:00',
   'notificationPrefs.quietHours.invalid': 'أدخل وقتًا بنظام 24 ساعة، مثل 22:00.',
   'notificationPrefs.quietHours.identical': 'اختر وقتين مختلفين.',
-  'notificationPrefs.quietHours.window': 'تُؤجَّل بين {from} و{to}.',
+  'notificationPrefs.quietHours.window': 'تُؤجَّل رسائل البريد بين {from} و{to}.',
   'notificationPrefs.quietHours.urgent':
-    'التنبيهات العاجلة تصلك دائمًا مهما كان الوقت. ساعات الهدوء تؤجّل ما عداها حتى الصباح.',
+    'تُؤجَّل رسائل البريد حتى تنتهي ساعات الهدوء، ويظهر الإشعار في التطبيق فورًا. الأوقات بتوقيت المستشفى.',
 
   'notificationPrefs.entry': 'إعدادات الإشعارات',
   'notificationPrefs.entry.subtitle': 'القنوات والفئات وساعات الهدوء',

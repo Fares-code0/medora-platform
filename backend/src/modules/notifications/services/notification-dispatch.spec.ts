@@ -105,6 +105,7 @@ function harness(script: Script) {
     patientRowId: vi.fn(() => Promise.resolve(null)),
     patientUser: vi.fn(() => Promise.resolve('user-patient')),
     appointmentRowId: vi.fn(() => Promise.resolve(null)),
+    quietHoursZone: vi.fn(() => Promise.resolve('UTC')),
   };
   const cache = { invalidate: vi.fn(() => Promise.resolve()) };
   const service = new NotificationDispatchService(

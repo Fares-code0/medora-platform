@@ -1938,7 +1938,7 @@ export const ar: Messages = {
   'notifications.prefs.loadError': 'تعذّر تحميل تفضيلات الإشعارات',
   'notifications.prefs.channels': 'قنوات التوصيل',
   'notifications.prefs.quietHours': 'ساعات الهدوء',
-  'notifications.prefs.quietHoursCaption': 'تُؤجَّل الإشعارات غير الحرجة خلال هذه الفترة.',
+  'notifications.prefs.quietHoursCaption': 'تُؤجَّل رسائل البريد غير الحرجة حتى تنتهي هذه الفترة بتوقيت المستشفى، وتظهر الإشعارات في الجرس فورًا.',
   'notifications.prefs.quietHoursEnable': 'تفعيل ساعات الهدوء',
   'notifications.prefs.quietFrom': 'من',
   'notifications.prefs.quietTo': 'إلى',
