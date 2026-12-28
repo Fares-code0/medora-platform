@@ -75,7 +75,10 @@ dst() { "$PSQL" -X -h "$DST_HOST" -p "$DST_PORT" "$@" | tr -d '\015'; }
 if [ "$SRC_HOST:$SRC_PORT:$SRC_DB" = "$DST_HOST:$DST_PORT:$DST_DB" ]; then fail "source and destination are the same database"; fi
 log "drill: $SRC_HOST:$SRC_PORT/$SRC_DB -> $DST_HOST:$DST_PORT/$DST_DB (out $OUT)"
 log "client: $("$PG_DUMP" --version)"
-log "source server: $(src -U "$OWNER" -d "$SRC_DB" -qAt -c 'show server_version')  destination server: $(dst -U "$SUPERUSER" -d postgres -qAt -c 'show server_version')"
+# A failed TLS check, login or address stops here, with the reason psql printed above it.
+src_version=$(src -U "$OWNER" -d "$SRC_DB" -qAt -c 'show server_version') || fail "cannot connect to the source $SRC_HOST:$SRC_PORT/$SRC_DB"
+dst_version=$(dst -U "$SUPERUSER" -d postgres -qAt -c 'show server_version') || fail "cannot connect to the destination $DST_HOST:$DST_PORT"
+log "source server: $src_version  destination server: $dst_version"
 
 # The client tools must be at least the newest server major involved: pg_dump
 # refuses an older-client/newer-server pair, and pg_restore of a newer archive

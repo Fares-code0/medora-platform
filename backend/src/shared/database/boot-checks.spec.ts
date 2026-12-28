@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  type ConnectionFacts,
+  connectionCeiling,
+  connectionFindings,
+  connectFailureReason,
   databaseFindings,
   migrationFindings,
   refusalMessage,
@@ -29,6 +33,41 @@ describe('staging boot checks (ADR-056)', () => {
     });
     it('accepts Etc/UTC', () => {
       expect(databaseFindings({ serverVersionNum: 190_000, timeZone: 'Etc/UTC' })).toEqual([]);
+    });
+  });
+
+  describe('connectFailureReason (#488)', () => {
+    const tls = (reason: string) => ({ code: 'P2010', meta: { driverAdapterError: { cause: { kind: 'TlsConnectionError', reason } } } });
+    it('never repeats the driver text, which can name the host', () => {
+      const reason = connectFailureReason(tls("Hostname/IP does not match certificate's altnames: Host: db.internal. is not in the cert's altnames"));
+      expect(reason).toBe('TLS: the server certificate does not name the host in DATABASE_URL');
+      expect(connectFailureReason(tls('certificate has expired on db.internal'))).toBe('TLS: the server certificate was rejected');
+    });
+    it('is undefined for a failure that is not about TLS', () => {
+      expect(connectFailureReason({ code: 'P2010', meta: { driverAdapterError: { cause: { kind: 'DatabaseNotReachable' } } } })).toBeUndefined();
+      expect(connectFailureReason(new Error('connect ECONNREFUSED'))).toBeUndefined();
+      expect(connectFailureReason(undefined)).toBeUndefined();
+    });
+  });
+
+  describe('connectionFindings (#57)', () => {
+    const facts: ConnectionFacts = { maxConnections: 50, reservedConnections: 5, roleLimit: 30, databaseLimit: -1 };
+    it('the ceiling is the smallest limit that applies; -1 is no limit and 0 is a limit', () => {
+      expect(connectionCeiling(facts)).toBe(30);
+      expect(connectionCeiling({ ...facts, roleLimit: -1 })).toBe(45);
+      expect(connectionCeiling({ ...facts, databaseLimit: 20 })).toBe(20);
+      expect(connectionCeiling({ ...facts, roleLimit: 0 })).toBe(0);
+    });
+    it('accepts a pool that fits exactly', () => expect(connectionFindings(facts, 30)).toEqual([]));
+    it('warns, not refuses, when one pool exceeds the ceiling (a pooler may be in the path)', () => {
+      const f = connectionFindings(facts, 31);
+      expect(f.map((x) => x.level)).toEqual(['warn']);
+      expect(f[0]?.message).toContain('DATABASE_POOL_MAX (31) exceeds the 30');
+    });
+    it('warns when the runtime role has no CONNECTION LIMIT', () => {
+      const f = connectionFindings({ ...facts, roleLimit: -1 }, 1);
+      expect(f.map((x) => x.level)).toEqual(['warn']);
+      expect(f[0]?.message).toContain('no CONNECTION LIMIT');
     });
   });
 

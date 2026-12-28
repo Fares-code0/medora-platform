@@ -53,6 +53,71 @@ export function databaseFindings(facts: DatabaseFacts): BootFinding[] {
   return out;
 }
 
+/**
+ * Why the first connection failed, as fixed text: the driver's own message may
+ * name the host or user. Prisma reports every such failure as `P2010`, so without
+ * this a rejected certificate reads the same as a closed port (#488).
+ */
+export function connectFailureReason(error: unknown): string | undefined {
+  const meta = (error as { meta?: { driverAdapterError?: { cause?: Record<string, unknown> } } } | null)?.meta;
+  const cause = meta?.driverAdapterError?.cause;
+  const text = [cause?.['reason'], cause?.['originalMessage'], (error as { message?: unknown } | null)?.message]
+    .filter((part) => typeof part === 'string')
+    .join(' ');
+  if (/does not support SSL/i.test(text)) return 'TLS: the server declined TLS';
+  if (cause?.['kind'] !== 'TlsConnectionError') return undefined;
+  if (/altname/i.test(text)) return 'TLS: the server certificate does not name the host in DATABASE_URL';
+  if (/self[- ]signed|unable to (verify|get)/i.test(text)) return 'TLS: the server certificate is not signed by the CA in DATABASE_SSL_CA_FILE';
+  return 'TLS: the server certificate was rejected';
+}
+
+/** What the server allows this role on this database (#57); `-1` = no limit. */
+export interface ConnectionFacts {
+  readonly maxConnections: number;
+  /** `superuser_reserved_connections` + `reserved_connections` (PostgreSQL 16+). */
+  readonly reservedConnections: number;
+  /** `ALTER ROLE … CONNECTION LIMIT`. */
+  readonly roleLimit: number;
+  /** `ALTER DATABASE … CONNECTION LIMIT`. */
+  readonly databaseLimit: number;
+}
+
+export const CONNECTION_FACTS_SQL = `
+  SELECT current_setting('max_connections')::int AS "maxConnections",
+         current_setting('superuser_reserved_connections')::int
+           + coalesce(current_setting('reserved_connections', true)::int, 0) AS "reservedConnections",
+         (SELECT rolconnlimit FROM pg_roles WHERE rolname = current_user) AS "roleLimit",
+         (SELECT datconnlimit FROM pg_database WHERE datname = current_database()) AS "databaseLimit"`;
+
+/** The most connections this role could ever hold here. */
+export function connectionCeiling(facts: ConnectionFacts): number {
+  const limits = [facts.roleLimit, facts.databaseLimit].filter((limit) => limit >= 0);
+  return Math.min(facts.maxConnections - facts.reservedConnections, ...limits);
+}
+
+/**
+ * Compares one process's pool with the server's own limits. It chooses no
+ * number: the budget needs the replica count and provider (ADR-057, #57).
+ * Warnings only, because behind a pooler a pool may exceed the server's limits.
+ */
+export function connectionFindings(facts: ConnectionFacts, poolMax: number): BootFinding[] {
+  const out: BootFinding[] = [];
+  const ceiling = connectionCeiling(facts);
+  if (poolMax > ceiling) {
+    out.push({
+      level: 'warn',
+      message: `DATABASE_POOL_MAX (${String(poolMax)}) exceeds the ${String(ceiling)} connection(s) the server allows this role: without a pooler, one process alone would be refused connections (53300)`,
+    });
+  }
+  if (facts.roleLimit < 0) {
+    out.push({
+      level: 'warn',
+      message: 'the runtime role has no CONNECTION LIMIT, so nothing in the database keeps the application from using the connections that migrations and administration need (ADR-057, #57)',
+    });
+  }
+  return out;
+}
+
 export interface MigrationFacts {
   /** `_prisma_migrations` exists. */
   readonly tablePresent: boolean;

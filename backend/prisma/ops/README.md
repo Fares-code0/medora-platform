@@ -61,7 +61,8 @@ session is not UTC or when audit partitions were bounded at non-UTC midnights.
 WARN only: `pg_stat_statements` not preloaded / not created; connected as a
 superuser; runtime-readable tables with `hospital_id`/`patient_id` and no RLS
 (heuristic, review list); database time zone UTC only through the server
-default; runtime role NOLOGIN. SKIP: signed tenant context not installed yet.
+default; runtime role NOLOGIN or without a `CONNECTION LIMIT` (#57); PUBLIC may
+create temporary tables or use large objects (`harden-database.sql`). SKIP: signed tenant context not installed yet.
 
 ## Fingerprints
 
