@@ -89,19 +89,21 @@ export const httpMaskedDirectoryService: MaskedDirectoryService = {
 const MOCK_LATENCY_MS = 300;
 
 /**
- * The demo twin: the seeded roster, searched on its clear values as the
- * server searches, then masked with `utils/phi-mask` — the maskers the
+ * The demo twin: the seeded roster, searched as the server searches (a whole
+ * name, phone number or MRN, or part of a Patient ID), then masked with `utils/phi-mask` — the maskers the
  * backend's own parity spec holds to `shared/phi`.
  */
 export const mockMaskedDirectoryService: MaskedDirectoryService = {
   async list({ q, page }) {
     await new Promise((resolve) => setTimeout(resolve, MOCK_LATENCY_MS));
     const needle = q.trim().toLowerCase();
+    const digits = needle.replace(/\D/g, '');
     const matches = MOCK_PATIENTS.filter(
       (patient) =>
         needle === '' ||
-        patient.name.toLowerCase().includes(needle) ||
-        patient.mrn.toLowerCase().includes(needle) ||
+        patient.name.toLowerCase() === needle ||
+        patient.mrn.toLowerCase() === needle ||
+        (digits.length >= 7 && patient.phone.replace(/\D/g, '') === digits) ||
         patient.id.toLowerCase().includes(needle),
     );
     const totalPages = Math.max(1, Math.ceil(matches.length / DIRECTORY_PAGE_SIZE));

@@ -138,6 +138,9 @@ export class PatientService {
    * string — the same reasoning M9.4 gives, and it fails closed: an
    * account that claims the doctor role with no professional profile
    * gets the masked view rather than everyone's chart.
+   *
+   * The masked directory takes a search term and paging only
+   * (`assertDirectoryQuery`), and its search matches whole identifiers.
    */
   async list(
     user: AuthenticatedUser,
@@ -146,6 +149,7 @@ export class PatientService {
     const care = await this.careOf(user);
     const clear = care !== null;
     const directory = care === null ? await this.directoryOf(user) : undefined;
+    if (typeof directory === 'string') assertDirectoryQuery(query);
 
     const { rows: found, totalItems } = await this.patients.list(
       care,
@@ -194,6 +198,7 @@ export class PatientService {
     const care = await this.careOf(user);
     const clear = care !== null;
     const directory = care === null ? await this.directoryOf(user) : undefined;
+    if (typeof directory === 'string') assertDirectoryQuery(query);
 
     const { rows: found, totalItems } = await this.patients.list(
       care,
@@ -226,7 +231,7 @@ export class PatientService {
         rowCount: rows.length,
         masked: !clear,
         filters: appliedFilterNames(query),
-        sort: query.sort,
+        ...(clear ? { sort: query.sort } : {}),
       },
     });
 
@@ -287,7 +292,8 @@ export class PatientService {
    *
    * ## What the ledger keeps
    *
-   * The category, never the free-text reason. ADM-10 made the same call
+   * Who, from which session, at which hospital, and the category (the
+   * purpose the caller stated) — never the free-text reason. ADM-10 made the same call
    * for its own log (`logs.ts`, `fromPhiAccess`): the reason is typed by
    * an administrator at reveal time and is the one field on this path that
    * can contain the patient's name, which would put the identity the
@@ -306,7 +312,9 @@ export class PatientService {
     // literal `'doctor'`. Checking reach only `if (user.role === 'doctor')`
     // let such a role reveal any patient on the platform wherever RLS is
     // off. A caller without reach gets the same 404 a missing chart gives.
-    await this.scope.assertCanReach(principalOf(user), publicId);
+    // Only a treating doctor reaches, so the reach also names the hospital
+    // the reveal is attributed to: the doctor's own, never the request's.
+    const { hospitalId } = await this.scope.reachAt(principalOf(user), publicId);
 
     const revealedAt = new Date();
 
@@ -316,6 +324,7 @@ export class PatientService {
         actor: { userId: user.id, role: user.role, sessionId: user.sessionId },
         entityType: 'patient',
         entityId: found.publicId,
+        hospitalId,
         occurredAt: revealedAt,
         metadata: { category: input.category },
       }),
@@ -915,6 +924,40 @@ function criteriaFor(
     pageSize,
   };
 }
+
+/**
+ * What the masked directory accepts: a search term, its scope and paging.
+ *
+ * Every other filter and order selects on a value the masked row does not
+ * show. It is refused rather than ignored, so a client never takes an
+ * unfiltered list for a filtered one.
+ */
+function assertDirectoryQuery(query: PatientExportQuery): void {
+  const refused = [
+    ...FILTERS_BEYOND_DIRECTORY.filter((name) => query[name] !== undefined),
+    ...(query.sort === 'name:asc' ? [] : ['sort']),
+  ];
+  if (refused.length === 0) return;
+  throw AppException.validation(
+    Object.fromEntries(refused.map((name) => [name, ['Not available in the patient directory']])),
+    'The patient directory can only be searched, not filtered or sorted',
+    'directory_filter_not_allowed',
+  );
+}
+
+const FILTERS_BEYOND_DIRECTORY = [
+  'status',
+  'gender',
+  'riskLevel',
+  'condition',
+  'ageMin',
+  'ageMax',
+  'lastVisitFrom',
+  'lastVisitTo',
+  'hasUpcoming',
+  'bloodType',
+  'allergy',
+] as const satisfies readonly (keyof PatientExportQuery)[];
 
 /**
  * The clinician's export: the list row's identity and status columns.

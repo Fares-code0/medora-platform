@@ -66,7 +66,7 @@ const EMBEDDED: RescheduleRequest = {
   createdAt: '2099-10-01T08:00:00.000Z',
   decidedAt: null,
   context: {
-    patientName: 'Omar Saleh',
+    patientName: 'Om••• S•••',
     appointment: { startsAt: '2099-10-05T09:00:00.000Z', durationMin: 30 },
     hospital: { name: 'Riyadh North', timezone: 'Asia/Riyadh' },
   },
@@ -132,7 +132,7 @@ describe('the desk queue', () => {
     renderDesk();
 
     const rows = await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD);
-    expect(within(rows).getByText('Omar Saleh')).toBeInTheDocument();
+    expect(within(rows).getByText('Om••• S•••')).toBeInTheDocument();
     // Status and page only: the server derives the hospital from the session.
     expect(list).toHaveBeenCalledWith('pending', 1);
     expect(list.mock.calls.every((call) => call.length === 2)).toBe(true);
@@ -297,7 +297,7 @@ describe('the desk queue refused', () => {
     await userEvent.click(
       await screen.findByRole(
         'button',
-        { name: named('Approve the reschedule request for Omar Saleh') },
+        { name: named('Approve the reschedule request for Om••• S•••') },
         LOAD,
       ),
     );

@@ -48,6 +48,7 @@ rate_limit_unavailable` with `Retry-After: 5`; **pass** = the request is let thr
 | `POST /me/appointments/:appointmentId/reschedule-requests` | `patient_reschedule_request` | patient account | after auth | counted in all three | as above | 503 | 5 / 60 s (`RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_*`) | same e2e and guard spec |
 | `POST /me/reschedule-requests/:requestId/withdraw` | `patient_reschedule_withdraw` | patient account | after auth | counted in all three | as above | 503 | 10 / 60 s (`RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_*`) | same e2e and guard spec |
 | `POST /me/ai/conversations` and `DELETE /me/ai/conversations/:conversationId` (patient AI thread create / delete) | `patient_ai_thread` (one shared allowance for both) | patient account | after auth | counted in all three | as above | 503 | 10 / 60 s (`RATE_LIMIT_PATIENT_AI_THREAD_*`; values **pending Security confirmation**) | `test/rate-limit-patient-ai.e2e-spec.ts`, `rate-limit.guard.spec.ts` |
+| `GET /patients` and `GET /patients/export` with `q` (every role but doctor) | `patient_directory_search` (one shared allowance for both) | staff account | after auth | counted in all three | as above | 503 | 100 / 3600 s (`RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_*`; values **pending owner/Security confirmation**) | guard spec; `test/rate-limit-patient-directory.e2e-spec.ts` |
 | `POST /me/ai/conversations/:conversationId/messages` (patient AI send) | `patient_ai` | **client address** (not per account) | before auth | **not counted** / **not counted** / counted | memory, full max per instance | **pass** | 20 / 60 s (the `auth` numbers) | guard spec ("does not enforce the address buckets in production while the flag is off", "stay as they were"). **No HTTP test of the patient send limit**. Decision pending (section 8) |
 | `POST /ai/conversations/:conversationId/messages` (clinician AI send) | `ai_doctor` | clinician account | after auth | **not counted** / **not counted** / counted | memory, full max per instance | **pass** | 20 / 60 s (`RATE_LIMIT_AI_DOCTOR_*`) | `test/ai-doctor-limits.e2e-spec.ts`; guard spec ("is not protected"). Decision pending (section 8) |
 
@@ -77,7 +78,7 @@ control" lists only what was found and cited; absence of an entry means none was
 | `POST /files`, `PUT /me/profile/photo`, `POST /me/verification-documents`, `POST /patients/:patientId/documents` | Uploads | Size and type policy (`file-policy.ts`); no rate limit |
 | `GET /search`, `GET /messages/search`, `GET /patient/discovery/search` | Search | None found |
 | `POST /conversations`, `POST /conversations/:conversationId/messages` | Staff messaging | None found |
-| `GET /patients/export`, `GET /medical-records/export`, `GET /medical-records/:recordId/export`, `GET /prescriptions/export`, `GET /lab-orders/export`, `POST /reports/export`, `POST /audit-events/export` | Bulk exports | Permission-gated; no rate limit |
+| `GET /medical-records/export`, `GET /medical-records/:recordId/export`, `GET /prescriptions/export`, `GET /lab-orders/export`, `POST /reports/export`, `POST /audit-events/export` | Bulk exports | Permission-gated; no rate limit |
 | `POST /ai/conversations`, `DELETE /ai/conversations/:conversationId` (clinician AI thread create / delete) | The patient equivalents are limited (`patient_ai_thread`); the clinician ones are not | `ai.use` permission. **Not tracked by #269 as written (patient routes only)**; raised in the report as a question for the owner, no change made here |
 
 Whether any of the unlimited routes **should** be limited is a product/Security decision. This
@@ -108,6 +109,7 @@ All are read once at boot; changing one needs a restart (or redeploy) of every i
 | `RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX` / `_WINDOW_SECONDS` | `10` / `60` | | | owner decision 2026-12-10 |
 | `RATE_LIMIT_ACCOUNT_LINK_MAX` / `_WINDOW_SECONDS` | `10` / `60` | | | engineering guardrail; owner to confirm |
 | `RATE_LIMIT_PATIENT_AI_THREAD_MAX` / `_WINDOW_SECONDS` | `10` / `60` | | | **pending Security confirmation** |
+| `RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX` / `_WINDOW_SECONDS` | `100` / `3600` | | | **pending owner/Security confirmation** |
 | `RATE_LIMIT_AI_DOCTOR_MAX` / `_WINDOW_SECONDS` | `20` / `60` | | | engineering guardrail |
 | `RATE_LIMIT_MAX_INSTANCES` | an upper bound on the processes that can serve one user within one window (pods **plus** rolling-deploy surge **plus** restarts), **or** leave unset and use `RATE_LIMIT_PROTECTED_FALLBACK=refuse` | integer 1..64, **and not greater than any protected `*_MAX`** (`crossRules`, `env.schema.ts:974-992`). With the defaults the smallest protected maximum is 5, so **the ceiling is 5** unless the relevant `*_MAX` is raised | invalid value refuses boot. Unset in production with `partition` logs a warning (section 4) | **value is an owner/Security decision (#100)**; instance count is DevOps' to state |
 | `RATE_LIMIT_PROTECTED_FALLBACK` | `partition` or `refuse` | `partition` (default) or `refuse`; empty = unset | other values refuse boot | **owner/Security decision pending (section 3)** |
@@ -253,7 +255,7 @@ only after the first observation.
 
 Bucket label values (exact, after #314): `auth`, `patient_ai`, `ai_doctor`,
 `patient_booking_create`, `patient_booking_cancel`, `patient_reschedule_request`,
-`patient_reschedule_withdraw`, `account_link`, `patient_ai_thread`. The retired label
+`patient_reschedule_withdraw`, `account_link`, `patient_ai_thread`, `patient_directory_search`. The retired label
 `bucket="patient_booking"` no longer exists: **any dashboard or alert that filters on it must be
 updated** (repo audit result: none exists in this repository; the check of external monitoring
 configuration is unverified). The monitoring backend itself is not configured in the repository

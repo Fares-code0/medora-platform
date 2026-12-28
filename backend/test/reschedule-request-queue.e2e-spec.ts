@@ -4,6 +4,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { NotificationDispatchService } from '../src/modules/notifications/services/notification-dispatch.service';
+import { maskMrn, maskName, maskPhone } from '../src/shared/phi';
 import { PatientBookingRepository } from '../src/modules/appointments/repositories/patient-booking.repository';
 
 import {
@@ -78,6 +79,7 @@ interface RequestView {
   decisionReason: string | null;
   hospital?: { id: string; name: string; timezone: string };
   doctor?: { id: string };
+  patient?: { id: string; name: string; mrn: string; phone: string };
 }
 
 const as = (session: { token: string }) => ({ Authorization: `Bearer ${session.token}` });
@@ -229,6 +231,49 @@ describe('D6 — who may answer', () => {
     const approved = await approve(doctorA, one.requestId);
     expect(approved.status, JSON.stringify(approved.body)).toBe(200);
     expect((await row(one.requestId)).status).toBe('approved');
+  });
+
+  it('the doctor reads the patient in the clear; reception reads the same row masked', async () => {
+    const one = await filed();
+    const patient = await harness.prisma.patient.findFirstOrThrow({
+      where: { appointments: { some: { id: one.appointmentId } } },
+      select: { publicId: true, fullName: true, mrn: true, phone: true },
+    });
+    const snapshotFor = async (who: { token: string }, status = 'pending') => {
+      const response = await queue(who, status);
+      expect(response.status).toBe(200);
+      const found = queueItems(response).find((item) => item.id === one.requestId);
+      return { body: JSON.stringify(response.body), snapshot: found?.patient };
+    };
+
+    expect((await snapshotFor(doctorA)).snapshot).toMatchObject({
+      id: patient.publicId,
+      name: patient.fullName,
+      mrn: patient.mrn,
+      phone: patient.phone,
+    });
+
+    const check = async (status: string) => {
+      const { body, snapshot } = await snapshotFor(receptionA, status);
+      expect(snapshot).toMatchObject({
+        id: patient.publicId,
+        name: maskName(patient.fullName),
+        mrn: maskMrn(patient.mrn),
+        phone: maskPhone(patient.phone),
+      });
+      for (const clear of [patient.fullName, patient.mrn, patient.phone]) expect(body).not.toContain(clear);
+    };
+    await check('pending');
+
+    const answered = await approve(receptionA, one.requestId);
+    expect(answered.status, JSON.stringify(answered.body)).toBe(200);
+    for (const clear of [patient.fullName, patient.mrn, patient.phone]) {
+      expect(JSON.stringify(answered.body)).not.toContain(clear);
+    }
+    await check('approved');
+
+    // Another hospital's desk has no row at all, masked or not.
+    expect((await snapshotFor(receptionB)).snapshot).toBeUndefined();
   });
 
   it('reception at the doctor’s hospital lists, approves and rejects', async () => {

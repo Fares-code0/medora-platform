@@ -121,7 +121,7 @@ export class RescheduleRequestService {
     ]);
     const now = new Date();
     const items = rows.map((row) =>
-      toStaffRequestView(row, slots, hospitals.get(row.hospitalId) ?? { name: '', timezone: 'UTC' }, now),
+      toStaffRequestView(row, slots, hospitals.get(row.hospitalId) ?? { name: '', timezone: 'UTC' }, now, scope.kind),
     );
     return {
       items,

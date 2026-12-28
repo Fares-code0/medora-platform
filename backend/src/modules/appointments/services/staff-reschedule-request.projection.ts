@@ -4,6 +4,7 @@ import { appointmentStatusToWire, genderToWire } from '../dto/appointment-enums'
 import { ageOn } from '../dto/appointment.dto';
 import type { StaffRescheduleRequestView } from '../dto/staff-reschedule-request.dto';
 import type { SlotTiming, StaffRequestRow } from '../repositories/patient-booking.repository';
+import { maskMrn, maskName, maskPhone } from '../../../shared/phi';
 
 import { toRequestView } from './reschedule-request.projection';
 
@@ -12,18 +13,21 @@ export function toStaffRequestView(
   slots: ReadonlyMap<string, SlotTiming>,
   hospital: { readonly name: string; readonly timezone: string },
   now: Date,
+  /** Whose queue this is: the appointment's doctor, or the hospital's desk. */
+  audience: 'doctor' | 'desk',
 ): StaffRescheduleRequestView {
   const { patient, doctor } = row.appointment;
   return {
     ...toRequestView(row, slots),
     updatedAt: row.updatedAt.toISOString(),
     // The doctor's own book already serves these six fields in the clear
-    // (`appointment-projection.toView`); the queue is the same audience.
+    // (`appointment-projection.toView`). The desk reads the same identifiers
+    // as its patient directory: masked, with the `PT-…` handle to refer by.
     patient: {
       id: patient.publicId,
-      name: patient.fullName,
-      mrn: patient.mrn,
-      phone: patient.phone,
+      ...(audience === 'doctor'
+        ? { name: patient.fullName, mrn: patient.mrn, phone: patient.phone }
+        : { name: maskName(patient.fullName), mrn: maskMrn(patient.mrn), phone: maskPhone(patient.phone) }),
       age: ageOn(patient.dateOfBirth, now),
       gender: genderToWire(patient.gender),
     },

@@ -12,6 +12,7 @@ Reception is a hospital-affiliated staff role for front-desk appointment and que
 - Default permissions include `patients.view`, `appointments.manageOwn`, `appointments.reassign`, `messages.send`, and `communications.viewMetadata`. Runtime policy/route decorators can narrow them; admin may configure/revoke only within role ceiling.
 - Active hospital staff affiliation is required for hospital operations. A department reference does not create a department authorization boundary.
 - Patient directory identity remains masked; Reception has no `patients.revealIdentity`.
+- The directory is searched by a whole name, phone number or MRN, or by Patient ID, and takes no other filter. The reschedule-request queue shows the same masked name, MRN and phone, with the Patient ID.
 - The appointment oversight route uses `appointments.reassign`; administrative cancel is separately gated by `appointments.cancelAdministratively`.
 - Reception can read its hospital's queue/waiting-room endpoints, but their write endpoints remain Admin-only. It cannot link a Patient record because `patients.manageAccounts` is outside the Reception ceiling.
 

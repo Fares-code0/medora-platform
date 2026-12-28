@@ -83,6 +83,19 @@ describe('mockMaskedDirectoryService', () => {
       expect(row.mrn).not.toBe(seeded?.mrn);
     }
   });
+
+  it('matches a whole name, MRN or phone number, or part of a Patient ID', async () => {
+    const patient = MOCK_PATIENTS[0]!;
+    const found = async (q: string) =>
+      (await mockMaskedDirectoryService.list({ q, page: 1 })).items.map((row) => row.patientId);
+
+    for (const q of [patient.name.toUpperCase(), patient.mrn, patient.phone, patient.id]) {
+      expect(await found(q)).toContain(patient.id);
+    }
+    for (const q of [patient.name.slice(0, -1), patient.mrn.slice(0, -1), patient.phone.slice(-4)]) {
+      expect(await found(q)).not.toContain(patient.id);
+    }
+  });
 });
 
 function renderPage() {
@@ -108,11 +121,27 @@ describe('MaskedDirectoryPage', () => {
     renderPage();
     await screen.findByText(MOCK_PATIENTS[0]?.id ?? '', undefined, { timeout: 5000 });
 
-    await userEvent.type(screen.getByLabelText('Search patients'), 'zzzz-no-such-patient');
+    await userEvent.type(screen.getByLabelText('Search patients'), 'zzzz-no-such-patient{Enter}');
 
     expect(
       await screen.findByText('No patients match this search', undefined, { timeout: 5000 }),
     ).toBeInTheDocument();
+  });
+
+  it('searches when asked, not while typing, and lists everyone again once emptied', async () => {
+    const list = vi.spyOn(maskedDirectoryService, 'list');
+    renderPage();
+    const box = screen.getByLabelText('Search patients');
+
+    await userEvent.type(box, 'Omar Saleh');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(list.mock.calls.map(([query]) => query.q)).toEqual(['']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(list.mock.calls.map(([query]) => query.q)).toEqual(['', 'Omar Saleh']);
+
+    await userEvent.clear(box);
+    expect(await screen.findByText(MOCK_PATIENTS[0]?.id ?? '', undefined, { timeout: 5000 })).toBeInTheDocument();
   });
 
   it('says a refused account may not read the directory, without a retry that cannot help', async () => {

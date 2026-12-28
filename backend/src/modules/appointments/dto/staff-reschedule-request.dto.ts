@@ -18,7 +18,10 @@ export interface StaffRescheduleRequestView extends RescheduleRequestView {
    * reject must carry is `W/"<epoch ms of this>"` (ADR-055).
    */
   readonly updatedAt: string;
-  /** Same snapshot the doctor's own book embeds (API §5.1). */
+  /**
+   * Same snapshot the doctor's own book embeds (API §5.1). For reception,
+   * `name`, `mrn` and `phone` hold masked values; `id` identifies the patient.
+   */
   readonly patient: AppointmentPatientSnapshot;
   /** The appointment as it stands now — what approving would move. */
   readonly appointment: {
