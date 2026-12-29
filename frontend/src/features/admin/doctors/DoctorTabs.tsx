@@ -18,6 +18,7 @@ import { BarChart, DistributionBars, LineAreaChart } from '@/components/charts';
 import { Alert, ErrorState } from '@/components/feedback';
 import { StatisticCard, StatusBadge, TILE_GRID_CLASS } from '@/components/patterns';
 import { Badge, Button, DataTable, type DataTableColumn, Select } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { useOversightDocument } from '../appointments/api/useOversightQueries';
 import { formatSlot, isTerminal, STATUS_KIND, STATUS_LABEL } from '../appointments/oversight';
@@ -57,31 +58,35 @@ export function DoctorProfileTab({
   busy: boolean;
   onSaveAdministrative: (fields: AdministrativeFields) => void;
 }) {
+  const t = useT();
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-      <Panel title="Personal information" icon={Mail} tone="info">
+      <Panel title={t('adminx.info.personal')} icon={Mail} tone="info">
         <dl className="flex flex-col gap-3">
-          <Fact icon={Mail} label="Email">
+          <Fact icon={Mail} label={t('adminx.info.email')}>
             {doctor.email}
           </Fact>
-          <Fact icon={Phone} label="Phone">
+          <Fact icon={Phone} label={t('adminx.info.phone')}>
             <span dir="ltr">{doctor.phone}</span>
           </Fact>
-          <Fact icon={MapPin} label="Joined">
+          <Fact icon={MapPin} label={t('adminx.profile.joined')}>
             {formatDate(doctor.joinedAt)}
           </Fact>
         </dl>
       </Panel>
 
-      <Panel title="Professional information" icon={Building2} tone="primary">
+      <Panel title={t('adminx.info.professional')} icon={Building2} tone="primary">
         <dl className="flex flex-col gap-3">
-          <Fact icon={Building2} label="Specialty">
-            {doctor.specialty} · licence {doctor.licenseNumber}
+          <Fact icon={Building2} label={t('adminx.info.specialty')}>
+            {t('adminx.info.specialtyLine', {
+              specialty: doctor.specialty,
+              number: doctor.licenseNumber,
+            })}
           </Fact>
-          <Fact icon={Globe} label="Languages">
-            {doctor.languages.length === 0 ? '—' : doctor.languages.join(', ')}
+          <Fact icon={Globe} label={t('adminx.info.languages')}>
+            {doctor.languages.length === 0 ? '—' : doctor.languages.join(t('adminx.list.separator'))}
           </Fact>
-          <Fact icon={Activity} label="Biography">
+          <Fact icon={Activity} label={t('adminx.info.biography')}>
             {doctor.bio.length === 0 ? '—' : doctor.bio}
           </Fact>
         </dl>
@@ -113,6 +118,7 @@ function AdministrativePanel({
   busy: boolean;
   onSave: (fields: AdministrativeFields) => void;
 }) {
+  const t = useT();
   const [fields, setFields] = useState<AdministrativeFields>(saved);
 
   // Re-sync when the saved value changes underneath (another tab, a reload).
@@ -124,34 +130,33 @@ function AdministrativePanel({
 
   return (
     <Panel
-      title="Administrative fields"
-      description="The only fields an administrator may change here. Every change is attributed."
+      title={t('adminx.info.administrative')}
+      description={t('adminx.info.administrativeBody')}
       icon={Save}
       tone="warning"
       className="lg:col-span-2"
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-end">
         <Select
-          label="Role template"
+          label={t('adminx.info.roleTemplate')}
           options={ROLE_TEMPLATES.map((name) => ({ value: name, label: name }))}
           value={fields.roleTemplate}
           onChange={(value) => setFields({ ...fields, roleTemplate: value })}
           containerClassName="sm:flex-1"
         />
         <Select
-          label="Clinic"
+          label={t('adminx.info.clinic')}
           options={CLINICS.map((name) => ({ value: name, label: name }))}
           value={fields.clinic}
           onChange={(value) => setFields({ ...fields, clinic: value })}
           containerClassName="sm:flex-1"
         />
         <Button leadingIcon={Save} disabled={!dirty} loading={busy} onClick={() => onSave(fields)}>
-          Save changes
+          {t('adminx.form.save')}
         </Button>
       </div>
       <p className="mt-3 text-caption text-text-secondary">
-        Clinical and personal details are the doctor’s to change, not yours — they are read-only
-        here by design.
+        {t('adminx.info.readOnlyNote')}
       </p>
     </Panel>
   );
@@ -182,6 +187,7 @@ function Fact({
 /* ── Activity ─────────────────────────────────────────────────── */
 
 export function DoctorActivityTab({ doctor }: { doctor: DoctorRecord }) {
+  const t = useT();
   const flagged = hasImpossibleTravel(doctor);
   const activity = doctor.activity;
   // The profile hides this tab when there is nothing to show; the guard is
@@ -191,9 +197,8 @@ export function DoctorActivityTab({ doctor }: { doctor: DoctorRecord }) {
   return (
     <div className="flex flex-col gap-4">
       {flagged ? (
-        <Alert variant="error" title="Impossible travel detected">
-          Two sign-ins from different countries closer together than anyone could fly. The second
-          was blocked; treat this account as potentially compromised.
+        <Alert variant="error" title={t('adminx.activity.impossibleTitle')}>
+          {t('adminx.activity.impossibleBody')}
         </Alert>
       ) : null}
 
@@ -202,27 +207,27 @@ export function DoctorActivityTab({ doctor }: { doctor: DoctorRecord }) {
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Records edited"
+          label={t('adminx.activity.records')}
           value={activity.recordsEdited}
           icon={Activity}
           tone="info"
-          hint={`Last ${String(activity.windowDays)} days`}
+          hint={t('adminx.activity.window', { count: activity.windowDays })}
         />
         <StatisticCard
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Prescriptions"
+          label={t('adminx.activity.prescriptions')}
           value={activity.prescriptionsIssued}
           icon={Activity}
           tone="primary"
-          hint="Counts only — never content"
+          hint={t('adminx.activity.countsOnly')}
         />
         <StatisticCard
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Labs reviewed"
+          label={t('adminx.activity.labs')}
           value={activity.labsReviewed}
           icon={Activity}
           tone="ai"
@@ -231,14 +236,14 @@ export function DoctorActivityTab({ doctor }: { doctor: DoctorRecord }) {
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Messages sent"
+          label={t('adminx.activity.messages')}
           value={activity.messagesSent}
           icon={Activity}
           tone="secondary"
         />
       </div>
 
-      <Panel title="Sign-in activity" icon={ShieldAlert} tone="warning" bodyClassName="p-0">
+      <Panel title={t('adminx.activity.signIns')} icon={ShieldAlert} tone="warning" bodyClassName="p-0">
         <div className="px-2 pb-2">
           <DataTable
             bare
@@ -246,29 +251,38 @@ export function DoctorActivityTab({ doctor }: { doctor: DoctorRecord }) {
             density="admin"
             stickyHeader={false}
             headerVoice="overline"
-            caption={`Sign-in activity for ${doctor.name}`}
+            caption={t('adminx.activity.signInsCaption', { name: doctor.name })}
             rows={doctor.logins}
             getRowId={(event) => event.id}
-            emptyState={<GridEmpty>No sign-ins recorded.</GridEmpty>}
+            emptyState={<GridEmpty>{t('adminx.activity.noSignIns')}</GridEmpty>}
             columns={[
               {
                 id: 'at',
-                header: 'When',
+                header: t('adminx.activity.when'),
                 cell: (event) => (
                   <span className="whitespace-nowrap">{formatDateTime(event.at)}</span>
                 ),
               },
-              { id: 'ip', header: 'IP', hideBelowMd: true, cell: (event) => event.ip },
+              {
+                id: 'ip',
+                header: t('adminx.activity.ip'),
+                hideBelowMd: true,
+                cell: (event) => event.ip,
+              },
               {
                 id: 'device',
-                header: 'Device',
+                header: t('adminx.activity.device'),
                 hideBelowMd: true,
                 cell: (event) => event.device,
               },
-              { id: 'location', header: 'Location', cell: (event) => event.location },
+              {
+                id: 'location',
+                header: t('adminx.activity.location'),
+                cell: (event) => event.location,
+              },
               {
                 id: 'result',
-                header: 'Result',
+                header: t('adminx.activity.result'),
                 cell: (event) => (
                   <span className="inline-flex items-center gap-1.5">
                     <StatusBadge
@@ -277,7 +291,7 @@ export function DoctorActivityTab({ doctor }: { doctor: DoctorRecord }) {
                     />
                     {event.impossibleTravel ? (
                       <Badge variant="error" icon={ShieldAlert}>
-                        Impossible travel
+                        {t('adminx.activity.impossible')}
                       </Badge>
                     ) : null}
                   </span>
@@ -299,6 +313,7 @@ export function DoctorActivityTab({ doctor }: { doctor: DoctorRecord }) {
  * stops the two screens disagreeing about the same booking.
  */
 export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
+  const t = useT();
   const document = useOversightDocument();
   const mine = (document.data?.appointments ?? []).filter(
     (appointment) => appointment.doctorId === doctor.id,
@@ -315,7 +330,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
   const columns: readonly DataTableColumn<OversightAppointment>[] = [
     {
       id: 'when',
-      header: 'When',
+      header: t('adminx.book.when'),
       cell: (appointment) => (
         <div>
           <div className="whitespace-nowrap">{formatSlot(appointment.startsAt)}</div>
@@ -325,7 +340,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
     },
     {
       id: 'patient',
-      header: 'Patient',
+      header: t('adminx.book.patient'),
       cell: (appointment) => (
         <PatientIdentity
           subjectId={appointment.id}
@@ -335,10 +350,10 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
         />
       ),
     },
-    { id: 'type', header: 'Type', hideBelowMd: true, cell: (a) => a.visitType },
+    { id: 'type', header: t('adminx.book.type'), hideBelowMd: true, cell: (a) => a.visitType },
     {
       id: 'status',
-      header: 'Status',
+      header: t('adminx.book.status'),
       cell: (appointment) => (
         <StatusBadge
           status={STATUS_KIND[appointment.status]}
@@ -355,7 +370,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="On the books"
+          label={t('adminx.book.onTheBooks')}
           value={total}
           icon={CalendarCheck}
           tone="primary"
@@ -364,7 +379,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Completed"
+          label={t('adminx.book.completed')}
           value={share((a) => a.status === 'completed')}
           unit="%"
           icon={TrendingUp}
@@ -374,7 +389,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Cancelled"
+          label={t('adminx.book.cancelled')}
           value={share((a) => a.status === 'cancelled')}
           unit="%"
           icon={CalendarCheck}
@@ -384,7 +399,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="No-show"
+          label={t('adminx.book.noShow')}
           value={share((a) => a.status === 'no-show')}
           unit="%"
           icon={CalendarCheck}
@@ -393,14 +408,14 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
       </div>
 
       {doctor.statistics === null ? null : (
-        <Panel title="Monthly volume" icon={TrendingUp} tone="info">
+        <Panel title={t('adminx.book.monthlyVolume')} icon={TrendingUp} tone="info">
           <LineAreaChart
             variant="area"
-            ariaLabel={`Monthly appointment volume for ${doctor.name}`}
+            ariaLabel={t('adminx.book.monthlyVolumeFor', { name: doctor.name })}
             series={[
               {
                 // Categorical series, not a clinical reading.
-                name: 'Appointments',
+                name: t('adminx.book.appointments'),
                 tone: 'chart1',
                 points: doctor.statistics.monthlyVolume.map((point) => ({ ...point })),
               },
@@ -409,7 +424,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
         </Panel>
       )}
 
-      <Panel title="Recent appointments" icon={CalendarCheck} tone="primary" bodyClassName="p-0">
+      <Panel title={t('adminx.book.recent')} icon={CalendarCheck} tone="primary" bodyClassName="p-0">
         <div className="px-2 pb-2">
           <DataTable
             bare
@@ -420,15 +435,16 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
             columns={columns}
             rows={mine.slice().sort((a, b) => b.startsAt.localeCompare(a.startsAt))}
             getRowId={(appointment) => appointment.id}
-            caption={`Appointments for ${doctor.name}`}
-            emptyState={<GridEmpty>No appointments on record for this doctor.</GridEmpty>}
+            caption={t('adminx.book.caption', { name: doctor.name })}
+            emptyState={<GridEmpty>{t('adminx.book.empty')}</GridEmpty>}
           />
         </div>
       </Panel>
 
       <p className="text-caption text-text-secondary">
-        {mine.filter((appointment) => !isTerminal(appointment.status)).length} of these are still
-        open. Operational fields only — this is not a clinical record.
+        {t('adminx.book.open', {
+          count: mine.filter((appointment) => !isTerminal(appointment.status)).length,
+        })}
       </p>
     </div>
   );
@@ -437,6 +453,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
 /* ── Statistics ───────────────────────────────────────────────── */
 
 export function DoctorStatisticsTab({ doctor }: { doctor: DoctorRecord }) {
+  const t = useT();
   const stats = doctor.statistics;
   // Hidden by the profile when there are no statistics; see the activity tab.
   if (stats === null) return null;
@@ -449,7 +466,7 @@ export function DoctorStatisticsTab({ doctor }: { doctor: DoctorRecord }) {
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Patients served"
+          label={t('adminx.stats.patientsServed')}
           value={stats.patientsServed}
           icon={TrendingUp}
           tone="primary"
@@ -458,28 +475,28 @@ export function DoctorStatisticsTab({ doctor }: { doctor: DoctorRecord }) {
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Rating"
+          label={t('adminx.stats.rating')}
           value={stats.rating.toFixed(1)}
           icon={Star}
           tone="warning"
-          hint={`${String(reviews)} reviews`}
+          hint={t('adminx.stats.reviews', { count: reviews })}
         />
         <StatisticCard
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Response time"
+          label={t('adminx.stats.responseTime')}
           value={stats.avgResponseHours}
-          unit="h"
+          unit={t('adminx.stats.hoursUnit')}
           icon={Activity}
           tone="info"
-          hint="Average to a patient request"
+          hint={t('adminx.stats.responseHint')}
         />
         <StatisticCard
           layout="stacked"
           size="lg"
           labelVoice="overline"
-          label="Appointments 30d"
+          label={t('adminx.stats.appointments30d')}
           value={doctor.appointments30d}
           icon={CalendarCheck}
           tone="ai"
@@ -487,11 +504,11 @@ export function DoctorStatisticsTab({ doctor }: { doctor: DoctorRecord }) {
       </div>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Panel title="Rating distribution" icon={Star} tone="warning">
+        <Panel title={t('adminx.stats.distribution')} icon={Star} tone="warning">
           <DistributionBars
-            ariaLabel={`Rating distribution for ${doctor.name}`}
+            ariaLabel={t('adminx.stats.distributionFor', { name: doctor.name })}
             series={{
-              name: 'Reviews',
+              name: t('adminx.stats.reviewsSeries'),
               tone: 'chart1',
               points: stats.ratingDistribution.map((value, index) => ({
                 label: `${String(index + 1)}★`,
@@ -501,11 +518,11 @@ export function DoctorStatisticsTab({ doctor }: { doctor: DoctorRecord }) {
           />
         </Panel>
 
-        <Panel title="Appointment volume" icon={TrendingUp} tone="primary">
+        <Panel title={t('adminx.stats.volume')} icon={TrendingUp} tone="primary">
           <BarChart
-            ariaLabel={`Appointment volume for ${doctor.name}`}
+            ariaLabel={t('adminx.stats.volumeFor', { name: doctor.name })}
             series={{
-              name: 'Appointments',
+              name: t('adminx.book.appointments'),
               tone: 'chart1',
               points: stats.monthlyVolume.map((point) => ({ ...point })),
             }}
@@ -513,7 +530,7 @@ export function DoctorStatisticsTab({ doctor }: { doctor: DoctorRecord }) {
         </Panel>
       </div>
 
-      <Panel title="Administrative history" icon={Activity} tone="secondary">
+      <Panel title={t('adminx.stats.history')} icon={Activity} tone="secondary">
         <ol className="flex flex-col">
           {doctor.audit.map((entry) => (
             <li

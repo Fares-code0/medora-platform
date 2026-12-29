@@ -1,9 +1,10 @@
+import { say } from '../localized';
 import { PLATFORM_ROLES } from '../permissions';
 
 /**
  * A custom role's rules (API §15.4), restated from the server's
  * `createRoleSchema` (`backend/src/modules/users/dto/roles.schema.ts`) in its
- * own words, plus the 409 it answers for a code already in use. Checked
+ * own words (in the UI language), plus the 409 it answers for a code already in use. Checked
  * before sending so a refusal is never the first the user hears of a rule;
  * the server still decides.
  */
@@ -29,23 +30,23 @@ export function validateRoleDraft(
 ): RoleDraftErrors {
   const errors: RoleDraftErrors = {};
   const code = draft.code.trim();
-  if (code.length < 2) errors.code = 'Use at least 2 characters';
-  else if (code.length > 30) errors.code = 'Keep it under 30 characters';
+  if (code.length < 2) errors.code = say('adminx.roles.error.codeShort');
+  else if (code.length > 30) errors.code = say('adminx.roles.error.codeLong');
   else if (!CODE_PATTERN.test(code)) {
-    errors.code = 'Letters, digits, underscore and hyphen; start with a letter';
+    errors.code = say('adminx.roles.error.codePattern');
   } else if (existingCodes.some((existing) => existing.toLowerCase() === code.toLowerCase())) {
-    errors.code = `A role with the code "${normalizeRoleCode(code)}" already exists`;
+    errors.code = say('adminx.roles.error.codeTaken', { code: normalizeRoleCode(code) });
   }
 
   const label = draft.label.trim();
-  if (label.length < 2) errors.label = 'Name the role';
-  else if (label.length > 60) errors.label = 'Keep it under 60 characters';
+  if (label.length < 2) errors.label = say('adminx.roles.error.labelShort');
+  else if (label.length > 60) errors.label = say('adminx.roles.error.labelLong');
 
   // The server accepts any existing role as a template; the client offers
   // the platform roles only, because a custom role's own bundle is a copy
   // the matrix cannot show (it has no column for it).
   if (!(PLATFORM_ROLES as readonly string[]).includes(draft.baseRole)) {
-    errors.baseRole = 'Choose a base role';
+    errors.baseRole = say('adminx.roles.create.chooseBase');
   }
   return errors;
 }

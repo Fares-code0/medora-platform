@@ -6,6 +6,7 @@ import type { LucideIcon } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
 import { Button, ConfirmationDialog } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { Panel, type Tone } from './primitives';
 
@@ -53,6 +54,7 @@ export function SettingsPanelForm<T extends object>({
   resetting = false,
   children,
 }: SettingsPanelFormProps<T>) {
+  const t = useT();
   const { toast } = useToast();
   const [draft, setDraft] = useState<T>(value);
   const [errors, setErrors] = useState<Partial<Record<keyof T & string, string>>>({});
@@ -82,14 +84,19 @@ export function SettingsPanelForm<T extends object>({
     if (Object.keys(found).length > 0) {
       toast({
         variant: 'error',
-        title: 'Check the highlighted fields',
-        description: 'Some values need attention before saving.',
+        title: t('adminx.form.checkFields'),
+        description: t('adminx.form.checkFieldsBody'),
       });
       return;
     }
     onSave(draft).then(
-      () => toast({ variant: 'success', title: `${title} saved` }),
-      () => toast({ variant: 'error', title: 'Could not save', description: 'Please try again.' }),
+      () => toast({ variant: 'success', title: t('adminx.form.saved', { title }) }),
+      () =>
+        toast({
+          variant: 'error',
+          title: t('adminx.form.saveFailed'),
+          description: t('adminx.form.tryAgain'),
+        }),
     );
   };
 
@@ -102,8 +109,13 @@ export function SettingsPanelForm<T extends object>({
     setConfirmReset(false);
     if (!onResetDefaults) return;
     onResetDefaults().then(
-      () => toast({ variant: 'success', title: `${title} reset to defaults` }),
-      () => toast({ variant: 'error', title: 'Could not reset', description: 'Please try again.' }),
+      () => toast({ variant: 'success', title: t('adminx.form.resetDone', { title }) }),
+      () =>
+        toast({
+          variant: 'error',
+          title: t('adminx.form.resetFailed'),
+          description: t('adminx.form.tryAgain'),
+        }),
     );
   };
 
@@ -122,7 +134,7 @@ export function SettingsPanelForm<T extends object>({
             loading={resetting}
             onClick={() => setConfirmReset(true)}
           >
-            Reset defaults
+            {t('adminx.form.resetDefaults')}
           </Button>
         ) : undefined
       }
@@ -140,10 +152,10 @@ export function SettingsPanelForm<T extends object>({
         {dirty ? (
           <div className="flex items-center justify-end gap-2 border-t border-border pt-4">
             <Button type="button" variant="secondary" size="sm" leadingIcon={Undo2} onClick={undo}>
-              Undo changes
+              {t('adminx.form.undo')}
             </Button>
             <Button type="submit" size="sm" loading={saving}>
-              Save changes
+              {t('adminx.form.save')}
             </Button>
           </div>
         ) : null}
@@ -153,9 +165,9 @@ export function SettingsPanelForm<T extends object>({
         open={confirmReset}
         onClose={() => setConfirmReset(false)}
         onConfirm={resetDefaults}
-        title={`Reset ${title.toLowerCase()} to defaults?`}
-        description="Your saved values for this panel are replaced with the platform defaults. This cannot be undone."
-        confirmLabel="Reset defaults"
+        title={t('adminx.form.resetTitle', { title: title.toLowerCase() })}
+        description={t('adminx.form.resetBody')}
+        confirmLabel={t('adminx.form.resetDefaults')}
       />
     </Panel>
   );

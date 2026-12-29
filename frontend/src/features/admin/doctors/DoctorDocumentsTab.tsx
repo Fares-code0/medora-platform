@@ -5,9 +5,11 @@ import { AlertTriangle, BadgeCheck, Check, Eye, FileText, X } from 'lucide-react
 import { Alert } from '@/components/feedback';
 import { StatusBadge } from '@/components/patterns';
 import { Button, Checkbox, Drawer } from '@/components/ui';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { GridEmpty, Overline, Panel } from '../components/primitives';
+import { say } from '../localized';
 
 import {
   canApproveDocument,
@@ -51,6 +53,7 @@ export function DoctorDocumentsTab({
   onReject: (document: CredentialDocument) => void;
   onComplete: () => void;
 }) {
+  const t = useT();
   const [preview, setPreview] = useState<CredentialDocument | null>(null);
   const now = Date.now();
   const blockers = verificationBlockers(doctor, now);
@@ -63,8 +66,8 @@ export function DoctorDocumentsTab({
           variant={doctor.verification === 'rejected' ? 'error' : 'info'}
           title={
             doctor.verification === 'rejected'
-              ? 'This application was rejected'
-              : 'Documents requested from the doctor'
+              ? t('adminx.documents.rejectedTitle')
+              : t('adminx.documents.requestedTitle')
           }
         >
           {doctor.verificationNote}
@@ -72,7 +75,7 @@ export function DoctorDocumentsTab({
       ) : null}
 
       {doctor.documents.length === 0 ? (
-        <GridEmpty>{doctor.name} has not uploaded any credential documents yet.</GridEmpty>
+        <GridEmpty>{t('adminx.documents.none', { name: doctor.name })}</GridEmpty>
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -90,22 +93,20 @@ export function DoctorDocumentsTab({
         ))}
       </div>
 
-      <Panel title="Verification" icon={BadgeCheck} tone={verified ? 'success' : 'warning'}>
+      <Panel title={t('adminx.documents.verification')} icon={BadgeCheck} tone={verified ? 'success' : 'warning'}>
         {verified ? (
           <p className="text-body-sm text-text-secondary">
-            {doctor.name} is verified. Re-opening the decision means rejecting the application,
-            which suspends the account.
+            {t('adminx.documents.verifiedBody', { name: doctor.name })}
           </p>
         ) : (
           <div className="flex flex-col gap-3">
             {blockers.length === 0 ? (
               <p className="text-body-sm text-text-secondary">
-                Every required document is approved and in date. Completing verification lets{' '}
-                {doctor.name} see patients on the platform.
+                {t('adminx.documents.readyBody', { name: doctor.name })}
               </p>
             ) : (
               <div>
-                <Overline>Still outstanding</Overline>
+                <Overline>{t('adminx.documents.outstanding')}</Overline>
                 <ul className="mt-1.5 flex list-disc flex-col gap-1 ps-5">
                   {blockers.map((blocker) => (
                     <li key={blocker} className="text-body-sm text-text-secondary">
@@ -122,7 +123,7 @@ export function DoctorDocumentsTab({
                 loading={busy}
                 onClick={onComplete}
               >
-                Complete verification
+                {t('adminx.action.completeVerification')}
               </Button>
             </div>
           </div>
@@ -151,6 +152,7 @@ function DocumentCard({
   onReject: () => void;
   onPreview: () => void;
 }) {
+  const t = useT();
   const expired = isExpired(document, now);
   const expiring = isExpiringSoon(document, now);
   const required = REQUIRED_DOCUMENTS.includes(document.kind);
@@ -183,7 +185,9 @@ function DocumentCard({
             <h2 className="truncate text-body font-semibold text-text-primary">
               {DOCUMENT_LABEL[document.kind]}
               {required ? null : (
-                <span className="ms-1.5 text-caption font-normal text-text-tertiary">optional</span>
+                <span className="ms-1.5 text-caption font-normal text-text-tertiary">
+                  {t('adminx.documents.optional')}
+                </span>
               )}
             </h2>
             <p className="truncate text-caption text-text-tertiary">{uploadLine(document)}</p>
@@ -205,7 +209,9 @@ function DocumentCard({
           {expired || expiring ? (
             <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />
           ) : null}
-          {expired ? 'Expired' : 'Expires'} {formatDate(document.expiresAt)}
+          {t(expired ? 'adminx.documents.expired' : 'adminx.documents.expires', {
+            date: formatDate(document.expiresAt),
+          })}
         </p>
       ) : null}
 
@@ -220,31 +226,43 @@ function DocumentCard({
           make ticking three of them feel broken. */}
       <fieldset className="flex flex-col gap-1.5" disabled={locked}>
         <legend className="sr-only">
-          Verification checklist for {DOCUMENT_LABEL[document.kind]}
+          {t('adminx.documents.checklist', { document: DOCUMENT_LABEL[document.kind] })}
         </legend>
         <Checkbox
-          label="Authentic"
+          label={t('adminx.documents.check.authentic')}
           checked={document.checklist.authentic}
           onChange={() => toggle('authentic')}
-          aria-label={`Authentic — ${DOCUMENT_LABEL[document.kind]}`}
+          aria-label={t('adminx.documents.check.label', {
+            check: t('adminx.documents.check.authentic'),
+            document: DOCUMENT_LABEL[document.kind],
+          })}
         />
         <Checkbox
-          label="Current"
+          label={t('adminx.documents.check.current')}
           checked={document.checklist.current}
           onChange={() => toggle('current')}
-          aria-label={`Current — ${DOCUMENT_LABEL[document.kind]}`}
+          aria-label={t('adminx.documents.check.label', {
+            check: t('adminx.documents.check.current'),
+            document: DOCUMENT_LABEL[document.kind],
+          })}
         />
         <Checkbox
-          label="Matches identity"
+          label={t('adminx.documents.check.matchesIdentity')}
           checked={document.checklist.matchesIdentity}
           onChange={() => toggle('matchesIdentity')}
-          aria-label={`Matches identity — ${DOCUMENT_LABEL[document.kind]}`}
+          aria-label={t('adminx.documents.check.label', {
+            check: t('adminx.documents.check.matchesIdentity'),
+            document: DOCUMENT_LABEL[document.kind],
+          })}
         />
       </fieldset>
 
       {document.reviewedBy !== null && document.reviewedAt !== null ? (
         <p className="text-caption text-text-tertiary">
-          Reviewed by {document.reviewedBy} · {formatDateTime(document.reviewedAt)}
+          {t('adminx.documents.reviewedBy', {
+            name: document.reviewedBy,
+            date: formatDateTime(document.reviewedAt),
+          })}
         </p>
       ) : null}
 
@@ -253,7 +271,7 @@ function DocumentCard({
             (the live API stores the scan; FE-10.10). */}
         {document.previewLines.length > 0 ? (
           <Button variant="secondary" size="sm" leadingIcon={Eye} onClick={onPreview}>
-            Preview
+            {t('adminx.documents.preview')}
           </Button>
         ) : null}
         {locked ? null : (
@@ -265,13 +283,13 @@ function DocumentCard({
               onClick={onApprove}
               title={
                 expired
-                  ? 'An expired document cannot be approved.'
+                  ? t('adminx.documents.expiredHint')
                   : approvable
                     ? undefined
-                    : 'Tick all three checks first.'
+                    : t('adminx.documents.checksHint')
               }
             >
-              Approve
+              {t('adminx.documents.approve')}
             </Button>
             <Button
               variant="secondary"
@@ -280,7 +298,7 @@ function DocumentCard({
               disabled={document.decision === 'rejected'}
               onClick={onReject}
             >
-              Reject
+              {t('adminx.documents.reject')}
             </Button>
           </>
         )}
@@ -301,15 +319,16 @@ function DocumentPreviewDrawer({
   document: CredentialDocument | null;
   onClose: () => void;
 }) {
+  const t = useT();
   return (
     <Drawer
       open={document !== null}
       onClose={onClose}
-      title={document === null ? 'Document' : DOCUMENT_LABEL[document.kind]}
+      title={document === null ? t('adminx.documents.document') : DOCUMENT_LABEL[document.kind]}
       size="md"
       footer={
         <Button variant="secondary" onClick={onClose}>
-          Close
+          {t('ui.close')}
         </Button>
       }
     >
@@ -333,8 +352,7 @@ function DocumentPreviewDrawer({
             ))}
           </div>
           <p className="text-caption text-text-secondary">
-            The stored scan is not available in this environment. Verification decisions are made
-            against the document itself in production.
+            {t('adminx.documents.scanUnavailable')}
           </p>
         </div>
       )}
@@ -344,8 +362,8 @@ function DocumentPreviewDrawer({
 
 /** "degree-certificate.pdf · uploaded 3 Oct 2026", or the date alone. */
 function uploadLine(document: CredentialDocument): string {
-  const uploaded = `uploaded ${formatDate(document.uploadedAt)}`;
+  const date = formatDate(document.uploadedAt);
   return document.filename === null
-    ? `Uploaded ${formatDate(document.uploadedAt)}`
-    : `${document.filename} · ${uploaded}`;
+    ? say('adminx.documents.uploaded', { date })
+    : say('adminx.documents.uploadedFile', { filename: document.filename, date });
 }

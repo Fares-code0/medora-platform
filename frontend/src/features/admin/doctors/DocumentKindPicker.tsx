@@ -1,4 +1,5 @@
 import { Checkbox } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { DOCUMENT_LABEL, REQUESTABLE_DOCUMENTS } from './doctors';
 import type { RequestableDocumentKind } from './doctors.types';
@@ -15,6 +16,7 @@ export function DocumentKindPicker({
   value: readonly RequestableDocumentKind[];
   onChange: (next: readonly RequestableDocumentKind[]) => void;
 }) {
+  const t = useT();
   const toggle = (kind: RequestableDocumentKind, checked: boolean) => {
     onChange(
       checked
@@ -26,7 +28,7 @@ export function DocumentKindPicker({
   return (
     <fieldset className="flex flex-col gap-1.5">
       <legend className="mb-1 text-body-sm font-medium text-text-primary">
-        Documents to request
+        {t('adminx.requestDocuments.legend')}
       </legend>
       {REQUESTABLE_DOCUMENTS.map((kind) => (
         <Checkbox
