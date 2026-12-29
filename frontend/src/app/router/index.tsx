@@ -27,6 +27,7 @@ import {
   hospitalAdminDoctorEmploymentsRoute,
   hospitalAdminHomeRoute,
   hospitalAdminManagementRoutes,
+  hospitalAdminRecordIssuesRoute,
   hospitalAdminReportsRoute,
   hospitalAdminStaffingRoute,
 } from '@/features/hospital-admin';
@@ -482,6 +483,8 @@ const hospitalAdminWorkspace: RouteObject = {
               element: <RequirePermission permission="doctors.manage" />,
               children: [hospitalAdminDoctorEmploymentsRoute],
             },
+            // The record issues doctors report (API §6.9), this hospital's only.
+            hospitalAdminRecordIssuesRoute,
             // Reports (#120 journey 6): unavailable until #289; calls no API.
             hospitalAdminReportsRoute,
             hospitalAdminPreferencesRoute,

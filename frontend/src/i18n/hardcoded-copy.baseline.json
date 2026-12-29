@@ -72,7 +72,6 @@
   "features/doctor/clinic/pages/MyClinicPage.tsx": 21,
   "features/doctor/labs/components/detail/LabAttachmentsSection.tsx": 5,
   "features/doctor/labs/pages/LabsPage.tsx": 1,
-  "features/doctor/medical-records/components/detail/RecordAttachmentsSection.tsx": 10,
   "features/doctor/medical-records/model/types.ts": 14,
   "features/doctor/medical-records/pages/MedicalRecordsPage.tsx": 1,
   "features/doctor/patients/api/usePatientDocumentAccess.ts": 7,

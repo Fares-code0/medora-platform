@@ -4,7 +4,7 @@ import { useT } from '@/i18n';
 import type { ShellSearchResult, ShellSearchValue } from '@/layouts';
 import { routes } from '@/routes';
 
-import { SETTINGS_PANELS } from './admin-settings.types';
+import { OFFERED_SETTINGS_PANELS } from './admin-settings.types';
 import { SECTION_META, STAFF_ROLE_LABEL } from './administration.meta';
 import {
   useAnnouncements,
@@ -20,7 +20,7 @@ import {
  * Cross-section search for the administration area (Phase 17, moved into the
  * shared shell in Phase B). Indexes the entity datasets TanStack Query has
  * already cached — staff, departments, rooms, resources, announcements,
- * policies, templates — plus every settings panel, and matches the term
+ * policies, templates — plus every settings panel this build offers, and matches the term
  * against their primary fields.
  *
  * Returns the domain-free `ShellSearchValue` the navbar consumes, so the
@@ -73,7 +73,7 @@ export function useAdminSearchIndex(): ShellSearchValue {
     for (const tpl of templates.data ?? []) {
       push(`tpl-${tpl.id}`, tpl.name, 'Template', 'templates');
     }
-    for (const panel of SETTINGS_PANELS) {
+    for (const panel of OFFERED_SETTINGS_PANELS) {
       results.push({
         id: `set-${panel.id}`,
         label: panel.label,
