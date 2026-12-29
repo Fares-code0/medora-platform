@@ -87,10 +87,6 @@ const ARBITRARY_SIZE = /\btext-\[(\d+)px\]/g;
 const SIZE_EXCEPTIONS = new Map([
   ['components/charts/PieChart.tsx:106', 'donut centre numeral, 22px — sits between metric and h1'],
   ['components/charts/PieChart.tsx:115', 'donut centre caption, 11px — below the micro floor'],
-  // Was ContentHeader.tsx:66. Moved when the three identity headers stopped
-  // each inventing their own page-title size and adopted this one: keeping it
-  // in the component would have meant four exceptions instead of one.
-  ['components/layout/page-title.ts:29', 'page-title clamp, 16px — pending the DEBT-1b-01 type-scale decision'],
 ]);
 
 /**

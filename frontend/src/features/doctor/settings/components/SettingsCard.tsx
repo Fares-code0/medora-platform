@@ -35,8 +35,8 @@ export function SettingsCard({
     <section
       className={cn('overflow-hidden rounded-surface border border-border bg-surface', className)}
     >
-      <header className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
-        <div className="flex min-w-0 items-start gap-3">
+      <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-border px-5 py-4">
+        <div className="flex min-w-0 grow basis-[min-content] flex-wrap items-start gap-3">
           {Icon ? (
             <span
               aria-hidden="true"
@@ -45,7 +45,7 @@ export function SettingsCard({
               <Icon className="h-4 w-4" strokeWidth={1.75} />
             </span>
           ) : null}
-          <div className="min-w-0">
+          <div className="min-w-0 grow basis-[min-content]">
             <h2 className="text-h5 font-semibold text-text-primary">{title}</h2>
             {description ? (
               <p className="mt-0.5 text-body-sm text-text-secondary">{description}</p>

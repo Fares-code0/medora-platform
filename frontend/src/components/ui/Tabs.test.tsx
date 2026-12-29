@@ -1,8 +1,11 @@
 import { useState } from 'react';
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
+
+import { LOCALES } from '@/i18n';
+import { LocaleContext, type LocaleContextValue } from '@/i18n/locale-context';
 
 import { Tabs } from './Tabs';
 
@@ -69,6 +72,13 @@ function Controlled({ variant }: { variant: 'line' | 'enclosed' }) {
   );
 }
 
+const RTL: LocaleContextValue = {
+  locale: 'ar',
+  dir: 'rtl',
+  setLocale: () => undefined,
+  locales: LOCALES,
+};
+
 describe.each(['line', 'enclosed'] as const)('Tabs keyboard (%s)', (variant) => {
   it('moves with arrows, Home and End, skipping disabled tabs, with a roving tabindex', async () => {
     const user = userEvent.setup();
@@ -91,10 +101,56 @@ describe.each(['line', 'enclosed'] as const)('Tabs keyboard (%s)', (variant) => 
     expect(three).toHaveFocus();
   });
 
+  it('follows the visual order in a right-to-left language', async () => {
+    const user = userEvent.setup();
+    render(
+      <LocaleContext.Provider value={RTL}>
+        <Controlled variant={variant} />
+      </LocaleContext.Provider>,
+    );
+    const one = screen.getByRole('tab', { name: 'One' });
+    const three = screen.getByRole('tab', { name: 'Three' });
+    one.focus();
+    // The next tab is drawn to the left.
+    await user.keyboard('{ArrowLeft}');
+    expect(three).toHaveFocus();
+    await user.keyboard('{ArrowRight}');
+    expect(one).toHaveFocus();
+    await user.keyboard('{End}');
+    expect(three).toHaveFocus();
+  });
+
   it('draws the focus ring inset so the clipping tablist cannot cut it', () => {
     render(<Controlled variant={variant} />);
     expect(screen.getByRole('tab', { name: 'One' }).className).toContain(
       'focus-visible:shadow-[inset_0_0_0_2px_var(--color-focus-ring)]',
     );
+  });
+});
+
+describe('Tabs cut-off edges', () => {
+  const items = ['one', 'two', 'three'].map((value) => ({ value, label: value }));
+  const size = (list: HTMLElement, scrollWidth: number, clientWidth: number) => {
+    Object.defineProperty(list, 'scrollWidth', { configurable: true, value: scrollWidth });
+    Object.defineProperty(list, 'clientWidth', { configurable: true, value: clientWidth });
+  };
+
+  it('fades only an edge that has tabs past it, and nothing when they all fit', () => {
+    render(<Tabs aria-label="Sections" items={items} value="one" onValueChange={() => undefined} />);
+    const list = screen.getByRole('tablist');
+    expect(list.style.maskImage).toBe('');
+
+    size(list, 400, 200);
+    fireEvent.scroll(list);
+    expect(list.style.maskImage).toMatch(/to right, black, .*transparent\)$/);
+
+    list.scrollLeft = 200;
+    fireEvent.scroll(list);
+    expect(list.style.maskImage).toMatch(/to right, transparent, .*black\)$/);
+
+    size(list, 200, 200);
+    list.scrollLeft = 0;
+    fireEvent.scroll(list);
+    expect(list.style.maskImage).toBe('');
   });
 });

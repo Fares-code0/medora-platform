@@ -473,15 +473,15 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
     await fillToDosage(user);
     await runSafetyScreen(user);
     const button = await screen.findByRole('button', { name: /Sign & issue/ }, CHECK_TIMEOUT);
-    expect(screen.getByText('No safety warnings')).toBeInTheDocument();
+    expect(screen.getByText('No allergy, interaction or duplicate-therapy warnings')).toBeInTheDocument();
     await user.click(button);
     await screen.findByText(`Refused: ${code}`, undefined, CHECK_TIMEOUT);
     return { user, check, sign };
   }
 
   function expectNoClearResultAndNoSigning() {
-    expect(screen.queryByText('No safety warnings')).not.toBeInTheDocument();
-    expect(screen.queryByText(/No warnings were raised/)).not.toBeInTheDocument();
+    expect(screen.queryByText('No allergy, interaction or duplicate-therapy warnings')).not.toBeInTheDocument();
+    expect(screen.queryByText(/No allergy, interaction or duplicate-therapy warnings/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Sign & issue/ })).not.toBeInTheDocument();
   }
 
@@ -657,7 +657,7 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
     await user.clear(quantity);
     await user.type(quantity, '90');
     await runSafetyScreen(user);
-    await screen.findByText('No safety warnings', undefined, CHECK_TIMEOUT);
+    await screen.findByText('No allergy, interaction or duplicate-therapy warnings', undefined, CHECK_TIMEOUT);
     expect(check).toHaveBeenCalledTimes(2);
 
     refuse(refusal('allergy_conflict'));

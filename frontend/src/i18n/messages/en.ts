@@ -3,10 +3,8 @@
  *
  * **English is the only file written by hand as prose.** Arabic is typed
  * `Messages` against this object — every key, so a key added here without its
- * Arabic is a compile error. French, Persian and Turkish are typed
- * `PartialMessages` (owner decision, 2026-11-23): a key they lack renders in
- * English. Adding a string is therefore: add it here, add it to `ar.ts`, and
- * add it to the other three when a translator has it. See `../README.md`.
+ * Arabic is a compile error. Adding a string is therefore:
+ * add it here and add it to `ar.ts`. See `../README.md`.
  *
  * A plural message is an object of CLDR forms (`{ one, other }` in English;
  * all six — zero, one, two, few, many, other — in Arabic), selected by
@@ -347,6 +345,7 @@ export const en = {
   'ui.loadingShort': 'Loading',
   'ui.mainNavigation': 'Main',
   'ui.selectRow': 'Select row {id}',
+  'ui.openRow': 'Open',
   'ui.tableLoadError': "Couldn't load this table",
   'ui.tableEmpty': 'No records to show',
   'ui.sectionLoadError': "Couldn't load this section",
@@ -1513,6 +1512,14 @@ export const en = {
   'rx.cannotOverride': 'Cannot be overridden',
   'rx.foundAgainst': 'Found against:',
   'rx.acknowledge': 'I have reviewed this {severity} {kind} and accept it',
+  'rx.dose.notChecked': 'Dose not checked',
+  'rx.dose.notChecked.detail': 'Medora does not check doses. It has not compared the amount, how often it is taken or for how long with any limit, or with this patient’s age, weight or kidney and liver function. Check the dose yourself before signing.',
+  'rx.dose.notChecked.record': 'Medora has not compared this dose with any limit. No dose warning here does not mean the dose is safe.',
+  'rx.screen.clean.badge': 'Allergies, interactions and duplicates: no warnings',
+  'rx.screen.clean.title': 'No allergy, interaction or duplicate-therapy warnings',
+  'rx.screen.announce.clean': 'Safety screen complete. No allergy, interaction or duplicate-therapy warnings. The dose was not checked.',
+  'rx.safety.caption': 'Automated interaction, allergy and duplicate-therapy screening.',
+  'rx.safety.none': 'No interaction, allergy or duplicate-therapy warnings were raised for this prescription.',
   'rx.evidence.demoFormulary': 'Demo formulary',
   'rx.evidence.demoFormulary.detail':
     'Screened against a five-medication demo formulary and its canned notes — not a clinical interaction service. Verdicts here are illustrative and must not be relied on for care.',
@@ -1612,23 +1619,24 @@ export const en = {
   'timeOff.impact.leave': 'Leave them for now',
   'timeOff.impact.leaveHint':
     'The time stays blocked for new bookings; these appointments are unchanged.',
-  'timeOff.impact.notify': {
-    one: 'Notify {count} patient',
-    other: 'Notify {count} patients',
+  'timeOff.impact.apply': {
+    one: 'Apply to {count} appointment',
+    other: 'Apply to {count} appointments',
   },
-  'timeOff.impact.message': 'Message to patients',
+  'timeOff.outcome.withoutNotice': {
+    one: '{count} patient has not been told — contact them',
+    other: 'Patients of {count} appointments have not been told — contact them',
+  },
+  'timeOff.impact.message': 'Reason',
   'timeOff.impact.messagePlaceholder': 'e.g. The doctor is unavailable due to an emergency.',
   'timeOff.impact.close': 'Close',
   'timeOff.impact.reload': 'Review the list again',
-  'timeOff.resolution.reschedule': 'Ask patients to pick a new time',
-  'timeOff.resolution.reschedule.description':
-    'Each patient is told the slot is gone and asked to choose again. Applies to requests still awaiting your decision; booked appointments are reported as skipped.',
-  'timeOff.resolution.handover': 'Offer a colleague handover',
-  'timeOff.resolution.handover.description':
-    'Patients and the clinic are notified; the appointments stay as they are until an administrator reassigns them.',
+  'timeOff.resolution.reschedule': 'Mark as needing a new time',
+  'timeOff.resolution.reschedule.description': 'Medora does not tell the patient, and they cannot pick a time in the app: contact them. Applies to requests still awaiting your decision; booked appointments are reported as skipped.',
+  'timeOff.resolution.handover': 'Record that a colleague is needed',
+  'timeOff.resolution.handover.description': 'Adds this to each appointment’s history. Medora tells nobody: contact the clinic and the patients. The appointments stay as they are until an administrator reassigns them.',
   'timeOff.resolution.cancel': 'Cancel with an apology',
-  'timeOff.resolution.cancel.description':
-    'Each appointment is cancelled and the patient is sent the reason.',
+  'timeOff.resolution.cancel.description': 'Each appointment is cancelled. A patient with a Medora account gets a notice and can read the reason in the app; you will see who has none.',
   'timeOff.status.scheduled': 'Scheduled',
   'timeOff.status.confirmed': 'Confirmed',
   'timeOff.status.pending': 'Pending',
@@ -1640,7 +1648,7 @@ export const en = {
     one: '{count} appointment left as it is — open it from the appointment book.',
     other: '{count} appointments left as they are — open each from the appointment book.',
   },
-  'timeOff.outcome.summary': '{resolved} handled · {notified} notified',
+  'timeOff.outcome.summary': '{resolved} handled · patient notice queued for {notified}',
   'timeOff.outcome.skipped': '{count} skipped — still need a decision',
   'timeOff.outcome.view': 'View upcoming time off',
   /* ── New message (messaging: choose a patient or a colleague) ───────── */
@@ -1833,7 +1841,7 @@ export const en = {
   'notifications.prefs.loadError': 'Couldn\'t load your notification preferences',
   'notifications.prefs.channels': 'Delivery channels',
   'notifications.prefs.quietHours': 'Quiet hours',
-  'notifications.prefs.quietHoursCaption': 'Non-critical notifications are held during this window.',
+  'notifications.prefs.quietHoursCaption': 'Non-critical emails wait until this window ends, on the hospital’s clock. The bell shows them at once.',
   'notifications.prefs.quietHoursEnable': 'Enable quiet hours',
   'notifications.prefs.quietFrom': 'From',
   'notifications.prefs.quietTo': 'To',
@@ -1989,6 +1997,7 @@ export const en = {
   'rescheduleRequests.field.requested': 'Requested time',
   'rescheduleRequests.field.received': 'Received',
   'rescheduleRequests.field.note': "Patient's note",
+  'rescheduleRequests.noteForDoctor': 'The patient left a note for the doctor.',
   'rescheduleRequests.requestedValue': '{time} · {minutes} min',
   'rescheduleRequests.status.pending': 'Pending',
   'rescheduleRequests.status.approved': 'Approved',
@@ -2786,7 +2795,7 @@ export const en = {
   'staff.directory.maskedTitle': 'Identifiers are masked',
   'staff.directory.maskedBody': 'Names, record numbers and contact details are masked by the server for your role, and cannot be revealed here. Use the Patient ID to refer to a patient.',
   'staff.directory.searchLabel': 'Search patients',
-  'staff.directory.searchPlaceholder': 'Name, Patient ID or MRN',
+  'staff.directory.searchPlaceholder': 'Patient ID or full name',
   'staff.directory.tableCaption': 'Registered patients with masked identifiers',
   'staff.directory.column.patientId': 'Patient ID',
   'staff.directory.column.name': 'Name',
@@ -2797,7 +2806,9 @@ export const en = {
   'staff.directory.empty.title': 'No patients registered',
   'staff.directory.empty.body': 'Registered patients will appear here.',
   'staff.directory.noMatch.title': 'No patients match this search',
-  'staff.directory.noMatch.body': 'Try a Patient ID or a different spelling.',
+  'staff.directory.noMatch.body': 'Enter a Patient ID or the full name.',
+  'staff.directory.unsupported.title': 'This directory is not searched by phone number or MRN',
+  'staff.directory.unsupported.body': 'Search by Patient ID or full name.',
   'accountLink.linked.reference': 'Record linked:',
   'messaging.edit.action': 'Edit message',
   'messaging.edit.edited': 'Edited',
@@ -3292,10 +3303,7 @@ export type Messages = {
 };
 
 /**
- * A partial catalogue — what French, Persian and Turkish are typed as (owner
- * decision, 2026-11-23). A key they lack renders in English, which is what
- * those users already saw for every untranslated feature interior, rather
- * than blocking a string from shipping in Arabic until three more languages
- * have it. See `src/i18n/README.md`.
+ * A catalogue that may lack keys: what the lookup reads, and how the kept but
+ * unused `fr.ts`, `fa.ts` and `tr.ts` are typed. See `src/i18n/README.md`.
  */
 export type PartialMessages = Partial<Messages>;

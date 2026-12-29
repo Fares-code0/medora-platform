@@ -198,7 +198,7 @@ export function EmergencyScreen({ onBook }: { onBook?: () => void }) {
         </Section>
 
         {/* Provenance, so nobody has to guess where a number came from. */}
-        <Text critical variant="caption" color="textDisabled" align="center">
+        <Text critical variant="caption" color="textTertiary" align="center">
           {configuration.source === 'unconfigured'
             ? t('emergency.source.unconfigured')
             : t('emergency.source.operator')}

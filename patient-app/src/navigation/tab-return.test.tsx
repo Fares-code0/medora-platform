@@ -443,6 +443,7 @@ describe('after booking from a doctor’s profile', () => {
     );
     await act(async () => void fireEvent.press(app.getAllByTestId(/^booking-slot-/)[0]));
     await press(app, 'booking-to-reason');
+    await press(app, 'booking-reason-option-other');
     await act(
       async () =>
         void fireEvent.changeText(app.getByTestId('booking-reason'), 'Ongoing chest pain'),

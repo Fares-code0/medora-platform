@@ -155,7 +155,7 @@ export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReport
 
   return (
     <div className="rounded-surface border border-border bg-surface p-4">
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-h5 font-semibold text-text-primary">Saved reports</h3>
         <Button variant="ghost" size="sm" leadingIcon={BookmarkPlus} onClick={openCreate}>
           Save view

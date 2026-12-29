@@ -181,8 +181,10 @@ export function ProfileSection() {
 
   return (
     <form onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-5" noValidate>
-      <Grid columns={{ base: 1, lg: 3 }} gap={5} className="items-start">
-        <div className="lg:col-span-2">
+      {/* Two thirds and one third from lg. A flex row, because it can also
+          stack when large text leaves either side too little room. */}
+      <div className="flex flex-col gap-5 lg:flex-row lg:flex-wrap lg:items-start">
+        <div className="lg:min-w-[min(100%,18rem)] lg:grow lg:basis-[calc(66.666%-0.4167rem)]">
           <SettingsCard
             title="Professional profile"
             description="How you appear to colleagues, staff, and in shared clinical views."
@@ -306,10 +308,10 @@ export function ProfileSection() {
           </SettingsCard>
         </div>
 
-        <div className="lg:col-span-1">
+        <div className="lg:min-w-[min(100%,12rem)] lg:grow lg:basis-[calc(33.333%-0.8334rem)]">
           <ProfileCompletionWidget completion={completion} />
         </div>
-      </Grid>
+      </div>
 
       <SettingsCard
         title="Credentials & expertise"

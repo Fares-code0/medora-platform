@@ -127,7 +127,7 @@ export function PatientsPage() {
   const caseload = usePatientsQuery();
   const condition = list.filters.condition;
   const byCondition = usePatientsQuery({ condition, enabled: condition !== null });
-  const { data, isPending, isError, isFetching, refetch } =
+  const { data, isPending, isError, error, isFetching, refetch } =
     condition === null ? caseload : byCondition;
 
   // The input mirrors the URL `q`; the debounced commit writes it back.
@@ -183,7 +183,7 @@ export function PatientsPage() {
   );
 
   const tableError = isError
-    ? { title: "Couldn't load your patients", onRetry: () => void refetch() }
+    ? { title: "Couldn't load your patients", onRetry: () => void refetch(), error }
     : undefined;
 
   const toggleSelect = (id: string) =>

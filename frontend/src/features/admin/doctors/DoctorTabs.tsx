@@ -16,7 +16,7 @@ import {
 
 import { BarChart, DistributionBars, LineAreaChart } from '@/components/charts';
 import { Alert, ErrorState } from '@/components/feedback';
-import { StatisticCard, StatusBadge } from '@/components/patterns';
+import { StatisticCard, StatusBadge, TILE_GRID_CLASS } from '@/components/patterns';
 import { Badge, Button, DataTable, type DataTableColumn, Select } from '@/components/ui';
 
 import { useOversightDocument } from '../appointments/api/useOversightQueries';
@@ -197,7 +197,7 @@ export function DoctorActivityTab({ doctor }: { doctor: DoctorRecord }) {
         </Alert>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className={`${TILE_GRID_CLASS} gap-4`}>
         <StatisticCard
           layout="stacked"
           size="lg"
@@ -350,7 +350,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className={`${TILE_GRID_CLASS} gap-4`}>
         <StatisticCard
           layout="stacked"
           size="lg"
@@ -444,7 +444,7 @@ export function DoctorStatisticsTab({ doctor }: { doctor: DoctorRecord }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+      <div className={`${TILE_GRID_CLASS} gap-4`}>
         <StatisticCard
           layout="stacked"
           size="lg"

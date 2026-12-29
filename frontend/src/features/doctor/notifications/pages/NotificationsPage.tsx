@@ -333,7 +333,7 @@ export function NotificationsPage() {
             />
           </span>
         ) : null}
-        <div className="min-w-[8rem] flex-1 sm:min-w-[14rem]">
+        <div className="min-w-[min(100%,8rem)] flex-1 sm:min-w-[min(100%,14rem)]">
           <SearchBar
             label={t('notifications.search.label')}
             placeholder={t('notifications.search.placeholder')}
@@ -345,10 +345,10 @@ export function NotificationsPage() {
         {/* Phones: the selects share the second row (`order-last`); sm+:
             DOM order is the visual order, so Tab runs left to right. (Not
             `max-sm:`, which this config's extended screens switch off.) */}
-        <div className="order-last flex w-full gap-2 sm:order-none sm:w-auto">
+        <div className="order-last flex w-full max-w-full flex-wrap gap-2 sm:order-none sm:w-auto">
           <Select
             aria-label={t('notifications.filter.category')}
-            containerClassName="min-w-[8.5rem] flex-1 basis-[8.5rem] sm:w-44 sm:flex-none sm:basis-auto"
+            containerClassName="min-w-[8.5rem] max-w-full flex-1 basis-[8.5rem] sm:w-44 sm:flex-none sm:basis-auto"
             options={[
               { value: ALL_CATEGORIES, label: t('notifications.allCategories') },
               ...NOTIFICATION_CATEGORIES.map((category) => ({
@@ -363,7 +363,7 @@ export function NotificationsPage() {
           />
           <Select
             aria-label={t('notifications.sort.label')}
-            containerClassName="min-w-[8.5rem] flex-1 basis-[8.5rem] sm:w-40 sm:flex-none sm:basis-auto"
+            containerClassName="min-w-[8.5rem] max-w-full flex-1 basis-[8.5rem] sm:w-40 sm:flex-none sm:basis-auto"
             options={NOTIFICATION_SORTS.map((sort) => ({
               value: sort,
               label: t(NOTIFICATION_SORT_LABELS[sort]),
@@ -518,7 +518,7 @@ export function NotificationsPage() {
     ) : null;
 
   const inboxTab = (
-    <div className="grid gap-3 lg:grid-cols-[12.5rem_minmax(0,1fr)] lg:gap-5">
+    <div className="grid gap-3 lg:grid-cols-[min(12.5rem,30%)_minmax(0,1fr)] lg:gap-5">
       <div className="min-w-0 lg:sticky lg:top-4 lg:self-start">
         <NotificationViewNav
           value={view}

@@ -5,7 +5,7 @@ import type {
   NativeStackNavigationProp,
   NativeStackScreenProps,
 } from '@react-navigation/native-stack';
-import { BackHandler, ScrollView, StyleSheet, View } from 'react-native';
+import { BackHandler, StyleSheet, View } from 'react-native';
 
 import { announce, headingA11y } from '@/accessibility/a11y';
 import { isolate } from '@/accessibility/bidi';
@@ -31,8 +31,17 @@ import { isCancelled } from '@/types/api';
 import { dayOffsetIn, isDeviceTimeZone, startOfDayIn } from '@/utils/datetime';
 import { useRetryWait } from '@/utils/useRetryWait';
 
+import {
+  bookingReasonLabel,
+  bookingReasonsFor,
+  bookingReasonText,
+  REASON_MAX,
+  type BookingReasonCode,
+} from '../booking-reasons';
 import { ActionFailureCard } from '../components/ActionFailureCard';
 import { AppointmentLocation } from '../components/AppointmentLocation';
+import { DayGrid } from '../components/DayGrid';
+import { OptionRow } from '../components/OptionRow';
 import { classifyActionError, waitsBeforeRetry, type ActionFailure } from '../errors';
 import {
   isOutcomeUnknown,
@@ -65,13 +74,13 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Booking'>;
  * 2. **A failure must not cost the patient their input.** Somebody else
  *    can take the slot between the Time step and Confirm (`409
  *    slot_taken`): the flow refreshes the times and returns to the Time
- *    step with the reason text intact, rather than restarting (checklist
+ *    step with the reason intact, rather than restarting (checklist
  *    I-05). A `422 insurance_not_covered` stays on Confirm and shows the
  *    server's detail. A dropped connection offers a retry that re-sends
  *    under the SAME idempotency key (`useBookAppointment`), so a lost
  *    response cannot become two appointments. Nothing here signs anyone out.
  *
- * The date strip is 14 days of the HOSPITAL's dates — a display
+ * The days offered are 14 of the HOSPITAL's dates — a display
  * convenience for choosing which day to ASK about. It is not an
  * availability calculation: a day with no slots comes back empty from the
  * server and renders as an empty state.
@@ -89,8 +98,6 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Booking'>;
 type Step = 'doctor' | 'date' | 'time' | 'reason' | 'confirm';
 
 const STEP_ORDER: readonly Step[] = ['doctor', 'date', 'time', 'reason', 'confirm'];
-const REASON_MIN = 3;
-const REASON_MAX = 300;
 /** The server's own limit on the note (`patientBookSchema.notes`). */
 const NOTES_MAX = 1000;
 const DATE_STRIP_DAYS = 14;
@@ -143,7 +150,7 @@ function hasSeveralZones(slots: readonly BookableSlot[]): boolean {
 
 export function BookingFlow({ route }: Props) {
   const theme = useTheme();
-  const { formatDate, formatDateTime, formatTime } = useDateFormat();
+  const { formatDate, formatDateTime, formatDayMonth, formatTime, formatWeekday } = useDateFormat();
   const t = useT();
   const toast = useToast();
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
@@ -171,7 +178,9 @@ export function BookingFlow({ route }: Props) {
   const [dayOffset, setDayOffset] = useState(requestedOffset ?? 1);
   const [slotId, setSlotId] = useState<string | null>(null);
   const [slotStartsAt, setSlotStartsAt] = useState<string | null>(null);
-  const [reason, setReason] = useState('');
+  const [reasonCode, setReasonCode] = useState<BookingReasonCode | null>(null);
+  /** The patient's own words, for "Other" only; kept if they change their mind and back. */
+  const [otherReason, setOtherReason] = useState('');
   const [notes, setNotes] = useState('');
   const [slotHospital, setSlotHospital] = useState<string | null>(null);
   /** The chosen slot's own hospital zone: Confirm states the time in it. */
@@ -288,6 +297,15 @@ export function BookingFlow({ route }: Props) {
   const doctorName =
     listedDoctor?.fullName ?? profile.data?.fullName ?? t('booking.confirm.doctorUnnamed');
 
+  const reasonOptions = bookingReasonsFor(listedDoctor?.specialty ?? profile.data?.specialty);
+  // A doctor's record that arrives late can change the list: what the
+  // patient already chose stays on it.
+  const shownReasons =
+    reasonCode === null || reasonOptions.includes(reasonCode)
+      ? reasonOptions
+      : [reasonCode, ...reasonOptions];
+  const reason = bookingReasonText(reasonCode, otherReason, t);
+
   const goBack = () => {
     setFailure(null);
     if (stepIndex <= 0) {
@@ -322,8 +340,9 @@ export function BookingFlow({ route }: Props) {
     inFlight.current = true;
     setFailure(null);
     const finish = () => {
-      toast.show(t('booking.submitted.toast'), 'success');
-      announce(t('booking.submitted.a11y'));
+      toast.show(t('booking.submitted.toast'), 'success', {
+        detail: t('booking.submitted.a11y'),
+      });
       // The patient left while it was being sent: nothing here to close.
       if (!mounted.current) return;
       // Close the whole booking modal and land on the EXISTING Home tab.
@@ -348,7 +367,7 @@ export function BookingFlow({ route }: Props) {
       doctorId,
       slotId,
       startsAt: slotStartsAt,
-      reason: reason.trim(),
+      reason,
       ...(visitTypeId === null ? {} : { visitTypeId }),
       // Omitted rather than sent empty. `notes` is optional on
       // `BookingRequest`, and `notes: ''` is a different statement from
@@ -490,6 +509,13 @@ export function BookingFlow({ route }: Props) {
                         setSlotStartsAt(null);
                         setSlotHospital(null);
                         setSlotZone(null);
+                        // A reason the new doctor's specialty does not offer
+                        // would be sent without ever being shown.
+                        setReasonCode((current) =>
+                          current !== null && bookingReasonsFor(doctor.specialty).includes(current)
+                            ? current
+                            : null,
+                        );
                       }
                       setDoctorId(doctor.id);
                       setStep('date');
@@ -521,33 +547,33 @@ export function BookingFlow({ route }: Props) {
           <Text variant="h2" {...headingA11y(t('booking.date.title'))}>
             {t('booking.date.title')}
           </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ columnGap: theme.space[2], paddingVertical: theme.space[1] }}
-          >
-            {Array.from({ length: DATE_STRIP_DAYS }, (_, index) => index + 1).map((offset) => (
-              <Chip
-                key={offset}
-                testID={`booking-day-${offset}`}
-                label={formatDate(startOfDayIn(offset, zone).toISOString(), zone)}
-                selected={dayOffset === offset}
-                onPress={() => {
-                  dayPicked.current = true;
-                  if (offset !== dayOffset) {
-                    // A time belongs to its day. Kept, it would let Continue
-                    // go on with the other day's time while this day's list
-                    // shows nothing chosen.
-                    setSlotId(null);
-                    setSlotStartsAt(null);
-                    setSlotHospital(null);
-                    setSlotZone(null);
-                  }
-                  setDayOffset(offset);
-                }}
-              />
-            ))}
-          </ScrollView>
+          <DayGrid
+            label={t('booking.date.title')}
+            selected={dayOffset}
+            days={Array.from({ length: DATE_STRIP_DAYS }, (_, index) => {
+              const offset = index + 1;
+              const day = startOfDayIn(offset, zone).toISOString();
+              return {
+                offset,
+                weekday: formatWeekday(day, zone),
+                date: formatDayMonth(day, zone),
+                accessibilityLabel: formatDate(day, zone),
+              };
+            })}
+            onSelect={(offset) => {
+              dayPicked.current = true;
+              if (offset !== dayOffset) {
+                // A time belongs to its day. Kept, it would let Continue
+                // go on with the other day's time while this day's list
+                // shows nothing chosen.
+                setSlotId(null);
+                setSlotStartsAt(null);
+                setSlotHospital(null);
+                setSlotZone(null);
+              }
+              setDayOffset(offset);
+            }}
+          />
           <Button
             label={t('booking.date.next')}
             size="lg"
@@ -595,11 +621,15 @@ export function BookingFlow({ route }: Props) {
                         {group.name}
                       </Text>
                     )}
+                    {/* One time per row, in the server's order; the page scrolls. */}
                     <View
-                      style={[styles.wrap, { columnGap: theme.space[2], rowGap: theme.space[2] }]}
+                      accessibilityRole="radiogroup"
+                      accessibilityLabel={t('booking.time.title')}
+                      testID={`booking-slots-${group.id}`}
+                      style={{ rowGap: theme.space[2] }}
                     >
                       {group.slots.map((slot) => (
-                        <Chip
+                        <OptionRow
                           key={slot.id}
                           testID={`booking-slot-${slot.id}`}
                           label={
@@ -642,15 +672,35 @@ export function BookingFlow({ route }: Props) {
           <Text variant="h2" {...headingA11y(t('booking.reason.title'))}>
             {t('booking.reason.title')}
           </Text>
-          <Input
-            label={t('booking.reason.label')}
-            testID="booking-reason"
-            value={reason}
-            onChangeText={(value) => setReason(value.slice(0, REASON_MAX))}
-            multiline
-            required
-            hint={t('booking.reason.hint', { used: reason.length, max: REASON_MAX })}
-          />
+          <Text variant="bodySm" color="textTertiary">
+            {t('booking.reason.help')}
+          </Text>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel={t('booking.reason.label')}
+            testID="booking-reasons"
+            style={{ rowGap: theme.space[2] }}
+          >
+            {shownReasons.map((code) => (
+              <OptionRow
+                key={code}
+                testID={`booking-reason-option-${code}`}
+                label={bookingReasonLabel(code, t)}
+                selected={reasonCode === code}
+                onPress={() => setReasonCode(code)}
+              />
+            ))}
+          </View>
+          {reasonCode !== 'other' ? null : (
+            <Input
+              label={t('booking.reason.otherLabel')}
+              testID="booking-reason"
+              value={otherReason}
+              onChangeText={(value) => setOtherReason(value.slice(0, REASON_MAX))}
+              multiline
+              hint={t('booking.reason.hint', { used: otherReason.length, max: REASON_MAX })}
+            />
+          )}
           {visitTypes.data !== undefined &&
           (visitTypes.data.length > 1 ||
             (failure?.kind === 'visit_type' && visitTypes.data.length > 0)) ? (
@@ -691,7 +741,7 @@ export function BookingFlow({ route }: Props) {
             label={t('booking.reason.next')}
             size="lg"
             fullWidth
-            disabled={reason.trim().length < REASON_MIN}
+            disabled={reasonCode === null}
             testID="booking-to-confirm"
             onPress={() => setStep('confirm')}
           />

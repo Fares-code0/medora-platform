@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { ArrowDown, ArrowUp, ChevronsUpDown } from 'lucide-react';
@@ -56,7 +56,10 @@ export interface DataTableColumn<T> {
   readonly align?: 'left' | 'right' | 'center';
   /** Right-aligns and applies tabular figures (DS §3.1). */
   readonly numeric?: boolean;
-  /** Monospace for IDs/codes where scannability matters. */
+  /**
+   * Monospace for IDs/codes where scannability matters. Never wraps: an MRN
+   * broken at its hyphen reads as two values.
+   */
   readonly mono?: boolean;
   /** CSS width (e.g. "160px", "20%"). */
   readonly width?: string;
@@ -111,9 +114,10 @@ export interface DataTableProps<T> {
   selectedIds?: readonly string[] | undefined;
   onSelectionChange?: ((ids: readonly string[]) => void) | undefined;
   /**
-   * Activating a row. Rows become focusable and respond to Enter and Space
-   * as well as the pointer — the row keeps `role="row"`, so assistive tech
-   * still reports its position in the table rather than announcing a button.
+   * Activating a row. The whole row takes the pointer; the keyboard and
+   * assistive tech get one real button per row, in its identifying cell,
+   * named "Open" plus that cell's content. The row itself keeps `role="row"`
+   * and no tab stop, so its position in the table is still reported.
    */
   onRowClick?: ((row: T) => void) | undefined;
   /** @deprecated Prefer `density`. Kept so existing callers do not move. */
@@ -128,7 +132,14 @@ export interface DataTableProps<T> {
   loading?: boolean;
   loadingRowCount?: number;
   /** Section-level error (DS §8.33): message + Retry inside the body. */
-  error?: { readonly title?: string; readonly onRetry?: () => void } | undefined;
+  error?:
+    | {
+        readonly title?: string;
+        readonly onRetry?: () => void;
+        /** The failure itself, so `ErrorState` can say why it was refused. */
+        readonly error?: unknown;
+      }
+    | undefined;
   /** Custom empty state; defaults to a neutral EmptyState. */
   emptyState?: ReactNode;
   /**
@@ -252,17 +263,11 @@ export function DataTable<T>({
   const showBody = !loading && !error && rows.length > 0;
 
   /*
-   * Enter and Space activate a focused row, but only when the row itself is
-   * the target. A button, link or checkbox inside a cell must keep its own
-   * keyboard behaviour — otherwise opening a drawer from a row action would
-   * also fire the row's own click.
+   * The cell that carries a clickable row's button: the one that identifies
+   * the row, or the first when no column claims that.
    */
-  const handleRowKeyDown = (row: T) => (event: React.KeyboardEvent<HTMLTableRowElement>) => {
-    if (event.target !== event.currentTarget) return;
-    if (event.key !== 'Enter' && event.key !== ' ') return;
-    event.preventDefault();
-    onRowClick?.(row);
-  };
+  const actionIdBase = useId();
+  const actionColumnId = (columns.find((column) => column.rowHeader) ?? columns[0])?.id;
 
   /*
    * Does the scroller actually scroll? Re-measured on resize of the container
@@ -338,7 +343,10 @@ export function DataTable<T>({
        */
       {...(scrollable ? { tabIndex: 0, role: 'region' as const, 'aria-label': caption } : {})}
       className={cn(
-        'overflow-x-auto',
+        // `relative` contains the visually hidden (absolutely positioned) text
+        // inside cells: without it that text escapes this scroller and gives
+        // the page itself a sideways scroll on a phone.
+        'relative overflow-x-auto',
         // The focus ring belongs on the scroller once it is focusable — an
         // invisible tab stop is worse than no tab stop.
         scrollable && 'focus-visible:outline-none focus-visible:shadow-focus',
@@ -448,7 +456,7 @@ export function DataTable<T>({
                       )}
                       <SortIcon
                         aria-hidden="true"
-                        className={cn('h-4 w-4', isSorted ? 'text-primary' : 'text-text-disabled')}
+                        className={cn('h-4 w-4', isSorted ? 'text-primary' : 'text-text-secondary')}
                         strokeWidth={1.75}
                       />
                     </button>
@@ -488,6 +496,7 @@ export function DataTable<T>({
                 <ErrorState
                   title={error.title ?? t('ui.tableLoadError')}
                   onRetry={error.onRetry}
+                  error={error.error}
                   className="border-0"
                 />
               </td>
@@ -501,15 +510,13 @@ export function DataTable<T>({
             </tr>
           ) : null}
           {showBody
-            ? rows.map((row) => {
+            ? rows.map((row, rowIndex) => {
                 const id = getRowId(row);
                 const isSelected = selectedSet.has(id);
                 return (
                   <tr
                     key={id}
                     onClick={onRowClick ? () => onRowClick(row) : undefined}
-                    onKeyDown={onRowClick ? handleRowKeyDown(row) : undefined}
-                    tabIndex={onRowClick ? 0 : undefined}
                     aria-selected={selectable ? isSelected : undefined}
                     className={cn(
                       rowHeight,
@@ -528,7 +535,7 @@ export function DataTable<T>({
                             getRowClassName?.(row),
                           ),
                       onRowClick &&
-                        'cursor-pointer focus-visible:bg-surface-sunken focus-visible:[--row-bg:var(--color-surface-sunken)]',
+                        'cursor-pointer [&:has([data-row-action]:focus-visible)]:bg-surface-sunken [&:has([data-row-action]:focus-visible)]:[--row-bg:var(--color-surface-sunken)]',
                     )}
                   >
                     {selectable ? (
@@ -551,6 +558,8 @@ export function DataTable<T>({
                     {columns.map((column) => {
                       const CellTag = column.rowHeader ? 'th' : 'td';
                       const pinnedCell = pinned && column.id === firstColumnId;
+                      const hasAction = onRowClick !== undefined && column.id === actionColumnId;
+                      const actionId = `${actionIdBase}-open-${String(rowIndex)}`;
                       return (
                         <CellTag
                           key={column.id}
@@ -569,11 +578,34 @@ export function DataTable<T>({
                             cellAlignY,
                             cellAlign(column),
                             column.numeric && 'tabular-nums',
-                            column.mono && 'font-mono',
+                            column.mono && 'whitespace-nowrap font-mono',
                             column.hideBelowMd && 'hidden md:table-cell',
+                            // The button is visually hidden, so its cell shows
+                            // the focus ring. Not the row: a pinned cell would
+                            // cover the row's own ring.
+                            hasAction &&
+                              '[&:has([data-row-action]:focus-visible)]:outline [&:has([data-row-action]:focus-visible)]:outline-2 [&:has([data-row-action]:focus-visible)]:-outline-offset-2 [&:has([data-row-action]:focus-visible)]:outline-focus-ring',
                           )}
                         >
-                          {column.cell(row)}
+                          {hasAction ? (
+                            <>
+                              <div id={`${actionId}-name`} className="contents">
+                                {column.cell(row)}
+                              </div>
+                              {/* No handler of its own: its click reaches the
+                                  row's, so there is one activation path. */}
+                              <button
+                                type="button"
+                                id={actionId}
+                                data-row-action=""
+                                aria-label={t('ui.openRow')}
+                                aria-labelledby={`${actionId} ${actionId}-name`}
+                                className="sr-only"
+                              />
+                            </>
+                          ) : (
+                            column.cell(row)
+                          )}
                         </CellTag>
                       );
                     })}

@@ -27,9 +27,26 @@ describe('SafetyWarningsSection', () => {
     render(<SafetyWarningsSection prescription={withWarnings([])} />);
 
     expect(
-      screen.getByText('No safety warnings were raised for this prescription.'),
+      screen.getByText('No interaction, allergy or duplicate-therapy warnings were raised for this prescription.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
+  it('says the dose was not checked, with and without warnings', () => {
+    const { rerender } = render(<SafetyWarningsSection prescription={withWarnings([])} />);
+    const notice = /Dose not checked\..*does not mean the dose is safe/;
+    const section = () => document.body.textContent;
+    expect(section()).toMatch(notice);
+    expect(section()).not.toMatch(/dosage screening/i);
+
+    rerender(
+      <SafetyWarningsSection
+        prescription={withWarnings([
+          { id: 'w-1', kind: 'interaction', severity: 'info', title: 'Pair', detail: 'x.' },
+        ])}
+      />,
+    );
+    expect(section()).toMatch(notice);
   });
 
   it('announces a critical warning, names its check, and offers no way to dismiss it', () => {
@@ -52,7 +69,7 @@ describe('SafetyWarningsSection', () => {
     expect(alert).toHaveTextContent('Allergy conflict. Amoxicillin is a penicillin.');
     expect(within(alert).queryByRole('button')).not.toBeInTheDocument();
     expect(
-      screen.queryByText('No safety warnings were raised for this prescription.'),
+      screen.queryByText('No interaction, allergy or duplicate-therapy warnings were raised for this prescription.'),
     ).not.toBeInTheDocument();
   });
 

@@ -553,7 +553,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
                               })}
                         </p>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <Badge variant={STATUS_VARIANT[slot.status]}>
                           {t(STATUS_KEY[slot.status])}
                         </Badge>

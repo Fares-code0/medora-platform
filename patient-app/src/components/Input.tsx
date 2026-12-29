@@ -126,7 +126,7 @@ export function Input({
           secureTextEntry={secure && !revealed}
           keyboardType={keyboardType}
           allowFontScaling={false}
-          placeholderTextColor={theme.colors.textDisabled}
+          placeholderTextColor={theme.colors.textTertiary}
           // Composed, not replaced. `ControlledInput` passes React Hook
           // Form's own `onBlur` through, and a spread that overwrote
           // these would leave the focus ring on every field the patient

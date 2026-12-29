@@ -5,6 +5,7 @@ import { MessagesSquare } from 'lucide-react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
 import { EmptyState, ErrorState, Skeleton } from '@/components/feedback';
+import { PHONE_PAGE_TITLE_CLASS } from '@/components/layout';
 import { Button } from '@/components/ui';
 import { findContactForPatient } from '@/features/shared-domain/conversations';
 import { useDisclosure } from '@/hooks/useDisclosure';
@@ -255,7 +256,7 @@ export function MessagesPage() {
   ) {
     return (
       <div className="mx-auto max-w-container-2xl px-3 py-3 md:px-4">
-        <h1 className="sr-only">Messages</h1>
+        <h1 className={cn('mb-2', PHONE_PAGE_TITLE_CLASS)}>Messages</h1>
         {forbidden ? (
           <ErrorState
             title={t('messaging.list.forbidden')}
@@ -276,7 +277,9 @@ export function MessagesPage() {
   return (
     <div className="px-3 py-3 md:px-4">
       {/*
-       * The page's one h1, visually hidden.
+       * The page's one h1. Drawn over the conversation list on a phone, where
+       * no breadcrumb names the page; screen-reader-only everywhere else, and
+       * inside a conversation, whose own header takes the top of the screen.
        *
        * This is a full-height three-pane workspace, so it deliberately has no
        * `ContentHeader` band — and that left it with no page heading at all.
@@ -285,77 +288,81 @@ export function MessagesPage() {
        * which page they were on. `sr-only` restores the heading without
        * spending the vertical space the three-pane layout does not have.
        */}
-      <h1 className="sr-only">Messages</h1>
-      <div
-        className={cn(
-          'mx-auto grid max-w-container-2xl overflow-hidden rounded-surface border border-border bg-surface',
-          'h-[calc(100dvh-172px)] md:h-[calc(100dvh-96px)] lg:grid-cols-[218px_minmax(260px,330px)_1fr]',
-        )}
-      >
-        {/* Folder rail — desktop only */}
-        <div className="hidden min-h-0 border-e border-border bg-surface-sunken lg:block">
-          <FolderRail
-            folder={folder}
-            counts={counts}
-            contacts={contacts}
-            onFolderChange={(next) => setParam('folder', next)}
-            onNewMessage={startNewMessage}
-            onOpenContact={openContact}
-          />
-        </div>
-
-        {/* Conversation list */}
+      <div className="flex h-[calc(100dvh-172px)] flex-col gap-2 md:h-[calc(100dvh-96px)]">
+        <h1 className={showListOnMobile ? PHONE_PAGE_TITLE_CLASS : 'sr-only'}>Messages</h1>
         <div
           className={cn(
-            'min-h-0 flex-col border-e border-border',
-            isLg ? 'flex' : showListOnMobile ? 'flex' : 'hidden',
+            // One shrinkable column below lg: an implicit `auto` track grows to
+            // its widest preview line and this box would clip the rest.
+            'mx-auto grid min-h-0 w-full max-w-container-2xl flex-1 grid-cols-1 overflow-hidden rounded-surface border border-border bg-surface',
+            'lg:grid-cols-[218px_minmax(260px,330px)_1fr]',
           )}
         >
-          {/* Mobile: folders as a horizontal chip row + new message */}
-          <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border p-2 lg:hidden">
-            {MESSAGING_FOLDERS.map((entry) => (
-              <button
-                key={entry}
-                type="button"
-                onClick={() => setParam('folder', entry)}
-                aria-pressed={entry === folder}
-                className={cn(
-                  'shrink-0 rounded-pill px-2.5 py-1 text-caption font-medium transition-colors duration-fast',
-                  entry === folder
-                    ? 'bg-primary-subtle text-primary'
-                    : 'text-text-secondary hover:bg-surface-sunken',
-                )}
-              >
-                {FOLDER_LABELS[entry]}
-                {counts[entry] > 0 ? ` (${String(counts[entry])})` : ''}
-              </button>
-            ))}
-            <Button
-              size="sm"
-              variant="ghost"
-              className="ms-auto shrink-0"
-              onClick={startNewMessage}
-            >
-              New
-            </Button>
+          {/* Folder rail — desktop only */}
+          <div className="hidden min-h-0 border-e border-border bg-surface-sunken lg:block">
+            <FolderRail
+              folder={folder}
+              counts={counts}
+              contacts={contacts}
+              onFolderChange={(next) => setParam('folder', next)}
+              onNewMessage={startNewMessage}
+              onOpenContact={openContact}
+            />
           </div>
 
-          {active === null ? <StaleNotice {...listRefresh} /> : null}
-          <ConversationListPane
-            conversations={filtered}
-            contacts={contactIndex}
-            folder={folder}
-            activeId={active?.id ?? null}
-            query={query}
-            onQueryChange={(next) => setParam('q', next)}
-            loading={conversationsQuery.isPending}
-            bodyMatches={bodyMatches}
-          />
-        </div>
+          {/* Conversation list */}
+          <div
+            className={cn(
+              'min-h-0 flex-col border-e border-border',
+              isLg ? 'flex' : showListOnMobile ? 'flex' : 'hidden',
+            )}
+          >
+            {/* Mobile: folders as a horizontal chip row + new message */}
+            <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border p-2 lg:hidden">
+              {MESSAGING_FOLDERS.map((entry) => (
+                <button
+                  key={entry}
+                  type="button"
+                  onClick={() => setParam('folder', entry)}
+                  aria-pressed={entry === folder}
+                  className={cn(
+                    'shrink-0 rounded-pill px-2.5 py-1 text-caption font-medium transition-colors duration-fast',
+                    entry === folder
+                      ? 'bg-primary-subtle text-primary'
+                      : 'text-text-secondary hover:bg-surface-sunken',
+                  )}
+                >
+                  {FOLDER_LABELS[entry]}
+                  {counts[entry] > 0 ? ` (${String(counts[entry])})` : ''}
+                </button>
+              ))}
+              <Button
+                size="sm"
+                variant="ghost"
+                className="ms-auto shrink-0"
+                onClick={startNewMessage}
+              >
+                New
+              </Button>
+            </div>
 
-        {/* Chat */}
-        <div className={cn('min-h-0', isLg ? 'block' : showListOnMobile ? 'hidden' : 'block')}>
-          {chatPane}
+            {active === null ? <StaleNotice {...listRefresh} /> : null}
+            <ConversationListPane
+              conversations={filtered}
+              contacts={contactIndex}
+              folder={folder}
+              activeId={active?.id ?? null}
+              query={query}
+              onQueryChange={(next) => setParam('q', next)}
+              loading={conversationsQuery.isPending}
+              bodyMatches={bodyMatches}
+            />
+          </div>
+
+          {/* Chat */}
+          <div className={cn('min-h-0', isLg ? 'block' : showListOnMobile ? 'hidden' : 'block')}>
+            {chatPane}
+          </div>
         </div>
       </div>
 

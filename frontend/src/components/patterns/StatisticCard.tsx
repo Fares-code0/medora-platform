@@ -9,7 +9,7 @@ import { cn } from '@/utils/cn';
 
 /**
  * StatisticCard — DS §8.18 metric/KPI card variant.
- * Overline label · 30px/700 value in tabular figures (values never
+ * Overline label · 20px/700 value in tabular figures (values never
  * count up — DS §9.4) · optional delta badge with direction arrow and
  * accessible text ("up 12% vs last week").
  */
@@ -153,11 +153,17 @@ export function StatisticCard({
    * group, and the label silently renders at the inherited 20px instead of
    * caption's 16px. That is 4px of card height, and it is invisible in
    * review because nothing errors.
+   *
+   * Sentence case below sm: two tiles share a phone's width there, and one
+   * tracked capital word ("CONVERSATIONS") pushed the icon out of its card.
+   *
+   * `basis-[min-content]` in the rows below: a label shrinks to its longest
+   * word, and at large text the icon drops under it before a word is split.
    */
   const labelEl = (
     <p
-      className={`text-caption font-semibold uppercase text-text-tertiary ${
-        labelVoice === 'overline' ? 'tracking-[0.12em]' : 'tracking-wider'
+      className={`min-w-0 grow basis-[min-content] break-words text-caption font-semibold text-text-tertiary sm:uppercase ${
+        labelVoice === 'overline' ? 'sm:tracking-[0.12em]' : 'sm:tracking-wider'
       }`}
     >
       {label}
@@ -245,7 +251,7 @@ export function StatisticCard({
     return (
       <Card padding="default" className={className}>
         <div className="flex flex-col gap-3" aria-busy={busy || undefined}>
-          <div className="flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             {labelEl}
             {action !== undefined ? (
               <div className="flex shrink-0 items-center gap-2">
@@ -272,8 +278,8 @@ export function StatisticCard({
 
   return (
     <Card padding="compact" className={className}>
-      <div className="flex items-start justify-between gap-3 p-1">
-        <div className="min-w-0">
+      <div className="flex flex-wrap items-start justify-between gap-3 p-1">
+        <div className="min-w-0 grow basis-[min-content]">
           {labelEl}
           {valueEl}
           {deltaRow}

@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Archive, ArchiveRestore, Copy, Eye, FileText, Pencil, Plus, Trash2 } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
+import { CARD_GRID_CLASS } from '@/components/patterns';
 import {
   Badge,
   Button,
@@ -269,7 +270,7 @@ export function LiveTemplatesSection() {
             {t(all.length === 0 ? 'admin.templates.empty.none' : 'admin.templates.empty.filtered')}
           </p>
         ) : (
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          <div className={`${CARD_GRID_CLASS} gap-4`}>
             {visible.map((item) => (
               <article
                 key={item.id}
@@ -278,7 +279,7 @@ export function LiveTemplatesSection() {
                   item.archived && 'opacity-70',
                 )}
               >
-                <div className="flex items-start justify-between gap-3">
+                <div className="flex flex-wrap items-start justify-between gap-3">
                   <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-surface bg-accent-subtle text-accent">
                     <FileText aria-hidden="true" className="h-5 w-5" strokeWidth={1.75} />
                   </span>

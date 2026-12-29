@@ -26,6 +26,8 @@ export function pressableA11y(options: {
   disabled?: boolean;
   busy?: boolean;
   selected?: boolean;
+  /** For a control that shows or hides something below it. */
+  expanded?: boolean;
   role?: 'button' | 'link' | 'tab' | 'checkbox' | 'radio' | 'switch';
 }): AccessibilityProps {
   return {
@@ -37,6 +39,7 @@ export function pressableA11y(options: {
       disabled: options.disabled ?? false,
       busy: options.busy ?? false,
       ...(options.selected === undefined ? {} : { selected: options.selected }),
+      ...(options.expanded === undefined ? {} : { expanded: options.expanded }),
     },
   };
 }

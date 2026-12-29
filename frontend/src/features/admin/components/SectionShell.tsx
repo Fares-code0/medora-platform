@@ -53,7 +53,7 @@ export function SectionShell({ slug, actions, toolbar, children }: SectionShellP
           actions={actions}
         />
         {toolbar ? (
-          <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap [&>:only-child]:col-span-2">
             {toolbar}
           </div>
         ) : null}
@@ -63,7 +63,7 @@ export function SectionShell({ slug, actions, toolbar, children }: SectionShellP
   );
 }
 
-/** Toolbar cell that grows to fill available width (typically the search). */
+/** Toolbar cell that grows to fill available width (typically the search); its own row on a phone. */
 export function ToolbarGrow({ children, className }: { children: ReactNode; className?: string }) {
-  return <div className={cn('sm:flex-1 sm:min-w-[220px]', className)}>{children}</div>;
+  return <div className={cn('col-span-2 sm:flex-1 sm:min-w-[220px]', className)}>{children}</div>;
 }

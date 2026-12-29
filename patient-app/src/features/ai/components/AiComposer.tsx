@@ -94,7 +94,7 @@ export function AiComposer({
           // grows without limit pushes the transcript off the screen.
           maxLength={AI_MESSAGE_MAX_LENGTH}
           placeholder={unavailable ? t('ai.composer.disabled') : t('ai.composer.placeholder')}
-          placeholderTextColor={theme.colors.textDisabled}
+          placeholderTextColor={theme.colors.textTertiary}
           accessibilityLabel={t('ai.composer.label')}
           accessibilityHint={unavailable ? t('ai.composer.disabledHint') : undefined}
           accessibilityState={{ disabled: !editable }}

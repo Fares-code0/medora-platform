@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Armchair, BellRing, DoorClosed, Timer } from 'lucide-react';
 
 import { useAuth, useToast } from '@/app/providers';
-import { StatisticCard } from '@/components/patterns';
+import { StatisticCard, TILE_GRID_CLASS } from '@/components/patterns';
 import { Badge, Button, ConfirmationDialog, SearchInput, Select } from '@/components/ui';
 import { useT, type MessageKey } from '@/i18n';
 
@@ -148,7 +148,7 @@ export function LiveWaitingRoomSection() {
         onRetry={board.freshness.refresh}
       >
         <div className="flex flex-col gap-4">
-          <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <div className={`${TILE_GRID_CLASS} gap-4`}>
             <StatisticCard
               layout="stacked"
               size="lg"

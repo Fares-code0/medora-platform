@@ -180,7 +180,7 @@ function NotificationRow({
   return (
     <li
       className={cn(
-        'group relative flex items-start gap-2.5 px-3 py-2.5 transition-colors duration-fast hover:bg-surface-sunken sm:gap-3',
+        'group relative flex flex-wrap items-start gap-2.5 px-3 py-2.5 transition-colors duration-fast hover:bg-surface-sunken sm:gap-3',
         selected && 'bg-primary-subtle hover:bg-primary-subtle',
       )}
       data-unread={unread ? 'true' : undefined}
@@ -199,13 +199,15 @@ function NotificationRow({
 
       <CategoryIcon category={notification.category} size="sm" />
 
-      <div className="min-w-0 flex-1">
+      {/* Below the icon once large text leaves it too little room beside. */}
+      <div className="min-w-24 flex-1">
         <div className="flex min-w-0 items-center gap-2">
           <button
             type="button"
             onClick={() => onOpen(notification)}
             className={cn(
-              'min-w-0 truncate text-start text-body-sm text-text-primary',
+              // Gives way first; the date only once this is at its floor.
+              'min-w-8 shrink-[9999] truncate text-start text-body-sm text-text-primary',
               // Stretch the hit area over the row; checkbox and menu sit above it.
               'before:absolute before:inset-0 before:content-[""]',
               unread ? 'font-semibold' : 'font-medium',
@@ -236,7 +238,7 @@ function NotificationRow({
           <time
             dateTime={notification.createdAt}
             title={`${formatDate(notification.createdAt)} ${formatTime(notification.createdAt)}`}
-            className="ms-auto shrink-0 ps-2 text-caption tabular-nums text-text-tertiary"
+            className="ms-auto min-w-[min-content] ps-2 text-end text-caption tabular-nums text-text-tertiary"
           >
             {shortTime(notification.createdAt)}
           </time>

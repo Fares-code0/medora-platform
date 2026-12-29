@@ -27,12 +27,20 @@ export const space = {
 export type SpaceToken = keyof typeof space;
 
 /**
- * Three decisions, named for what they are — not a six-step t-shirt
- * ladder that never told you which to reach for (tokens.css, Wave 1b).
+ * Named for what they round — not a six-step t-shirt ladder that never
+ * told you which to reach for (tokens.css, Wave 1b). `mark` and `inset` are
+ * for what sits INSIDE a control or card: a corner nested in another has to
+ * be the smaller of the two or it reads as a circle.
  */
 export const radius = {
+  /** A checkbox, a small tag. */
+  mark: 6,
+  /** An icon tile, a button or a strip inside a card. */
+  inset: 14,
   control: 20,
   surface: 22,
+  /** The top of a bottom sheet. */
+  sheet: 28,
   pill: 9999,
 } as const;
 

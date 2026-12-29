@@ -1106,6 +1106,7 @@ export const fr: PartialMessages = {
   'ui.exportPdf': 'Exporter en PDF',
   'ui.print': 'Imprimer',
   'ui.selectRow': 'Sélectionner la ligne {id}',
+  'ui.openRow': 'Ouvrir',
   'ui.tableLoadError': 'Impossible de charger ce tableau',
   'ui.tableEmpty': 'Aucun élément à afficher',
   'nav.section.account': 'Compte',

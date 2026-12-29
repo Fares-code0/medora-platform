@@ -41,6 +41,7 @@ export function toRescheduleRequest(value: unknown): RescheduleRequest {
       durationMin: readNumber(slot, 'durationMin', `${what}.requestedSlot`),
     },
     note: readOptionalString(dto, 'note', what),
+    ...(dto.hasNote === true ? { hasNote: true } : {}),
     decisionReason: readOptionalString(dto, 'decisionReason', what),
     createdAt: readString(dto, 'createdAt', what),
     decidedAt: readOptionalString(dto, 'decidedAt', what),

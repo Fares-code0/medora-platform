@@ -65,7 +65,7 @@ export function KpiWidget({ sparkline, href, linkLabel, ...statProps }: KpiWidge
       <StatisticCard {...statProps} />
       {sparkline && !statProps.loading ? (
         <div className="pointer-events-none absolute bottom-4 end-4">
-          <Sparkline points={sparkline} className="mt-2" />
+          <Sparkline points={sparkline} className="mt-2 w-14 sm:w-24" />
         </div>
       ) : null}
     </div>

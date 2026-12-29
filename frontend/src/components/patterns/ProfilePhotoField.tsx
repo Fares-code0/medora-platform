@@ -68,9 +68,9 @@ export function ProfilePhotoField({
   };
 
   return (
-    <div className="flex items-center gap-4">
+    <div className="flex flex-wrap items-center gap-4">
       <Avatar name={name || 'User'} src={value ?? undefined} size="xl" roleRing={roleRing} />
-      <div className="flex flex-col gap-2">
+      <div className="flex min-w-[min(100%,7.5rem)] flex-1 flex-col gap-2">
         <p className="text-body-sm font-medium text-text-primary">{t('photo.title')}</p>
         <div className="flex flex-wrap gap-2">
           <Button
@@ -79,6 +79,7 @@ export function ProfilePhotoField({
             size="sm"
             leadingIcon={ImageUp}
             loading={busy}
+            className="h-auto min-h-7 max-w-full whitespace-normal"
             onClick={() => inputRef.current?.click()}
           >
             {value ? t('photo.change') : t('photo.upload')}

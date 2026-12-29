@@ -5,12 +5,12 @@ import { describe, expect, it } from 'vitest';
 import { ContentHeader } from './ContentHeader';
 
 /**
- * The breadcrumb names the page, so the large title and its icon chip below
- * it are not drawn: the title stays as the page's one h1 for assistive
- * technology only. The breadcrumb, the actions and an opted-in caption stay.
+ * From md up the breadcrumb names the page, so the h1 is there for assistive
+ * technology only. A phone has no navbar breadcrumb, so the same h1 is drawn
+ * below md. One heading either way; the icon chip is never drawn.
  */
-describe('ContentHeader — breadcrumb only, no visible page title', () => {
-  it('keeps one h1 for screen readers but draws neither the title nor the icon', () => {
+describe('ContentHeader — title on phones, breadcrumb from md up', () => {
+  it('keeps one h1, drawn on a phone and screen-reader-only from md up, and no icon', () => {
     const { container } = render(
       <ContentHeader
         title="Notifications"
@@ -22,7 +22,8 @@ describe('ContentHeader — breadcrumb only, no visible page title', () => {
     const headings = screen.getAllByRole('heading', { level: 1 });
     expect(headings).toHaveLength(1);
     expect(headings[0]).toHaveTextContent('Notifications');
-    expect(headings[0]).toHaveClass('sr-only');
+    expect(headings[0]).toHaveClass('md:sr-only');
+    expect(headings[0]).not.toHaveClass('sr-only');
     expect(container.querySelector('svg')).toBeNull();
     expect(screen.queryByTestId('content-header-icon')).toBeNull();
     expect(screen.queryByText('Clinical alerts, reminders and team updates.')).toBeNull();
@@ -37,7 +38,7 @@ describe('ContentHeader — breadcrumb only, no visible page title', () => {
       />,
     );
 
-    expect(screen.getByRole('heading', { level: 1, name: 'LAB-1042' })).toHaveClass('sr-only');
+    expect(screen.getByRole('heading', { level: 1, name: 'LAB-1042' })).toHaveClass('md:sr-only');
     expect(
       screen.getByText('Lipid panel · Chemistry · Nov 2, 2026 · Amina Haddad'),
     ).toBeInTheDocument();
@@ -59,11 +60,11 @@ describe('ContentHeader — breadcrumb only, no visible page title', () => {
     const action = within(header).getByRole('button', { name: 'New appointment' });
     expect(action.parentElement!.parentElement!).toHaveClass('flex-wrap');
     expect(within(header).getByRole('heading', { level: 1, name: 'Appointments' })).toHaveClass(
-      'sr-only',
+      'md:sr-only',
     );
   });
 
-  it('renders only the breadcrumb and the hidden h1 when there is nothing else', () => {
+  it('renders only the breadcrumb and the h1 when there is nothing else', () => {
     const { container } = render(
       <ContentHeader
         title="Reports"
@@ -74,13 +75,13 @@ describe('ContentHeader — breadcrumb only, no visible page title', () => {
     const header = container.querySelector('header')!;
     expect(header.children).toHaveLength(2);
     expect(container.querySelectorAll('button')).toHaveLength(0);
-    expect(screen.getByRole('heading', { level: 1, name: 'Reports' })).toHaveClass('sr-only');
+    expect(screen.getByRole('heading', { level: 1, name: 'Reports' })).toHaveClass('md:sr-only');
   });
 
   it('keeps the title visible when a band opts in (the dashboard greeting)', () => {
     render(<ContentHeader title="Good morning, Dr. Haddad" showTitle />);
     expect(screen.getByRole('heading', { level: 1, name: 'Good morning, Dr. Haddad' })).not.toHaveClass(
-      'sr-only',
+      'md:sr-only',
     );
   });
 });

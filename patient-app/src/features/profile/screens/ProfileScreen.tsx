@@ -65,11 +65,14 @@ export function ProfileScreen({ navigation }: Props) {
             <Text variant="h1" align="center" {...headingA11y(data.displayName)}>
               {data.displayName}
             </Text>
-            {data.linkedToClinicalRecord ? (
-              <Badge label={t('profile.linked')} tone="success" icon="checkCircle" />
-            ) : (
-              <Badge label={t('profile.notLinked')} tone="warning" icon="alert" />
-            )}
+            {/* A badge aligns itself to the start; the wrapper is what centres it. */}
+            <View>
+              {data.linkedToClinicalRecord ? (
+                <Badge label={t('profile.linked')} tone="success" icon="checkCircle" />
+              ) : (
+                <Badge label={t('profile.notLinked')} tone="warning" icon="alert" />
+              )}
+            </View>
             {linkedName === null ? null : (
               <Text
                 variant="bodySm"
@@ -160,6 +163,7 @@ export function ProfileScreen({ navigation }: Props) {
               testID="profile-to-security"
               onPress={() => navigation.navigate('Security')}
             />
+            <Divider />
             <ListItem
               title={t('profile.help')}
               icon="info"

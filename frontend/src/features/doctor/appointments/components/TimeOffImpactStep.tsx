@@ -123,6 +123,11 @@ export function TimeOffImpactStep({
     [directory.data],
   );
 
+  const patientOf = (appointmentId: string) => {
+    const patientId = impacted.find((entry) => entry.id === appointmentId)?.patientId;
+    return patientId === undefined ? '' : ` — ${names.get(patientId) ?? patientId}`;
+  };
+
   const count = impacted.length;
   const pending = resolve.isPending;
   const span = timeOffSpan(t, block);
@@ -151,7 +156,8 @@ export function TimeOffImpactStep({
       {
         onSuccess: (result) => {
           onDecided();
-          if (result.skipped.length > 0) {
+          // Both lists are work left for the doctor: they stay on screen.
+          if (result.skipped.length > 0 || result.withoutNotice.length > 0) {
             setOutcome(result);
             return;
           }
@@ -160,7 +166,7 @@ export function TimeOffImpactStep({
             title: t('timeOff.toast.blocked'),
             description: t('timeOff.outcome.summary', {
               resolved: result.resolved.length,
-              notified: result.notified,
+              notified: result.resolved.length,
             }),
           });
         },
@@ -189,21 +195,38 @@ export function TimeOffImpactStep({
             variant="success"
             title={t('timeOff.outcome.summary', {
               resolved: outcome.resolved.length,
-              notified: outcome.notified,
+              notified: outcome.resolved.length - outcome.withoutNotice.length,
             })}
           />
-          <Alert
-            variant="warning"
-            title={t('timeOff.outcome.skipped', { count: outcome.skipped.length })}
-          >
-            <ul className="mt-1 list-disc ps-5">
-              {outcome.skipped.map((entry) => (
-                <li key={entry.id}>
-                  <span className="font-mono">{entry.id}</span> — {entry.reason}
-                </li>
-              ))}
-            </ul>
-          </Alert>
+          {outcome.withoutNotice.length === 0 ? null : (
+            <Alert
+              variant="warning"
+              title={t('timeOff.outcome.withoutNotice', { count: outcome.withoutNotice.length })}
+            >
+              <ul className="mt-1 list-disc ps-5">
+                {outcome.withoutNotice.map((id) => (
+                  <li key={id}>
+                    <span className="font-mono">{id}</span>
+                    {patientOf(id)}
+                  </li>
+                ))}
+              </ul>
+            </Alert>
+          )}
+          {outcome.skipped.length === 0 ? null : (
+            <Alert
+              variant="warning"
+              title={t('timeOff.outcome.skipped', { count: outcome.skipped.length })}
+            >
+              <ul className="mt-1 list-disc ps-5">
+                {outcome.skipped.map((entry) => (
+                  <li key={entry.id}>
+                    <span className="font-mono">{entry.id}</span> — {entry.reason}
+                  </li>
+                ))}
+              </ul>
+            </Alert>
+          )}
         </Stack>
       </Card>
     );
@@ -219,7 +242,7 @@ export function TimeOffImpactStep({
             {t('timeOff.impact.close')}
           </Button>
           <Button loading={pending} disabled={pending || reloading} onClick={submit}>
-            {choice === 'leave' ? t('timeOff.impact.leave') : t('timeOff.impact.notify', { count })}
+            {choice === 'leave' ? t('timeOff.impact.leave') : t('timeOff.impact.apply', { count })}
           </Button>
         </div>
       }

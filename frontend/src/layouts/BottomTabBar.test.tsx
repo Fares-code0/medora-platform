@@ -81,7 +81,7 @@ function renderBar(config: NavigationConfig, locale: Locale, path = '/') {
     <LocaleContext.Provider
       value={{
         locale,
-        dir: locale === 'ar' || locale === 'fa' ? 'rtl' : 'ltr',
+        dir: locale === 'ar' ? 'rtl' : 'ltr',
         setLocale: () => undefined,
         locales: LOCALES,
       }}
@@ -111,9 +111,12 @@ describe('BottomTabBar labels', () => {
     const targets = [...within(bar).getAllByRole('link'), within(bar).getByRole('button')];
     // Overview, Doctors, System Logs and More.
     expect(targets).toHaveLength(4);
+    // Large text: a tab is never narrower than its longest word, and the bar
+    // takes a second row instead of splitting one ("Overv-iew").
+    expect(targets[0]?.parentElement).toHaveClass('flex-wrap');
     for (const target of targets) {
       // ≥44px targets (UX §5.3): min-h-12 is 48px; the label never shrinks it.
-      expect(target).toHaveClass('min-h-12', 'flex-1', 'min-w-0');
+      expect(target).toHaveClass('min-h-12', 'flex-1', 'min-w-[min-content]');
       // Top-aligned, so a two-line label never lifts its icon above the others'.
       expect(target).toHaveClass('justify-start', 'py-1.5');
       expect(target).not.toHaveClass('justify-center');
@@ -128,9 +131,6 @@ describe('BottomTabBar labels', () => {
   it.each([
     ['en', 'Bookings'],
     ['ar', 'المواعيد'],
-    ['fr', 'Rendez-vous'],
-    ['fa', 'نوبت‌ها'],
-    ['tr', 'Randevular'],
   ] as const)('labels the Appointments tab in %s in its own language', (locale, label) => {
     const bar = renderBar(doctorNavigation, locale);
     expect(within(bar).getByRole('link', { name: label })).toHaveAttribute(

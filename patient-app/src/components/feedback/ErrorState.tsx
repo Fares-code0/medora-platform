@@ -214,18 +214,25 @@ export function ErrorState({ error, onRetry, testID }: ErrorStateProps) {
   return (
     <View
       testID={testID}
-      accessible
-      accessibilityLiveRegion="polite"
-      accessibilityLabel={`${title}. ${body}`}
       style={[styles.container, { paddingVertical: theme.space[8], rowGap: theme.space[3] }]}
     >
-      <Icon name={presentation.icon} size={36} color="error" />
-      <Text variant="h3" align="center">
-        {title}
-      </Text>
-      <Text variant="bodySm" color="textTertiary" align="center">
-        {body}
-      </Text>
+      {/* Only the message is one stop. An `accessible` parent hides its
+          children from VoiceOver, so Retry has to sit beside it. */}
+      <View
+        testID={testID === undefined ? undefined : `${testID}-message`}
+        accessible
+        accessibilityLiveRegion="polite"
+        accessibilityLabel={`${title}. ${body}`}
+        style={[styles.message, { rowGap: theme.space[3] }]}
+      >
+        <Icon name={presentation.icon} size={36} color="error" />
+        <Text variant="h3" align="center">
+          {title}
+        </Text>
+        <Text variant="bodySm" color="textTertiary" align="center">
+          {body}
+        </Text>
+      </View>
       {(presentation.retryable || waitElapsed) && onRetry !== undefined ? (
         <Button
           label={t('action.retry')}
@@ -258,4 +265,5 @@ export function summarizeError(error: unknown): { readonly titleKey: MessageKey 
 
 const styles = StyleSheet.create({
   container: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
+  message: { alignItems: 'center' },
 });

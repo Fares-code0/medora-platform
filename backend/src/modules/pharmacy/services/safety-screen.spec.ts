@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { signPrescriptionSchema } from '../dto/prescription.schema';
 import {
+  NOT_CHECKED,
   blockingWarnings,
   LEGACY_MARK,
   screenPrescription,
@@ -577,6 +578,8 @@ describe('composition and ordering', () => {
     );
 
     expect(result.warnings.some((warning) => warning.kind === 'dosage')).toBe(false);
+    // And the response says so, so that silence is not read as a checked dose.
+    expect(NOT_CHECKED).toEqual(['dosage']);
   });
 });
 

@@ -17,25 +17,6 @@ export type TimeOffKind = 'vacation' | 'emergency-block';
 
 export type ResolutionAction = 'reschedule-proposal' | 'handover' | 'cancel-apology';
 
-export const RESOLUTION_LABELS: Readonly<
-  Record<ResolutionAction, { readonly label: string; readonly description: string }>
-> = {
-  'reschedule-proposal': {
-    label: 'Ask patients to pick a new time',
-    description:
-      'Each patient is told the slot is gone and asked to choose again. Applies to requests still awaiting your decision; booked appointments are reported as skipped.',
-  },
-  handover: {
-    label: 'Offer a colleague handover',
-    description:
-      'Patients and the clinic are notified; the appointments stay as they are until an administrator reassigns them.',
-  },
-  'cancel-apology': {
-    label: 'Cancel with an apology',
-    description: 'Each appointment is cancelled and the patient is sent the reason.',
-  },
-};
-
 export interface ImpactedAppointment {
   readonly id: string;
   readonly scheduledAt: string;
@@ -62,8 +43,11 @@ export interface ResolutionOutcome {
   readonly resolved: readonly string[];
   /** Appointment ids left alone, each with the server's reason. */
   readonly skipped: readonly { readonly id: string; readonly reason: string }[];
-  /** How many notifications were queued. */
-  readonly notified: number;
+  /**
+   * Of `resolved`, the ones whose patient is told nothing and has to be
+   * contacted. For the others a notice was queued — not delivered, not read.
+   */
+  readonly withoutNotice: readonly string[];
 }
 
 export interface TimeOffService {

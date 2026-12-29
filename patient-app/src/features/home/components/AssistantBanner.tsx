@@ -6,11 +6,11 @@ import { Text } from '@/components';
 import { AiLauncherDisc } from '@/components/brand/MedoraAiGlass';
 import { resolveGlyph } from '@/components/Icon';
 import { useT, type MessageKey } from '@/i18n';
-import { useTheme } from '@/theme';
+import { radius, useTheme } from '@/theme';
 import { AI_LAUNCHER_DISC, AI_LAUNCHER_INK } from '@/theme/ai-launcher-tokens';
 
 /** The banner's own shape: rounder than a card, so it never reads as one. */
-const BANNER_RADIUS = 24;
+const BANNER_RADIUS = radius.surface;
 
 const TOPICS: readonly MessageKey[] = [
   'home.assistant.topic.general',
@@ -153,12 +153,12 @@ export function AssistantBanner({
 
 const styles = StyleSheet.create({
   banner: { borderRadius: BANNER_RADIUS, borderWidth: 1, overflow: 'hidden' },
-  chip: { borderRadius: 9999, paddingVertical: 4 },
+  chip: { borderRadius: radius.pill, paddingVertical: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap' },
   cta: {
     alignItems: 'center',
     alignSelf: 'flex-start',
-    borderRadius: 14,
+    borderRadius: radius.inset,
     flexDirection: 'row',
     minHeight: 44,
   },
@@ -170,5 +170,5 @@ const styles = StyleSheet.create({
   ink: { color: AI_LAUNCHER_INK },
   row: { alignItems: 'center', flexDirection: 'row' },
   sheen: { end: 0, height: '50%', position: 'absolute', start: 0, top: 0 },
-  tag: { borderRadius: 6, paddingVertical: 2 },
+  tag: { borderRadius: radius.mark, paddingVertical: 2 },
 });

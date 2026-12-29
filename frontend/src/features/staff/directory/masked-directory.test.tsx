@@ -83,6 +83,20 @@ describe('mockMaskedDirectoryService', () => {
       expect(row.mrn).not.toBe(seeded?.mrn);
     }
   });
+
+  it('matches a Patient ID or a whole name, and refuses a phone number or an MRN', async () => {
+    const patient = MOCK_PATIENTS[0]!;
+    const found = async (q: string) =>
+      (await mockMaskedDirectoryService.list({ q, page: 1 })).items.map((row) => row.patientId);
+
+    for (const q of [patient.name.toUpperCase(), patient.id, patient.id.slice(0, -1)]) {
+      expect(await found(q)).toContain(patient.id);
+    }
+    expect(await found(patient.name.slice(0, -1))).toEqual([]);
+    for (const q of [patient.mrn, patient.phone]) {
+      await expect(found(q)).rejects.toMatchObject({ code: 'directory_search_not_allowed' });
+    }
+  });
 });
 
 function renderPage() {
@@ -108,11 +122,40 @@ describe('MaskedDirectoryPage', () => {
     renderPage();
     await screen.findByText(MOCK_PATIENTS[0]?.id ?? '', undefined, { timeout: 5000 });
 
-    await userEvent.type(screen.getByLabelText('Search patients'), 'zzzz-no-such-patient');
+    await userEvent.type(screen.getByLabelText('Search patients'), 'zzzz-no-such-patient{Enter}');
 
     expect(
       await screen.findByText('No patients match this search', undefined, { timeout: 5000 }),
     ).toBeInTheDocument();
+  });
+
+  it('searches when asked, not while typing, and lists everyone again once emptied', async () => {
+    const list = vi.spyOn(maskedDirectoryService, 'list');
+    renderPage();
+    const box = screen.getByLabelText('Search patients');
+
+    await userEvent.type(box, 'Omar Saleh');
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(list.mock.calls.map(([query]) => query.q)).toEqual(['']);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }));
+    expect(list.mock.calls.map(([query]) => query.q)).toEqual(['', 'Omar Saleh']);
+
+    await userEvent.clear(box);
+    expect(await screen.findByText(MOCK_PATIENTS[0]?.id ?? '', undefined, { timeout: 5000 })).toBeInTheDocument();
+  });
+
+  it('says a phone number is not a search term, rather than that nobody matches', async () => {
+    renderPage();
+    await screen.findByText(MOCK_PATIENTS[0]?.id ?? '', undefined, { timeout: 5000 });
+
+    await userEvent.type(screen.getByLabelText('Search patients'), '+20 100 733 9152{Enter}');
+
+    expect(
+      await screen.findByText('This directory is not searched by phone number or MRN', undefined, { timeout: 5000 }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('No patients match this search')).not.toBeInTheDocument();
+    expect(screen.queryByText(MOCK_PATIENTS[0]?.id ?? '')).not.toBeInTheDocument();
   });
 
   it('says a refused account may not read the directory, without a retry that cannot help', async () => {

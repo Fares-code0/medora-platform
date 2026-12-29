@@ -213,7 +213,7 @@ function PasswordChange() {
             Your password was updated.
           </div>
         ) : null}
-        <div className="grid max-w-md gap-4">
+        <div className="grid max-w-md grid-cols-1 gap-4">
           <PasswordInput
             label="Current password"
             autoComplete="current-password"
@@ -236,7 +236,11 @@ function PasswordChange() {
             {...register('confirm')}
           />
           <div>
-            <Button type="submit" loading={isSubmitting}>
+            <Button
+              type="submit"
+              loading={isSubmitting}
+              className="h-auto min-h-8 max-w-full whitespace-normal"
+            >
               Update password
             </Button>
           </div>

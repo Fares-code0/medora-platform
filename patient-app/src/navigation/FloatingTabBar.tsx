@@ -17,6 +17,7 @@ import { useReducedMotion } from '@/accessibility/useReducedMotion';
 import { useKeyboardVisible } from '@/components/layout/screen-content';
 import { Text } from '@/components/Text';
 import { useTheme } from '@/theme';
+import { BRAND_GLOW } from '@/theme/ai-launcher-tokens';
 
 import { capsuleXForFinger, indexAtX, shouldClaimDrag, withAlpha } from './tab-drag';
 
@@ -100,15 +101,18 @@ import { capsuleXForFinger, indexAtX, shouldClaimDrag, withAlpha } from './tab-d
  * the navigator pop that tab's stack to its top.
  */
 
-/** Visual height of the pill itself, without insets or outer margins. */
-export const FLOATING_TAB_BAR_HEIGHT = 72;
+/**
+ * Visual height of the pill itself at the default text size, without insets
+ * or outer margins. Less the padding above and below, each tab is exactly
+ * the 44dp touch floor, so this cannot go lower.
+ */
+export const FLOATING_TAB_BAR_HEIGHT = 52;
 
-// Local on purpose: the radius tokens are being revalued and this shape is
-// a deliberate part of the bar's identity, not a card.
-const PILL_RADIUS = 28;
-const CAPSULE_RADIUS = 22;
-const ICON_SIZE = 24;
+const ICON_SIZE = 22;
+const LABEL_GAP = 1;
 const BADGE_MIN = 18;
+/** Every tab's share before its label is counted; keeps the shortest at 44dp. */
+const TAB_BASE_SHARE = 8;
 /** Gap between the capsule and the edges of the item it sits behind. */
 const CAPSULE_INSET = 2;
 /** How long a finger rests on the pill before it turns to glass. */
@@ -119,13 +123,31 @@ const LENS_SCALE = 1.06;
 /** Spring for the capsule: a touch under critical damping, no wobble. */
 const CAPSULE_SPRING = { damping: 24, stiffness: 200, mass: 1 } as const;
 
-/** The bar's outer vertical metrics for a given bottom safe-area inset. */
+/**
+ * The bar's vertical metrics for a given bottom safe-area inset. The pill
+ * grows with the OS text size, so a large label is never clipped, and both
+ * radii are half their own height, so the ends stay fully round.
+ */
 function useBarMetrics() {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const top = theme.space[2];
   const bottom = Math.max(insets.bottom, theme.space[2]);
-  return { top, bottom, footprint: top + FLOATING_TAB_BAR_HEIGHT + bottom };
+  const padding = theme.space[1];
+  const labelHeight = theme.typography.caption.lineHeight ?? 0;
+  const height = Math.max(
+    FLOATING_TAB_BAR_HEIGHT,
+    ICON_SIZE + LABEL_GAP + labelHeight + padding * 2,
+  );
+  return {
+    top,
+    bottom,
+    padding,
+    height,
+    pillRadius: height / 2,
+    capsuleRadius: height / 2 - padding,
+    footprint: top + height + bottom,
+  };
 }
 
 /**
@@ -145,7 +167,7 @@ interface Layout {
 
 export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarProps) {
   const theme = useTheme();
-  const { top, bottom } = useBarMetrics();
+  const { top, bottom, padding, height, pillRadius, capsuleRadius } = useBarMetrics();
   const keyboardVisible = useKeyboardVisible();
   const reducedMotion = useReducedMotion();
 
@@ -398,7 +420,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
         onTouchStart={onTouchStart}
         onTouchEnd={onTouchEnd}
         onTouchCancel={onTouchEnd}
-        style={[styles.pill, { padding: theme.space[1] }]}
+        style={{ height, padding }}
       >
         <Animated.View
           pointerEvents="none"
@@ -406,6 +428,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
             styles.layer,
             {
               opacity: staticOpacity,
+              borderRadius: pillRadius,
               backgroundColor: withAlpha(theme.colors.surface, 0.92),
               borderColor: theme.colors.border,
               boxShadow: staticShadow,
@@ -418,6 +441,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
             styles.layer,
             {
               opacity: glassOpacity,
+              borderRadius: pillRadius,
               backgroundColor: withAlpha(theme.colors.surface, 0.72),
               borderColor: withAlpha(theme.colors.border, 0.7),
               // `.medora-glass-frame` draws a 1px edge; the resting layer keeps a hairline.
@@ -432,6 +456,8 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
             styles.sheen,
             {
               opacity: glassOpacity,
+              borderTopStartRadius: pillRadius,
+              borderTopEndRadius: pillRadius,
               backgroundImage:
                 'linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0))',
             },
@@ -461,8 +487,10 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
                   // measured physical x (see "Why physical x makes RTL correct").
                   [physicalLeftKey()]: 0,
                   width: Math.max(active.width - CAPSULE_INSET * 2, 0),
+                  borderRadius: capsuleRadius,
                   backgroundColor: theme.colors.primarySubtle,
-                  boxShadow: '0px 1px 4px rgba(15, 23, 42, 0.08)',
+                  // The Medora AI launcher's own soft light.
+                  boxShadow: BRAND_GLOW.soft,
                   transform: [{ translateX }, { scale: lensScale }],
                 },
               ]}
@@ -473,6 +501,7 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
                   styles.lens,
                   {
                     opacity: glassOpacity,
+                    borderRadius: capsuleRadius,
                     backgroundColor: dark
                       ? 'rgba(255, 255, 255, 0.10)'
                       : 'rgba(255, 255, 255, 0.35)',
@@ -524,7 +553,18 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
                 onPress={onPress}
                 onLongPress={onLongPress}
                 onLayout={(event) => onItemLayout(route.key, event)}
-                style={[styles.item, { minHeight: theme.minTouchTarget }]}
+                style={[
+                  styles.item,
+                  // A share by label length, not a fifth each: at 360dp
+                  // "Appointments" is wider than a fifth and ran into its
+                  // neighbours. Counted rather than measured, so the bold
+                  // active label does not move the others.
+                  {
+                    flex: TAB_BASE_SHARE + label.length,
+                    minHeight: theme.minTouchTarget,
+                    minWidth: theme.minTouchTarget,
+                  },
+                ]}
               >
                 {({ pressed }) => (
                   <View
@@ -580,14 +620,12 @@ export function FloatingTabBar({ state, descriptors, navigation }: BottomTabBarP
 
 const styles = StyleSheet.create({
   outer: { position: 'absolute', start: 0, end: 0, bottom: 0 },
-  pill: { height: FLOATING_TAB_BAR_HEIGHT },
   layer: {
     position: 'absolute',
     top: 0,
     bottom: 0,
     start: 0,
     end: 0,
-    borderRadius: PILL_RADIUS,
     borderWidth: StyleSheet.hairlineWidth,
   },
   sheen: {
@@ -596,15 +634,12 @@ const styles = StyleSheet.create({
     start: 0,
     end: 0,
     height: '50%',
-    borderTopStartRadius: PILL_RADIUS,
-    borderTopEndRadius: PILL_RADIUS,
   },
   track: { flex: 1, flexDirection: 'row' },
   capsule: {
     position: 'absolute',
     top: 0,
     bottom: 0,
-    borderRadius: CAPSULE_RADIUS,
   },
   lens: {
     position: 'absolute',
@@ -612,14 +647,13 @@ const styles = StyleSheet.create({
     bottom: 0,
     start: 0,
     end: 0,
-    borderRadius: CAPSULE_RADIUS,
     borderWidth: 1,
   },
-  item: { flex: 1, alignItems: 'center', justifyContent: 'center' },
-  content: { alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: 2 },
+  item: { alignItems: 'center', justifyContent: 'center' },
+  content: { alignItems: 'center', justifyContent: 'center', gap: LABEL_GAP, paddingHorizontal: 2 },
   badge: {
     position: 'absolute',
-    top: -6,
+    top: -4,
     end: -10,
     paddingHorizontal: 4,
     borderRadius: BADGE_MIN / 2,

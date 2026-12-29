@@ -258,4 +258,10 @@ describe('a read-only row is announced with the locale’s comma (review L-5)', 
     );
     expect(arabic.getByTestId('row').props.accessibilityLabel).toBe('فصيلة الدم، O+، للقراءة فقط');
   });
+  it('announces the subtitle between the title and the value', () => {
+    const { getByTestId } = renderWithProviders(
+      <ListItem title="Phone" subtitle="Kept by the clinic" value="0100" testID="row" />,
+    );
+    expect(getByTestId('row').props.accessibilityLabel).toBe('Phone, Kept by the clinic, 0100');
+  });
 });

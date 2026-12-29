@@ -96,6 +96,7 @@ interface ResolutionResult {
   resolved: string[];
   skipped: { id: string; reason: string }[];
   notified: number;
+  withoutNotice: string[];
 }
 
 /** FUTURE_MONDAY (test/support/future-dates.ts) is a Monday. */
@@ -1574,6 +1575,9 @@ describe('POST /me/time-off/{id}/resolve (§5.9) — the blast radius', () => {
     const result = dataOf<ResolutionResult>(response);
     expect(result.resolved).toHaveLength(2);
     expect(result.skipped).toHaveLength(0);
+    // These charts have no account, so nobody can be notified (#449).
+    expect(result.notified).toBe(0);
+    expect([...result.withoutNotice].sort()).toEqual([...references].sort());
 
     for (const reference of references) {
       const view = dataOf<{ status: string; cancelledReason: string | null }>(

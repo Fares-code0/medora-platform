@@ -209,7 +209,7 @@ export function StaffingRoster({
           loading={roster.isPending || roster.isPlaceholderData}
           error={
             roster.isError
-              ? { title: t(copy.error), onRetry: () => void roster.refetch() }
+              ? { title: t(copy.error), onRetry: () => void roster.refetch(), error: roster.error }
               : undefined
           }
           emptyState={

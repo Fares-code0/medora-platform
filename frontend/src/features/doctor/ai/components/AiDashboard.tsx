@@ -46,9 +46,9 @@ function ConversationRow({
       <button
         type="button"
         onClick={() => onOpen(conversation)}
-        className="flex w-full items-center justify-between gap-3 rounded-surface px-2 py-2 text-start transition-colors duration-fast hover:bg-surface-sunken"
+        className="flex w-full flex-wrap items-center justify-between gap-3 rounded-surface px-2 py-2 text-start transition-colors duration-fast hover:bg-surface-sunken"
       >
-        <span className="min-w-0">
+        <span className="min-w-24 flex-1">
           <span className="block truncate text-body-sm font-medium text-text-primary">
             {conversation.title}
           </span>
@@ -88,14 +88,14 @@ export function AiDashboard({
       {/* Welcome + status */}
       <Card className="border-accent bg-accent-subtle">
         <div className="flex flex-wrap items-start justify-between gap-4">
-          <div className="flex min-w-0 items-start gap-3">
+          <div className="flex min-w-0 flex-wrap items-start gap-3">
             <span
               aria-hidden="true"
               className="flex h-10 w-10 shrink-0 items-center justify-center rounded-pill border border-accent bg-surface text-accent"
             >
               <MedoraAiLogo className="h-5 w-5" />
             </span>
-            <div className="min-w-0">
+            <div className="min-w-0 grow basis-[min-content]">
               <h2 className="text-h5 font-semibold text-text-primary">
                 Good to see you, {userName}
               </h2>
@@ -109,7 +109,7 @@ export function AiDashboard({
             New chat
           </Button>
         </div>
-        <FactGrid className="mt-4 sm:grid-cols-2 lg:grid-cols-4">
+        <FactGrid className="mt-4 grid-cols-[repeat(auto-fit,minmax(max(6.25rem,calc(50%-1rem)),1fr))] sm:grid-cols-2 lg:grid-cols-4">
           <Fact label="Status">
             <StatusBadge status="normal" label="Operational" />
           </Fact>

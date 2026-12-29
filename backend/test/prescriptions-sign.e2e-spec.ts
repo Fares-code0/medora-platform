@@ -439,7 +439,10 @@ describe('POST /prescriptions/{id}/sign (§7.7) — the clean path', () => {
     });
 
     try {
-      const draft = await createDraft(token, patientId, eltroxinId, { strength: '50 mcg' });
+      const draft = await createDraft(token, patientId, eltroxinId, {
+        strength: '50 mcg',
+        frequency: 'Once daily before breakfast',
+      });
       const view = dataOf<PrescriptionDetailView>(await sign(token, draft.id));
 
       expect(view.status).toBe('pending-approval');
@@ -608,7 +611,10 @@ describe('409 branch 2 — acknowledgment_required', () => {
       select: { id: true },
     });
     await livePrescriptionFor(patientId, glucophage.id, token);
-    const draft = await createDraft(token, patientId, eltroxinId, { strength: '50 mcg' });
+    const draft = await createDraft(token, patientId, eltroxinId, {
+        strength: '50 mcg',
+        frequency: 'Once daily before breakfast',
+      });
 
     // Levothyroxine × Metformin is seeded INFO.
     const response = await sign(token, draft.id);

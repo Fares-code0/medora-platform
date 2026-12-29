@@ -478,7 +478,7 @@ export function RescheduleRequestsPage({
                           </Badge>
                         </div>
 
-                        <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-sm">
+                        <dl className="grid grid-cols-[fit-content(50%)_minmax(0,1fr)] gap-x-4 gap-y-1 text-body-sm">
                           {/* The server sends `name: ''` when the hospital row is gone. */}
                           {request.context === undefined ||
                           request.context.hospital.name === '' ? null : (
@@ -526,7 +526,18 @@ export function RescheduleRequestsPage({
                           <dd className="tabular-nums text-text-primary">
                             {at(request.createdAt, request)}
                           </dd>
-                          {request.note === null ? null : (
+                          {atDesk ? (
+                            request.hasNote === true || request.note !== null ? (
+                              <>
+                                <dt className="text-text-secondary">
+                                  {t('rescheduleRequests.field.note')}
+                                </dt>
+                                <dd className="text-text-primary">
+                                  {t('rescheduleRequests.noteForDoctor')}
+                                </dd>
+                              </>
+                            ) : null
+                          ) : request.note === null ? null : (
                             <>
                               <dt className="text-text-secondary">
                                 {t('rescheduleRequests.field.note')}

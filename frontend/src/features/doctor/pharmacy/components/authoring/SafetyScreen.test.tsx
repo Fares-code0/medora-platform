@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
-import type { SafetyVerdict } from '../../model/safety-check';
+import type { AuthoringSafetyWarning, SafetyVerdict } from '../../model/safety-check';
 
 import { SafetyScreen } from './SafetyScreen';
 
@@ -21,6 +21,17 @@ const CLEAN: SafetyVerdict = {
   checkedAt: '2026-10-26T09:00:00.000Z',
   source: 'clinical-service',
   warnings: [],
+};
+
+const INTERACTION: AuthoringSafetyWarning = {
+  id: 'safety-interaction-1',
+  kind: 'interaction',
+  severity: 'warning',
+  title: 'Interaction',
+  detail: 'x.',
+  against: ['Coumadin'],
+  blocking: false,
+  source: 'clinical-service',
 };
 
 function renderScreen(verdict: SafetyVerdict | null, phase: 'idle' | 'settled') {
@@ -50,7 +61,7 @@ describe('SafetyScreen provenance', () => {
   it('scopes a clean result to this hospital’s record', () => {
     renderScreen(CLEAN, 'settled');
 
-    expect(screen.getByText('No safety warnings')).toBeInTheDocument();
+    expect(screen.getByText('No allergy, interaction or duplicate-therapy warnings')).toBeInTheDocument();
     expect(
       screen.getByText(/active medications in this hospital's record of the patient/i),
     ).toBeInTheDocument();
@@ -62,6 +73,29 @@ describe('SafetyScreen provenance', () => {
     expect(
       screen.getByText(/older visit records with no known hospital are not part of this check/i),
     ).toBeInTheDocument();
+  });
+
+  it('says the dose was not checked on every completed screen, and never in green', () => {
+    renderScreen(CLEAN, 'settled');
+
+    expect(screen.getByText('Dose not checked')).toBeInTheDocument();
+    expect(screen.getByText(/Check the dose yourself before signing/)).toBeInTheDocument();
+    expect(screen.getByTestId('safety-announcement')).toHaveTextContent('The dose was not checked.');
+    expect(screen.queryByText(/no safety warnings/i)).not.toBeInTheDocument();
+    expect(document.body.innerHTML).not.toMatch(/success/);
+  });
+
+  it('says it beside a warning too', () => {
+    renderScreen({ ...CLEAN, warnings: [INTERACTION] }, 'settled');
+
+    expect(screen.getByText('Dose not checked')).toBeInTheDocument();
+    expect(screen.getByTestId('safety-announcement')).toHaveTextContent('Dose not checked.');
+  });
+
+  it('claims nothing about the dose before the screen has completed', () => {
+    renderScreen(null, 'idle');
+
+    expect(screen.queryByText('Dose not checked')).not.toBeInTheDocument();
   });
 
   it('never calls the screen clear when a recorded allergy was not matched', () => {
@@ -84,7 +118,7 @@ describe('SafetyScreen provenance', () => {
       'settled',
     );
 
-    expect(screen.queryByText('No safety warnings')).not.toBeInTheDocument();
+    expect(screen.queryByText('No allergy, interaction or duplicate-therapy warnings')).not.toBeInTheDocument();
     expect(screen.queryByText(/no warnings/i)).not.toBeInTheDocument();
     expect(screen.getByText(/بنسلين/)).toBeInTheDocument();
     // Not a conflict: nothing matched.

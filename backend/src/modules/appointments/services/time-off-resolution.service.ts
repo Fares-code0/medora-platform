@@ -43,6 +43,12 @@
  *    because choosing the receiving doctor is a clinical judgement this
  *    endpoint has no basis to make.
  *
+ * ## Who is told (#449)
+ *
+ * Only `cancel-apology` reaches the patient. No notification rule exists for
+ * the other two events, so nobody hears of them, whatever the wording above
+ * intends; the response names every appointment whose patient is not told.
+ *
  * ## Partial failure is reported, not swallowed
  *
  * Each appointment is resolved in its own transaction, and the response
@@ -75,8 +81,32 @@ export interface TimeOffResolutionResult {
   readonly resolved: readonly string[];
   /** References that did not, each with the reason it was left alone. */
   readonly skipped: readonly { readonly id: string; readonly reason: string }[];
+  /**
+   * Of `resolved`, how many had a patient notice **queued**. Not created yet,
+   * not delivered, not read: this request cannot know any of those (#449).
+   */
   readonly notified: number;
+  /** Of `resolved`, the ones whose patient is told nothing: contact them. */
+  readonly withoutNotice: readonly string[];
 }
+
+/**
+ * The event each action publishes. Only a topic whose rule in
+ * `notification-rules.ts` addresses the patient tells the patient;
+ * `test/time-off-notices.e2e-spec.ts` holds `NOTIFIES_PATIENT` to those rules.
+ */
+export const RESOLUTION_TOPICS: Readonly<Record<ResolveTimeOffInput['action'], string>> = {
+  'cancel-apology': 'appointment.cancelled',
+  'reschedule-proposal': 'appointment.slots_requested',
+  handover: 'appointment.handover_requested',
+};
+export const NOTIFIES_PATIENT: Readonly<Record<ResolveTimeOffInput['action'], boolean>> = {
+  'cancel-apology': true,
+  'reschedule-proposal': false,
+  handover: false,
+};
+
+const CHANGED_MEANWHILE = 'changed while the resolution was in flight';
 
 @Injectable()
 export class TimeOffResolutionService {
@@ -145,6 +175,14 @@ export class TimeOffResolutionService {
       else skipped.push({ id: row.publicId, reason: outcome });
     }
 
+    // A notice needs an event that addresses the patient and an account to
+    // receive it; a chart without one is ordinary (ADR-030).
+    const reachable = NOTIFIES_PATIENT[input.action]
+      ? await this.appointments.patientsWithAccount(selected.map((row) => row.patient.id))
+      : new Set<string>();
+    const patientOf = new Map(selected.map((row) => [row.publicId, row.patient.id]));
+    const withoutNotice = resolved.filter((id) => !reachable.has(patientOf.get(id) ?? ''));
+
     await this.audit.record({
       action: 'appointment.time_off_resolve',
       actor: { userId: user.id, role: user.role },
@@ -155,6 +193,7 @@ export class TimeOffResolutionService {
         confirmedCount: input.confirmedCount,
         resolved: resolved.length,
         skipped: skipped.length,
+        withoutNotice: withoutNotice.length,
       },
     });
 
@@ -165,7 +204,13 @@ export class TimeOffResolutionService {
       detail: `${String(resolved.length)} appointment(s) ${input.action}`,
     });
 
-    return { action: input.action, resolved, skipped, notified: resolved.length };
+    return {
+      action: input.action,
+      resolved,
+      skipped,
+      notified: resolved.length - withoutNotice.length,
+      withoutNotice,
+    };
   }
 
   /** `null` on success, or the reason this appointment was left alone. */
@@ -182,8 +227,10 @@ export class TimeOffResolutionService {
     // slot needs another doctor. The event is still written, so the
     // history says the doctor acted rather than leaving a silent gap.
     if (input.action === 'handover') {
-      // D-05: the event and its announcement, one commit.
-      await this.appointments.atomically(async (tx) => {
+      // D-05: the event and its announcement, one commit; under the lock, and
+      // only while the appointment is as the doctor confirmed it (#449).
+      const announced = await this.appointments.underAppointmentDoctorLock(row.id, async (tx) => {
+        if (!(await this.appointments.isUnchanged(row, tx))) return null;
         await this.appointments.recordEvent(
           {
             appointmentId: row.id,
@@ -196,10 +243,12 @@ export class TimeOffResolutionService {
           tx,
         );
 
-        await this.publishWithin(tx, 'appointment.handover_requested', row, input.action);
+        await this.publishWithin(tx, row, input.action);
+
+        return true;
       });
 
-      return null;
+      return announced === null ? CHANGED_MEANWHILE : null;
     }
 
     const target: AppointmentStatus =
@@ -242,12 +291,7 @@ export class TimeOffResolutionService {
       );
       if (moved === null) return null;
 
-      await this.publishWithin(
-        tx,
-        target === 'CANCELLED' ? 'appointment.cancelled' : 'appointment.slots_requested',
-        moved.row,
-        input.action,
-      );
+      await this.publishWithin(tx, moved.row, input.action);
 
       return moved;
     });
@@ -255,17 +299,17 @@ export class TimeOffResolutionService {
     // Lost the compare-and-set: someone moved this row between the
     // impact list and the write. Reported, never retried — the doctor
     // confirmed a list that no longer describes this appointment.
-    if (result === null) return 'changed while the resolution was in flight';
+    if (result === null) return CHANGED_MEANWHILE;
 
     return null;
   }
 
   private async publishWithin(
     tx: ScheduleTx,
-    topic: string,
     row: BookRow,
-    resolution: string,
+    resolution: ResolveTimeOffInput['action'],
   ): Promise<void> {
+    const topic = RESOLUTION_TOPICS[resolution];
     await this.outbox.publishWithin(tx, {
       topic,
       payload: {

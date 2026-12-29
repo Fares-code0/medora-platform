@@ -45,19 +45,26 @@ export function EmptyState({ icon = 'inbox', title, body, action, testID }: Empt
   return (
     <View
       testID={testID}
-      accessible
-      accessibilityLabel={detail === undefined ? heading : `${heading}. ${detail}`}
       style={[styles.container, { paddingVertical: theme.space[10], rowGap: theme.space[3] }]}
     >
-      <Icon name={icon} size={40} color="textDisabled" />
-      <Text variant="h3" align="center">
-        {heading}
-      </Text>
-      {detail === undefined ? null : (
-        <Text variant="bodySm" color="textTertiary" align="center">
-          {detail}
+      {/* Only the message is one stop. An `accessible` parent hides its
+          children from VoiceOver, so the action has to sit beside it. */}
+      <View
+        testID={testID === undefined ? undefined : `${testID}-message`}
+        accessible
+        accessibilityLabel={detail === undefined ? heading : `${heading}. ${detail}`}
+        style={[styles.message, { rowGap: theme.space[3] }]}
+      >
+        <Icon name={icon} size={40} color="textDisabled" />
+        <Text variant="h3" align="center">
+          {heading}
         </Text>
-      )}
+        {detail === undefined ? null : (
+          <Text variant="bodySm" color="textTertiary" align="center">
+            {detail}
+          </Text>
+        )}
+      </View>
       {action === undefined ? null : (
         <Button label={action.label} tone="secondary" onPress={action.onPress} />
       )}
@@ -67,4 +74,5 @@ export function EmptyState({ icon = 'inbox', title, body, action, testID }: Empt
 
 const styles = StyleSheet.create({
   container: { alignItems: 'center', justifyContent: 'center', paddingHorizontal: 24 },
+  message: { alignItems: 'center' },
 });

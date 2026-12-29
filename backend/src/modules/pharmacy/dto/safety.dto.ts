@@ -43,4 +43,10 @@ export interface SafetyCheckView {
    * to be run and acknowledged again.
    */
   readonly requiresAcknowledgment: readonly string[];
+  /**
+   * The kinds of `SafetyWarningView.kind` this screen did not check, so that
+   * no warning is never read as "checked and safe". Always `dosage` today: no
+   * approved dose rule exists (#483, PD-13.2). Not stopping, only stated.
+   */
+  readonly notChecked: readonly string[];
 }

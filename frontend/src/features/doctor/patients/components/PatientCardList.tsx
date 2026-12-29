@@ -34,7 +34,8 @@ function PatientCard({
   const next = patient.nextAppointment;
   return (
     <Card padding="compact" className={selected ? 'border-primary' : undefined}>
-      <div className="flex items-start justify-between gap-3">
+      {/* At large text the actions take a line of their own, at the end. */}
+      <div className="flex flex-wrap items-start justify-between gap-3 [&>*]:min-w-0 [&>:last-child]:ms-auto">
         <div className="flex items-start gap-3">
           <Checkbox
             aria-label={`Select ${patient.name}`}
@@ -51,7 +52,8 @@ function PatientCard({
         <PatientRowActions patient={patient} />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+      {/* A long Arabic label at 200% text wraps inside its badge. */}
+      <div className="mt-3 flex flex-wrap items-center gap-2 [&>*]:whitespace-normal [&>.rounded-pill]:h-auto [&>.rounded-pill]:min-h-[18px]">
         <StatusBadge
           status={PATIENT_STATUS_META[patient.status].kind}
           label={t(PATIENT_STATUS_META[patient.status].labelKey)}
@@ -64,7 +66,8 @@ function PatientCard({
         />
       </div>
 
-      <FactGrid className="mt-3">
+      {/* Two columns while the labels fit side by side, one at large text. */}
+      <FactGrid className="mt-3 grid-cols-[repeat(auto-fit,minmax(max(6.25rem,calc(50%-1rem)),1fr))]">
         <Fact label="Age / gender">
           <span dir="ltr">
             {patient.age} · {patient.gender === 'female' ? 'Female' : 'Male'}
@@ -96,7 +99,9 @@ export interface PatientCardListProps {
   selectedIds: readonly string[];
   onToggleSelect: (id: string) => void;
   loading: boolean;
-  error?: { readonly title?: string; readonly onRetry?: () => void } | undefined;
+  error?:
+    | { readonly title?: string; readonly onRetry?: () => void; readonly error?: unknown }
+    | undefined;
   emptyState: ReactNode;
 }
 
@@ -125,7 +130,7 @@ export function PatientCardList({
   }
 
   if (error) {
-    return <ErrorState title={error.title ?? "Couldn't load patients"} onRetry={error.onRetry} />;
+    return <ErrorState title={error.title ?? "Couldn't load patients"} onRetry={error.onRetry} error={error.error} />;
   }
 
   if (patients.length === 0) {

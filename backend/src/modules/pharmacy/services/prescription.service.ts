@@ -71,6 +71,7 @@ import { InteractionSourceUnavailable } from './interaction-source';
 import { toPrescriptionDetailView, toPrescriptionView } from './prescription-projection';
 import { assertDiscontinuable, signedStatusFor } from './prescription-status.machine';
 import {
+  NOT_CHECKED,
   blockingWarnings,
   warningsNeedingAcknowledgment,
   type ScreenWarning,
@@ -186,6 +187,7 @@ export class PrescriptionService {
         'Unknown strength',
       );
     }
+    assertListedFrequency(input.frequency, medication.frequencies);
 
     // `authoring.ts:213`, verbatim and rank-1: a controlled medication
     // cannot carry refills. Enforced here rather than in the schema
@@ -883,6 +885,28 @@ const EXPORT_COLUMNS: readonly CsvColumn<PrescriptionView>[] = [
   { header: 'signedAt', value: (row) => row.signedAt },
 ];
 
+/**
+ * The rank-1 rule from `authoring.ts:233`, held by the server (#483): only a
+ * frequency the catalogue lists for this medication, letter for letter. It
+ * says nothing about whether the resulting daily dose is appropriate.
+ *
+ * Only for a prescription being written (owner decision 2026-12-28): one that
+ * is stored already is signed and renewed whatever its frequency says.
+ */
+function assertListedFrequency(frequency: string, listed: readonly string[]): void {
+  if (listed.includes(frequency)) return;
+  throw AppException.validation(
+    {
+      frequency: [
+        listed.length === 0
+          ? 'The catalogue lists no frequency for this medication, so it cannot be prescribed.'
+          : `This frequency is not listed for this medication. Listed: ${listed.join(', ')}.`,
+      ],
+    },
+    'Unknown frequency',
+  );
+}
+
 /** Wire severities and kinds back to the enum members the table stores. */
 function toPersistable(warning: ScreenWarning): PersistableWarning {
   return {
@@ -902,6 +926,7 @@ export function toSafetyCheckView(
     warnings: warnings.map(toWarningView),
     blocking,
     requiresAcknowledgment: warningsNeedingAcknowledgment(warnings).map((warning) => warning.id),
+    notChecked: NOT_CHECKED,
   };
 }
 

@@ -33,17 +33,16 @@ function WarningAlert({ warning }: { warning: SafetyWarning }) {
 }
 
 export function SafetyWarningsSection({ prescription }: { prescription: Prescription }) {
+  const t = useT();
   const { warnings } = prescription;
 
   return (
     <PharmacySectionCard
       title="Safety checks"
-      caption="Automated interaction, allergy, duplicate-therapy, and dosage screening."
+      caption={t('rx.safety.caption')}
     >
       {warnings.length === 0 ? (
-        <EmptySectionNote>
-          No safety warnings were raised for this prescription.
-        </EmptySectionNote>
+        <EmptySectionNote>{t('rx.safety.none')}</EmptySectionNote>
       ) : (
         <div className="flex flex-col gap-3">
           {warnings.map((warning) => (
@@ -51,6 +50,10 @@ export function SafetyWarningsSection({ prescription }: { prescription: Prescrip
           ))}
         </div>
       )}
+      <p className="mt-3 border-t border-border pt-3 text-body-sm text-text-secondary">
+        <span className="font-medium text-text-primary">{t('rx.dose.notChecked')}.</span>{' '}
+        {t('rx.dose.notChecked.record')}
+      </p>
     </PharmacySectionCard>
   );
 }

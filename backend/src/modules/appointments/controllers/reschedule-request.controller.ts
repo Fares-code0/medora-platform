@@ -9,12 +9,14 @@ import {
 } from '../../../common/http/optimistic-concurrency';
 import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pipe';
 import { Can, PhiRead } from '../../../shared/authz';
-import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import {
   rejectRescheduleRequestSchema,
   type RejectRescheduleRequestInput,
 } from '../dto/patient-appointment.schema';
-import type { StaffRescheduleRequestPage } from '../dto/staff-reschedule-request.dto';
+import type {
+  StaffRescheduleRequestDecision,
+  StaffRescheduleRequestPage,
+} from '../dto/staff-reschedule-request.dto';
 import {
   staffRescheduleRequestListSchema,
   type StaffRescheduleRequestListQuery,
@@ -42,7 +44,8 @@ export class RescheduleRequestController {
    * totalPages }`; `?page=` / `?pageSize=` default to 1 and 20 (max 100).
    * Each item is a
    * `StaffRescheduleRequestView` — the patient view plus patient, current
-   * appointment, doctor and hospital.
+   * appointment, doctor and hospital. For reception `note` is always `null`
+   * and `hasNote` says whether the patient left one.
    */
   @PhiRead('appointment_reschedule_requests')
   @Get()
@@ -60,7 +63,7 @@ export class RescheduleRequestController {
     @CurrentUser() user: AuthenticatedUser,
     @Param('requestId') requestId: string,
     @IfMatchHeader() precondition: IfMatch | undefined,
-  ): Promise<RescheduleRequestView> {
+  ): Promise<StaffRescheduleRequestDecision> {
     return this.requests.approve(user, requestId, precondition);
   }
 
@@ -72,7 +75,7 @@ export class RescheduleRequestController {
     @Param('requestId') requestId: string,
     @Body(zodBody(rejectRescheduleRequestSchema)) body: RejectRescheduleRequestInput,
     @IfMatchHeader() precondition: IfMatch | undefined,
-  ): Promise<RescheduleRequestView> {
+  ): Promise<StaffRescheduleRequestDecision> {
     return this.requests.reject(user, requestId, body, precondition);
   }
 }

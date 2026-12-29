@@ -75,7 +75,7 @@ export function ReportsFilterBar({
 
       {/* Range + advanced */}
       <div className="mt-1 flex flex-wrap items-center justify-between gap-3">
-        <div className="inline-flex rounded-surface border border-border-strong bg-surface p-0.5">
+        <div className="inline-flex max-w-full overflow-x-auto rounded-surface border border-border-strong bg-surface p-0.5">
           {DATE_RANGES.map((range) => {
             const selected = range.id === filters.range;
             return (
@@ -85,7 +85,7 @@ export function ReportsFilterBar({
                 aria-pressed={selected}
                 onClick={() => onRange(range.id)}
                 className={cn(
-                  'rounded-surface px-2.5 py-1 text-body-sm font-medium transition-colors duration-fast',
+                  'shrink-0 whitespace-nowrap rounded-surface px-2.5 py-1 text-body-sm font-medium transition-colors duration-fast',
                   selected
                     ? 'bg-primary-subtle text-primary'
                     : 'text-text-secondary hover:text-text-primary',

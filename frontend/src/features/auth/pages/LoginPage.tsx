@@ -118,7 +118,7 @@ export default function LoginPage() {
             <p className="mb-1">{t('login.demoBody')}</p>
             {/* Latin-only credentials; see `AuthFooter` for why `dir` is
                 pinned rather than inherited. */}
-            <ul dir="ltr" className="font-mono text-caption">
+            <ul dir="ltr" className="font-mono text-caption break-words">
               {demoAccounts.map((a) => (
                 <li key={a.email} className="mb-1 last:mb-0">
                   {t(a.labelKey)}: {a.email}
@@ -171,7 +171,7 @@ export default function LoginPage() {
           error={translateIfKey(t, errors.password?.message)}
           {...register('password')}
         />
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <Checkbox label={t('login.remember')} {...register('rememberMe')} />
           <Link
             to={routes.forgotPassword}

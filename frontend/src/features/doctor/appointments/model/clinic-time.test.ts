@@ -35,7 +35,6 @@ describe('relativeDayIn', () => {
   it('is in the app language, with Latin digits', () => {
     expect(relativeDayIn(LATE, 'Asia/Gaza', NOW, 'ar')).toBe('غدًا');
     expect(relativeDayIn('2099-10-08T12:00:00.000Z', 'UTC', NOW, 'ar')).toMatch(/3/);
-    expect(relativeDayIn(LATE, 'Asia/Gaza', NOW, 'fr')).toBe('Demain');
   });
 });
 

@@ -5,7 +5,7 @@
  */
 export { ContentHeader, type ContentHeaderProps, type ContentHeaderTone } from './ContentHeader';
 export { Grid, type GridColumns, type GridProps } from './Grid';
-export { PAGE_TITLE_CLASS } from './page-title';
+export { PAGE_TITLE_CLASS, PHONE_PAGE_TITLE_CLASS } from './page-title';
 export { PageContainer, type PageContainerProps } from './PageContainer';
 export { PageSections, type PageSectionsProps } from './PageSections';
 export { Section, type SectionProps } from './Section';

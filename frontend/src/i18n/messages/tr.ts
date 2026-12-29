@@ -1085,6 +1085,7 @@ export const tr: PartialMessages = {
   'ui.exportPdf': 'PDF olarak dışa aktar',
   'ui.print': 'Yazdır',
   'ui.selectRow': 'Satırı seç: {id}',
+  'ui.openRow': 'Aç',
   'ui.tableLoadError': 'Bu tablo yüklenemedi',
   'ui.tableEmpty': 'Gösterilecek kayıt yok',
   'nav.section.account': 'Hesap',

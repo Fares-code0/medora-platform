@@ -64,7 +64,7 @@ export function PharmacyPage() {
 
   const lifecycle = usePrescriptionLifecycle();
   const list = usePharmacyListState();
-  const { data, isPending, isError, isFetching, refetch } = usePrescriptionsQuery();
+  const { data, isPending, isError, error, isFetching, refetch } = usePrescriptionsQuery();
 
   const { text: searchInput, setText: setSearchInput } = useSearchBox(list.q, list.setQuery);
 
@@ -135,7 +135,7 @@ export function PharmacyPage() {
   );
 
   const tableError = isError
-    ? { title: "Couldn't load prescriptions", onRetry: () => void refetch() }
+    ? { title: "Couldn't load prescriptions", onRetry: () => void refetch(), error }
     : undefined;
 
   return (
