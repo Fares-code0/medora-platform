@@ -7,6 +7,7 @@ import { useToast } from '@/app/providers';
 import { Alert, EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { StatusBadge, type StatusKind } from '@/components/patterns';
 import { Button, Input, Select } from '@/components/ui';
+import { useT, type TranslateFn } from '@/i18n';
 
 import {
   useSubmitVerificationDocumentMutation,
@@ -67,9 +68,9 @@ function missingRequiredKinds(
 }
 
 /** Why a submission failed — the adapter's words where it gave some. */
-function submitFailure(error: unknown): string {
+function submitFailure(t: TranslateFn, error: unknown): string {
   if (error instanceof VerificationSubmitError) return error.message;
-  return writeRefusal(error) ?? 'Nothing was submitted. Please try again.';
+  return writeRefusal(error) ?? t('settings.verification.retry');
 }
 
 /**
@@ -84,13 +85,14 @@ function isExpired(expiresOn: string, now = new Date()): boolean {
 }
 
 export function VerificationSection() {
+  const t = useT();
   const query = useVerificationDocumentsQuery();
 
   return (
     <div className="flex flex-col gap-5">
       <SettingsCard
-        title="Submitted documents"
-        description="An administrator reviews each one, and can complete your verification once the medical licence, degree certificate and identity document are all approved."
+        title={t('settings.verification.submitted')}
+        description={t('settings.verification.submittedBody')}
         icon={FileCheck2}
         flush
       >
@@ -102,8 +104,8 @@ export function VerificationSection() {
           </div>
         ) : query.isError ? (
           <ErrorState
-            title="Couldn't load your verification documents"
-            description="Something went wrong. Please try again."
+            title={t('settings.verification.loadError')}
+            description={t('settings.shell.loadErrorBody')}
             onRetry={() => void query.refetch()}
             className="rounded-none border-0"
           />
@@ -118,24 +120,32 @@ export function VerificationSection() {
 }
 
 function DocumentList({ documents }: { documents: readonly VerificationDocument[] }) {
+  const t = useT();
   const missing = missingRequiredKinds(documents);
 
   return (
     <div>
       <p className="border-b border-border px-5 py-3 text-body-sm text-text-secondary">
         {missing.length === 0
-          ? 'All three required documents have been submitted.'
-          : `Still needed: ${missing.map((kind) => VERIFICATION_DOCUMENT_KIND_LABELS[kind]).join(', ')}.`}
+          ? t('settings.verification.allSubmitted')
+          : t('settings.verification.stillNeeded', {
+              documents: missing
+                .map((kind) => t(VERIFICATION_DOCUMENT_KIND_LABELS[kind]))
+                .join(t('settings.verification.listSeparator')),
+            })}
       </p>
       {documents.length === 0 ? (
         <EmptyState
           icon={FileCheck2}
-          title="No documents submitted yet"
-          description="Submit your documents below for an administrator to review."
+          title={t('settings.verification.empty')}
+          description={t('settings.verification.emptyBody')}
           headingLevel="h3"
         />
       ) : (
-        <ul className="divide-y divide-border px-5" aria-label="Submitted documents">
+        <ul
+          className="divide-y divide-border px-5"
+          aria-label={t('settings.verification.submitted')}
+        >
           {documents.map((document) => (
             <DocumentRow key={document.id} document={document} />
           ))}
@@ -146,29 +156,34 @@ function DocumentList({ documents }: { documents: readonly VerificationDocument[
 }
 
 function DocumentRow({ document }: { document: VerificationDocument }) {
-  const label = VERIFICATION_DOCUMENT_KIND_LABELS[document.kind];
-  const expiry =
+  const t = useT();
+  const date = formatDate(document.uploadedAt);
+  const dates =
     document.expiresOn === null
-      ? null
-      : `${isExpired(document.expiresOn) ? 'Expired' : 'Expires'} ${formatDate(document.expiresOn)}`;
+      ? t('settings.verification.uploaded', { date })
+      : t(
+          isExpired(document.expiresOn)
+            ? 'settings.verification.uploadedExpired'
+            : 'settings.verification.uploadedExpires',
+          { date, expiry: formatDate(document.expiresOn) },
+        );
 
   return (
     <li className="flex items-start gap-3 py-4">
       <div className="min-w-0 flex-1">
-        <p className="text-body-sm font-medium text-text-primary">{label}</p>
-        <p className="text-caption text-text-secondary">
-          Uploaded {formatDate(document.uploadedAt)}
-          {expiry === null ? null : ` · ${expiry}`}
+        <p className="text-body-sm font-medium text-text-primary">
+          {t(VERIFICATION_DOCUMENT_KIND_LABELS[document.kind])}
         </p>
+        <p className="text-caption text-text-secondary">{dates}</p>
         {document.decision === 'rejected' && document.rejectReason !== null ? (
           <p className="mt-1 text-caption text-text-secondary">
-            Reviewer’s reason: {document.rejectReason}
+            {t('settings.verification.reason', { reason: document.rejectReason })}
           </p>
         ) : null}
       </div>
       <StatusBadge
         status={DECISION_STATUS[document.decision]}
-        label={VERIFICATION_DECISION_LABELS[document.decision]}
+        label={t(VERIFICATION_DECISION_LABELS[document.decision])}
         className="shrink-0"
       />
     </li>
@@ -176,6 +191,7 @@ function DocumentRow({ document }: { document: VerificationDocument }) {
 }
 
 function SubmitDocumentCard() {
+  const t = useT();
   const { toast } = useToast();
   const submit = useSubmitVerificationDocumentMutation();
   const [kind, setKind] = useState<VerificationDocumentKind | null>(null);
@@ -202,62 +218,62 @@ function SubmitDocumentCard() {
           if (fileRef.current !== null) fileRef.current.value = '';
           toast({
             variant: 'success',
-            title: 'Document submitted',
-            description: 'Submitted for review. It stays pending until an administrator decides.',
+            title: t('settings.verification.sent'),
+            description: t('settings.verification.sentBody'),
           });
         },
-        onError: (error) => setFailure(submitFailure(error)),
+        onError: (error) => setFailure(submitFailure(t, error)),
       },
     );
   };
 
   return (
     <SettingsCard
-      title="Submit a document"
-      description="Upload a scan or photo of the document. A new submission never replaces one already on file."
+      title={t('settings.verification.submit')}
+      description={t('settings.verification.submitBody')}
       icon={FileUp}
     >
       <form noValidate onSubmit={onSubmit} className="flex flex-col gap-4">
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Select
-            label="Document type"
+            label={t('settings.verification.type')}
             required
             value={kind}
-            placeholder="Choose…"
+            placeholder={t('settings.verification.choose')}
             disabled={submitting}
             onChange={(value) => setKind(value as VerificationDocumentKind)}
             options={VERIFICATION_DOCUMENT_KINDS.map((value) => ({
               value,
-              label: VERIFICATION_DOCUMENT_KIND_LABELS[value],
+              label: t(VERIFICATION_DOCUMENT_KIND_LABELS[value]),
             }))}
           />
           <Input
-            label="Expiry date"
+            label={t('settings.verification.expiry')}
             type="date"
             value={expiresOn}
             disabled={submitting}
-            helperText="Optional — if the document states one."
+            helperText={t('settings.verification.expiryHint')}
             onChange={(event) => setExpiresOn(event.target.value)}
           />
         </div>
         <Input
           ref={fileRef}
-          label="File"
+          label={t('settings.verification.file')}
           type="file"
           accept={ACCEPTED_TYPES}
           required
           disabled={submitting}
-          helperText="PDF or image (JPEG, PNG, WebP), up to 10 MB."
+          helperText={t('settings.verification.fileHint')}
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
         />
         {failure !== null ? (
-          <Alert variant="error" title="Document not submitted">
+          <Alert variant="error" title={t('settings.verification.notSubmitted')}>
             {failure}
           </Alert>
         ) : null}
         <div className="flex justify-end">
           <Button type="submit" disabled={!ready || submitting} loading={submitting}>
-            Submit for review
+            {t('settings.verification.submitAction')}
           </Button>
         </div>
       </form>

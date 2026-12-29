@@ -5,6 +5,7 @@ import { Copy, FileText, Info, LifeBuoy, Mail, MessageCircleQuestion, Scale } fr
 import { useToast } from '@/app/providers';
 import { Badge, Button, LinkButton, Modal } from '@/components/ui';
 import { APP_RELEASE_CHANNEL, APP_RELEASE_DATE, APP_VERSION } from '@/constants';
+import { formatDateWith, useT } from '@/i18n';
 import { copyText } from '@/utils/clipboard';
 
 import { SettingsCard } from '../components/SettingsCard';
@@ -19,21 +20,29 @@ import { SettingsRow, SettingsRowList } from '../components/SettingsRow';
 
 const LEGAL_DOCUMENTS = {
   terms: {
-    title: 'Terms of service',
-    body: 'Medora is provided as a demonstration environment. No patient data is stored, transmitted, or processed. Use of the demo implies acceptance of its evaluation-only scope: features illustrate the intended product experience and do not constitute a medical device or clinical system of record.',
+    titleKey: 'settings.about.terms.title',
+    bodyKey: 'settings.about.terms.body',
   },
   privacy: {
-    title: 'Privacy policy',
-    body: 'The demo keeps every preference on your own device (browser storage) and sends nothing to a server. Clearing your browser storage removes all data the demo has created. In the production product, this document describes retention, processing, and your data rights in full.',
+    titleKey: 'settings.about.privacy.title',
+    bodyKey: 'settings.about.privacy.body',
   },
 } as const;
 
 type LegalDocument = keyof typeof LEGAL_DOCUMENTS;
 
 export function AboutSection() {
+  const t = useT();
   const { toast } = useToast();
   const [openDocument, setOpenDocument] = useState<LegalDocument | null>(null);
 
+  // The constant is an English month and year ("July 2026").
+  const releaseDate = formatDateWith(new Date(`1 ${APP_RELEASE_DATE}`), {
+    month: 'long',
+    year: 'numeric',
+  });
+
+  // English in every locale: the support team reads it.
   const copyDiagnostics = () => {
     const diagnostics = [
       `Medora ${APP_VERSION} · ${APP_RELEASE_CHANNEL}`,
@@ -46,10 +55,10 @@ export function AboutSection() {
       () =>
         toast({
           variant: 'success',
-          title: 'Diagnostics copied',
-          description: 'Paste them into your support message.',
+          title: t('settings.about.copied'),
+          description: t('settings.about.copiedBody'),
         }),
-      () => toast({ variant: 'error', title: 'Could not copy diagnostics' }),
+      () => toast({ variant: 'error', title: t('settings.about.copyFailed') }),
     );
   };
 
@@ -58,27 +67,27 @@ export function AboutSection() {
   return (
     <div className="flex flex-col gap-5">
       <SettingsCard
-        title="About Medora"
-        description="Version and environment details for this installation."
+        title={t('settings.about.title')}
+        description={t('settings.about.description')}
         icon={Info}
       >
         <SettingsRowList>
           <SettingsRow
-            title="Version"
-            description={`Released ${APP_RELEASE_DATE}`}
+            title={t('settings.about.version')}
+            description={t('settings.about.released', { date: releaseDate })}
             control={
               <span className="flex items-center gap-2">
                 <span className="font-mono text-body-sm text-text-primary">{APP_VERSION}</span>
-                <Badge variant="info">{APP_RELEASE_CHANNEL}</Badge>
+                <Badge variant="info">{t('settings.about.channel')}</Badge>
               </span>
             }
           />
           <SettingsRow
-            title="Diagnostics"
-            description="Version, browser, and viewport details — useful when contacting support."
+            title={t('settings.about.diagnostics')}
+            description={t('settings.about.diagnosticsBody')}
             control={
               <Button variant="secondary" size="sm" leadingIcon={Copy} onClick={copyDiagnostics}>
-                Copy diagnostics
+                {t('settings.about.copy')}
               </Button>
             }
           />
@@ -86,14 +95,14 @@ export function AboutSection() {
       </SettingsCard>
 
       <SettingsCard
-        title="Help & support"
-        description="Get help with Medora or report a problem."
+        title={t('settings.about.help')}
+        description={t('settings.about.helpBody')}
         icon={LifeBuoy}
       >
         <SettingsRowList>
           <SettingsRow
-            title="Contact support"
-            description="Email our support team — replies within one business day."
+            title={t('settings.about.contact')}
+            description={t('settings.about.contactBody')}
             control={
               <LinkButton
                 href="mailto:support@medora.health"
@@ -106,8 +115,8 @@ export function AboutSection() {
             }
           />
           <SettingsRow
-            title="Report a problem"
-            description="Something broken or confusing? Send the details straight to the team."
+            title={t('settings.about.report')}
+            description={t('settings.about.reportBody')}
             control={
               <LinkButton
                 href={`mailto:support@medora.health?subject=${encodeURIComponent(`Problem report — Medora ${APP_VERSION}`)}`}
@@ -115,7 +124,7 @@ export function AboutSection() {
                 size="sm"
                 leadingIcon={MessageCircleQuestion}
               >
-                Report a problem
+                {t('settings.about.report')}
               </LinkButton>
             }
           />
@@ -123,15 +132,15 @@ export function AboutSection() {
       </SettingsCard>
 
       <SettingsCard
-        title="Legal"
-        description="The documents that govern your use of Medora."
+        title={t('settings.about.legal')}
+        description={t('settings.about.legalBody')}
         icon={Scale}
       >
         <SettingsRowList>
           {(Object.keys(LEGAL_DOCUMENTS) as readonly LegalDocument[]).map((key) => (
             <SettingsRow
               key={key}
-              title={LEGAL_DOCUMENTS[key].title}
+              title={t(LEGAL_DOCUMENTS[key].titleKey)}
               control={
                 <Button
                   variant="ghost"
@@ -139,7 +148,7 @@ export function AboutSection() {
                   leadingIcon={FileText}
                   onClick={() => setOpenDocument(key)}
                 >
-                  Read
+                  {t('settings.about.read')}
                 </Button>
               }
             />
@@ -150,15 +159,20 @@ export function AboutSection() {
       <Modal
         open={doc !== null}
         onClose={() => setOpenDocument(null)}
-        title={doc?.title ?? ''}
-        description={`Medora ${APP_VERSION} · ${APP_RELEASE_CHANNEL}`}
+        title={doc === null ? '' : t(doc.titleKey)}
+        description={t('settings.about.release', {
+          version: APP_VERSION,
+          channel: t('settings.about.channel'),
+        })}
         footer={
           <Button variant="secondary" onClick={() => setOpenDocument(null)}>
-            Close
+            {t('ui.close')}
           </Button>
         }
       >
-        <p className="max-w-prose text-body text-text-secondary">{doc?.body}</p>
+        <p className="max-w-prose text-body text-text-secondary">
+          {doc === null ? null : t(doc.bodyKey)}
+        </p>
       </Modal>
     </div>
   );

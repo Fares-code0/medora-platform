@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Input, Modal } from '@/components/ui';
+import { useT, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 import { isOtpauthUrl } from '@/utils/otpauth';
 
@@ -35,14 +36,12 @@ import { isPasswordLockout } from '../model/password-lockout';
 
 const CODE_PATTERN = /^\d{6}$/;
 
-function refusal(error: unknown, fallback: string): string {
+function refusal(t: TranslateFn, error: unknown, fallback: string): string {
   if (isApiError(error)) {
-    if (error.code === 'otp_invalid')
-      return 'That code did not match. Use the newest code from the app.';
-    if (error.code === 'invalid_credentials') return 'That password is not correct.';
+    if (error.code === 'otp_invalid') return t('settings.twoFactor.error.codeMismatch');
+    if (error.code === 'invalid_credentials') return t('settings.twoFactor.error.password');
     if (error.kind === 'conflict') return error.detail;
-    if (error.kind === 'forbidden')
-      return 'Two-factor authentication cannot be turned off for this account.';
+    if (error.kind === 'forbidden') return t('settings.twoFactor.error.cannotDisable');
     if (error.kind === 'validation') return Object.values(error.fieldErrors)[0]?.[0] ?? fallback;
   }
   return fallback;
@@ -78,6 +77,7 @@ export function TwoFactorEnrolDialog({
   onEnabled: () => void;
   onSignedOut?: () => void;
 }) {
+  const t = useT();
   const setup = useBeginTwoFactorSetupMutation();
   const enable = useEnableTwoFactorMutation();
   const [password, setPassword] = useState('');
@@ -107,10 +107,10 @@ export function TwoFactorEnrolDialog({
       onError: (failure) => {
         if (isApiError(failure) && failure.kind === 'rate_limited') {
           setLockedOut(true);
-          setError('Too many failed attempts. For your security this session has been signed out.');
+          setError(t('settings.twoFactor.error.tooManyAttempts'));
           return;
         }
-        setError(refusal(failure, 'Two-factor setup could not start.'));
+        setError(refusal(t, failure, t('settings.twoFactor.error.setup')));
       },
     });
   };
@@ -122,8 +122,7 @@ export function TwoFactorEnrolDialog({
         onEnabled();
         onClose();
       },
-      onError: (failure) =>
-        setError(refusal(failure, 'Two-factor authentication was not turned on.')),
+      onError: (failure) => setError(refusal(t, failure, t('settings.twoFactor.error.notEnabled'))),
     });
   };
 
@@ -133,19 +132,19 @@ export function TwoFactorEnrolDialog({
   };
 
   const footer = lockedOut ? (
-    <Button onClick={close}>Sign in again</Button>
+    <Button onClick={close}>{t('settings.twoFactor.signInAgain')}</Button>
   ) : (
     <>
       <Button variant="secondary" onClick={close} disabled={pending}>
-        Cancel
+        {t('ui.cancel')}
       </Button>
       {enrolment === undefined ? (
         <Button onClick={verify} loading={setup.isPending} disabled={password === ''}>
-          Continue
+          {t('invitation.submitPassword')}
         </Button>
       ) : (
         <Button onClick={confirm} loading={enable.isPending} disabled={!valid}>
-          Turn on
+          {t('settings.twoFactor.turnOn')}
         </Button>
       )}
     </>
@@ -156,11 +155,11 @@ export function TwoFactorEnrolDialog({
       open={open}
       onClose={close}
       dismissible={!pending}
-      title="Turn on two-factor authentication"
+      title={t('settings.twoFactor.enable.title')}
       description={
         enrolment === undefined
-          ? 'Confirm it is you with your password. Nothing changes until a code from your authenticator app checks out.'
-          : 'Nothing changes until a code from your authenticator app checks out.'
+          ? t('settings.twoFactor.enable.descriptionPassword')
+          : t('settings.twoFactor.enable.description')
       }
       size="md"
       footer={footer}
@@ -168,7 +167,7 @@ export function TwoFactorEnrolDialog({
       <Stack gap={4}>
         {enrolment === undefined && !lockedOut ? (
           <Input
-            label="Your password"
+            label={t('admin.oversight.request.password')}
             type="password"
             autoComplete="current-password"
             value={password}
@@ -178,10 +177,11 @@ export function TwoFactorEnrolDialog({
         {enrolment !== undefined ? (
           <>
             <div>
-              <p className="text-body-sm text-text-primary">
-                1. Add Medora to your authenticator app with this key:
-              </p>
-              <p className="mt-1 break-all rounded-control bg-surface-sunken px-3 py-2 font-mono text-body-sm text-text-primary">
+              <p className="text-body-sm text-text-primary">{t('settings.twoFactor.addKey')}</p>
+              <p
+                dir="ltr"
+                className="mt-1 break-all rounded-control bg-surface-sunken px-3 py-2 font-mono text-body-sm text-text-primary"
+              >
                 {grouped(enrolment.secret)}
               </p>
               {isOtpauthUrl(enrolment.otpauthUrl) ? (
@@ -189,31 +189,32 @@ export function TwoFactorEnrolDialog({
                   href={enrolment.otpauthUrl}
                   className="mt-1 inline-block text-body-sm text-primary underline"
                 >
-                  Open in an authenticator app on this device
+                  {t('settings.twoFactor.openApp')}
                 </a>
               ) : null}
             </div>
             {enrolment.recoveryCodes.length > 0 ? (
               <div>
                 <p className="text-body-sm text-text-primary">
-                  2. Keep these recovery codes somewhere safe. Each signs you in once if you lose
-                  your phone; they are not shown again.
+                  {t('settings.twoFactor.keepCodes')}
                 </p>
                 <ul className="mt-1 grid grid-cols-2 gap-1 font-mono text-body-sm text-text-primary">
                   {enrolment.recoveryCodes.map((recovery) => (
-                    <li key={recovery}>{recovery}</li>
+                    <li key={recovery} dir="ltr">
+                      {recovery}
+                    </li>
                   ))}
                 </ul>
               </div>
             ) : null}
             <Input
-              label="Code from the app"
+              label={t('settings.twoFactor.code')}
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
               value={code}
               onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))}
-              helperText="The six digits the app shows for Medora."
+              helperText={t('settings.twoFactor.codeHint')}
             />
           </>
         ) : null}
@@ -241,6 +242,7 @@ export function TwoFactorDisableDialog({
   onDisabled: () => void;
   onSignedOut?: () => void;
 }) {
+  const t = useT();
   const disable = useDisableTwoFactorMutation();
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -269,12 +271,10 @@ export function TwoFactorDisableDialog({
         if (isPasswordLockout(failure)) {
           setPassword('');
           setLockedOut(true);
-          setError(
-            'Too many incorrect passwords. Your account is temporarily locked and this session has been signed out.',
-          );
+          setError(t('settings.twoFactor.error.lockedOut'));
           return;
         }
-        setError(refusal(failure, 'Two-factor authentication is still on.'));
+        setError(refusal(t, failure, t('settings.twoFactor.error.stillOn')));
       },
     });
   };
@@ -292,16 +292,16 @@ export function TwoFactorDisableDialog({
       open={open}
       onClose={close}
       dismissible={!disable.isPending}
-      title="Turn off two-factor authentication?"
-      description="Your account will be less protected. The server then signs you out everywhere, on this device too, and you sign in again."
+      title={t('settings.twoFactor.disable.title')}
+      description={t('settings.twoFactor.disable.description')}
       size="sm"
       footer={
         lockedOut ? (
-          <Button onClick={close}>Sign in again</Button>
+          <Button onClick={close}>{t('settings.twoFactor.signInAgain')}</Button>
         ) : (
           <>
             <Button variant="secondary" onClick={close} disabled={disable.isPending}>
-              Keep it on
+              {t('settings.twoFactor.keepOn')}
             </Button>
             <Button
               variant="destructive"
@@ -309,7 +309,7 @@ export function TwoFactorDisableDialog({
               loading={disable.isPending}
               disabled={password === ''}
             >
-              Turn off
+              {t('settings.twoFactor.turnOff')}
             </Button>
           </>
         )
@@ -318,7 +318,7 @@ export function TwoFactorDisableDialog({
       <Stack gap={4}>
         {lockedOut ? null : (
           <Input
-            label="Your password"
+            label={t('admin.oversight.request.password')}
             type="password"
             autoComplete="current-password"
             value={password}
@@ -369,6 +369,7 @@ export function TwoFactorReenrollDialog({
   onReplaced: () => void;
   onSignedOut: () => void;
 }) {
+  const t = useT();
   const begin = useBeginTwoFactorReenrollMutation();
   const confirm = useConfirmTwoFactorReenrollMutation();
   const [step, setStep] = useState<ReenrollStep>('verify');
@@ -406,16 +407,14 @@ export function TwoFactorReenrollDialog({
           setCurrentCode('');
           if (isApiError(failure) && failure.kind === 'rate_limited') {
             setLockedOut(true);
-            setError(
-              'Too many failed attempts. For your security this session has been signed out.',
-            );
+            setError(t('settings.twoFactor.error.tooManyAttempts'));
             return;
           }
           if (isApiError(failure) && failure.code === 'otp_invalid') {
-            setError('That code did not match your current authenticator app.');
+            setError(t('settings.twoFactor.error.currentCode'));
             return;
           }
-          setError(refusal(failure, 'Your authenticator could not be verified.'));
+          setError(refusal(t, failure, t('settings.twoFactor.error.notVerified')));
         },
       },
     );
@@ -440,14 +439,14 @@ export function TwoFactorReenrollDialog({
             setPassword('');
             setCurrentCode('');
             setStep('verify');
-            setError('This replacement expired before it was confirmed. Start again.');
+            setError(t('settings.twoFactor.error.expired'));
             return;
           }
           if (isApiError(failure) && failure.code === 'otp_invalid') {
-            setError('That code did not match. Use the newest code from the new app.');
+            setError(t('settings.twoFactor.error.newCode'));
             return;
           }
-          setError(refusal(failure, 'Your authenticator was not replaced.'));
+          setError(refusal(t, failure, t('settings.twoFactor.error.notReplaced')));
         },
       },
     );
@@ -460,13 +459,13 @@ export function TwoFactorReenrollDialog({
 
   const footer =
     step === 'codes' ? (
-      <Button onClick={close}>Done</Button>
+      <Button onClick={close}>{t('ui.done')}</Button>
     ) : lockedOut ? (
-      <Button onClick={close}>Sign in again</Button>
+      <Button onClick={close}>{t('settings.twoFactor.signInAgain')}</Button>
     ) : (
       <>
         <Button variant="secondary" onClick={close} disabled={pending}>
-          Cancel
+          {t('ui.cancel')}
         </Button>
         {step === 'verify' ? (
           <Button
@@ -474,7 +473,7 @@ export function TwoFactorReenrollDialog({
             loading={begin.isPending}
             disabled={password === '' || !CODE_PATTERN.test(currentCode)}
           >
-            Continue
+            {t('invitation.submitPassword')}
           </Button>
         ) : (
           <Button
@@ -482,7 +481,7 @@ export function TwoFactorReenrollDialog({
             loading={confirm.isPending}
             disabled={!CODE_PATTERN.test(newCode)}
           >
-            Replace authenticator
+            {t('settings.twoFactor.replace.submit')}
           </Button>
         )}
       </>
@@ -494,11 +493,11 @@ export function TwoFactorReenrollDialog({
       onClose={close}
       // The new recovery codes are shown once: closing by accident would lose them.
       dismissible={!pending && step !== 'codes'}
-      title="Replace your authenticator app"
+      title={t('settings.twoFactor.replace.title')}
       description={
         step === 'codes'
-          ? 'Your new authenticator app is in use. The old app and the old recovery codes no longer work.'
-          : 'Your current app and recovery codes keep working until the new app is confirmed.'
+          ? t('settings.twoFactor.replace.descriptionDone')
+          : t('settings.twoFactor.replace.description')
       }
       size="md"
       footer={footer}
@@ -507,20 +506,20 @@ export function TwoFactorReenrollDialog({
         {step === 'verify' && !lockedOut ? (
           <>
             <Input
-              label="Your password"
+              label={t('admin.oversight.request.password')}
               type="password"
               autoComplete="current-password"
               value={password}
               onChange={(event) => setPassword(event.target.value)}
             />
             <Input
-              label="Code from your current app"
+              label={t('settings.twoFactor.replace.currentCode')}
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
               value={currentCode}
               onChange={(event) => setCurrentCode(event.target.value.replace(/\D/g, ''))}
-              helperText="The six digits the app you use now shows for Medora."
+              helperText={t('settings.twoFactor.replace.currentCodeHint')}
             />
           </>
         ) : null}
@@ -528,9 +527,12 @@ export function TwoFactorReenrollDialog({
           <>
             <div>
               <p className="text-body-sm text-text-primary">
-                1. Add Medora to your new authenticator app with this key:
+                {t('settings.twoFactor.replace.addKey')}
               </p>
-              <p className="mt-1 break-all rounded-control bg-surface-sunken px-3 py-2 font-mono text-body-sm text-text-primary">
+              <p
+                dir="ltr"
+                className="mt-1 break-all rounded-control bg-surface-sunken px-3 py-2 font-mono text-body-sm text-text-primary"
+              >
                 {grouped(started.secret)}
               </p>
               {isOtpauthUrl(started.otpauthUrl) ? (
@@ -538,26 +540,25 @@ export function TwoFactorReenrollDialog({
                   href={started.otpauthUrl}
                   className="mt-1 inline-block text-body-sm text-primary underline"
                 >
-                  Open in an authenticator app on this device
+                  {t('settings.twoFactor.openApp')}
                 </a>
               ) : null}
             </div>
             <Input
-              label="Code from the new app"
+              label={t('settings.twoFactor.replace.newCode')}
               inputMode="numeric"
               autoComplete="one-time-code"
               maxLength={6}
               value={newCode}
               onChange={(event) => setNewCode(event.target.value.replace(/\D/g, ''))}
-              helperText="2. Enter the six digits the new app shows for Medora."
+              helperText={t('settings.twoFactor.replace.newCodeHint')}
             />
           </>
         ) : null}
         {step === 'codes' && recoveryCodes !== undefined ? (
           <div>
             <p className="text-body-sm text-text-primary">
-              Keep these new recovery codes somewhere safe. Each signs you in once if you lose your
-              phone; they are not shown again.
+              {t('settings.twoFactor.replace.keepCodes')}
             </p>
             <ul className="mt-1 grid grid-cols-2 gap-1 font-mono text-body-sm text-text-primary">
               {recoveryCodes.map((recovery) => (
