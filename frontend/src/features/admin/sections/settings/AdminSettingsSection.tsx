@@ -7,7 +7,7 @@ import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
 import {
-  SETTINGS_PANELS,
+  OFFERED_SETTINGS_PANELS,
   SETTINGS_PANEL_GROUPS,
   isAdminSettingsPanel,
   type AdminSettingsDocument,
@@ -36,7 +36,15 @@ import {
  * way back to the Overview, then the grouped category navigation (a Select
  * under lg) beside the active panel. The panel id is the URL segment so
  * every panel is deep-linkable and back/forward works.
+ *
+ * Only the panels this build offers exist here: a live build has no menu
+ * entry for an unconnected one, and its old link lands on the first it has.
  */
+
+const DEFAULT_PANEL: AdminSettingsPanelId = OFFERED_SETTINGS_PANELS[0]?.id ?? 'users';
+const OFFERED_GROUPS = SETTINGS_PANEL_GROUPS.filter((group) =>
+  OFFERED_SETTINGS_PANELS.some((item) => item.group === group),
+);
 
 function panelPath(panel: AdminSettingsPanelId): string {
   return `${routes.admin.section('settings')}/${panel}`;
@@ -48,14 +56,14 @@ export function AdminSettingsSection() {
   const navigate = useNavigate();
 
   const active: AdminSettingsPanelId | null =
-    panel === undefined ? 'general' : isAdminSettingsPanel(panel) ? panel : null;
+    panel === undefined ? DEFAULT_PANEL : isAdminSettingsPanel(panel) ? panel : null;
   const standalone = active !== null && STANDALONE_PANELS.has(active);
   // Only the panels built on the settings document ask for it: in a live
   // build it is not connected, and Users or Roles must not fail with it.
   const query = useAdminSettings({ enabled: !standalone });
 
   if (active === null) {
-    return <Navigate to={panelPath('general')} replace />;
+    return <Navigate to={panelPath(DEFAULT_PANEL)} replace />;
   }
 
   const meta = SECTION_META.settings;
@@ -76,7 +84,7 @@ export function AdminSettingsSection() {
               aria-label="Settings panel"
               value={active}
               onChange={(next) => navigate(panelPath(next as AdminSettingsPanelId))}
-              options={SETTINGS_PANELS.map((item) => ({
+              options={OFFERED_SETTINGS_PANELS.map((item) => ({
                 value: item.id,
                 label: item.label,
                 group: item.group,
@@ -87,13 +95,13 @@ export function AdminSettingsSection() {
           {/* Desktop: the grouped rail (the layout keeps its column sticky) */}
           <nav aria-label="Settings panels" className="hidden lg:block">
             <div className="flex flex-col gap-4">
-              {SETTINGS_PANEL_GROUPS.map((group) => (
+              {OFFERED_GROUPS.map((group) => (
                 <div key={group}>
                   <div className="px-3 pb-1.5">
                     <Overline>{group}</Overline>
                   </div>
                   <ul className="flex flex-col gap-0.5">
-                    {SETTINGS_PANELS.filter((item) => item.group === group).map((item) => (
+                    {OFFERED_SETTINGS_PANELS.filter((item) => item.group === group).map((item) => (
                       <li key={item.id}>
                         <NavLink
                           to={panelPath(item.id)}

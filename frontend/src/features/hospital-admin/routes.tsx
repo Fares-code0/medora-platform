@@ -78,6 +78,20 @@ export const hospitalAdminStaffingRoute: RouteObject = {
 };
 
 /**
+ * Reported record issues (API §6.9). `/admin/record-issues` is
+ * `@Roles('admin')` + `@HospitalScope()` and asks for no capability, so
+ * nothing gates the page beyond the workspace.
+ */
+export const hospitalAdminRecordIssuesRoute: RouteObject = {
+  path: 'record-issues',
+  handle: { titleKey: 'hospitalAdmin.nav.recordIssues' } satisfies RouteHandle,
+  lazy: async () => {
+    const { RecordIssuesPage } = await import('./pages/RecordIssuesPage');
+    return { Component: RecordIssuesPage };
+  },
+};
+
+/**
  * Hospital reports (#120 journey 6): an explicit unavailable state. No
  * administrator-level, hospital-scoped report endpoint exists (#289); the
  * page calls no API. Gated only by the workspace (admin role, hospital scope).

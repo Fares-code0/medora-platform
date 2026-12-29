@@ -1,21 +1,25 @@
 import { Download, Eye, Paperclip } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
+import { Alert } from '@/components/feedback';
 import { Badge, Button, IconButton, Tooltip } from '@/components/ui';
+import { useDocumentStorage } from '@/features/doctor/patients/api/usePatientDocumentAccess';
 import { useRecordAttachmentsQuery } from '@/features/shared-domain/record-attachments';
+import { isolate, useT } from '@/i18n';
 import { routes } from '@/routes';
 import { formatDate } from '@/utils/dates';
-import { exportPdf, openPdfPreview } from '@/utils/export';
 
-import { recordAttachmentDataset } from '../../model/record-export';
+import { useRecordAttachmentAccess } from '../../hooks/useRecordAttachmentAccess';
 import { RECORD_ATTACHMENT_KIND_META, type MedicalRecord } from '../../model/types';
 
 import { EmptySectionNote, RecordSectionCard } from './RecordSectionCard';
 
 /**
- * Attachments — files linked to the encounter. View opens the attachment
- * summary as a PDF in a new tab; Download saves it — both go through the
- * shared export engine, so every action produces a real file.
+ * Attachments — files linked to the encounter. View and Download
+ * ask the API for the stored file (`useRecordAttachmentAccess`). They used to
+ * build a PDF of the file's name and size and hand it over under the file's
+ * own name. A deployment with no object store offers neither and says so once,
+ * as the patient's Documents tab does.
  *
  * **Lab reports filed here by D-14 render alongside them**, read from
  * `shared-domain/record-attachments`. This is the half of attach-to-record
@@ -33,11 +37,23 @@ function formatSize(sizeKb: number): string {
 export function RecordAttachmentsSection({ record }: { record: MedicalRecord }) {
   const labReports = useRecordAttachmentsQuery(record.id);
   const filed = labReports.data ?? [];
+  const t = useT();
+  const storage = useDocumentStorage();
+  const access = useRecordAttachmentAccess(record.id);
+  // A failed health read does not hide the actions: the file's own request
+  // then says what is wrong.
+  const canOpen = storage.isError || storage.data === 'available';
 
   return (
-    <RecordSectionCard title="Attachments">
+    <RecordSectionCard title={t('recordAttachments.title')}>
+      {record.attachments.length > 0 && storage.data === 'unconfigured' ? (
+        <Alert variant="info" title={t('recordAttachments.noStorage.title')} className="mb-4">
+          {t('recordAttachments.noStorage.body')}
+        </Alert>
+      ) : null}
+
       {record.attachments.length === 0 && filed.length === 0 ? (
-        <EmptySectionNote>No files are attached to this record.</EmptySectionNote>
+        <EmptySectionNote>{t('recordAttachments.empty')}</EmptySectionNote>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {record.attachments.map((attachment) => (
@@ -65,22 +81,33 @@ export function RecordAttachmentsSection({ record }: { record: MedicalRecord }) 
                 <Badge variant="neutral">
                   {RECORD_ATTACHMENT_KIND_META[attachment.kind].label}
                 </Badge>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  leadingIcon={Eye}
-                  onClick={() => openPdfPreview(recordAttachmentDataset(record, attachment))}
-                >
-                  View
-                </Button>
-                <Tooltip content="Download">
-                  <IconButton
-                    icon={Download}
-                    size="sm"
-                    aria-label={`Download ${attachment.name}`}
-                    onClick={() => exportPdf(recordAttachmentDataset(record, attachment))}
-                  />
-                </Tooltip>
+                {canOpen ? (
+                  <>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      leadingIcon={Eye}
+                      aria-label={t('recordAttachments.viewNamed', {
+                        name: isolate(attachment.name),
+                      })}
+                      loading={access.pendingId === attachment.id}
+                      onClick={() => access.open(attachment, 'view')}
+                    >
+                      {t('recordAttachments.view')}
+                    </Button>
+                    <Tooltip content={t('recordAttachments.download')}>
+                      <IconButton
+                        icon={Download}
+                        size="sm"
+                        aria-label={t('recordAttachments.downloadNamed', {
+                          name: isolate(attachment.name),
+                        })}
+                        disabled={access.pendingId === attachment.id}
+                        onClick={() => access.open(attachment, 'download')}
+                      />
+                    </Tooltip>
+                  </>
+                ) : null}
               </div>
             </li>
           ))}
@@ -90,7 +117,7 @@ export function RecordAttachmentsSection({ record }: { record: MedicalRecord }) 
       {filed.length > 0 ? (
         <div className="mt-4">
           <p className="text-caption font-semibold uppercase tracking-wider text-text-tertiary">
-            Laboratory reports
+            {t('recordAttachments.labReports')}
           </p>
           <ul className="mt-2 flex flex-col divide-y divide-border">
             {filed.map((attachment) => (
@@ -109,9 +136,9 @@ export function RecordAttachmentsSection({ record }: { record: MedicalRecord }) 
                       {attachment.name}
                     </p>
                     <p className="text-caption text-text-tertiary">
-                      {attachment.resultCount} value{attachment.resultCount === 1 ? '' : 's'}
+                      {t('recordAttachments.values', { count: attachment.resultCount })}
                       {attachment.abnormalCount > 0
-                        ? `, ${String(attachment.abnormalCount)} abnormal`
+                        ? ` · ${t('recordAttachments.abnormal', { count: attachment.abnormalCount })}`
                         : ''}{' '}
                       · {attachment.attachedBy} · {formatDate(attachment.attachedAt)}
                     </p>
@@ -119,14 +146,14 @@ export function RecordAttachmentsSection({ record }: { record: MedicalRecord }) 
                 </div>
                 <div className="flex items-center gap-2">
                   {attachment.hasCriticalResult ? (
-                    <Badge variant="error">Critical value</Badge>
+                    <Badge variant="error">{t('recordAttachments.critical')}</Badge>
                   ) : null}
-                  <Badge variant="neutral">Lab result</Badge>
+                  <Badge variant="neutral">{t('recordAttachments.labResult')}</Badge>
                   <Link
                     to={routes.doctor.labReport(attachment.labId)}
                     className="rounded-control text-body-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
                   >
-                    Open result
+                    {t('recordAttachments.openResult')}
                   </Link>
                 </div>
               </li>

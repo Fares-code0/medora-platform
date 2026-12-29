@@ -27,6 +27,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
+import { selectService } from '@/api/seam';
+
 import type { AdminSectionSlug } from './administration.types';
 import type { PermissionMatrixState, PlatformRole } from './permissions';
 
@@ -188,6 +190,20 @@ export const SETTINGS_PANELS: readonly AdminSettingsPanelMeta[] = [
   },
 ];
 
+/** Panels whose reads and writes reach the Medora API. */
+const CONNECTED_PANELS: ReadonlySet<AdminSettingsPanelId> = new Set(['users', 'roles']);
+
+/**
+ * The panels this build offers in the settings menu and in search. The rest
+ * are built over demo stores and could only answer "Not connected yet" in a
+ * live build, so it does not offer them; the demo build shows them all. Add a
+ * panel to `CONNECTED_PANELS` when it is connected.
+ */
+export const OFFERED_SETTINGS_PANELS: readonly AdminSettingsPanelMeta[] = selectService({
+  mock: SETTINGS_PANELS,
+  http: SETTINGS_PANELS.filter((panel) => CONNECTED_PANELS.has(panel.id)),
+});
+
 export const SETTINGS_PANEL_GROUPS: readonly AdminSettingsPanelMeta['group'][] = [
   'Organization',
   'Communication',
@@ -195,8 +211,9 @@ export const SETTINGS_PANEL_GROUPS: readonly AdminSettingsPanelMeta['group'][] =
   'Data & platform',
 ];
 
+/** True for a panel this build offers. */
 export function isAdminSettingsPanel(value: string): value is AdminSettingsPanelId {
-  return SETTINGS_PANELS.some((panel) => panel.id === value);
+  return OFFERED_SETTINGS_PANELS.some((panel) => panel.id === value);
 }
 
 /* ── Form slices ──────────────────────────────────────────────── */
