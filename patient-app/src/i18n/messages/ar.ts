@@ -356,6 +356,9 @@ export const ar: Messages = {
   // The assistant banner — see en.ts for why these four topics.
   'home.assistant.tag': 'ذكاء اصطناعي',
   'home.assistant.cta': 'تحدّث مع مساعد ميدورا الذكي',
+  'home.assistant.cta.unavailable': 'افتح مساعد ميدورا الذكي',
+  'home.assistant.unavailable':
+    'مساعد ميدورا الذكي غير متاح بعد، لذلك لا يستطيع الإجابة عن الأسئلة.',
   'home.assistant.a11y': '{title}، {body}',
   'home.assistant.topic.general': 'أسئلة صحية',
   'home.assistant.topic.appointments': 'المواعيد',
@@ -363,6 +366,7 @@ export const ar: Messages = {
   'home.assistant.topic.insurance': 'التأمين',
   // The floating assistant button on the main tabs.
   'ai.fab.hint': 'يفتح مساعد ميدورا الذكي',
+  'ai.fab.hint.unavailable': 'يفتح مساعد ميدورا الذكي، وهو غير متاح بعد',
   'home.activity.empty.title': 'لم يحدث شيء بعد',
   'home.activity.empty.body': 'ستُدرج هنا المواعيد والنتائج والرسائل فور وصولها.',
   'home.activity.hint': 'يفتح الموعد',
@@ -1174,7 +1178,7 @@ export const ar: Messages = {
   'ai.unavailable.body':
     'لم يُفعَّل مساعد ميدورا الذكي بعد، لذلك لا يستطيع الإجابة. ليس هناك خلل في هاتفك أو حسابك، وإعادة المحاولة لن تغيّر شيئًا.',
   'ai.unavailable.instead':
-    'لأي أمر يخص صحتك، تواصل مع فريق الرعاية أو احجز موعدًا. وفي حالة الطوارئ، استخدم الزر أدناه.',
+    'لأي أمر يخص صحتك، تواصل مع فريق الرعاية أو احجز موعدًا. وفي حالة الطوارئ، استخدم زر الطوارئ أعلى الشاشة.',
   'ai.chat.replyArrived': 'ردّ المساعد.',
   'ai.chat.failed': 'لم تكتمل العملية، أو انقطع الرد قبل أن ينتهي.',
   'ai.chat.rateLimited': 'رسائل كثيرة في وقت قصير. يمكنك المحاولة مرة أخرى بعد {seconds} ثانية.',

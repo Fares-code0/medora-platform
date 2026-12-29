@@ -271,7 +271,7 @@ describe('no secrets in configuration, continued', () => {
     // Strictly validated (digits only), so the field cannot carry a URL or
     // a token.
     //
-    // `assistantEnabled` (F-05) says whether Home offers Medora AI, which
+    // `assistantEnabled` (F-05) says whether Medora AI can answer, which
     // anyone who opens the app can see.
     const env = parseEnv({});
     expect(Object.keys(env).sort()).toEqual([

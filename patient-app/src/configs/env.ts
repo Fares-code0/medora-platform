@@ -284,10 +284,10 @@ const envSchema = z
       .refine(isHttpsUrl, 'EXPO_PUBLIC_PRIVACY_URL must be an https URL, or unset')
       .optional(),
     /**
-     * Whether this build offers Medora AI on Home and as the floating
-     * button. Off unless set: the server answers 503 until an AI provider
-     * is connected, and it has no route that says so before a patient has
-     * typed a question. Turn it on only for a deployment that has one.
+     * Whether this build's server has an AI provider. It never hides
+     * Medora AI: while off, Home, the floating button and the chat say
+     * that it is not available yet. Off unless set, because the server has
+     * no route that says so before a patient has typed a question.
      */
     EXPO_PUBLIC_ASSISTANT_ENABLED: z
       .enum(['true', 'false'])
@@ -380,7 +380,7 @@ export type Env = {
   readonly termsUrl: string | null;
   /** Where the privacy policy is published (E-05). */
   readonly privacyUrl: string | null;
-  /** Whether the entry points to Medora AI are shown (F-05). */
+  /** Whether Medora AI has a provider to answer with (F-05). */
   readonly assistantEnabled: boolean;
   /** Operator-configured emergency lines; empty when unconfigured (N-04). */
   readonly emergencyNumbers: readonly ConfiguredEmergencyNumber[];

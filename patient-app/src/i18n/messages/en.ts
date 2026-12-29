@@ -411,6 +411,9 @@ export const en = {
   // never the record, so neither is offered here.
   'home.assistant.tag': 'AI',
   'home.assistant.cta': 'Chat with Medora AI',
+  'home.assistant.cta.unavailable': 'Open Medora AI',
+  // With no AI provider connected (`env.assistantEnabled` off).
+  'home.assistant.unavailable': 'Medora AI is not available yet, so it cannot answer questions.',
   'home.assistant.a11y': '{title}. {body}',
   'home.assistant.topic.general': 'Health questions',
   'home.assistant.topic.appointments': 'Appointments',
@@ -418,6 +421,7 @@ export const en = {
   'home.assistant.topic.insurance': 'Insurance',
   // The floating assistant button on the main tabs.
   'ai.fab.hint': 'Opens Medora AI',
+  'ai.fab.hint.unavailable': 'Opens Medora AI, which is not available yet',
   'home.activity.empty.title': 'Nothing has happened yet',
   'home.activity.empty.body':
     'Appointments, results and messages will be listed here as they arrive.',
@@ -567,7 +571,7 @@ export const en = {
   'link.banner.title': 'Link your hospital record',
   'link.banner.body':
     'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors and use Emergency help.',
-  // Only where this build offers Medora AI (`env.assistantEnabled`).
+  // Only where Medora AI can answer (`env.assistantEnabled`).
   'link.banner.body.assistant':
     'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors, use Emergency help and Medora AI.',
   'link.banner.action': 'How to link',
@@ -1301,7 +1305,7 @@ export const en = {
   'ai.unavailable.body':
     'Medora AI has not been switched on yet, so it cannot answer. Nothing is wrong with your phone or your account, and trying again will not change it.',
   'ai.unavailable.instead':
-    'For anything about your health, contact your care team or book an appointment. For an emergency, use the button below.',
+    'For anything about your health, contact your care team or book an appointment. For an emergency, use the Emergency button at the top of the screen.',
   'ai.chat.replyArrived': 'The assistant has replied.',
   'ai.chat.failed': 'That did not go through, or the reply was cut short.',
   'ai.chat.rateLimited': 'Too many messages just now. You can try again in {seconds}s.',

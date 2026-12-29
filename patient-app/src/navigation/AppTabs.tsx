@@ -13,7 +13,6 @@ import {
   ScreenBottomClearanceContext,
   useKeyboardVisible,
 } from '@/components/layout/screen-content';
-import { env } from '@/configs/env';
 import { AiChatScreen } from '@/features/ai/screens/AiChatScreen';
 import { AiConversationsScreen } from '@/features/ai/screens/AiConversationsScreen';
 import { DeprecationBanner } from '@/features/app-version/DeprecationBanner';
@@ -105,10 +104,9 @@ function HomeNavigator() {
         that is not connected to anything must not displace one that is.
         It is reached from Home's banner and from the floating assistant
         button on every main tab (`AssistantFab`, below), and both open
-        the chat directly: there is one assistant, "Medora AI". Both are
-        shown only when `env.assistantEnabled` says this build's server has
-        a provider. Without one the server answers 503, and every screen
-        says so.
+        the chat directly: there is one assistant, "Medora AI". The server
+        answers 503 until a provider is configured, and every screen says
+        so.
       */}
       <HomeStack.Screen
         name="AiConversations"
@@ -326,8 +324,7 @@ export function AppTabs() {
   const tabNavigation = useRef<BottomTabBarProps['navigation'] | null>(null);
   const keyboardVisible = useKeyboardVisible();
   const tabBarFootprint = useFloatingTabBarFootprint();
-  const fabVisible =
-    env.assistantEnabled && !keyboardVisible && !isAssistantFabHidden(focusedScreen);
+  const fabVisible = !keyboardVisible && !isAssistantFabHidden(focusedScreen);
   // The tab bar floats over the screens (`FloatingTabBar`), so every
   // screen reserves its footprint — less the home-indicator inset, which
   // `useScreenContentStyle` already pads for — plus the assistant button's

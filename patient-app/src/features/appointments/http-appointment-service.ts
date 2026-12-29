@@ -167,7 +167,11 @@ async function listPast(page: number): Promise<AppointmentPage> {
     }),
   ]);
   const { items, totalItems, totalPages, clinicTimezone } = past.data;
-  const rows = page === 1 ? [...closedAhead.data.items, ...items] : items;
+  // `to` is this phone's clock and `upcoming` the server's, so with a fast
+  // phone a visit can be in both answers.
+  const ahead = new Set(closedAhead.data.items.map((item) => item.id));
+  const before = items.filter((item) => !ahead.has(item.id));
+  const rows = page === 1 ? [...closedAhead.data.items, ...before] : before;
   return {
     items: rows.map((item) => toAppointment(item, clinicTimezone)),
     clinicTimezone,

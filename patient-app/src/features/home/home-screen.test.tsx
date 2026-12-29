@@ -11,7 +11,7 @@ import { SessionProvider } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
 import { EmergencyHeaderButton } from '@/features/emergency/components/EmergencyHeaderButton';
 import { profileService } from '@/features/profile/service';
-import { en } from '@/i18n/messages';
+import { ar, en } from '@/i18n/messages';
 import { createInMemorySecureStore } from '@/storage/secure-store';
 import { renderWithProviders } from '@/test/render';
 
@@ -483,21 +483,32 @@ describe('where Home sends a patient (F-03, F-04, F-06)', () => {
  * have to stay true of whatever the card leads to.
  */
 describe('the assistant entry point is honest about itself (F-05, audit R-5)', () => {
-  it('is not offered by a build whose server has no provider', async () => {
-    const assistant = jest.replaceProperty(env, 'assistantEnabled', false);
-    installed.push({ mockRestore: () => assistant.restore() });
-    const { getByTestId, queryByTestId, queryByText } = await renderHome();
+  it.each([
+    ['en', /^Medora AI is not available yet/, 'Open Medora AI', /general health question/i],
+    ['ar', /^مساعد ميدورا الذكي غير متاح بعد/, 'افتح مساعد ميدورا الذكي', /سؤالًا صحيًا/],
+  ] as const)(
+    'stays on Home with no provider, and says so (%s)',
+    async (locale, says, action, offer) => {
+      const assistant = jest.replaceProperty(env, 'assistantEnabled', false);
+      installed.push({ mockRestore: () => assistant.restore() });
+      const view = await renderHome({ locale });
 
-    expect(getByTestId('home-action-book')).toBeTruthy();
-    expect(queryByTestId('home-assistant-card')).toBeNull();
-    expect(queryByText(/Medora AI/)).toBeNull();
-  });
+      const card = view.getByTestId('home-assistant-card');
+      expect(view.getByText(says)).toBeTruthy();
+      expect(view.getByText(action)).toBeTruthy();
+      expect(card.props.accessibilityLabel).toContain(
+        (locale === 'en' ? en : ar)['home.assistant.unavailable'],
+      );
+      expect(view.queryByText(offer)).toBeNull();
+    },
+  );
 
-  it('is offered by a build that has one', async () => {
-    const { getByTestId, findByText } = await renderHome();
+  it('says what it covers in a build that has a provider', async () => {
+    const { getByTestId, findByText, queryByText } = await renderHome();
 
     expect(getByTestId('home-assistant-card')).toBeTruthy();
     expect(await findByText(/general health question/i)).toBeTruthy();
+    expect(queryByText(/not available yet/i)).toBeNull();
   });
 
   it('promises nothing the assistant cannot do', async () => {

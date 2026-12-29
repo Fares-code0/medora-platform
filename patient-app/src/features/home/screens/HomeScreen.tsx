@@ -6,7 +6,6 @@ import { isolate } from '@/accessibility/bidi';
 import { AsyncBoundary, Avatar, Card, Icon, Screen, Section, Text } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
 import type { IconName } from '@/components/Icon';
-import { env } from '@/configs/env';
 import { useAppointments, useRefreshAppointmentsOnFocus } from '@/features/appointments/hooks';
 import { useIdentity } from '@/features/auth/SessionProvider';
 import { LinkRecordBanner } from '@/features/patient-link/components/LinkRecordBanner';
@@ -30,7 +29,7 @@ import { RecentActivity } from '../components/RecentActivity';
  *     `stackOptions`): the title, and Emergency on the trailing side.
  *  2. The greeting and a line under it, with notifications and settings
  *     beside it (`HomeHeaderActions`).
- *  3. The assistant banner, when this build has an assistant.
+ *  3. The assistant banner.
  *  4. The next appointment.
  *  5. Quick actions.
  *  6. Announcements, then recent activity, each only once it has loaded.
@@ -64,9 +63,8 @@ import { RecentActivity } from '../components/RecentActivity';
  * because patients were not finding it — and added a floating
  * assistant button to every main tab (`navigation/AssistantFab.tsx`).
  *
- * Since 2026-12-29 both are shown only when `env.assistantEnabled` is
- * set: with no AI provider connected, the first thing on Home led to a
- * screen that could not answer.
+ * Both stay visible with no AI provider connected (owner, 2026-12-29);
+ * the banner then says that Medora AI is not available yet.
  *
  * What did NOT change is the honesty rule: the banner offers only what
  * Medora AI is documented to cover. `home-screen.test.tsx` holds both
@@ -169,17 +167,15 @@ export function HomeScreen() {
           Directly under the greeting (owner, 2026-12-11), so it is on
           screen without scrolling. It opens Medora AI's chat directly.
         */}
-      {env.assistantEnabled ? (
-        <AssistantBanner
-          testID="home-assistant-card"
-          onPress={() =>
-            navigation.navigate('Tabs', {
-              screen: 'HomeTab',
-              params: { screen: 'AiChat', initial: false },
-            })
-          }
-        />
-      ) : null}
+      <AssistantBanner
+        testID="home-assistant-card"
+        onPress={() =>
+          navigation.navigate('Tabs', {
+            screen: 'HomeTab',
+            params: { screen: 'AiChat', initial: false },
+          })
+        }
+      />
 
       {/* ADR-048: non-blocking, and only once the server says "not linked". */}
       <LinkRecordBanner

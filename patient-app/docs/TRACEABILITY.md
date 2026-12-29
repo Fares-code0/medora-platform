@@ -66,7 +66,7 @@ names the dependency — it does not invent a plausible path.
 | Announcements (`Announcements`) | `clinicService.listAnnouncements` | — | communication (M20) | `announcements` | 🟡 **BE-11** — see the Clinic section; silent on a failure *and* on an empty list, for two different reasons |
 | Unlinked-account explanation (F-09, Home and Appointments) | `useRecordLink` → `profileService.get` | `GET /me/profile` (`patient: null`) | patients (ADR-030) | `users`, `patients` | ✅ **LIVE** — the same query Profile makes; replaces the empty state only. No link or claim action (RA-030.1) |
 | `HomeScreen` | — | — | — | — | ✅ the screen itself; every section it renders is a row above |
-| AI assistant banner and floating button | — | — | ai (M16) | — | 🟡 **Hidden unless `EXPO_PUBLIC_ASSISTANT_ENABLED` is `true`** (2026-12-29). Off by default: the server answers 503 until a provider is connected, and no route reports that before a question is sent |
+| AI assistant banner and floating button | — | — | ai (M16) | — | 🟡 **Always visible** (owner, 2026-12-29). Unless `EXPO_PUBLIC_ASSISTANT_ENABLED` is `true`, Home, the button's hint and the chat say that Medora AI is not available yet: the server answers 503 until a provider is connected, and no route reports that before a question is sent |
 
 ---
 

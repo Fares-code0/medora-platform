@@ -292,16 +292,18 @@ describe('the floating assistant button (2026-12-11)', () => {
     expect(view.getByTestId('assistant-fab').props.accessibilityLabel).toBe('Medora AI');
   });
 
-  it('is on no tab in a build whose server has no AI provider', async () => {
+  it('stays on the tabs with no AI provider, and says it is not available yet', async () => {
     const assistant = jest.replaceProperty(env, 'assistantEnabled', false);
     try {
       const view = renderTabs();
       await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), {
         timeout: 10_000,
       });
-      expect(view.queryByTestId('assistant-fab')).toBeNull();
+      expect(view.getByTestId('assistant-fab').props.accessibilityHint).toBe(
+        'Opens Medora AI, which is not available yet',
+      );
       await openTab(view, 'Discover', 'discover-screen');
-      expect(view.queryByTestId('assistant-fab')).toBeNull();
+      expect(view.getByTestId('assistant-fab')).toBeTruthy();
     } finally {
       assistant.restore();
     }

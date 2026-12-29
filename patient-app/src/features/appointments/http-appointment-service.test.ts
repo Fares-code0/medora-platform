@@ -158,6 +158,60 @@ describe('list', () => {
     expect(page).toMatchObject({ totalItems: 22, hasMore: false });
   });
 
+  it('keeps past newest first, and asks for the capped page of closed visits once', async () => {
+    const visit = (id: string, startsAt: string, status: string) => ({
+      ...SUMMARY,
+      id,
+      startsAt,
+      status,
+    });
+    const { calls } = stubFetch([
+      json(
+        200,
+        listBody([
+          visit('APT-OLD-2', '2026-09-20T09:00:00.000Z', 'completed'),
+          visit('APT-OLD-1', '2026-09-10T09:00:00.000Z', 'cancelled'),
+        ]),
+      ),
+      json(
+        200,
+        listBody(
+          [
+            visit('APT-AHEAD-2', '2027-02-02T09:00:00.000Z', 'cancelled'),
+            visit('APT-AHEAD-1', '2027-01-15T09:00:00.000Z', 'cancelled'),
+          ],
+          { pageSize: 100, totalItems: 130, totalPages: 2 },
+        ),
+      ),
+    ]);
+
+    const page = await httpAppointmentService.list('past');
+
+    expect(page.items.map((item) => item.id)).toEqual([
+      'APT-AHEAD-2',
+      'APT-AHEAD-1',
+      'APT-OLD-2',
+      'APT-OLD-1',
+    ]);
+    // The accepted limit: one request of 100, and no second one for the rest.
+    expect(calls).toHaveLength(2);
+    const [past, ahead] = calls.map((call) => new URL(call.url).searchParams);
+    expect(past?.get('sort')).toBe('startsAt:desc');
+    expect(past?.get('page')).toBe('1');
+    expect(ahead?.get('sort')).toBe('startsAt:desc');
+    expect(ahead?.get('pageSize')).toBe('100');
+    expect(ahead?.get('page')).toBeNull();
+  });
+
+  it('lists a visit once when the phone clock puts it in both answers', async () => {
+    const cancelled = { ...SUMMARY, id: 'APT-CANCELLED', status: 'cancelled' };
+    stubFetch([json(200, listBody([cancelled, SUMMARY])), json(200, listBody([cancelled]))]);
+
+    const page = await httpAppointmentService.list('past');
+
+    expect(page.items.map((item) => item.id)).toEqual(['APT-CANCELLED', SUMMARY.id]);
+  });
+
   it('fails past when either half fails, rather than hiding cancelled visits', async () => {
     stubFetch([json(200, listBody([SUMMARY])), json(400, {})]);
 
