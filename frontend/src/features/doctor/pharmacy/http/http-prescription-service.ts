@@ -16,6 +16,7 @@ import {
 } from '@/api/http';
 import { registerSessionMemoryReset } from '@/api/session-memory';
 import { readPatientBloodType, type Gender } from '@/features/shared-domain/patient-identity';
+import { formatLocale, translate } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import {
@@ -636,7 +637,7 @@ export const httpPrescriptionService: PrescriptionService = {
       httpPrescriptionService.listMedications(),
     ]);
     const spec = findMedicationSpec(source.medication.genericName, formulary);
-    if (spec === null) throw new Error('That medication is no longer in the formulary.');
+    if (spec === null) throw new Error(translate(formatLocale(), 'pharmacy.renew.notInFormulary'));
 
     const now = new Date().toISOString();
     const strength = spec.strengths.includes(source.dosage) ? source.dosage : null;

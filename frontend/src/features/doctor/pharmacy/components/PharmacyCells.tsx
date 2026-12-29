@@ -10,6 +10,7 @@ import {
   highestWarningSeverity,
   type PrescriptionSummary,
 } from '../model/types';
+import { MEDICATION_FORM_KEY } from '../model/vocabulary';
 
 /**
  * Small presentational cells shared by the table, the mobile cards, and
@@ -17,6 +18,7 @@ import {
  */
 
 export function PrescriptionPatientCell({ prescription }: { prescription: PrescriptionSummary }) {
+  const t = useT();
   return (
     <div className="flex items-center gap-3">
       <Avatar name={prescription.patient.name} size="sm" decorative />
@@ -26,7 +28,12 @@ export function PrescriptionPatientCell({ prescription }: { prescription: Prescr
         </p>
         <p className="text-caption text-text-tertiary">
           <span dir="ltr">
-            {prescription.patient.age} · {prescription.patient.gender === 'female' ? 'F' : 'M'}
+            {prescription.patient.age} ·{' '}
+            {t(
+              prescription.patient.gender === 'female'
+                ? 'pharmacy.patient.femaleShort'
+                : 'pharmacy.patient.maleShort',
+            )}
           </span>
         </p>
       </div>
@@ -36,10 +43,10 @@ export function PrescriptionPatientCell({ prescription }: { prescription: Prescr
 
 /** Warning marker — highest-severity safety flag on the prescription. */
 export function PrescriptionWarningMarker({ prescription }: { prescription: PrescriptionSummary }) {
+  const t = useT();
   const severity = highestWarningSeverity(prescription);
   if (severity === null || severity === 'info') return null;
-  const count = prescription.warnings.length;
-  const label = `${String(count)} safety warning${count === 1 ? '' : 's'}`;
+  const label = t('pharmacy.cell.safetyWarnings', { count: prescription.warnings.length });
   return (
     <Tooltip content={label}>
       <span
@@ -54,6 +61,7 @@ export function PrescriptionWarningMarker({ prescription }: { prescription: Pres
 }
 
 export function MedicationCell({ prescription }: { prescription: PrescriptionSummary }) {
+  const t = useT();
   const { medication } = prescription;
   return (
     <div className="min-w-0">
@@ -62,23 +70,26 @@ export function MedicationCell({ prescription }: { prescription: PrescriptionSum
         <PrescriptionWarningMarker prescription={prescription} />
       </div>
       <p className="text-caption text-text-tertiary">
-        {medication.genericName} · {medication.form}
+        {medication.genericName} · {t(MEDICATION_FORM_KEY[medication.form])}
       </p>
     </div>
   );
 }
 
 export function MedicationFlags({ prescription }: { prescription: PrescriptionSummary }) {
+  const t = useT();
   const { medication } = prescription;
   if (!medication.isHighRisk && !medication.isControlled) return null;
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {medication.isHighRisk ? (
         <Badge variant="warning" emphasis="outline" icon={TriangleAlert}>
-          High-risk
+          {t('pharmacy.flag.highRisk')}
         </Badge>
       ) : null}
-      {medication.isControlled ? <Badge variant="neutral">Controlled</Badge> : null}
+      {medication.isControlled ? (
+        <Badge variant="neutral">{t('pharmacy.flag.controlled')}</Badge>
+      ) : null}
     </div>
   );
 }

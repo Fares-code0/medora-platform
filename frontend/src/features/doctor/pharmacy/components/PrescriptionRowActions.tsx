@@ -13,6 +13,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { Dropdown, IconButton, Tooltip, type MenuEntry } from '@/components/ui';
 import { isAiAssistantAvailable } from '@/configs/ai-availability';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
@@ -46,6 +47,7 @@ export function PrescriptionRowActions({
   onRenew,
   onEnd,
 }: PrescriptionRowActionsProps) {
+  const t = useT();
   const navigate = useNavigate();
   const patientId = prescription.patient.id;
 
@@ -57,35 +59,40 @@ export function PrescriptionRowActions({
             ? [
                 {
                   id: 'renew',
-                  label: 'Renew prescription',
+                  label: t('pharmacy.action.renew'),
                   icon: RotateCcw,
                   disabled: !isRenewable(prescription),
                   onSelect: () => onRenew(prescription),
                 } satisfies MenuEntry,
               ]
             : []),
-          ...(onEnd ? endMenuEntries(prescription, () => onEnd(prescription), Ban) : []),
+          ...(onEnd ? endMenuEntries(prescription, () => onEnd(prescription), Ban, t) : []),
           { type: 'separator', id: 'sep-lifecycle' } satisfies MenuEntry,
         ];
 
   const entries: MenuEntry[] = [
-    { id: 'view', label: 'View prescription', icon: Eye, onSelect: () => onOpen(prescription) },
+    {
+      id: 'view',
+      label: t('pharmacy.action.view'),
+      icon: Eye,
+      onSelect: () => onOpen(prescription),
+    },
     ...lifecycleEntries,
     {
       id: 'view-patient',
-      label: 'View patient',
+      label: t('pharmacy.action.viewPatient'),
       icon: UserRound,
       onSelect: () => navigate(routes.doctor.patient(patientId)),
     },
     {
       id: 'view-record',
-      label: 'View medical record',
+      label: t('pharmacy.action.viewRecord'),
       icon: FolderHeart,
       onSelect: () => navigate(`${routes.doctor.medicalRecords}?patient=${patientId}`),
     },
     {
       id: 'view-labs',
-      label: 'View labs',
+      label: t('pharmacy.action.viewLabs'),
       icon: FlaskConical,
       onSelect: () => navigate(`${routes.doctor.labs}?patient=${patientId}`),
     },
@@ -94,7 +101,7 @@ export function PrescriptionRowActions({
       ? [
           {
             id: 'ai',
-            label: 'AI medication review',
+            label: t('pharmacy.action.aiReview'),
             icon: MedoraAiLogo,
             onSelect: () =>
               navigate(
@@ -105,13 +112,13 @@ export function PrescriptionRowActions({
       : []),
     {
       id: 'print',
-      label: 'Print prescription',
+      label: t('pharmacy.action.print'),
       icon: Printer,
       onSelect: () => printDataset(prescriptionDataset(prescription)),
     },
     {
       id: 'export-pdf',
-      label: 'Export PDF',
+      label: t('pharmacy.action.exportPdf'),
       icon: FileDown,
       onSelect: () => exportPdf(prescriptionDataset(prescription)),
     },
@@ -122,23 +129,23 @@ export function PrescriptionRowActions({
       className="flex flex-wrap items-center justify-end gap-1 md:flex-nowrap"
       onClick={(event) => event.stopPropagation()}
     >
-      <Tooltip content="View prescription">
+      <Tooltip content={t('pharmacy.action.view')}>
         <IconButton
           icon={Eye}
           size="sm"
-          aria-label={`View prescription ${prescription.id}`}
+          aria-label={t('pharmacy.action.viewId', { id: prescription.id })}
           onClick={() => onOpen(prescription)}
         />
       </Tooltip>
       <Dropdown
         align="end"
-        menuLabel={`Actions for ${prescription.id}`}
+        menuLabel={t('pharmacy.action.menuFor', { id: prescription.id })}
         entries={entries}
         trigger={
           <IconButton
             icon={EllipsisVertical}
             size="sm"
-            aria-label={`More actions for ${prescription.id}`}
+            aria-label={t('pharmacy.action.moreFor', { id: prescription.id })}
           />
         }
       />
