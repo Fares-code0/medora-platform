@@ -1,4 +1,5 @@
 import { type DataTableColumn } from '@/components/ui';
+import type { TranslateFn } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import { type PrescriptionSummary } from '../model/types';
@@ -12,16 +13,19 @@ import { PrescriptionRowActions } from './PrescriptionRowActions';
  * factory because the actions column needs the page's navigation
  * callback.
  */
-export function buildPrescriptionColumns(callbacks: {
-  onOpen: (prescription: PrescriptionSummary) => void;
-  onRenew?: ((prescription: PrescriptionSummary) => void) | undefined;
-  onEnd?: ((prescription: PrescriptionSummary) => void) | undefined;
-}): ReadonlyArray<DataTableColumn<PrescriptionSummary>> {
+export function buildPrescriptionColumns(
+  callbacks: {
+    onOpen: (prescription: PrescriptionSummary) => void;
+    onRenew?: ((prescription: PrescriptionSummary) => void) | undefined;
+    onEnd?: ((prescription: PrescriptionSummary) => void) | undefined;
+  },
+  t: TranslateFn,
+): ReadonlyArray<DataTableColumn<PrescriptionSummary>> {
   return [
-    { id: 'id', header: 'Rx ID', sortable: true, mono: true, cell: (p) => p.id },
+    { id: 'id', header: t('pharmacy.field.rxId'), sortable: true, mono: true, cell: (p) => p.id },
     {
       id: 'patient',
-      header: 'Patient',
+      header: t('pharmacy.field.patient'),
       sortable: true,
       width: '200px',
       cell: (p) => <PrescriptionPatientCell prescription={p} />,
@@ -34,17 +38,23 @@ export function buildPrescriptionColumns(callbacks: {
        */
       rowHeader: true,
     },
-    { id: 'mrn', header: 'MRN', sortable: true, mono: true, cell: (p) => p.patient.mrn },
+    {
+      id: 'mrn',
+      header: t('pharmacy.field.mrn'),
+      sortable: true,
+      mono: true,
+      cell: (p) => p.patient.mrn,
+    },
     {
       id: 'medication',
-      header: 'Medication',
+      header: t('pharmacy.field.medication'),
       sortable: true,
       width: '200px',
       cell: (p) => <MedicationCell prescription={p} />,
     },
     {
       id: 'dosage',
-      header: 'Dosage',
+      header: t('pharmacy.field.dosage'),
       cell: (p) => (
         <span className="whitespace-nowrap tabular-nums" dir="ltr">
           {p.dosage}
@@ -53,12 +63,12 @@ export function buildPrescriptionColumns(callbacks: {
     },
     {
       id: 'frequency',
-      header: 'Frequency',
+      header: t('pharmacy.field.frequency'),
       cell: (p) => <span className="whitespace-nowrap">{p.frequency}</span>,
     },
     {
       id: 'duration',
-      header: 'Duration',
+      header: t('pharmacy.field.duration'),
       cell: (p) => (
         <span className="whitespace-nowrap tabular-nums" dir="ltr">
           {p.duration}
@@ -67,7 +77,7 @@ export function buildPrescriptionColumns(callbacks: {
     },
     {
       id: 'doctor',
-      header: 'Prescribed by',
+      header: t('pharmacy.field.prescribedBy'),
       sortable: true,
       cell: (p) => (
         <span className="whitespace-nowrap text-text-secondary">{p.prescribingDoctor}</span>
@@ -75,7 +85,7 @@ export function buildPrescriptionColumns(callbacks: {
     },
     {
       id: 'startDate',
-      header: 'Start',
+      header: t('pharmacy.field.start'),
       sortable: true,
       cell: (p) => (
         <span className="whitespace-nowrap text-body-sm tabular-nums">
@@ -85,7 +95,7 @@ export function buildPrescriptionColumns(callbacks: {
     },
     {
       id: 'endDate',
-      header: 'End',
+      header: t('pharmacy.field.end'),
       sortable: true,
       cell: (p) => (
         <span className="whitespace-nowrap text-body-sm tabular-nums">{formatDate(p.endDate)}</span>
@@ -93,13 +103,13 @@ export function buildPrescriptionColumns(callbacks: {
     },
     {
       id: 'status',
-      header: 'Status',
+      header: t('pharmacy.field.status'),
       sortable: true,
       cell: (p) => <PrescriptionStatusBadge prescription={p} />,
     },
     {
       id: 'actions',
-      header: 'Actions',
+      header: t('pharmacy.field.actions'),
       align: 'right',
       width: '110px',
       cell: (p) => (

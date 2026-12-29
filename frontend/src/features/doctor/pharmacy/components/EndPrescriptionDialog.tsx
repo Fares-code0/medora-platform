@@ -2,9 +2,10 @@ import { useState } from 'react';
 
 import { Stack } from '@/components/layout';
 import { Button, Modal, Select, Textarea } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 
-import { CANCELLATION_REASONS } from '../model/prescription-service';
-import { END_ACT_LABEL, type EndAct } from '../model/selectors';
+import { CANCELLATION_REASONS, cancellationReasonLabel } from '../model/prescription-service';
+import { END_ACT_LABEL_KEY, type EndAct } from '../model/selectors';
 
 /**
  * End a prescription with a reason (D-19, UX P4, DEC-002) — cancel one that
@@ -28,18 +29,18 @@ export interface EndPrescriptionDialogProps {
 const COPY: Readonly<
   Record<
     EndAct,
-    { readonly title: (id: string) => string; readonly lead: (medication: string) => string }
+    { readonly titleKey: MessageKey; readonly leadKey: MessageKey; readonly recordKey: MessageKey }
   >
 > = {
   cancel: {
-    title: (id) => `Cancel ${id}`,
-    lead: (medication) =>
-      `${medication} has not taken effect yet. Cancelling withdraws it before therapy starts; it will be marked discontinued and its refills removed.`,
+    titleKey: 'pharmacy.end.cancel.title',
+    leadKey: 'pharmacy.end.cancel.lead',
+    recordKey: 'pharmacy.end.cancel.record',
   },
   discontinue: {
-    title: (id) => `Discontinue ${id}`,
-    lead: (medication) =>
-      `This stops the active therapy with ${medication}. It will be marked discontinued and any remaining refills removed.`,
+    titleKey: 'pharmacy.end.discontinue.title',
+    leadKey: 'pharmacy.end.discontinue.lead',
+    recordKey: 'pharmacy.end.discontinue.record',
   },
 };
 
@@ -52,6 +53,7 @@ export function EndPrescriptionDialog({
   onConfirm,
   onClose,
 }: EndPrescriptionDialogProps) {
+  const t = useT();
   const [reason, setReason] = useState<string | null>(null);
   const [details, setDetails] = useState('');
 
@@ -67,13 +69,13 @@ export function EndPrescriptionDialog({
       onClose={close}
       size="sm"
       role="alertdialog"
-      title={COPY[act].title(prescriptionId)}
-      description={COPY[act].lead(medicationLabel)}
+      title={t(COPY[act].titleKey, { id: prescriptionId })}
+      description={t(COPY[act].leadKey, { medication: medicationLabel })}
       dismissible={!loading}
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={loading}>
-            Keep prescription
+            {t('pharmacy.end.keep')}
           </Button>
           <Button
             variant="destructive"
@@ -83,27 +85,27 @@ export function EndPrescriptionDialog({
               if (reason !== null) onConfirm(reason, details);
             }}
           >
-            {END_ACT_LABEL[act]}
+            {t(END_ACT_LABEL_KEY[act])}
           </Button>
         </>
       }
     >
       <Stack gap={4}>
-        <p className="text-body-sm text-text-secondary">
-          The record keeps that it was {act === 'cancel' ? 'cancelled' : 'discontinued'}, with your
-          reason.
-        </p>
+        <p className="text-body-sm text-text-secondary">{t(COPY[act].recordKey)}</p>
         <Select
-          label="Reason"
+          label={t('pharmacy.field.reason')}
           required
-          placeholder="Select a reason…"
-          options={CANCELLATION_REASONS.map((option) => ({ value: option, label: option }))}
+          placeholder={t('pharmacy.end.reasonPlaceholder')}
+          options={CANCELLATION_REASONS.map((option) => ({
+            value: option,
+            label: cancellationReasonLabel(t, option),
+          }))}
           value={reason}
           onChange={setReason}
         />
         <Textarea
-          label="Additional details (optional)"
-          placeholder="Anything a colleague reading this record should know…"
+          label={t('pharmacy.end.details')}
+          placeholder={t('pharmacy.end.detailsPlaceholder')}
           value={details}
           onChange={(event) => setDetails(event.target.value)}
           rows={3}

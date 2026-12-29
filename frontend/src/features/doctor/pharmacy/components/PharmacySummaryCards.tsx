@@ -12,7 +12,7 @@ import { Skeleton } from '@/components/feedback';
 import { Grid } from '@/components/layout';
 import { type StatisticTone } from '@/components/patterns';
 import { Card } from '@/components/ui';
-import { formatNumber } from '@/i18n';
+import { formatNumber, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import type { PharmacySummary } from '../model/selectors';
@@ -90,42 +90,49 @@ export function PharmacySummaryCards({
   summary: PharmacySummary;
   loading: boolean;
 }) {
+  const t = useT();
   const volume: readonly PanelRow[] = [
     {
       id: 'total',
-      label: 'Total prescriptions',
+      label: t('pharmacy.summary.total'),
       value: summary.total,
       icon: Pill,
       tone: 'success',
     },
     {
       id: 'active',
-      label: 'Active medications',
+      label: t('pharmacy.summary.active'),
       value: summary.active,
       icon: CircleCheck,
       tone: 'primary',
     },
-    { id: 'newToday', label: 'New today', value: summary.newToday, icon: Sparkle, tone: 'success' },
+    {
+      id: 'newToday',
+      label: t('pharmacy.summary.newToday'),
+      value: summary.newToday,
+      icon: Sparkle,
+      tone: 'success',
+    },
   ];
 
   const safety: readonly PanelRow[] = [
     {
       id: 'highRisk',
-      label: 'High-risk medications',
+      label: t('pharmacy.summary.highRisk'),
       value: summary.highRisk,
       icon: ShieldAlert,
       tone: 'error',
     },
     {
       id: 'pendingRefills',
-      label: 'Pending refills',
+      label: t('pharmacy.summary.pendingRefills'),
       value: summary.pendingRefills,
       icon: RefreshCw,
       tone: 'warning',
     },
     {
       id: 'expired',
-      label: 'Expired prescriptions',
+      label: t('pharmacy.summary.expired'),
       value: summary.expired,
       icon: CalendarClock,
       tone: 'neutral',
@@ -134,8 +141,8 @@ export function PharmacySummaryCards({
 
   return (
     <Grid columns={{ base: 1, md: 2 }} gap={4}>
-      <Panel title="Prescription volume" rows={volume} loading={loading} />
-      <Panel title="Medication safety" rows={safety} loading={loading} />
+      <Panel title={t('pharmacy.summary.volume')} rows={volume} loading={loading} />
+      <Panel title={t('pharmacy.summary.safety')} rows={safety} loading={loading} />
     </Grid>
   );
 }

@@ -1,4 +1,5 @@
 import { ConfirmationDialog } from '@/components/ui';
+import { useT } from '@/i18n';
 
 /**
  * Discard an unsigned server draft (BR-DEC-002, ADR-044).
@@ -24,22 +25,20 @@ export function DiscardPrescriptionDraftDialog({
   onConfirm,
   onClose,
 }: DiscardPrescriptionDraftDialogProps) {
+  const t = useT();
   return (
     <ConfirmationDialog
       open
       onClose={onClose}
       onConfirm={onConfirm}
-      title="Discard this draft?"
+      title={t('pharmacy.discard.title')}
       description={`${prescriptionId} · ${medicationLabel}`}
-      confirmLabel="Discard draft"
+      confirmLabel={t('pharmacy.action.discardDraft')}
       loading={loading}
     >
       <div className="flex flex-col gap-3 text-body-sm text-text-secondary">
-        <p>
-          It was never signed and dispenses nothing. Discarding takes it off your prescriptions; it
-          cannot be signed afterwards.
-        </p>
-        <p>It is not erased: the record of the draft and of who discarded it is kept.</p>
+        <p>{t('pharmacy.discard.body')}</p>
+        <p>{t('pharmacy.discard.kept')}</p>
       </div>
     </ConfirmationDialog>
   );
