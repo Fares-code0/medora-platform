@@ -3,10 +3,8 @@
  *
  * **English is the only file written by hand as prose.** Arabic is typed
  * `Messages` against this object — every key, so a key added here without its
- * Arabic is a compile error. French, Persian and Turkish are typed
- * `PartialMessages` (owner decision, 2026-11-23): a key they lack renders in
- * English. Adding a string is therefore: add it here, add it to `ar.ts`, and
- * add it to the other three when a translator has it. See `../README.md`.
+ * Arabic is a compile error. Adding a string is therefore:
+ * add it here and add it to `ar.ts`. See `../README.md`.
  *
  * A plural message is an object of CLDR forms (`{ one, other }` in English;
  * all six — zero, one, two, few, many, other — in Arabic), selected by
@@ -3305,10 +3303,7 @@ export type Messages = {
 };
 
 /**
- * A partial catalogue — what French, Persian and Turkish are typed as (owner
- * decision, 2026-11-23). A key they lack renders in English, which is what
- * those users already saw for every untranslated feature interior, rather
- * than blocking a string from shipping in Arabic until three more languages
- * have it. See `src/i18n/README.md`.
+ * A catalogue that may lack keys: what the lookup reads, and how the kept but
+ * unused `fr.ts`, `fa.ts` and `tr.ts` are typed. See `src/i18n/README.md`.
  */
 export type PartialMessages = Partial<Messages>;

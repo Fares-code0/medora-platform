@@ -21,6 +21,8 @@
  * runs the real logger configuration.
  */
 
+import { randomUUID } from 'node:crypto';
+
 import { Redis } from 'ioredis';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -113,20 +115,45 @@ async function allTables(): Promise<string[]> {
   return rows.map((row) => row.name);
 }
 
-/** The tables holding a row whose text contains the position. */
-async function tablesHoldingThePosition(): Promise<string[]> {
+/** `true` when the table no longer exists. */
+async function isGone(table: string): Promise<boolean> {
+  const [row] = await runAsSystem(() =>
+    harness.prisma.$queryRawUnsafe<{ gone: boolean }[]>('SELECT to_regclass($1) IS NULL AS gone', table),
+  );
+  return row?.gone === true;
+}
+
+/**
+ * The tables holding a row whose text contains the position.
+ *
+ * Other files create and drop tables of their own meanwhile
+ * (`audit-ledger.e2e-spec.ts` drops the partition it made, #257), so a table
+ * of the list may be gone when its turn comes. Only that is skipped: a read
+ * that fails on a table that still exists fails the test.
+ */
+async function tablesHoldingThePosition(
+  tables?: readonly string[],
+): Promise<{ found: string[]; read: number }> {
   const found: string[] = [];
-  for (const table of await allTables()) {
-    const [row] = await runAsSystem(() =>
-      harness.prisma.$queryRawUnsafe<{ n: number }[]>(
-        `SELECT count(*)::int AS n FROM ${table} t WHERE t::text LIKE $1 OR t::text LIKE $2`,
-        `%${MARKERS[0]}%`,
-        `%${MARKERS[1]}%`,
-      ),
-    );
-    if ((row?.n ?? 0) > 0) found.push(table);
+  let read = 0;
+  for (const table of tables ?? (await allTables())) {
+    let rows: { n: number }[];
+    try {
+      rows = await runAsSystem(() =>
+        harness.prisma.$queryRawUnsafe<{ n: number }[]>(
+          `SELECT count(*)::int AS n FROM ${table} t WHERE t::text LIKE $1 OR t::text LIKE $2`,
+          `%${MARKERS[0]}%`,
+          `%${MARKERS[1]}%`,
+        ),
+      );
+    } catch (error) {
+      if (await isGone(table)) continue;
+      throw error;
+    }
+    read += 1;
+    if ((rows[0]?.n ?? 0) > 0) found.push(table);
   }
-  return found;
+  return { found, read };
 }
 
 /** Redis keys whose name or serialised value contains the position. */
@@ -193,7 +220,7 @@ afterAll(async () => {
 describe('a patient position sent to the API is not retained', () => {
   it('is used for the search, then found nowhere: database, audit ledger, Redis', async () => {
     // Nothing holds it before this suite sends it.
-    expect(await tablesHoldingThePosition()).toEqual([]);
+    expect(await tablesHoldingThePosition()).toMatchObject({ found: [] });
     expect(await redisKeysHoldingThePosition()).toEqual([]);
 
     const { token, userId } = await patientToken('nearby');
@@ -242,7 +269,35 @@ describe('a patient position sent to the API is not retained', () => {
       .set(as(token))
       .send({ near: NEAR, latitude: Number(LATITUDE), longitude: Number(LONGITUDE) });
 
-    expect(await tablesHoldingThePosition()).toEqual([]);
+    expect(await tablesHoldingThePosition()).toMatchObject({ found: [] });
     expect(await redisKeysHoldingThePosition()).toEqual([]);
+  });
+});
+
+describe('the search itself, while other files change the schema (#257)', () => {
+  // A schema of its own: other files check every table of `public`.
+  const schema = `dlr_${randomUUID().slice(0, 8)}`;
+  const run = (sql: string) => harness.prisma.$executeRawUnsafe(sql);
+
+  beforeAll(async () => {
+    await run(`CREATE SCHEMA ${schema}`);
+    await run(`CREATE TABLE ${schema}.doomed (note text)`);
+    await run(`CREATE TABLE ${schema}.kept (note text)`);
+    await run(`INSERT INTO ${schema}.kept VALUES ('${NEAR}')`);
+    await run(`CREATE VIEW ${schema}.unreadable AS SELECT 1 / (length(note) - length(note)) AS n FROM ${schema}.kept`);
+  });
+  afterAll(async () => {
+    await run(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);
+  });
+
+  it('skips a table dropped after it was listed, and still finds the position in the next one', async () => {
+    const listed = [`${schema}.doomed`, `${schema}.kept`];
+    expect(await tablesHoldingThePosition(listed)).toEqual({ found: [`${schema}.kept`], read: 2 });
+    await run(`DROP TABLE ${schema}.doomed`);
+    expect(await tablesHoldingThePosition(listed)).toEqual({ found: [`${schema}.kept`], read: 1 });
+  });
+
+  it('still fails when something that exists cannot be read', async () => {
+    await expect(tablesHoldingThePosition([`${schema}.unreadable`])).rejects.toThrow(/division by zero/);
   });
 });

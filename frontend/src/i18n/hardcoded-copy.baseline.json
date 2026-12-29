@@ -291,7 +291,7 @@
   "features/shared-domain/audited-access/access-grant.ts": 2,
   "features/shared-domain/data-error-reports/types.ts": 1,
   "hooks/useShareLink.ts": 4,
-  "i18n/locales.ts": 3,
+  "i18n/locales.ts": 1,
   "layouts/Sidebar/AppSidebar.tsx": 1,
   "utils/phi-mask.ts": 1
 }
