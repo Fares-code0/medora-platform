@@ -2,7 +2,7 @@ import { Clock, FlaskConical, FlaskRound, ListChecks, Sparkle, TriangleAlert } f
 
 import { Grid } from '@/components/layout';
 import { StatisticCard, type StatisticTone } from '@/components/patterns';
-import { formatNumber } from '@/i18n';
+import { formatNumber, useT } from '@/i18n';
 
 import type { LabTestsSummary } from '../model/selectors';
 
@@ -14,6 +14,7 @@ export function LabSummaryCards({
   summary: LabTestsSummary;
   loading: boolean;
 }) {
+  const t = useT();
   const cards: ReadonlyArray<{
     id: string;
     label: string;
@@ -21,30 +22,30 @@ export function LabSummaryCards({
     icon: typeof FlaskConical;
     tone: StatisticTone;
   }> = [
-    { id: 'total', label: 'Total tests', value: summary.total, icon: FlaskConical, tone: 'info' },
-    { id: 'pending', label: 'Pending', value: summary.pending, icon: Clock, tone: 'warning' },
+    { id: 'total', label: t('labs.summary.total'), value: summary.total, icon: FlaskConical, tone: 'info' },
+    { id: 'pending', label: t('labs.summary.pending'), value: summary.pending, icon: Clock, tone: 'warning' },
     {
       id: 'inProgress',
-      label: 'In progress',
+      label: t('labs.summary.inProgress'),
       value: summary.inProgress,
       icon: FlaskRound,
       tone: 'primary',
     },
     {
       id: 'completed',
-      label: 'Completed',
+      label: t('labs.summary.completed'),
       value: summary.completed,
       icon: ListChecks,
       tone: 'success',
     },
     {
       id: 'critical',
-      label: 'Critical results',
+      label: t('labs.summary.critical'),
       value: summary.critical,
       icon: TriangleAlert,
       tone: 'error',
     },
-    { id: 'newToday', label: 'New today', value: summary.newToday, icon: Sparkle, tone: 'info' },
+    { id: 'newToday', label: t('labs.summary.newToday'), value: summary.newToday, icon: Sparkle, tone: 'info' },
   ];
 
   return (

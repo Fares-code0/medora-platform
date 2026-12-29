@@ -170,7 +170,7 @@ describe('trendTableRows (the P6 view-as-table equivalent)', () => {
     const rows = trendTableRows([potassium]);
     expect(rows.map((row) => row.labId)).toEqual(['LAB-3', 'LAB-2', 'LAB-1']);
     expect(rows[0]?.cells).toEqual([
-      { analyte: 'Potassium', value: 5, flagLabel: 'Normal' },
+      { analyte: 'Potassium', value: 5, flag: 'normal' },
     ]);
   });
 
@@ -182,7 +182,7 @@ describe('trendTableRows (the P6 view-as-table equivalent)', () => {
       points: potassium.points.slice(0, 1),
     };
     const rows = trendTableRows([potassium, sparse]);
-    expect(rows[0]?.cells[1]).toEqual({ analyte: 'Sodium', value: null, flagLabel: null });
+    expect(rows[0]?.cells[1]).toEqual({ analyte: 'Sodium', value: null, flag: null });
   });
 });
 
