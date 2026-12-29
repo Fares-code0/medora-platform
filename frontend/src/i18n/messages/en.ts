@@ -3638,6 +3638,26 @@ export const en = {
   'records.review.next.session':
     'Nothing is transmitted: no records system is connected, so the record lives in this browser session.',
 
+  // Attach a file to a record (WEB-06)
+  'records.action.attachFile': 'Attach file',
+  'records.attach.title': 'Attach a file to this record',
+  'records.attach.description': '{id} · {name}. The file is kept with the record and cannot be removed here.',
+  'records.attach.submit': 'Attach',
+  'records.attach.kind': 'Kind of file',
+  'records.attach.fileHint': 'PDF or image (JPEG, PNG, WebP), up to 25 MB.',
+  'records.attach.issue.kind': 'Choose what kind of file this is',
+  'records.attach.issue.file': 'Choose a file to attach',
+  'records.attach.done': '{name} attached',
+  'records.attach.done.body': 'The file is on the record. It can be opened once the malware scan has cleared it.',
+  'records.attach.failed': 'The file was not attached',
+  'records.attach.refused.file': 'The server did not accept this file. Choose a PDF or an image up to 25 MB.',
+  'records.attach.refused.tooLarge': 'The file is larger than the server accepts. The limit is 25 MB.',
+  'records.attach.refused.noStorage': 'No file storage is connected, so files cannot be attached.',
+  'records.attach.refused.notUploaded': 'The upload did not finish. The record is unchanged. Try again.',
+  'records.attach.refused.notEditable': 'This record has been completed or archived, so files can no longer be attached to it.',
+  'records.attach.refused.notFound': 'This record no longer exists, or it is not in your care scope.',
+  'records.attach.refused.notFiled': 'The file was uploaded but could not be placed on the record. Try again.',
+
   /* ── WEB-05: patients ── */
   // shared words
   'patients.field.gender': 'Gender',

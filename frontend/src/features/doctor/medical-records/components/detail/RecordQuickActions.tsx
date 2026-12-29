@@ -5,6 +5,7 @@ import {
   FilePlus2,
   Flag,
   FlaskConical,
+  Paperclip,
   Pill,
   Printer,
   Share2,
@@ -39,6 +40,7 @@ import { RECORD_STATUS_META, type MedicalRecord, type MedicalRecordStatus } from
  */
 export function RecordQuickActions({
   record,
+  onAttach,
   onAmend,
   onEdit,
   onReportIssue,
@@ -46,6 +48,8 @@ export function RecordQuickActions({
   statusSubmitting = false,
 }: {
   record: MedicalRecord;
+  /** Opens the attach dialog; passed only when a file can be attached. */
+  onAttach?: (() => void) | undefined;
   onAmend?: (() => void) | undefined;
   /** Opens the draft edit (DEC-004); offered only while `canEditRecord`. */
   onEdit?: (() => void) | undefined;
@@ -68,6 +72,11 @@ export function RecordQuickActions({
       {canAmend(record) && onAmend !== undefined ? (
         <Button variant="secondary" leadingIcon={FilePlus2} onClick={onAmend}>
           {t('records.action.addAddendum')}
+        </Button>
+      ) : null}
+      {onAttach !== undefined ? (
+        <Button variant="secondary" leadingIcon={Paperclip} onClick={onAttach}>
+          {t('records.action.attachFile')}
         </Button>
       ) : null}
       {transitions.length > 0 && onStatusChange !== undefined ? (

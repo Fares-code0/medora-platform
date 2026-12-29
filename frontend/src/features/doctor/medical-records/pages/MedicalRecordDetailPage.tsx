@@ -9,8 +9,10 @@ import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { formatDate } from '@/utils/dates';
 
+import { useCanAttachRecordFile } from '../api/useAttachRecordFile';
 import { RECORD_NOT_FOUND, useMedicalRecordQuery } from '../api/useMedicalRecordsQuery';
 import { AmendRecordDialog } from '../components/AmendRecordDialog';
+import { AttachRecordFileDialog } from '../components/AttachRecordFileDialog';
 import { RecordAllergiesSection } from '../components/detail/RecordAllergiesSection';
 import { RecordAttachmentsSection } from '../components/detail/RecordAttachmentsSection';
 import { RecordDiagnosesSection } from '../components/detail/RecordDiagnosesSection';
@@ -81,6 +83,8 @@ export function MedicalRecordDetailPage() {
   const actions = useRecordLifecycleActions();
   const reportIssue = useDisclosure();
   const editRecord = useDisclosure();
+  const attachFile = useDisclosure();
+  const canAttach = useCanAttachRecordFile(query.data);
 
   const notFound =
     query.isError && query.error instanceof Error && query.error.message === RECORD_NOT_FOUND;
@@ -160,6 +164,7 @@ export function MedicalRecordDetailPage() {
           actions={
             <RecordQuickActions
               record={record}
+              onAttach={canAttach ? attachFile.open : undefined}
               onAmend={() => actions.openAmend(record)}
               onEdit={editRecord.open}
               onReportIssue={reportIssue.open}
@@ -266,6 +271,12 @@ export function MedicalRecordDetailPage() {
         onConfirm={actions.confirmAmend}
         submitting={actions.amendSubmitting}
         errorMessage={actions.amendError}
+      />
+
+      <AttachRecordFileDialog
+        open={attachFile.isOpen}
+        record={record}
+        onClose={attachFile.close}
       />
 
       <EditRecordDialog open={editRecord.isOpen} record={record} onClose={editRecord.close} />
