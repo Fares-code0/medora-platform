@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/app/providers';
 import { Dropdown, IconButton, Tooltip, type MenuEntry } from '@/components/ui';
 import { useShareLink } from '@/hooks/useShareLink';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { exportPdf, printDataset } from '@/utils/export';
 
@@ -27,6 +28,7 @@ export interface MedicalRecordRowActionsProps {
 }
 
 export function MedicalRecordRowActions({ record, onOpenRecord }: MedicalRecordRowActionsProps) {
+  const t = useT();
   const navigate = useNavigate();
   const shareLink = useShareLink();
   const { toast } = useToast();
@@ -36,8 +38,8 @@ export function MedicalRecordRowActions({ record, onOpenRecord }: MedicalRecordR
     loadRecord(record.id).then(act, () =>
       toast({
         variant: 'error',
-        title: 'Could not load the record',
-        description: 'Nothing was printed or exported — try again.',
+        title: t('records.action.loadFailed.title'),
+        description: t('records.action.loadFailed.body'),
       }),
     );
   };
@@ -45,32 +47,32 @@ export function MedicalRecordRowActions({ record, onOpenRecord }: MedicalRecordR
   const entries: MenuEntry[] = [
     {
       id: 'view-record',
-      label: 'View record',
+      label: t('records.action.view'),
       icon: Eye,
       onSelect: () => onOpenRecord(record),
     },
     {
       id: 'view-patient',
-      label: 'View patient',
+      label: t('records.action.viewPatient'),
       icon: UserRound,
       onSelect: () => navigate(routes.doctor.patient(record.patient.id)),
     },
     { type: 'separator', id: 'sep-documents' },
     {
       id: 'print',
-      label: 'Print record',
+      label: t('records.action.print'),
       icon: Printer,
       onSelect: () => withFullRecord((full) => printDataset(recordSummaryDataset(full))),
     },
     {
       id: 'export-pdf',
-      label: 'Export PDF',
+      label: t('records.action.exportPdf'),
       icon: FileDown,
       onSelect: () => withFullRecord((full) => exportPdf(recordSummaryDataset(full))),
     },
     {
       id: 'share',
-      label: 'Share',
+      label: t('records.action.share'),
       icon: Share2,
       onSelect: () => void shareLink(routes.doctor.medicalRecord(record.id)),
     },
@@ -81,23 +83,23 @@ export function MedicalRecordRowActions({ record, onOpenRecord }: MedicalRecordR
       className="flex flex-wrap items-center justify-end gap-1 md:flex-nowrap"
       onClick={(event) => event.stopPropagation()}
     >
-      <Tooltip content="View record">
+      <Tooltip content={t('records.action.view')}>
         <IconButton
           icon={Eye}
           size="sm"
-          aria-label={`View record ${record.id}`}
+          aria-label={t('records.action.viewNamed', { id: record.id })}
           onClick={() => onOpenRecord(record)}
         />
       </Tooltip>
       <Dropdown
         align="end"
-        menuLabel={`Actions for ${record.id}`}
+        menuLabel={t('records.action.menuFor', { id: record.id })}
         entries={entries}
         trigger={
           <IconButton
             icon={EllipsisVertical}
             size="sm"
-            aria-label={`More actions for ${record.id}`}
+            aria-label={t('records.action.moreFor', { id: record.id })}
           />
         }
       />

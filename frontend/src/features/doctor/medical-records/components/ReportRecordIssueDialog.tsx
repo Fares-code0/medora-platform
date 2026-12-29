@@ -5,9 +5,10 @@ import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Modal, Textarea } from '@/components/ui';
-import { formatNumber } from '@/i18n';
+import { formatNumber, useT } from '@/i18n';
 
 import { useReportRecordIssueMutation } from '../api/useRecordMutations';
+import { inline } from '../model/localize';
 import { RECORD_ISSUE_MAX } from '../model/record-service';
 import type { MedicalRecord } from '../model/types';
 
@@ -33,6 +34,7 @@ export interface ReportRecordIssueDialogProps {
 }
 
 export function ReportRecordIssueDialog({ open, record, onClose }: ReportRecordIssueDialogProps) {
+  const t = useT();
   const { toast } = useToast();
   const mutation = useReportRecordIssueMutation();
   const [description, setDescription] = useState('');
@@ -59,8 +61,8 @@ export function ReportRecordIssueDialog({ open, record, onClose }: ReportRecordI
         onSuccess: () => {
           toast({
             variant: 'success',
-            title: `Issue reported on ${record.id}`,
-            description: 'It is kept with the record and listed in your activity log.',
+            title: t('records.issue.done.title', { id: record.id }),
+            description: t('records.issue.done.body'),
           });
           setDescription('');
           setTouched(false);
@@ -72,52 +74,60 @@ export function ReportRecordIssueDialog({ open, record, onClose }: ReportRecordI
   };
 
   let fieldError: string | undefined;
-  if (touched && trimmed.length === 0) fieldError = 'Describe what is wrong so it can be acted on.';
-  else if (tooLong) fieldError = `Keep it under ${formatNumber(RECORD_ISSUE_MAX)} characters.`;
+  if (touched && trimmed.length === 0) fieldError = t('records.issue.required');
+  else if (tooLong) fieldError = t('records.issue.tooLong', { max: formatNumber(RECORD_ISSUE_MAX) });
 
   return (
     <Modal
       open={open}
       onClose={close}
-      title="Report an issue with this record"
-      description={`${record.id} · ${record.patient.name} (MRN ${record.patient.mrn})`}
+      title={t('records.issue.title')}
+      description={t('records.subject', {
+        subject: record.id,
+        name: inline(record.patient.name),
+        mrn: inline(record.patient.mrn),
+      })}
       size="md"
       dismissible={!mutation.isPending}
       footer={
         <>
           <Button variant="secondary" onClick={close} disabled={mutation.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} loading={mutation.isPending}>
-            Report issue
+            {t('records.issue.submit')}
           </Button>
         </>
       }
     >
       <Stack gap={4}>
         {mutation.isError ? (
-          <Alert variant="error" critical title={failureTitle(mutation.error, 'The issue was not reported')}>
-            {writeRefusal(mutation.error) ??
-              'Nothing was recorded. Your description is kept below — try again.'}
+          <Alert
+            variant="error"
+            critical
+            title={failureTitle(mutation.error, t('records.issue.failed'))}
+          >
+            {writeRefusal(mutation.error) ?? t('records.issue.failedBody')}
           </Alert>
         ) : null}
 
-        <Alert variant="info" title="This does not change the record">
-          A report flags the record as possibly wrong. The record&rsquo;s author corrects it with an
-          addendum.
+        <Alert variant="info" title={t('records.issue.info.title')}>
+          {t('records.issue.info.body')}
         </Alert>
 
         <Textarea
-          label="What is wrong"
+          label={t('records.issue.field')}
           required
           rows={5}
           value={description}
           disabled={mutation.isPending}
           onChange={(event) => setDescription(event.target.value)}
           onBlur={() => setTouched(true)}
-          placeholder="e.g. The diagnosis lists the left knee; the imaging and the note both say right."
+          placeholder={t('records.issue.placeholder')}
           error={fieldError}
-          helperText={`${formatNumber(trimmed.length)} / ${formatNumber(RECORD_ISSUE_MAX)}`}
+          helperText={inline(
+            `${formatNumber(trimmed.length)} / ${formatNumber(RECORD_ISSUE_MAX)}`,
+          )}
         />
       </Stack>
     </Modal>

@@ -11,6 +11,7 @@ import {
 
 import type { StatusKind } from '@/components/patterns';
 import type { BloodType, Gender } from '@/features/shared-domain/patient-identity';
+import type { MessageKey } from '@/i18n';
 
 /**
  * Medical-records domain model — feature-local types mirroring the
@@ -28,22 +29,22 @@ export type MedicalRecordPriority = 'low' | 'normal' | 'high' | 'critical';
 
 export const RECORD_STATUS_META: Record<
   MedicalRecordStatus,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
-  draft: { label: 'Draft', kind: 'pending' },
-  active: { label: 'Active', kind: 'active' },
-  completed: { label: 'Completed', kind: 'completed' },
-  archived: { label: 'Archived', kind: 'archived' },
+  draft: { labelKey: 'records.status.draft', kind: 'pending' },
+  active: { labelKey: 'records.status.active', kind: 'active' },
+  completed: { labelKey: 'records.status.completed', kind: 'completed' },
+  archived: { labelKey: 'records.status.archived', kind: 'archived' },
 };
 
 export const RECORD_PRIORITY_META: Record<
   MedicalRecordPriority,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
-  low: { label: 'Low', kind: 'archived' },
-  normal: { label: 'Normal', kind: 'normal' },
-  high: { label: 'High', kind: 'expiring' },
-  critical: { label: 'Critical', kind: 'critical' },
+  low: { labelKey: 'records.priority.low', kind: 'archived' },
+  normal: { labelKey: 'records.priority.normal', kind: 'normal' },
+  high: { labelKey: 'records.priority.high', kind: 'expiring' },
+  critical: { labelKey: 'records.priority.critical', kind: 'critical' },
 };
 
 export const RECORD_STATUSES = Object.keys(RECORD_STATUS_META) as readonly MedicalRecordStatus[];
@@ -64,6 +65,19 @@ export const RECORD_VISIT_TYPES: readonly string[] = [
   'Procedure',
   'Telemedicine',
 ];
+
+/**
+ * How the visit types above read on screen. The English value is what is
+ * stored, filtered and exported; `visitTypeLabel` renders it.
+ */
+export const RECORD_VISIT_TYPE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
+  Consultation: 'records.visitType.consultation',
+  'Follow-up': 'records.visitType.followUp',
+  Emergency: 'records.visitType.emergency',
+  'Annual check-up': 'records.visitType.annualCheckUp',
+  Procedure: 'records.visitType.procedure',
+  Telemedicine: 'records.visitType.telemedicine',
+};
 
 export const RECORD_DEPARTMENTS: readonly string[] = [
   'General Medicine',
@@ -126,11 +140,11 @@ export type RecordMedicationStatus = 'active' | 'completed' | 'discontinued';
 
 export const RECORD_MEDICATION_STATUS_META: Record<
   RecordMedicationStatus,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
-  active: { label: 'Active', kind: 'active' },
-  completed: { label: 'Completed', kind: 'completed' },
-  discontinued: { label: 'Discontinued', kind: 'cancelled' },
+  active: { labelKey: 'records.medicationStatus.active', kind: 'active' },
+  completed: { labelKey: 'records.medicationStatus.completed', kind: 'completed' },
+  discontinued: { labelKey: 'records.medicationStatus.discontinued', kind: 'cancelled' },
 };
 
 export interface RecordMedication {
@@ -146,11 +160,11 @@ export type RecordAllergySeverity = 'mild' | 'moderate' | 'severe';
 
 export const RECORD_ALLERGY_SEVERITY_META: Record<
   RecordAllergySeverity,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
-  mild: { label: 'Mild', kind: 'info' },
-  moderate: { label: 'Moderate', kind: 'expiring' },
-  severe: { label: 'Severe', kind: 'critical' },
+  mild: { labelKey: 'records.allergySeverity.mild', kind: 'info' },
+  moderate: { labelKey: 'records.allergySeverity.moderate', kind: 'expiring' },
+  severe: { labelKey: 'records.allergySeverity.severe', kind: 'critical' },
 };
 
 export interface RecordAllergy {
@@ -172,14 +186,23 @@ export interface RecordClinicalNote {
 export type RecordAttachmentKind =
   'lab-result' | 'imaging' | 'referral' | 'consent' | 'external-report';
 
-export const RECORD_ATTACHMENT_KIND_META: Record<RecordAttachmentKind, { readonly label: string }> =
-  {
-    'lab-result': { label: 'Lab result' },
-    imaging: { label: 'Imaging' },
-    referral: { label: 'Referral' },
-    consent: { label: 'Consent' },
-    'external-report': { label: 'External report' },
-  };
+/**
+ * `label` stays beside `labelKey` while the attachments section still reads
+ * it; `records-arabic.test.tsx` holds the two to the same English.
+ */
+export const RECORD_ATTACHMENT_KIND_META: Record<
+  RecordAttachmentKind,
+  { readonly label: string; readonly labelKey: MessageKey }
+> = {
+  'lab-result': { label: 'Lab result', labelKey: 'records.attachmentKind.labResult' },
+  imaging: { label: 'Imaging', labelKey: 'records.attachmentKind.imaging' },
+  referral: { label: 'Referral', labelKey: 'records.attachmentKind.referral' },
+  consent: { label: 'Consent', labelKey: 'records.attachmentKind.consent' },
+  'external-report': {
+    label: 'External report',
+    labelKey: 'records.attachmentKind.externalReport',
+  },
+};
 
 export interface RecordAttachment {
   readonly id: string;
@@ -203,15 +226,15 @@ export type RecordTimelineKind =
 
 export const RECORD_TIMELINE_META: Record<
   RecordTimelineKind,
-  { readonly label: string; readonly icon: LucideIcon }
+  { readonly labelKey: MessageKey; readonly icon: LucideIcon }
 > = {
-  created: { label: 'Record created', icon: FilePlus2 },
-  'vitals-recorded': { label: 'Vitals recorded', icon: Activity },
-  'diagnosis-added': { label: 'Diagnosis added', icon: Stethoscope },
-  'medication-prescribed': { label: 'Medication prescribed', icon: Pill },
-  'note-added': { label: 'Note added', icon: NotebookPen },
-  'attachment-added': { label: 'Attachment added', icon: Paperclip },
-  'status-changed': { label: 'Status changed', icon: RefreshCw },
+  created: { labelKey: 'records.timeline.created', icon: FilePlus2 },
+  'vitals-recorded': { labelKey: 'records.timeline.vitalsRecorded', icon: Activity },
+  'diagnosis-added': { labelKey: 'records.timeline.diagnosisAdded', icon: Stethoscope },
+  'medication-prescribed': { labelKey: 'records.timeline.medicationPrescribed', icon: Pill },
+  'note-added': { labelKey: 'records.timeline.noteAdded', icon: NotebookPen },
+  'attachment-added': { labelKey: 'records.timeline.attachmentAdded', icon: Paperclip },
+  'status-changed': { labelKey: 'records.timeline.statusChanged', icon: RefreshCw },
 };
 
 export interface RecordTimelineEvent {

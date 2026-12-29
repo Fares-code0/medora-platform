@@ -1,7 +1,9 @@
 import { Stack } from '@/components/layout';
 import { Button, Drawer, Input, Select, type SelectOption } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { isValidDateKey, type MedicalRecordListFilters } from '../model/filters';
+import { visitTypeLabel } from '../model/localize';
 import {
   DIAGNOSES,
   RECORD_DEPARTMENTS,
@@ -45,6 +47,7 @@ export function MedicalRecordFiltersDrawer({
   onFilterChange,
   onClear,
 }: MedicalRecordFiltersDrawerProps) {
+  const t = useT();
   const bindSelect = <
     K extends 'status' | 'diagnosis' | 'department' | 'doctor' | 'visitType' | 'priority',
   >(
@@ -70,33 +73,33 @@ export function MedicalRecordFiltersDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title="Filter medical records"
+      title={t('records.filter.title')}
       size="sm"
       footer={
         <>
           <Button variant="secondary" onClick={onClear}>
-            Clear filters
+            {t('ui.clearFilters')}
           </Button>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t('ui.done')}</Button>
         </>
       }
     >
       <Stack gap={5}>
         <Select
-          label="Record status"
+          label={t('records.filter.status')}
           options={withAll(
-            'All statuses',
+            t('records.filter.allStatuses'),
             RECORD_STATUSES.map((status) => ({
               value: status,
-              label: RECORD_STATUS_META[status].label,
+              label: t(RECORD_STATUS_META[status].labelKey),
             })),
           )}
           {...bindSelect('status')}
         />
         <Select
-          label="Diagnosis"
+          label={t('records.field.diagnosis')}
           options={withAll(
-            'All diagnoses',
+            t('records.filter.allDiagnoses'),
             DIAGNOSES.map((diagnosis) => ({
               value: diagnosis.label,
               label: `${diagnosis.label} (${diagnosis.code})`,
@@ -105,38 +108,38 @@ export function MedicalRecordFiltersDrawer({
           {...bindSelect('diagnosis')}
         />
         <Select
-          label="Department"
+          label={t('appointments.column.department')}
           options={withAll(
-            'All departments',
+            t('appointments.filters.allDepartments'),
             RECORD_DEPARTMENTS.map((department) => ({ value: department, label: department })),
           )}
           {...bindSelect('department')}
         />
         <Select
-          label="Doctor"
+          label={t('records.field.doctor')}
           options={withAll(
-            'All doctors',
+            t('appointments.filters.allDoctors'),
             doctors.map((doctor) => ({ value: doctor, label: doctor })),
           )}
           {...bindSelect('doctor')}
         />
-        <Input type="date" label="Visits from" {...bindDate('from')} />
-        <Input type="date" label="Visits to" {...bindDate('to')} />
+        <Input type="date" label={t('records.filter.from')} {...bindDate('from')} />
+        <Input type="date" label={t('records.filter.to')} {...bindDate('to')} />
         <Select
-          label="Visit type"
+          label={t('appointments.column.visitType')}
           options={withAll(
-            'All types',
-            RECORD_VISIT_TYPES.map((type) => ({ value: type, label: type })),
+            t('appointments.filters.allTypes'),
+            RECORD_VISIT_TYPES.map((type) => ({ value: type, label: visitTypeLabel(t, type) })),
           )}
           {...bindSelect('visitType')}
         />
         <Select
-          label="Priority"
+          label={t('appointments.column.priority')}
           options={withAll(
-            'All priorities',
+            t('appointments.filters.allPriorities'),
             RECORD_PRIORITIES.map((priority) => ({
               value: priority,
-              label: RECORD_PRIORITY_META[priority].label,
+              label: t(RECORD_PRIORITY_META[priority].labelKey),
             })),
           )}
           {...bindSelect('priority')}

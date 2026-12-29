@@ -15,6 +15,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button, Dropdown, IconButton, Select } from '@/components/ui';
 import { isAiAssistantAvailable } from '@/configs/ai-availability';
 import { useShareLink } from '@/hooks/useShareLink';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
@@ -52,6 +53,7 @@ export function RecordQuickActions({
   onStatusChange?: ((status: MedicalRecordStatus) => void) | undefined;
   statusSubmitting?: boolean;
 }) {
+  const t = useT();
   const navigate = useNavigate();
   const shareLink = useShareLink();
   const transitions = allowedTransitions(record);
@@ -60,22 +62,26 @@ export function RecordQuickActions({
     <>
       {canEditRecord(record) && onEdit !== undefined ? (
         <Button variant="secondary" leadingIcon={FilePen} onClick={onEdit}>
-          Edit record
+          {t('records.action.edit')}
         </Button>
       ) : null}
       {canAmend(record) && onAmend !== undefined ? (
         <Button variant="secondary" leadingIcon={FilePlus2} onClick={onAmend}>
-          Add addendum
+          {t('records.action.addAddendum')}
         </Button>
       ) : null}
       {transitions.length > 0 && onStatusChange !== undefined ? (
         <Select
-          aria-label="Change record status"
-          placeholder={`Status: ${RECORD_STATUS_META[record.status].label}`}
+          aria-label={t('records.action.changeStatus')}
+          placeholder={t('appointments.filterChip.status', {
+            value: t(RECORD_STATUS_META[record.status].labelKey),
+          })}
           disabled={statusSubmitting}
           options={transitions.map((status) => ({
             value: status,
-            label: `Mark ${RECORD_STATUS_META[status].label.toLowerCase()}`,
+            label: t('records.action.mark', {
+              status: t(RECORD_STATUS_META[status].labelKey).toLowerCase(),
+            }),
           }))}
           value={null}
           onChange={(value) => onStatusChange(value as MedicalRecordStatus)}
@@ -86,7 +92,7 @@ export function RecordQuickActions({
         leadingIcon={UserRound}
         onClick={() => navigate(routes.doctor.patient(record.patient.id))}
       >
-        View patient
+        {t('records.action.viewPatient')}
       </Button>
       {isAiAssistantAvailable() ? (
 <Button
@@ -98,40 +104,40 @@ export function RecordQuickActions({
           )
         }
       >
-        Ask AI
+        {t('records.action.askAi')}
       </Button>
 ) : null}
       <Dropdown
         align="end"
-        menuLabel={`More actions for ${record.id}`}
+        menuLabel={t('records.action.moreFor', { id: record.id })}
         entries={[
           {
             id: 'lab-results',
-            label: 'Lab results',
+            label: t('records.action.labResults'),
             icon: FlaskConical,
             onSelect: () => navigate(`${routes.doctor.labs}?patient=${record.patient.id}`),
           },
           {
             id: 'prescriptions',
-            label: 'Prescriptions',
+            label: t('records.action.prescriptions'),
             icon: Pill,
             onSelect: () => navigate(`${routes.doctor.pharmacy}?patient=${record.patient.id}`),
           },
           {
             id: 'print',
-            label: 'Print record',
+            label: t('records.action.print'),
             icon: Printer,
             onSelect: () => printDataset(recordSummaryDataset(record)),
           },
           {
             id: 'export-pdf',
-            label: 'Export PDF',
+            label: t('records.action.exportPdf'),
             icon: FileDown,
             onSelect: () => exportPdf(recordSummaryDataset(record)),
           },
           {
             id: 'share',
-            label: 'Share',
+            label: t('records.action.share'),
             icon: Share2,
             onSelect: () => void shareLink(routes.doctor.medicalRecord(record.id)),
           },
@@ -141,13 +147,13 @@ export function RecordQuickActions({
                 { type: 'separator', id: 'sep-report' },
                 {
                   id: 'report-issue',
-                  label: 'Report an issue',
+                  label: t('records.action.reportIssue'),
                   icon: Flag,
                   onSelect: onReportIssue,
                 },
               ] as const)),
         ]}
-        trigger={<IconButton icon={EllipsisVertical} aria-label="More record actions" />}
+        trigger={<IconButton icon={EllipsisVertical} aria-label={t('records.action.more')} />}
       />
     </>
   );
