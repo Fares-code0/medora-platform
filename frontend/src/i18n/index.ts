@@ -19,15 +19,13 @@
  * <LocaleSwitcher />
  * ```
  *
- * Catalogue typing (owner decision, 2026-11-23): English is the source,
- * Arabic is complete (`Messages` — a missing Arabic string is a compile
- * error), and French, Persian and Turkish are partial (`PartialMessages`) and
- * fall back to English per key. Plurals follow CLDR through
+ * Medora supports English and Arabic only (owner decision, 2026-12-29).
+ * English is the source and Arabic is complete (`Messages` — a missing Arabic
+ * string is a compile error). Plurals follow CLDR through
  * `Intl.PluralRules`. How to add keys, plurals and rich messages, and how the
  * hard-coded-copy ratchet works: `src/i18n/README.md`.
  *
- * To add a language: add its code to `LOCALE_CODES`, its metadata to
- * `LOCALES`, and a catalogue under `messages/`.
+ * Another language needs an owner decision first.
  */
 
 export { LocaleProvider } from './LocaleProvider';

@@ -29,7 +29,7 @@ import { storedLocale } from './stored-locale';
  * survives into the session.
  *
  * **A language is selected only once its catalogue has loaded** (NEW-21:
- * the four non-English catalogues are their own chunks). `main.tsx` loads a
+ * the Arabic catalogue is its own chunk). `main.tsx` loads a
  * returning user's stored language before the first render, so it is
  * normally ready here; if it is not (a test, a failed preload), the page
  * starts in English and switches when it arrives. A switch keeps the current

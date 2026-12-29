@@ -41,6 +41,10 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { NotificationChannel } from '../../../generated/prisma/enums';
 import { PrismaService } from '../../../shared/database';
 import { MAILER, type Mailer } from '../../../shared/mail';
+import { NotificationRecipientRepository } from '../repositories/notification-recipient.repository';
+
+import { DEFAULT_PREFERENCES, QUIET_HOURS, selectChannels } from './channel-selection';
+
 import { PUSH_PROVIDER, type PushOutcome, type PushProvider } from '../../../shared/push';
 
 export interface DeliveryRunResult {
@@ -85,6 +89,8 @@ const COLUMN_VALUE: Record<NotificationChannel, ChannelColumnValue> = {
 };
 
 const BATCH = 50;
+/** Held emails looked at per read by `releaseAfterQuietHours`. */
+const HELD_PAGE = 500;
 
 /**
  * NOT-01 — crash recovery and retry, on the columns the table already has
@@ -114,10 +120,12 @@ export class NotificationDeliveryService {
     private readonly prisma: PrismaService,
     @Inject(MAILER) private readonly mailer: Mailer,
     @Inject(PUSH_PROVIDER) private readonly push: PushProvider,
+    private readonly recipients: NotificationRecipientRepository,
   ) {}
 
   async run(limit: number = BATCH): Promise<DeliveryRunResult> {
     await this.failExhaustedClaims();
+    await this.releaseAfterQuietHours();
     const claimed = await this.claim(limit);
 
     let sent = 0;
@@ -135,6 +143,79 @@ export class NotificationDeliveryService {
     }
 
     return { claimed: claimed.length, sent, failed, skipped, retried };
+  }
+
+  /**
+   * Emails held by quiet hours (#480): `pending` with the reason
+   * `quiet-hours`, which the claim leaves alone. The same decision as at the
+   * fan-out is taken again for each: still quiet, it stays; the window has
+   * ended, it is released to the claim; email or the category was switched
+   * off meanwhile, it is skipped with that reason. Nothing here is a send.
+   *
+   * Every held row is read, a page at a time: the oldest may belong to people
+   * whose window is still open, and must not hide the ones that are due.
+   * Two workers doing this at once write the same thing.
+   */
+  async releaseAfterQuietHours(now: Date = new Date()): Promise<{ released: number; skipped: number }> {
+    let released = 0;
+    let skipped = 0;
+    let after: string | undefined;
+
+    for (;;) {
+      const held = await this.prisma.db.notificationDelivery.findMany({
+        where: {
+          channel: NotificationChannel.EMAIL,
+          status: 'pending',
+          error: QUIET_HOURS,
+          ...(after === undefined ? {} : { id: { gt: after } }),
+        },
+        orderBy: { id: 'asc' },
+        take: HELD_PAGE,
+        select: {
+          id: true,
+          notification: {
+            select: {
+              category: true,
+              priority: true,
+              hospitalId: true,
+              recipient: { select: { notificationPrefs: true } },
+            },
+          },
+        },
+      });
+      if (held.length === 0) break;
+      after = held.at(-1)?.id;
+
+      const zones = await this.recipients.quietHoursZones(
+        held.map((row) => row.notification.hospitalId),
+      );
+      const outcomes = new Map<string | null, string[]>();
+      for (const { id, notification } of held) {
+        const email = selectChannels({
+          prefs: notification.recipient.notificationPrefs ?? DEFAULT_PREFERENCES,
+          category: notification.category,
+          priority: notification.priority,
+          // A safety-critical notice is never held.
+          safetyCritical: false,
+          now,
+          timeZone: zones.get(notification.hospitalId) ?? 'UTC',
+        }).find((decision) => decision.channel === NotificationChannel.EMAIL);
+        if (email === undefined || email.reason === QUIET_HOURS) continue;
+        outcomes.set(email.reason, [...(outcomes.get(email.reason) ?? []), id]);
+      }
+
+      for (const [reason, ids] of outcomes) {
+        const { count } = await this.prisma.db.notificationDelivery.updateMany({
+          where: { id: { in: ids }, status: 'pending', error: QUIET_HOURS },
+          data: reason === null ? { error: null } : { status: 'skipped', error: reason },
+        });
+        if (reason === null) released += count;
+        else skipped += count;
+      }
+      if (held.length < HELD_PAGE) break;
+    }
+
+    return { released, skipped };
   }
 
   /**
@@ -174,6 +255,7 @@ export class NotificationDeliveryService {
         FROM notification_deliveries
         WHERE (
             status = 'pending'
+            AND error IS DISTINCT FROM ${QUIET_HOURS}
             AND (
               attempts = 0
               OR last_attempt_at IS NULL

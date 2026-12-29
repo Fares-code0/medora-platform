@@ -193,28 +193,25 @@ export class PatientRepository {
     care: { readonly doctorId: string; readonly hospitalId: string } | null,
     criteria: PatientListCriteria,
     /**
-     * The masked directory's reach (F-08): `undefined` for a Platform Admin
-     * (every hospital), a hospital id for a Hospital Admin or staff member
-     * (patients holding a record there), `null` for no directory at all.
-     * Ignored for a doctor's own list.
+     * The masked directory's reach (F-08): a hospital id for a Hospital Admin
+     * or staff member (patients holding a record there), anything else for no
+     * directory at all. Ignored for a doctor's own list.
      */
     directoryHospitalId?: string | null,
   ): Promise<{ rows: readonly PatientRow[]; totalItems: number }> {
     if (care !== null && !UUID.test(care.doctorId)) return { rows: [], totalItems: 0 };
-    if (care === null && directoryHospitalId === null) return { rows: [], totalItems: 0 };
-
-    const where: Prisma.PatientWhereInput = {
-      ...this.whereFor(care, criteria),
-      ...(care === null && typeof directoryHospitalId === 'string'
-        ? { hospitalMedicalRecords: { some: { hospitalId: directoryHospitalId } } }
-        : {}),
-    };
+    let where: Prisma.PatientWhereInput;
+    if (care !== null) where = this.whereFor(care, criteria);
+    else if (typeof directoryHospitalId === 'string') {
+      where = await this.directoryWhere(criteria, directoryHospitalId);
+    } else return { rows: [], totalItems: 0 };
 
     const [rows, totalItems] = await Promise.all([
       this.prisma.db.patient.findMany({
         where,
         select: PATIENT_SELECT,
-        orderBy: orderFor(criteria.sort),
+        // The masked directory has one order, by the handle it shows.
+        orderBy: care === null ? { publicId: 'asc' } : orderFor(criteria.sort),
         skip: (criteria.page - 1) * criteria.pageSize,
         take: criteria.pageSize,
       }),
@@ -872,8 +869,45 @@ export class PatientRepository {
     return Number(rows[0]?.value ?? 1);
   }
 
+  /**
+   * The masked directory's filter: the hospital, and one search term. A term
+   * is any part of the `PT-…` handle, which every row shows, or a **whole**
+   * name. Nothing else in `criteria` applies here, and a phone number or an
+   * MRN is not a search term (`PatientService` refuses both).
+   */
+  private async directoryWhere(
+    { q, scope }: PatientListCriteria,
+    hospitalId: string,
+  ): Promise<Prisma.PatientWhereInput> {
+    const where: Prisma.PatientWhereInput = { hospitalMedicalRecords: { some: { hospitalId } } };
+    if (q === undefined) return where;
+
+    switch (scope ?? detectScope(q)) {
+      case 'id':
+        return { ...where, publicId: { contains: q, mode: 'insensitive' } };
+      case 'name':
+        return { ...where, id: { in: await this.namedExactly(q, hospitalId) } };
+      default:
+        return { ...where, id: { in: [] } };
+    }
+  }
+
+  /**
+   * Ids of the hospital's patients whose whole name is the term, in any letter
+   * case. SQL rather than Prisma's `equals` + `mode: 'insensitive'`, which
+   * compiles to `ILIKE` and would read `%` and `_` in the term as wildcards.
+   */
+  private async namedExactly(name: string, hospitalId: string): Promise<string[]> {
+    const rows = await this.prisma.$queryRaw<{ id: string }[]>`
+      SELECT p.id
+        FROM patients p
+        JOIN hospital_medical_records r ON r.patient_id = p.id AND r.hospital_id = ${hospitalId}::uuid
+       WHERE p.deleted_at IS NULL AND lower(p.full_name) = lower(${name})`;
+    return rows.map((row) => row.id);
+  }
+
   private whereFor(
-    care: { readonly doctorId: string; readonly hospitalId: string } | null,
+    care: { readonly doctorId: string; readonly hospitalId: string },
     criteria: PatientListCriteria,
   ): Prisma.PatientWhereInput {
     const now = Date.now();
@@ -884,14 +918,10 @@ export class PatientRepository {
       // assignment from a hospital the doctor has left lists nobody.
       // `revokedAt: null` is what makes removing a doctor from a patient's
       // care actually remove them from the list.
-      ...(care === null
-        ? {}
-        : {
-            careAssignments: {
-              some: { doctorId: care.doctorId, hospitalId: care.hospitalId, revokedAt: null },
-            },
-            hospitalMedicalRecords: { some: { hospitalId: care.hospitalId } },
-          }),
+      careAssignments: {
+        some: { doctorId: care.doctorId, hospitalId: care.hospitalId, revokedAt: null },
+      },
+      hospitalMedicalRecords: { some: { hospitalId: care.hospitalId } },
       ...searchWhere(criteria.q, criteria.scope),
       ...(criteria.status === undefined ? {} : { status: criteria.status }),
       ...(criteria.gender === undefined ? {} : { gender: criteria.gender }),
@@ -1004,7 +1034,7 @@ function searchWhere(
  * Anything left is a name, which is the safe default — a name search
  * over a phone number returns nothing rather than something wrong.
  */
-function detectScope(q: string): NonNullable<PatientListCriteria['scope']> {
+export function detectScope(q: string): NonNullable<PatientListCriteria['scope']> {
   const trimmed = q.trim();
 
   if (/^pt-/i.test(trimmed)) return 'id';

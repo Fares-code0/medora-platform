@@ -21,9 +21,9 @@
  *
  * M23.4 says so, and names these two surfaces specifically: the queue
  * and the waiting room are where a screen faces a room full of people.
- * The MRN is masked through `shared/phi`; the display name the operator
- * needs to call someone is not, because a queue nobody can be called
- * from is not a queue.
+ * The Patient ID is masked through `shared/phi` for every reader. The name
+ * is masked too, except for reception, whose desk checks people in and calls
+ * them (ADR-054 §15).
  */
 
 import { Injectable } from '@nestjs/common';
@@ -34,7 +34,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { type AuditMetadata, MandatoryAuditWriter } from '../../../shared/audit';
 import { AdminScopeService, HospitalOperationalAccess, TenantContextResolver } from '../../../shared/authz';
 import { isUniqueViolation, runAsSystem } from '../../../shared/database';
-import { maskMrn } from '../../../shared/phi';
+import { maskMrn, maskName } from '../../../shared/phi';
 import {
   HOLIDAY_KIND_FROM_WIRE,
   HOLIDAY_KIND_TO_WIRE,
@@ -332,7 +332,7 @@ export class OperationsService {
   /* ── M23.4 — queue and waiting room ────────────────────────── */
 
   async queue(user: AuthenticatedUser, now: Date = new Date()) {
-    return (await this.operations.queue(await this.hospitalOf(user))).map((row) => toQueueView(row, now));
+    return (await this.operations.queue(await this.hospitalOf(user))).map((row) => toQueueView(row, now, user.role));
   }
 
   /**
@@ -385,7 +385,7 @@ export class OperationsService {
 
     if (row === null) throw AppException.notFound('Queue entry not found');
 
-    return toQueueView(row, now);
+    return toQueueView(row, now, user.role);
   }
 
   async removeFromQueue(user: AuthenticatedUser, id: string): Promise<void> {
@@ -400,7 +400,7 @@ export class OperationsService {
   }
 
   async waitingRoom(user: AuthenticatedUser, now: Date = new Date()) {
-    return (await this.operations.waitingRoom(await this.hospitalOf(user))).map((row) => toWaitingView(row, now));
+    return (await this.operations.waitingRoom(await this.hospitalOf(user))).map((row) => toWaitingView(row, now, user.role));
   }
 
   /** `call` moves `waiting → called`; `seat` moves `called → in-room`. */
@@ -449,7 +449,7 @@ export class OperationsService {
 
     const updated = await this.operations.waitingEntry(id, hospitalId);
 
-    return toWaitingView(updated ?? entry, now);
+    return toWaitingView(updated ?? entry, now, user.role);
   }
 
   /**
@@ -689,16 +689,24 @@ export class OperationsService {
   }
 }
 
-function toQueueView(row: QueueRow, now: Date) {
+/**
+ * The name on a queue or waiting-room row. Reception reads it, because the
+ * desk checks people in and calls them; every other reader gets it masked and
+ * works by the ticket and the masked Patient ID (ADR-054 §15).
+ */
+function nameFor(role: string, patientName: string): string {
+  return role === 'reception' ? patientName : maskName(patientName);
+}
+
+function toQueueView(row: QueueRow, now: Date, role: string) {
   const waitingMinutes = minutesSince(row.enqueuedAt, now);
 
   return {
     id: row.id,
     ticket: row.ticket,
-    // Masked by default (M23.4, M7.3). The display name stays — a queue
-    // nobody can be called from is not a queue.
+    // Masked by default (M23.4, M7.3).
     patientMrn: row.patient === null ? null : maskMrn(row.patient.publicId),
-    patientName: row.patientName,
+    patientName: nameFor(role, row.patientName),
     // ADR-054: the visit reason is withheld from every queue reader
     // (reception, hospital admin). The key stays, empty, so a client that
     // still renders it shows a blank rather than failing.
@@ -716,11 +724,11 @@ function toQueueView(row: QueueRow, now: Date) {
   };
 }
 
-function toWaitingView(row: WaitingRow, now: Date) {
+function toWaitingView(row: WaitingRow, now: Date, role: string) {
   return {
     id: row.id,
     patientMrn: row.patient === null ? null : maskMrn(row.patient.publicId),
-    patientName: row.patientName,
+    patientName: nameFor(role, row.patientName),
     appointmentId: row.appointmentId,
     appointmentTime: row.appointmentTime?.toISOString() ?? null,
     checkedInAt: row.checkedInAt.toISOString(),

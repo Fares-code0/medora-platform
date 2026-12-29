@@ -25,6 +25,7 @@ import { zodBody, zodQuery } from '../../../common/validation/zod-validation.pip
 import { Can, HospitalScope, PhiRead } from '../../../shared/authz';
 import { Idempotent } from '../../../shared/idempotency';
 import type { MaskedIdentity } from '../../../shared/phi';
+import { RateLimited } from '../../../shared/rate-limit';
 import type {
   PatientAlertView,
   PatientAllergyView,
@@ -93,6 +94,7 @@ export class PatientController {
   // A Hospital Admin reaches its own hospital's masked directory (F-08,
   // OD-07); a Platform Admin's is empty.
   @HospitalScope()
+  @RateLimited('patient_directory_search')
   @PhiRead('patient_list')
   @Get()
   list(
@@ -109,6 +111,7 @@ export class PatientController {
    * unwrap one.
    */
   @HospitalScope()
+  @RateLimited('patient_directory_search')
   @PhiRead('patient_export', { auditedByHandler: true })
   @Get('export')
   async export(

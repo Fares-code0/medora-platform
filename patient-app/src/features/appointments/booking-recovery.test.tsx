@@ -47,6 +47,7 @@ async function walkToConfirm(reason = 'Ongoing chest pain') {
   fireEvent.press(await screen.findByTestId('booking-to-time'));
   fireEvent.press((await screen.findAllByTestId(/^booking-slot-/))[0]);
   fireEvent.press(screen.getByTestId('booking-to-reason'));
+  fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
   fireEvent.changeText(await screen.findByTestId('booking-reason'), reason);
   fireEvent.press(screen.getByTestId('booking-to-confirm'));
   await screen.findByTestId('booking-submit');
@@ -226,6 +227,7 @@ describe('leaving after an attempt with no answer', () => {
     await screen.findByText(/could not be reached/);
     // Edited, so the retry is a new request under a new key.
     fireEvent.press(screen.getByTestId('booking-back'));
+    fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
     fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Chest pain, worse today');
     fireEvent.press(screen.getByTestId('booking-to-confirm'));
     await act(async () => {
@@ -252,6 +254,7 @@ describe('leaving after an attempt with no answer', () => {
     });
     await screen.findByText(/could not be reached/);
     fireEvent.press(screen.getByTestId('booking-back'));
+    fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
     fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Chest pain, worse today');
     fireEvent.press(screen.getByTestId('booking-to-confirm'));
     // Lost again, then refused: that answers the second request, not the first.

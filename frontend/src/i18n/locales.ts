@@ -1,10 +1,12 @@
 /**
  * The locales Medora ships (F-19).
  *
- * Five, chosen by product: English, Arabic, Turkish, Persian and French.
- * Two of them are right-to-left, which is the reason this row was called a
- * cross-cutting rewrite rather than a translation pass — direction is a
- * document-level property, not a string.
+ * Two: English and Arabic (owner decision, 2026-12-29). Arabic is
+ * right-to-left, and direction is a document-level property, not a string.
+ *
+ * Turkish, Persian and French were offered before. Their catalogues are kept
+ * under `messages/` but nothing loads them, and a browser that stored one of
+ * them starts in English (`storedLocale`).
  *
  * `Locale` is a **union**, not `string`. The old auth-local type was
  * `type Locale = string`, which meant a typo in a stored preference or a
@@ -13,7 +15,7 @@
  * message catalogue that is missing a locale does not typecheck.
  */
 
-export const LOCALE_CODES = ['en', 'ar', 'tr', 'fa', 'fr'] as const;
+export const LOCALE_CODES = ['en', 'ar'] as const;
 
 export type Locale = (typeof LOCALE_CODES)[number];
 
@@ -37,9 +39,6 @@ export interface LocaleMeta {
 export const LOCALES: readonly LocaleMeta[] = [
   { code: 'en', label: 'English', englishName: 'English', dir: 'ltr' },
   { code: 'ar', label: 'العربية', englishName: 'Arabic', dir: 'rtl' },
-  { code: 'fr', label: 'Français', englishName: 'French', dir: 'ltr' },
-  { code: 'fa', label: 'فارسی', englishName: 'Persian', dir: 'rtl' },
-  { code: 'tr', label: 'Türkçe', englishName: 'Turkish', dir: 'ltr' },
 ];
 
 export const DEFAULT_LOCALE: Locale = 'en';

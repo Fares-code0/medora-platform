@@ -21,6 +21,7 @@
 import { Injectable } from '@nestjs/common';
 
 import { PrismaService } from '../../../shared/database';
+import { usableTimeZone } from '../services/channel-selection';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -99,6 +100,58 @@ export class NotificationRecipientRepository {
       doctorUserId: row.orderer.userId,
       patientUserId: row.hospitalId === null || row.deletedAt !== null ? null : row.patient.userId,
     };
+  }
+
+  /**
+   * The zone quiet hours are read in (#480): that of the hospital the
+   * notification is stamped with, which is its order's or its appointment's.
+   * A notice of no hospital uses the platform's zone, else UTC, as the
+   * appointments do (`hospital-timezone.ts`).
+   */
+  async quietHoursZone(
+    target: { readonly labOrderId: string | null; readonly appointmentId: string | null } | undefined,
+  ): Promise<string> {
+    if (target === undefined) return 'UTC';
+    const row =
+      target.labOrderId !== null
+        ? await this.prisma.db.labOrder.findUnique({
+            where: { id: target.labOrderId },
+            select: { hospitalId: true },
+          })
+        : target.appointmentId !== null
+          ? await this.prisma.db.appointment.findUnique({
+              where: { id: target.appointmentId },
+              select: { hospitalId: true },
+            })
+          : null;
+    const hospitalId = row?.hospitalId ?? null;
+
+    return (await this.quietHoursZones([hospitalId])).get(hospitalId) ?? 'UTC';
+  }
+
+  /** The same for several hospitals at once; `null` is "no hospital". */
+  async quietHoursZones(
+    hospitalIds: readonly (string | null)[],
+  ): Promise<ReadonlyMap<string | null, string>> {
+    const wanted = [...new Set(hospitalIds)];
+    const hospitals = await this.prisma.db.hospital.findMany({
+      where: { id: { in: wanted.filter((id): id is string => id !== null) } },
+      select: { id: true, timezone: true },
+    });
+    const setting = await this.prisma.db.platformSetting.findUnique({
+      where: { key: 'localization' },
+      select: { value: true },
+    });
+    const value: unknown = setting?.value;
+    const platform =
+      typeof value === 'object' && value !== null
+        ? (value as Record<string, unknown>)['timezone']
+        : undefined;
+    const byId = new Map(hospitals.map((row) => [row.id, row.timezone]));
+
+    return new Map(
+      wanted.map((id) => [id, usableTimeZone(id === null ? undefined : byId.get(id), platform)]),
+    );
   }
 
   /** `appointments.public_id` → `appointments.id`, for the deep link. */

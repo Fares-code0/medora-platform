@@ -1,8 +1,11 @@
+import { onlineManager, useQuery } from '@tanstack/react-query';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 
 import { EndpointNotImplementedError } from '@/api/seam';
+import { ResponseContractError } from '@/schemas/envelope';
 import { renderWithProviders } from '@/test/render';
 
+import { notificationKeys } from './keys';
 import type { NotificationPreferences } from './model/types';
 import {
   DEFAULT_PREFERENCES,
@@ -16,6 +19,7 @@ import {
   setChannel,
   setQuietHours,
 } from './preferences';
+import { isSaveOutcomeUnknown } from './save-outcome';
 import { NotificationPrefsScreen } from './screens/NotificationPrefsScreen';
 import { notificationService } from './service';
 
@@ -33,6 +37,13 @@ const PREFERENCES: NotificationPreferences = {
   ...DEFAULT_PREFERENCES,
   channels: { ...DEFAULT_PREFERENCES.channels, sms: false },
 };
+
+/** The server's own answer: nothing was stored. */
+const REFUSED = Object.assign(new Error('refused'), {
+  kind: 'validation' as const,
+  fieldErrors: {},
+});
+const PUT_BACK = 'That setting could not be saved. It has been put back.';
 
 const installed: { mockRestore: () => void }[] = [];
 
@@ -176,19 +187,18 @@ describe('the screen', () => {
     await write.release({ ...PREFERENCES, channels: { ...PREFERENCES.channels, sms: true } });
   });
 
-  it('puts the switch back and says so when the write fails', async () => {
-    stub('updatePreferences').mockRejectedValue(
-      Object.assign(new Error('offline'), { kind: 'network' }),
-    );
-    const { findByTestId, findByText } = renderPrefs();
+  it('puts the switch back and says so when the server refuses the write', async () => {
+    stub('updatePreferences').mockRejectedValue(REFUSED);
+    const { findByTestId, findByText, queryByTestId } = renderPrefs();
 
     const sms = await findByTestId('channel-sms');
     fireEvent.press(sms);
 
-    expect(await findByText('That setting could not be saved. It has been put back.')).toBeTruthy();
+    expect(await findByText(PUT_BACK)).toBeTruthy();
     await waitFor(() => {
       expect(sms.props.accessibilityState.checked).toBe(false);
     });
+    expect(queryByTestId('notification-prefs-unconfirmed')).toBeNull();
   });
 
   it('shows the quiet window once both times are valid, and the fault while one is not', async () => {
@@ -369,7 +379,7 @@ describe('two overlapping saves, and no re-read to correct the screen', () => {
   });
 
   it('puts the quiet hours fields back when their save is refused', async () => {
-    stub('updatePreferences').mockRejectedValue(OFFLINE);
+    stub('updatePreferences').mockRejectedValue(REFUSED);
     const { findByTestId, findByText } = renderPrefs({
       ...PREFERENCES,
       quietHours: { enabled: true, from: '22:00', to: '07:00' },
@@ -380,5 +390,209 @@ describe('two overlapping saves, and no re-read to correct the screen', () => {
     await waitFor(async () =>
       expect((await findByTestId('quiet-hours-to')).props.value).toBe('07:00'),
     );
+  });
+});
+
+/**
+ * #480. The save reached the server and its answer did not come back. The
+ * fake below stores the row (or does not), then fails as a dropped
+ * connection does.
+ */
+describe('a save whose answer was lost', () => {
+  const OFFLINE = Object.assign(new Error('offline'), { kind: 'network' as const });
+  const BANNER = 'notification-prefs-unconfirmed';
+  const LAB = 'category-laboratory';
+
+  // Waits below compare with null first: printing a found element, which a
+  // failed `toBeNull()` does on every poll, takes longer than the wait itself.
+
+  /** `reads` is switched off to make every re-read fail too. */
+  function server({ stores }: { readonly stores: boolean }) {
+    const state = { stored: PREFERENCES, reads: true };
+    const read = stub('getPreferences').mockImplementation(() =>
+      state.reads ? Promise.resolve(state.stored) : Promise.reject(OFFLINE),
+    );
+    const write = stub('updatePreferences').mockImplementation((next) => {
+      if (stores) state.stored = next;
+      return Promise.reject(OFFLINE);
+    });
+    return { state, read, write };
+  }
+
+  const pause = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 50)));
+
+  it('and the re-read fails: marks the setting, and never says it was put back', async () => {
+    const { state } = server({ stores: true });
+    const { findByTestId, getByTestId, queryByText, queryByTestId } = renderWithProviders(
+      <NotificationPrefsScreen />,
+    );
+    const lab = await findByTestId(LAB);
+    state.reads = false;
+    fireEvent.press(lab);
+
+    expect(await findByTestId(BANNER)).toBeTruthy();
+    await pause();
+    expect(getByTestId(`${LAB}-unconfirmed`)).toBeTruthy();
+    // Only the setting that was being changed is in doubt.
+    expect(queryByTestId('category-pharmacy-unconfirmed')).toBeNull();
+    expect(queryByText(PUT_BACK)).toBeNull();
+  });
+
+  it('and the re-read finds it stored: shows it, with nothing left in doubt', async () => {
+    server({ stores: true });
+    const { findByTestId, getByTestId, queryByText, queryByTestId } = renderWithProviders(
+      <NotificationPrefsScreen />,
+    );
+    fireEvent.press(await findByTestId(LAB));
+
+    await waitFor(() => expect(getByTestId(LAB).props.accessibilityState.checked).toBe(false));
+    await waitFor(() => expect(queryByTestId(BANNER) === null).toBe(true));
+    await pause();
+    expect(getByTestId(LAB).props.accessibilityState.checked).toBe(false);
+    expect(queryByText(PUT_BACK)).toBeNull();
+  });
+
+  it('and the re-read finds it was not stored: puts it back and says so', async () => {
+    server({ stores: false });
+    const { findByTestId, findByText, getByTestId, queryByTestId } = renderWithProviders(
+      <NotificationPrefsScreen />,
+    );
+    fireEvent.press(await findByTestId(LAB));
+
+    expect(await findByText(PUT_BACK)).toBeTruthy();
+    expect(getByTestId(LAB).props.accessibilityState.checked).toBe(true);
+    expect(queryByTestId(BANNER)).toBeNull();
+  });
+
+  it.each(['the connection returns', 'the patient checks again'])(
+    'asks the server again when %s',
+    async (how) => {
+      const { state } = server({ stores: true });
+      const { findByTestId, getByTestId, queryByTestId, queryClient } = renderWithProviders(
+        <NotificationPrefsScreen />,
+      );
+      const lab = await findByTestId(LAB);
+      // As in the app (`createQueryClient`): it re-reads on reconnect, and treats
+      // a row as fresh for 30 seconds, which a lost save must outrank.
+      queryClient.setDefaultOptions({
+        queries: {
+          ...queryClient.getDefaultOptions().queries,
+          refetchOnReconnect: true,
+          staleTime: 30_000,
+        },
+      });
+      state.reads = false;
+      act(() => onlineManager.setOnline(false));
+      fireEvent.press(lab);
+      expect(await findByTestId(BANNER)).toBeTruthy();
+      await pause();
+
+      state.reads = true;
+      if (how === 'the connection returns') act(() => onlineManager.setOnline(true));
+      else fireEvent.press(getByTestId('notification-prefs-check'));
+
+      await waitFor(() => expect(queryByTestId(BANNER) === null).toBe(true));
+      expect(getByTestId(LAB).props.accessibilityState.checked).toBe(false);
+    },
+  );
+
+  it('is still marked for a patient who leaves the screen and comes back', async () => {
+    const { state } = server({ stores: true });
+    // The app keeps an unused row for five minutes; the test client does not,
+    // so something else has to be holding it.
+    function Holder({ open }: { readonly open: boolean }) {
+      useQuery({ queryKey: notificationKeys.preferences(), enabled: false });
+      return open ? <NotificationPrefsScreen /> : null;
+    }
+    const { findByTestId, queryByTestId, rerender } = renderWithProviders(<Holder open />);
+    const lab = await findByTestId(LAB);
+    state.reads = false;
+    fireEvent.press(lab);
+    expect(await findByTestId(BANNER)).toBeTruthy();
+    await pause();
+
+    rerender(<Holder open={false} />);
+    expect(queryByTestId(BANNER)).toBeNull();
+    rerender(<Holder open />);
+
+    expect(await findByTestId(`${LAB}-unconfirmed`)).toBeTruthy();
+  });
+
+  it('is not reported as unsaved once the patient has saved it again', async () => {
+    const { state, write } = server({ stores: false });
+    const { findByTestId, queryByTestId, queryByText } = renderWithProviders(
+      <NotificationPrefsScreen />,
+    );
+    const lab = await findByTestId(LAB);
+    state.reads = false;
+    // OFF is lost and was not stored. Pressing again asks for OFF, and that
+    // one is saved: what the patient wanted is now what the server holds.
+    fireEvent.press(lab);
+    expect(await findByTestId(BANNER)).toBeTruthy();
+    await pause();
+    write.mockImplementation((next) => {
+      state.stored = next;
+      return Promise.resolve(next);
+    });
+    state.reads = true;
+    fireEvent.press(await findByTestId(LAB));
+
+    await waitFor(() => expect(queryByTestId(BANNER) === null).toBe(true));
+    await pause();
+    expect(state.stored.categories.laboratory).toBe(false);
+    expect(queryByText(PUT_BACK)).toBeNull();
+  });
+
+  it('is not reported as unsaved once the patient has chosen something else', async () => {
+    const { state, write } = server({ stores: false });
+    state.stored = {
+      ...PREFERENCES,
+      quietHours: { enabled: true, from: '22:00', to: '07:00' },
+    };
+    const { findByTestId, getByTestId, queryByTestId, queryByText } = renderWithProviders(
+      <NotificationPrefsScreen />,
+    );
+    const to = await findByTestId('quiet-hours-to');
+    state.reads = false;
+    fireEvent.changeText(to, '08:00');
+    expect(await findByTestId('quiet-hours-unconfirmed')).toBeTruthy();
+    await pause();
+    write.mockImplementation((next) => {
+      state.stored = next;
+      return Promise.resolve(next);
+    });
+    state.reads = true;
+    fireEvent.changeText(getByTestId('quiet-hours-to'), '09:00');
+
+    await waitFor(() => expect(queryByTestId(BANNER) === null).toBe(true));
+    await pause();
+    expect(state.stored.quietHours.to).toBe('09:00');
+    expect(queryByText(PUT_BACK)).toBeNull();
+  });
+});
+
+describe('which failures leave a save in doubt (save-outcome.ts)', () => {
+  it.each([
+    ['no connection', { kind: 'network' }],
+    ['a timeout', { kind: 'timeout' }],
+    ['a server failure', { kind: 'server', ref: 'r', status: 500 }],
+    ['a gateway failure', { kind: 'server', ref: 'r', status: 502 }],
+    ['an unreadable answer', new ResponseContractError('me/notification-preferences', [])],
+  ])('%s does', (_label, error) => {
+    expect(isSaveOutcomeUnknown(error)).toBe(true);
+  });
+
+  it.each([
+    ['a validation refusal', { kind: 'validation', fieldErrors: {} }],
+    ['forbidden', { kind: 'forbidden' }],
+    ['rate limited', { kind: 'rate_limited', retryAfterSeconds: 5 }],
+    ['not implemented', { kind: 'server', ref: 'r', status: 501 }],
+    ['a method the server does not accept', { kind: 'server', ref: 'r', status: 405 }],
+    [
+      'an endpoint this build does not have',
+      new EndpointNotImplementedError('X', 'capability.messages'),
+    ],
+  ])('%s does not', (_label, error) => {
+    expect(isSaveOutcomeUnknown(error)).toBe(false);
   });
 });

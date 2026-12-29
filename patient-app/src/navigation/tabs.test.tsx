@@ -2,7 +2,8 @@ import { createRef } from 'react';
 
 import { NavigationContainer, type NavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
+import { PixelRatio, StyleSheet, type ViewProps } from 'react-native';
 
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
 import { SessionProvider } from '@/features/auth/SessionProvider';
@@ -217,6 +218,40 @@ describe('the floating tab bar (2026-12-11)', () => {
     const bar = view.getByTestId('floating-tab-bar');
     expect(bar.props.pointerEvents).toBe('box-none');
     expect(bar.props.style).toBeTruthy();
+  });
+
+  it.each([
+    [1, 52],
+    [1.6, 58],
+  ])('is a compact, fully rounded pill at %sx text, with 44dp tabs', async (scale, height) => {
+    const fontScale = jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(scale);
+    try {
+      const view = renderTabs();
+      await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), {
+        timeout: 10_000,
+      });
+
+      const pill = within(view.getByTestId('floating-tab-bar')).UNSAFE_getByProps({
+        accessibilityRole: 'tablist',
+      });
+      const pillStyle = StyleSheet.flatten(pill.props.style);
+      expect(pillStyle.height).toBe(height);
+      const [background] = pill.findAll(
+        (node: { props: ViewProps }) =>
+          StyleSheet.flatten(node.props.style)?.borderRadius === height / 2,
+      );
+      expect(background).toBeDefined();
+
+      for (const name of ['Home', 'Discover', 'Appointments', 'Messages', 'Profile']) {
+        const tab = StyleSheet.flatten(view.getByTestId(`tab-${name}Tab`).props.style);
+        expect(tab.minHeight).toBeGreaterThanOrEqual(44);
+        expect(tab.minWidth).toBeGreaterThanOrEqual(44);
+      }
+      // The tabs fill the pill less its padding: that must clear the floor too.
+      expect(height - pillStyle.padding * 2).toBeGreaterThanOrEqual(44);
+    } finally {
+      fontScale.mockRestore();
+    }
   });
 
   it('follows a programmatic navigation the same way (Home → "Find a doctor")', async () => {
