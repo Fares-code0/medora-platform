@@ -134,7 +134,7 @@ export function LabReviewSection({
                       id: <span className="font-mono">{attachment.recordId}</span>,
                     })}{' '}
                     ·{' '}
-                    {attachment.attachedBy} · {formatDate(attachment.attachedAt)}
+                    <bdi>{attachment.attachedBy}</bdi> · {formatDate(attachment.attachedAt)}
                   </p>
                   {/* The store's own wording, not this component's claim. */}
                   <p className="ps-6 text-caption text-text-tertiary">{attachment.note}</p>

@@ -98,7 +98,7 @@ export function SignNoteDialog({
         <div className="rounded-surface border border-border bg-surface-sunken p-4">
           <p className="text-body-sm font-semibold text-text-primary">{note.title}</p>
           <p className="mt-0.5 text-caption text-text-tertiary tabular-nums">
-            {note.author} · {formatDate(note.authoredAt)} · {formatTime(note.authoredAt)}
+            <bdi>{note.author}</bdi> · {formatDate(note.authoredAt)} · {formatTime(note.authoredAt)}
           </p>
           <p className="mt-3 whitespace-pre-wrap text-body-sm text-text-secondary">{note.body}</p>
         </div>

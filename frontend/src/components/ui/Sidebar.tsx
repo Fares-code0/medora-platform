@@ -161,6 +161,7 @@ export function SidebarItem({
   onClick,
   className,
 }: SidebarItemProps) {
+  const t = useT();
   const { collapsed } = useContext(SidebarContext);
 
   const classes = cn(rowClasses(active, collapsed, disabled), className);
@@ -171,7 +172,7 @@ export function SidebarItem({
       <Icon aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
       {!collapsed ? <span className="flex-1 truncate text-start">{label}</span> : null}
       {!collapsed && badgeCount !== undefined ? (
-        <CountBadge count={badgeCount} aria-label={`${String(badgeCount)} unread`} />
+        <CountBadge count={badgeCount} aria-label={t('shell.unreadCount', { count: badgeCount })} />
       ) : null}
       {collapsed && badgeCount !== undefined && badgeCount > 0 ? (
         <span

@@ -18,6 +18,7 @@ import { BarChart, DistributionBars, LineAreaChart } from '@/components/charts';
 import { Alert, ErrorState } from '@/components/feedback';
 import { StatisticCard, StatusBadge, TILE_GRID_CLASS } from '@/components/patterns';
 import { Badge, Button, DataTable, type DataTableColumn, Select } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 
 import { useOversightDocument } from '../appointments/api/useOversightQueries';
@@ -350,7 +351,7 @@ export function DoctorAppointmentsTab({ doctor }: { doctor: DoctorRecord }) {
         />
       ),
     },
-    { id: 'type', header: t('adminx.book.type'), hideBelowMd: true, cell: (a) => a.visitType },
+    { id: 'type', header: t('adminx.book.type'), hideBelowMd: true, cell: (a) => visitTypeLabel(t, a.visitType) },
     {
       id: 'status',
       header: t('adminx.book.status'),

@@ -12,6 +12,7 @@ import {
   SearchInput,
   Textarea,
 } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT, type TranslateFn } from '@/i18n';
 
 import type { CandidatesFailure, OversightFailure } from './api/oversight-failure';
@@ -106,7 +107,7 @@ export function ReassignDialog({
       onClose={onClose}
       title={t('oversight.reassign.title', { reference: appointment.reference })}
       description={t('oversight.reassign.description', {
-        visitType: appointment.visitType,
+        visitType: visitTypeLabel(t, appointment.visitType),
         when: formatSlot(appointment.startsAt, timeZone),
         doctor: appointment.doctorName,
       })}

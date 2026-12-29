@@ -4,6 +4,8 @@ import { RouterProvider, createMemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AppProviders } from '@/app/providers';
+import { VISIT_TYPES } from '@/features/doctor/appointments/model/types';
+import { VISIT_TYPE_LABEL_KEYS } from '@/features/shared-domain/visit-types';
 import { loadCatalogue, setFormatLocale, translate, withoutIsolates } from '@/i18n';
 import { setPreference } from '@/services/preferences';
 
@@ -18,7 +20,6 @@ import { inline, visitTypeLabel } from './model/localize';
 import {
   RECORD_ATTACHMENT_KIND_META,
   RECORD_VISIT_TYPES,
-  RECORD_VISIT_TYPE_LABEL_KEYS,
 } from './model/types';
 import { MedicalRecordDetailPage } from './pages/MedicalRecordDetailPage';
 import { MedicalRecordsPage } from './pages/MedicalRecordsPage';
@@ -149,16 +150,14 @@ describe('the records vocabularies', () => {
       expect(translate('en', meta.labelKey)).toBe(meta.label);
     }
     // Every visit type the form offers has a label, and its English is the stored value.
-    expect(Object.keys(RECORD_VISIT_TYPE_LABEL_KEYS)).toEqual([...RECORD_VISIT_TYPES]);
-    for (const type of RECORD_VISIT_TYPES) {
+    for (const type of [...RECORD_VISIT_TYPES, ...VISIT_TYPES]) {
+      expect(VISIT_TYPE_LABEL_KEYS).toHaveProperty([type]);
       expect(visitTypeLabel((key, params) => translate('en', key, params), type)).toBe(type);
     }
   });
 
   it('shows a visit type outside the vocabulary as it was sent', () => {
-    expect(visitTypeLabel((key) => translate('ar', key), 'Medication review')).toBe(
-      'Medication review',
-    );
+    expect(visitTypeLabel((key) => translate('ar', key), 'Home visit')).toBe('Home visit');
   });
 
   it('isolates a value in a right-to-left sentence only', () => {

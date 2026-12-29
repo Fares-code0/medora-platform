@@ -61,6 +61,7 @@ export function InsightsPanel({
               <li key={insight.id} className="rounded-surface border border-border bg-surface p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span
+                    dir="auto"
                     className={cn('text-caption font-semibold uppercase tracking-wider', tone.text)}
                   >
                     {insight.title}
@@ -73,7 +74,7 @@ export function InsightsPanel({
                     />
                   ) : null}
                 </div>
-                <p className="mt-1 text-body-sm text-text-secondary">{insight.detail}</p>
+                <p dir="auto" className="mt-1 text-body-sm text-text-secondary">{insight.detail}</p>
               </li>
             );
           })}

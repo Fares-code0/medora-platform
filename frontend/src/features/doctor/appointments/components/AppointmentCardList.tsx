@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Card } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 
 import { formatDateIn, formatTimeIn } from '../model/clinic-time';
@@ -111,7 +112,7 @@ export function AppointmentCardList({
                   count: appointment.durationMin,
                 })}
               </Fact>
-              <Fact label={t('appointments.card.type')}>{appointment.visitType}</Fact>
+              <Fact label={t('appointments.card.type')}>{visitTypeLabel(t, appointment.visitType)}</Fact>
               <Fact label={t('appointments.column.department')}>{appointment.department}</Fact>
             </FactGrid>
           </Card>

@@ -1,8 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { useCan } from '@/app/providers';
-import { patientDocumentKeys } from '@/features/doctor/patients/api/usePatientDocumentAccess';
-import { patientDocumentsService } from '@/features/doctor/patients/service';
+import { useDocumentStorage } from '@/features/doctor/patients/api/usePatientDocumentAccess';
 
 import { attachmentUploadService } from '../attachment-upload-service';
 import type {
@@ -16,16 +15,11 @@ import { medicalRecordKeys } from './keys';
 /**
  * Whether a file can be attached to this record now: the capability the route
  * requires, a status the server still edits (`assertEditable`), and a file
- * store to hold the bytes. The store is one question per deployment, so it
- * shares the Documents tab's cached answer.
+ * store to hold the bytes.
  */
 export function useCanAttachRecordFile(record: MedicalRecord | undefined): boolean {
   const can = useCan();
-  const storage = useQuery({
-    queryKey: [...patientDocumentKeys.all, 'storage'],
-    queryFn: () => patientDocumentsService.storageState(),
-    staleTime: Infinity,
-  });
+  const storage = useDocumentStorage();
   return (
     can('records.edit') &&
     (record?.status === 'draft' || record?.status === 'active') &&

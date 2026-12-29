@@ -1,12 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { Users } from 'lucide-react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LocaleProvider, loadCatalogue, setFormatLocale } from '@/i18n';
+import { LocaleProvider, loadCatalogue, setFormatLocale, translate, type TranslateFn } from '@/i18n';
 import { setPreference } from '@/services/preferences';
 
+import { InsightsPanel } from './components/InsightsPanel';
+import { KpiRow } from './components/KpiRow';
+import { chartLabel } from './model/labels';
 import { ReportsPage } from './pages/ReportsPage';
 
 /** Reports & Analytics for an Arabic reader (WEB-05), over the demo service. */
@@ -49,6 +53,51 @@ function renderPage(path = '/doctor/reports') {
   );
 }
 
+describe('the labels a report is sent with, in Arabic', () => {
+  const t: TranslateFn = (key, params) => translate('ar', key, params);
+
+  it('names the KPIs by id, and keeps the name of one it does not know', () => {
+    const base = { value: 1, format: 'number', deltaPercent: 0, tone: 'info', icon: Users, spark: [] } as const;
+    render(
+      <LocaleProvider>
+        <KpiRow
+          kpis={[
+            { ...base, id: 'patients', label: 'Patients' },
+            { ...base, id: 'lab-orders', label: 'Lab orders' },
+            { ...base, id: 'growth', label: 'Growth' },
+            { ...base, id: 'constructor', label: 'Referrals' },
+          ]}
+        />
+      </LocaleProvider>,
+    );
+    for (const label of ['المرضى', 'طلبات المختبر', 'النمو', 'Referrals']) {
+      expect(screen.getByText(label)).toBeInTheDocument();
+    }
+    expect(screen.queryByText('Lab orders')).not.toBeInTheDocument();
+  });
+
+  it('translates fixed chart labels, not the names of data', () => {
+    expect(chartLabel(t, 'Mon')).toBe('الاثنين');
+    expect(chartLabel(t, 'processing')).toBe('قيد المعالجة');
+    expect(chartLabel(t, 'Medication review')).toBe('مراجعة الأدوية');
+    expect(chartLabel(t, 'Internal Medicine')).toBe('Internal Medicine');
+    expect(chartLabel(t, 'constructor')).toBe('constructor');
+  });
+
+  it('lets a sentence the server wrote set its own direction', () => {
+    render(
+      <LocaleProvider>
+        <InsightsPanel
+          insights={[
+            { id: 'i', kind: 'busiest', title: 'Busiest day', detail: 'Wed had 9 visits.', trend: null, tone: 'info' },
+          ]}
+        />
+      </LocaleProvider>,
+    );
+    expect(screen.getByText('Wed had 9 visits.')).toHaveAttribute('dir', 'auto');
+  });
+});
+
 describe('Reports & Analytics in Arabic', () => {
   it('shows the page, its charts, insights and rails in Arabic', async () => {
     renderPage();
@@ -66,6 +115,10 @@ describe('Reports & Analytics in Arabic', () => {
       'Scheduled reports',
       'vs previous period',
       'Less',
+      'Patients',
+      'Appointments',
+      'Mon',
+      'Completed',
     ]) {
       expect(screen.queryByText(english), english).not.toBeInTheDocument();
     }

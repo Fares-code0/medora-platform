@@ -67,7 +67,7 @@ export function NotesTab({
                     />
                   </div>
                   <p className="mt-0.5 text-caption text-text-tertiary tabular-nums">
-                    {note.author} · {formatDate(note.authoredAt)} {formatTime(note.authoredAt)} ·{' '}
+                    <bdi>{note.author}</bdi> · {formatDate(note.authoredAt)} {formatTime(note.authoredAt)} ·{' '}
                     {localizedRelativeDayLabel(note.authoredAt)}
                   </p>
                   <p className="mt-2 whitespace-pre-line text-body-sm leading-relaxed text-text-secondary">

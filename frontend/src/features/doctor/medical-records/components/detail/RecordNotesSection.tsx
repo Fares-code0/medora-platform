@@ -53,7 +53,7 @@ export function RecordNotesSection({
                 </Badge>
               </div>
               <p className="mt-0.5 text-caption text-text-tertiary tabular-nums">
-                {note.author} · {formatDate(note.authoredAt)} · {formatTime(note.authoredAt)}
+                <bdi>{note.author}</bdi> · {formatDate(note.authoredAt)} · {formatTime(note.authoredAt)}
               </p>
               <div className="mt-2 text-body-sm text-text-secondary">
                 <MarkdownContent markdown={note.body} />

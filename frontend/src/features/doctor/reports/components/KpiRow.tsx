@@ -3,6 +3,7 @@ import { KpiWidget, TILE_GRID_CLASS } from '@/components/patterns';
 import type { StatisticDelta, StatisticTone } from '@/components/patterns';
 import { useT, type TranslateFn } from '@/i18n';
 
+import { kpiLabel } from '../model/labels';
 import { formatKpiValue } from '../model/selectors';
 import type { KpiDatum, SemanticTone } from '../model/types';
 
@@ -60,7 +61,7 @@ export function KpiRow({ kpis, loading }: { kpis: readonly KpiDatum[]; loading?:
       {kpis.map((kpi) => (
         <KpiWidget
           key={kpi.id}
-          label={kpi.label}
+          label={kpiLabel(t, kpi)}
           value={formatKpiValue(kpi)}
           icon={kpi.icon}
           tone={KPI_TONE[kpi.tone]}

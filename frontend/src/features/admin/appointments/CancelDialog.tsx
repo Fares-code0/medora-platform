@@ -4,6 +4,7 @@ import { Ban } from 'lucide-react';
 
 import { Alert } from '@/components/feedback';
 import { Button, Modal, Radio, RadioGroup, Textarea } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 
 import type { OversightFailure } from './api/oversight-failure';
@@ -71,7 +72,7 @@ export function CancelDialog({
       role="alertdialog"
       dismissible={false}
       title={t('oversight.cancel.title', { reference: appointment.reference })}
-      description={`${appointment.visitType} · ${formatSlot(appointment.startsAt, timeZone)} · ${appointment.doctorName}`}
+      description={`${visitTypeLabel(t, appointment.visitType)} · ${formatSlot(appointment.startsAt, timeZone)} · ${appointment.doctorName}`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>

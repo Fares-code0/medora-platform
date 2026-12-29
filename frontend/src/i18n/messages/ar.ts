@@ -2962,6 +2962,8 @@ export const ar: Messages = {
   'records.visitType.emergency': 'طارئة',
   'records.visitType.annualCheckUp': 'فحص سنوي',
   'records.visitType.procedure': 'إجراء طبي',
+  'records.visitType.labReview': 'مراجعة نتائج المختبر',
+  'records.visitType.medicationReview': 'مراجعة الأدوية',
   'records.visitType.telemedicine': 'استشارة عن بُعد',
   'records.medicationStatus.active': 'نشط',
   'records.medicationStatus.completed': 'مكتمل',
@@ -3351,6 +3353,26 @@ export const ar: Messages = {
   'records.attach.refused.notFiled': 'رُفع الملف لكن تعذّر وضعه في السجل. حاول مرة أخرى.',
 
   /* ── WEB-05: patients ── */
+  'patients.documents.openFailed': 'تعذّر فتح {name}',
+  'patients.documents.openNoAnswer': 'لم تستجب خدمة المستندات، ولم يُنزَّل أي شيء.',
+  'patients.documents.uploadDone': 'رُفع {name}',
+  'patients.documents.uploadDoneBody':
+    'الملف الآن على سجل المريض، ويمكن فتحه بعد أن يجتاز فحص البرمجيات الضارة.',
+  'patients.documents.uploadFailed': 'لم يُرفع {name}',
+  'patients.documents.uploadNoAnswer': 'لم تستجب خدمة المستندات، ولم يُخزَّن أي شيء.',
+  'patients.documents.scanPending':
+    'لم يكتمل فحص البرمجيات الضارة لهذا الملف بعد، لذلك لا يمكن فتحه. سيُتاح فتحه عند اكتمال الفحص.',
+  'patients.documents.infected': 'لم يجتز هذا الملف فحص البرمجيات الضارة، لذلك لن يُفتح.',
+  'patients.documents.noService':
+    'لا توجد خدمة مستندات متصلة في هذا الإصدار، لذلك لا يمكن فتح الملف المخزَّن أو تنزيله.',
+  'patients.documents.linkRefused': 'أرسلت خدمة المستندات رابطًا لن يفتحه هذا التطبيق.',
+  'patients.documents.gone': 'لم يعد هذا المستند على سجل المريض.',
+  'patients.documents.noAccess': 'لا تملك صلاحية الوصول إلى مستندات هذا المريض.',
+  'patients.documents.notAccepted': 'لم يقبل الخادم هذا الملف.',
+  'patients.documents.tooLarge': 'حجم الملف أكبر مما يقبله الخادم.',
+  'patients.documents.notFiled': 'رُفع الملف لكن تعذّر حفظه في سجل هذا المريض.',
+  'patients.documents.alreadyFiled': 'هذا الملف المرفوع محفوظ في سجل بالفعل.',
+  'patients.documents.outOfScope': 'ملف المريض خارج نطاق رعايتك.',
   // shared words
   'patients.field.gender': 'الجنس',
   'patients.field.bloodType': 'فصيلة الدم',
@@ -3864,6 +3886,8 @@ export const ar: Messages = {
   'patients.reportError.field.other': 'شيء آخر في هذا السجل',
 
   /* ── WEB-05: labs ── */
+  'labs.attachments.title': 'المرفقات',
+  'labs.attachments.empty': 'لا توجد ملفات مرفقة بهذا الطلب.',
   'labs.mrn': 'رقم الملف الطبي \u2068{mrn}\u2069',
   'labs.testWithMrn':
     '\u2068{test}\u2069 · \u2068{id}\u2069 · \u2068{patient}\u2069 (رقم الملف الطبي \u2068{mrn}\u2069)',
@@ -5730,6 +5754,10 @@ export const ar: Messages = {
   'doctorSearch.goToSection': 'الانتقال إلى · {section}',
 
   /* ── WEB-05: admin ── */
+  'adminx.settings.panel': 'قسم إعدادات المنصة',
+  'adminx.settings.panels': 'أقسام إعدادات المنصة',
+  'adminx.settings.group.access': 'الوصول والأمان',
+  'adminx.search.mySettings': 'إعداداتي',
   'adminx.list.separator': '، ',
   'adminx.list.clauseSeparator': '؛ ',
   'adminx.thisDoctor': 'هذا الطبيب',
@@ -6714,6 +6742,13 @@ export const ar: Messages = {
   'reports.loadFailed.title': 'تعذّر تحميل التحليلات',
   'reports.loadFailed.body': 'حدث خطأ أثناء إعداد هذا التقرير. يُرجى المحاولة مرة أخرى.',
   'reports.category.overview': 'نظرة عامة تنفيذية',
+  'reports.kpi.labOrders': 'طلبات المختبر',
+  'reports.kpi.growth': 'النمو',
+  'reports.series.revenue': 'الإيرادات (ألف)',
+  'reports.block.early': 'الصباح الباكر',
+  'reports.block.morning': 'الصباح',
+  'reports.block.afternoon': 'بعد الظهر',
+  'reports.block.evening': 'المساء',
   'reports.category.revenue': 'الإيرادات',
   'reports.category.laboratory': 'المختبر',
   'reports.category.ai': 'استخدام الذكاء الاصطناعي',

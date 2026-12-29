@@ -2,6 +2,7 @@ import { EmptyState } from '@/components/feedback';
 import { Section, Stack } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import { DataTable, type DataTableColumn } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { type TranslateFn, useT } from '@/i18n';
 import { dayDiffFromToday, formatDate, formatTime } from '@/utils/dates';
 
@@ -23,7 +24,7 @@ const buildColumns = (t: TranslateFn): ReadonlyArray<DataTableColumn<Appointment
       </span>
     ),
   },
-  { id: 'type', header: t('patients.appointments.type'), cell: (appointment) => appointment.type },
+  { id: 'type', header: t('patients.appointments.type'), cell: (appointment) => visitTypeLabel(t, appointment.type) },
   {
     id: 'doctor',
     header: t('appointmentDetail.doctor'),

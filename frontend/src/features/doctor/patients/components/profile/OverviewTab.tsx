@@ -6,6 +6,7 @@ import { Alert } from '@/components/feedback';
 import { Grid, Stack } from '@/components/layout';
 import { StatusBadge, Fact, FactGrid } from '@/components/patterns';
 import { Badge, Button, Card } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 import { formatDate, formatTime, localizedRelativeDayLabel } from '@/utils/dates';
 
@@ -199,7 +200,7 @@ export function OverviewTab({
                   >
                     <div className="min-w-0">
                       <p className="text-body-sm font-medium text-text-primary">
-                        {visit.type} · {visit.department}
+                        {visitTypeLabel(t, visit.type)} · {visit.department}
                       </p>
                       <p className="text-caption text-text-tertiary">
                         {formatDate(visit.dateTime)} {formatTime(visit.dateTime)} ·{' '}

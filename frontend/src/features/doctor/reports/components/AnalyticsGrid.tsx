@@ -6,8 +6,10 @@ import { BarChart, DistributionBars, Heatmap, LineAreaChart, PieChart } from '@/
 import { Grid } from '@/components/layout';
 import { DashboardWidget } from '@/components/patterns';
 import type { MenuEntry } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { isolateLtr, useT, type MessageKey } from '@/i18n';
 
+import { withChartLabels } from '../model/labels';
 import type { RevenueAlternate } from '../model/reports-service';
 import { formatCurrency, formatNumber } from '../model/selectors';
 import {
@@ -77,7 +79,7 @@ export interface AnalyticsGridProps {
 }
 
 export function AnalyticsGrid({
-  snapshot,
+  snapshot: sent,
   insights,
   revenueAlternate = null,
   category,
@@ -91,10 +93,13 @@ export function AnalyticsGrid({
   const view = CATEGORY_VIEW[category];
   const trendVariant = AREA_CATEGORIES.includes(category) ? 'area' : 'line';
 
-  // Focus the trend on the category's own metric(s) when specified.
-  const trendSeries = view.trendSeries
-    ? snapshot.trend.filter((series) => view.trendSeries?.includes(series.name))
-    : snapshot.trend;
+  // Focus the trend on the category's own metric(s) when specified. Chosen by
+  // the name as sent, before the labels are worded.
+  const snapshot = withChartLabels(t, {
+    ...sent,
+    trend: sent.trend.filter((series) => view.trendSeries?.includes(series.name) ?? true),
+  });
+  const trendSeries = snapshot.trend;
 
   // Focus the insights on the category's own kinds; empty = no panel.
   const shownInsights = view.insightKinds
@@ -109,7 +114,7 @@ export function AnalyticsGrid({
       // promise one.
       subtitle: view.trendSeries
         ? t('reports.chart.trend.subtitle')
-        : trendSeries.map((series) => series.name.replace(/ \(k\)$/, '')).join(' · '),
+        : trendSeries.map((series) => series.name.replace(/ \([^)]*\)$/, '')).join(' · '),
       node: (
         <LineAreaChart
           series={trendSeries}
@@ -337,7 +342,7 @@ function RevenueAlternateView({
           }
         >
           <BarChart
-            series={{ name: t('reports.visits.series'), tone: 'chart1', points: alternate.topVisitTypes }}
+            series={{ name: t('reports.visits.series'), tone: 'chart1', points: alternate.topVisitTypes.map((point) => ({ ...point, label: visitTypeLabel(t, point.label) })) }}
             formatValue={formatNumber}
             ariaLabel={t('reports.visits.aria')}
           />

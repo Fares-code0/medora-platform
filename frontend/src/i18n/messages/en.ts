@@ -2804,6 +2804,8 @@ export const en = {
   'records.visitType.emergency': 'Emergency',
   'records.visitType.annualCheckUp': 'Annual check-up',
   'records.visitType.procedure': 'Procedure',
+  'records.visitType.labReview': 'Lab review',
+  'records.visitType.medicationReview': 'Medication review',
   'records.visitType.telemedicine': 'Telemedicine',
   'records.medicationStatus.active': 'Active',
   'records.medicationStatus.completed': 'Completed',
@@ -3183,6 +3185,29 @@ export const en = {
   'records.attach.refused.notFiled': 'The file was uploaded but could not be placed on the record. Try again.',
 
   /* ── WEB-05: patients ── */
+  'patients.documents.openFailed': '{name} could not be opened',
+  'patients.documents.openNoAnswer': 'The document service did not answer. Nothing was downloaded.',
+  'patients.documents.uploadDone': '{name} uploaded',
+  'patients.documents.uploadDoneBody':
+    'The file is on the patient record. It can be opened once the malware scan has cleared it.',
+  'patients.documents.uploadFailed': '{name} was not uploaded',
+  'patients.documents.uploadNoAnswer': 'The document service did not answer. Nothing was stored.',
+  'patients.documents.scanPending':
+    'This file has not cleared the malware scan yet, so it cannot be opened. It opens once the scan completes.',
+  'patients.documents.infected':
+    'This file did not pass the malware scan, so it will not be opened.',
+  'patients.documents.noService':
+    'No document service is connected in this build, so the stored file cannot be opened or downloaded.',
+  'patients.documents.linkRefused':
+    'The document service answered with a link this app will not open.',
+  'patients.documents.gone': 'This document is no longer on the patient record.',
+  'patients.documents.noAccess': 'You do not have access to this patient’s documents.',
+  'patients.documents.notAccepted': 'The server did not accept this file.',
+  'patients.documents.tooLarge': 'The file is larger than the server accepts.',
+  'patients.documents.notFiled':
+    'The file was uploaded but could not be filed on this patient’s record.',
+  'patients.documents.alreadyFiled': 'This upload is already filed on a record.',
+  'patients.documents.outOfScope': 'The chart is not in your care scope.',
   // shared words
   'patients.field.gender': 'Gender',
   'patients.field.bloodType': 'Blood type',
@@ -3658,6 +3683,8 @@ export const en = {
   'patients.reportError.field.other': 'Something else on this record',
 
   /* ── WEB-05: labs ── */
+  'labs.attachments.title': 'Attachments',
+  'labs.attachments.empty': 'No files are attached to this order.',
   'labs.mrn': 'MRN {mrn}',
   'labs.testWithMrn': '{test} · {id} · {patient} (MRN {mrn})',
   'labs.category.hematology': 'Hematology',
@@ -5340,6 +5367,10 @@ export const en = {
   'doctorSearch.goToSection': 'Go to · {section}',
 
   /* ── WEB-05: admin ── */
+  'adminx.settings.panel': 'Settings panel',
+  'adminx.settings.panels': 'Settings panels',
+  'adminx.settings.group.access': 'Access & security',
+  'adminx.search.mySettings': 'My Settings',
   'adminx.list.separator': ', ',
   'adminx.list.clauseSeparator': '; ',
   'adminx.thisDoctor': 'this doctor',
@@ -6170,6 +6201,13 @@ export const en = {
   'reports.loadFailed.title': "Couldn't load analytics",
   'reports.loadFailed.body': 'Something went wrong building this report. Please try again.',
   'reports.category.overview': 'Executive overview',
+  'reports.kpi.labOrders': 'Lab orders',
+  'reports.kpi.growth': 'Growth',
+  'reports.series.revenue': 'Revenue (k)',
+  'reports.block.early': 'Early',
+  'reports.block.morning': 'Morning',
+  'reports.block.afternoon': 'Afternoon',
+  'reports.block.evening': 'Evening',
   'reports.category.revenue': 'Revenue',
   'reports.category.laboratory': 'Laboratory',
   'reports.category.ai': 'AI usage',

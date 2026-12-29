@@ -4,6 +4,7 @@ import { Pencil } from 'lucide-react';
 
 import { Stack } from '@/components/layout';
 import { Button, Select, Textarea } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { isolateLtr, useT } from '@/i18n';
 
 import {
@@ -108,7 +109,7 @@ export function BookingDetailsStep({
           required
           value={draft.visitType}
           onChange={onVisitTypeChange}
-          options={VISIT_TYPES.map((value) => ({ value, label: value }))}
+          options={VISIT_TYPES.map((value) => ({ value, label: visitTypeLabel(t, value) }))}
           error={issues.visitType}
           disabled={disabled}
         />

@@ -3,6 +3,7 @@ import { AlertTriangle, History, Send, Stethoscope } from 'lucide-react';
 import { Alert } from '@/components/feedback';
 import { StatusBadge } from '@/components/patterns';
 import { Badge, Button, Drawer } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { translate, useT, type MessageKey, type TranslateFn } from '@/i18n';
 
 import { oversightCapabilities } from './api/useOversightQueries';
@@ -156,7 +157,7 @@ export function AppointmentDetailDrawer({
               </Fact>
               <Fact label={t('appointmentDetail.doctor')}>{appointment.doctorName}</Fact>
               <Fact label={t('appointments.card.type')}>
-                {appointment.visitType} · {appointment.department}
+                {visitTypeLabel(t, appointment.visitType)} · {appointment.department}
               </Fact>
               <Fact
                 label={t(

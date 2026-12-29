@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 
 import { Alert } from '@/components/feedback';
 import { Button } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
@@ -136,7 +137,7 @@ function BookedImpact({ doctorId, doctorName }: SuspensionImpactProps) {
         {shown.map((appointment) => (
           <li key={appointment.id} className="text-caption text-text-secondary">
             <span className="font-medium">{appointment.reference}</span> ·{' '}
-            {formatSlot(appointment.startsAt)} · {appointment.visitType}
+            {formatSlot(appointment.startsAt)} · {visitTypeLabel(t, appointment.visitType)}
           </li>
         ))}
         {affected.length > shown.length ? (

@@ -2,6 +2,7 @@ import { Pencil, Plus, Trash2 } from 'lucide-react';
 
 import { StatusBadge, Fact, FactGrid } from '@/components/patterns';
 import { Badge, Button, Card, Divider, IconButton } from '@/components/ui';
+import { visitTypeLabel } from '@/features/shared-domain/visit-types';
 import { useT } from '@/i18n';
 import { formatDate, formatTime, localizedRelativeDayLabel } from '@/utils/dates';
 
@@ -242,7 +243,7 @@ export function UpcomingAppointmentCard({
             {formatDate(next.dateTime)} · {formatTime(next.dateTime)}
           </p>
           <p className="text-body-sm text-text-secondary">
-            {next.department === null ? next.type : `${next.type} · ${next.department}`}
+            {next.department === null ? visitTypeLabel(t, next.type) : `${visitTypeLabel(t, next.type)} · ${next.department}`}
           </p>
           <Divider />
           <p className="text-caption text-text-tertiary">

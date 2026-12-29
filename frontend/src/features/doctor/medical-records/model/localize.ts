@@ -8,7 +8,7 @@ import {
   type TranslateFn,
 } from '@/i18n';
 
-import { RECORD_VISIT_TYPE_LABEL_KEYS } from './types';
+export { visitTypeLabel } from '@/features/shared-domain/visit-types';
 
 /** `t` for model code that has no hook: the active language, read when called. */
 export const activeT: TranslateFn = (key: MessageKey, params?: MessageParams) =>
@@ -22,12 +22,4 @@ export const activeT: TranslateFn = (key: MessageKey, params?: MessageParams) =>
  */
 export function inline(value: string): string {
   return directionOf(formatLocale()) === 'rtl' ? isolate(value) : value;
-}
-
-/** A visit type in the active language; one outside the vocabulary as it was sent. */
-export function visitTypeLabel(t: TranslateFn, visitType: string): string {
-  const key = Object.hasOwn(RECORD_VISIT_TYPE_LABEL_KEYS, visitType)
-    ? RECORD_VISIT_TYPE_LABEL_KEYS[visitType]
-    : undefined;
-  return key === undefined ? visitType : t(key);
 }

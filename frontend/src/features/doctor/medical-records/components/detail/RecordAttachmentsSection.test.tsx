@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ToastProvider } from '@/app/providers/ToastProvider';
 import { patientDocumentsService } from '@/features/doctor/patients/service';
+import { LocaleProvider, loadCatalogue, setFormatLocale } from '@/i18n';
 
 import { MOCK_MEDICAL_RECORDS } from '../../model/mock-data';
 import type { MedicalRecord } from '../../model/types';
@@ -54,16 +55,37 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe('in Arabic', () => {
+  afterEach(() => {
+    window.localStorage.clear();
+    setFormatLocale('en');
+    document.documentElement.removeAttribute('dir');
+    document.documentElement.removeAttribute('lang');
+  });
+
+  it('names the kind of file and keeps the uploader apart from the date', async () => {
+    window.localStorage.setItem('medora.locale', JSON.stringify('ar'));
+    await loadCatalogue('ar');
+    renderSection();
+    expect(await screen.findByText('تصوير')).toBeInTheDocument();
+    expect(screen.queryByText('Imaging')).not.toBeInTheDocument();
+    // Isolated, or the day of the date beside it moves next to the size.
+    expect(screen.getByText('Dr. Amelia Chen').tagName).toBe('BDI');
+  });
+});
+
 function renderSection() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={client}>
-      <ToastProvider>
-        <MemoryRouter>
-          <RecordAttachmentsSection record={RECORD} />
-        </MemoryRouter>
-      </ToastProvider>
-    </QueryClientProvider>,
+    <LocaleProvider>
+      <QueryClientProvider client={client}>
+        <ToastProvider>
+          <MemoryRouter>
+            <RecordAttachmentsSection record={RECORD} />
+          </MemoryRouter>
+        </ToastProvider>
+      </QueryClientProvider>
+    </LocaleProvider>,
   );
 }
 

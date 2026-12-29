@@ -151,7 +151,7 @@ describe('English held in two places renders the same', () => {
 
   it('the storage notice opens with the documents port’s own words', () => {
     expect(translate('en', 'patients.documents.unavailableBody')).toContain(
-      DOCUMENT_STORAGE_UNAVAILABLE,
+      translate('en', DOCUMENT_STORAGE_UNAVAILABLE),
     );
   });
 });

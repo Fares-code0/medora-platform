@@ -12,6 +12,7 @@ import {
 import { loadCatalogue, setFormatLocale, translate, withoutIsolates } from '@/i18n';
 import { setPreference } from '@/services/preferences';
 
+import { LabAttachmentsSection } from '../components/detail/LabAttachmentsSection';
 import { __resetLabsStore } from '../mock/mock-lab-service';
 import { ATTACH_BLOCKED_KEYS } from '../model/refusal';
 import { LAB_REVIEW_META, criticalResults, criticalUnreviewedCount } from '../model/review';
@@ -20,6 +21,7 @@ import {
   LAB_SPECIMEN_CONDITION_KEYS,
   LAB_SPECIMEN_TYPE_KEYS,
 } from '../model/types';
+
 
 import { LabDetailPage } from './LabDetailPage';
 import { LabsPage } from './LabsPage';
@@ -120,6 +122,41 @@ describe('the laboratory screens in Arabic', () => {
     expect(screen.queryByText('Order lab work')).not.toBeInTheDocument();
     expect(screen.queryByText('Continue')).not.toBeInTheDocument();
   }, CASE_TIMEOUT);
+});
+
+describe('the files on an order, in Arabic', () => {
+  it('names the section, its actions and its empty state', () => {
+    const { rerender } = render(
+      <AppProviders>
+        <LabAttachmentsSection
+          test={{
+            ...CRITICAL,
+            attachments: [
+              {
+                id: 'a1',
+                name: 'panel.pdf',
+                kind: 'report',
+                sizeKb: 12,
+                uploadedBy: 'Dr. Amelia Chen',
+                uploadedAt: '2026-03-04T13:45:00.000Z',
+              },
+            ],
+          }}
+        />
+      </AppProviders>,
+    );
+    expect(screen.getByRole('heading', { name: 'المرفقات' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /عرض/ })).toBeInTheDocument();
+    // Isolated, or the day of the date beside it moves next to the size.
+    expect(screen.getByText('Dr. Amelia Chen').tagName).toBe('BDI');
+    expect(screen.getByRole('button', { name: /تنزيل.*panel\.pdf/ })).toBeInTheDocument();
+    rerender(
+      <AppProviders>
+        <LabAttachmentsSection test={{ ...CRITICAL, attachments: [] }} />
+      </AppProviders>,
+    );
+    expect(screen.getByText('لا توجد ملفات مرفقة بهذا الطلب.')).toBeInTheDocument();
+  });
 });
 
 describe('the laboratory label maps', () => {

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, renderHook, screen, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -21,7 +21,9 @@ import {
 } from './permissions';
 import { PHI_JUSTIFICATION_CATEGORIES, validateReason } from './phi/phi-access';
 import { UsersPanel } from './sections/settings/AccessPanels';
+import { AdminSettingsSection } from './sections/settings/AdminSettingsSection';
 import { PermissionMatrixPanel } from './sections/settings/PermissionMatrixPanel';
+import { useAdminSearchIndex } from './useAdminSearchIndex';
 
 vi.mock('@/app/providers', () => ({
   useAuth: () => ({ user: { id: 'u1', name: 'Marcus Reed', email: 'admin@medora.health' } }),
@@ -84,6 +86,34 @@ describe('administration in Arabic', () => {
     for (const english of ['Prescribe', 'Capability', 'Administrator', 'Clinical data', 'Roles']) {
       expect(screen.queryByText(english)).not.toBeInTheDocument();
     }
+  });
+
+  it('names the connected settings panels in the menu', async () => {
+    renderArabic(<AdminSettingsSection />);
+
+    const menu = await screen.findByRole('navigation', { name: 'أقسام إعدادات المنصة' });
+    for (const label of ['المستخدمون والصلاحيات', 'الأدوار والصلاحيات']) {
+      expect(within(menu).getByRole('link', { name: label })).toBeInTheDocument();
+    }
+    expect(within(menu).getByText('الوصول والأمان')).toBeInTheDocument();
+    expect(screen.queryByText('Back to Overview')).not.toBeInTheDocument();
+  });
+
+  it('finds the connected panels and the account pages in search', () => {
+    window.localStorage.setItem('medora.locale', JSON.stringify('ar'));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { result } = renderHook(() => useAdminSearchIndex(), {
+      wrapper: ({ children }: { children: React.ReactNode }) => (
+        <LocaleProvider>
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        </LocaleProvider>
+      ),
+    });
+    const ids = (term: string) => result.current.search(term).map((entry) => entry.id);
+    expect(ids('المستخدمون')).toContain('set-users');
+    expect(ids('الأدوار')).toContain('set-roles');
+    expect(ids('ملفي الشخصي')).toContain('nav-profile');
+    expect(ids('الحساب')).toEqual(['nav-preferences', 'nav-profile']);
   });
 
   it('renders the users panel', async () => {

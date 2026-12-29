@@ -66,19 +66,6 @@ export const RECORD_VISIT_TYPES: readonly string[] = [
   'Telemedicine',
 ];
 
-/**
- * How the visit types above read on screen. The English value is what is
- * stored, filtered and exported; `visitTypeLabel` renders it.
- */
-export const RECORD_VISIT_TYPE_LABEL_KEYS: Readonly<Record<string, MessageKey>> = {
-  Consultation: 'records.visitType.consultation',
-  'Follow-up': 'records.visitType.followUp',
-  Emergency: 'records.visitType.emergency',
-  'Annual check-up': 'records.visitType.annualCheckUp',
-  Procedure: 'records.visitType.procedure',
-  Telemedicine: 'records.visitType.telemedicine',
-};
-
 export const RECORD_DEPARTMENTS: readonly string[] = [
   'General Medicine',
   'Cardiology',
