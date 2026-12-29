@@ -56,7 +56,9 @@ describe('the API origin is https outside development (T-14)', () => {
   const accepted: readonly [label: string, url: string, appEnv: string][] = [
     ['https in production', 'https://api.example.com/api/v1', 'production'],
     ['https in staging', 'https://staging.example.com/api/v1', 'staging'],
+    ['https in staging, with a trailing slash', 'https://staging.example.com/api/v1/', 'staging'],
     ['https in development', 'https://api.example.com/api/v1', 'development'],
+    ['https localhost, in development', 'https://localhost:3000/api/v1', 'development'],
     ['localhost over http, in development', 'http://localhost:3000/api/v1', 'development'],
     ['127.0.0.1 over http', 'http://127.0.0.1:3000/api/v1', 'development'],
     ['the IPv6 loopback', 'http://[::1]:3000/api/v1', 'development'],
@@ -80,6 +82,29 @@ describe('the API origin is https outside development (T-14)', () => {
     // rescue it — an operator who points staging at a VPN host over
     // http is still sending tokens in the clear across that VPN's edge.
     ['a LAN address in staging', 'http://192.168.1.14/api/v1', 'staging', /must use https/],
+    // https does not make a developer's machine reachable from a tester's
+    // phone. The build would install, open and fail every request.
+    [
+      'https localhost in staging',
+      'https://localhost:3000/api/v1',
+      'staging',
+      /public API address/,
+    ],
+    ['an https LAN address in staging', 'https://192.168.1.14/api/v1', 'staging', /public API/],
+    [
+      'https localhost in production',
+      'https://127.0.0.1/api/v1',
+      'production',
+      /public API address/,
+    ],
+    // Every route is under /api/v1; without it each request is a 404.
+    [
+      'a staging URL without the prefix',
+      'https://api.example.com',
+      'staging',
+      /end with \/api\/v1/,
+    ],
+    ['a production URL with only /api', 'https://api.example.com/api', 'production', /\/api\/v1/],
     // A development build is not a licence for cleartext to the open
     // internet: this is the shape of a `.env` copied to a shared server.
     [

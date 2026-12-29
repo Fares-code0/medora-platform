@@ -345,7 +345,9 @@ describe('Nearby', () => {
     );
     expect(loc.requestPermission).toHaveBeenCalledTimes(1);
     expect(await view.findByTestId('compare-nearby-on')).toBeTruthy();
-    expect(view.getByTestId('compare-hospital-H-Beta-distance')).toBeTruthy();
+    // Turning Nearby on asks the server again, with the list loading until it
+    // answers: "on" is shown before the distances are.
+    expect(await view.findByTestId('compare-hospital-H-Beta-distance')).toBeTruthy();
     expect(view.getByText(`${LRI}3.2${PDI} km away`)).toBeTruthy();
     expect(view.getByTestId('compare-sort-distance').props.accessibilityState).toMatchObject({
       selected: true,

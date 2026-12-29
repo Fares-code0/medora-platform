@@ -139,15 +139,31 @@ export function apiBaseUrlRejection(value: string, appEnv: string): string | nul
     );
   }
 
-  if (url.protocol === 'https:') return null;
-
   if (appEnv !== 'development') {
-    return (
-      'EXPO_PUBLIC_API_BASE_URL must use https: outside a development build. ' +
-      `This build is "${appEnv}" and the URL is cleartext http:, which publishes the ` +
-      "patient's access token and their clinical data to every hop on the network (T-14)."
-    );
+    if (url.protocol !== 'https:') {
+      return (
+        'EXPO_PUBLIC_API_BASE_URL must use https: outside a development build. ' +
+        `This build is "${appEnv}" and the URL is cleartext http:, which publishes the ` +
+        "patient's access token and their clinical data to every hop on the network (T-14)."
+      );
+    }
+    // A build for other people's phones: on them, "localhost" is the phone,
+    // and a private address is some other device on their own Wi-Fi.
+    if (isLocalHost(url.hostname)) {
+      return (
+        `EXPO_PUBLIC_API_BASE_URL points at "${url.hostname}", which only works on the ` +
+        `developer's own machine or network. This build is "${appEnv}": use the public API address.`
+      );
+    }
+    // Without the prefix every request is a 404, which a tester sees as an
+    // app that installs, opens and can do nothing.
+    if (!/\/api\/v1\/?$/.test(url.pathname)) {
+      return 'EXPO_PUBLIC_API_BASE_URL must end with /api/v1, where the backend serves its routes (ADR-011).';
+    }
+    return null;
   }
+
+  if (url.protocol === 'https:') return null;
 
   if (!isLocalHost(url.hostname)) {
     return (

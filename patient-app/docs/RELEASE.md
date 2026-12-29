@@ -88,6 +88,40 @@ the one mechanism that can stop it remotely.
 7. Tag the commit that was submitted, so §4.3 has something exact to roll back
    *to*.
 
+### 3.1 Test builds
+
+A test build uses the `preview` profile. It calls itself `staging`, never shows
+sample data, and produces an Android APK that a tester can install directly.
+
+**No test build can work yet.** It needs:
+
+| Needed | Tracked in |
+|---|---|
+| A public staging API | #492 |
+| A staging web app, because the email verification and password reset links open there | #493 |
+| Test hospitals, doctors, slots and linked patient accounts | #494 |
+| A real EAS project ID in `app.json`, in place of the all-zero placeholder | W-03 |
+| For iOS, an Apple Developer account. Ad hoc builds also need each tester's device registered | W-03 |
+
+Once those exist:
+
+1. In the EAS **preview** environment, set `EXPO_PUBLIC_API_BASE_URL` to the public
+   staging address, ending in `/api/v1`. It is compiled into the app and readable by
+   anyone who has it, so it is not a secret. Do not write it in `eas.json`.
+2. Check the values locally with `npm run check:build-env`.
+3. Run the four gates in §1.
+4. Build with `eas build --profile preview`.
+
+EAS runs the same check after installing packages (`eas-build-post-install`), so a
+build with a missing, local or incomplete address stops there. Without it, the build
+would succeed and the app would close as soon as a tester opened it.
+
+The `preview` profile does not serve TestFlight, which needs a store build and a new
+build number each time. Add a profile for it if TestFlight is chosen.
+
+The assistant and push notifications are not operational in a test build. The assistant
+says so on its own screen, and push shows as *Not available yet* in the settings.
+
 ---
 
 ## 4. When something is wrong in production

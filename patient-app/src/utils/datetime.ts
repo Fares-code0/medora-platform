@@ -60,10 +60,12 @@
  * installed late, or a test removing `Intl`), so a cached formatter never
  * outlives the runtime that produced it.
  */
-type DateKind = 'date' | 'longDate' | 'time' | 'calendarDay' | 'wallClock';
+type DateKind = 'date' | 'weekday' | 'dayMonth' | 'longDate' | 'time' | 'calendarDay' | 'wallClock';
 
 const DATE_OPTIONS: Record<DateKind, Intl.DateTimeFormatOptions> = {
   date: { weekday: 'short', day: 'numeric', month: 'short' },
+  weekday: { weekday: 'short' },
+  dayMonth: { day: 'numeric', month: 'short' },
   longDate: { day: 'numeric', month: 'long', year: 'numeric' },
   time: { hour: '2-digit', minute: '2-digit' },
   calendarDay: { year: 'numeric', month: '2-digit', day: '2-digit' },
@@ -124,6 +126,28 @@ export function formatDate(iso: string, locale: string, timeZone?: string): stri
   if (date === null) return iso;
   try {
     return dateFormatter('date', locale, timeZone).format(date);
+  } catch {
+    return iso.slice(0, 10);
+  }
+}
+
+/** "Mon" — `formatDate`'s first half, for a layout that gives it its own line. */
+export function formatWeekday(iso: string, locale: string, timeZone?: string): string {
+  const date = safeDate(iso);
+  if (date === null) return '';
+  try {
+    return dateFormatter('weekday', locale, timeZone).format(date);
+  } catch {
+    return '';
+  }
+}
+
+/** "14 Sep" — `formatDate`'s second half. */
+export function formatDayMonth(iso: string, locale: string, timeZone?: string): string {
+  const date = safeDate(iso);
+  if (date === null) return iso;
+  try {
+    return dateFormatter('dayMonth', locale, timeZone).format(date);
   } catch {
     return iso.slice(0, 10);
   }
