@@ -167,7 +167,7 @@ export function AttachRecordFileDialog({ open, record, onClose }: AttachRecordFi
                 {file === null ? t('patients.upload.noFile') : <bdi>{file.name}</bdi>}
               </span>
             </div>
-            <p className="text-caption text-text-tertiary">{t('records.attach.fileHint')}</p>
+            <p className="text-caption text-text-secondary">{t('records.attach.fileHint')}</p>
             {showIssues && file === null ? (
               <p className="text-caption text-error" role="alert">
                 {t('records.attach.issue.file')}
