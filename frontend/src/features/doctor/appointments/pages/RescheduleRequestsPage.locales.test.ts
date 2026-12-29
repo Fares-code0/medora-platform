@@ -17,13 +17,22 @@ import pageSource from './RescheduleRequestsPage.tsx?raw';
 
 const PARTIAL = ['fr', 'fa', 'tr'] as const;
 
+/**
+ * Owner decision of 2026-12-29: Medora supports Arabic and English only, and
+ * no other translation is added or changed. A key added since then is listed
+ * here by name and shows in English in these catalogues.
+ */
+const ENGLISH_ONLY: readonly string[] = ['rescheduleRequests.noteForDoctor'];
+
 /** Every catalogue key the page source names, plus the queue's menu entry. */
 const pageKeys = (): MessageKey[] => {
   const named = [...pageSource.matchAll(/'([a-zA-Z]+\.[\w.]+)'/g)].map((match) => match[1] ?? '');
   const keys = new Set<string>(['nav.appointmentsRescheduleRequests', ...named]);
   // Every queue message, including those the page reaches through a lookup table.
   for (const key of Object.keys(en)) if (key.startsWith('rescheduleRequests.')) keys.add(key);
-  return [...keys].filter((key): key is MessageKey => Object.hasOwn(en, key)).sort();
+  return [...keys]
+    .filter((key): key is MessageKey => Object.hasOwn(en, key) && !ENGLISH_ONLY.includes(key))
+    .sort();
 };
 
 /** Shared components the page renders (ErrorState, Pagination) and their messages. */
