@@ -67,7 +67,7 @@ describe('in Arabic', () => {
     window.localStorage.setItem('medora.locale', JSON.stringify('ar'));
     await loadCatalogue('ar');
     renderSection();
-    expect(await screen.findByText('تصوير')).toBeInTheDocument();
+    expect(await screen.findByText('تصوير طبي')).toBeInTheDocument();
     expect(screen.queryByText('Imaging')).not.toBeInTheDocument();
     // Isolated, or the day of the date beside it moves next to the size.
     expect(screen.getByText('Dr. Amelia Chen').tagName).toBe('BDI');
