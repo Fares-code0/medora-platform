@@ -85,7 +85,16 @@ app → features → platform layers (components / layouts / hooks / api / types
 |---|---|
 | 0 — Scaffolding | ✅ this commit |
 | 1 — Tokens & theme | ✅ folded into Phase 0 (`tokens.css`, ThemeProvider, Tailwind mapping) |
-| 2 — Design-system core | ⬜ next (Button, Input, Card, Badge, Modal completion…) |
-| 3 — App shell & routing | ⬜ guard structure exists; AppShell pending |
-| 4 — Auth | ⬜ provider contract in place; implementation pending |
-| 5–10 | ⬜ per `FRONTEND_ARCHITECTURE.md` §13.1 |
+| 2 — Design-system core | ✅ `src/components/ui`, with stories |
+| 3 — App shell & routing | ✅ `src/layouts/AppShell.tsx`, `src/app/router` |
+| 4 — Auth | ✅ `src/app/providers/AuthProvider.tsx`, `src/features/auth` |
+| 5 — Pattern components | ✅ `src/components/patterns` |
+| 6 — API layer | ✅ `src/api`; mock and HTTP adapters behind `seam.ts` instead of MSW |
+| 7 — Doctor features | 🟨 built; the AI assistant and My clinic are unavailable in a live build |
+| 8 — Admin features | 🟨 most sections live; see `src/features/admin/ROUTE-STATUS.md` |
+| 9 — Hardening | 🟨 no signed-off release checklist in the repository |
+| 10 — Backend integration | 🟨 HTTP adapters live; no browser end-to-end tests |
+
+🟨 means partly done. Phases 2 to 10 were corrected on 2026-12-29 (WEB-07); the
+table still showed them as to do. Current status per feature is in
+`FRONTEND_CHECKLIST.md`.
