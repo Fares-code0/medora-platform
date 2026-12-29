@@ -13,6 +13,7 @@ import {
   DoorOpen,
   FileSearch,
   FileText,
+  FileWarning,
   Hospital,
   FlaskConical,
   FolderHeart,
@@ -785,6 +786,16 @@ export const hospitalAdminNavigation: NavigationConfig = {
           icon: Link2,
           path: routes.hospitalAdmin.accountLinking,
           requiredPermission: 'patients.manageAccounts',
+        },
+        {
+          /*
+           * The record issues doctors report (API §6.9). The API asks only
+           * for the admin role in the hospital scope.
+           */
+          id: 'record-issues',
+          labelKey: 'hospitalAdmin.nav.recordIssues',
+          icon: FileWarning,
+          path: routes.hospitalAdmin.recordIssues,
         },
         {
           /*

@@ -1,5 +1,6 @@
 import { apiClient, UPLOAD_TIMEOUT_MS } from '@/api/client';
 import { asRecord, readData, readNumber, readString } from '@/api/http';
+import { isFollowableUrl } from '@/api/signed-url';
 import { writeRefusal } from '@/api/write-refusal';
 import { isApiError, type ApiError } from '@/types/api';
 
@@ -78,25 +79,6 @@ async function storageState(): Promise<DocumentStorageState> {
   const health = asRecord(readData(await apiClient.get('/health'), 'health'), 'health');
   const services = asRecord(health.services, 'health services');
   return services.storage === 'up' ? 'available' : 'unconfigured';
-}
-
-/**
- * The signed URL is followed by an anchor click in this origin
- * (`usePatientDocumentAccess`), so its scheme decides what that click does.
- * A `javascript:` URL runs script here, and a `data:` or `blob:` one renders
- * content the server never stored — a compromised or misconfigured API must
- * not be able to turn "Open" into either. An object store signs `https:`
- * links; plain `http:` is accepted only in a development build, for the
- * compose stack's MinIO on `localhost`.
- */
-function isFollowableUrl(value: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  return url.protocol === 'https:' || (import.meta.env.DEV && url.protocol === 'http:');
 }
 
 export const DOCUMENT_LINK_REFUSED =

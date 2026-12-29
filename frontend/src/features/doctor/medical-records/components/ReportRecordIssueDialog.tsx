@@ -21,8 +21,8 @@ import type { MedicalRecord } from '../model/types';
  *
  * **What the confirmation promises is only what the server does**: it keeps
  * the report against the record and logs it in the reporter's own activity.
- * No screen in this client reads reports back, so the toast does not name a
- * team or a queue that would see it.
+ * This hospital's administrators work the reports from their own workspace
+ * (`/hospital-admin/record-issues`); nobody is promised to have read one.
  *
  * Pessimistic, and a failure keeps what was typed beside the reason.
  */
