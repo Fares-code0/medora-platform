@@ -132,6 +132,10 @@ export type DiscoverStackParamList = {
   /** Hospitals side by side: next free slot, coverage, distance on request. */
   CompareHospitals: undefined;
   Hospital: { hospitalId: string; hospitalName?: string };
+  /**
+   * The single-clinic page. No navigator registers it: its hours, closures
+   * and website are kept until the hospital page can show them (H-01, H-04).
+   */
   Clinic: undefined;
   /**
    * The doctors in one department (H-05).

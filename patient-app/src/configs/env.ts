@@ -284,6 +284,16 @@ const envSchema = z
       .refine(isHttpsUrl, 'EXPO_PUBLIC_PRIVACY_URL must be an https URL, or unset')
       .optional(),
     /**
+     * Whether this build's server has an AI provider. It never hides
+     * Medora AI: while off, Home, the floating button and the chat say
+     * that it is not available yet. Off unless set, because the server has
+     * no route that says so before a patient has typed a question.
+     */
+    EXPO_PUBLIC_ASSISTANT_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /**
      * The emergency numbers the Emergency screen offers (checklist N-04).
      *
      * Operator-supplied and OPTIONAL. The app never ships a number of its
@@ -370,6 +380,8 @@ export type Env = {
   readonly termsUrl: string | null;
   /** Where the privacy policy is published (E-05). */
   readonly privacyUrl: string | null;
+  /** Whether Medora AI has a provider to answer with (F-05). */
+  readonly assistantEnabled: boolean;
   /** Operator-configured emergency lines; empty when unconfigured (N-04). */
   readonly emergencyNumbers: readonly ConfiguredEmergencyNumber[];
 };
@@ -399,6 +411,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     supportEmail: parsed.data.EXPO_PUBLIC_SUPPORT_EMAIL ?? null,
     termsUrl: parsed.data.EXPO_PUBLIC_TERMS_URL ?? null,
     privacyUrl: parsed.data.EXPO_PUBLIC_PRIVACY_URL ?? null,
+    assistantEnabled: parsed.data.EXPO_PUBLIC_ASSISTANT_ENABLED,
     emergencyNumbers: parsed.data.EXPO_PUBLIC_EMERGENCY_NUMBERS,
   };
 }
@@ -419,5 +432,6 @@ export const env: Env = parseEnv({
   EXPO_PUBLIC_SUPPORT_EMAIL: process.env.EXPO_PUBLIC_SUPPORT_EMAIL as string | undefined,
   EXPO_PUBLIC_TERMS_URL: process.env.EXPO_PUBLIC_TERMS_URL as string | undefined,
   EXPO_PUBLIC_PRIVACY_URL: process.env.EXPO_PUBLIC_PRIVACY_URL as string | undefined,
+  EXPO_PUBLIC_ASSISTANT_ENABLED: process.env.EXPO_PUBLIC_ASSISTANT_ENABLED as string | undefined,
   EXPO_PUBLIC_EMERGENCY_NUMBERS: process.env.EXPO_PUBLIC_EMERGENCY_NUMBERS as string | undefined,
 });
