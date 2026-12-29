@@ -12,7 +12,7 @@ import {
   useRecentNotificationsQuery,
   useUpdateNotificationsMutation,
 } from '@/features/doctor/notifications';
-import { useLocale } from '@/i18n';
+import { useLocale, useT } from '@/i18n';
 import { ShellBadgesContext, type ShellBadgesValue, type ShellFeedItem } from '@/layouts';
 import { workspaceFor } from '@/routes/workspaces';
 import { localizedRelativeDayLabel } from '@/utils/dates';
@@ -49,6 +49,7 @@ export function ShellBadgesProvider({
   const { user } = useAuth();
   const { toast } = useToast();
   const { locale } = useLocale();
+  const t = useT();
   const badges = useNotificationBadgesQuery();
   const messaging = useMessagingBadgeQuery();
   // Doctor verifications waiting on an administrator (FE-10.10). Asked for
@@ -116,8 +117,8 @@ export function ShellBadgesProvider({
               onError: () =>
                 toast({
                   variant: 'error',
-                  title: 'Could not archive read notifications',
-                  description: 'Nothing was moved.',
+                  title: t('shell.clearReadFailed.title'),
+                  description: t('shell.clearReadFailed.body'),
                 }),
             })
         : null,
@@ -138,6 +139,7 @@ export function ShellBadgesProvider({
     viewAllHref,
     // The feed's time labels are formatted in the active language.
     locale,
+    t,
   ]);
 
   return <ShellBadgesContext.Provider value={value}>{children}</ShellBadgesContext.Provider>;

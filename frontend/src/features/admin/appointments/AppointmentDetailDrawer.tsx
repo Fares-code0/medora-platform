@@ -3,7 +3,7 @@ import { AlertTriangle, History, Send, Stethoscope } from 'lucide-react';
 import { Alert } from '@/components/feedback';
 import { StatusBadge } from '@/components/patterns';
 import { Badge, Button, Drawer } from '@/components/ui';
-import { useT } from '@/i18n';
+import { translate, useT, type MessageKey, type TranslateFn } from '@/i18n';
 
 import { oversightCapabilities } from './api/useOversightQueries';
 import {
@@ -21,7 +21,11 @@ import {
   STATUS_LABEL,
   STATUS_KIND,
 } from './oversight';
-import type { OversightAppointment } from './oversight.types';
+import type {
+  LinkedComplaint,
+  NotificationChannel,
+  OversightAppointment,
+} from './oversight.types';
 import { PatientIdentity } from './PatientIdentity';
 
 /**
@@ -37,23 +41,30 @@ import { PatientIdentity } from './PatientIdentity';
  * Patient identifiers stay behind the ADM-10 gate here exactly as they do in
  * the table; opening a drawer is not a justification.
  */
-const PARTY_LABEL: Record<string, string> = {
-  patient: 'Patient',
-  doctor: 'Doctor',
-  'receiving-doctor': 'Receiving doctor',
+const PARTY_LABEL_KEY: Record<string, MessageKey> = {
+  patient: 'oversight.party.patient',
+  doctor: 'oversight.party.doctor',
+  'receiving-doctor': 'oversight.party.receivingDoctor',
 };
 
-/** The patient's receipt already says "Patient · APT-2401"; don't say it twice. */
-function recipient(party: string, recipientLabel: string): string {
-  const label = PARTY_LABEL[party] ?? party;
-  return recipientLabel.startsWith(label) ? recipientLabel : `${label} · ${recipientLabel}`;
+/**
+ * The patient's receipt already says "Patient · APT-2401"; don't say it twice.
+ * The stored label is English, so its own word gives way to the translated one.
+ */
+function recipient(t: TranslateFn, party: string, recipientLabel: string): string {
+  const key = PARTY_LABEL_KEY[party];
+  if (key === undefined) return `${party} · ${recipientLabel}`;
+  const stored = translate('en', key);
+  return recipientLabel.startsWith(stored)
+    ? t(key) + recipientLabel.slice(stored.length)
+    : `${t(key)} · ${recipientLabel}`;
 }
 
-const ACTOR_ROLE_LABEL: Record<string, string> = {
-  patient: 'Patient',
-  doctor: 'Doctor',
-  administrator: 'Administrator',
-  system: 'System',
+const ACTOR_ROLE_LABEL_KEY: Record<string, MessageKey> = {
+  patient: 'oversight.party.patient',
+  doctor: 'oversight.party.doctor',
+  administrator: 'oversight.actor.administrator',
+  system: 'oversight.actor.system',
 };
 
 /**
@@ -61,10 +72,25 @@ const ACTOR_ROLE_LABEL: Record<string, string> = {
  * their role — the patient is never named on an audit line, so repeating the
  * word twice tells the reader nothing.
  */
-function attribution(role: string, actor: string): string {
-  const label = ACTOR_ROLE_LABEL[role] ?? role;
-  return actor === label || actor === '' ? label : `${label} · ${actor}`;
+function attribution(t: TranslateFn, role: string, actor: string): string {
+  const key = ACTOR_ROLE_LABEL_KEY[role];
+  const label = key === undefined ? role : t(key);
+  const stored = key === undefined ? role : translate('en', key);
+  return actor === stored || actor === '' ? label : `${label} · ${actor}`;
 }
+
+const CHANNEL_LABEL_KEY: Record<NotificationChannel, MessageKey> = {
+  email: 'oversight.channel.email',
+  sms: 'oversight.channel.sms',
+  push: 'oversight.channel.push',
+  'in-app': 'oversight.channel.inApp',
+};
+
+const COMPLAINT_STATUS_KEY: Record<LinkedComplaint['status'], MessageKey> = {
+  open: 'oversight.complaint.status.open',
+  'under-review': 'oversight.complaint.status.underReview',
+  resolved: 'oversight.complaint.status.resolved',
+};
 
 export function AppointmentDetailDrawer({
   appointment,
@@ -88,19 +114,19 @@ export function AppointmentDetailDrawer({
     <Drawer
       open={appointment !== null}
       onClose={onClose}
-      title={appointment === null ? 'Appointment' : appointment.reference}
+      title={appointment === null ? t('route.appointment') : appointment.reference}
       size="lg"
       footer={
         appointment === null ? null : (
           <>
             <Button variant="secondary" onClick={onClose}>
-              Close
+              {t('ui.close')}
             </Button>
             {canNudgeNow ? (
               <Button leadingIcon={Send} onClick={() => onNudge(appointment)}>
                 {oversightCapabilities.nudgeReaches === 'patient'
                   ? t('oversight.nudge.action')
-                  : 'Nudge doctor'}
+                  : t('oversight.action.nudgeDoctor')}
               </Button>
             ) : null}
           </>
@@ -124,20 +150,24 @@ export function AppointmentDetailDrawer({
             </div>
 
             <dl className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-              <Fact label="When">
-                {formatSlot(appointment.startsAt, timeZone)} · {String(appointment.durationMin)} min
+              <Fact label={t('appointments.card.when')}>
+                {formatSlot(appointment.startsAt, timeZone)} ·{' '}
+                {t('oversight.age.minutes', { count: appointment.durationMin })}
               </Fact>
-              <Fact label="Doctor">{appointment.doctorName}</Fact>
-              <Fact label="Type">
+              <Fact label={t('appointmentDetail.doctor')}>{appointment.doctorName}</Fact>
+              <Fact label={t('appointments.card.type')}>
                 {appointment.visitType} · {appointment.department}
               </Fact>
-              <Fact label={isTerminal(appointment.status) ? 'Closed' : 'Age in state'}>
-                <span dir="ltr">
-                  {formatAge(ageInStateMs(appointment, now))}
-                  {isTerminal(appointment.status) ? ' ago' : ''}
-                </span>
+              <Fact
+                label={t(
+                  isTerminal(appointment.status) ? 'oversight.detail.closed' : 'oversight.column.age',
+                )}
+              >
+                {isTerminal(appointment.status)
+                  ? t('oversight.age.ago', { age: formatAge(ageInStateMs(appointment, now)) })
+                  : formatAge(ageInStateMs(appointment, now))}
               </Fact>
-              <Fact label="Patient">
+              <Fact label={t('appointments.column.patient')}>
                 <PatientIdentity
                   subjectId={appointment.id}
                   subjectLabel={appointment.reference}
@@ -145,7 +175,7 @@ export function AppointmentDetailDrawer({
                   value={appointment.patientName}
                 />
               </Fact>
-              <Fact label="MRN">
+              <Fact label={t('staff.directory.column.mrn')}>
                 <PatientIdentity
                   subjectId={appointment.id}
                   subjectLabel={appointment.reference}
@@ -153,10 +183,10 @@ export function AppointmentDetailDrawer({
                   value={appointment.patientMrn}
                 />
               </Fact>
-              <Fact label="Reschedules">{String(appointment.rescheduleCount)}</Fact>
-              <Fact label="Last nudged">
+              <Fact label={t('oversight.detail.reschedules')}>{String(appointment.rescheduleCount)}</Fact>
+              <Fact label={t('oversight.detail.lastNudged')}>
                 {appointment.lastNudgedAt === null
-                  ? 'Never'
+                  ? t('oversight.detail.never')
                   : formatTimestamp(appointment.lastNudgedAt, timeZone)}
               </Fact>
             </dl>
@@ -164,11 +194,14 @@ export function AppointmentDetailDrawer({
 
           {/* ── Linked complaint ────────────────────────────────── */}
           {appointment.complaint === null ? null : (
-            <Alert variant="warning" title={`Complaint ${appointment.complaint.id}`}>
+            <Alert variant="warning" title={t('oversight.complaint.title', { id: appointment.complaint.id })}>
               <span className="block">{appointment.complaint.summary}</span>
               <span className="mt-1 block text-caption text-text-tertiary">
-                {appointment.complaint.category} · opened{' '}
-                {formatTimestamp(appointment.complaint.openedAt)} · {appointment.complaint.status}
+                {t('oversight.complaint.meta', {
+                  category: appointment.complaint.category,
+                  when: formatTimestamp(appointment.complaint.openedAt),
+                  status: t(COMPLAINT_STATUS_KEY[appointment.complaint.status]),
+                })}
               </span>
             </Alert>
           )}
@@ -177,7 +210,7 @@ export function AppointmentDetailDrawer({
             <>
               {/* ── History ─────────────────────────────────────────── */}
             <section>
-              <SubHeading icon={History}>Event history</SubHeading>
+              <SubHeading icon={History}>{t('oversight.detail.history')}</SubHeading>
               <ol className="mt-3 flex flex-col">
                 {appointment.events.map((event) => (
                   <li
@@ -198,7 +231,7 @@ export function AppointmentDetailDrawer({
                     </div>
                     <span className="text-caption text-text-secondary">{event.detail}</span>
                     <span className="text-caption text-text-tertiary">
-                      {attribution(event.actorRole, event.actor)}
+                      {attribution(t, event.actorRole, event.actor)}
                     </span>
                   </li>
                 ))}
@@ -207,7 +240,7 @@ export function AppointmentDetailDrawer({
 
               {/* ── Notifications ───────────────────────────────────── */}
             <section>
-              <SubHeading icon={Stethoscope}>Notification delivery</SubHeading>
+              <SubHeading icon={Stethoscope}>{t('oversight.detail.delivery')}</SubHeading>
               <ul className="mt-3 flex flex-col gap-2">
                 {appointment.notifications.map((notification) => (
                   <li
@@ -217,8 +250,8 @@ export function AppointmentDetailDrawer({
                     <div className="min-w-0">
                       <div className="text-body-sm text-text-primary">{notification.subject}</div>
                       <div className="text-caption text-text-tertiary">
-                        {recipient(notification.party, notification.recipientLabel)} ·{' '}
-                        {notification.channel} · {formatTimestamp(notification.at)}
+                        {recipient(t, notification.party, notification.recipientLabel)} ·{' '}
+                        {t(CHANNEL_LABEL_KEY[notification.channel])} · {formatTimestamp(notification.at)}
                       </div>
                     </div>
                     <StatusBadge
@@ -232,8 +265,7 @@ export function AppointmentDetailDrawer({
             </>
           ) : (
             <p className="rounded-surface border border-dashed border-border px-4 py-3 text-caption text-text-secondary">
-              The server does not send an appointment&apos;s event history or notification receipts
-              to this screen yet. Interventions you make here are still recorded on the server.
+              {t('oversight.detail.notServed')}
             </p>
           )}
         </div>

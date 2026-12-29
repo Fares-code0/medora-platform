@@ -1,3 +1,5 @@
+import { formatLocale, translate } from '@/i18n';
+
 /**
  * Doctor-raised data-error reports (D-07, UX §2.3 "flag data error →
  * routed to admin").
@@ -36,13 +38,26 @@ export const DATA_ERROR_FIELDS = [
 
 export type DataErrorField = (typeof DATA_ERROR_FIELDS)[number];
 
+/** Each label is read in the active UI locale every time it is read (getters). */
 export const DATA_ERROR_FIELD_LABEL: Record<DataErrorField, string> = {
-  name: 'Patient name',
-  'date-of-birth': 'Date of birth',
-  contact: 'Phone, email or address',
-  insurance: 'Insurance or policy details',
-  identifiers: 'MRN or other identifiers',
-  other: 'Something else on this record',
+  get name() {
+    return translate(formatLocale(), 'shell.dataError.name');
+  },
+  get 'date-of-birth'() {
+    return translate(formatLocale(), 'shell.dataError.dateOfBirth');
+  },
+  get contact() {
+    return translate(formatLocale(), 'shell.dataError.contact');
+  },
+  get insurance() {
+    return translate(formatLocale(), 'shell.dataError.insurance');
+  },
+  get identifiers() {
+    return translate(formatLocale(), 'shell.dataError.identifiers');
+  },
+  get other() {
+    return translate(formatLocale(), 'shell.dataError.other');
+  },
 };
 
 /** One report, as the doctor filed it. Append-only; admins resolve, not edit. */
