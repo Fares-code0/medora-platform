@@ -1,6 +1,6 @@
 import { CalendarClock, FlaskConical, ShieldAlert, type LucideIcon } from 'lucide-react';
 
-import { formatDateTime } from '@/i18n';
+import { formatDateTime, formatLocale, translate, type MessageKey } from '@/i18n';
 import { routes } from '@/routes';
 
 import { waitedFor } from './elapsed';
@@ -48,7 +48,7 @@ export type CriticalAlertsAnswer =
 interface KindPresentation {
   readonly icon: LucideIcon;
   /** The resolving action's visible text. */
-  readonly action: string;
+  readonly actionKey: MessageKey;
   /** Where the action goes when the server's path is not one this app knows. */
   readonly fallback: string;
   /** The server's path shapes this kind may link to, each mapped to a route. */
@@ -72,7 +72,7 @@ function exactly(path: string, route: string) {
 export const CRITICAL_ALERT_PRESENTATION: Readonly<Record<CriticalAlertKind, KindPresentation>> = {
   'unreviewed-critical-lab': {
     icon: FlaskConical,
-    action: 'Review result',
+    actionKey: 'dash.alert.reviewResult',
     fallback: routes.doctor.labs,
     accepts: [routeFor('/doctor/labs/:id', routes.doctor.labReport)],
   },
@@ -81,13 +81,13 @@ export const CRITICAL_ALERT_PRESENTATION: Readonly<Record<CriticalAlertKind, Kin
     // The server links the conflict to the day's book, not to a chart: the
     // alert row it reads names the patient but sends no patient id. Only
     // that shape is followed, so the action's words stay true.
-    action: "Open today's appointments",
+    actionKey: 'dash.alert.openToday',
     fallback: routes.doctor.appointments,
     accepts: [exactly('/doctor/appointments', routes.doctor.appointments)],
   },
   'urgent-reschedule': {
     icon: CalendarClock,
-    action: 'View appointment',
+    actionKey: 'dash.alert.viewAppointment',
     fallback: routes.doctor.appointments,
     accepts: [routeFor('/doctor/appointments/:id', routes.doctor.appointment)],
   },
@@ -123,9 +123,9 @@ export function alertDetail(
 ): string | null {
   switch (kind) {
     case 'unreviewed-critical-lab':
-      return `Ordered ${waitedFor(since, now)}`;
+      return translate(formatLocale(), 'dash.alert.ordered', { ago: waitedFor(since, now) });
     case 'urgent-reschedule':
-      return `Now ${formatDateTime(since)}`;
+      return translate(formatLocale(), 'dash.alert.movedTo', { dateTime: formatDateTime(since) });
     case 'allergy-conflict':
       return null;
   }

@@ -6,7 +6,7 @@ import { ErrorState, Skeleton } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Radio, RadioGroup, SearchInput, Select } from '@/components/ui';
 import { usePatientDirectoryQuery, type Patient } from '@/features/shared-domain/patient-identity';
-import { isolateLtr } from '@/i18n';
+import { isolateLtr, useIsRtl, useT } from '@/i18n';
 
 import { toAppointmentPatient, type BookingIssues } from '../../model/booking';
 import { DEPARTMENTS, type AppointmentPatientSnapshot } from '../../model/types';
@@ -44,6 +44,8 @@ export function BookingPatientStep({
   doctorSpecialty,
   issues,
 }: BookingPatientStepProps) {
+  const t = useT();
+  const rtl = useIsRtl();
   const [query, setQuery] = useState('');
   const directory = usePatientDirectoryQuery();
   const patients = directory.data ?? NO_PATIENTS;
@@ -65,42 +67,43 @@ export function BookingPatientStep({
     <Stack gap={6}>
       <section aria-labelledby="booking-patient-heading">
         <h3 id="booking-patient-heading" className="text-body font-semibold text-text-primary">
-          Patient
+          {t('appointments.column.patient')}
         </h3>
         <div className="mt-3">
           {directory.isPending ? (
-            <Stack gap={3} aria-busy="true" aria-label="Loading patients">
+            <Stack gap={3} aria-busy="true" aria-label={t('appt.patient.loading')}>
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-14 w-full" />
               <Skeleton className="h-14 w-full" />
             </Stack>
           ) : directory.isError ? (
             <ErrorState
-              title="Couldn't load your patients"
+              title={t('appt.patient.loadError')}
               error={directory.error}
               onRetry={() => void directory.refetch()}
             />
           ) : patients.length === 0 ? (
-            <p className="text-body-sm text-text-secondary">
-              You have no patients to book for yet. Patients appear here once they are in your care.
-            </p>
+            <p className="text-body-sm text-text-secondary">{t('appt.patient.empty')}</p>
           ) : (
             <Stack gap={4}>
               <SearchInput
-                label="Find a patient"
-                placeholder="Search by name, MRN or ID…"
+                label={t('appt.patient.find')}
+                placeholder={t('appt.patient.findPlaceholder')}
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
                 onClear={() => setQuery('')}
-                helperText={`${String(matches.length)} of ${String(patients.length)} patients`}
+                helperText={t('appt.patient.shown', {
+                  shown: matches.length,
+                  total: patients.length,
+                })}
               />
               {matches.length === 0 ? (
                 <p className="text-body-sm text-text-secondary" role="status">
-                  No patient matches “{query.trim()}”.
+                  {t('appt.patient.noMatch', { query: query.trim() })}
                 </p>
               ) : null}
               <RadioGroup
-                label="Patient"
+                label={t('appointments.column.patient')}
                 name="booking-patient"
                 required
                 value={selectedPatientId}
@@ -115,12 +118,20 @@ export function BookingPatientStep({
                     <Radio
                       key={patient.id}
                       value={patient.id}
-                      label={`${patient.name} — MRN ${patient.mrn}`}
-                      description={isolateLtr(
-                        `${patient.id} · ${String(patient.age)} · ${
-                          patient.gender === 'female' ? 'F' : 'M'
-                        }${patient.phone === '' ? '' : ` · ${patient.phone}`}`,
-                      )}
+                      label={t('appt.patient.option', {
+                        name: patient.name,
+                        mrn: rtl ? isolateLtr(patient.mrn) : patient.mrn,
+                      })}
+                      description={[
+                        isolateLtr(patient.id),
+                        t('appointments.patient.age', { count: patient.age }),
+                        t(
+                          patient.gender === 'female'
+                            ? 'appointments.patient.femaleShort'
+                            : 'appointments.patient.maleShort',
+                        ),
+                        ...(patient.phone === '' ? [] : [isolateLtr(patient.phone)]),
+                      ].join(' · ')}
                     />
                   ))}
                 </div>
@@ -132,25 +143,24 @@ export function BookingPatientStep({
 
       <section aria-labelledby="booking-doctor-heading">
         <h3 id="booking-doctor-heading" className="text-body font-semibold text-text-primary">
-          Doctor
+          {t('appointmentDetail.doctor')}
         </h3>
         <div className="mt-3 flex items-start gap-3 rounded-surface border border-border bg-surface-sunken p-4">
           <Stethoscope aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-primary" />
           <div className="min-w-0">
             <p className="text-body-sm font-medium text-text-primary">{doctorName}</p>
             <p className="text-caption text-text-secondary">
-              {doctorSpecialty === '' ? 'Your schedule' : `${doctorSpecialty} · your schedule`}
+              {doctorSpecialty === ''
+                ? t('appt.patient.yourSchedule')
+                : t('appt.patient.specialtySchedule', { specialty: doctorSpecialty })}
             </p>
-            <p className="mt-1 text-caption text-text-secondary">
-              Appointments are booked into your own schedule — the server does not offer booking for
-              another doctor.
-            </p>
+            <p className="mt-1 text-caption text-text-secondary">{t('appt.patient.ownSchedule')}</p>
           </div>
         </div>
       </section>
 
       <Select
-        label="Department"
+        label={t('appointments.column.department')}
         required
         value={department}
         onChange={onDepartmentChange}

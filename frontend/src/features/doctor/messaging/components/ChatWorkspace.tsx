@@ -36,7 +36,7 @@ import { useT, type MessageKey } from '@/i18n';
 import { isApiError } from '@/types/api';
 import { copyText } from '@/utils/clipboard';
 import { cn } from '@/utils/cn';
-import { dayDiffFromToday, formatDate } from '@/utils/dates';
+import { dayDiffFromToday, formatDate, localizedRelativeDayLabel } from '@/utils/dates';
 
 import {
   isMessagingRefusal,
@@ -78,9 +78,7 @@ const TYPING_MS = 1_800;
 
 function dayLabel(iso: string): string {
   const diff = dayDiffFromToday(iso);
-  if (diff === 0) return 'Today';
-  if (diff === -1) return 'Yesterday';
-  return formatDate(iso);
+  return diff === 0 || diff === -1 ? localizedRelativeDayLabel(iso) : formatDate(iso);
 }
 
 /**
@@ -336,10 +334,10 @@ export function ChatWorkspace({
   const copyMessage = useCallback(
     (body: string) => {
       void copyText(body)
-        .then(() => toast({ variant: 'success', title: 'Message copied' }))
-        .catch(() => toast({ variant: 'error', title: "Couldn't copy the message" }));
+        .then(() => toast({ variant: 'success', title: t('messaging.thread.copied') }))
+        .catch(() => toast({ variant: 'error', title: t('messaging.thread.copyFailed') }));
     },
-    [toast],
+    [t, toast],
   );
 
   // A held failed copy retries under its own intent's key, as the same
@@ -406,27 +404,29 @@ export function ChatWorkspace({
   const menuEntries: readonly MenuEntry[] = [
     {
       id: 'mark-unread',
-      label: capabilities.markUnread ? 'Mark as unread' : t('messaging.unavailable.markUnread'),
+      label: capabilities.markUnread
+        ? t('notifications.row.markUnread')
+        : t('messaging.unavailable.markUnread'),
       icon: MailOpen,
       disabled: !capabilities.markUnread,
       onSelect: () => update.mutate({ id: conversation.id, patch: { unreadCount: 1 } }),
     },
     {
       id: 'pin',
-      label: conversation.pinned ? 'Unpin conversation' : 'Pin conversation',
+      label: conversation.pinned ? t('messaging.thread.unpin') : t('messaging.thread.pin'),
       icon: conversation.pinned ? PinOff : Pin,
       onSelect: () =>
         update.mutate({ id: conversation.id, patch: { pinned: !conversation.pinned } }),
     },
     {
       id: 'mute',
-      label: conversation.muted ? 'Unmute' : 'Mute',
+      label: conversation.muted ? t('messaging.thread.unmute') : t('messaging.thread.mute'),
       icon: BellOff,
       onSelect: () => update.mutate({ id: conversation.id, patch: { muted: !conversation.muted } }),
     },
     {
       id: 'archive',
-      label: conversation.archived ? 'Restore from archive' : 'Archive',
+      label: conversation.archived ? t('messaging.thread.restore') : t('notifications.row.archive'),
       icon: conversation.archived ? ArchiveRestore : Archive,
       onSelect: () =>
         update.mutate({ id: conversation.id, patch: { archived: !conversation.archived } }),
@@ -435,7 +435,7 @@ export function ChatWorkspace({
     {
       id: 'delete',
       label: capabilities.deleteConversation
-        ? 'Delete conversation'
+        ? t('messaging.thread.delete')
         : t('messaging.unavailable.deleteMenu'),
       icon: Trash2,
       destructive: true,
@@ -445,8 +445,8 @@ export function ChatWorkspace({
   ];
 
   const presenceLine = direct
-    ? `${PRESENCE_META[direct.presence].label} · ${direct.department}`
-    : `${String(conversation.participantIds.length + 1)} participants`;
+    ? `${t(PRESENCE_META[direct.presence].labelKey)} · ${direct.department}`
+    : t('messaging.thread.participants', { count: conversation.participantIds.length + 1 });
 
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -457,7 +457,7 @@ export function ChatWorkspace({
             icon={ArrowLeft}
             size="sm"
             variant="neutral"
-            aria-label="Back to conversations"
+            aria-label={t('messaging.thread.back')}
             onClick={onBack}
           />
         ) : null}
@@ -471,12 +471,18 @@ export function ChatWorkspace({
           <p className="truncate text-body-sm font-semibold text-text-primary">{title}</p>
           <p className="truncate text-caption text-text-tertiary">{presenceLine}</p>
         </div>
-        <Tooltip content={conversation.starred ? 'Unstar' : 'Star'}>
+        <Tooltip
+          content={conversation.starred ? t('messaging.thread.unstar') : t('messaging.thread.star')}
+        >
           <IconButton
             icon={Star}
             size="sm"
             variant="neutral"
-            aria-label={conversation.starred ? 'Unstar conversation' : 'Star conversation'}
+            aria-label={
+              conversation.starred
+                ? t('messaging.thread.unstarLabel')
+                : t('messaging.thread.starLabel')
+            }
             aria-pressed={conversation.starred}
             className={cn(conversation.starred && 'text-warning')}
             onClick={() =>
@@ -484,12 +490,12 @@ export function ChatWorkspace({
             }
           />
         </Tooltip>
-        <Tooltip content="Conversation details">
+        <Tooltip content={t('messaging.thread.details')}>
           <IconButton
             icon={Info}
             size="sm"
             variant="neutral"
-            aria-label="Open conversation details"
+            aria-label={t('messaging.thread.openDetails')}
             onClick={onOpenDetails}
           />
         </Tooltip>
@@ -499,18 +505,18 @@ export function ChatWorkspace({
               icon={EllipsisVertical}
               size="sm"
               variant="neutral"
-              aria-label="Conversation actions"
+              aria-label={t('messaging.thread.actions')}
             />
           }
           entries={menuEntries}
-          menuLabel="Conversation actions"
+          menuLabel={t('messaging.thread.actions')}
         />
       </div>
 
       {/* ── Timeline ───────────────────────────────────────────── */}
       <div
         ref={scrollRef}
-        aria-label={`Messages with ${title}`}
+        aria-label={t('notifications.chat.thread', { name: title })}
         className="min-h-0 flex-1 overflow-y-auto scroll-smooth bg-background pb-4 [overflow-anchor:none] [scrollbar-width:thin]"
       >
         {thread.isPending ? (
@@ -549,7 +555,7 @@ export function ChatWorkspace({
                 }, 450);
               }}
             >
-              Show {hiddenCount} earlier message{hiddenCount === 1 ? '' : 's'}
+              {t('messaging.thread.showEarlier', { count: hiddenCount })}
             </Button>
           </div>
         ) : thread.hasNextPage ? (
@@ -571,7 +577,7 @@ export function ChatWorkspace({
           </div>
         ) : (
           <p className="pt-4 text-center text-caption text-text-disabled">
-            Beginning of the conversation
+            {t('messaging.thread.beginning')}
           </p>
         )}
         {earlierLoading ? (
@@ -611,7 +617,11 @@ export function ChatWorkspace({
           <div className="mt-3 flex items-center gap-2.5 px-4" role="status">
             <Avatar name={direct?.name ?? title} size="xs" decorative />
             <div className="flex items-center gap-1 rounded-surface rounded-bl-surface border border-border bg-surface px-3 py-2.5">
-              <span className="sr-only">{direct?.name ?? 'Participant'} is typing</span>
+              <span className="sr-only">
+                {t('messaging.thread.typing', {
+                  name: direct?.name ?? t('messaging.thread.participant'),
+                })}
+              </span>
               <span
                 aria-hidden="true"
                 className="h-1.5 w-1.5 animate-pulse rounded-pill bg-text-tertiary"
@@ -678,9 +688,9 @@ export function ChatWorkspace({
           remove.mutate(conversation.id);
           onDeleted();
         }}
-        title="Delete this conversation?"
-        description="The thread and its messages are removed from your workspace. This cannot be undone."
-        confirmLabel="Delete conversation"
+        title={t('messaging.thread.deleteTitle')}
+        description={t('messaging.thread.deleteBody')}
+        confirmLabel={t('messaging.thread.delete')}
         tone="destructive"
       />
     </div>
