@@ -7,6 +7,7 @@ import { Alert, EmptyState, ErrorState, Spinner } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import { Button, Chip, Drawer } from '@/components/ui';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 import { formatDate } from '@/utils/dates';
 
@@ -19,7 +20,7 @@ import {
   trendableAnalytes,
   type AnalyteTrend,
 } from '../model/trends';
-import type { LabTest } from '../model/types';
+import { LAB_RESULT_FLAG_META, isCriticalFlag, type LabTest } from '../model/types';
 import { labService } from '../service';
 
 import { AnalyteTrendChart } from './trend/AnalyteTrendChart';
@@ -68,6 +69,7 @@ export function AnalyteTrendDrawer({
   patientName,
   initialAnalyte,
 }: AnalyteTrendDrawerProps) {
+  const t = useT();
   const available = useMemo(
     () => trendableAnalytes(tests, patientId),
     [tests, patientId],
@@ -119,24 +121,25 @@ export function AnalyteTrendDrawer({
       return [...previous, analyte];
     });
 
+  const analytes = trends.map((trend) => trend.analyte).join(', ');
   const onlyOnePoint = trends.length > 0 && trends.every((trend) => trend.points.length < 2);
 
   return (
-    <Drawer open={open} onClose={onClose} title={`Analyte trend — ${patientName}`} size="lg">
+    <Drawer open={open} onClose={onClose} title={t('labs.trend.title', { patient: patientName })} size="lg">
       <Stack gap={5}>
         {available.length === 0 ? (
           <EmptyState
             icon={BarChart3}
             tone="info"
-            title="No numeric results to trend"
-            description={`${patientName} has no released numeric analytes yet, so there is nothing to plot over time.`}
+            title={t('labs.trend.none.title')}
+            description={t('labs.trend.none.body', { patient: patientName })}
           />
         ) : (
           <>
             <div>
-              <p className="text-body-sm font-medium text-text-primary">Analytes</p>
+              <p className="text-body-sm font-medium text-text-primary">{t('labs.field.analytes')}</p>
               <p className="text-caption text-text-tertiary">
-                Overlay up to {MAX_TREND_SERIES}. Each carries its own colour in the chart.
+                {t('labs.trend.overlay', { max: MAX_TREND_SERIES })}
               </p>
               <div className="mt-2 flex flex-wrap gap-2">
                 {available.map((entry) => {
@@ -155,24 +158,24 @@ export function AnalyteTrendDrawer({
             </div>
 
             {selected.length === 0 ? (
-              <Alert variant="info" title="Choose an analyte">
-                Pick one above to plot its history for this patient.
+              <Alert variant="info" title={t('labs.trend.choose.title')}>
+                {t('labs.trend.choose.body')}
               </Alert>
             ) : trendsQuery.isPending ? (
               <div className="flex items-center justify-center gap-3 py-10 text-body-sm text-text-secondary">
                 <Spinner />
-                Loading this patient&apos;s results…
+                {t('labs.trend.loading')}
               </div>
             ) : trendsQuery.isError ? (
               <ErrorState
-                title="Couldn't load this trend"
-                description="The results could not be read. Nothing is plotted rather than a partial history."
+                title={t('labs.trend.loadError.title')}
+                description={t('labs.trend.loadError.body')}
                 error={trendsQuery.error}
                 onRetry={() => void trendsQuery.refetch()}
               />
             ) : trends.length === 0 ? (
-              <Alert variant="info" title="Nothing to plot">
-                {`No released numeric result for ${unplotted.join(', ')}.`}
+              <Alert variant="info" title={t('labs.trend.nothing.title')}>
+                {t('labs.trend.nothing.body', { analytes: unplotted.join(', ') })}
               </Alert>
             ) : (
               <>
@@ -202,28 +205,25 @@ export function AnalyteTrendDrawer({
                     onClick={() => setAsTable((previous) => !previous)}
                     aria-pressed={asTable}
                   >
-                    {asTable ? 'View as chart' : 'View as table'}
+                    {t(asTable ? 'labs.trend.viewChart' : 'labs.trend.viewTable')}
                   </Button>
                 </div>
 
                 {band === null ? (
                   <p className="text-caption text-text-tertiary">
-                    {trends.length > 1
-                      ? 'The reference band is hidden: the selected analytes do not share one reference range, and a single shaded band would belong to only one of them.'
-                      : 'This analyte has no numeric reference range, so no band is drawn.'}
+                    {t(trends.length > 1 ? 'labs.trend.bandMixed' : 'labs.trend.bandNone')}
                   </p>
                 ) : null}
 
                 {unplotted.length > 0 ? (
                   <p className="text-caption text-text-tertiary">
-                    {`No released numeric result for ${unplotted.join(', ')}, so it is not plotted.`}
+                    {t('labs.trend.unplotted', { analytes: unplotted.join(', ') })}
                   </p>
                 ) : null}
 
                 {onlyOnePoint ? (
-                  <Alert variant="info" title="Only one result so far">
-                    A single point is plotted without a line — there is no trajectory to draw
-                    until this patient has a second result for it.
+                  <Alert variant="info" title={t('labs.trend.single.title')}>
+                    {t('labs.trend.single.body')}
                   </Alert>
                 ) : null}
 
@@ -231,13 +231,12 @@ export function AnalyteTrendDrawer({
                   <div className="overflow-x-auto">
                     <table className="w-full min-w-[28rem] border-collapse text-body-sm">
                       <caption className="sr-only">
-                        {trends.map((trend) => trend.analyte).join(', ')} over time for{' '}
-                        {patientName}
+                        {t('labs.trend.tableCaption', { analytes, patient: patientName })}
                       </caption>
                       <thead>
                         <tr className="border-b border-border text-caption font-semibold uppercase tracking-wider text-text-tertiary">
                           <th scope="col" className="py-2 pe-4 text-start">
-                            Date
+                            {t('labs.field.date')}
                           </th>
                           {trends.map((trend) => (
                             <th key={trend.analyte} scope="col" className="py-2 pe-4 text-start">
@@ -246,7 +245,7 @@ export function AnalyteTrendDrawer({
                             </th>
                           ))}
                           <th scope="col" className="py-2 text-start">
-                            Lab ID
+                            {t('labs.field.labId')}
                           </th>
                         </tr>
                       </thead>
@@ -266,14 +265,10 @@ export function AnalyteTrendDrawer({
                                 ) : (
                                   <span className="flex items-center gap-2">
                                     {cell.value}
-                                    {cell.flagLabel !== null && cell.flagLabel !== 'Normal' ? (
+                                    {cell.flag !== null && cell.flag !== 'normal' ? (
                                       <StatusBadge
-                                        status={
-                                          cell.flagLabel.startsWith('Critical')
-                                            ? 'critical'
-                                            : 'expiring'
-                                        }
-                                        label={cell.flagLabel}
+                                        status={isCriticalFlag(cell.flag) ? 'critical' : 'expiring'}
+                                        label={t(LAB_RESULT_FLAG_META[cell.flag].labelKey)}
                                       />
                                     ) : null}
                                   </span>
@@ -290,16 +285,16 @@ export function AnalyteTrendDrawer({
                   <AnalyteTrendChart
                     trends={trends}
                     band={band}
-                    ariaLabel={`${trends
-                      .map((trend) => trend.analyte)
-                      .join(', ')} over time for ${patientName}. Switch to the table view for the values.`}
+                    ariaLabel={t('labs.trend.chartLabel', { analytes, patient: patientName })}
                   />
                 )}
 
                 <p className="text-caption text-text-tertiary">
-                  {labService.capabilities.transmits
-                    ? "Points are this patient's released results from completed orders, as the laboratory service reports them."
-                    : "Points come from this patient's released results in this demo dataset. No laboratory system is connected."}
+                  {t(
+                    labService.capabilities.transmits
+                      ? 'labs.trend.sourceLive'
+                      : 'labs.trend.sourceDemo',
+                  )}
                 </p>
               </>
             )}

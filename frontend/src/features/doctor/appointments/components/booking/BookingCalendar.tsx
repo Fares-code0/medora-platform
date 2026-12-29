@@ -3,11 +3,11 @@ import { useState } from 'react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 import { IconButton } from '@/components/ui';
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import type { WeeklyAvailability } from '../../model/availability';
-import { dateKeyAsUtcNoon, dateState, type DateState } from '../../model/booking';
+import { dateKeyAsUtcNoon, dateState } from '../../model/booking';
 import { addMonths, monthGrid, type DateKey } from '../../model/calendar';
 
 /**
@@ -28,14 +28,6 @@ export interface BookingCalendarProps {
   readonly error?: string | undefined;
 }
 
-const WEEKDAY_HEADERS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'] as const;
-
-const STATE_SUFFIX: Readonly<Record<DateState, string>> = {
-  open: 'working day',
-  closed: 'not a working day',
-  past: 'in the past',
-};
-
 function firstOfMonth(date: DateKey): DateKey {
   return `${date.slice(0, 7)}-01`;
 }
@@ -47,6 +39,7 @@ export function BookingCalendar({
   today,
   error,
 }: BookingCalendarProps) {
+  const t = useT();
   const [month, setMonth] = useState<DateKey>(() => firstOfMonth(selected ?? today));
   const atFirstMonth = month <= firstOfMonth(today);
   const errorId = 'booking-date-error';
@@ -61,7 +54,7 @@ export function BookingCalendar({
       <div className="flex items-center justify-between gap-2">
         <IconButton
           icon={ChevronLeft}
-          aria-label="Previous month"
+          aria-label={t('appt.calendar.previousMonth')}
           variant="ghost"
           size="sm"
           disabled={atFirstMonth}
@@ -76,7 +69,7 @@ export function BookingCalendar({
         </p>
         <IconButton
           icon={ChevronRight}
-          aria-label="Next month"
+          aria-label={t('appt.calendar.nextMonth')}
           variant="ghost"
           size="sm"
           onClick={() => setMonth((current) => addMonths(current, 1))}
@@ -85,17 +78,17 @@ export function BookingCalendar({
 
       <div
         role="group"
-        aria-label="Appointment date"
+        aria-label={t('appt.calendar.label')}
         aria-describedby={error === undefined ? undefined : errorId}
         className="mt-3"
       >
         <div className="grid grid-cols-7 gap-1" aria-hidden="true">
-          {WEEKDAY_HEADERS.map((weekday) => (
+          {(monthGrid(month)[0] ?? []).map((day) => (
             <span
-              key={weekday}
+              key={day.key}
               className="py-1 text-center text-caption font-medium text-text-tertiary"
             >
-              {weekday}
+              {formatDateWith(dateKeyAsUtcNoon(day.key), { weekday: 'short', timeZone: 'UTC' })}
             </span>
           ))}
         </div>
@@ -106,7 +99,7 @@ export function BookingCalendar({
               const state = dateState(cell.key, availability, today);
               const isSelected = cell.key === selected;
               const isToday = cell.key === today;
-              const label = formatDateWith(dateKeyAsUtcNoon(cell.key), {
+              const dateLabel = formatDateWith(dateKeyAsUtcNoon(cell.key), {
                 weekday: 'long',
                 day: 'numeric',
                 month: 'long',
@@ -119,7 +112,9 @@ export function BookingCalendar({
                   type="button"
                   disabled={state !== 'open'}
                   aria-pressed={isSelected}
-                  aria-label={`${label}${isToday ? ', today' : ''} — ${STATE_SUFFIX[state]}`}
+                  aria-label={t(`appt.calendar.${isToday ? 'today' : 'day'}.${state}`, {
+                    date: dateLabel,
+                  })}
                   onClick={() => onSelect(cell.key)}
                   className={cn(
                     'relative flex h-10 items-center justify-center rounded-control text-body-sm tabular-nums',
@@ -141,9 +136,7 @@ export function BookingCalendar({
         ))}
       </div>
 
-      <p className="mt-3 text-caption text-text-secondary">
-        Struck-through dates are days you do not work. Earlier dates cannot be booked.
-      </p>
+      <p className="mt-3 text-caption text-text-secondary">{t('appt.calendar.hint')}</p>
 
       {error === undefined ? null : (
         <p id={errorId} className="mt-2 text-body-sm text-error" role="alert">

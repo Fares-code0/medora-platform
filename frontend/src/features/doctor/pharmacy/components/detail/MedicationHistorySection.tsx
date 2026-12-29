@@ -1,3 +1,4 @@
+import { useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import type { Prescription } from '../../model/types';
@@ -10,12 +11,13 @@ import { EmptySectionNote, PharmacySectionCard } from './PharmacySectionCard';
  * the lifecycle timeline of the current prescription.
  */
 export function MedicationHistorySection({ prescription }: { prescription: Prescription }) {
+  const t = useT();
   const entries = [...prescription.history].sort((a, b) => b.date.localeCompare(a.date));
 
   return (
-    <PharmacySectionCard title="Medication history">
+    <PharmacySectionCard title={t('pharmacy.detail.historyTitle')}>
       {entries.length === 0 ? (
-        <EmptySectionNote>No prior history is recorded for this medication.</EmptySectionNote>
+        <EmptySectionNote>{t('pharmacy.detail.historyEmpty')}</EmptySectionNote>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {entries.map((entry) => (

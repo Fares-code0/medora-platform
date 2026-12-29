@@ -4,9 +4,10 @@ import { ErrorState, Skeleton } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Radio, RadioGroup, SearchInput } from '@/components/ui';
 import { usePatientDirectoryQuery, type Patient } from '@/features/shared-domain/patient-identity';
-import { isolateLtr } from '@/i18n';
+import { isolate, useT } from '@/i18n';
 
 import { toRecordPatientSnapshot } from '../../model/authoring';
+import { inline } from '../../model/localize';
 import type { RecordPatientSnapshot } from '../../model/types';
 
 /**
@@ -31,6 +32,7 @@ export function RecordPatientStep({
   onSelect,
   showIssues,
 }: RecordPatientStepProps) {
+  const t = useT();
   const [query, setQuery] = useState('');
   const directory = usePatientDirectoryQuery();
   const patients = directory.data ?? NO_PATIENTS;
@@ -48,7 +50,7 @@ export function RecordPatientStep({
 
   if (directory.isPending) {
     return (
-      <Stack gap={3} aria-busy="true" aria-label="Loading patients">
+      <Stack gap={3} aria-busy="true" aria-label={t('records.new.patient.loading')}>
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
@@ -59,7 +61,7 @@ export function RecordPatientStep({
   if (directory.isError) {
     return (
       <ErrorState
-        title="Couldn't load your patients"
+        title={t('records.new.patient.failed')}
         error={directory.error}
         onRetry={() => void directory.refetch()}
       />
@@ -69,16 +71,16 @@ export function RecordPatientStep({
   return (
     <Stack gap={4}>
       <SearchInput
-        label="Find a patient"
-        placeholder="Search by name or MRN…"
+        label={t('records.new.patient.find')}
+        placeholder={t('records.new.patient.placeholder')}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onClear={() => setQuery('')}
-        helperText={`${String(matches.length)} of ${String(patients.length)} patients`}
+        helperText={t('records.new.patient.count', { shown: matches.length, total: patients.length })}
       />
 
       <RadioGroup
-        label="Patient"
+        label={t('appointments.column.patient')}
         name="record-patient"
         required
         value={selectedPatientId}
@@ -88,7 +90,7 @@ export function RecordPatientStep({
         }}
         error={
           showIssues && selectedPatientId === null
-            ? 'Choose the patient this encounter is for.'
+            ? t('records.new.patient.required')
             : undefined
         }
       >
@@ -96,13 +98,25 @@ export function RecordPatientStep({
           <Radio
             key={patient.id}
             value={patient.id}
-            label={`${patient.name} — MRN ${patient.mrn}`}
-            description={isolateLtr(
-              `${String(patient.age)} · ${patient.gender === 'female' ? 'F' : 'M'} · ${
+            label={t('records.new.patient.option', {
+              name: inline(patient.name),
+              mrn: inline(patient.mrn),
+            })}
+            // First-strong: the line runs in the direction of its own words.
+            description={isolate(
+              [
+                String(patient.age),
+                t(
+                  patient.gender === 'female'
+                    ? 'appointments.patient.femaleShort'
+                    : 'appointments.patient.maleShort',
+                ),
                 patient.allergies.length === 0
-                  ? 'No recorded allergies'
-                  : `Allergies: ${patient.allergies.join(', ')}`
-              }`,
+                  ? t('records.new.patient.noAllergies')
+                  : t('records.detail.allergies', {
+                      list: patient.allergies.map(inline).join(t('records.separator.comma')),
+                    }),
+              ].join(' · '),
             )}
           />
         ))}

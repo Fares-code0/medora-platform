@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { Dropdown, IconButton, Tooltip, type MenuEntry } from '@/components/ui';
 import type { Patient } from '@/features/shared-domain/patient-identity';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 
 /**
@@ -28,6 +29,7 @@ import { routes } from '@/routes';
  * no patient at all.
  */
 export function PatientRowActions({ patient }: { patient: Patient }) {
+  const t = useT();
   const navigate = useNavigate();
   const sendMessage = () => navigate(routes.doctor.composeMessage({ patientId: patient.id }));
   const schedule = () => navigate(routes.doctor.bookAppointment({ patientId: patient.id }));
@@ -35,38 +37,38 @@ export function PatientRowActions({ patient }: { patient: Patient }) {
   const entries: readonly MenuEntry[] = [
     {
       id: 'profile',
-      label: 'View profile',
+      label: t('patients.row.viewProfile'),
       icon: UserRound,
       onSelect: () => navigate(routes.doctor.patient(patient.id)),
     },
     {
       id: 'record',
-      label: 'Open medical record',
+      label: t('patients.row.openRecord'),
       icon: FileText,
       onSelect: () => navigate(`${routes.doctor.medicalRecords}?patient=${patient.id}`),
     },
     {
       id: 'labs',
-      label: 'View lab results',
+      label: t('patients.row.viewLabs'),
       icon: FlaskConical,
       onSelect: () => navigate(`${routes.doctor.labs}?patient=${patient.id}`),
     },
     {
       id: 'prescriptions',
-      label: 'View prescriptions',
+      label: t('patients.row.viewPrescriptions'),
       icon: Pill,
       onSelect: () => navigate(`${routes.doctor.pharmacy}?patient=${patient.id}`),
     },
     { type: 'separator', id: 'sep-contact' },
     {
       id: 'message',
-      label: 'Send message',
+      label: t('appointmentDetail.sendMessage'),
       icon: MessageSquare,
       onSelect: sendMessage,
     },
     {
       id: 'schedule',
-      label: 'Schedule appointment',
+      label: t('patients.row.schedule'),
       icon: CalendarPlus,
       onSelect: schedule,
     },
@@ -78,31 +80,31 @@ export function PatientRowActions({ patient }: { patient: Patient }) {
       className="flex flex-wrap items-center justify-end gap-1 md:flex-nowrap"
       onClick={(event) => event.stopPropagation()}
     >
-      <Tooltip content="Send message">
+      <Tooltip content={t('appointmentDetail.sendMessage')}>
         <IconButton
           icon={MessageSquare}
           size="sm"
-          aria-label={`Send message to ${patient.name}`}
+          aria-label={t('patients.row.messageTo', { name: patient.name })}
           onClick={sendMessage}
         />
       </Tooltip>
-      <Tooltip content="Schedule appointment">
+      <Tooltip content={t('patients.row.schedule')}>
         <IconButton
           icon={CalendarPlus}
           size="sm"
-          aria-label={`Schedule appointment for ${patient.name}`}
+          aria-label={t('patients.row.scheduleFor', { name: patient.name })}
           onClick={schedule}
         />
       </Tooltip>
       <Dropdown
         align="end"
-        menuLabel={`Actions for ${patient.name}`}
+        menuLabel={t('appointments.row.actionsFor', { reference: patient.name })}
         entries={entries}
         trigger={
           <IconButton
             icon={EllipsisVertical}
             size="sm"
-            aria-label={`More actions for ${patient.name}`}
+            aria-label={t('appointments.row.moreActionsFor', { reference: patient.name })}
           />
         }
       />

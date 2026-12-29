@@ -8,6 +8,8 @@ import { cn } from '@/utils/cn';
 
 import {
   OFFERED_SETTINGS_PANELS,
+  settingsGroupLabel,
+  settingsPanelLabel,
   SETTINGS_PANEL_GROUPS,
   isAdminSettingsPanel,
   type AdminSettingsDocument,
@@ -75,30 +77,30 @@ export function AdminSettingsSection() {
       icon={meta.icon}
       tone="primary"
       backHref={routes.admin.root}
-      backLabel="Back to Overview"
+      backLabel={t('settings.shell.back')}
       navigation={
         <>
           {/* Mobile / tablet: a single select */}
           <div className="lg:hidden">
             <Select
-              aria-label="Settings panel"
+              aria-label={t('adminx.settings.panel')}
               value={active}
               onChange={(next) => navigate(panelPath(next as AdminSettingsPanelId))}
               options={OFFERED_SETTINGS_PANELS.map((item) => ({
                 value: item.id,
-                label: item.label,
-                group: item.group,
+                label: settingsPanelLabel(item, t),
+                group: settingsGroupLabel(item.group, t),
               }))}
             />
           </div>
 
           {/* Desktop: the grouped rail (the layout keeps its column sticky) */}
-          <nav aria-label="Settings panels" className="hidden lg:block">
+          <nav aria-label={t('adminx.settings.panels')} className="hidden lg:block">
             <div className="flex flex-col gap-4">
               {OFFERED_GROUPS.map((group) => (
                 <div key={group}>
                   <div className="px-3 pb-1.5">
-                    <Overline>{group}</Overline>
+                    <Overline>{settingsGroupLabel(group, t)}</Overline>
                   </div>
                   <ul className="flex flex-col gap-0.5">
                     {OFFERED_SETTINGS_PANELS.filter((item) => item.group === group).map((item) => (
@@ -118,7 +120,7 @@ export function AdminSettingsSection() {
                             className="h-4 w-4 shrink-0"
                             strokeWidth={1.75}
                           />
-                          {item.label}
+                          {settingsPanelLabel(item, t)}
                         </NavLink>
                       </li>
                     ))}

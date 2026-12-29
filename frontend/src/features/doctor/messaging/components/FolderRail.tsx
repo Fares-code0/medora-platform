@@ -11,10 +11,11 @@ import {
 
 import { Avatar, Button } from '@/components/ui';
 import type { Contact } from '@/features/shared-domain/conversations';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import {
-  FOLDER_LABELS,
+  FOLDER_LABEL_KEYS,
   MESSAGING_FOLDERS,
   PRESENCE_META,
   type MessagingFolder,
@@ -53,6 +54,7 @@ export function FolderRail({
   onNewMessage,
   onOpenContact,
 }: FolderRailProps) {
+  const t = useT();
   const favorites = contacts.filter((contact) => contact.favorite);
   const others = contacts.filter((contact) => !contact.favorite);
 
@@ -76,7 +78,7 @@ export function FolderRail({
         </span>
       </span>
       <span
-        aria-label={PRESENCE_META[contact.presence].label}
+        aria-label={t(PRESENCE_META[contact.presence].labelKey)}
         className={cn(
           'h-1.5 w-1.5 shrink-0 rounded-pill',
           PRESENCE_META[contact.presence].dotClass,
@@ -86,12 +88,19 @@ export function FolderRail({
   );
 
   return (
-    <nav aria-label="Messaging folders" className="flex h-full min-h-0 flex-col gap-3 p-2.5">
+    <nav
+      aria-label={t('messaging.rail.label')}
+      className="flex h-full min-h-0 flex-col gap-3 p-2.5"
+    >
       <Button size="sm" fullWidth leadingIcon={SquarePen} onClick={onNewMessage}>
-        New message
+        {t('route.newMessage')}
       </Button>
 
-      <div className="flex flex-col gap-0.5" role="tablist" aria-label="Folders">
+      <div
+        className="flex flex-col gap-0.5"
+        role="tablist"
+        aria-label={t('messaging.rail.folders')}
+      >
         {MESSAGING_FOLDERS.map((entry) => {
           const Icon = FOLDER_ICONS[entry];
           const active = entry === folder;
@@ -111,7 +120,7 @@ export function FolderRail({
               )}
             >
               <Icon aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-              <span className="flex-1 truncate text-start">{FOLDER_LABELS[entry]}</span>
+              <span className="flex-1 truncate text-start">{t(FOLDER_LABEL_KEYS[entry])}</span>
               {count > 0 ? (
                 <span
                   className={cn(
@@ -131,13 +140,13 @@ export function FolderRail({
         {favorites.length > 0 ? (
           <>
             <p className="px-2 pb-1 pt-2 text-caption font-semibold uppercase tracking-wider text-text-tertiary">
-              Favorites
+              {t('messaging.rail.favorites')}
             </p>
             {favorites.map(contactRow)}
           </>
         ) : null}
         <p className="px-2 pb-1 pt-2 text-caption font-semibold uppercase tracking-wider text-text-tertiary">
-          Contacts
+          {t('messaging.rail.contacts')}
         </p>
         {others.map(contactRow)}
       </div>

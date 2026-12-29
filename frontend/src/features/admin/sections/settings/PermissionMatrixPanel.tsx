@@ -8,7 +8,7 @@ import { useAuth, useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Badge, Button, ConfirmationDialog, Modal, Switch, Tooltip } from '@/components/ui';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard';
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, useT, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 import { cn } from '@/utils/cn';
 
@@ -28,9 +28,10 @@ import {
   lockOf,
   orphanedCapabilities,
   PERMISSION_CAPABILITIES,
+  PERMISSION_GROUP_LABEL_KEY,
   PERMISSION_GROUPS,
   PLATFORM_ROLES,
-  PLATFORM_ROLE_LABEL,
+  PLATFORM_ROLE_LABEL_KEY,
   previewAffectedByCounts,
   setCapability,
   type CapabilityMeta,
@@ -79,6 +80,17 @@ function formatStamp(iso: string): string {
   });
 }
 
+/** The seeded matrix's author, which no person is; a real editor's name is data. */
+const BASELINE_AUTHOR = 'Platform baseline';
+
+function editorName(t: TranslateFn, updatedBy: string): string {
+  return updatedBy === BASELINE_AUTHOR ? t('adminx.matrix.baseline') : updatedBy;
+}
+
+function capabilityList(t: TranslateFn, capabilities: readonly CapabilityMeta[]): string {
+  return capabilities.map((capability) => t(capability.labelKey)).join(t('adminx.list.separator'));
+}
+
 /**
  * The panel frame and its two reads: the matrix with its revision, and the
  * active accounts per role that a change would reach. Both come through the
@@ -86,7 +98,8 @@ function formatStamp(iso: string): string {
  * build, the demo settings store otherwise (FE-10.10).
  */
 export function PermissionMatrixPanel() {
-  const info = panelMeta();
+  const t = useT();
+  const { icon } = panelMeta();
   const matrix = usePermissionMatrix();
   const counts = useRoleCounts();
 
@@ -101,7 +114,7 @@ export function PermissionMatrixPanel() {
   }
 
   return (
-    <Panel title={info.label} description={info.description} icon={info.icon}>
+    <Panel title={t('adminx.matrix.title')} description={t('adminx.matrix.body')} icon={icon}>
       <AsyncSection
         isLoading={matrix.isLoading || counts.isLoading}
         isError={matrix.isError || counts.isError}
@@ -127,7 +140,8 @@ function PermissionMatrixEditor({
   /** Re-reads the stored matrix once the editor has rebased on theirs. */
   onConflictResolved: () => void;
 }) {
-  const info = panelMeta();
+  const t = useT();
+  const { icon } = panelMeta();
   const { user } = useAuth();
   const { toast } = useToast();
   const save = useSavePermissionsMutation();
@@ -195,8 +209,11 @@ function PermissionMatrixEditor({
           const reached = preview.data?.users ?? affected.users;
           toast({
             variant: 'success',
-            title: 'Permissions updated',
-            description: `${String(applied)} ${applied === 1 ? 'change' : 'changes'} applied to ${String(reached)} ${reached === 1 ? 'account' : 'accounts'}.`,
+            title: t('adminx.matrix.updated'),
+            description: t('adminx.matrix.updatedBody', {
+              changes: t('adminx.count.changes', { count: applied }),
+              accounts: t('adminx.count.accounts', { count: reached }),
+            }),
           });
         },
         (error: unknown) => {
@@ -210,9 +227,9 @@ function PermissionMatrixEditor({
           setSaveError(
             writeOutcomeUnknown(error)
               ? adminRefusal(error)
-              : `${adminRefusal(error)} Nothing was changed.`,
+              : t('adminx.matrix.refusedUnchanged', { reason: adminRefusal(error) }),
           );
-          toast({ variant: 'error', title: 'Could not save permissions' });
+          toast({ variant: 'error', title: t('adminx.matrix.couldNotSave') });
         },
       );
   };
@@ -220,8 +237,8 @@ function PermissionMatrixEditor({
   const resetDefaults = () => {
     setConfirmReset(false);
     reset.mutateAsync(user?.name ?? 'Administrator').then(
-      () => toast({ variant: 'success', title: 'Permission matrix reset to defaults' }),
-      () => toast({ variant: 'error', title: 'Could not reset the matrix' }),
+      () => toast({ variant: 'success', title: t('adminx.matrix.resetDone') }),
+      () => toast({ variant: 'error', title: t('adminx.matrix.resetFailed') }),
     );
   };
 
@@ -251,9 +268,9 @@ function PermissionMatrixEditor({
       .then(
         () => {
           setConflict(null);
-          toast({ variant: 'success', title: 'Your changes were applied over theirs' });
+          toast({ variant: 'success', title: t('adminx.matrix.appliedOver') });
         },
-        () => toast({ variant: 'error', title: 'Could not apply your changes' }),
+        () => toast({ variant: 'error', title: t('adminx.matrix.applyFailed') }),
       );
   };
 
@@ -261,9 +278,9 @@ function PermissionMatrixEditor({
 
   return (
     <Panel
-      title={info.label}
-      description={info.description}
-      icon={info.icon}
+      title={t('adminx.matrix.title')}
+      description={t('adminx.matrix.body')}
+      icon={icon}
       action={
         // No reset route on the live API (FE-10.10): offered only where it
         // would do something.
@@ -275,7 +292,7 @@ function PermissionMatrixEditor({
             loading={reset.isPending}
             onClick={() => setConfirmReset(true)}
           >
-            Reset defaults
+            {t('adminx.form.resetDefaults')}
           </Button>
         ) : undefined
       }
@@ -283,8 +300,11 @@ function PermissionMatrixEditor({
       <div className="flex flex-col gap-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <p className="text-caption text-text-tertiary">
-            Revision {persisted.revision} · updated {formatStamp(persisted.updatedAt)} by{' '}
-            {persisted.updatedBy}
+            {t('adminx.matrix.revision', {
+              revision: persisted.revision,
+              date: formatStamp(persisted.updatedAt),
+              name: editorName(t, persisted.updatedBy),
+            })}
           </p>
           <Legend />
         </div>
@@ -294,20 +314,19 @@ function PermissionMatrixEditor({
         {/* Announced rather than only shown — the save bar is visual. */}
         <p aria-live="polite" className="sr-only">
           {dirty
-            ? `${String(changes.length)} unsaved permission ${changes.length === 1 ? 'change' : 'changes'}.`
-            : 'No unsaved permission changes.'}
+            ? t('adminx.matrix.unsavedLive', { count: changes.length })
+            : t('adminx.matrix.noUnsaved')}
         </p>
 
         {saveError ? (
-          <Alert variant="error" title="Save failed">
+          <Alert variant="error" title={t('adminx.matrix.saveFailed')}>
             {saveError}
           </Alert>
         ) : null}
 
         {orphans.length > 0 ? (
-          <Alert variant="warning" title="No role would hold these capabilities">
-            {orphans.map((capability) => capability.label).join(', ')}. Grant each to at least one
-            role before saving — otherwise nobody on the platform can reach the feature.
+          <Alert variant="warning" title={t('adminx.matrix.orphanTitle')}>
+            {t('adminx.matrix.orphanBody', { list: capabilityList(t, orphans) })}
           </Alert>
         ) : null}
 
@@ -325,8 +344,8 @@ function PermissionMatrixEditor({
           <div className="sticky bottom-0 z-sticky -mx-1 flex flex-wrap items-center justify-between gap-3 rounded-surface border border-border bg-surface-overlay px-4 py-3 shadow-modal">
             <p className="flex items-center gap-2 text-body-sm font-medium text-text-secondary">
               <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-pill bg-warning" />
-              {changes.length} unsaved {changes.length === 1 ? 'change' : 'changes'} ·{' '}
-              {affected.users} {affected.users === 1 ? 'account' : 'accounts'} affected
+              {t('adminx.matrix.unsaved', { count: changes.length })} ·{' '}
+              {t('adminx.matrix.accountsAffected', { count: affected.users })}
             </p>
             <div className="flex items-center gap-2">
               <Button
@@ -335,10 +354,10 @@ function PermissionMatrixEditor({
                 leadingIcon={Undo2}
                 onClick={() => setConfirmDiscard(true)}
               >
-                Discard
+                {t('adminx.matrix.discard')}
               </Button>
               <Button size="sm" disabled={orphans.length > 0} onClick={() => setReview(true)}>
-                Review &amp; save
+                {t('adminx.matrix.review')}
               </Button>
             </div>
           </div>
@@ -370,28 +389,28 @@ function PermissionMatrixEditor({
         open={confirmDiscard}
         onClose={() => setConfirmDiscard(false)}
         onConfirm={discard}
-        title={`Discard ${String(changes.length)} unsaved ${changes.length === 1 ? 'change' : 'changes'}?`}
-        description="The matrix returns to its last saved state. This cannot be undone."
-        confirmLabel="Discard changes"
+        title={t('adminx.matrix.discardTitle', { count: changes.length })}
+        description={t('adminx.matrix.discardBody')}
+        confirmLabel={t('adminx.matrix.discardConfirm')}
       />
 
       <ConfirmationDialog
         open={confirmReset}
         onClose={() => setConfirmReset(false)}
         onConfirm={resetDefaults}
-        title="Reset the permission matrix to defaults?"
-        description="Every role returns to its baseline capability set. Accounts keep their roles; only what those roles can do changes."
-        confirmLabel="Reset matrix"
+        title={t('adminx.matrix.resetTitle')}
+        description={t('adminx.matrix.resetBody')}
+        confirmLabel={t('adminx.matrix.resetConfirm')}
       />
 
       <ConfirmationDialog
         open={blocked}
         onClose={() => blocker.reset?.()}
         onConfirm={() => blocker.proceed?.()}
-        title="Leave with unsaved permission changes?"
-        description={`${String(changes.length)} ${changes.length === 1 ? 'change is' : 'changes are'} not saved. Leaving this panel discards them.`}
-        confirmLabel="Leave and discard"
-        cancelLabel="Stay on this page"
+        title={t('adminx.matrix.leaveTitle')}
+        description={t('adminx.matrix.leaveBody', { count: changes.length })}
+        confirmLabel={t('adminx.matrix.leaveConfirm')}
+        cancelLabel={t('adminx.matrix.stay')}
       />
     </Panel>
   );
@@ -400,6 +419,7 @@ function PermissionMatrixEditor({
 /* ── Legend ───────────────────────────────────────────────────── */
 
 function Legend() {
+  const t = useT();
   return (
     <ul className="flex flex-wrap items-center gap-4 text-caption text-text-tertiary">
       <li className="flex items-center gap-1.5">
@@ -407,15 +427,15 @@ function Legend() {
           aria-hidden="true"
           className="h-2.5 w-2.5 rounded-control bg-warning-subtle ring-1 ring-warning"
         />
-        Changed, not saved
+        {t('adminx.matrix.legend.changed')}
       </li>
       <li className="flex items-center gap-1.5">
         <Lock aria-hidden="true" className="h-3 w-3" strokeWidth={2} />
-        Fixed by policy
+        {t('adminx.matrix.legend.fixed')}
       </li>
       <li className="flex items-center gap-1.5">
         <ShieldAlert aria-hidden="true" className="h-3 w-3 text-error" strokeWidth={2} />
-        Touches patient data
+        {t('adminx.matrix.legend.phi')}
       </li>
     </ul>
   );
@@ -432,18 +452,22 @@ interface CellProps {
 }
 
 function MatrixSwitch({ capability, role, checked, changed, onToggle }: CellProps) {
+  const t = useT();
   const lock = lockOf(capability.id, role);
-  const roleLabel = PLATFORM_ROLE_LABEL[role];
+  const names = { capability: t(capability.labelKey), role: t(PLATFORM_ROLE_LABEL_KEY[role]) };
 
   if (lock) {
     return (
-      <Tooltip content={lock.reason}>
+      <Tooltip content={t(lock.reasonKey)}>
         <span className="inline-flex items-center gap-1.5">
           <Switch
             checked={lock.value}
             disabled
             onCheckedChange={() => undefined}
-            aria-label={`${capability.label} for ${roleLabel} — locked ${lock.value ? 'on' : 'off'}. ${lock.reason}`}
+            aria-label={t(lock.value ? 'adminx.matrix.cellLockedOn' : 'adminx.matrix.cellLockedOff', {
+              ...names,
+              reason: t(lock.reasonKey),
+            })}
           />
           <Lock aria-hidden="true" className="h-3 w-3 text-text-tertiary" strokeWidth={2} />
         </span>
@@ -461,7 +485,14 @@ function MatrixSwitch({ capability, role, checked, changed, onToggle }: CellProp
       <Switch
         checked={checked}
         onCheckedChange={(next) => onToggle(role, capability, next)}
-        aria-label={`${capability.label} for ${roleLabel}${changed ? ` — changed to ${checked ? 'allowed' : 'not allowed'}, unsaved` : ''}`}
+        aria-label={t(
+          !changed
+            ? 'adminx.matrix.cell'
+            : checked
+              ? 'adminx.matrix.cellAllowed'
+              : 'adminx.matrix.cellNotAllowed',
+          names,
+        )}
       />
     </span>
   );
@@ -476,9 +507,10 @@ function MatrixSwitch({ capability, role, checked, changed, onToggle }: CellProp
  * One link per role at every width; the column headers keep their plain count.
  */
 function RoleMembers({ activeByRole }: { activeByRole: Readonly<Record<PlatformRole, number>> }) {
+  const t = useT();
   return (
-    <nav aria-label="Accounts by role" className="flex flex-wrap items-center gap-x-4 gap-y-1">
-      <Overline>Accounts by role</Overline>
+    <nav aria-label={t('adminx.matrix.accountsByRole')} className="flex flex-wrap items-center gap-x-4 gap-y-1">
+      <Overline>{t('adminx.matrix.accountsByRole')}</Overline>
       <ul className="flex flex-wrap gap-x-4 gap-y-1">
         {ROLE_COLUMNS.map((role) => (
           <li key={role}>
@@ -486,7 +518,8 @@ function RoleMembers({ activeByRole }: { activeByRole: Readonly<Record<PlatformR
               to={`${routes.admin.settings('users')}?role=${role}`}
               className="touch-target inline-flex min-h-6 items-center rounded-control text-body-sm font-medium text-primary [--touch-y:10px] underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
             >
-              {PLATFORM_ROLE_LABEL[role]} · {activeByRole[role]} active
+              {t(PLATFORM_ROLE_LABEL_KEY[role])} ·{' '}
+              {t('adminx.count.active', { count: activeByRole[role] })}
             </Link>
           </li>
         ))}
@@ -509,14 +542,14 @@ function MatrixTable({
   activeByRole,
   onToggle,
 }: GridProps & { activeByRole: Readonly<Record<PlatformRole, number>> }) {
+  const t = useT();
   return (
     // Wide by nature: the table scrolls inside its own box rather than
     // pushing the page sideways.
     <div className="hidden overflow-x-auto rounded-surface border border-border md:block">
       <table className="w-full min-w-[720px] border-collapse text-start">
         <caption className="sr-only">
-          Platform capabilities by role. Each cell is a switch: on means the role holds the
-          capability.
+          {t('adminx.matrix.caption')}
         </caption>
         <thead>
           <tr className="border-b border-border bg-surface-sunken">
@@ -524,15 +557,15 @@ function MatrixTable({
               scope="col"
               className="w-[38%] px-4 py-3 text-caption font-semibold text-text-secondary"
             >
-              Capability
+              {t('adminx.matrix.capability')}
             </th>
             {ROLE_COLUMNS.map((role) => (
               <th key={role} scope="col" className="px-3 py-3 text-center">
                 <span className="block text-caption font-semibold text-text-primary">
-                  {PLATFORM_ROLE_LABEL[role]}
+                  {t(PLATFORM_ROLE_LABEL_KEY[role])}
                 </span>
                 <span className="block text-caption font-normal text-text-tertiary">
-                  {activeByRole[role]} active
+                  {t('adminx.count.active', { count: activeByRole[role] })}
                 </span>
               </th>
             ))}
@@ -549,22 +582,22 @@ function MatrixTable({
                   colSpan={ROLE_COLUMNS.length + 1}
                   className="px-4 py-2 text-start"
                 >
-                  <Overline>{group}</Overline>
+                  <Overline>{t(PERMISSION_GROUP_LABEL_KEY[group])}</Overline>
                 </th>
               </tr>
               {rows.map((capability) => (
                 <tr key={capability.id} className="align-top">
                   <th scope="row" className="px-4 py-3 font-normal">
                     <span className="flex items-center gap-2 text-body-sm font-medium text-text-primary">
-                      {capability.label}
+                      {t(capability.labelKey)}
                       {capability.phi === true ? (
                         <Badge variant="error" icon={ShieldAlert}>
-                          PHI
+                          {t('adminx.matrix.phi')}
                         </Badge>
                       ) : null}
                     </span>
                     <span className="mt-0.5 block text-caption font-normal text-text-secondary">
-                      {capability.description}
+                      {t(capability.descriptionKey)}
                     </span>
                   </th>
                   {ROLE_COLUMNS.map((role) => (
@@ -591,33 +624,38 @@ function MatrixTable({
 /* ── Mobile: one card per capability ──────────────────────────── */
 
 function MatrixCards({ draft, changedCells, onToggle }: GridProps) {
+  const t = useT();
   return (
     <div className="flex flex-col gap-5 md:hidden">
       {PERMISSION_GROUPS.map((group) => {
         const rows = PERMISSION_CAPABILITIES.filter((capability) => capability.group === group);
         if (rows.length === 0) return null;
         return (
-          <section key={group} aria-label={group} className="flex flex-col gap-3">
-            <Overline>{group}</Overline>
+          <section
+            key={group}
+            aria-label={t(PERMISSION_GROUP_LABEL_KEY[group])}
+            className="flex flex-col gap-3"
+          >
+            <Overline>{t(PERMISSION_GROUP_LABEL_KEY[group])}</Overline>
             {rows.map((capability) => (
               <div
                 key={capability.id}
                 className="rounded-surface border border-border bg-surface-sunken/40 p-3"
               >
                 <p className="flex items-center gap-2 text-body-sm font-medium text-text-primary">
-                  {capability.label}
+                  {t(capability.labelKey)}
                   {capability.phi === true ? (
                     <Badge variant="error" icon={ShieldAlert}>
-                      PHI
+                      {t('adminx.matrix.phi')}
                     </Badge>
                   ) : null}
                 </p>
-                <p className="mt-0.5 text-caption text-text-secondary">{capability.description}</p>
+                <p className="mt-0.5 text-caption text-text-secondary">{t(capability.descriptionKey)}</p>
                 <ul className="mt-3 flex flex-col divide-y divide-border">
                   {ROLE_COLUMNS.map((role) => (
                     <li key={role} className="flex items-center justify-between gap-3 py-2">
                       <span className="text-body-sm text-text-secondary">
-                        {PLATFORM_ROLE_LABEL[role]}
+                        {t(PLATFORM_ROLE_LABEL_KEY[role])}
                       </span>
                       <MatrixSwitch
                         capability={capability}
@@ -641,13 +679,14 @@ function MatrixCards({ draft, changedCells, onToggle }: GridProps) {
 /* ── Review & save ────────────────────────────────────────────── */
 
 function ChangeLine({ change }: { change: PermissionChange }) {
+  const t = useT();
   return (
     <li className="flex flex-wrap items-center gap-2 py-1.5 text-body-sm">
       <Badge variant={change.next ? 'success' : 'neutral'}>
-        {change.next ? 'Grant' : 'Revoke'}
+        {t(change.next ? 'adminx.matrix.grant' : 'adminx.matrix.revoke')}
       </Badge>
-      <span className="text-text-primary">{change.capability.label}</span>
-      <span className="text-text-tertiary">· {PLATFORM_ROLE_LABEL[change.role]}</span>
+      <span className="text-text-primary">{t(change.capability.labelKey)}</span>
+      <span className="text-text-tertiary">· {t(PLATFORM_ROLE_LABEL_KEY[change.role])}</span>
     </li>
   );
 }
@@ -680,6 +719,7 @@ function ReviewDialog({
   onClose: () => void;
   onConfirm: () => void;
 }) {
+  const t = useT();
   // A refetch after an error keeps the old error until it settles; show the check instead.
   const failed = checkError !== null && !checking;
   const ready = preview !== undefined && !checking && !failed;
@@ -691,34 +731,34 @@ function ReviewDialog({
       onClose={onClose}
       role="alertdialog"
       dismissible={false}
-      title="Review permission changes"
-      description="Every change here is attributed to your account and written to the audit log."
+      title={t('adminx.matrix.reviewTitle')}
+      description={t('adminx.matrix.reviewBody')}
       size="lg"
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={saving}>
-            Back to editing
+            {t('adminx.matrix.backToEditing')}
           </Button>
           <Button onClick={onConfirm} loading={saving} disabled={!applicable}>
             {ready
-              ? `Apply ${String(preview.changes.length)} ${preview.changes.length === 1 ? 'change' : 'changes'}`
-              : 'Apply changes'}
+              ? t('adminx.matrix.applyCount', { count: preview.changes.length })
+              : t('adminx.matrix.apply')}
           </Button>
         </>
       }
     >
       {failed ? (
-        <Alert variant="error" title="Couldn’t check this change">
+        <Alert variant="error" title={t('adminx.matrix.checkFailed')}>
           <span className="flex flex-col items-start gap-2">
-            <span>{adminRefusal(checkError)} Nothing has been saved.</span>
+            <span>{t('adminx.matrix.refusedUnsaved', { reason: adminRefusal(checkError) })}</span>
             <Button variant="secondary" size="sm" onClick={onRetryCheck}>
-              Check again
+              {t('adminx.matrix.checkAgain')}
             </Button>
           </span>
         </Alert>
       ) : !ready ? (
         <p role="status" className="text-body-sm text-text-secondary">
-          Checking what this change would do…
+          {t('adminx.matrix.checking')}
         </p>
       ) : (
         <ReviewSummary preview={preview} edited={edited} />
@@ -734,6 +774,7 @@ function ReviewSummary({
   preview: MatrixPreview;
   edited: ReadonlySet<string>;
 }) {
+  const t = useT();
   // The dry run compares with the matrix as stored now. A change to a cell
   // this editor never touched means someone saved since it was opened —
   // applying would undo their cell, so say so before Apply rather than after.
@@ -744,7 +785,7 @@ function ReviewSummary({
   if (preview.changes.length === 0) {
     return (
       <p className="text-body-sm text-text-secondary">
-        Saving would change nothing: every cell you changed is fixed by platform policy.
+        {t('adminx.matrix.nothingToSave')}
       </p>
     );
   }
@@ -752,49 +793,59 @@ function ReviewSummary({
   return (
     <div className="flex flex-col gap-4">
       {untouched > 0 ? (
-        <Alert variant="warning" title="The matrix changed since you opened it">
-          {untouched} of these changes {untouched === 1 ? 'is a cell' : 'are cells'} you did not
-          edit — another administrator saved in the meantime, and applying this draft would undo
-          their {untouched === 1 ? 'change' : 'changes'}. Applying first shows both sets so you can
-          choose.
+        <Alert variant="warning" title={t('adminx.matrix.movedTitle')}>
+          {t('adminx.matrix.movedBody', { count: untouched })}
         </Alert>
       ) : null}
       {preview.orphaned.length > 0 ? (
-        <Alert variant="error" title="No role would hold these capabilities">
-          {preview.orphaned.map((capability) => capability.label).join(', ')}. The save would be
-          refused — go back and grant each to at least one role.
+        <Alert variant="error" title={t('adminx.matrix.orphanTitle')}>
+          {t('adminx.matrix.orphanRefused', { list: capabilityList(t, preview.orphaned) })}
         </Alert>
       ) : null}
 
       <div className="rounded-surface border border-border bg-surface-sunken p-3">
-        <Overline>Affected accounts</Overline>
+        <Overline>{t('adminx.matrix.affected')}</Overline>
         <p className="mt-1 text-body-sm text-text-primary">
-          {preview.users} active {preview.users === 1 ? 'account' : 'accounts'} across{' '}
-          {preview.roles.length} {preview.roles.length === 1 ? 'role' : 'roles'}.
+          {t('adminx.matrix.affectedSummary', {
+            accounts: t('adminx.matrix.activeAccounts', { count: preview.users }),
+            roles: t('adminx.matrix.rolesCount', { count: preview.roles.length }),
+          })}
         </p>
         <ul className="mt-2 flex flex-col gap-1">
           {preview.roles.map((entry) => (
             <li key={entry.role} className="text-caption text-text-tertiary">
-              {PLATFORM_ROLE_LABEL[entry.role]} — {entry.users}{' '}
-              {entry.users === 1 ? 'account' : 'accounts'}
-              {entry.grants > 0 ? `, +${String(entry.grants)} granted` : ''}
-              {entry.revokes > 0 ? `, −${String(entry.revokes)} revoked` : ''}
+              {[
+                t('adminx.matrix.affectedRole', {
+                  role: t(PLATFORM_ROLE_LABEL_KEY[entry.role]),
+                  accounts: t('adminx.count.accounts', { count: entry.users }),
+                }),
+                ...(entry.grants > 0 ? [t('adminx.matrix.granted', { count: entry.grants })] : []),
+                ...(entry.revokes > 0
+                  ? [t('adminx.matrix.revoked', { count: entry.revokes })]
+                  : []),
+              ].join(t('adminx.list.separator'))}
             </li>
           ))}
         </ul>
       </div>
 
       {preview.phiGrants.length > 0 ? (
-        <Alert variant="warning" title="This grants access to patient data">
-          {preview.phiGrants
-            .map((change) => `${change.capability.label} → ${PLATFORM_ROLE_LABEL[change.role]}`)
-            .join('; ')}
-          . Holders still pass the per-access justification gate, and every access is logged.
+        <Alert variant="warning" title={t('adminx.matrix.phiTitle')}>
+          {t('adminx.matrix.phiBody', {
+            list: preview.phiGrants
+              .map((change) =>
+                t('adminx.matrix.grantPair', {
+                  capability: t(change.capability.labelKey),
+                  role: t(PLATFORM_ROLE_LABEL_KEY[change.role]),
+                }),
+              )
+              .join(t('adminx.list.clauseSeparator')),
+          })}
         </Alert>
       ) : null}
 
       <div>
-        <Overline>Changes</Overline>
+        <Overline>{t('adminx.matrix.changes')}</Overline>
         <ul className="mt-1 divide-y divide-border">
           {preview.changes.map((change) => (
             <ChangeLine key={`${change.role}:${change.capability.id}`} change={change} />
@@ -822,6 +873,7 @@ function ConflictDialog({
   onAcceptTheirs: () => void;
   onKeepMine: () => void;
 }) {
+  const t = useT();
   const theirs = useMemo(
     () => (conflict ? diffMatrix(base, conflict.matrix) : []),
     [conflict, base],
@@ -834,39 +886,42 @@ function ConflictDialog({
       onClose={onAcceptTheirs}
       role="alertdialog"
       dismissible={false}
-      title="Someone else saved first"
+      title={t('adminx.matrix.conflictTitle')}
       description={
         conflict
-          ? `${conflict.updatedBy} saved revision ${String(conflict.revision)} while this panel was open. Nothing of yours was written.`
+          ? t('adminx.matrix.conflictBody', {
+              name: editorName(t, conflict.updatedBy),
+              revision: conflict.revision,
+            })
           : undefined
       }
       size="lg"
       footer={
         <>
           <Button variant="secondary" onClick={onAcceptTheirs} disabled={saving}>
-            Take theirs
+            {t('adminx.matrix.takeTheirs')}
           </Button>
           <Button onClick={onKeepMine} loading={saving}>
-            Apply mine over theirs
+            {t('adminx.matrix.applyMine')}
           </Button>
         </>
       }
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
-          <Overline>Their changes</Overline>
+          <Overline>{t('adminx.matrix.theirChanges')}</Overline>
           <ul className="mt-1 divide-y divide-border">
             {theirs.length > 0 ? (
               theirs.map((change) => (
                 <ChangeLine key={`t-${change.role}:${change.capability.id}`} change={change} />
               ))
             ) : (
-              <li className="py-1.5 text-body-sm text-text-tertiary">No cell differences.</li>
+              <li className="py-1.5 text-body-sm text-text-tertiary">{t('adminx.matrix.noDifferences')}</li>
             )}
           </ul>
         </div>
         <div>
-          <Overline>Your changes</Overline>
+          <Overline>{t('adminx.matrix.yourChanges')}</Overline>
           <ul className="mt-1 divide-y divide-border">
             {mine.map((change) => (
               <ChangeLine key={`m-${change.role}:${change.capability.id}`} change={change} />

@@ -44,27 +44,26 @@ export function NudgeDialog({
   const single = appointments.length === 1 ? appointments[0] : undefined;
   const message =
     single === undefined
-      ? 'You have appointment requests awaiting a response. Please confirm, propose another time, ' +
-        'or decline so the patients can be rebooked.'
+      ? t('oversight.nudge.messageMany')
       : nudgeMessage(single, now);
 
   const title =
     single === undefined
-      ? `Send ${String(appointments.length)} reminders?`
+      ? t('oversight.nudge.titleMany', { count: appointments.length })
       : toPatient
         ? t('oversight.nudge.titleOne', { reference: single.reference })
-        : `Nudge ${single.doctorName}?`;
+        : t('oversight.nudge.titleDoctor', { doctor: single.doctorName });
 
   return (
     <Modal
       open={open}
       onClose={onClose}
       title={title}
-      description="The reminder is sent from the clinic, recorded on the appointment history, and attributed to you."
+      description={t('oversight.nudge.description')}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button
             leadingIcon={BellRing}
@@ -72,7 +71,7 @@ export function NudgeDialog({
             onClick={() => onConfirm(message)}
             disabled={appointments.length === 0}
           >
-            {single === undefined ? 'Send reminders' : 'Send reminder'}
+            {t(single === undefined ? 'oversight.nudge.sendMany' : 'oversight.nudge.action')}
           </Button>
         </>
       }
@@ -81,7 +80,7 @@ export function NudgeDialog({
         {error ? (
           <Alert
             variant="error"
-            title={error.title ?? (error.unknown ? t('oversight.nudge.notAllConfirmed') : 'Nothing was sent')}
+            title={error.title ?? (error.unknown ? t('oversight.nudge.notAllConfirmed') : t('oversight.nudge.nothingSent'))}
           >
             {error.message}
           </Alert>
@@ -98,7 +97,9 @@ export function NudgeDialog({
             <p className="mb-2 text-caption font-semibold text-text-secondary">
               {toPatient
                 ? t('oversight.nudge.tellThese')
-                : `Going to ${String(new Set(appointments.map((a) => a.doctorId)).size)} doctors`}
+                : t('oversight.nudge.goingTo', {
+                    count: new Set(appointments.map((a) => a.doctorId)).size,
+                  })}
             </p>
             <ul className="flex flex-col gap-1">
               {appointments.map((appointment) => (

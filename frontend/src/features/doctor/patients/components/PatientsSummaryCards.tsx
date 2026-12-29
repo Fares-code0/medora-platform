@@ -1,7 +1,7 @@
 import { CalendarClock, ShieldAlert, UserPlus, UserRound, Users } from 'lucide-react';
 
 import { MetricStrip, type MetricStripItem } from '@/components/patterns';
-import { formatNumber } from '@/i18n';
+import { formatNumber, useT } from '@/i18n';
 
 import type { PatientsSummary } from '../model/selectors';
 
@@ -17,40 +17,41 @@ export function PatientsSummaryCards({
   summary: PatientsSummary;
   loading: boolean;
 }) {
+  const t = useT();
   const format = (value: number) => formatNumber(value);
 
   const items: readonly MetricStripItem[] = [
     {
       id: 'total',
-      label: 'Total patients',
+      label: t('patients.summary.total'),
       value: format(summary.total),
       icon: Users,
       tone: 'primary',
     },
     {
       id: 'active',
-      label: 'Active patients',
+      label: t('patients.summary.active'),
       value: format(summary.active),
       icon: UserRound,
       tone: 'success',
     },
     {
       id: 'high-risk',
-      label: 'High-risk',
+      label: t('patients.summary.highRisk'),
       value: format(summary.highRisk),
       icon: ShieldAlert,
       tone: 'error',
     },
     {
       id: 'today',
-      label: "Today's visits",
+      label: t('patients.summary.today'),
       value: format(summary.todaysVisits),
       icon: CalendarClock,
       tone: 'info',
     },
     {
       id: 'new',
-      label: 'New this month',
+      label: t('patients.summary.new'),
       value: format(summary.newThisMonth),
       icon: UserPlus,
       tone: 'primary',

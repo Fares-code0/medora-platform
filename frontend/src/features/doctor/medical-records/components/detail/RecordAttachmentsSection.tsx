@@ -72,14 +72,14 @@ export function RecordAttachmentsSection({ record }: { record: MedicalRecord }) 
                     {attachment.name}
                   </p>
                   <p className="text-caption text-text-tertiary">
-                    <span dir="ltr">{formatSize(attachment.sizeKb)}</span> · {attachment.uploadedBy}{' '}
+                    <span dir="ltr">{formatSize(attachment.sizeKb)}</span> · <bdi>{attachment.uploadedBy}</bdi>{' '}
                     · {formatDate(attachment.uploadedAt)}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-1">
                 <Badge variant="neutral">
-                  {RECORD_ATTACHMENT_KIND_META[attachment.kind].label}
+                  {t(RECORD_ATTACHMENT_KIND_META[attachment.kind].labelKey)}
                 </Badge>
                 {canOpen ? (
                   <>
@@ -140,7 +140,7 @@ export function RecordAttachmentsSection({ record }: { record: MedicalRecord }) 
                       {attachment.abnormalCount > 0
                         ? ` · ${t('recordAttachments.abnormal', { count: attachment.abnormalCount })}`
                         : ''}{' '}
-                      · {attachment.attachedBy} · {formatDate(attachment.attachedAt)}
+                      · <bdi>{attachment.attachedBy}</bdi> · {formatDate(attachment.attachedAt)}
                     </p>
                   </div>
                 </div>

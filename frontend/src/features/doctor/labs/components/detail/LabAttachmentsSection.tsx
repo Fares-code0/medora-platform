@@ -1,7 +1,7 @@
 import { Download, Eye, Paperclip } from 'lucide-react';
 
 import { Badge, Button, IconButton, Tooltip } from '@/components/ui';
-import { useT } from '@/i18n';
+import { isolate, useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 import { exportPdf, openPdfPreview } from '@/utils/export';
 
@@ -23,9 +23,9 @@ function formatSize(sizeKb: number): string {
 export function LabAttachmentsSection({ test }: { test: LabTest }) {
   const t = useT();
   return (
-    <LabSectionCard title="Attachments">
+    <LabSectionCard title={t('labs.attachments.title')}>
       {test.attachments.length === 0 ? (
-        <EmptySectionNote>No files are attached to this order.</EmptySectionNote>
+        <EmptySectionNote>{t('labs.attachments.empty')}</EmptySectionNote>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {test.attachments.map((attachment) => (
@@ -44,7 +44,7 @@ export function LabAttachmentsSection({ test }: { test: LabTest }) {
                     {attachment.name}
                   </p>
                   <p className="text-caption text-text-tertiary">
-                    <span dir="ltr">{formatSize(attachment.sizeKb)}</span> · {attachment.uploadedBy}{' '}
+                    <span dir="ltr">{formatSize(attachment.sizeKb)}</span> · <bdi>{attachment.uploadedBy}</bdi>{' '}
                     · {formatDate(attachment.uploadedAt)}
                   </p>
                 </div>
@@ -59,13 +59,13 @@ export function LabAttachmentsSection({ test }: { test: LabTest }) {
                   leadingIcon={Eye}
                   onClick={() => openPdfPreview(labAttachmentDataset(test, attachment))}
                 >
-                  View
+                  {t('recordAttachments.view')}
                 </Button>
-                <Tooltip content="Download">
+                <Tooltip content={t('recordAttachments.download')}>
                   <IconButton
                     icon={Download}
                     size="sm"
-                    aria-label={`Download ${attachment.name}`}
+                    aria-label={t('recordAttachments.downloadNamed', { name: isolate(attachment.name) })}
                     onClick={() => exportPdf(labAttachmentDataset(test, attachment))}
                   />
                 </Tooltip>

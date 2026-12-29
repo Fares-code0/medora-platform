@@ -22,15 +22,22 @@ import {
   type Patient,
 } from '@/features/shared-domain/patient-identity';
 import { useDisclosure } from '@/hooks/useDisclosure';
-import { useT } from '@/i18n';
+import { type MessageKey, useDirection, useT, useTx } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
 
 import { patientSummaryDataset } from '../../model/patient-export';
-import { ALLERGY_SEVERITY_META, type AllergyRecord } from '../../model/profile-types';
+import type { AllergyRecord, AllergySeverity } from '../../model/profile-types';
 
 import { ReportDataErrorDialog } from './ReportDataErrorDialog';
+
+/** One allergy in the strip: "Penicillin (severe)". */
+const ALLERGY_ITEM_KEY: Record<AllergySeverity, MessageKey> = {
+  mild: 'patients.header.allergy.mild',
+  moderate: 'patients.header.allergy.moderate',
+  severe: 'patients.header.allergy.severe',
+};
 
 /**
  * Identity header — the UX 2.3 custom composite: photo, name (page h1),
@@ -50,6 +57,10 @@ export function PatientIdentityHeader({
   onViewRecord,
 }: PatientIdentityHeaderProps) {
   const t = useT();
+  const tx = useTx();
+  const direction = useDirection();
+  const identifier = (value: string) =>
+    direction === 'rtl' ? <span dir="ltr">{value}</span> : value;
   const navigate = useNavigate();
   const { profile } = useDoctorProfile();
   const reportDialog = useDisclosure();
@@ -67,23 +78,37 @@ export function PatientIdentityHeader({
               <div className="flex flex-wrap items-center gap-3">
                 <h1 className={PAGE_TITLE_CLASS}>{patient.name}</h1>
                 <StatusBadge status={statusMeta.kind} label={t(statusMeta.labelKey)} />
-                <StatusBadge status={riskMeta.kind} label={`Risk: ${riskMeta.label}`} />
+                <StatusBadge
+                  status={riskMeta.kind}
+                  label={t('patient.riskLabel', { level: t(riskMeta.labelKey) })}
+                />
               </div>
               <p className="mt-1 text-body-sm text-text-secondary">
-                {/* Latin-only from end to end, so pinned as one run: isolating
-                    the blood group alone would carry it to the far end of an
-                    RTL line ("O+ MRN … Blood"); `docs/handoff/i18n.md` §5. */}
-                <span dir="ltr">
-                  <span className="font-mono">MRN {patient.mrn}</span>
+                {/* One run in the page's own direction. In English it is
+                    Latin-only from end to end: isolating the blood group alone
+                    would carry it to the far end of the line. In Arabic the
+                    words are Arabic, so each identifier is isolated instead and
+                    the message isolates the blood group (`docs/handoff/i18n.md` §5). */}
+                <span dir={direction}>
+                  <span className="font-mono">
+                    {tx('patients.mrn', { mrn: identifier(patient.mrn) })}
+                  </span>
                   {' · '}
-                  <span className="font-mono">{patient.id}</span>
+                  <span className="font-mono">{identifier(patient.id)}</span>
                   {' · '}
-                  {patient.age} y · {patient.gender === 'female' ? 'Female' : 'Male'} · Blood{' '}
-                  {patient.bloodType}
+                  {t('patients.header.demographics', {
+                    age: t('patients.header.age', { count: patient.age }),
+                    gender: t(
+                      patient.gender === 'female'
+                        ? 'appointments.patient.female'
+                        : 'appointments.patient.male',
+                    ),
+                    bloodType: patient.bloodType,
+                  })}
                 </span>
               </p>
               <p className="mt-0.5 text-body-sm text-text-tertiary">
-                Assigned to {patient.assignedDoctor}
+                {t('patients.header.assignedTo', { doctor: patient.assignedDoctor })}
               </p>
             </div>
           </div>
@@ -93,17 +118,17 @@ export function PatientIdentityHeader({
               leadingIcon={CalendarPlus}
               onClick={() => navigate(routes.doctor.bookAppointment({ patientId: patient.id }))}
             >
-              Schedule appointment
+              {t('patients.row.schedule')}
             </Button>
             <Button
               variant="secondary"
               leadingIcon={MessageSquare}
               onClick={() => navigate(routes.doctor.composeMessage({ patientId: patient.id }))}
             >
-              Send message
+              {t('appointmentDetail.sendMessage')}
             </Button>
             <Button variant="secondary" leadingIcon={FileText} onClick={onViewRecord}>
-              Medical record
+              {t('patients.header.medicalRecord')}
             </Button>
             {isAiAssistantAvailable() ? (
               <Button
@@ -113,28 +138,28 @@ export function PatientIdentityHeader({
                   navigate(`${routes.doctor.assistant}?context=patient&patientId=${patient.id}`)
                 }
               >
-                Medora AI
+                {t('nav.assistant')}
               </Button>
             ) : null}
             <Dropdown
               align="end"
-              menuLabel={`More actions for ${patient.name}`}
+              menuLabel={t('appointments.row.moreActionsFor', { reference: patient.name })}
               entries={[
                 {
                   id: 'prescriptions',
-                  label: 'Prescriptions',
+                  label: t('patients.header.prescriptions'),
                   icon: Pill,
                   onSelect: () => navigate(`${routes.doctor.pharmacy}?patient=${patient.id}`),
                 },
                 {
                   id: 'print',
-                  label: 'Print summary',
+                  label: t('patients.header.print'),
                   icon: Printer,
                   onSelect: () => printDataset(patientSummaryDataset(patient, allergies)),
                 },
                 {
                   id: 'export',
-                  label: 'Export as PDF',
+                  label: t('ui.exportPdf'),
                   icon: FileText,
                   onSelect: () => exportPdf(patientSummaryDataset(patient, allergies)),
                 },
@@ -150,14 +175,16 @@ export function PatientIdentityHeader({
                       { type: 'separator', id: 'sep' },
                       {
                         id: 'flag',
-                        label: 'Flag a data error',
+                        label: t('patients.header.flagError'),
                         icon: Flag,
                         onSelect: reportDialog.open,
                       },
                     ] as const)
                   : []),
               ]}
-              trigger={<IconButton icon={EllipsisVertical} aria-label="More profile actions" />}
+              trigger={
+                <IconButton icon={EllipsisVertical} aria-label={t('patients.header.moreActions')} />
+              }
             />
           </div>
         </div>
@@ -166,12 +193,13 @@ export function PatientIdentityHeader({
           <Alert
             variant={hasSevere ? 'error' : 'warning'}
             critical
-            title={`Allergies: ${allergies
-              .map(
-                (allergy) =>
-                  `${allergy.allergen} (${ALLERGY_SEVERITY_META[allergy.severity].label.toLowerCase()})`,
-              )
-              .join(' · ')}`}
+            title={t('patients.header.allergies', {
+              list: allergies
+                .map((allergy) =>
+                  t(ALLERGY_ITEM_KEY[allergy.severity], { allergen: allergy.allergen }),
+                )
+                .join(' · '),
+            })}
           />
         ) : null}
       </div>

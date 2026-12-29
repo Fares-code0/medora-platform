@@ -1,3 +1,5 @@
+import type { MessageKey } from '@/i18n';
+
 import type { LabAnnotation, LabTest } from './types';
 
 /**
@@ -24,10 +26,10 @@ export interface AnnotatableNote {
 
 export type AnnotationBlockedReason = 'empty-text' | 'no-author' | 'unknown-analyte';
 
-export const ANNOTATION_BLOCKED_META: Record<AnnotationBlockedReason, string> = {
-  'empty-text': 'Write a note before saving.',
-  'no-author': 'No signed-in clinician to attribute this note to.',
-  'unknown-analyte': 'That analyte is not part of this result.',
+export const ANNOTATION_BLOCKED_META: Record<AnnotationBlockedReason, MessageKey> = {
+  'empty-text': 'labs.noteBlocked.empty',
+  'no-author': 'labs.noteBlocked.noAuthor',
+  'unknown-analyte': 'labs.noteBlocked.unknownAnalyte',
 };
 
 export interface AnnotationInput {

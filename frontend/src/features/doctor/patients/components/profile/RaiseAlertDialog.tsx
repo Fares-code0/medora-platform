@@ -5,6 +5,7 @@ import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Modal, Radio, RadioGroup, Textarea } from '@/components/ui';
+import { type MessageKey, type TranslateFn, useT } from '@/i18n';
 
 import { useAddAlertMutation } from '../../api/usePatientProfileQuery';
 import { ALERT_MESSAGE_MAX } from '../../model/profile-service';
@@ -33,21 +34,33 @@ export interface RaiseAlertDialogProps {
 
 type Severity = ClinicalAlert['severity'];
 
-const SEVERITIES: readonly { readonly value: Severity; readonly label: string; readonly hint: string }[] =
-  [
-    { value: 'critical', label: 'Critical', hint: 'Must be acted on before treating' },
-    { value: 'warning', label: 'Warning', hint: 'Needs attention' },
-  ];
+const SEVERITIES: readonly {
+  readonly value: Severity;
+  readonly labelKey: MessageKey;
+  readonly hintKey: MessageKey;
+}[] = [
+  {
+    value: 'critical',
+    labelKey: 'rx.severity.critical',
+    hintKey: 'patients.alertDialog.critical.hint',
+  },
+  {
+    value: 'warning',
+    labelKey: 'rx.severity.warning',
+    hintKey: 'patients.alertDialog.warning.hint',
+  },
+];
 
-function failureOf(error: unknown): string {
+function failureOf(t: TranslateFn, error: unknown): string {
   if (typeof error === 'object' && error !== null && 'detail' in error) {
     const { detail } = error as { readonly detail?: unknown };
     if (typeof detail === 'string' && detail !== '') return detail;
   }
-  return writeRefusal(error) ?? 'Nothing was saved. Please try again.';
+  return writeRefusal(error) ?? t('patients.error.nothingSaved');
 }
 
 export function RaiseAlertDialog({ open, patientId, patientName, onClose }: RaiseAlertDialogProps) {
+  const t = useT();
   const { toast } = useToast();
   const add = useAddAlertMutation(patientId);
   const [severity, setSeverity] = useState<Severity | null>(null);
@@ -56,12 +69,12 @@ export function RaiseAlertDialog({ open, patientId, patientName, onClose }: Rais
 
   const trimmed = message.trim();
   const issues = {
-    severity: severity === null ? 'Choose a severity' : undefined,
+    severity: severity === null ? t('patients.choose.severity') : undefined,
     message:
       trimmed === ''
-        ? 'Say what the alert is'
+        ? t('patients.alertDialog.issue.message')
         : trimmed.length > ALERT_MESSAGE_MAX
-          ? `Keep it under ${String(ALERT_MESSAGE_MAX)} characters`
+          ? t('patients.alertDialog.issue.tooLong', { max: ALERT_MESSAGE_MAX })
           : undefined,
   };
   const valid = issues.severity === undefined && issues.message === undefined;
@@ -84,8 +97,12 @@ export function RaiseAlertDialog({ open, patientId, patientName, onClose }: Rais
           close();
           toast({
             variant: 'success',
-            title: alert.severity === 'critical' ? 'Critical alert raised' : 'Warning raised',
-            description: `It now shows on ${patientName}’s chart for everyone who opens it.`,
+            title: t(
+              alert.severity === 'critical'
+                ? 'patients.alertDialog.raisedCritical'
+                : 'patients.alertDialog.raisedWarning',
+            ),
+            description: t('patients.alertDialog.raisedBody', { name: patientName }),
           });
         },
       },
@@ -99,16 +116,16 @@ export function RaiseAlertDialog({ open, patientId, patientName, onClose }: Rais
       open={open}
       onClose={close}
       size="md"
-      title="Raise a clinical alert"
-      description={`For ${patientName}. An alert is a banner at the top of the chart, shown to every clinician who opens it.`}
+      title={t('patients.alertDialog.title')}
+      description={t('patients.alertDialog.description', { name: patientName })}
       dismissible={!add.isPending}
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={add.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} loading={add.isPending}>
-            Raise alert
+            {t('patients.overview.raiseAlert')}
           </Button>
         </>
       }
@@ -122,7 +139,7 @@ export function RaiseAlertDialog({ open, patientId, patientName, onClose }: Rais
       >
         <Stack gap={4}>
           <RadioGroup
-            label="Severity"
+            label={t('patients.alertDialog.severity')}
             name="alert-severity"
             required
             orientation="horizontal"
@@ -134,25 +151,28 @@ export function RaiseAlertDialog({ open, patientId, patientName, onClose }: Rais
               <Radio
                 key={option.value}
                 value={option.value}
-                label={option.label}
-                description={option.hint}
+                label={t(option.labelKey)}
+                description={t(option.hintKey)}
               />
             ))}
           </RadioGroup>
           <Textarea
-            label="Alert"
+            label={t('patients.alertDialog.alert')}
             required
             rows={3}
             maxLength={ALERT_MESSAGE_MAX}
             value={message}
             onChange={(event) => setMessage(event.target.value)}
             error={issue('message')}
-            placeholder="e.g. On warfarin — check INR before any procedure."
+            placeholder={t('patients.alertDialog.placeholder')}
             helperText={`${String(trimmed.length)} / ${String(ALERT_MESSAGE_MAX)}`}
           />
           {add.isError ? (
-            <Alert variant="error" title={failureTitle(add.error, 'The alert was not raised')}>
-              {failureOf(add.error)}
+            <Alert
+              variant="error"
+              title={failureTitle(add.error, t('patients.alertDialog.failed'))}
+            >
+              {failureOf(t, add.error)}
             </Alert>
           ) : null}
         </Stack>

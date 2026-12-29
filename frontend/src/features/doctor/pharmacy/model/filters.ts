@@ -1,4 +1,5 @@
 import type { ActiveFilter } from '@/components/patterns';
+import type { TranslateFn } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import {
@@ -8,6 +9,7 @@ import {
   type PrescriptionStatus,
   type RefillStatus,
 } from './types';
+import { MEDICATION_CATEGORY_KEY } from './vocabulary';
 
 /**
  * Pharmacy list filter contract — mirrors the URL params for
@@ -40,26 +42,50 @@ export function isValidDateKey(value: string): boolean {
  */
 export function toActiveFilterChips(
   filters: PharmacyListFilters,
+  t: TranslateFn,
   patientName: (patientId: string) => string | undefined = () => undefined,
 ): readonly ActiveFilter[] {
   const chips: ActiveFilter[] = [];
   if (filters.patient) {
     chips.push({
       id: 'patient',
-      label: `Patient: ${patientName(filters.patient) ?? filters.patient}`,
+      label: t('pharmacy.chip.patient', {
+        patient: patientName(filters.patient) ?? filters.patient,
+      }),
     });
   }
   if (filters.status) {
-    chips.push({ id: 'status', label: `Status: ${PRESCRIPTION_STATUS_META[filters.status].label}` });
+    chips.push({
+      id: 'status',
+      label: t('pharmacy.chip.status', {
+        status: t(PRESCRIPTION_STATUS_META[filters.status].labelKey),
+      }),
+    });
   }
-  if (filters.category) chips.push({ id: 'category', label: `Category: ${filters.category}` });
-  if (filters.doctor) chips.push({ id: 'doctor', label: `Doctor: ${filters.doctor}` });
+  if (filters.category) {
+    chips.push({
+      id: 'category',
+      label: t('pharmacy.chip.category', { category: t(MEDICATION_CATEGORY_KEY[filters.category]) }),
+    });
+  }
+  if (filters.doctor) {
+    chips.push({ id: 'doctor', label: t('pharmacy.chip.doctor', { doctor: filters.doctor }) });
+  }
   if (filters.refillStatus) {
-    chips.push({ id: 'refillStatus', label: `Refill: ${REFILL_STATUS_META[filters.refillStatus].label}` });
+    chips.push({
+      id: 'refillStatus',
+      label: t('pharmacy.chip.refill', {
+        status: t(REFILL_STATUS_META[filters.refillStatus].labelKey),
+      }),
+    });
   }
-  if (filters.from) chips.push({ id: 'from', label: `From: ${formatDate(filters.from)}` });
-  if (filters.to) chips.push({ id: 'to', label: `To: ${formatDate(filters.to)}` });
-  if (filters.highRisk) chips.push({ id: 'highRisk', label: 'High-risk only' });
-  if (filters.controlled) chips.push({ id: 'controlled', label: 'Controlled only' });
+  if (filters.from) {
+    chips.push({ id: 'from', label: t('pharmacy.chip.from', { date: formatDate(filters.from) }) });
+  }
+  if (filters.to) {
+    chips.push({ id: 'to', label: t('pharmacy.chip.to', { date: formatDate(filters.to) }) });
+  }
+  if (filters.highRisk) chips.push({ id: 'highRisk', label: t('pharmacy.chip.highRisk') });
+  if (filters.controlled) chips.push({ id: 'controlled', label: t('pharmacy.chip.controlled') });
   return chips;
 }

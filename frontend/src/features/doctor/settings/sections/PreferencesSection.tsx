@@ -9,6 +9,7 @@ import {
 
 import { useToast } from '@/app/providers';
 import { Select, Switch } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { useSaveWorkflowMutation } from '../api/useSettingsQueries';
 import { OptionCards } from '../components/OptionCards';
@@ -49,15 +50,20 @@ const TIMEZONES: readonly string[] = [
 const DATE_FORMATS: readonly DateFormat[] = ['MM/DD/YYYY', 'DD/MM/YYYY', 'YYYY-MM-DD'];
 
 export function PreferencesSection({ document }: { document: SettingsDocument }) {
+  const t = useT();
   const { toast } = useToast();
   const saveWorkflow = useSaveWorkflowMutation();
   const { draft, patch, dirty, reset } = useEditableSection<WorkflowPreferences>(document.workflow);
 
   const save = () => {
     saveWorkflow.mutate(draft, {
-      onSuccess: () => toast({ variant: 'success', title: 'Preferences saved' }),
+      onSuccess: () => toast({ variant: 'success', title: t('settings.preferences.saved') }),
       onError: () =>
-        toast({ variant: 'error', title: 'Could not save', description: 'Please try again.' }),
+        toast({
+          variant: 'error',
+          title: t('settings.couldNotSave'),
+          description: t('settings.tryAgain'),
+        }),
     });
   };
 
@@ -70,71 +76,71 @@ export function PreferencesSection({ document }: { document: SettingsDocument })
       className="flex flex-col gap-5"
     >
       <SettingsCard
-        title="Default landing page"
-        description="Where Medora takes you after signing in."
+        title={t('settings.preferences.landing')}
+        description={t('settings.preferences.landingBody')}
         icon={LayoutDashboard}
       >
         <OptionCards
-          label="Default landing page"
+          label={t('settings.preferences.landing')}
           value={draft.landingPage}
           onChange={(landingPage: LandingPage) => patch({ landingPage })}
           options={[
-            { value: 'overview', label: 'Dashboard', icon: LayoutDashboard },
-            { value: 'patients', label: 'Patients', icon: Users },
-            { value: 'appointments', label: 'Appointments', icon: CalendarClock },
-            { value: 'labs', label: 'Labs', icon: FlaskConical },
-            { value: 'messages', label: 'Messages', icon: MessagesSquare },
+            { value: 'overview', label: t('dashboard.label'), icon: LayoutDashboard },
+            { value: 'patients', label: t('nav.patients'), icon: Users },
+            { value: 'appointments', label: t('nav.appointments'), icon: CalendarClock },
+            { value: 'labs', label: t('nav.labs'), icon: FlaskConical },
+            { value: 'messages', label: t('nav.messages'), icon: MessagesSquare },
           ]}
         />
       </SettingsCard>
 
       <SettingsCard
-        title="Defaults"
-        description="The tab each screen opens on, and how you like drafts handled."
+        title={t('settings.preferences.defaults')}
+        description={t('settings.preferences.defaultsBody')}
         icon={Save}
       >
         <div className="flex flex-col gap-4">
           <SettingsRow
-            title="Default patient tab"
-            description="The first tab shown when you open a patient."
+            title={t('settings.preferences.patientTab')}
+            description={t('settings.preferences.patientTabBody')}
             control={
               <Select
-                aria-label="Default patient tab"
+                aria-label={t('settings.preferences.patientTab')}
                 containerClassName="w-52"
                 value={draft.defaultPatientTab}
                 onChange={(value) => patch({ defaultPatientTab: value as PatientTab })}
                 options={[
-                  { value: 'summary', label: 'Summary' },
-                  { value: 'records', label: 'Records' },
-                  { value: 'labs', label: 'Labs' },
-                  { value: 'prescriptions', label: 'Prescriptions' },
+                  { value: 'summary', label: t('admin.audit.col.summary') },
+                  { value: 'records', label: t('settings.preferences.records') },
+                  { value: 'labs', label: t('nav.labs') },
+                  { value: 'prescriptions', label: t('nav.pharmacyAll') },
                 ]}
               />
             }
           />
           <SettingsRow
-            title="Default records tab"
-            description="The default filter on the medical records list."
+            title={t('settings.preferences.recordsTab')}
+            description={t('settings.preferences.recordsTabBody')}
             control={
               <Select
-                aria-label="Default records tab"
+                aria-label={t('settings.preferences.recordsTab')}
                 containerClassName="w-52"
                 value={draft.defaultRecordsTab}
                 onChange={(value) => patch({ defaultRecordsTab: value as RecordsTab })}
                 options={[
-                  { value: 'all', label: 'All records' },
-                  { value: 'recent', label: 'Recent' },
-                  { value: 'critical', label: 'Critical' },
+                  { value: 'all', label: t('settings.preferences.allRecords') },
+                  { value: 'recent', label: t('settings.preferences.recent') },
+                  { value: 'critical', label: t('settings.preferences.critical') },
                 ]}
               />
             }
           />
           <SettingsRow
-            title="Auto-save drafts"
-            description="Automatically keep drafts of notes and messages as you type."
+            title={t('settings.preferences.autoSave')}
+            description={t('settings.preferences.autoSaveBody')}
             control={
               <Switch
-                aria-label="Auto-save drafts"
+                aria-label={t('settings.preferences.autoSave')}
                 checked={draft.autoSaveDrafts}
                 onCheckedChange={(checked) => patch({ autoSaveDrafts: checked })}
               />
@@ -144,16 +150,16 @@ export function PreferencesSection({ document }: { document: SettingsDocument })
       </SettingsCard>
 
       <SettingsCard
-        title="Date & time"
-        description="How dates and times display across Medora."
+        title={t('settings.preferences.dateTime')}
+        description={t('settings.preferences.dateTimeBody')}
         icon={CalendarClock}
       >
         <div className="flex flex-col gap-4">
           <SettingsRow
-            title="Date format"
+            title={t('settings.preferences.dateFormat')}
             control={
               <Select
-                aria-label="Date format"
+                aria-label={t('settings.preferences.dateFormat')}
                 containerClassName="w-52"
                 value={draft.dateFormat}
                 onChange={(value) => patch({ dateFormat: value as DateFormat })}
@@ -162,25 +168,25 @@ export function PreferencesSection({ document }: { document: SettingsDocument })
             }
           />
           <SettingsRow
-            title="Time format"
+            title={t('settings.preferences.timeFormat')}
             control={
               <Select
-                aria-label="Time format"
+                aria-label={t('settings.preferences.timeFormat')}
                 containerClassName="w-52"
                 value={draft.timeFormat}
                 onChange={(value) => patch({ timeFormat: value as TimeFormat })}
                 options={[
-                  { value: '12h', label: '12-hour (1:30 PM)' },
-                  { value: '24h', label: '24-hour (13:30)' },
+                  { value: '12h', label: t('settings.preferences.time12') },
+                  { value: '24h', label: t('settings.preferences.time24') },
                 ]}
               />
             }
           />
           <SettingsRow
-            title="Timezone"
+            title={t('settings.preferences.timezone')}
             control={
               <Select
-                aria-label="Timezone"
+                aria-label={t('settings.preferences.timezone')}
                 containerClassName="w-52"
                 value={draft.timezone}
                 onChange={(value) => patch({ timezone: value })}

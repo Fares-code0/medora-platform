@@ -1,6 +1,8 @@
 import { render } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 
+import { translate } from '@/i18n';
+
 import { MOCK_PRESCRIPTIONS } from '../model/mock-data';
 
 import { DosageSection } from './detail/DosageSection';
@@ -19,7 +21,9 @@ const RX = MOCK_PRESCRIPTIONS[0];
 if (RX === undefined) throw new Error('prescription seed is empty');
 
 function renderCell(id: string) {
-  const column = buildPrescriptionColumns({ onOpen: vi.fn() }).find((c) => c.id === id);
+  const column = buildPrescriptionColumns({ onOpen: vi.fn() }, (key, params) =>
+    translate('en', key, params),
+  ).find((c) => c.id === id);
   if (column === undefined) throw new Error(`no ${id} column`);
   return render(<>{column.cell(RX!)}</>).container;
 }

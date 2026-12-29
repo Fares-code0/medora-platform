@@ -4,7 +4,7 @@ import type { NamedSeries, Slice } from '@/components/charts';
 import type { StatisticDelta, StatisticTone, StatusKind } from '@/components/patterns';
 import { routes } from '@/routes';
 
-import { ACTIVITY_PRESENTATION, satisfactionSlices } from './pulse';
+import { ACTIVITY_PRESENTATION, satisfactionSlices, type RatingBucket } from './pulse';
 
 /**
  * PHASE 2 MOCK DATA — frontend-only fixtures for the Overview page.
@@ -248,13 +248,15 @@ export const MOCK_APPOINTMENTS_TREND: readonly NamedSeries[] = [
 ];
 
 /** Post-visit survey ratings, current month — the server's five buckets. */
-export const MOCK_SATISFACTION: readonly Slice[] = satisfactionSlices([
+export const MOCK_RATINGS: readonly RatingBucket[] = [
   { rating: 1, count: 1 },
   { rating: 2, count: 1 },
   { rating: 3, count: 3 },
   { rating: 4, count: 9 },
   { rating: 5, count: 18 },
-]);
+];
+
+export const MOCK_SATISFACTION: readonly Slice[] = satisfactionSlices(MOCK_RATINGS);
 
 /* ── Notifications widget (placeholder) ─────────────────────────── */
 

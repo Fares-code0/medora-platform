@@ -6,6 +6,7 @@ import { createKeyFactory } from '@/api/query-keys';
 import { followSignedUrl } from '@/api/signed-url';
 import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
+import { isolate, useT, type TranslateFn } from '@/i18n';
 
 import {
   DOCUMENT_SCAN_MESSAGE,
@@ -64,8 +65,10 @@ export function useDocumentStorage() {
   });
 }
 
-function refusal(resolved: Exclude<ResolvedDocument, { kind: 'ready' }>): string {
-  return resolved.kind === 'unavailable' ? resolved.reason : DOCUMENT_SCAN_MESSAGE[resolved.kind];
+function refusal(t: TranslateFn, resolved: Exclude<ResolvedDocument, { kind: 'ready' }>): string {
+  return resolved.kind === 'unavailable'
+    ? resolved.reason
+    : t(DOCUMENT_SCAN_MESSAGE[resolved.kind]);
 }
 
 /**
@@ -74,6 +77,7 @@ function refusal(resolved: Exclude<ResolvedDocument, { kind: 'ready' }>): string
  * chart's Documents tab.
  */
 export function usePatientDocumentAccess(patientId: string): PatientDocumentAccess {
+  const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [pendingId, setPendingId] = useState<string | null>(null);
@@ -95,22 +99,22 @@ export function usePatientDocumentAccess(patientId: string): PatientDocumentAcce
           // thing this branch produces is the service's own words.
           toast({
             variant: 'error',
-            title: `${document.name} could not be opened`,
-            description: refusal(resolved),
+            title: t('patients.documents.openFailed', { name: isolate(document.name) }),
+            description: refusal(t, resolved),
           });
         })
         .catch(() => {
           toast({
             variant: 'error',
-            title: `${document.name} could not be opened`,
-            description: 'The document service did not answer. Nothing was downloaded.',
+            title: t('patients.documents.openFailed', { name: isolate(document.name) }),
+            description: t('patients.documents.openNoAnswer'),
           });
         })
         .finally(() => {
           setPendingId(null);
         });
     },
-    [patientId, toast],
+    [patientId, t, toast],
   );
 
   const view = useCallback(
@@ -140,9 +144,8 @@ export function usePatientDocumentAccess(patientId: string): PatientDocumentAcce
           });
           toast({
             variant: 'success',
-            title: `${input.file.name} uploaded`,
-            description:
-              'The file is on the patient record. It can be opened once the malware scan has cleared it.',
+            title: t('patients.documents.uploadDone', { name: isolate(input.file.name) }),
+            description: t('patients.documents.uploadDoneBody'),
           });
           return outcome.document;
         }
@@ -151,23 +154,22 @@ export function usePatientDocumentAccess(patientId: string): PatientDocumentAcce
         // says what happened and returns nothing.
         toast({
           variant: 'error',
-          title: `${input.file.name} was not uploaded`,
+          title: t('patients.documents.uploadFailed', { name: isolate(input.file.name) }),
           description: outcome.reason,
         });
         return null;
       } catch (error) {
         toast({
           variant: 'error',
-          title: `${input.file.name} was not uploaded`,
-          description:
-            writeRefusal(error) ?? 'The document service did not answer. Nothing was stored.',
+          title: t('patients.documents.uploadFailed', { name: isolate(input.file.name) }),
+          description: writeRefusal(error) ?? t('patients.documents.uploadNoAnswer'),
         });
         return null;
       } finally {
         setUploading(false);
       }
     },
-    [queryClient, toast],
+    [queryClient, t, toast],
   );
 
   return { storage: storage.data, pendingId, view, download, uploading, upload };

@@ -1,7 +1,9 @@
 import type { ActiveFilter } from '@/components/patterns';
+import type { MessageKey, TranslateFn } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import {
+  LAB_CATEGORY_KEYS,
   LAB_PRIORITY_META,
   LAB_STATUS_META,
   type LabPriority,
@@ -42,10 +44,10 @@ export interface LabListFilters {
  */
 export type LabFlagFilter = 'normal' | 'abnormal' | 'critical';
 
-export const LAB_FLAG_FILTER_META: Record<LabFlagFilter, { readonly label: string }> = {
-  normal: { label: 'All within range' },
-  abnormal: { label: 'Any abnormal value' },
-  critical: { label: 'Critical value' },
+export const LAB_FLAG_FILTER_META: Record<LabFlagFilter, { readonly labelKey: MessageKey }> = {
+  normal: { labelKey: 'labs.flagFilter.normal' },
+  abnormal: { labelKey: 'labs.flagFilter.abnormal' },
+  critical: { labelKey: 'labs.flagFilter.critical' },
 };
 
 export const LAB_FLAG_FILTERS = Object.keys(LAB_FLAG_FILTER_META) as readonly LabFlagFilter[];
@@ -53,9 +55,9 @@ export const LAB_FLAG_FILTERS = Object.keys(LAB_FLAG_FILTER_META) as readonly La
 /** UX §2.6's "review status" filter. */
 export type LabReviewFilter = 'unreviewed' | 'reviewed';
 
-export const LAB_REVIEW_FILTER_META: Record<LabReviewFilter, { readonly label: string }> = {
-  unreviewed: { label: 'Awaiting review' },
-  reviewed: { label: 'Reviewed' },
+export const LAB_REVIEW_FILTER_META: Record<LabReviewFilter, { readonly labelKey: MessageKey }> = {
+  unreviewed: { labelKey: 'labs.review.awaiting' },
+  reviewed: { labelKey: 'labs.review.reviewed' },
 };
 
 export const LAB_REVIEW_FILTERS = Object.keys(
@@ -74,31 +76,21 @@ export function isValidDateKey(value: string): boolean {
  */
 export function toActiveFilterChips(
   filters: LabListFilters,
+  t: TranslateFn,
   patientName: (patientId: string) => string | undefined = () => undefined,
 ): readonly ActiveFilter[] {
   const chips: ActiveFilter[] = [];
-  if (filters.patient) {
-    chips.push({
-      id: 'patient',
-      label: `Patient: ${patientName(filters.patient) ?? filters.patient}`,
-    });
-  }
-  if (filters.status) {
-    chips.push({ id: 'status', label: `Status: ${LAB_STATUS_META[filters.status].label}` });
-  }
-  if (filters.category) chips.push({ id: 'category', label: `Category: ${filters.category}` });
-  if (filters.priority) {
-    chips.push({ id: 'priority', label: `Priority: ${LAB_PRIORITY_META[filters.priority].label}` });
-  }
-  if (filters.department) chips.push({ id: 'department', label: `Department: ${filters.department}` });
-  if (filters.doctor) chips.push({ id: 'doctor', label: `Ordered by: ${filters.doctor}` });
-  if (filters.from) chips.push({ id: 'from', label: `From: ${formatDate(filters.from)}` });
-  if (filters.to) chips.push({ id: 'to', label: `To: ${formatDate(filters.to)}` });
-  if (filters.flag) {
-    chips.push({ id: 'flag', label: `Flag: ${LAB_FLAG_FILTER_META[filters.flag].label}` });
-  }
-  if (filters.review) {
-    chips.push({ id: 'review', label: `Review: ${LAB_REVIEW_FILTER_META[filters.review].label}` });
-  }
+  const add = (id: string, key: MessageKey, value: string) =>
+    chips.push({ id, label: t(key, { value }) });
+  if (filters.patient) add('patient', 'labs.chip.patient', patientName(filters.patient) ?? filters.patient);
+  if (filters.status) add('status', 'labs.chip.status', t(LAB_STATUS_META[filters.status].labelKey));
+  if (filters.category) add('category', 'labs.chip.category', t(LAB_CATEGORY_KEYS[filters.category]));
+  if (filters.priority) add('priority', 'labs.chip.priority', t(LAB_PRIORITY_META[filters.priority].labelKey));
+  if (filters.department) add('department', 'labs.chip.department', filters.department);
+  if (filters.doctor) add('doctor', 'labs.chip.doctor', filters.doctor);
+  if (filters.from) add('from', 'labs.chip.from', formatDate(filters.from));
+  if (filters.to) add('to', 'labs.chip.to', formatDate(filters.to));
+  if (filters.flag) add('flag', 'labs.chip.flag', t(LAB_FLAG_FILTER_META[filters.flag].labelKey));
+  if (filters.review) add('review', 'labs.chip.review', t(LAB_REVIEW_FILTER_META[filters.review].labelKey));
   return chips;
 }

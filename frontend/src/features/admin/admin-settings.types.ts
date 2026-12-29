@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 
 import { selectService } from '@/api/seam';
+import type { MessageKey, TranslateFn } from '@/i18n';
 
 import type { AdminSectionSlug } from './administration.types';
 import type { PermissionMatrixState, PlatformRole } from './permissions';
@@ -63,6 +64,8 @@ export type AdminSettingsPanelId =
 export interface AdminSettingsPanelMeta {
   readonly id: AdminSettingsPanelId;
   readonly label: string;
+  /** Set on connected panels only; the rest are demo copy and stay English. */
+  readonly labelKey?: MessageKey;
   readonly description: string;
   readonly icon: LucideIcon;
   readonly group: 'Organization' | 'Communication' | 'Access & security' | 'Data & platform';
@@ -128,6 +131,7 @@ export const SETTINGS_PANELS: readonly AdminSettingsPanelMeta[] = [
   {
     id: 'users',
     label: 'Users & Permissions',
+    labelKey: 'adminx.users.title',
     description: 'Platform accounts, roles, and access.',
     icon: UsersRound,
     group: 'Access & security',
@@ -135,6 +139,7 @@ export const SETTINGS_PANELS: readonly AdminSettingsPanelMeta[] = [
   {
     id: 'roles',
     label: 'Roles & Permissions',
+    labelKey: 'adminx.matrix.title',
     description: 'The capability matrix every role is measured against.',
     icon: SlidersHorizontal,
     group: 'Access & security',
@@ -210,6 +215,15 @@ export const SETTINGS_PANEL_GROUPS: readonly AdminSettingsPanelMeta['group'][] =
   'Access & security',
   'Data & platform',
 ];
+
+export function settingsPanelLabel(panel: AdminSettingsPanelMeta, t: TranslateFn): string {
+  return panel.labelKey === undefined ? panel.label : t(panel.labelKey);
+}
+
+/** The group with connected panels is translated; the others hold demo panels only. */
+export function settingsGroupLabel(group: AdminSettingsPanelMeta['group'], t: TranslateFn): string {
+  return group === 'Access & security' ? t('adminx.settings.group.access') : group;
+}
 
 /** True for a panel this build offers. */
 export function isAdminSettingsPanel(value: string): value is AdminSettingsPanelId {

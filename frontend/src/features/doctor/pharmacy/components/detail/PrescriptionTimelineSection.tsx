@@ -16,9 +16,9 @@ export function PrescriptionTimelineSection({ prescription }: { prescription: Pr
   const events = [...prescription.timeline].sort((a, b) => b.at.localeCompare(a.at));
 
   return (
-    <PharmacySectionCard title="Timeline">
+    <PharmacySectionCard title={t('pharmacy.detail.timelineTitle')}>
       {events.length === 0 ? (
-        <EmptySectionNote>No activity has been recorded yet.</EmptySectionNote>
+        <EmptySectionNote>{t('pharmacy.detail.timelineEmpty')}</EmptySectionNote>
       ) : (
         <ol className="relative flex flex-col gap-6 border-s border-border ps-6">
           {events.map((event) => {

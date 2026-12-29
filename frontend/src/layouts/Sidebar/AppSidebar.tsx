@@ -12,7 +12,7 @@ import {
   SidebarSection,
   SidebarSubItem,
 } from '@/components/ui';
-import { useT } from '@/i18n';
+import { useT, type MessageKey } from '@/i18n';
 import { routes } from '@/routes';
 import { workspaceFor } from '@/routes/workspaces';
 import { Logo } from '@/shared/components/branding';
@@ -26,6 +26,15 @@ import { useWorkspaceLinks } from '../workspace-links';
 
 import { ActiveHospital, ActiveHospitalMark } from './ActiveHospital';
 import { AiSidebarOrb } from './AiSidebarOrb';
+
+/** A role without a name here is shown as its code. */
+const ROLE_LABEL_KEY: Readonly<Record<string, MessageKey>> = {
+  admin: 'adminx.role.admin',
+  doctor: 'adminx.role.doctor',
+  reception: 'adminx.role.reception',
+  laboratory: 'adminx.role.laboratory',
+  pharmacy: 'adminx.role.pharmacy',
+};
 
 /** The navigation item that is the Medora AI entry (navigation.ts). */
 const AI_ITEM_ID = 'assistant';
@@ -142,7 +151,9 @@ export function AppSidebar({
    */
   const isDoctor = user?.role === 'doctor';
   const displayName = user ? (isDoctor ? profile.fullName || user.name : user.name) : '';
-  const caption = user ? (isDoctor ? profile.title || user.role : user.role) : '';
+  const roleKey = user && Object.hasOwn(ROLE_LABEL_KEY, user.role) ? ROLE_LABEL_KEY[user.role] : undefined;
+  const roleLabel = roleKey === undefined ? (user?.role ?? '') : t(roleKey);
+  const caption = user ? (isDoctor ? profile.title || roleLabel : roleLabel) : '';
 
   return (
     <Sidebar

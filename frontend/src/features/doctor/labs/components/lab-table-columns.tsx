@@ -1,5 +1,6 @@
 import { type DataTableColumn } from '@/components/ui';
-import { formatDate, relativeDayLabel } from '@/utils/dates';
+import type { TranslateFn } from '@/i18n';
+import { formatDate, localizedRelativeDayLabel } from '@/utils/dates';
 
 import { type LabTest } from '../model/types';
 
@@ -30,19 +31,22 @@ import { LabRowActions, type LabRowActionsProps } from './LabRowActions';
  * review now sit at the two ends where they are scanned.
  */
 export function buildLabColumns(callbacks: {
+  /** The headers' language. */
+  t: TranslateFn;
   onOpenTest: (test: LabTest) => void;
   /** Per-row review affordances; omitted, the ⋯ menu is navigation only. */
   rowReview?: ((test: LabTest) => LabRowActionsProps['review']) | undefined;
 }): ReadonlyArray<DataTableColumn<LabTest>> {
+  const { t } = callbacks;
   return [
-    { id: 'flag', header: 'Flag', width: '150px', cell: (t) => <LabFlagCell test={t} /> },
-    { id: 'id', header: 'Lab ID', sortable: true, mono: true, cell: (t) => t.id },
+    { id: 'flag', header: t('labs.field.flag'), width: '150px', cell: (test) => <LabFlagCell test={test} /> },
+    { id: 'id', header: t('labs.field.labId'), sortable: true, mono: true, cell: (test) => test.id },
     {
       id: 'patient',
-      header: 'Patient',
+      header: t('labs.field.patient'),
       sortable: true,
       width: '200px',
-      cell: (t) => <LabPatientCell test={t} />,
+      cell: (test) => <LabPatientCell test={test} />,
       /*
        * The row's identity for assistive tech: a screen reader reading any
        * other cell in this row announces the patient with it. Without it a
@@ -52,78 +56,78 @@ export function buildLabColumns(callbacks: {
        */
       rowHeader: true,
     },
-    { id: 'mrn', header: 'MRN', sortable: true, mono: true, cell: (t) => t.patient.mrn },
+    { id: 'mrn', header: t('labs.field.mrn'), sortable: true, mono: true, cell: (test) => test.patient.mrn },
     {
       id: 'testName',
-      header: 'Test name',
+      header: t('labs.field.testName'),
       sortable: true,
       width: '220px',
-      cell: (t) => <LabTestNameCell test={t} />,
+      cell: (test) => <LabTestNameCell test={test} />,
     },
     {
       id: 'category',
-      header: 'Category',
+      header: t('labs.field.category'),
       sortable: true,
-      cell: (t) => <LabCategoryCell test={t} />,
+      cell: (test) => <LabCategoryCell test={test} />,
     },
     {
       id: 'orderedBy',
-      header: 'Ordered by',
+      header: t('labs.field.orderedBy'),
       sortable: true,
-      cell: (t) => <span className="whitespace-nowrap text-text-secondary">{t.orderedBy}</span>,
+      cell: (test) => <span className="whitespace-nowrap text-text-secondary">{test.orderedBy}</span>,
     },
     {
       id: 'requestedDate',
-      header: 'Requested',
+      header: t('labs.field.requested'),
       sortable: true,
-      cell: (t) => (
+      cell: (test) => (
         <div className="min-w-0">
           <p className="whitespace-nowrap text-body-sm tabular-nums">
-            {formatDate(t.requestedDate)}
+            {formatDate(test.requestedDate)}
           </p>
-          <p className="text-caption text-text-tertiary">{relativeDayLabel(t.requestedDate)}</p>
+          <p className="text-caption text-text-tertiary">{localizedRelativeDayLabel(test.requestedDate)}</p>
         </div>
       ),
     },
     {
       id: 'completedDate',
-      header: 'Completed',
+      header: t('labs.field.completed'),
       sortable: true,
-      cell: (t) =>
-        t.completedDate ? (
+      cell: (test) =>
+        test.completedDate ? (
           <div className="min-w-0">
             <p className="whitespace-nowrap text-body-sm tabular-nums">
-              {formatDate(t.completedDate)}
+              {formatDate(test.completedDate)}
             </p>
-            <p className="text-caption text-text-tertiary">{relativeDayLabel(t.completedDate)}</p>
+            <p className="text-caption text-text-tertiary">{localizedRelativeDayLabel(test.completedDate)}</p>
           </div>
         ) : (
           <span className="text-text-tertiary">—</span>
         ),
     },
-    { id: 'status', header: 'Status', sortable: true, cell: (t) => <LabStatusBadge test={t} /> },
+    { id: 'status', header: t('labs.field.status'), sortable: true, cell: (test) => <LabStatusBadge test={test} /> },
     {
       id: 'priority',
-      header: 'Priority',
+      header: t('labs.field.priority'),
       sortable: true,
-      cell: (t) => <LabPriorityBadge test={t} />,
+      cell: (test) => <LabPriorityBadge test={test} />,
     },
     {
       id: 'review',
-      header: 'Review',
+      header: t('labs.field.review'),
       width: '160px',
-      cell: (t) => <LabReviewCell test={t} />,
+      cell: (test) => <LabReviewCell test={test} />,
     },
     {
       id: 'actions',
-      header: 'Actions',
+      header: t('labs.field.actions'),
       align: 'right',
       width: '190px',
-      cell: (t) => (
+      cell: (test) => (
         <LabRowActions
-          test={t}
+          test={test}
           onOpenTest={callbacks.onOpenTest}
-          review={callbacks.rowReview?.(t)}
+          review={callbacks.rowReview?.(test)}
         />
       ),
     },

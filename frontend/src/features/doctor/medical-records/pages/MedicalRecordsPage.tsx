@@ -12,7 +12,7 @@ import { DEFAULT_PAGE_SIZE } from '@/constants';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSearchBox } from '@/hooks/useSearchBox';
-import { formatDate } from '@/i18n';
+import { formatDate, useT } from '@/i18n';
 import { routes } from '@/routes';
 import { runExport, type ExportDataset } from '@/utils/export';
 import { pageSlice } from '@/utils/pagination';
@@ -52,6 +52,7 @@ function recordsDataset(rows: readonly MedicalRecordSummary[]): ExportDataset {
 }
 
 export function MedicalRecordsPage() {
+  const t = useT();
   const navigate = useNavigate();
   const { toast } = useToast();
   const isMd = useMediaQuery('(min-width: 768px)');
@@ -86,12 +87,13 @@ export function MedicalRecordsPage() {
   );
 
   const columns = useMemo(
-    () => buildMedicalRecordColumns({ onOpenRecord: openRecord }),
-    [openRecord],
+    () => buildMedicalRecordColumns({ onOpenRecord: openRecord, t }),
+    [openRecord, t],
   );
 
   const activeChips = toActiveFilterChips(
     list.filters,
+    t,
     (patientId) => records.find((record) => record.patient.id === patientId)?.patient.name,
   );
   const hasSearchOrFilters = list.q !== '' || list.hasActiveFilters;
@@ -99,8 +101,8 @@ export function MedicalRecordsPage() {
   const emptyState = hasSearchOrFilters ? (
     <EmptyState
       icon={SearchX}
-      title="No records match"
-      description="Nothing matches the current search and filters."
+      title={t('records.list.noMatchTitle')}
+      description={t('appointments.page.noMatchBody')}
       action={
         <Button
           variant="secondary"
@@ -109,7 +111,7 @@ export function MedicalRecordsPage() {
             list.clearSearchAndFilters();
           }}
         >
-          Clear search & filters
+          {t('appointments.page.clearSearchAndFilters')}
         </Button>
       }
     />
@@ -117,28 +119,28 @@ export function MedicalRecordsPage() {
     <EmptyState
       icon={FolderHeart}
       tone="secondary"
-      title="No medical records yet"
-      description="Records appear here as encounters are documented."
+      title={t('records.list.emptyTitle')}
+      description={t('records.list.emptyBody')}
     />
   );
 
   const tableError = isError
-    ? { title: "Couldn't load medical records", onRetry: () => void refetch(), error }
+    ? { title: t('records.list.loadError'), onRetry: () => void refetch(), error }
     : undefined;
 
   return (
     <PageContainer width="2xl">
       <PageSections>
         <ContentHeader
-          title="Medical Records"
-          caption="Search, review, and manage patient encounter records."
+          title={t('nav.medicalRecords')}
+          caption={t('records.list.caption')}
           icon={FolderHeart}
           tone="secondary"
           breadcrumb={
             <Breadcrumb
               items={[
-                { label: 'Overview', href: routes.doctor.overview },
-                { label: 'Medical records' },
+                { label: t('nav.overview'), href: routes.doctor.overview },
+                { label: t('route.medicalRecords') },
               ]}
             />
           }
@@ -150,12 +152,15 @@ export function MedicalRecordsPage() {
                 leadingIcon={FilePlus2}
                 onClick={() => navigate(routes.doctor.newMedicalRecord())}
               >
-                New record
+                {t('records.list.new')}
               </Button>
               <ExportButton
                 getDataset={() => recordsDataset(sorted)}
                 onExported={(format) =>
-                  toast({ variant: 'success', title: `Records exported (${format.toUpperCase()})` })
+                  toast({
+                    variant: 'success',
+                    title: t('records.list.exported', { format: format.toUpperCase() }),
+                  })
                 }
               />
             </>
@@ -185,8 +190,8 @@ export function MedicalRecordsPage() {
               onClearAll={list.clearFilters}
               search={
                 <SearchBar
-                  label="Search medical records"
-                  placeholder="Search patient, MRN, record ID, diagnosis, doctor…"
+                  label={t('records.list.search')}
+                  placeholder={t('records.list.searchPlaceholder')}
                   value={searchInput}
                   onValueChange={setSearchInput}
                   resultCount={isPending ? null : filtered.length}
@@ -194,10 +199,10 @@ export function MedicalRecordsPage() {
               }
               actions={
                 <>
-                  <Tooltip content="Refresh">
+                  <Tooltip content={t('appointments.page.refresh')}>
                     <IconButton
                       icon={RefreshCw}
-                      aria-label="Refresh medical records"
+                      aria-label={t('records.list.refresh')}
                       loading={isFetching && !isPending}
                       onClick={() => void refetch()}
                     />
@@ -208,7 +213,9 @@ export function MedicalRecordsPage() {
                     onClick={filtersDrawer.open}
                     aria-expanded={filtersDrawer.isOpen}
                   >
-                    Filters{activeChips.length > 0 ? ` (${String(activeChips.length)})` : ''}
+                    {activeChips.length > 0
+                      ? t('appointments.page.filtersCount', { count: activeChips.length })
+                      : t('ui.filters')}
                   </Button>
                 </>
               }
@@ -220,7 +227,7 @@ export function MedicalRecordsPage() {
                 className="flex flex-wrap items-center justify-between gap-3 rounded-surface border border-border bg-primary-subtle px-4 py-2"
               >
                 <p className="text-body-sm font-medium text-primary">
-                  {selectedIds.length} record{selectedIds.length === 1 ? '' : 's'} selected
+                  {t('records.list.selected', { count: selectedIds.length })}
                 </p>
                 <div className="flex items-center gap-2">
                   <Button
@@ -230,13 +237,16 @@ export function MedicalRecordsPage() {
                     onClick={() => {
                       const selected = sorted.filter((r) => selectedIds.includes(r.id));
                       runExport('csv', { ...recordsDataset(selected), filename: 'medora-records-selected' });
-                      toast({ variant: 'success', title: `Exported ${String(selected.length)} records` });
+                      toast({
+                        variant: 'success',
+                        title: t('records.list.exportedSelected', { count: selected.length }),
+                      });
                     }}
                   >
-                    Export selected
+                    {t('appointments.page.exportSelected')}
                   </Button>
                   <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
-                    Clear selection
+                    {t('appointments.page.clearSelection')}
                   </Button>
                 </div>
               </div>
@@ -244,7 +254,7 @@ export function MedicalRecordsPage() {
 
             {isMd ? (
               <DataTable
-                caption="Medical records with patient, visit, diagnosis, status, and priority details"
+                caption={t('records.list.tableCaption')}
                 columns={columns}
                 rows={pageRows}
                 getRowId={(record) => record.id}

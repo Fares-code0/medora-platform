@@ -59,29 +59,39 @@ export function PatientContextStrip({
   recordedAllergies,
   currentMedications,
 }: PatientContextStripProps) {
+  const t = useT();
   return (
     <Card
       /* A string, so `Card` emits a real h3 — see the note in SafetyScreen. */
       title={patient.name}
       headingAs="h3"
-      subtitle={`MRN ${patient.mrn} · ${String(patient.age)} yrs · ${patient.gender} · ${patient.bloodType}`}
+      subtitle={t('pharmacy.patient.contextLine', {
+        mrn: patient.mrn,
+        age: patient.age,
+        gender: t(
+          patient.gender === 'female'
+            ? 'pharmacy.patient.femaleLower'
+            : 'pharmacy.patient.maleLower',
+        ),
+        bloodType: patient.bloodType,
+      })}
       // No coloured card edge (Medora uses none, by design): a severe allergy
       // is carried by the allergies themselves, as critical badges below.
       padding="compact"
     >
       <div className="flex flex-col gap-3">
-        <section aria-label="Recorded allergies">
+        <section aria-label={t('pharmacy.context.allergies')}>
           <p className="flex items-center gap-1.5 text-caption font-medium uppercase tracking-wide text-text-secondary">
             <CircleAlert aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
-            Allergies
+            {t('pharmacy.field.allergies')}
           </p>
           <RecordedAllergies state={recordedAllergies} />
         </section>
 
-        <section aria-label="Current medications">
+        <section aria-label={t('pharmacy.field.currentMedications')}>
           <p className="flex items-center gap-1.5 text-caption font-medium uppercase tracking-wide text-text-secondary">
             <Pill aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={2} />
-            Current medications
+            {t('pharmacy.field.currentMedications')}
           </p>
           <CurrentMedicationsList state={currentMedications} />
         </section>
@@ -129,24 +139,27 @@ function RecordedAllergies({ state }: { state: RecordedAllergiesState }) {
 }
 
 function CurrentMedicationsList({ state }: { state: CurrentMedicationsState }) {
+  const t = useT();
   if (state.status === 'pending') {
-    return <p className="mt-1.5 text-body-sm text-text-secondary">Loading…</p>;
+    return <p className="mt-1.5 text-body-sm text-text-secondary">{t('state.loading')}</p>;
   }
   if (state.status === 'error') {
     return (
       <div className="mt-1.5 flex flex-wrap items-center gap-2">
         <p role="alert" className="text-body-sm text-error">
-          Couldn&rsquo;t load current medications.
+          {t('pharmacy.context.medicationsFailed')}
         </p>
         <Button size="sm" variant="secondary" onClick={state.retry}>
-          Retry
+          {t('ui.retry')}
         </Button>
       </div>
     );
   }
   if (state.medications.length === 0) {
     return (
-      <p className="mt-1.5 text-body-sm text-text-secondary">No active medications on record.</p>
+      <p className="mt-1.5 text-body-sm text-text-secondary">
+        {t('pharmacy.context.noMedications')}
+      </p>
     );
   }
   return (
@@ -161,11 +174,11 @@ function CurrentMedicationsList({ state }: { state: CurrentMedicationsState }) {
             {[medication.dosage, medication.frequency].filter((part) => part !== '').join(' · ')}
             {' · '}
             {medication.prescriptionId === null
-              ? 'Patient-reported'
-              : `Prescription ${medication.prescriptionId}`}
+              ? t('pharmacy.context.patientReported')
+              : t('pharmacy.context.fromPrescription', { id: medication.prescriptionId })}
           </span>
           {medication.isHighRisk === true ? (
-            <StatusBadge status="critical" label="High-alert" />
+            <StatusBadge status="critical" label={t('pharmacy.flag.highAlert')} />
           ) : null}
         </li>
       ))}
