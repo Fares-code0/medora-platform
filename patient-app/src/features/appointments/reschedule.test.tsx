@@ -384,14 +384,14 @@ describe('status on the appointment detail', () => {
 describe('describing a stored cancellation reason', () => {
   const t = (key: string) => (key.endsWith('transport') ? 'I cannot get there' : key);
   it('localizes a patient code and keeps the note', () => {
-    expect(describeCancelledReason('patient:transport Car broke', t as never)).toBe(
+    expect(describeCancelledReason('patient:transport Car broke', t)).toBe(
       'I cannot get there — Car broke',
     );
-    expect(describeCancelledReason('patient:transport', t as never)).toBe('I cannot get there');
+    expect(describeCancelledReason('patient:transport', t)).toBe('I cannot get there');
   });
   it('returns nothing for anything else — it may be staff-typed (R-06)', () => {
-    expect(describeCancelledReason('Cancelled by the clinic', t as never)).toBeNull();
-    expect(describeCancelledReason('patient:unknown_code', t as never)).toBeNull();
+    expect(describeCancelledReason('Cancelled by the clinic', t)).toBeNull();
+    expect(describeCancelledReason('patient:unknown_code', t)).toBeNull();
   });
 });
 
