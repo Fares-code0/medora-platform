@@ -76,11 +76,9 @@ export const ar: Messages = {
   // used to be plain English strings in the service layer, which made
   // every refusal half-translated: "Recent activity غير متاح بعد."
   'capability.profileEdit': 'تعديل بياناتك الشخصية',
-  'capability.privacyRequests': 'طلبات الخصوصية الخاصة بك',
+  'capability.privacyRequests': 'عرض طلبات الخصوصية الخاصة بك',
   'capability.dataExport': 'طلب بياناتك',
   'capability.accountClosure': 'طلب إغلاق حسابك',
-  'capability.clinic': 'معلومات المستشفى',
-  'capability.recentActivity': 'النشاط الأخير',
   'capability.healthRecords': 'سجلّك الصحي',
   'capability.messages': 'الرسائل',
 
@@ -303,7 +301,6 @@ export const ar: Messages = {
   'nav.tab.unreadMany': '{tab}، {count} إشعارًا غير مقروء',
   'nav.title.discover': 'استكشاف',
   'nav.title.doctor': 'الطبيب',
-  'nav.title.clinic': 'مستشفانا',
   'nav.title.hospitals': 'المستشفيات',
   'nav.title.compareHospitals': 'مقارنة المستشفيات',
   'nav.title.hospital': 'المستشفى',
@@ -346,8 +343,6 @@ export const ar: Messages = {
   'home.action.records': 'السجلات',
   'home.disclaimer':
     'لا يقدّم ميدورا استشارات طبية. لأي أمر عاجل اتصل بعيادتك. وفي حالة الطوارئ استخدم «مساعدة طارئة».',
-  'home.activity.title': 'النشاط الأخير',
-  'home.announcements.title': 'الإعلانات',
   // The expanded Home header (2026-12-11 redesign). Notifications and
   // settings are reachable from the header as well as from Profile.
   'home.header.notifications': 'الإشعارات',
@@ -364,19 +359,6 @@ export const ar: Messages = {
   'home.assistant.topic.insurance': 'التأمين',
   // The floating assistant button on the main tabs.
   'ai.fab.hint': 'يفتح مساعد ميدورا الذكي',
-  'home.activity.empty.title': 'لم يحدث شيء بعد',
-  'home.activity.empty.body': 'ستُدرج هنا المواعيد والنتائج والرسائل فور وصولها.',
-  'home.activity.hint': 'يفتح الموعد',
-  'home.activity.note':
-    'التفاصيل تبقى داخل كل قسم، حتى تبقى هذه القائمة آمنة إن نظر إليها أحد بجانبك.',
-  'home.activity.appointment-booked': 'قمت بحجز موعد',
-  'home.activity.appointment-confirmed': 'تم تأكيد أحد المواعيد',
-  'home.activity.appointment-cancelled': 'تم إلغاء أحد المواعيد',
-  'home.activity.appointment-rescheduled': 'تم نقل أحد المواعيد',
-  'home.activity.record-updated': 'تم تحديث سجلك الصحي',
-  'home.activity.result-available': 'تتوفر نتيجة فحص جديدة',
-  'home.activity.prescription-updated': 'تم تحديث إحدى الوصفات',
-  'home.activity.message-received': 'وصلتك رسالة',
 
   // ── Onboarding (E-02) ─────────────────────────────────────────────
   'onboarding.slide.appointments.title': 'مواعيدك في مكان واحد',
@@ -595,7 +577,7 @@ export const ar: Messages = {
   'support.title': 'المساعدة والملاحظات',
   'support.care.title': 'أسئلة عن رعايتك',
   'support.care.body':
-    'أرسلها إلى مستشفاك عبر الرسائل، حيث تصل إلى مَن يتابعون حالتك وتُحفظ مع سجلك. يرجى عدم وصف ما تشعر به أو مشاركة تفاصيل طبية أدناه — الدعم يخصّ التطبيق لا صحتك.',
+    'تواصل مع مستشفاك مباشرةً، هاتفيًا أو في الاستقبال. من «استكشاف» افتح «المستشفيات» واختر مستشفاك لترى رقم هاتفه إن كان مدرجًا. يرجى عدم وصف ما تشعر به أو مشاركة تفاصيل طبية أدناه — الدعم يخصّ التطبيق لا صحتك.',
   'support.app.title': 'مشكلات في التطبيق',
   'support.app.noAddress':
     'لم تُضبط بيانات التواصل مع دعم التطبيق في هذه النسخة بعد. اسأل في الاستقبال، أو استخدم رقم الهاتف المدوّن في خطاب موعدك.',
@@ -655,34 +637,10 @@ export const ar: Messages = {
   'doctor.education': 'المؤهلات',
   'doctor.where': 'مكان الكشف',
 
-  // ── Our clinic (H-01…H-04) ────────────────────────────────────────
-  'clinic.call': 'اتصل بـ {phone}',
-  'clinic.openMap': 'فتح في الخرائط',
-  'clinic.openWebsite': 'زيارة الموقع الإلكتروني',
-  'clinic.hours': 'ساعات العمل',
-  'clinic.hours.empty.title': 'ساعات العمل غير منشورة',
-  'clinic.hours.empty.body': 'اتصل بالمستشفى لمعرفة أوقات العمل.',
-  'clinic.closed': 'مغلقة',
-  'clinic.holidays': 'أيام الإغلاق',
-  'clinic.holidays.subtitle': 'الأيام التي أعلن المستشفى إغلاقه فيها',
-  'clinic.holidays.empty.title': 'لا توجد أيام إغلاق منشورة',
-  'clinic.holidays.empty.body': 'هذا لا يعني عدم وجودها. اتصل بالمستشفى قبل التوجّه إلى موعدك.',
-  'clinic.departments': 'الأقسام',
-  'clinic.departments.empty': 'لا توجد أقسام مدرجة',
-  'clinic.department.hint': 'يعرض أطباء هذا القسم',
+  // ── A department's doctors (H-05) ─────────────────────────────────
   'department.doctors': 'أطباء هذا القسم',
   'department.empty.title': 'لا يوجد أطباء مدرجون هنا بعد',
   'department.empty.body': 'جرّب قسمًا آخر، أو ابحث بالاسم من صفحة البحث عن طبيب.',
-  'clinic.distanceNote': 'عرض المسافة إلى المستشفى ليس جزءًا من هذه النسخة.',
-  // The backend sends `Weekday` as a lowercase literal. An unrecognised
-  // value falls back to the server's own string rather than to a guess.
-  'weekday.sunday': 'الأحد',
-  'weekday.monday': 'الاثنين',
-  'weekday.tuesday': 'الثلاثاء',
-  'weekday.wednesday': 'الأربعاء',
-  'weekday.thursday': 'الخميس',
-  'weekday.friday': 'الجمعة',
-  'weekday.saturday': 'السبت',
 
   // ── Appointment status (C-08) ─────────────────────────────────────
   //
@@ -707,7 +665,7 @@ export const ar: Messages = {
   'appointments.empty.upcoming.title': 'لا توجد مواعيد محجوزة',
   'appointments.empty.upcoming.body': 'عند حجزك موعدًا سيظهر هنا.',
   'appointments.empty.past.title': 'لا توجد مواعيد سابقة',
-  'appointments.empty.past.body': 'ستُدرج هنا المواعيد التي حضرتها.',
+  'appointments.empty.past.body': 'ستُدرج هنا المواعيد التي حضرتها سابقًا والمواعيد الملغاة.',
   'appointments.loadMore': 'عرض مواعيد أسبق',
   'appointments.loadMore.upcoming': 'عرض مواعيد لاحقة',
   'appointments.loadMore.hint': 'يُعرض {shown} من {total}. يحمّل الصفحة التالية.',

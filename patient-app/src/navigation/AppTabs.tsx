@@ -13,6 +13,7 @@ import {
   ScreenBottomClearanceContext,
   useKeyboardVisible,
 } from '@/components/layout/screen-content';
+import { env } from '@/configs/env';
 import { AiChatScreen } from '@/features/ai/screens/AiChatScreen';
 import { AiConversationsScreen } from '@/features/ai/screens/AiConversationsScreen';
 import { DeprecationBanner } from '@/features/app-version/DeprecationBanner';
@@ -20,7 +21,6 @@ import { AppointmentDetailScreen } from '@/features/appointments/screens/Appoint
 import { AppointmentsScreen } from '@/features/appointments/screens/AppointmentsScreen';
 import { RescheduleRequestScreen } from '@/features/appointments/screens/RescheduleRequestScreen';
 import { ConsentScreen } from '@/features/auth/screens/ConsentScreen';
-import { ClinicScreen } from '@/features/clinic/screens/ClinicScreen';
 import { DepartmentScreen } from '@/features/clinic/screens/DepartmentScreen';
 import { DiscoverScreen } from '@/features/doctors/screens/DiscoverScreen';
 import { DoctorProfileScreen } from '@/features/doctors/screens/DoctorProfileScreen';
@@ -105,9 +105,10 @@ function HomeNavigator() {
         that is not connected to anything must not displace one that is.
         It is reached from Home's banner and from the floating assistant
         button on every main tab (`AssistantFab`, below), and both open
-        the chat directly: there is one assistant, "Medora AI". The server
-        answers 503 until a provider is configured, and every screen says
-        so.
+        the chat directly: there is one assistant, "Medora AI". Both are
+        shown only when `env.assistantEnabled` says this build's server has
+        a provider. Without one the server answers 503, and every screen
+        says so.
       */}
       <HomeStack.Screen
         name="AiConversations"
@@ -153,11 +154,6 @@ function DiscoverNavigator() {
         name="Hospital"
         component={HospitalDetailScreen}
         options={({ route }) => ({ title: route.params.hospitalName ?? t('nav.title.hospital') })}
-      />
-      <DiscoverStack.Screen
-        name="Clinic"
-        component={ClinicScreen}
-        options={{ title: t('nav.title.clinic') }}
       />
       {/*
         The header title is the department's own name, which arrived in
@@ -330,7 +326,8 @@ export function AppTabs() {
   const tabNavigation = useRef<BottomTabBarProps['navigation'] | null>(null);
   const keyboardVisible = useKeyboardVisible();
   const tabBarFootprint = useFloatingTabBarFootprint();
-  const fabVisible = !keyboardVisible && !isAssistantFabHidden(focusedScreen);
+  const fabVisible =
+    env.assistantEnabled && !keyboardVisible && !isAssistantFabHidden(focusedScreen);
   // The tab bar floats over the screens (`FloatingTabBar`), so every
   // screen reserves its footprint — less the home-indicator inset, which
   // `useScreenContentStyle` already pads for — plus the assistant button's

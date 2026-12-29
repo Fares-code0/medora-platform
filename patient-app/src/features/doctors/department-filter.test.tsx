@@ -79,7 +79,6 @@ function renderDiscover() {
         <Stack.Screen name="DoctorProfile">
           {() => <Stub testID="doctor-profile-stub" />}
         </Stack.Screen>
-        <Stack.Screen name="Clinic">{() => <Stub testID="clinic-stub" />}</Stack.Screen>
       </Stack.Navigator>
     </NavigationContainer>,
   );

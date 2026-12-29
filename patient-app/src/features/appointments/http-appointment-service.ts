@@ -9,6 +9,7 @@ import {
 } from '@/api/endpoints/appointments';
 
 import {
+  CLOSED_APPOINTMENT_STATUSES,
   OPEN_APPOINTMENT_STATUSES,
   type Appointment,
   type AppointmentDetail,
@@ -50,6 +51,13 @@ import {
  * wrong instant; nothing else drifts — every timestamp still renders from
  * the server's value and the clinic's timezone. Closing it needs one line
  * in the backend service (`upcoming === false` → `to: new Date()`).
+ *
+ * ── A closed visit that has not happened yet is in Past ──────────────
+ *
+ * A visit cancelled for next week is not upcoming, and `to=<now>` does
+ * not reach it. The query has no "or", so `listPast` asks a second
+ * question — closed visits after now — and puts the answer first, which
+ * is where newest-first order places them.
  *
  * ── Pages ───────────────────────────────────────────────────────────
  *
@@ -137,24 +145,49 @@ function toVisitType(wire: WireVisitType): VisitType {
   return { id: wire.id, name: wire.name, durationMin: wire.durationMin };
 }
 
+/** The server's `pageSize` cap. */
+const MAX_PAGE_SIZE = 100;
+
+/**
+ * One page of Past, with the closed visits after now ahead of page one.
+ *
+ * Those are read in a single request rather than paged: they are the
+ * visits a patient cancelled before their date, a handful at most. Their
+ * count is needed on every page, because the list shows the newest page's
+ * `totalItems`.
+ */
+async function listPast(page: number): Promise<AppointmentPage> {
+  const [past, closedAhead] = await Promise.all([
+    appointmentEndpoints.list({ to: new Date().toISOString(), sort: 'startsAt:desc', page }),
+    appointmentEndpoints.list({
+      upcoming: true,
+      status: CLOSED_APPOINTMENT_STATUSES,
+      sort: 'startsAt:desc',
+      pageSize: MAX_PAGE_SIZE,
+    }),
+  ]);
+  const { items, totalItems, totalPages, clinicTimezone } = past.data;
+  const rows = page === 1 ? [...closedAhead.data.items, ...items] : items;
+  return {
+    items: rows.map((item) => toAppointment(item, clinicTimezone)),
+    clinicTimezone,
+    totalItems: totalItems + closedAhead.data.totalItems,
+    hasMore: past.data.page < totalPages,
+  };
+}
+
 export const httpAppointmentService: AppointmentService = {
   async list(scope, page = 1): Promise<AppointmentPage> {
-    const response =
-      scope !== 'past'
-        ? await appointmentEndpoints.list({
-            upcoming: true,
-            // Filtered by the server, not here: a page of closed visits
-            // would otherwise read as "nothing booked" while an open one
-            // waits on the page after it.
-            ...(scope === 'next' ? { status: OPEN_APPOINTMENT_STATUSES } : {}),
-            sort: 'startsAt:asc',
-            page,
-          })
-        : await appointmentEndpoints.list({
-            to: new Date().toISOString(),
-            sort: 'startsAt:desc',
-            page,
-          });
+    if (scope === 'past') return listPast(page);
+    const response = await appointmentEndpoints.list({
+      upcoming: true,
+      // Filtered by the server, not here: a page of closed visits would
+      // otherwise read as "nothing booked" while an open one waits on the
+      // page after it.
+      status: OPEN_APPOINTMENT_STATUSES,
+      sort: 'startsAt:asc',
+      page,
+    });
     const { items, totalItems, totalPages, clinicTimezone } = response.data;
     return {
       items: items.map((item) => toAppointment(item, clinicTimezone)),

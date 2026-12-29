@@ -10,6 +10,11 @@
 import { onlineManager } from '@tanstack/react-query';
 import { AccessibilityInfo } from 'react-native';
 
+// A build whose server has an AI provider, so the ways into Medora AI are
+// under test. What a build without one shows is asserted where it matters
+// (`home-screen.test.tsx`, `tabs.test.tsx`) by switching this off.
+process.env.EXPO_PUBLIC_ASSISTANT_ENABLED = 'true';
+
 // The keychain. `secure-store.ts` is the only module that imports this,
 // and `storage/platform-storage.test.ts` asserts on what reaches it.
 jest.mock('expo-secure-store', () => {

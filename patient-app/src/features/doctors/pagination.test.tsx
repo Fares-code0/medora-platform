@@ -73,9 +73,6 @@ const Stack = createNativeStackNavigator<DiscoverStackParamList>();
 function DoctorProfileStub() {
   return <RNText testID="doctor-profile-stub">profile</RNText>;
 }
-function ClinicStub() {
-  return <RNText testID="clinic-stub">clinic</RNText>;
-}
 
 function renderDiscover() {
   stubSpecialties();
@@ -84,7 +81,6 @@ function renderDiscover() {
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         <Stack.Screen name="DiscoverRoot" component={DiscoverScreen} />
         <Stack.Screen name="DoctorProfile" component={DoctorProfileStub} />
-        <Stack.Screen name="Clinic" component={ClinicStub} />
       </Stack.Navigator>
     </NavigationContainer>,
   );

@@ -6,6 +6,7 @@ import { isolate } from '@/accessibility/bidi';
 import { AsyncBoundary, Avatar, Card, Icon, Screen, Section, Text } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
 import type { IconName } from '@/components/Icon';
+import { env } from '@/configs/env';
 import { useAppointments, useRefreshAppointmentsOnFocus } from '@/features/appointments/hooks';
 import { useIdentity } from '@/features/auth/SessionProvider';
 import { LinkRecordBanner } from '@/features/patient-link/components/LinkRecordBanner';
@@ -16,10 +17,8 @@ import { radius, useTheme } from '@/theme';
 import type { ColorToken } from '@/theme/tokens';
 import { isDeviceTimeZone } from '@/utils/datetime';
 
-import { Announcements } from '../components/Announcements';
 import { AssistantBanner } from '../components/AssistantBanner';
 import { HomeHeaderActions } from '../components/HomeHeaderActions';
-import { RecentActivity } from '../components/RecentActivity';
 
 /**
  * Home.
@@ -29,11 +28,10 @@ import { RecentActivity } from '../components/RecentActivity';
  *     `stackOptions`): the title, and Emergency on the trailing side.
  *  2. The greeting and a line under it, with notifications and settings
  *     beside it (`HomeHeaderActions`).
- *  3. The assistant banner.
+ *  3. The assistant banner, when this build has an assistant.
  *  4. The next appointment.
  *  5. Quick actions.
- *  6. Announcements, then recent activity.
- *  7. The not-medical-advice note.
+ *  6. The not-medical-advice note.
  *
  * ── Emergency lives in the header only, and it never dials ───────────
  * Owner decision 2026-12-11: the separate Emergency card that sat in the
@@ -63,10 +61,12 @@ import { RecentActivity } from '../components/RecentActivity';
  * because patients were not finding it — and added a floating
  * assistant button to every main tab (`navigation/AssistantFab.tsx`).
  *
- * What did NOT change is the honesty rule. The banner claims nothing
- * about whether an assistant is switched on (the server answers that,
- * with a 503, where a question is asked), and it offers only what Medora
- * AI is documented to cover. `home-screen.test.tsx` holds both
+ * Since 2026-12-29 both are shown only when `env.assistantEnabled` is
+ * set: with no AI provider connected, the first thing on Home led to a
+ * screen that could not answer.
+ *
+ * What did NOT change is the honesty rule: the banner offers only what
+ * Medora AI is documented to cover. `home-screen.test.tsx` holds both
  * the new order and the unchanged forbidden phrases.
  */
 interface QuickAction {
@@ -90,7 +90,7 @@ export function HomeScreen() {
   const identity = useIdentity();
   // Only visits still going ahead: this card shows no status, so a cancelled
   // one would be presented as the next to attend.
-  const upcoming = useAppointments('next');
+  const upcoming = useAppointments('upcoming');
   useRefreshAppointmentsOnFocus();
   // F-09: an account with no clinical record gets an explanation, not
   // "Nothing booked" — `useRecordLink.ts` carries why.
@@ -166,15 +166,17 @@ export function HomeScreen() {
           Directly under the greeting (owner, 2026-12-11), so it is on
           screen without scrolling. It opens Medora AI's chat directly.
         */}
-      <AssistantBanner
-        testID="home-assistant-card"
-        onPress={() =>
-          navigation.navigate('Tabs', {
-            screen: 'HomeTab',
-            params: { screen: 'AiChat', initial: false },
-          })
-        }
-      />
+      {env.assistantEnabled ? (
+        <AssistantBanner
+          testID="home-assistant-card"
+          onPress={() =>
+            navigation.navigate('Tabs', {
+              screen: 'HomeTab',
+              params: { screen: 'AiChat', initial: false },
+            })
+          }
+        />
+      ) : null}
 
       {/* ADR-048: non-blocking, and only once the server says "not linked". */}
       <LinkRecordBanner
@@ -320,30 +322,6 @@ export function HomeScreen() {
           ))}
         </View>
       </Section>
-
-      {/*
-          Below the patient's own care: an announcement is the clinic
-          talking to everybody. Like `RecentActivity` it renders nothing
-          at all when it cannot be read (BE-11, i.e. always in production
-          today), and unlike it, nothing when the clinic has posted
-          nothing — `Announcements` carries why those two silences are
-          different.
-        */}
-      <Announcements />
-
-      {/*
-          What happened, last of the feeds. It renders nothing at all when
-          its feed cannot be read (BE-10, i.e. always in production today)
-          — `RecentActivity` carries why an absence beats an error card.
-        */}
-      <RecentActivity
-        onOpenAppointment={(appointmentId) =>
-          navigation.navigate('Tabs', {
-            screen: 'AppointmentsTab',
-            params: { screen: 'AppointmentDetail', params: { appointmentId }, initial: false },
-          })
-        }
-      />
 
       <View
         style={[

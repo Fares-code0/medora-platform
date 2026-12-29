@@ -115,21 +115,53 @@ describe('list', () => {
     expect(url.searchParams.has('from')).toBe(false);
   });
 
-  it('has the server leave closed visits out of "next"', async () => {
+  it('has the server leave closed visits out of upcoming', async () => {
     const { calls } = stubFetch([json(200, listBody([SUMMARY]))]);
 
-    await httpAppointmentService.list('next');
+    await httpAppointmentService.list('upcoming');
 
-    const url = new URL(calls[0]?.url ?? '');
-    expect(url.searchParams.get('upcoming')).toBe('true');
-    expect(url.searchParams.get('sort')).toBe('startsAt:asc');
-    expect(url.searchParams.getAll('status')).toEqual([
+    expect(new URL(calls[0]?.url ?? '').searchParams.getAll('status')).toEqual([
       'scheduled',
       'confirmed',
       'pending',
       'rescheduled',
       'awaiting-patient',
     ]);
+  });
+
+  it('puts a cancelled visit that has not happened yet at the top of past', async () => {
+    const cancelled = { ...SUMMARY, id: 'APT-CANCELLED', status: 'cancelled' };
+    const { calls } = stubFetch([
+      json(200, listBody([SUMMARY], { totalItems: 21, totalPages: 2 })),
+      json(200, listBody([cancelled])),
+    ]);
+
+    const page = await httpAppointmentService.list('past');
+
+    const ahead = new URL(calls[1]?.url ?? '');
+    expect(ahead.searchParams.get('upcoming')).toBe('true');
+    expect(ahead.searchParams.getAll('status')).toEqual(['completed', 'cancelled', 'no-show']);
+    expect(page.items.map((item) => item.id)).toEqual(['APT-CANCELLED', SUMMARY.id]);
+    expect(page).toMatchObject({ totalItems: 22, hasMore: true });
+  });
+
+  it('counts those visits on later pages of past without repeating them', async () => {
+    const cancelled = { ...SUMMARY, id: 'APT-CANCELLED', status: 'cancelled' };
+    stubFetch([
+      json(200, listBody([SUMMARY], { page: 2, totalItems: 21, totalPages: 2 })),
+      json(200, listBody([cancelled])),
+    ]);
+
+    const page = await httpAppointmentService.list('past', 2);
+
+    expect(page.items.map((item) => item.id)).toEqual([SUMMARY.id]);
+    expect(page).toMatchObject({ totalItems: 22, hasMore: false });
+  });
+
+  it('fails past when either half fails, rather than hiding cancelled visits', async () => {
+    stubFetch([json(200, listBody([SUMMARY])), json(400, {})]);
+
+    await expect(httpAppointmentService.list('past')).rejects.toBeTruthy();
   });
 
   it('uses the contract `to` parameter for past, because there is no server shorthand', async () => {
@@ -162,7 +194,10 @@ describe('list', () => {
     // A FULL page that is also the last one. Deriving `hasMore` from
     // `items.length === pageSize` would claim a page 2 that answers
     // empty; `page < totalPages` is the server's own arithmetic.
-    stubFetch([json(200, listBody([SUMMARY], { page: 2, pageSize: 1, totalPages: 2 }))]);
+    stubFetch([
+      json(200, listBody([SUMMARY], { page: 2, pageSize: 1, totalPages: 2 })),
+      json(200, listBody([])),
+    ]);
 
     await expect(httpAppointmentService.list('past', 2)).resolves.toMatchObject({
       hasMore: false,
@@ -170,6 +205,7 @@ describe('list', () => {
 
     stubFetch([
       json(200, listBody([SUMMARY], { page: 1, pageSize: 1, totalItems: 9, totalPages: 9 })),
+      json(200, listBody([])),
     ]);
 
     await expect(httpAppointmentService.list('past')).resolves.toMatchObject({

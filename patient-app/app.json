@@ -38,7 +38,6 @@
         "backgroundColor": "#1268ad"
       },
       "permissions": [
-        "android.permission.CALL_PHONE",
         "android.permission.USE_BIOMETRIC",
         "android.permission.ACCESS_COARSE_LOCATION"
       ],

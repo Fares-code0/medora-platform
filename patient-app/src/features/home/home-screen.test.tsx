@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { Linking, Text as RNText } from 'react-native';
 
+import { env } from '@/configs/env';
 import type { Appointment } from '@/features/appointments/model/types';
 import { appointmentService } from '@/features/appointments/service';
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
@@ -381,11 +382,11 @@ describe('the quick actions (F-04)', () => {
   );
 });
 
-describe('where Home sends a patient (F-03, F-04, F-06)', () => {
+describe('where Home sends a patient (F-03, F-04)', () => {
   /**
-   * Five callbacks on this screen navigate, and four of them were
-   * untested — "See all", the empty state's Book, the next-appointment
-   * card, and a row of the activity feed. Each is a nested route
+   * Four callbacks on this screen navigate, and three of them were
+   * untested — "See all", the empty state's Book and the
+   * next-appointment card. Each is a nested route
    * (`Tabs → AppointmentsTab → AppointmentDetail`), which is the shape
    * most likely to be quietly wrong: a typo in the inner `screen` name
    * resolves to the tab and lands the patient on the list.
@@ -439,27 +440,6 @@ describe('where Home sends a patient (F-03, F-04, F-06)', () => {
     expect(view.queryByText('Hello, Amina')).toBeNull();
     expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/not handled by any navigator/i));
   });
-
-  it('opens the appointment an activity row is about', async () => {
-    // The feed's own rule: only an event carrying an appointment id is
-    // pressable, because `/me/appointments/{id}` enforces its own
-    // authorization and AD-5 has not decided the rest.
-    const view = await renderHome();
-    const row = await view.findByTestId('home-activity-AC-1');
-
-    await act(async () => {
-      fireEvent.press(row);
-    });
-
-    expect(destination(view)).toEqual({
-      screen: 'AppointmentsTab',
-      params: {
-        screen: 'AppointmentDetail',
-        params: { appointmentId: 'APT-2001' },
-        initial: false,
-      },
-    });
-  });
 });
 
 /**
@@ -482,9 +462,17 @@ describe('where Home sends a patient (F-03, F-04, F-06)', () => {
  * have to stay true of whatever the card leads to.
  */
 describe('the assistant entry point is honest about itself (F-05, audit R-5)', () => {
-  it('offers the assistant without claiming one is switched on', async () => {
-    // Whether a provider is configured is the server's answer (503), given
-    // where a question is asked; Home must not guess it either way.
+  it('is not offered by a build whose server has no provider', async () => {
+    const assistant = jest.replaceProperty(env, 'assistantEnabled', false);
+    installed.push({ mockRestore: () => assistant.restore() });
+    const { getByTestId, queryByTestId, queryByText } = await renderHome();
+
+    expect(getByTestId('home-action-book')).toBeTruthy();
+    expect(queryByTestId('home-assistant-card')).toBeNull();
+    expect(queryByText(/Medora AI/)).toBeNull();
+  });
+
+  it('is offered by a build that has one', async () => {
     const { getByTestId, findByText } = await renderHome();
 
     expect(getByTestId('home-assistant-card')).toBeTruthy();
@@ -701,27 +689,14 @@ describe('the header and the greeting row (2026-12-11)', () => {
 });
 
 describe('the next appointment is one that is going ahead', () => {
-  it('asks the server for open visits only, so a page of cancelled ones hides nothing', async () => {
-    // As the server answers: the first page of `upcoming` is all cancelled,
-    // and the visit still going ahead is on the page after it.
-    const cancelled: Appointment = {
-      ...NEXT,
-      id: 'APT-CANCELLED',
-      status: 'cancelled',
-      doctor: { ...NEXT.doctor, fullName: 'Omar Nasser' },
-    };
+  it('reads the upcoming list, which the server keeps to open visits', async () => {
+    // The card shows no status, so a cancelled visit on it would be
+    // presented as the next to attend. `http-appointment-service.test.ts`
+    // holds the filter itself.
     const list = spyOnList();
-    const answer = (scope: string) =>
-      Promise.resolve(
-        scope === 'next'
-          ? { items: [NEXT], totalItems: 1, hasMore: false }
-          : { items: [cancelled], totalItems: 2, hasMore: true },
-      );
-    const { findByText, queryByText } = await renderHome({ answer });
+    const { findByText } = await renderHome();
 
     expect(await findByText(/Layla Hassan/)).toBeTruthy();
-    expect(queryByText(/Omar Nasser/)).toBeNull();
-    expect(queryByText('Nothing booked')).toBeNull();
-    expect(list).toHaveBeenCalledWith('next', 1);
+    expect(list).toHaveBeenCalledWith('upcoming', 1);
   });
 });

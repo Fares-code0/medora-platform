@@ -5,6 +5,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { PixelRatio, StyleSheet, type ViewProps } from 'react-native';
 
+import { env } from '@/configs/env';
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
 import { SessionProvider } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
@@ -289,6 +290,21 @@ describe('the floating assistant button (2026-12-11)', () => {
     if (testId !== 'home-screen') await openTab(view, label, testId);
 
     expect(view.getByTestId('assistant-fab').props.accessibilityLabel).toBe('Medora AI');
+  });
+
+  it('is on no tab in a build whose server has no AI provider', async () => {
+    const assistant = jest.replaceProperty(env, 'assistantEnabled', false);
+    try {
+      const view = renderTabs();
+      await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), {
+        timeout: 10_000,
+      });
+      expect(view.queryByTestId('assistant-fab')).toBeNull();
+      await openTab(view, 'Discover', 'discover-screen');
+      expect(view.queryByTestId('assistant-fab')).toBeNull();
+    } finally {
+      assistant.restore();
+    }
   });
 
   it('opens the Medora AI chat directly, and is not shown on it', async () => {

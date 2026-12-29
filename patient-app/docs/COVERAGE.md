@@ -66,7 +66,6 @@ statements:
 | `features/messages` | 32.0% → **92.1%** | Fixture-backed and structurally blocked (BE-13, M-01…M-08). The screens exist; the behaviour they would have has no server. Two things moved it and neither needed the endpoint: **M-04**, where mark-read is client behaviour the missing route does not decide and the five cases are about *when* the write happens rather than what it returns; and the conversation list finally getting a suite of its own — which thread a row opens, and whether the unread count reaches a screen reader, are questions BE-13 has no bearing on |
 | `features/auth/fixtures` | **46.2%** | The fixture adapter's unused branches — a mock's own error paths, which no screen reaches |
 | `features/health/fixtures` | **50.0%** | The same, for Phase J |
-| `features/clinic` | **62.5%** | Three of four rows wait on BE-11 |
 | `features/profile` | 63.3% → **67.6%** | The fixture adapter and the three methods `httpProfileService` refuses by name (RA-030.2, BE-10). The screens above it are covered; this is the seam |
 | ~~`features/support/screens`~~ | 69.2% → **100%** | **Closed**, 2026-09-13. Its untaken paths were the two W-11 states a deployment can be in, and the test that stood there covered whichever one the *build* happened to be in: it read the contact button and returned if it was absent. The screen takes the address as a prop now, the way `ConsentScreen` takes its documents, and the third state — a phone where `Linking.openURL` rejects — is covered too |
 | `features/*/fixtures` | **46–86%** | A fixture's own error paths, which no screen reaches. Raising this would mean testing the stand-in rather than the app |
@@ -192,8 +191,7 @@ percentage most:
    are a mock's error paths that no screen reaches.
 3. Everything else follows its endpoint. Once U-06's per-list state tests
    land, most of what can honestly be tested in `features/health`,
-   `features/messages` and `features/clinic` before their endpoints exist
-   will have been.
+   `features/messages` before their endpoints exist will have been.
 
 ---
 

@@ -1,6 +1,6 @@
 import { Linking } from 'react-native';
 
-import { dial, isDialable, isHttpsUrl, openMap, openWebsite } from './dial';
+import { dial, isDialable, isHttpsUrl, openMap } from './dial';
 
 /**
  * The three OS hand-offs, at the unit level.
@@ -70,31 +70,6 @@ describe('isHttpsUrl', () => {
     '',
   ])('refuses %s', (value) => {
     expect(isHttpsUrl(value)).toBe(false);
-  });
-});
-
-describe('openWebsite', () => {
-  it('opens an https URL, trimmed', async () => {
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-
-    await expect(openWebsite('  https://example.org/about  ')).resolves.toBe(true);
-    expect(openURL).toHaveBeenCalledWith('https://example.org/about');
-  });
-
-  it('never reaches openURL with a refused scheme', async () => {
-    const openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(undefined);
-
-    await expect(openWebsite('javascript:alert(1)')).resolves.toBe(false);
-    // The guard is before the call, not a check of what came back.
-    expect(openURL).not.toHaveBeenCalled();
-  });
-
-  it('returns false rather than throwing when there is no browser', async () => {
-    // A screen that cannot open a page still has to render. `dial` makes
-    // the same promise for the same reason.
-    jest.spyOn(Linking, 'openURL').mockRejectedValue(new Error('no activity found'));
-
-    await expect(openWebsite('https://example.org')).resolves.toBe(false);
   });
 });
 

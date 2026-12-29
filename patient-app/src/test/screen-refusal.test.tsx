@@ -4,11 +4,9 @@ import { act, waitFor } from '@testing-library/react-native';
 
 import { EndpointNotImplementedError } from '@/api/seam';
 import { appointmentService } from '@/features/appointments/service';
-import { clinicService } from '@/features/clinic/service';
 import { doctorService } from '@/features/doctors/service';
 import { emergencyService } from '@/features/emergency/service';
 import { healthService } from '@/features/health/service';
-import { activityService } from '@/features/home/service';
 import { hospitalService } from '@/features/hospitals/service';
 import { messagingService } from '@/features/messages/service';
 import { notificationService } from '@/features/notifications/service';
@@ -72,15 +70,13 @@ jest.mock('@react-navigation/native', () => ({
  */
 const SERVICES: readonly (readonly [MessageKey, object])[] = [
   ['capability.messages', appointmentService],
-  ['capability.clinic', hospitalService],
-  ['capability.clinic', clinicService],
+  ['capability.messages', hospitalService],
   // The department list is live now and `capability.departments` went with its
   // refusal; the doctor service is still refused here so Discover's failed
   // states stay covered. The label is not asserted.
-  ['capability.clinic', doctorService],
-  ['capability.clinic', emergencyService],
+  ['capability.messages', doctorService],
+  ['capability.messages', emergencyService],
   ['capability.healthRecords', healthService],
-  ['capability.recentActivity', activityService],
   ['capability.messages', messagingService],
   // Notifications no longer refuse in production (O-06 went live on
   // 2026-11-01), and `capability.notificationSettings` went with that.
