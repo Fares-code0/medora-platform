@@ -140,6 +140,28 @@ describe('the desk queue', () => {
     expect(reads.availability).not.toHaveBeenCalled();
   });
 
+  it('says only that the patient left a note for the doctor, and nothing when there is none', async () => {
+    spyDoctorReads();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(
+      pageOf([
+        { ...EMBEDDED, hasNote: true },
+        // Never rendered at the desk, even if a server were to send it.
+        { ...EMBEDDED, id: 'rr-desk-3', note: 'the text of the note' },
+        { ...EMBEDDED, id: 'rr-desk-4' },
+      ]),
+    );
+    renderDesk();
+
+    const rows = within(
+      await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD),
+    ).getAllByRole('listitem');
+    for (const row of rows.slice(0, 2)) {
+      expect(within(row).getByText('The patient left a note for the doctor.')).toBeInTheDocument();
+    }
+    expect(within(rows[2]!).queryByText(/left a note/)).toBeNull();
+    expect(document.body.textContent).not.toContain('the text of the note');
+  });
+
   it('shows the appointment reference without linking into the doctor area', async () => {
     spyDoctorReads();
     vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(pageOf([EMBEDDED]));

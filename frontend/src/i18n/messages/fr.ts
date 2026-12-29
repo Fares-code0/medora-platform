@@ -1268,6 +1268,7 @@ export const fr: PartialMessages = {
   'rescheduleRequests.field.requested': 'Horaire demandé',
   'rescheduleRequests.field.received': 'Reçue',
   'rescheduleRequests.field.note': 'Note du patient',
+  'rescheduleRequests.noteForDoctor': 'Le patient a laissé une note pour le médecin.',
   'rescheduleRequests.requestedValue': '{time} · {minutes} min',
   'rescheduleRequests.status.pending': 'En attente',
   'rescheduleRequests.status.approved': 'Approuvée',

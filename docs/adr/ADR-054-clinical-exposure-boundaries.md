@@ -211,3 +211,14 @@ The owner has now selected the following policy directions. They supersede the c
 A role added later gets the masked name unless a decision here says otherwise. `priority` stays on the queue row: it sets the calling order. It is the one field that hints at urgency.
 
 **Patient directory search** (`GET /patients` and its export, every role but a treating doctor). By Patient ID, or by a whole name. A phone number and an MRN are not search terms. Reaching a patient by phone number needs a workflow authorized for it, not the directory. The per-account search allowance is an additional protection, not the boundary.
+
+**Patient's note on a reschedule request** (`appointment_reschedule_requests.note`, free text; extends O10).
+
+| Role | Reads | On |
+|---|---|---|
+| Doctor of the appointment | The full note | Queue, approve and reject responses, appointment detail |
+| Reception | `note: null` and `hasNote`; the screen says "The patient left a note for the doctor." | Queue, approve and reject responses |
+| Hospital Admin, Platform Admin, every other staff role | Refused (403) | — |
+| The patient | Their own note | `/me/*` |
+
+The stored note is unchanged. It is not copied into notifications, events, audit records or logs.

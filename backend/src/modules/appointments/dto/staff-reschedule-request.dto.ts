@@ -12,7 +12,15 @@
 import type { AppointmentPatientSnapshot } from './appointment.dto';
 import type { RescheduleRequestView } from './patient-appointment.dto';
 
-export interface StaffRescheduleRequestView extends RescheduleRequestView {
+/** What approve and reject answer, and the base of a queue row. */
+export interface StaffRescheduleRequestDecision extends RescheduleRequestView {
+  /** The patient's note, for the appointment's doctor. Always `null` for reception. */
+  readonly note: string | null;
+  /** Whether the patient left a note, for either reader. */
+  readonly hasNote: boolean;
+}
+
+export interface StaffRescheduleRequestView extends StaffRescheduleRequestDecision {
   /**
    * The request's version, ISO-8601 — the `ETag` an `If-Match` on approve /
    * reject must carry is `W/"<epoch ms of this>"` (ADR-055).

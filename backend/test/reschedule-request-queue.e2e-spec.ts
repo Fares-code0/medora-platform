@@ -53,7 +53,7 @@ const STAFF = '/api/v1/appointments';
 const ME = '/api/v1/me/appointments';
 const HOUR = 3_600_000;
 const TAG = 'rrq';
-const NOTE = 'secret-free-text-note';
+const NOTE = `secret-free-text-note ${randomUUID()}`;
 
 let harness: AuthHarness;
 let doctorA: DoctorSession; // hospital a
@@ -80,6 +80,8 @@ interface RequestView {
   hospital?: { id: string; name: string; timezone: string };
   doctor?: { id: string };
   patient?: { id: string; name: string; mrn: string; phone: string };
+  note?: string | null;
+  hasNote?: boolean;
 }
 
 const as = (session: { token: string }) => ({ Authorization: `Bearer ${session.token}` });
@@ -129,7 +131,7 @@ beforeAll(async () => {
   doctorA = await bookingDoctor(harness, 'rrq-a', 'a');
   doctorA2 = await bookingDoctor(harness, 'rrq-a2', 'a');
   doctorC = await bookingDoctor(harness, 'rrq-c', 'b');
-  records = await createPatientRecords(harness.prisma, TAG, 24);
+  records = await createPatientRecords(harness.prisma, TAG, 34);
   receptionA = await stuff('rrq-rec-a', doctorA.hospitalId);
   receptionB = await stuff('rrq-rec-b', doctorC.hospitalId);
   receptionEnded = await stuff('rrq-rec-ended', doctorA.hospitalId);
@@ -165,7 +167,7 @@ interface Case {
 }
 
 /** A confirmed appointment of `doctor` and a pending reschedule request against it. */
-async function filed(doctor: DoctorSession = doctorA): Promise<Case> {
+async function filed(doctor: DoctorSession = doctorA, note: string | undefined = NOTE): Promise<Case> {
   const record = records[nextRecord]!;
   nextRecord += 1;
   const patient = await bookingPatient(harness, `rrq-p${String(nextRecord)}`, record.id);
@@ -181,7 +183,7 @@ async function filed(doctor: DoctorSession = doctorA): Promise<Case> {
     .post(`${ME}/${reference}/reschedule-requests`)
     .set(as(patient))
     .set('Idempotency-Key', randomUUID())
-    .send({ slotId: requestedSlot, note: NOTE });
+    .send({ slotId: requestedSlot, note });
   expect(response.status, JSON.stringify(response.body)).toBe(201);
   const appointment = await harness.prisma.appointment.findUniqueOrThrow({
     where: { publicId: reference },
@@ -384,6 +386,173 @@ describe('D6 — who may answer', () => {
     expect(dataOf<{ items: unknown[]; pageSize: number }>(paged).pageSize).toBe(20);
     expect((await request(harness.server).get(`${STAFF}/reschedule-requests?page=10001`).set(as(doctorA))).status).toBe(422);
     expect((await request(harness.server).get(`${STAFF}/reschedule-requests?pageSize=101`).set(as(doctorA))).status).toBe(422);
+  });
+});
+
+describe('the patient’s note is the doctor’s to read', () => {
+  const get = (who: { token: string }, path: string) =>
+    request(harness.server).get(`/api/v1${path}`).set(as(who));
+
+  /** Asserts the reader is told of a note and never sent its text. */
+  const withheld = (response: { status: number; text: string }, view: RequestView | undefined) => {
+    expect(response.status, response.text).toBe(200);
+    expect(view).toMatchObject({ note: null, hasNote: true });
+    expect(response.text).not.toContain(NOTE);
+  };
+
+  it('reception learns only that there is one: queue, approve and reject', async () => {
+    const [first, second] = [await filed(), await filed()];
+    const seen = async (id: string, status: string) => {
+      const response = await queue(receptionA, status);
+      withheld(response, queueItems(response).find((item) => item.id === id));
+    };
+    await seen(first.requestId, 'pending');
+
+    const approved = await approve(receptionA, first.requestId);
+    withheld(approved, dataOf<RequestView>(approved));
+    await seen(first.requestId, 'approved');
+
+    const rejected = await reject(receptionA, second.requestId);
+    withheld(rejected, dataOf<RequestView>(rejected));
+    await seen(second.requestId, 'rejected');
+
+    // Withheld from the reader, not from the record.
+    for (const { requestId } of [first, second]) expect((await row(requestId)).note).toBe(NOTE);
+  });
+
+  it('says there is none when the patient left none', async () => {
+    const one = await filed(doctorA, '');
+    for (const who of [receptionA, doctorA]) {
+      const found = queueItems(await queue(who)).find((item) => item.id === one.requestId);
+      expect(found).toMatchObject({ note: null, hasNote: false });
+    }
+  });
+
+  it('the appointment’s doctor reads it in full: queue, detail, approve and reject', async () => {
+    const [first, second] = [await filed(), await filed()];
+    const listed = queueItems(await queue(doctorA)).find((item) => item.id === first.requestId);
+    expect(listed).toMatchObject({ note: NOTE, hasNote: true });
+
+    const detail = await get(doctorA, `/appointments/${first.reference}`);
+    expect(detail.status, detail.text).toBe(200);
+    expect(dataOf<{ pendingRescheduleRequest: RequestView }>(detail).pendingRescheduleRequest.note).toBe(NOTE);
+
+    for (const response of [await approve(doctorA, first.requestId), await reject(doctorA, second.requestId)]) {
+      expect(response.status, response.text).toBe(200);
+      expect(dataOf<RequestView>(response)).toMatchObject({ note: NOTE, hasNote: true });
+    }
+  });
+
+  it('no other caller, and no refusal, carries it', async () => {
+    const one = await filed();
+    const patientId = (
+      await harness.prisma.patient.findFirstOrThrow({
+        where: { appointments: { some: { id: one.appointmentId } } },
+        select: { publicId: true },
+      })
+    ).publicId;
+    const anonymous = (path: string) => request(harness.server).get(`/api/v1${path}`);
+
+    // Every request route, and the appointment detail, as each caller outside it.
+    const refused: [string, Session | DoctorSession, number][] = [
+      ['hospital admin', adminA, 403],
+      ['reception without the capability', receptionRevoked, 403],
+      ['reception whose affiliation ended', receptionEnded, 403],
+      ['reception of another hospital', receptionB, 404],
+      ['doctor of another hospital', doctorC, 404],
+      ['another doctor of the same hospital', doctorA2, 404],
+    ];
+    for (const [label, who, status] of refused) {
+      for (const response of [await approve(who, one.requestId), await reject(who, one.requestId)]) {
+        expect(response.status, label).toBe(status);
+        expect(response.text, label).not.toContain(NOTE);
+      }
+      const listed = await queue(who);
+      expect(listed.status, label).toBe(status === 403 ? 403 : 200);
+      expect(listed.text, label).not.toContain(NOTE);
+      expect(listed.text, label).not.toContain(one.requestId);
+      const detail = await get(who, `/appointments/${one.reference}`);
+      expect([403, 404], label).toContain(detail.status);
+      expect(detail.text, label).not.toContain(NOTE);
+    }
+    expect((await get(receptionA, `/appointments/${one.reference}`)).text).not.toContain(NOTE);
+    for (const path of ['/appointments/reschedule-requests', `/appointments/${one.reference}`]) {
+      const response = await anonymous(path);
+      expect(response.status).toBe(401);
+      expect(response.text).not.toContain(NOTE);
+    }
+
+    // A stale If-Match, a malformed body, and a second decision answer without it too.
+    const stale = await approve(receptionA, one.requestId).set('If-Match', 'W/"1"');
+    const invalid = await request(harness.server)
+      .post(`${STAFF}/reschedule-requests/${one.requestId}/reject`)
+      .set(as(receptionA))
+      .send({ reason: 'x' });
+    expect((await reject(receptionA, one.requestId)).status).toBe(200);
+    const again = await reject(receptionA, one.requestId);
+    expect([stale.status, invalid.status, again.status]).toEqual([412, 422, 409]);
+    for (const response of [stale, invalid, again]) expect(response.text).not.toContain(NOTE);
+
+    // The other reads of appointments and patients, exports included. The
+    // status is pinned, so a route that stops answering does not pass unseen.
+    const reads: [method: 'get' | 'post', path: string, reception: number, admin: number][] = [
+      ['get', '/appointments', 200, 403],
+      ['get', '/appointments/summary', 200, 403],
+      ['get', '/admin/appointments?pageSize=100', 200, 200],
+      ['get', '/admin/appointments/summary', 200, 200],
+      ['get', `/admin/appointments/${one.reference}/reassignment-candidates`, 200, 200],
+      ['get', '/patients?pageSize=100', 200, 200],
+      ['get', '/patients/export', 200, 200],
+      ['get', `/patients/${patientId}`, 200, 200],
+      ['get', `/patients/${patientId}/appointments`, 404, 403],
+      ['get', `/patients/${patientId}/notes`, 404, 403],
+      ['get', `/patients/${patientId}/documents`, 404, 403],
+      ['get', '/administration/queue', 200, 200],
+      ['get', '/administration/waiting-room', 200, 200],
+      ['get', '/notifications?pageSize=100', 200, 200],
+      ['get', '/audit-events?pageSize=100', 403, 200],
+      ['post', '/audit-events/export', 403, 403],
+      ['post', '/reports/export', 200, 403],
+      ['get', '/search?q=secret-free-text', 403, 200],
+      ['get', `/me/appointments/${one.reference}/reschedule-requests`, 403, 403],
+    ];
+    for (const [method, path, desk, admin] of reads) {
+      for (const [who, status] of [[receptionA, desk], [adminA, admin]] as const) {
+        const call = request(harness.server)[method](`/api/v1${path}`).set(as(who));
+        const response = await (method === 'post' ? call.send({ category: 'appointments', format: 'csv' }) : call);
+        expect(response.status, `${path}: ${response.text.slice(0, 200)}`).toBe(status);
+        expect(response.text, path).not.toContain(NOTE);
+      }
+    }
+  });
+
+  it('is stored in the request alone: no event, notice, outbox payload or audit row copies it', async () => {
+    const [first, second] = [await filed(), await filed()];
+    expect((await approve(receptionA, first.requestId)).status).toBe(200);
+    expect((await reject(receptionA, second.requestId)).status).toBe(200);
+    const dispatch = asJob(harness.app.get(NotificationDispatchService));
+    for (let round = 0; round < 40; round += 1) if ((await dispatch.drain()).claimed === 0) break;
+
+    const tables = await harness.prisma.$queryRaw<{ name: string }[]>`
+      SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p') AND NOT c.relispartition ORDER BY 1`;
+    const holders: string[] = [];
+    for (const { name } of tables) {
+      const [found] = await harness.prisma.$queryRawUnsafe<{ hit: boolean }[]>(
+        `SELECT EXISTS (SELECT 1 FROM "${name}" t WHERE t::text LIKE $1) AS hit`,
+        `%${NOTE}%`,
+      );
+      if (found?.hit === true) holders.push(name);
+    }
+    // `idempotency_records` is the patient's own response, kept for the patient's
+    // own retry (looked up by their user id) until it expires.
+    expect(holders).toEqual(['appointment_reschedule_requests', 'idempotency_records']);
+    const kept = await harness.prisma.$queryRaw<{ user_id: string }[]>`
+      SELECT DISTINCT user_id::text FROM idempotency_records WHERE response_body::text LIKE ${`%${NOTE}%`}`;
+    const filers = await harness.prisma.$queryRaw<{ user_id: string }[]>`
+      SELECT DISTINCT requested_by::text AS user_id FROM appointment_reschedule_requests WHERE note = ${NOTE}`;
+    const ids = (rows: { user_id: string }[]) => rows.map((entry) => entry.user_id).sort();
+    expect(ids(kept)).toEqual(ids(filers));
   });
 });
 

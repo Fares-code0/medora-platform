@@ -2140,6 +2140,7 @@ export const ar: Messages = {
   'rescheduleRequests.field.requested': 'الوقت المطلوب',
   'rescheduleRequests.field.received': 'تاريخ الاستلام',
   'rescheduleRequests.field.note': 'ملاحظة المريض',
+  'rescheduleRequests.noteForDoctor': 'ترك المريض ملاحظة للطبيب.',
   'rescheduleRequests.requestedValue': '{time} · {minutes} دقيقة',
   'rescheduleRequests.status.pending': 'معلّق',
   'rescheduleRequests.status.approved': 'مقبول',

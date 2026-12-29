@@ -1999,6 +1999,7 @@ export const en = {
   'rescheduleRequests.field.requested': 'Requested time',
   'rescheduleRequests.field.received': 'Received',
   'rescheduleRequests.field.note': "Patient's note",
+  'rescheduleRequests.noteForDoctor': 'The patient left a note for the doctor.',
   'rescheduleRequests.requestedValue': '{time} · {minutes} min',
   'rescheduleRequests.status.pending': 'Pending',
   'rescheduleRequests.status.approved': 'Approved',

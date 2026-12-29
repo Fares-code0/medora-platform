@@ -1244,6 +1244,7 @@ export const tr: PartialMessages = {
   'rescheduleRequests.field.requested': 'İstenen saat',
   'rescheduleRequests.field.received': 'Alınma zamanı',
   'rescheduleRequests.field.note': 'Hastanın notu',
+  'rescheduleRequests.noteForDoctor': 'Hasta, doktor için bir not bıraktı.',
   'rescheduleRequests.requestedValue': '{time} · {minutes} dk',
   'rescheduleRequests.status.pending': 'Beklemede',
   'rescheduleRequests.status.approved': 'Onaylandı',

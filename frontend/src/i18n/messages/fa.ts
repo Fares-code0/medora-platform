@@ -1230,6 +1230,7 @@ export const fa: PartialMessages = {
   'rescheduleRequests.field.requested': 'زمان درخواستی',
   'rescheduleRequests.field.received': 'زمان دریافت',
   'rescheduleRequests.field.note': 'یادداشت بیمار',
+  'rescheduleRequests.noteForDoctor': 'بیمار یادداشتی برای پزشک گذاشته است.',
   'rescheduleRequests.requestedValue': '{time} · {minutes} دقیقه',
   'rescheduleRequests.status.pending': 'در انتظار',
   'rescheduleRequests.status.approved': 'تأییدشده',
