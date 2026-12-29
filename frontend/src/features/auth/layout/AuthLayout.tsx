@@ -27,7 +27,7 @@ import { AuthBackdrop } from './AuthBackdrop';
  * "Medora" before this — ten pages, one title, and two open tabs
  * indistinguishable. The name comes from `handle.titleKey`, which is the key
  * each page already renders as its own `h1`, so the tab, the heading and the
- * announcement are one string in five languages rather than three.
+ * announcement are one string in each language rather than three.
  */
 export function AuthLayout() {
   const title = useTranslatedRouteTitle();

@@ -556,7 +556,7 @@ describe('preferences gate the channels, and the row records which rule did it',
     expect(byChannel.get('IN_APP')).toBe('pending');
   });
 
-  it('skips every channel when the category is off, but still files the feed row', async () => {
+  it('delivers a critical lab alert although the laboratory category is off (#480)', async () => {
     await harness.prisma.db.notificationPreference.create({
       data: { userId: doctorUserId, catLaboratory: false },
     });
@@ -565,11 +565,12 @@ describe('preferences gate the channels, and the row records which rule did it',
     await dispatch.drain();
 
     const [notification] = await notificationsFor(doctorUserId);
+    const byChannel = new Map(notification?.deliveries.map((row) => [row.channel, row]));
 
-    // The feed row exists — the contract's feed has no preference
-    // filter, and a doctor can still archive what they do not want.
-    expect(notification).toBeDefined();
-    expect(notification?.deliveries.every((delivery) => delivery.status === 'skipped')).toBe(true);
+    expect(byChannel.get('EMAIL')).toMatchObject({ status: 'pending', error: null });
+    expect(byChannel.get('IN_APP')).toMatchObject({ status: 'pending', error: null });
+    // The channels that are off stay off.
+    expect(byChannel.get('SMS')).toMatchObject({ status: 'skipped', error: 'channel-off' });
   });
 
   it('delivers a critical alert during quiet hours', async () => {

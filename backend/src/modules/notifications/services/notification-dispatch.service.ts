@@ -231,12 +231,20 @@ export class NotificationDispatchService {
     const targets = await this.resolve(event, rule);
     const now = new Date();
     const planned: PlannedWrite[] = [];
+    const timeZone = await this.recipients.quietHoursZone(targets[0]);
 
     for (const target of targets) {
       const prefs = await this.preferences(target.userId);
       planned.push({
         target,
-        channels: selectChannels({ prefs, category: rule.category, priority: rule.priority, now }),
+        channels: selectChannels({
+          prefs,
+          category: rule.category,
+          priority: rule.priority,
+          safetyCritical: rule.safetyCritical === true,
+          now,
+          timeZone,
+        }),
       });
     }
 

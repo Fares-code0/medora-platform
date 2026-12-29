@@ -309,8 +309,6 @@ export class PrescriptionService {
     }
 
     await this.scope.assertCanReach(principalOf(user), current.patient.publicId);
-    // Again here: a draft may be older than this rule or than today's catalogue.
-    await this.assertFrequencyOf(current);
 
     const actorName = await this.actorName(user);
     const signedAt = new Date();
@@ -673,9 +671,6 @@ export class PrescriptionService {
       );
     }
 
-    // A renewal copies the frequency and cannot change it.
-    await this.assertFrequencyOf(source);
-
     const durationDays = input.durationDays ?? source.durationDays;
     const startDate = input.startDate ?? new Date();
     const endDate = new Date(startDate);
@@ -755,15 +750,6 @@ export class PrescriptionService {
     await this.scope.assertCanReach(principalOf(user), row.patient.publicId);
 
     return toPrescriptionDetailView(row, new Date());
-  }
-
-  /** `assertListedFrequency` for a stored prescription, against today's catalogue. */
-  private async assertFrequencyOf(prescription: {
-    readonly frequency: string;
-    readonly medication: { readonly id: string };
-  }): Promise<void> {
-    const medication = await this.medications.findById(prescription.medication.id);
-    assertListedFrequency(prescription.frequency, medication?.frequencies ?? []);
   }
 
   /**
@@ -904,6 +890,9 @@ const EXPORT_COLUMNS: readonly CsvColumn<PrescriptionView>[] = [
  * The rank-1 rule from `authoring.ts:233`, held by the server (#483): only a
  * frequency the catalogue lists for this medication, letter for letter. It
  * says nothing about whether the resulting daily dose is appropriate.
+ *
+ * Only for a prescription being written (owner decision 2026-12-28): one that
+ * is stored already is signed and renewed whatever its frequency says.
  */
 function assertListedFrequency(frequency: string, listed: readonly string[]): void {
   if (listed.includes(frequency)) return;
