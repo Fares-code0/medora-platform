@@ -3264,6 +3264,22 @@ export const en = {
   'admin.schedule.error.break': 'The break note can be at most 80 characters.',
   'admin.schedule.toast.saved': '{day} saved',
   'admin.schedule.toast.saveFailed': 'Could not save the working hours',
+
+  /* ── WEB-05: records ── */
+
+  /* ── WEB-05: patients ── */
+
+  /* ── WEB-05: labs ── */
+
+  /* ── WEB-05: pharmacy ── */
+
+  /* ── WEB-05: settings ── */
+
+  /* ── WEB-05: appointments, messaging and dashboard ── */
+
+  /* ── WEB-05: admin ── */
+
+  /* ── WEB-05: reports, oversight and app shell ── */
 } as const;
 
 /**

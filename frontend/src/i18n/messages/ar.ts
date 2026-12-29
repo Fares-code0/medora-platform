@@ -3429,4 +3429,20 @@ export const ar: Messages = {
   'admin.schedule.error.break': 'ملاحظة الاستراحة لا تتجاوز 80 حرفًا.',
   'admin.schedule.toast.saved': 'تم حفظ {day}',
   'admin.schedule.toast.saveFailed': 'تعذّر حفظ ساعات العمل',
+
+  /* ── WEB-05: records ── */
+
+  /* ── WEB-05: patients ── */
+
+  /* ── WEB-05: labs ── */
+
+  /* ── WEB-05: pharmacy ── */
+
+  /* ── WEB-05: settings ── */
+
+  /* ── WEB-05: appointments, messaging and dashboard ── */
+
+  /* ── WEB-05: admin ── */
+
+  /* ── WEB-05: reports, oversight and app shell ── */
 };
