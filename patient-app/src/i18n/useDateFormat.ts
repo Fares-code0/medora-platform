@@ -3,9 +3,11 @@ import { useMemo } from 'react';
 import {
   formatDate,
   formatDateTime,
+  formatDayMonth,
   formatLongDate,
   formatRelative,
   formatTime,
+  formatWeekday,
 } from '@/utils/datetime';
 
 import { useLocale } from './LocaleProvider';
@@ -47,6 +49,10 @@ import { useLocale } from './LocaleProvider';
 export interface DateFormatters {
   /** "Mon 14 Sep" */
   readonly formatDate: (iso: string, timeZone?: string | null) => string;
+  /** "Mon" */
+  readonly formatWeekday: (iso: string, timeZone?: string | null) => string;
+  /** "14 Sep" */
+  readonly formatDayMonth: (iso: string, timeZone?: string | null) => string;
   /** "14 September 2026" */
   readonly formatLongDate: (iso: string, timeZone?: string | null) => string;
   /** "09:30" */
@@ -72,6 +78,10 @@ export function useDateFormat(): DateFormatters {
     () => ({
       formatDate: (iso: string, timeZone?: string | null) =>
         formatDate(iso, locale, zone(timeZone).timeZone),
+      formatWeekday: (iso: string, timeZone?: string | null) =>
+        formatWeekday(iso, locale, zone(timeZone).timeZone),
+      formatDayMonth: (iso: string, timeZone?: string | null) =>
+        formatDayMonth(iso, locale, zone(timeZone).timeZone),
       formatLongDate: (iso: string, timeZone?: string | null) =>
         formatLongDate(iso, locale, zone(timeZone).timeZone),
       formatTime: (iso: string, timeZone?: string | null) =>

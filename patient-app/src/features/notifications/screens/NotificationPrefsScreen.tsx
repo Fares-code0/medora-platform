@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { StyleSheet, View } from 'react-native';
@@ -7,6 +7,7 @@ import { headingA11y } from '@/accessibility/a11y';
 import { captureLive } from '@/api/live-cache';
 import {
   AsyncBoundary,
+  Button,
   Card,
   Divider,
   Input,
@@ -34,6 +35,7 @@ import {
   setChannel,
   setQuietHours,
 } from '../preferences';
+import { isSaveOutcomeUnknown, UnconfirmedSaveError } from '../save-outcome';
 import { notificationService } from '../service';
 
 /**
@@ -69,9 +71,18 @@ import { notificationService } from '../service';
  * that module names as legitimate. The single rule the server could
  * refuse on is the locked category, and this screen never offers it.
  *
- * A failure rolls the switch back **and says so**: a switch that
+ * A refusal rolls the switch back **and says so**: a switch that
  * silently returns to its old position is a patient who believes they
  * have turned off a text message they will keep receiving.
+ *
+ * ── A lost answer is not a refusal (#480) ────────────────────────────
+ *
+ * When the connection drops after a save was sent, the server may hold
+ * either value. The screen shows the last row the server confirmed, marks
+ * each setting the lost save would have changed as not confirmed, and asks
+ * again: at once, when the connection returns, and on "Check again". Only a
+ * row from the server clears the marks. If that row shows the change was
+ * not stored, the patient is told then.
  */
 
 const CHANNEL_LABEL: Record<NotificationChannel, MessageKey> = {
@@ -135,11 +146,14 @@ function ToggleRow({
   body,
   checked,
   onChange,
+  unconfirmed,
   testID,
 }: {
   readonly label: string;
   readonly body: string;
   readonly checked: boolean;
+  /** A save that would change this got no answer. */
+  readonly unconfirmed: boolean;
   readonly onChange: (next: boolean) => void;
   readonly testID: string;
 }) {
@@ -147,10 +161,21 @@ function ToggleRow({
   return (
     <View style={{ rowGap: theme.space[1] }}>
       <Checkbox label={label} checked={checked} onChange={onChange} testID={testID} />
+      {unconfirmed ? <UnconfirmedMark testID={`${testID}-unconfirmed`} /> : null}
       <Text variant="caption" color="textTertiary">
         {body}
       </Text>
     </View>
+  );
+}
+
+/** Under a setting whose last change was sent and never answered (#480). */
+function UnconfirmedMark({ testID }: { readonly testID: string }) {
+  const t = useT();
+  return (
+    <Text variant="caption" color="warning" testID={testID}>
+      {t('notificationPrefs.unconfirmed.setting')}
+    </Text>
   );
 }
 
@@ -210,7 +235,7 @@ function QuietHoursFields({
   t,
 }: {
   readonly preferences: NotificationPreferences;
-  /** Goes up each time the server refuses an edit, whichever it was. */
+  /** Goes up each time an edit is refused or gets no answer, whichever it was. */
   readonly refusals: number;
   readonly onCommit: (edit: PreferenceEdit) => void;
   readonly t: TranslateFn;
@@ -305,6 +330,9 @@ const SAVE_KEY = [...PREFERENCES_KEY, 'save'];
 /** One change, as a function of whatever row it lands on. */
 type PreferenceEdit = (row: NotificationPreferences) => NotificationPreferences;
 
+const applyAll = (row: NotificationPreferences, edits: readonly PreferenceEdit[]) =>
+  edits.reduce((current, edit) => edit(current), row);
+
 export function NotificationPrefsScreen() {
   const theme = useTheme();
   const t = useT();
@@ -329,6 +357,65 @@ export function NotificationPrefsScreen() {
   });
 
   /**
+   * Saves that got no answer, with no row from the server since. Read from
+   * the mutation cache for the reason `pending` is: the marks must still be
+   * there for a patient who leaves this screen and comes back.
+   */
+  const { data: confirmedRow, dataUpdatedAt } = preferences;
+  const lost = useMutationState({
+    filters: { mutationKey: SAVE_KEY, status: 'error' },
+    select: ({ mutationId, state }) => ({
+      id: mutationId,
+      edit: state.variables as PreferenceEdit,
+      confirmedAt:
+        state.error instanceof UnconfirmedSaveError ? state.error.confirmedAt : undefined,
+    }),
+  }).filter(({ confirmedAt }) => confirmedAt !== undefined);
+  const unconfirmed = lost.filter(({ confirmedAt = 0 }) => confirmedAt >= dataUpdatedAt);
+  /** The rest: settled by a newer row. One value, so an effect can watch it. */
+  const settled = lost
+    .filter((save) => !unconfirmed.includes(save))
+    .map(({ id }) => id)
+    .join();
+
+  /**
+   * The server's row has arrived and settled them. If it does not hold what
+   * they asked for, say so now: the switch may be back where it was. An edit
+   * the patient has since replaced with another is not reported.
+   */
+  const reported = useRef<ReadonlySet<string> | null>(null);
+  useEffect(() => {
+    const ids = settled === '' ? [] : settled.split(',');
+    const before = reported.current;
+    reported.current = new Set(ids);
+    // Settled before this screen opened: already dealt with.
+    if (before === null || confirmedRow === undefined) return;
+    const first = ids.find((id) => !before.has(id));
+    if (first === undefined) return;
+    const since = queryClient
+      .getMutationCache()
+      .findAll({ mutationKey: SAVE_KEY })
+      .filter(({ mutationId }) => mutationId >= Number(first))
+      .map(({ state }) => ({
+        edit: state.variables as PreferenceEdit,
+        lost: state.error instanceof UnconfirmedSaveError,
+        refused: state.status === 'error' && !(state.error instanceof UnconfirmedSaveError),
+      }))
+      .filter(({ refused }) => !refused);
+    const asked = applyAll(
+      confirmedRow,
+      since.map(({ edit }) => edit),
+    );
+    const held = applyAll(
+      confirmedRow,
+      since.filter(({ lost }) => !lost).map(({ edit }) => edit),
+    );
+    if (JSON.stringify(asked) !== JSON.stringify(held)) {
+      toast.show(t('notificationPrefs.saveFailed'), 'error');
+    }
+  }, [confirmedRow, settled, queryClient, t, toast]);
+
+  /**
    * The cached row is only ever one the SERVER sent. An edit is a function,
    * applied over that row to draw the screen, and to the row as it stands
    * when the edit's turn comes to make the whole-row `PUT` body.
@@ -341,10 +428,16 @@ export function NotificationPrefsScreen() {
   const save = useMutation({
     mutationKey: SAVE_KEY,
     scope: { id: SAVE_KEY.join('/') },
-    mutationFn: (edit: PreferenceEdit) => {
+    mutationFn: async (edit: PreferenceEdit) => {
       const confirmed = queryClient.getQueryData<NotificationPreferences>(PREFERENCES_KEY);
       if (confirmed === undefined) throw new Error('No preferences to edit');
-      return notificationService.updatePreferences(edit(confirmed));
+      try {
+        return await notificationService.updatePreferences(edit(confirmed));
+      } catch (error) {
+        if (!isSaveOutcomeUnknown(error)) throw error;
+        const state = queryClient.getQueryState(PREFERENCES_KEY);
+        throw new UnconfirmedSaveError(error, state?.dataUpdatedAt ?? 0);
+      }
     },
     onMutate: () => captureLive(queryClient, PREFERENCES_KEY),
     onSuccess: async (row, _edit, live) => {
@@ -353,11 +446,17 @@ export function NotificationPrefsScreen() {
       // Never into a query that replaced this one after a sign-out.
       for (const query of live.liveQueries()) queryClient.setQueryData(query.queryKey, row);
     },
-    onError: (_error, _edit, live) => {
+    onError: async (error, _edit, live) => {
       setRefusals((count) => count + 1);
-      if (live === undefined || live.isCurrent()) {
+      if (live !== undefined && !live.isCurrent()) return;
+      if (!(error instanceof UnconfirmedSaveError)) {
         toast.show(t('notificationPrefs.saveFailed'), 'error');
+        return;
       }
+      toast.show(t('notificationPrefs.unconfirmed.toast'), 'error');
+      // A re-read on the wire may have been answered before this save landed,
+      // so its row would settle nothing.
+      await queryClient.cancelQueries({ queryKey: PREFERENCES_KEY });
     },
     onSettled: (_row, _error, _edit, live) => {
       // Re-read once, after the last edit: this one still counts as running,
@@ -384,9 +483,38 @@ export function NotificationPrefsScreen() {
 
       <AsyncBoundary testID="notification-prefs" query={preferences} keepDataOnRefreshError>
         {(confirmed) => {
-          const data = pending.reduce((row, edit) => edit(row), confirmed);
+          const data = applyAll(confirmed, pending);
+          // The same row had the unanswered saves been stored. Where the two
+          // differ, nobody but the server knows which is true.
+          const asked = applyAll(
+            applyAll(
+              confirmed,
+              unconfirmed.map(({ edit }) => edit),
+            ),
+            pending,
+          );
+          const quiet = data.quietHours;
+          const quietUnconfirmed =
+            asked.quietHours.enabled !== quiet.enabled ||
+            asked.quietHours.from !== quiet.from ||
+            asked.quietHours.to !== quiet.to;
           return (
             <View style={{ rowGap: theme.space[5] }}>
+              {unconfirmed.length === 0 ? null : (
+                <Card tone="warning" testID="notification-prefs-unconfirmed">
+                  <View style={{ rowGap: theme.space[3] }}>
+                    <Text variant="bodySm">{t('notificationPrefs.unconfirmed.body')}</Text>
+                    <Button
+                      label={t('notificationPrefs.unconfirmed.check')}
+                      tone="secondary"
+                      loading={preferences.isFetching}
+                      onPress={() => void preferences.refetch()}
+                      testID="notification-prefs-check"
+                    />
+                  </View>
+                </Card>
+              )}
+
               <Section title={t('notificationPrefs.section.channels')}>
                 <Card>
                   <View style={{ rowGap: theme.space[3] }}>
@@ -399,6 +527,7 @@ export function NotificationPrefsScreen() {
                             body={t(CHANNEL_BODY[channel])}
                             checked={data.channels[channel]}
                             onChange={(next) => commit((row) => setChannel(row, channel, next))}
+                            unconfirmed={asked.channels[channel] !== data.channels[channel]}
                             testID={`channel-${channel}`}
                           />
                         ) : (
@@ -434,6 +563,7 @@ export function NotificationPrefsScreen() {
                             body={t(CATEGORY_BODY[category])}
                             checked={data.categories[category]}
                             onChange={(next) => commit((row) => setCategory(row, category, next))}
+                            unconfirmed={asked.categories[category] !== data.categories[category]}
                             testID={`category-${category}`}
                           />
                         )}
@@ -452,6 +582,7 @@ export function NotificationPrefsScreen() {
                       onChange={(next) => commit((row) => setQuietHours(row, { enabled: next }))}
                       testID="quiet-hours-toggle"
                     />
+                    {quietUnconfirmed ? <UnconfirmedMark testID="quiet-hours-unconfirmed" /> : null}
 
                     {data.quietHours.enabled ? (
                       <QuietHoursFields
