@@ -56,6 +56,7 @@ const BOOKING_MAX = 2;
 const LINK_MAX = 2;
 const AI_DOCTOR_MAX = 4;
 const AI_THREAD_MAX = 3;
+const DIRECTORY_MAX = 5;
 
 function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): ConfigService {
   return new ConfigService({
@@ -77,6 +78,8 @@ function configFor(options: { enabled: boolean; appEnv?: Env['APP_ENV'] }): Conf
     RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS: 45,
     RATE_LIMIT_PATIENT_AI_THREAD_MAX: AI_THREAD_MAX,
     RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS: 20,
+    RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX: DIRECTORY_MAX,
+    RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS: 3600,
   } as Env);
 }
 
@@ -469,7 +472,45 @@ describe('the patient_ai_thread bucket (#269)', () => {
       'patient_reschedule_withdraw',
       'account_link',
       'patient_ai_thread',
+      'patient_directory_search',
     ]);
+  });
+});
+
+describe('the patient_directory_search bucket', () => {
+  const search = (role: string, query: Record<string, string>) =>
+    ({
+      getHandler: () => () => undefined,
+      getClass: () => class {},
+      switchToHttp: () => ({
+        getRequest: () => ({ ip: '203.0.113.7', query, [AUTHENTICATED_USER]: { id: 'staff-1', role } }),
+      }),
+    }) as unknown as ExecutionContext;
+  const bucket = 'patient_directory_search';
+
+  it.each(['reception', 'laboratory', 'pharmacy', 'nurse', 'admin', 'custom-role'])(
+    'counts a %s search, in production with the flag off too, and refuses past the limit',
+    async (role) => {
+      const within = guardWith({ enabled: false, appEnv: 'production', bucket, answer: redisHit(DIRECTORY_MAX), principal: true });
+      await expect(within.guard.canActivate(search(role, { q: 'x' }))).resolves.toBe(true);
+      expect(within.calls).toEqual(['patient_directory_search:u:staff-1']);
+      expect(within.windows).toEqual([3600]);
+
+      const past = guardWith({ enabled: true, bucket, answer: redisHit(DIRECTORY_MAX + 1, 60), principal: true });
+      expect((await refusalOf(past.guard.canActivate(search(role, { q: 'x' })))).getStatus()).toBe(429);
+    },
+  );
+
+  it('is protected: 503 when no counter can answer', async () => {
+    const { guard } = guardWith({ enabled: true, bucket, answer: { source: 'unavailable' }, principal: true });
+    expect((await refusalOf(guard.canActivate(search('reception', { q: 'x' })))).getStatus()).toBe(503);
+  });
+
+  it('does not count a doctor, or a list read without a term', async () => {
+    const { guard, calls } = guardWith({ enabled: true, bucket, answer: redisHit(99), principal: true });
+    await expect(guard.canActivate(search('doctor', { q: 'x' }))).resolves.toBe(true);
+    await expect(guard.canActivate(search('reception', { page: '2' }))).resolves.toBe(true);
+    expect(calls).toEqual([]);
   });
 });
 

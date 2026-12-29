@@ -22,6 +22,11 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
  * `ai_doctor` (M-8): the clinician assistant's send route, per account
  * (RATE_LIMIT_AI_DOCTOR_*), off unless RATE_LIMIT_ENABLED. Every send can
  * reach a paid provider; see `PRINCIPAL_KEYED_BUCKETS`.
+ *
+ * `patient_directory_search`: a search term sent to the masked patient
+ * directory or its export, per account
+ * (RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_*). Protected. A doctor's own list and
+ * a request without a term are not counted (`isCounted` in the guard).
  */
 export type RateLimitBucket =
   | 'auth'
@@ -32,7 +37,8 @@ export type RateLimitBucket =
   | 'patient_reschedule_withdraw'
   | 'account_link'
   | 'ai_doctor'
-  | 'patient_ai_thread';
+  | 'patient_ai_thread'
+  | 'patient_directory_search';
 
 /** The four per-account patient booking buckets, one per route (#78). */
 export const PATIENT_BOOKING_BUCKETS = [
@@ -66,6 +72,7 @@ export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = [
   'account_link',
   'ai_doctor',
   'patient_ai_thread',
+  'patient_directory_search',
 ];
 
 /**
@@ -81,6 +88,7 @@ export const PROTECTED_BUCKETS: readonly RateLimitBucket[] = [
   ...PATIENT_BOOKING_BUCKETS,
   'account_link',
   'patient_ai_thread',
+  'patient_directory_search',
 ];
 
 export interface RateLimitHit {

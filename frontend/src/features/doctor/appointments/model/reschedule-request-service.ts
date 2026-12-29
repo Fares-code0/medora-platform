@@ -46,8 +46,10 @@ export interface RescheduleRequest {
     readonly startsAt: string;
     readonly durationMin: number;
   };
-  /** What the patient wrote with the request. */
+  /** What the patient wrote with the request — the doctor's to read; `null` for reception. */
   readonly note: string | null;
+  /** Set when the patient left a note, whether or not this reader is sent its text. */
+  readonly hasNote?: boolean;
   readonly decisionReason: string | null;
   readonly createdAt: string;
   readonly decidedAt: string | null;

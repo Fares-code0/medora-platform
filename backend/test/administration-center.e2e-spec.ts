@@ -659,7 +659,7 @@ describe('M23.4 verify — the waiting-room machine and derived minutes', () => 
     expect(rows[0]?.waitingMinutes).toBeLessThan(45);
   });
 
-  it('masks the patient MRN but keeps the name an operator calls', async () => {
+  it('masks the Patient ID and the name for the Hospital Admin', async () => {
     // A patient waiting at this hospital holds a record here (DR-05).
     const [patient] = await createPatientRecords(harness.prisma, 'adm', 1);
     if (patient === undefined) throw new Error('fixture patient missing');
@@ -675,7 +675,7 @@ describe('M23.4 verify — the waiting-room machine and derived minutes', () => 
       const withPatient = rows.find((row) => row.patientMrn !== null);
 
       expect(withPatient?.patientMrn).not.toBe(patient.publicId);
-      expect(withPatient?.patientName).toBe('Layla Morsi');
+      expect(withPatient?.patientName).toBe('La••• M•••');
     } finally {
       await harness.prisma.db.waitingRoomEntry.deleteMany({ where: { patientId: patient.id } });
       await destroyPatientRecords(harness.prisma, 'adm');
