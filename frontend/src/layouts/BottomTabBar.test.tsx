@@ -81,7 +81,7 @@ function renderBar(config: NavigationConfig, locale: Locale, path = '/') {
     <LocaleContext.Provider
       value={{
         locale,
-        dir: locale === 'ar' || locale === 'fa' ? 'rtl' : 'ltr',
+        dir: locale === 'ar' ? 'rtl' : 'ltr',
         setLocale: () => undefined,
         locales: LOCALES,
       }}
@@ -131,9 +131,6 @@ describe('BottomTabBar labels', () => {
   it.each([
     ['en', 'Bookings'],
     ['ar', 'المواعيد'],
-    ['fr', 'Rendez-vous'],
-    ['fa', 'نوبت‌ها'],
-    ['tr', 'Randevular'],
   ] as const)('labels the Appointments tab in %s in its own language', (locale, label) => {
     const bar = renderBar(doctorNavigation, locale);
     expect(within(bar).getByRole('link', { name: label })).toHaveAttribute(

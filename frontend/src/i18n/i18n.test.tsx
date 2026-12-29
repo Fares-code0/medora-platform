@@ -1,13 +1,12 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { LocaleProvider } from './LocaleProvider';
 import { LOCALES, LOCALE_CODES, directionOf, isLocale, localeMeta } from './locales';
 import { LocaleSwitcher } from './LocaleSwitcher';
 import {
   loadAllCatalogues,
-  loadCatalogue,
   type MessageKey,
   type MessageValue,
   type PartialMessages,
@@ -22,9 +21,6 @@ import {
   useT,
   useTx,
 } from './useT';
-
-/** How many keys fa, fr and tr each carried when their typing went partial. */
-const PARTIAL_FLOOR = 249;
 
 /**
  * Keys whose Arabic is, correctly, the same text as the English: a sample
@@ -64,12 +60,16 @@ describe('the locale set', () => {
     expect(LOCALES).toHaveLength(LOCALE_CODES.length);
   });
 
-  it('marks Arabic and Persian right-to-left and the rest left-to-right', () => {
+  it('is English and Arabic, and nothing else', () => {
+    // Owner decision, 2026-12-29. Adding a language is a new decision.
+    expect(LOCALE_CODES).toEqual(['en', 'ar']);
+    expect(LOCALES.map((meta) => meta.label)).toEqual(['English', 'العربية']);
+    for (const retired of ['fr', 'fa', 'tr']) expect(isLocale(retired), retired).toBe(false);
+  });
+
+  it('marks Arabic right-to-left and English left-to-right', () => {
     expect(directionOf('ar')).toBe('rtl');
-    expect(directionOf('fa')).toBe('rtl');
     expect(directionOf('en')).toBe('ltr');
-    expect(directionOf('fr')).toBe('ltr');
-    expect(directionOf('tr')).toBe('ltr');
   });
 
   it('rejects a code that is not a supported locale', () => {
@@ -84,15 +84,11 @@ describe('the locale set', () => {
 
 describe('the catalogues', () => {
   /*
-   * Owner decision, 2026-11-23: English is the source, Arabic is complete,
-   * and French, Persian and Turkish are partial — a key they lack renders in
-   * English. So the coverage test is total for Arabic only; the quality tests
-   * (non-empty, translated, placeholders, Persian letters) run over whatever
-   * each catalogue *does* carry.
+   * English is the source and Arabic is complete. The kept French, Persian and
+   * Turkish files are not loaded, so nothing here reads them.
    */
   const keys = Object.keys(en) as MessageKey[];
-  const PARTIAL = ['fa', 'fr', 'tr'] as const;
-  // Loaded on demand in the app (NEW-21); every assertion reads all five.
+  // Loaded on demand in the app (NEW-21); every assertion reads both.
   let catalogues: Record<(typeof LOCALE_CODES)[number], PartialMessages>;
   beforeAll(async () => {
     catalogues = await loadAllCatalogues();
@@ -108,16 +104,6 @@ describe('the catalogues', () => {
 
   it('covers every key in Arabic, and nothing English does not have', () => {
     expect(Object.keys(catalogues.ar).sort()).toEqual(keys.slice().sort());
-  });
-
-  it('lets French, Persian and Turkish omit keys, but never invent or drop one', () => {
-    for (const code of PARTIAL) {
-      const own = Object.keys(catalogues[code]);
-      expect(own.filter((key) => !(key in en)), `${code} has keys English lacks`).toEqual([]);
-      // Every key they carried when the typing went partial is still carried:
-      // the fallback is for keys not translated yet, not a licence to delete.
-      expect(own.length, `${code} lost translations`).toBeGreaterThanOrEqual(PARTIAL_FLOOR);
-    }
   });
 
   it('leaves no message empty', () => {
@@ -142,16 +128,6 @@ describe('the catalogues', () => {
       (key) => JSON.stringify(catalogues.ar[key]) === JSON.stringify(en[key]),
     );
     expect(identical.sort()).toEqual([...AR_IDENTICAL_ALLOWED].sort());
-  });
-
-  it('is actually translated in the partial catalogues, not English copied in', () => {
-    for (const code of PARTIAL) {
-      const own = carried(code);
-      const identical = own.filter(
-        (key) => JSON.stringify(catalogues[code][key]) === JSON.stringify(en[key]),
-      );
-      expect(identical.length / own.length, `${code} shares too much with en`).toBeLessThan(0.1);
-    }
   });
 
   it('keeps every interpolation placeholder that English declares', () => {
@@ -184,86 +160,22 @@ describe('the catalogues', () => {
         if (value === undefined) continue;
         expect(typeof value, `${code}:${key} is not plural`).toBe('object');
         const categories = new Intl.PluralRules(code).resolvedOptions().pluralCategories;
-        // Arabic is held to all six; a partial catalogue to what it carries.
-        if (code === 'ar' || code === 'en') {
-          expect(Object.keys(value).sort(), `${code}:${key}`).toEqual([...categories].sort());
-        } else {
-          for (const category of Object.keys(value)) {
-            expect(categories, `${code}:${key}:${category}`).toContain(category);
-          }
-        }
-      }
-    }
-  });
-
-  it('uses Persian ک and ی rather than their Arabic lookalikes', () => {
-    /*
-     * U+0643 and U+064A render *almost* identically to U+06A9 and U+06CC,
-     * which is exactly why this is worth a test: an Arabic keyboard produces
-     * text that looks right to a non-reader and wrong to every Persian
-     * speaker, and no reviewer catches it by eye.
-     */
-    const fa = catalogues.fa;
-    for (const key of carried('fa')) {
-      for (const form of forms(fa[key])) {
-        expect(form, `fa:${key} contains Arabic kaf/yeh`).not.toMatch(/[كي]/);
+        expect(Object.keys(value).sort(), `${code}:${key}`).toEqual([...categories].sort());
       }
     }
   });
 });
 
-describe('fallback for a partial catalogue', () => {
-  beforeAll(async () => {
-    await loadAllCatalogues();
-  });
-
-  it('renders English for a key French has not translated yet', async () => {
-    const fr = await loadCatalogue('fr');
-    const missing = (Object.keys(en) as MessageKey[]).find(
-      (key) => fr[key] === undefined && typeof en[key] === 'string',
+describe('before a catalogue has loaded', () => {
+  it('answers in English, with the plural form chosen by English rules', async () => {
+    // A fresh module, so no other test has loaded Arabic yet.
+    vi.resetModules();
+    const fresh = await import('./useT');
+    expect(fresh.translate('ar', 'login.submit')).toBe(en['login.submit']);
+    expect(fresh.translate('ar', 'shell.unreadCount', { count: 0 })).toBe(
+      translate('en', 'shell.unreadCount', { count: 0 }),
     );
-    expect(missing, 'expected at least one key French does not carry').toBeDefined();
-    expect(translate('fr', missing!)).toBe(en[missing!]);
   });
-
-  it('chooses the plural form of the English fallback by English rules', async () => {
-    const fr = await loadCatalogue('fr');
-    const plural = (Object.keys(en) as MessageKey[]).find(
-      (key) => typeof en[key] !== 'string' && fr[key] === undefined,
-    );
-    expect(plural, 'expected a plural key French does not carry').toBeDefined();
-    // French rules put 0 in `one`; English puts it in `other`.
-    expect(translate('fr', plural!, { count: 0 })).toBe(translate('en', plural!, { count: 0 }));
-  });
-
-  it('keeps an existing French translation', () => {
-    expect(translate('fr', 'login.submit')).not.toBe(en['login.submit']);
-  });
-
-  it.each(['fr', 'fa', 'tr'] as const)(
-    'keeps the unread counts translated in %s (they were, before the plural keys)',
-    async (code) => {
-      /*
-       * The bell, its badge, the panel pill and the tab badge used to compose
-       * `t('shell.notifications')` and `t('shell.unread')`, both translated in
-       * every language. The plural keys that replaced the concatenation must
-       * not turn those back into English for French, Persian or Turkish.
-       */
-      const catalogue = await loadCatalogue(code);
-      for (const key of [
-        'shell.unreadCount',
-        'shell.notificationsUnread',
-        'shell.unreadNotificationsBadge',
-      ] as const) {
-        expect(catalogue[key], `${code}:${key}`).toBeDefined();
-        for (const count of [1, 3]) {
-          expect(translate(code, key, { count }), `${code}:${key}:${String(count)}`).not.toBe(
-            translate('en', key, { count }),
-          );
-        }
-      }
-    },
-  );
 });
 
 describe('plurals', () => {
@@ -412,18 +324,18 @@ describe('LocaleProvider', () => {
   it('sets dir back to ltr when leaving an RTL locale', async () => {
     /*
      * The bug this catches: setting `dir` on the way in and never on the way
-     * out leaves a French UI laid out right-to-left. Positive-then-negative,
+     * out leaves an English UI laid out right-to-left. Positive-then-negative,
      * so the assertion cannot pass on a document that was never RTL.
      */
     const user = userEvent.setup();
     renderProbe();
 
-    await choose(user, 'فارسی');
+    await choose(user, 'العربية');
     expect(document.documentElement.dir).toBe('rtl');
 
-    await choose(user, 'Français');
+    await choose(user, 'English');
     expect(document.documentElement.dir).toBe('ltr');
-    expect(document.documentElement.lang).toBe('fr');
+    expect(document.documentElement.lang).toBe('en');
   });
 
   it('translates an interpolated message in every locale', async () => {
@@ -443,13 +355,28 @@ describe('LocaleProvider', () => {
     const user = userEvent.setup();
     const { unmount } = renderProbe();
 
-    await choose(user, 'Türkçe');
+    await choose(user, 'العربية');
     unmount();
     renderProbe();
 
-    expect(screen.getByTestId('msg')).toHaveTextContent('Giriş yap');
-    expect(document.documentElement.lang).toBe('tr');
+    expect(screen.getByTestId('msg')).toHaveTextContent('تسجيل الدخول');
+    expect(document.documentElement.lang).toBe('ar');
   });
+
+  it.each(['fr', 'fa', 'tr'])(
+    'starts in English for a browser that stored %s, and can switch to Arabic',
+    async (retired) => {
+      const user = userEvent.setup();
+      window.localStorage.setItem('medora.locale', JSON.stringify(retired));
+      renderProbe();
+      expect(screen.getByTestId('msg')).toHaveTextContent('Sign in');
+      expect(document.documentElement.lang).toBe('en');
+      expect(document.documentElement.dir).toBe('ltr');
+
+      await choose(user, 'العربية');
+      expect(screen.getByTestId('msg')).toHaveTextContent('تسجيل الدخول');
+    },
+  );
 
   it('falls back to English for a stored value that is not a locale', () => {
     // Storage is user-writable and survives a release that drops a language.
@@ -475,6 +402,9 @@ describe('LocaleSwitcher', () => {
     renderProbe();
     await user.click(screen.getByRole('combobox'));
 
-    expect(screen.getAllByRole('option')).toHaveLength(LOCALE_CODES.length);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'English',
+      'العربية',
+    ]);
   });
 });
