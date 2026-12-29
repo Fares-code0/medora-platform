@@ -6,13 +6,13 @@ import {
   PATIENT_STATUSES,
   PATIENT_STATUS_META,
 } from '@/features/shared-domain/patient-identity';
-import { useT } from '@/i18n';
+import { type MessageKey, type TranslateFn, useT } from '@/i18n';
 
 import {
-  AGE_RANGE_LABELS,
-  ALLERGY_LABELS,
-  LAST_VISIT_LABELS,
-  UPCOMING_LABELS,
+  AGE_RANGE_LABEL_KEYS,
+  ALLERGY_LABEL_KEYS,
+  LAST_VISIT_LABEL_KEYS,
+  UPCOMING_LABEL_KEYS,
   type PatientListFilters,
 } from '../model/filters';
 
@@ -29,8 +29,8 @@ function withAll(allLabel: string, options: readonly SelectOption[]): readonly S
   return [{ value: ALL, label: allLabel }, ...options];
 }
 
-function fromRecord(labels: Record<string, string>): readonly SelectOption[] {
-  return Object.entries(labels).map(([value, label]) => ({ value, label }));
+function fromRecord(t: TranslateFn, keys: Record<string, MessageKey>): readonly SelectOption[] {
+  return Object.entries(keys).map(([value, key]) => ({ value, label: t(key) }));
 }
 
 export interface PatientFiltersDrawerProps {
@@ -62,43 +62,46 @@ export function PatientFiltersDrawer({
     <Drawer
       open={open}
       onClose={onClose}
-      title="Filter patients"
+      title={t('patients.filters.title')}
       size="sm"
       footer={
         <>
           <Button variant="secondary" onClick={onClear}>
-            Clear filters
+            {t('ui.clearFilters')}
           </Button>
-          <Button onClick={onClose}>Done</Button>
+          <Button onClick={onClose}>{t('ui.done')}</Button>
         </>
       }
     >
       <Stack gap={5}>
         <Select
-          label="Gender"
-          options={withAll('All genders', [
-            { value: 'female', label: 'Female' },
-            { value: 'male', label: 'Male' },
+          label={t('patients.field.gender')}
+          options={withAll(t('patients.filters.allGenders'), [
+            { value: 'female', label: t('appointments.patient.female') },
+            { value: 'male', label: t('appointments.patient.male') },
           ])}
           {...bind('gender')}
         />
         <Select
-          label="Age range"
-          options={withAll('All ages', fromRecord(AGE_RANGE_LABELS))}
+          label={t('patients.filters.ageRange')}
+          options={withAll(t('patients.filters.allAges'), fromRecord(t, AGE_RANGE_LABEL_KEYS))}
           {...bind('ageRange')}
         />
         <Select
-          label="Blood type"
+          label={t('patients.field.bloodType')}
           options={withAll(
-            'All blood types',
-            BLOOD_TYPES.map((type) => ({ value: type, label: type })),
+            t('patients.filters.allBloodTypes'),
+            BLOOD_TYPES.map((type) => ({
+              value: type,
+              label: t('patients.bloodTypeOption', { type }),
+            })),
           )}
           {...bind('bloodType')}
         />
         <Select
-          label="Patient status"
+          label={t('patients.filters.status')}
           options={withAll(
-            'All statuses',
+            t('patients.filters.allStatuses'),
             PATIENT_STATUSES.map((status) => ({
               value: status,
               label: t(PATIENT_STATUS_META[status].labelKey),
@@ -107,26 +110,26 @@ export function PatientFiltersDrawer({
           {...bind('status')}
         />
         <Select
-          label="Last visit"
-          options={withAll('Any time', fromRecord(LAST_VISIT_LABELS))}
+          label={t('patients.field.lastVisit')}
+          options={withAll(t('patients.filters.anyTime'), fromRecord(t, LAST_VISIT_LABEL_KEYS))}
           {...bind('lastVisit')}
         />
         <Select
-          label="Upcoming appointment"
-          options={withAll('Any', fromRecord(UPCOMING_LABELS))}
+          label={t('patients.filters.upcoming')}
+          options={withAll(t('patients.filters.any'), fromRecord(t, UPCOMING_LABEL_KEYS))}
           {...bind('upcoming')}
         />
         <Select
-          label="Chronic disease"
+          label={t('patients.filters.chronic')}
           options={withAll(
-            'All conditions',
+            t('patients.filters.allConditions'),
             CHRONIC_CONDITIONS.map((condition) => ({ value: condition, label: condition })),
           )}
           {...bind('condition')}
         />
         <Select
-          label="Allergies"
-          options={withAll('Any', fromRecord(ALLERGY_LABELS))}
+          label={t('patients.field.allergies')}
+          options={withAll(t('patients.filters.any'), fromRecord(t, ALLERGY_LABEL_KEYS))}
           {...bind('allergy')}
         />
       </Stack>
