@@ -2,7 +2,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { headingA11y } from '@/accessibility/a11y';
 import { isolate } from '@/accessibility/bidi';
-import { Section, Text } from '@/components';
+import { Card, Section, Text } from '@/components';
 import { DoctorResults } from '@/features/doctors/components/DoctorResults';
 import { useDoctorSearch } from '@/features/doctors/hooks';
 import { useT } from '@/i18n';
@@ -13,13 +13,21 @@ type Props = NativeStackScreenProps<DiscoverStackParamList, 'Department'>;
 /**
  * The doctors in one department — checklist H-05.
  *
- * ── Which department id (#300) ──────────────────────────────────────
+ * ── Two ways in, two id spaces (#300) ───────────────────────────────
  *
  * The list of doctors is `GET /patient/doctors`, paged by the server,
- * through the same `useDoctorSearch` Discover uses. A hospital's page
- * lists that hospital's OWN departments (`GET /patient/hospitals/{id}`),
- * so the search is `?hospitalDepartmentId=&hospitalId=` (#199) — never
- * `?departmentId=`, which is a catalogue id and would match nobody.
+ * through the same `useDoctorSearch` Discover uses. What it is filtered
+ * by depends on where the patient came from:
+ *
+ *  - the clinic page lists CATALOGUE departments
+ *    (`GET /patient/departments`), so the search is `?departmentId=`;
+ *  - a hospital's page lists that hospital's OWN departments
+ *    (`GET /patient/hospitals/{id}`), so the search is
+ *    `?hospitalDepartmentId=&hospitalId=` (#199).
+ *
+ * The two never mix. The server ANDs its filters, and a hospital
+ * department id sent as `departmentId` matched nobody — every hospital
+ * department used to open an empty list.
  *
  * ── Why the name travels in the route params ─────────────────────────
  *
@@ -27,7 +35,7 @@ type Props = NativeStackScreenProps<DiscoverStackParamList, 'Department'>;
  * `GET /patient/departments/{id}` to ask. The name is passed by the
  * screen that already had it, which is honest — a patient can only
  * arrive here from a list that named the department — and it costs no
- * request. The id alone would leave the header either blank or
+ * request. `departmentId` alone would leave the header either blank or
  * guessing.
  *
  * There is deliberately no deep link to this route (`linking.ts`). A
@@ -39,6 +47,7 @@ export function DepartmentScreen({ route, navigation }: Props) {
   const t = useT();
   const params = route.params;
   const { departmentName } = params;
+  const fromHospital = params.hospitalDepartmentId !== undefined;
   // Route params are untrusted input: a hospital filter is applied only
   // when it is a non-empty string, and then it is the server-given id
   // passed straight through as a discovery filter (as Discover does). Keep
@@ -46,12 +55,17 @@ export function DepartmentScreen({ route, navigation }: Props) {
   // link today, but params are not proof of anything. A department id that
   // is not a uuid answers 422 and shows the error state; only the screens
   // above push this route, with ids the server sent.
-  const hospitalId = nonEmpty(params.hospitalId);
+  const hospitalId = fromHospital ? nonEmpty(params.hospitalId) : undefined;
   const hospitalName = hospitalId === undefined ? undefined : nonEmpty(params.hospitalName);
-  const doctors = useDoctorSearch({
-    hospitalDepartmentId: params.hospitalDepartmentId,
-    ...(hospitalId === undefined ? {} : { hospitalId }),
-  });
+  const description = fromHospital ? undefined : params.description;
+  const doctors = useDoctorSearch(
+    params.hospitalDepartmentId === undefined
+      ? { departmentId: params.departmentId }
+      : {
+          hospitalDepartmentId: params.hospitalDepartmentId,
+          ...(hospitalId === undefined ? {} : { hospitalId }),
+        },
+  );
   const heading =
     hospitalName === undefined
       ? departmentName
@@ -87,6 +101,14 @@ export function DepartmentScreen({ route, navigation }: Props) {
             >
               {isolate(hospitalName)}
             </Text>
+          )}
+
+          {description === undefined || description === null ? null : (
+            <Card tone="sunken" testID="department-description">
+              <Text variant="bodySm" color="textSecondary">
+                {description}
+              </Text>
+            </Card>
           )}
 
           <Section

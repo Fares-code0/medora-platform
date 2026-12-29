@@ -14,7 +14,7 @@ import { DepartmentScreen } from './screens/DepartmentScreen';
 /**
  * The doctors in one department — checklist H-05.
  *
- * The list is **live**: `GET /patient/doctors?hospitalDepartmentId=…` is BE-04
+ * The list is **live**: `GET /patient/doctors?departmentId=…` is BE-04
  * and has been served since the patient-facing projection landed. So the
  * assertion that matters is the same one Discover's is — that the filter
  * reaches the SERVER — plus the two states a patient actually meets: a
@@ -60,13 +60,10 @@ function renderDepartment(params: DiscoverStackParamList['Department']) {
   );
 }
 
-// `DEP-1` is the hospital's OWN department id (`GET /patient/hospitals/{id}`
-// → `departments[].id`), not a catalogue id.
 const PARAMS = {
-  hospitalDepartmentId: 'DEP-1',
+  departmentId: 'DP-1',
   departmentName: 'Cardiology',
-  hospitalId: 'HOS-1',
-  hospitalName: 'Medora Clinic',
+  description: 'Heart and circulation.',
 };
 
 function lastParams(search: jest.SpyInstance): DoctorSearchParams {
@@ -74,6 +71,56 @@ function lastParams(search: jest.SpyInstance): DoctorSearchParams {
 }
 
 describe('the department screen', () => {
+  it('asks the server for that department, and renders what comes back', async () => {
+    const search = jest.spyOn(doctorService, 'search').mockResolvedValue({
+      items: [doctor('DR-1', 'Layla Haddad')],
+      totalItems: 1,
+      hasMore: false,
+    });
+    installed.push(search);
+
+    const view = renderDepartment(PARAMS);
+
+    expect(await view.findByTestId('doctor-card-DR-1')).toBeTruthy();
+    // Filtered on the server. Pulling the roster and narrowing it here
+    // is the client-side filtering G-05 refuses.
+    expect(lastParams(search).departmentId).toBe('DP-1');
+    // A catalogue department is not a hospital's own department (#300).
+    expect(lastParams(search)).not.toHaveProperty('hospitalDepartmentId');
+    expect(lastParams(search)).not.toHaveProperty('hospitalId');
+  });
+
+  it('names the department and shows the description it was given', async () => {
+    installed.push(
+      jest.spyOn(doctorService, 'search').mockResolvedValue({
+        items: [doctor('DR-1', 'Layla Haddad')],
+        totalItems: 1,
+        hasMore: false,
+      }),
+    );
+
+    const view = renderDepartment(PARAMS);
+
+    expect(await view.findByText('Cardiology')).toBeTruthy();
+    expect(view.getByTestId('department-description')).toBeTruthy();
+  });
+
+  it('renders no description block when the department has none', async () => {
+    installed.push(
+      jest.spyOn(doctorService, 'search').mockResolvedValue({
+        items: [doctor('DR-1', 'Layla Haddad')],
+        totalItems: 1,
+        hasMore: false,
+      }),
+    );
+
+    const view = renderDepartment({ ...PARAMS, description: null });
+
+    await view.findByTestId('doctor-card-DR-1');
+    // A blank card is a bug on screen; no card is an answer.
+    expect(view.queryByTestId('department-description')).toBeNull();
+  });
+
   it('says the department is empty rather than implying a failed search', async () => {
     installed.push(
       jest
@@ -147,6 +194,15 @@ describe('the department screen', () => {
 });
 
 describe('the department screen reached from a hospital', () => {
+  // `DEP-1` is the hospital's OWN department id (`GET /patient/hospitals/{id}`
+  // → `departments[].id`), not a catalogue id.
+  const HOSPITAL_PARAMS = {
+    hospitalDepartmentId: 'DEP-1',
+    departmentName: 'Cardiology',
+    hospitalId: 'HOS-1',
+    hospitalName: 'Medora Clinic',
+  };
+
   it('searches by the hospital department and the hospital, never the catalogue filter', async () => {
     const search = jest.spyOn(doctorService, 'search').mockResolvedValue({
       items: [doctor('DR-1', 'Layla Haddad')],
@@ -155,7 +211,7 @@ describe('the department screen reached from a hospital', () => {
     });
     installed.push(search);
 
-    const view = renderDepartment(PARAMS);
+    const view = renderDepartment(HOSPITAL_PARAMS);
 
     expect(await view.findByTestId('doctor-card-DR-1')).toBeTruthy();
     expect(lastParams(search).hospitalDepartmentId).toBe('DEP-1');
@@ -171,7 +227,7 @@ describe('the department screen reached from a hospital', () => {
       .mockResolvedValue({ items: [], totalItems: 0, hasMore: false });
     installed.push(search);
 
-    const view = renderDepartment({ ...PARAMS, hospitalId: '  ' });
+    const view = renderDepartment({ ...HOSPITAL_PARAMS, hospitalId: '  ' });
     await view.findByText('No doctors listed here yet');
 
     expect(lastParams(search).hospitalId).toBeUndefined();
@@ -189,7 +245,7 @@ describe('the department screen reached from a hospital', () => {
       }),
     );
 
-    const view = renderDepartment(PARAMS);
+    const view = renderDepartment(HOSPITAL_PARAMS);
 
     await view.findByTestId('doctor-card-DR-1');
     expect(view.getByTestId('department-hospital', { includeHiddenElements: true })).toBeTruthy();
@@ -207,7 +263,7 @@ describe('the department screen reached from a hospital', () => {
         .mockResolvedValue({ items: [], totalItems: 0, hasMore: false }),
     );
 
-    const view = renderDepartment(PARAMS);
+    const view = renderDepartment(HOSPITAL_PARAMS);
 
     expect(view.getByTestId('department-doctors-loading')).toBeTruthy();
     expect(await view.findByText('No doctors listed here yet')).toBeTruthy();
@@ -224,16 +280,13 @@ describe('the department screen reached from a hospital', () => {
       });
     installed.push(search);
 
-    const view = renderDepartment(PARAMS);
+    const view = renderDepartment(HOSPITAL_PARAMS);
     await act(async () => {
       fireEvent.press(await view.findByTestId('department-doctors-error-retry'));
     });
 
     expect(await view.findByTestId('doctor-card-DR-1')).toBeTruthy();
-    expect(lastParams(search)).toMatchObject({
-      hospitalDepartmentId: 'DEP-1',
-      hospitalId: 'HOS-1',
-    });
+    expect(lastParams(search)).toMatchObject({ hospitalDepartmentId: 'DEP-1', hospitalId: 'HOS-1' });
     expect(lastParams(search)).not.toHaveProperty('departmentId');
   });
 
@@ -247,7 +300,7 @@ describe('the department screen reached from a hospital', () => {
     );
 
     const view = renderDepartment({
-      ...PARAMS,
+      ...HOSPITAL_PARAMS,
       departmentName: 'القلب Cardiology',
       hospitalName: 'مستشفى Medora',
     });

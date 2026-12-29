@@ -133,6 +133,11 @@ export type DiscoverStackParamList = {
   CompareHospitals: undefined;
   Hospital: { hospitalId: string; hospitalName?: string };
   /**
+   * The single-clinic page. No navigator registers it: its hours, closures
+   * and website are kept until the hospital page can show them (H-01, H-04).
+   */
+  Clinic: undefined;
+  /**
    * The doctors in one department (H-05).
    *
    * The name and description travel with the id because there is no
@@ -141,13 +146,28 @@ export type DiscoverStackParamList = {
    * `linking.ts` for the same reason: a deep link would arrive with an
    * id and nothing to put in the header.
    *
-   * `hospitalDepartmentId` is that hospital's OWN department, with the
-   * `hospitalId` the server sent. It is not a catalogue department id
-   * (`GET /patient/departments`), which the server would match against a
-   * different table and list nobody (#300). Both ids are used only as
-   * discovery filters on the doctor search, never as a booking selector.
+   * Two shapes, because there are two id spaces (#300):
+   *
+   *  - from the clinic page, a CATALOGUE department (`departmentId`,
+   *    `GET /patient/departments`);
+   *  - from a hospital's page, that hospital's OWN department
+   *    (`hospitalDepartmentId` with the `hospitalId` the server sent).
+   *
+   * The `never` keys make each shape exclude the other's, so a hospital
+   * department id cannot be pushed as `departmentId` — the server would
+   * match it against the catalogue and list nobody. Both ids are used only
+   * as discovery filters on the doctor search, never as a booking selector.
    */
-  Department: HospitalDepartmentParams;
+  Department: CatalogueDepartmentParams | HospitalDepartmentParams;
+};
+
+export type CatalogueDepartmentParams = {
+  departmentId: string;
+  departmentName: string;
+  description?: string | null;
+  hospitalDepartmentId?: never;
+  hospitalId?: never;
+  hospitalName?: never;
 };
 
 export type HospitalDepartmentParams = {
@@ -155,6 +175,8 @@ export type HospitalDepartmentParams = {
   hospitalId: string;
   departmentName: string;
   hospitalName?: string;
+  departmentId?: never;
+  description?: never;
 };
 
 export type AppointmentsStackParamList = {

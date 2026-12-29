@@ -382,11 +382,11 @@ describe('the quick actions (F-04)', () => {
   );
 });
 
-describe('where Home sends a patient (F-03, F-04)', () => {
+describe('where Home sends a patient (F-03, F-04, F-06)', () => {
   /**
-   * Four callbacks on this screen navigate, and three of them were
-   * untested — "See all", the empty state's Book and the
-   * next-appointment card. Each is a nested route
+   * Five callbacks on this screen navigate, and four of them were
+   * untested — "See all", the empty state's Book, the next-appointment
+   * card, and a row of the activity feed. Each is a nested route
    * (`Tabs → AppointmentsTab → AppointmentDetail`), which is the shape
    * most likely to be quietly wrong: a typo in the inner `screen` name
    * resolves to the tab and lands the patient on the list.
@@ -439,6 +439,27 @@ describe('where Home sends a patient (F-03, F-04)', () => {
     // what matters is that Home is gone and the route resolved.
     expect(view.queryByText('Hello, Amina')).toBeNull();
     expect(warn).not.toHaveBeenCalledWith(expect.stringMatching(/not handled by any navigator/i));
+  });
+
+  it('opens the appointment an activity row is about', async () => {
+    // The feed's own rule: only an event carrying an appointment id is
+    // pressable, because `/me/appointments/{id}` enforces its own
+    // authorization and AD-5 has not decided the rest.
+    const view = await renderHome();
+    const row = await view.findByTestId('home-activity-AC-1');
+
+    await act(async () => {
+      fireEvent.press(row);
+    });
+
+    expect(destination(view)).toEqual({
+      screen: 'AppointmentsTab',
+      params: {
+        screen: 'AppointmentDetail',
+        params: { appointmentId: 'APT-2001' },
+        initial: false,
+      },
+    });
   });
 });
 

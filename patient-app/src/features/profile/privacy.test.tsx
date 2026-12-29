@@ -19,7 +19,7 @@ import { profileService } from './service';
  *   the screen must never offer one — and must say what actually
  *   happens *before* the confirmation, not inside it.
  * - **A second request is not offered** while the first is running.
- * - **The refusal is shown**, not hidden:
+ * - **The refusal is shown**, not hidden. Unlike Home's activity feed,
  *   a patient who came here to ask for their data is owed an answer.
  */
 
@@ -66,9 +66,7 @@ describe('asking for a copy of your data (P-09)', () => {
 
     expect(request).toHaveBeenCalledTimes(1);
     expect(
-      await view.findByText(
-        'Your request has been received. You will hear when the file is ready.',
-      ),
+      await view.findByText('Your request has been received. You will hear when the file is ready.'),
     ).toBeTruthy();
     // No download control anywhere: this client cannot see the job and
     // cannot show the file.
@@ -152,8 +150,9 @@ describe('when the requests cannot be read', () => {
     stub(new EndpointNotImplementedError('BE-10 / M8', 'capability.privacyRequests'));
     const view = renderWithProviders(<PrivacyScreen />);
 
-    // A patient who came here to ask for their data is owed an answer, and
-    // silence would read as "asked and ignored".
+    // Deliberately unlike Home's activity feed: a patient who came here
+    // to ask for their data is owed an answer, and silence would read as
+    // "asked and ignored".
     expect(await view.findByText(/not available yet/i)).toBeTruthy();
     expect(view.getByText(/^Viewing your privacy requests is still being built\./)).toBeTruthy();
     await waitFor(() => {
@@ -218,9 +217,7 @@ describe('a request that outlives its session', () => {
     });
 
     expect(
-      await view.findByText(
-        'Your request has been received. You will hear when the file is ready.',
-      ),
+      await view.findByText('Your request has been received. You will hear when the file is ready.'),
     ).toBeTruthy();
     expect(view.queryClient.getQueryData(profileKeys.privacy())).toEqual(EXPORT_PENDING);
   });

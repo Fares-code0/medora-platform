@@ -107,7 +107,7 @@ describe('ErrorState reads the catalogue', () => {
       of the sentence was not.
     */
     const { getByText, queryByText } = renderWithProviders(
-      <ErrorState error={new EndpointNotImplementedError('BE-13', 'capability.messages')} />,
+      <ErrorState error={new EndpointNotImplementedError('BE-10', 'capability.recentActivity')} />,
       { locale: 'ar' },
     );
 
@@ -115,12 +115,12 @@ describe('ErrorState reads the catalogue', () => {
       getByText(
         catalogues.ar['state.error.unavailable.body'].replace(
           '{capability}',
-          catalogues.ar['capability.messages'],
+          catalogues.ar['capability.recentActivity'],
         ),
       ),
     ).toBeTruthy();
     // The English capability name is the half that used to survive.
-    expect(queryByText(/Messages/)).toBeNull();
+    expect(queryByText(/Recent activity/)).toBeNull();
   });
 });
 

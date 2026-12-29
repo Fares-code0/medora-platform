@@ -1,6 +1,8 @@
 import type { ComponentProps } from 'react';
 
-import { screen } from '@testing-library/react-native';
+import { NavigationContainer } from '@react-navigation/native';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { act, screen, waitFor } from '@testing-library/react-native';
 
 import { AiEscalationCard } from '@/features/ai/components/AiEscalationCard';
 import { AiMessageBubble } from '@/features/ai/components/AiMessageBubble';
@@ -10,10 +12,14 @@ import { RescheduleRequestPanel } from '@/features/appointments/components/Resch
 import type { RescheduleRequest } from '@/features/appointments/model/types';
 import { appointmentService } from '@/features/appointments/service';
 import { VerifyEmailScreen } from '@/features/auth/screens/VerifyEmailScreen';
+import { ClinicScreen } from '@/features/clinic/screens/ClinicScreen';
+import { clinicService } from '@/features/clinic/service';
+import { doctorService } from '@/features/doctors/service';
 import { HospitalDetailScreen } from '@/features/hospitals/screens/HospitalDetailScreen';
 import { hospitalService } from '@/features/hospitals/service';
 import { NotificationRow } from '@/features/notifications/components/NotificationRow';
 import type { PatientNotification } from '@/features/notifications/model/types';
+import type { DiscoverStackParamList } from '@/navigation/routes';
 import { renderWithProviders } from '@/test/render';
 
 /**
@@ -154,15 +160,17 @@ describe('the AI escalation card isolates the server message', () => {
 
 describe('the AI conversation delete hint isolates the title', () => {
   function renderList(title: string, locale: 'en' | 'ar') {
-    jest.spyOn(aiService, 'listConversations').mockResolvedValue([
-      {
-        id: 'c1',
-        mode: 'personal',
-        title,
-        createdAt: '2026-11-01T00:00:00Z',
-        updatedAt: '2026-11-01T00:00:00Z',
-      },
-    ]);
+    jest
+      .spyOn(aiService, 'listConversations')
+      .mockResolvedValue([
+        {
+          id: 'c1',
+          mode: 'personal',
+          title,
+          createdAt: '2026-11-01T00:00:00Z',
+          updatedAt: '2026-11-01T00:00:00Z',
+        },
+      ]);
     return renderWithProviders(<AiConversationsScreen />, { locale });
   }
 
@@ -226,7 +234,9 @@ describe('the reschedule panel isolates the patient note and the hospital reason
       decidedAt: '2031-05-21T09:00:00.000Z',
     });
     const view = renderPanel(null, [declined], 'en');
-    expect(await view.findByText(`The hospital said: ${FSI}الطبيب غير متاح${PDI}`)).toBeTruthy();
+    expect(
+      await view.findByText(`The hospital said: ${FSI}الطبيب غير متاح${PDI}`),
+    ).toBeTruthy();
   });
 
   it('isolates a Latin decision reason inside the Arabic UI', async () => {
@@ -237,7 +247,9 @@ describe('the reschedule panel isolates the patient note and the hospital reason
       decidedAt: '2031-05-21T09:00:00.000Z',
     });
     const view = renderPanel(null, [declined], 'ar');
-    expect(await view.findByText(`قال المستشفى: ${FSI}Doctor unavailable${PDI}`)).toBeTruthy();
+    expect(
+      await view.findByText(`قال المستشفى: ${FSI}Doctor unavailable${PDI}`),
+    ).toBeTruthy();
   });
 });
 
@@ -264,7 +276,9 @@ describe('the verify-email body isolates the address as left to right', () => {
   it('wraps the address in LRI … PDI in Arabic', () => {
     const view = renderVerify('amina@example.com', 'ar');
     expect(
-      view.getByText(`أرسلنا رابطًا إلى ${LRI}amina@example.com${PDI}. افتحه لإكمال إعداد حسابك.`),
+      view.getByText(
+        `أرسلنا رابطًا إلى ${LRI}amina@example.com${PDI}. افتحه لإكمال إعداد حسابك.`,
+      ),
     ).toBeTruthy();
   });
 });
@@ -272,6 +286,47 @@ describe('the verify-email body isolates the address as left to right', () => {
 // ── Phone numbers ────────────────────────────────────────────────────
 
 describe('the call buttons isolate the phone number as left to right', () => {
+  const Stack = createNativeStackNavigator<DiscoverStackParamList>();
+
+  async function renderClinic(locale: 'en' | 'ar') {
+    jest.spyOn(clinicService, 'getProfile').mockResolvedValue({
+      name: 'Medora Central',
+      addressLine: '22 Rainbow Street',
+      city: 'Amman',
+      country: 'Jordan',
+      phone: '+962 6 400 0000',
+      website: null,
+    });
+    jest.spyOn(clinicService, 'getOpeningHours').mockResolvedValue([]);
+    jest.spyOn(clinicService, 'getHolidays').mockResolvedValue([]);
+    jest.spyOn(doctorService, 'listDepartments').mockResolvedValue([]);
+    const view = renderWithProviders(
+      <NavigationContainer>
+        <Stack.Navigator screenOptions={{ headerShown: false }} initialRouteName="Clinic">
+          <Stack.Screen name="Clinic" component={ClinicScreen} />
+        </Stack.Navigator>
+      </NavigationContainer>,
+      { locale },
+    );
+    await act(async () => undefined);
+    await waitFor(() => expect(view.getByTestId('clinic-call')).toBeTruthy());
+    return view;
+  }
+
+  it('isolates the clinic phone in English', async () => {
+    const view = await renderClinic('en');
+    expect(view.getByTestId('clinic-call').props.accessibilityLabel).toBe(
+      `Call ${LRI}+962 6 400 0000${PDI}`,
+    );
+  });
+
+  it('isolates the clinic phone in Arabic', async () => {
+    const view = await renderClinic('ar');
+    expect(view.getByTestId('clinic-call').props.accessibilityLabel).toBe(
+      `اتصل بـ ${LRI}+962 6 400 0000${PDI}`,
+    );
+  });
+
   async function renderHospital(locale: 'en' | 'ar') {
     jest.spyOn(hospitalService, 'getById').mockResolvedValue({
       id: 'HOS-1',

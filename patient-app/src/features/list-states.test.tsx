@@ -8,6 +8,8 @@ import { renderWithProviders } from '@/test/render';
 
 import { AppointmentsScreen } from './appointments/screens/AppointmentsScreen';
 import { appointmentService } from './appointments/service';
+import { ClinicScreen } from './clinic/screens/ClinicScreen';
+import { clinicService } from './clinic/service';
 import { DiscoverScreen } from './doctors/screens/DiscoverScreen';
 import { doctorService } from './doctors/service';
 import { InsuranceScreen } from './health/screens/InsuranceScreen';
@@ -127,6 +129,15 @@ function healthy<T extends object, K extends keyof T>(
 /** An empty page, in the shape every paginated port returns. */
 const emptyPage = { items: [], totalItems: 0, hasMore: false };
 
+const CLINIC_PROFILE = {
+  name: 'Medora Clinic',
+  addressLine: '1 Example Street',
+  city: null,
+  country: null,
+  phone: null,
+  website: null,
+};
+
 const LISTS: readonly ListCase[] = [
   {
     feature: 'Appointments',
@@ -165,6 +176,26 @@ const LISTS: readonly ListCase[] = [
     Screen: NotificationsScreen as ComponentType<never>,
     subject: responder(notificationService, 'list', emptyPage),
     support: [healthy(notificationService, 'unreadCount', 0)],
+  },
+  {
+    feature: 'Our clinic — departments',
+    boundary: 'clinic-departments',
+    Screen: ClinicScreen as ComponentType<never>,
+    subject: responder(doctorService, 'listDepartments', []),
+    support: [
+      healthy(clinicService, 'getProfile', CLINIC_PROFILE),
+      healthy(clinicService, 'getOpeningHours', []),
+    ],
+  },
+  {
+    feature: 'Our clinic — opening hours',
+    boundary: 'clinic-hours',
+    Screen: ClinicScreen as ComponentType<never>,
+    subject: responder(clinicService, 'getOpeningHours', []),
+    support: [
+      healthy(clinicService, 'getProfile', CLINIC_PROFILE),
+      healthy(doctorService, 'listDepartments', []),
+    ],
   },
 ];
 
@@ -244,7 +275,7 @@ describe('the register itself', () => {
     // arriving and nobody adding a row. The count is asserted so that
     // adding a list without adding a row is a decision someone makes on
     // purpose, in this file, rather than an omission.
-    expect(LISTS).toHaveLength(6);
+    expect(LISTS).toHaveLength(8);
     expect(new Set(LISTS.map((listCase) => listCase.boundary)).size).toBe(LISTS.length);
   });
 });

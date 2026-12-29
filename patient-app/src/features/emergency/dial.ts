@@ -83,6 +83,27 @@ export function isHttpsUrl(value: string): boolean {
 }
 
 /**
+ * Opens a web page in the patient's browser.
+ *
+ * Returns false rather than throwing, like `dial`: a screen that cannot
+ * open a page still has to render. The URL is never logged — it is
+ * operator configuration and a misconfigured value can carry anything.
+ */
+export async function openWebsite(url: string): Promise<boolean> {
+  if (!isHttpsUrl(url)) {
+    logger.error('Refused to open a configured link that is not an https URL');
+    return false;
+  }
+  try {
+    await Linking.openURL(url.trim());
+    return true;
+  } catch {
+    logger.warn('No browser is available on this device');
+    return false;
+  }
+}
+
+/**
  * Hands an address to the OS maps app (checklist H-02, Q-03).
  *
  * Built from the address STRING, not from coordinates — there are no geo

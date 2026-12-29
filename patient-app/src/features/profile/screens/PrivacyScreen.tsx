@@ -53,7 +53,7 @@ import { profileService } from '../service';
  * ── Both are refused today ───────────────────────────────────────────
  *
  * `getPrivacyState`, `requestDataExport` and `requestDeactivation` are
- * BE-10 (M8) and refuse by name. Unlike the
+ * BE-10 (M8) and refuse by name. Unlike Home's activity feed or the
  * department filter, this screen shows the refusal rather than hiding
  * it: a patient who came here to ask for their data is owed an answer,
  * and silence would read as "asked and ignored". The whole screen is one

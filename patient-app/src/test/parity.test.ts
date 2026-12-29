@@ -5,6 +5,7 @@ import { RESCHEDULE_REQUEST_STATUSES } from '@/api/endpoints/appointments';
 import { PASSWORD_MIN_LENGTH, passwordChecks } from '@/features/auth/schemas';
 import {
   ALLERGY_SEVERITIES,
+  ANNOUNCEMENT_PRIORITIES,
   APPOINTMENT_PRIORITIES,
   APPOINTMENT_STATUSES,
   DOCUMENT_CATEGORIES,
@@ -76,6 +77,7 @@ describeIfBackend('status vocabularies match the database exactly', () => {
     ['DocumentCategory', DOCUMENT_CATEGORIES],
     ['NotificationCategory', NOTIFICATION_CATEGORIES],
     ['NotificationPriority', NOTIFICATION_PRIORITIES],
+    ['AnnouncementPriority', ANNOUNCEMENT_PRIORITIES],
   ])('%s', (enumName, clientValues) => {
     expect([...clientValues].sort()).toEqual(prismaEnumValues(source, enumName).sort());
   });

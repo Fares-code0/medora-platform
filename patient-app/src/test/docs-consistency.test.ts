@@ -138,13 +138,7 @@ describe('worked examples in the living documents (W-12)', () => {
     const blocked = new Set(
       readSeamFromSource()
         .filter((e) => e.adapter === 'unavailableService')
-        .map((e) => {
-          const file = path.join(SRC, 'features', e.feature, 'service.ts');
-          const port = /unavailableService<(\w+?)Service>/.exec(fs.readFileSync(file, 'utf8'))?.[1];
-          // The port's name, which is what an example shows: `messages`
-          // declares `MessagingService`.
-          return (port ?? e.feature).toLowerCase();
-        }),
+        .map((e) => e.feature.toLowerCase()),
     );
 
     for (const relative of LIVING_DOCS) {

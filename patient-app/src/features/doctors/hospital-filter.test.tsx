@@ -130,6 +130,7 @@ describe('the hospital filter reaches the search', () => {
         <Stack.Navigator screenOptions={{ headerShown: false }}>
           <Stack.Screen name="DiscoverRoot" component={DiscoverScreen} />
           <Stack.Screen name="DoctorProfile" component={Stub} />
+          <Stack.Screen name="Clinic" component={Stub} />
         </Stack.Navigator>
       </NavigationContainer>,
     );

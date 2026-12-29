@@ -28,7 +28,7 @@ type Props = NativeStackScreenProps<DiscoverStackParamList, 'Hospital'>;
  * One hospital (`GET /patient/hospitals/{id}`).
  *
  * Every section renders only when the server sent something for it. The
- * phone button exists only for a
+ * phone button follows the Clinic screen's rule — it exists only for a
  * dialable number — and "Find doctors here" opens Discover filtered by
  * this hospital, which is the route into booking.
  */

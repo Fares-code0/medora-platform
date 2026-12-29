@@ -103,9 +103,9 @@ Many of the endpoints this app needs still do not exist. Rather than mock them
 inside screens, each feature has a port and two adapters:
 
 ```ts
-export const messagingService: MessagingService = selectService({
-  fixture: fixtureMessagingService,
-  http: unavailableService<MessagingService>('AD-1 / BE-13', 'capability.messages', [...]),
+export const clinicService: ClinicService = selectService({
+  fixture: fixtureClinicService,
+  http: unavailableService<ClinicService>('BE-11', 'capability.clinic', [...]),
 });
 ```
 
@@ -128,9 +128,11 @@ repeating a count that goes stale the next time an endpoint lands.
 | `ai` | `httpAiService` | — |
 | `appointments` | `httpAppointmentService` | — |
 | `auth` | `httpAuthService` | — |
+| `clinic` | `unavailableService` | BE-11 |
 | `doctors` | `httpDoctorService` | — |
 | `emergency` | `operatorConfigured` | BE-11 |
 | `health` | `httpHealthService` | — |
+| `home` | `unavailableService` | BE-10 |
 | `hospitals` | `httpHospitalService` | — |
 | `messages` | `unavailableService` | AD-1 / BE-13 |
 | `notifications` | `httpNotificationService` | — |
@@ -151,9 +153,10 @@ Two of those rows carry a caveat the single word "live" would hide:
   request the hospital approves — the appointment keeps its time, and the
   requested slot is not held, until then (ADR-049, ADR-033 Q2 = R-B).
 - **`hospitals`** is hospital discovery (`GET /patient/hospitals` and
-  `/{id}`) and is what the Discover tab's "where" entry opens. It
-  replaced the single-clinic page; `features/clinic` now holds only the
-  department screen a hospital's page opens.
+  `/{id}`) and is what the Discover tab's "where" entry opens; the older
+  single-clinic `clinic` feature remains behind `unavailableService` with no way
+  in (`medora://clinic` opens the hospital list), kept for the hours, closures and
+  website the hospital page cannot show yet.
 - **`health`** is the patient-facing information layer only (ADR-050): test
   **status** (`GET /me/lab-orders`) and the insurance on file
   (`GET /me/insurance`). It is live in those two methods and refuses by name in
@@ -180,6 +183,10 @@ Two of those rows carry a caveat the single word "live" would hide:
   from the operator's build-time `EXPO_PUBLIC_EMERGENCY_NUMBERS` (validated at
   boot by `src/configs/env.ts`); unset, they are absent and the screen says so
   rather than showing a plausible number. The app never supplies a number.
+- **`home`** is the recent-activity feed alone (F-06), not the screen: Home's
+  other sections read the appointments and notifications features. It is the
+  one refusal a patient never sees, because `RecentActivity` renders nothing
+  at all rather than an error card on the app's front page.
 
 ### 4.2 No invented path strings
 

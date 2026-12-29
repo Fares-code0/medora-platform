@@ -102,6 +102,8 @@ export const en = {
   'capability.privacyRequests': 'Viewing your privacy requests',
   'capability.dataExport': 'Requesting your data',
   'capability.accountClosure': 'Requesting to close your account',
+  'capability.clinic': 'Hospital information',
+  'capability.recentActivity': 'Recent activity',
   'capability.healthRecords': 'Your health records',
   'capability.messages': 'Messages',
 
@@ -395,6 +397,8 @@ export const en = {
   'home.action.records': 'Records',
   'home.disclaimer':
     'Medora does not give medical advice. For anything urgent, call your clinic. For an emergency, use Emergency help.',
+  'home.activity.title': 'Recent activity',
+  'home.announcements.title': 'Announcements',
   // The expanded Home header (2026-12-11 redesign). Notifications and
   // settings are reachable from the header as well as from Profile.
   'home.header.notifications': 'Notifications',
@@ -414,6 +418,20 @@ export const en = {
   'home.assistant.topic.insurance': 'Insurance',
   // The floating assistant button on the main tabs.
   'ai.fab.hint': 'Opens Medora AI',
+  'home.activity.empty.title': 'Nothing has happened yet',
+  'home.activity.empty.body':
+    'Appointments, results and messages will be listed here as they arrive.',
+  'home.activity.hint': 'Opens the appointment',
+  'home.activity.note':
+    'Details stay inside each section, so this list can be read over your shoulder.',
+  'home.activity.appointment-booked': 'You booked an appointment',
+  'home.activity.appointment-confirmed': 'An appointment was confirmed',
+  'home.activity.appointment-cancelled': 'An appointment was cancelled',
+  'home.activity.appointment-rescheduled': 'An appointment was moved',
+  'home.activity.record-updated': 'Your health record was updated',
+  'home.activity.result-available': 'A new test result is available',
+  'home.activity.prescription-updated': 'A prescription was updated',
+  'home.activity.message-received': 'You received a message',
 
   // ── Onboarding (E-02) ─────────────────────────────────────────────
   'onboarding.slide.appointments.title': 'Your appointments, in one place',
@@ -709,10 +727,35 @@ export const en = {
   'doctor.education': 'Education',
   'doctor.where': "Where you'll be seen",
 
-  // ── A department's doctors (H-05) ─────────────────────────────────
+  // ── Our clinic (H-01…H-04) ────────────────────────────────────────
+  'clinic.call': 'Call {phone}',
+  'clinic.openMap': 'Open in maps',
+  'clinic.openWebsite': 'Visit the website',
+  'clinic.hours': 'Opening hours',
+  'clinic.hours.empty.title': 'Opening hours are not published',
+  'clinic.hours.empty.body': 'Call the hospital to check when it is open.',
+  'clinic.closed': 'Closed',
+  'clinic.holidays': 'Closures',
+  'clinic.holidays.subtitle': 'Days the hospital has published as closed',
+  'clinic.holidays.empty.title': 'No closures published',
+  'clinic.holidays.empty.body':
+    'This does not mean there are none. Call the hospital before travelling for an appointment.',
+  'clinic.departments': 'Departments',
+  'clinic.departments.empty': 'No departments listed',
+  'clinic.department.hint': 'Shows the doctors in this department',
   'department.doctors': 'Doctors in this department',
   'department.empty.title': 'No doctors listed here yet',
   'department.empty.body': 'Try another department, or search by name on Find a doctor.',
+  'clinic.distanceNote': 'Showing the distance to a hospital is not part of this version.',
+  // The backend sends `Weekday` as a lowercase literal. An unrecognised
+  // value falls back to the server's own string rather than to a guess.
+  'weekday.sunday': 'Sunday',
+  'weekday.monday': 'Monday',
+  'weekday.tuesday': 'Tuesday',
+  'weekday.wednesday': 'Wednesday',
+  'weekday.thursday': 'Thursday',
+  'weekday.friday': 'Friday',
+  'weekday.saturday': 'Saturday',
 
   // ── Appointment status (C-08) ─────────────────────────────────────
   //

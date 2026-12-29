@@ -17,8 +17,10 @@ import { radius, useTheme } from '@/theme';
 import type { ColorToken } from '@/theme/tokens';
 import { isDeviceTimeZone } from '@/utils/datetime';
 
+import { Announcements } from '../components/Announcements';
 import { AssistantBanner } from '../components/AssistantBanner';
 import { HomeHeaderActions } from '../components/HomeHeaderActions';
+import { RecentActivity } from '../components/RecentActivity';
 
 /**
  * Home.
@@ -31,7 +33,8 @@ import { HomeHeaderActions } from '../components/HomeHeaderActions';
  *  3. The assistant banner, when this build has an assistant.
  *  4. The next appointment.
  *  5. Quick actions.
- *  6. The not-medical-advice note.
+ *  6. Announcements, then recent activity, each only once it has loaded.
+ *  7. The not-medical-advice note.
  *
  * ── Emergency lives in the header only, and it never dials ───────────
  * Owner decision 2026-12-11: the separate Emergency card that sat in the
@@ -322,6 +325,30 @@ export function HomeScreen() {
           ))}
         </View>
       </Section>
+
+      {/*
+          Below the patient's own care: an announcement is the clinic
+          talking to everybody. Like `RecentActivity` it renders nothing
+          at all when it cannot be read (BE-11, i.e. always in production
+          today), and unlike it, nothing when the clinic has posted
+          nothing — `Announcements` carries why those two silences are
+          different.
+        */}
+      <Announcements />
+
+      {/*
+          What happened, last of the feeds. It renders nothing at all when
+          its feed cannot be read (BE-10, i.e. always in production today)
+          — `RecentActivity` carries why an absence beats an error card.
+        */}
+      <RecentActivity
+        onOpenAppointment={(appointmentId) =>
+          navigation.navigate('Tabs', {
+            screen: 'AppointmentsTab',
+            params: { screen: 'AppointmentDetail', params: { appointmentId }, initial: false },
+          })
+        }
+      />
 
       <View
         style={[

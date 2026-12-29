@@ -31,7 +31,9 @@ import { httpProfileService } from '@/features/profile/http-profile-service';
  * type catches because the parameter is `readonly (keyof T)[]` and a
  * *subset* satisfies it. For a hand-written adapter it is a missing
  * property, which no type catches either once the object is asserted to
- * the port. Both are one-line omissions on a normal day's work.
+ * the port. Both are one-line omissions on a normal day's work: this
+ * file added `listAnnouncements` to `ClinicService` and would have been
+ * the thing that noticed if the array had not been updated with it.
  *
  * **A fixture in the `http` slot.** The one mistake that would put
  * invented clinical data on a patient's phone, and the seam's whole
@@ -162,9 +164,11 @@ describe('no feature can serve a patient invented data', () => {
       'ai',
       'appointments',
       'auth',
+      'clinic',
       'doctors',
       'emergency',
       'health',
+      'home',
       'hospitals',
       'messages',
       'notifications',

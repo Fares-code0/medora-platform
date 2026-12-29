@@ -10,6 +10,7 @@ import { ConsentScreen } from '@/features/auth/screens/ConsentScreen';
 import { SessionUnconfirmedScreen } from '@/features/auth/screens/SessionUnconfirmedScreen';
 import { SessionProvider } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
+import { ClinicScreen } from '@/features/clinic/screens/ClinicScreen';
 import { DepartmentScreen } from '@/features/clinic/screens/DepartmentScreen';
 import { DiscoverScreen } from '@/features/doctors/screens/DiscoverScreen';
 import { DoctorProfileScreen } from '@/features/doctors/screens/DoctorProfileScreen';
@@ -90,11 +91,10 @@ export const SCREENS: readonly HostedScreen[] = [
   ['Home', HomeScreen, {}],
   ['Discover', DiscoverScreen, {}],
   ['DoctorProfile', DoctorProfileScreen, { doctorId: 'DR-1' }],
-  [
-    'Department',
-    DepartmentScreen,
-    { hospitalDepartmentId: 'DEP-1', hospitalId: 'HOS-1', departmentName: 'Cardiology' },
-  ],
+  ['Clinic', ClinicScreen, {}],
+  // A catalogue department (`DP-…`, `GET /patient/departments`), the clinic
+  // page's way in; `DEP-…` ids are hospital departments (#300).
+  ['Department', DepartmentScreen, { departmentId: 'DP-01', departmentName: 'Cardiology' }],
   ['Appointments', AppointmentsScreen, {}],
   ['AppointmentDetail', AppointmentDetailScreen, { appointmentId: 'AP-1' }],
   ['RescheduleRequest', RescheduleRequestScreen, { appointmentId: 'AP-1' }],
