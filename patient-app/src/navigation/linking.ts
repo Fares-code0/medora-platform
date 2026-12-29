@@ -98,8 +98,8 @@ const table: LinkingOptions<LinkableParamList> = {
             screens: {
               DiscoverRoot: 'doctors',
               DoctorProfile: 'doctors/:doctorId',
-              Clinic: 'clinic',
-              Hospitals: 'hospitals',
+              // `clinic` was the single-clinic page the hospital list replaced.
+              Hospitals: { path: 'hospitals', alias: ['clinic'] },
               Hospital: 'hospitals/:hospitalId',
             },
           },

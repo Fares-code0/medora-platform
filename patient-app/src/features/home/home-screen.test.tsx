@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
 import { Linking, Text as RNText } from 'react-native';
 
+import { env } from '@/configs/env';
 import type { Appointment } from '@/features/appointments/model/types';
 import { appointmentService } from '@/features/appointments/service';
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
@@ -10,7 +11,7 @@ import { SessionProvider } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
 import { EmergencyHeaderButton } from '@/features/emergency/components/EmergencyHeaderButton';
 import { profileService } from '@/features/profile/service';
-import { en } from '@/i18n/messages';
+import { ar, en } from '@/i18n/messages';
 import { createInMemorySecureStore } from '@/storage/secure-store';
 import { renderWithProviders } from '@/test/render';
 
@@ -482,13 +483,32 @@ describe('where Home sends a patient (F-03, F-04, F-06)', () => {
  * have to stay true of whatever the card leads to.
  */
 describe('the assistant entry point is honest about itself (F-05, audit R-5)', () => {
-  it('offers the assistant without claiming one is switched on', async () => {
-    // Whether a provider is configured is the server's answer (503), given
-    // where a question is asked; Home must not guess it either way.
-    const { getByTestId, findByText } = await renderHome();
+  it.each([
+    ['en', /^Medora AI is not available yet/, 'Open Medora AI', /general health question/i],
+    ['ar', /^مساعد ميدورا الذكي غير متاح بعد/, 'افتح مساعد ميدورا الذكي', /سؤالًا صحيًا/],
+  ] as const)(
+    'stays on Home with no provider, and says so (%s)',
+    async (locale, says, action, offer) => {
+      const assistant = jest.replaceProperty(env, 'assistantEnabled', false);
+      installed.push({ mockRestore: () => assistant.restore() });
+      const view = await renderHome({ locale });
+
+      const card = view.getByTestId('home-assistant-card');
+      expect(view.getByText(says)).toBeTruthy();
+      expect(view.getByText(action)).toBeTruthy();
+      expect(card.props.accessibilityLabel).toContain(
+        (locale === 'en' ? en : ar)['home.assistant.unavailable'],
+      );
+      expect(view.queryByText(offer)).toBeNull();
+    },
+  );
+
+  it('says what it covers in a build that has a provider', async () => {
+    const { getByTestId, findByText, queryByText } = await renderHome();
 
     expect(getByTestId('home-assistant-card')).toBeTruthy();
     expect(await findByText(/general health question/i)).toBeTruthy();
+    expect(queryByText(/not available yet/i)).toBeNull();
   });
 
   it('promises nothing the assistant cannot do', async () => {
@@ -701,27 +721,14 @@ describe('the header and the greeting row (2026-12-11)', () => {
 });
 
 describe('the next appointment is one that is going ahead', () => {
-  it('asks the server for open visits only, so a page of cancelled ones hides nothing', async () => {
-    // As the server answers: the first page of `upcoming` is all cancelled,
-    // and the visit still going ahead is on the page after it.
-    const cancelled: Appointment = {
-      ...NEXT,
-      id: 'APT-CANCELLED',
-      status: 'cancelled',
-      doctor: { ...NEXT.doctor, fullName: 'Omar Nasser' },
-    };
+  it('reads the upcoming list, which the server keeps to open visits', async () => {
+    // The card shows no status, so a cancelled visit on it would be
+    // presented as the next to attend. `http-appointment-service.test.ts`
+    // holds the filter itself.
     const list = spyOnList();
-    const answer = (scope: string) =>
-      Promise.resolve(
-        scope === 'next'
-          ? { items: [NEXT], totalItems: 1, hasMore: false }
-          : { items: [cancelled], totalItems: 2, hasMore: true },
-      );
-    const { findByText, queryByText } = await renderHome({ answer });
+    const { findByText } = await renderHome();
 
     expect(await findByText(/Layla Hassan/)).toBeTruthy();
-    expect(queryByText(/Omar Nasser/)).toBeNull();
-    expect(queryByText('Nothing booked')).toBeNull();
-    expect(list).toHaveBeenCalledWith('next', 1);
+    expect(list).toHaveBeenCalledWith('upcoming', 1);
   });
 });

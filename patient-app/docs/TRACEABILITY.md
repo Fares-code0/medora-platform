@@ -59,14 +59,14 @@ names the dependency — it does not invent a plausible path.
 |---|---|---|---|---|---|
 | Greeting | `useIdentity()` | — | — | — | ✅ |
 | **Emergency card** | — | — | — | — | ✅ **complete** |
-| Next-appointment card | `appointmentService.list('next')` | `GET /me/appointments?upcoming=true&status=…` | appointments (M11) | `appointments` | ✅ **LIVE** — the Appointments tab's `upcoming` read, with closed statuses (completed, cancelled, no-show) left out by the server's `status` filter. What is still absent is `availableActions`, which is why F-03 is not closed: the card renders date, time, doctor and status, and offers no action the server did not offer |
+| Next-appointment card | `appointmentService.list('upcoming')` | `GET /me/appointments?upcoming=true&status=…` | appointments (M11) | `appointments` | ✅ **LIVE** — the Appointments tab's own `upcoming` read; the server's `status` filter leaves out closed visits (completed, cancelled, no-show). What is still absent is `availableActions`, which is why F-03 is not closed: the card renders date, time, doctor and status, and offers no action the server did not offer |
 | Quick actions | — | — | — | — | ✅ |
 | Recent activity (`RecentActivity`) | `activityService.listRecentActivity` | — (no route serves this feed) | — | — | 🟡 **M8 landed; `GET /me/activity` is a different feed** — it is the account-security log (`profile · password · login · settings · security · integration · privacy`), not the clinical one this section renders, so the endpoint and module columns no longer name it. The section is built over the fixture behind the seam and the production adapter refuses by name. It renders **nothing at all** on a refusal rather than an error card: `RecentActivity`'s docblock argues why an absence beats a wrong answer on the app's front screen |
 | Tab-bar unread badges | `notificationService.unreadCount` | `GET /notifications/badge-counts` | notifications (M19) | `notifications` | ✅ **LIVE** — O-02 landed at PR #127; the badge and its foreground poll are built on the live count |
 | Announcements (`Announcements`) | `clinicService.listAnnouncements` | — | communication (M20) | `announcements` | 🟡 **BE-11** — see the Clinic section; silent on a failure *and* on an empty list, for two different reasons |
 | Unlinked-account explanation (F-09, Home and Appointments) | `useRecordLink` → `profileService.get` | `GET /me/profile` (`patient: null`) | patients (ADR-030) | `users`, `patients` | ✅ **LIVE** — the same query Profile makes; replaces the empty state only. No link or claim action (RA-030.1) |
 | `HomeScreen` | — | — | — | — | ✅ the screen itself; every section it renders is a row above |
-| AI assistant FAB | — | — | ai (M16) | — | 🔴 **AD-4 — no entry point exists** |
+| AI assistant banner and floating button | — | — | ai (M16) | — | 🟡 **Always visible** (owner, 2026-12-29). Unless `EXPO_PUBLIC_ASSISTANT_ENABLED` is `true`, Home, the button's hint and the chat say that Medora AI is not available yet: the server answers 503 until a provider is connected, and no route reports that before a question is sent |
 
 ---
 
@@ -88,7 +88,7 @@ names the dependency — it does not invent a plausible path.
 
 | Screen | Service | Endpoint | Module | Tables | State |
 |---|---|---|---|---|---|
-| `ClinicScreen` | `clinicService.getProfile` | `GET /patient/hospitals/:id` (proposed, `API_CONTRACT_CHANGES.md` §5; supersedes `GET /public/clinic`, DR-09) | platform-settings (M24) | `platform_settings` → `organization` | 🟡 **BE-11** |
+| `ClinicScreen` (no way in since 2026-12-29) | `clinicService.getProfile` | `GET /patient/hospitals/:id` (proposed, `API_CONTRACT_CHANGES.md` §5; supersedes `GET /public/clinic`, DR-09) | platform-settings (M24) | `platform_settings` → `organization` | 🟡 **BE-11** |
 | Opening hours | `getOpeningHours` | `GET /patient/hospitals/:id` locations (proposed, §5; supersedes `GET /public/clinic/hours`) | administration (M23) | `clinic_working_days`, `holidays` | 🟡 **BE-11** |
 | Announcements on Home | `listAnnouncements` | — | communication (M20) | `announcements` | 🟡 **BE-11** — no route is specified for the public projection, so none is named here. The projection itself is: no `author_id` (A-05), no `archived`/`deleted_at`, no `expires_at` (the server filters; this client never computes against a clock) |
 | Departments list | `doctorService.listDepartments` | `GET /patient/hospitals/:id` departments (proposed, §5; supersedes `GET /public/departments`) | administration (M23) | `departments` | 🟡 **BE-11** |

@@ -94,7 +94,6 @@ store reviewer reads the manifest. `app.json` declares these:
 
 | Declared | Why it is there | Is it used? |
 |---|---|---|
-| `android.permission.CALL_PHONE` | Emergency dialling | **No.** `features/emergency/dial.ts` opens `tel:`, which starts the dialler with the number entered and does **not** place the call — the patient presses the dialler's own button. That is `ACTION_DIAL`, which needs no permission at all. The file's own docblock says the permission is "declared but never used to auto-dial" |
 | `NSFaceIDUsageDescription` | Biometric app-unlock | **Yes**, since D-15. `features/auth/biometrics.ts` invokes it, but only for a patient who turned the setting on — it is opt-in and off by default, so a patient who never opens Security never sees the alert |
 | `android.permission.USE_BIOMETRIC` | The same feature on Android | **Yes**, on the same terms. It is a *normal* permission: it is listed on the Play listing and raises no dialog of its own |
 | `android.permission.ACCESS_COARSE_LOCATION` | Compare Hospitals → Nearby hospitals | **Yes**, opt-in, foreground only. `ACCESS_FINE_LOCATION` and `ACCESS_BACKGROUND_LOCATION` are blocked in the same file |
@@ -102,14 +101,12 @@ store reviewer reads the manifest. `app.json` declares these:
 | `NSLocationDefaultAccuracyReduced` | Makes iOS offer approximate location by default | Not a permission; it narrows the one above |
 | `LSApplicationQueriesSchemes` (`tel`, `maps`, `geo`, `comgooglemaps`) | Checking whether a dialler or a map app exists before offering the button | **Yes.** This is not a permission — it is the iOS allow-list for `canOpenURL`, and it grants no access to data |
 
-**`CALL_PHONE` is still worth a decision before submission, and this document
-does not make it.** A declared `CALL_PHONE` appears on the Play listing and
-invites a question the app cannot answer with a feature, because `dial.ts`
-opens `tel:` and never places a call. Removing it is a change to the emergency
-feature's configuration, so it belongs to whoever owns that row — not to the
-document that noticed. Recorded in §6 as an owner decision.
+**`CALL_PHONE` was removed on 2026-12-29** at the owner's request. `dial.ts` opens
+`tel:`, which starts the dialler and leaves the patient to press call; that is
+`ACTION_DIAL` and needs no permission. `store-privacy.test.ts` fails if the
+permission returns, or if the app starts placing calls itself.
 
-`NSFaceIDUsageDescription` is no longer part of that finding: D-15 landed and
+`NSFaceIDUsageDescription` is no longer a finding either: D-15 landed and
 the string now describes something the app does.
 
 **What `expo-location` would have added, and does not.** The library's own
@@ -287,12 +284,6 @@ grep.
    whichever address or process the clinic actually operates.
 4. **Data retention.** A store form asks how long data is kept. That is the
    backend's and the clinic's answer, not this app's.
-5. **The one unused manifest declaration** in §1.1 — `CALL_PHONE`. It is
-   declared and no code in this tree exercises it. Keeping it is defensible (the
-   emergency feature may want `ACTION_CALL` one day) and so is removing it, but
-   shipping without deciding means a reviewer asks first.
-   `NSFaceIDUsageDescription` left this list when D-15 landed.
-
 **Approximate location for Nearby hospitals — what is now proven, and the one
 thing that is not.** The app sends a coarse position (two decimal places, ≈1
 km) with `GET /patient/discovery/search` only after the patient chose Nearby,

@@ -20,8 +20,10 @@ import { logger } from '@/utils/logger';
  * waiting for an answer that is not coming, which is why the emergency
  * line comes before the contact button rather than after it.
  *
- * Messages (Phase M) is the clinical channel. Emergency (Phase N) is the
- * urgent one. This is for the app.
+ * Emergency (Phase N) is the urgent channel. For everything else about
+ * their care the patient is sent to the hospital itself, by phone or at
+ * reception: Messages (Phase M) has no server behind it yet, so naming it
+ * here sent the question nowhere. This screen is for the app.
  *
  * ── Why `mailto:` and not a form ─────────────────────────────────────
  * A form needs an endpoint, and there is none — inventing one is

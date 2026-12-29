@@ -76,7 +76,7 @@ export const ar: Messages = {
   // used to be plain English strings in the service layer, which made
   // every refusal half-translated: "Recent activity غير متاح بعد."
   'capability.profileEdit': 'تعديل بياناتك الشخصية',
-  'capability.privacyRequests': 'طلبات الخصوصية الخاصة بك',
+  'capability.privacyRequests': 'عرض طلبات الخصوصية الخاصة بك',
   'capability.dataExport': 'طلب بياناتك',
   'capability.accountClosure': 'طلب إغلاق حسابك',
   'capability.clinic': 'معلومات المستشفى',
@@ -303,7 +303,6 @@ export const ar: Messages = {
   'nav.tab.unreadMany': '{tab}، {count} إشعارًا غير مقروء',
   'nav.title.discover': 'استكشاف',
   'nav.title.doctor': 'الطبيب',
-  'nav.title.clinic': 'مستشفانا',
   'nav.title.hospitals': 'المستشفيات',
   'nav.title.compareHospitals': 'مقارنة المستشفيات',
   'nav.title.hospital': 'المستشفى',
@@ -357,6 +356,9 @@ export const ar: Messages = {
   // The assistant banner — see en.ts for why these four topics.
   'home.assistant.tag': 'ذكاء اصطناعي',
   'home.assistant.cta': 'تحدّث مع مساعد ميدورا الذكي',
+  'home.assistant.cta.unavailable': 'افتح مساعد ميدورا الذكي',
+  'home.assistant.unavailable':
+    'مساعد ميدورا الذكي غير متاح بعد، لذلك لا يستطيع الإجابة عن الأسئلة.',
   'home.assistant.a11y': '{title}، {body}',
   'home.assistant.topic.general': 'أسئلة صحية',
   'home.assistant.topic.appointments': 'المواعيد',
@@ -364,6 +366,7 @@ export const ar: Messages = {
   'home.assistant.topic.insurance': 'التأمين',
   // The floating assistant button on the main tabs.
   'ai.fab.hint': 'يفتح مساعد ميدورا الذكي',
+  'ai.fab.hint.unavailable': 'يفتح مساعد ميدورا الذكي، وهو غير متاح بعد',
   'home.activity.empty.title': 'لم يحدث شيء بعد',
   'home.activity.empty.body': 'ستُدرج هنا المواعيد والنتائج والرسائل فور وصولها.',
   'home.activity.hint': 'يفتح الموعد',
@@ -502,6 +505,8 @@ export const ar: Messages = {
   'link.title': 'ربط سجلّك في المستشفى',
   'link.banner.title': 'اربط سجلّك في المستشفى',
   'link.banner.body':
+    'لتظهر مواعيدك وسجلاتك من المستشفى، يجب أن يربط موظفو ذلك المستشفى حسابك بسجلّك. وحتى ذلك الحين يمكنك البحث عن الأطباء واستخدام «مساعدة طارئة».',
+  'link.banner.body.assistant':
     'لتظهر مواعيدك وسجلاتك من المستشفى، يجب أن يربط موظفو ذلك المستشفى حسابك بسجلّك. وحتى ذلك الحين يمكنك البحث عن الأطباء واستخدام «مساعدة طارئة» ومساعد ميدورا الذكي.',
   'link.banner.action': 'طريقة الربط',
   'link.banner.hint': 'يعرض الخطوات ورمز الربط الخاص بك',
@@ -595,7 +600,7 @@ export const ar: Messages = {
   'support.title': 'المساعدة والملاحظات',
   'support.care.title': 'أسئلة عن رعايتك',
   'support.care.body':
-    'أرسلها إلى مستشفاك عبر الرسائل، حيث تصل إلى مَن يتابعون حالتك وتُحفظ مع سجلك. يرجى عدم وصف ما تشعر به أو مشاركة تفاصيل طبية أدناه — الدعم يخصّ التطبيق لا صحتك.',
+    'تواصل مع مستشفاك مباشرةً، هاتفيًا أو في الاستقبال. من «استكشاف» افتح «المستشفيات» واختر مستشفاك لترى رقم هاتفه إن كان مدرجًا. يرجى عدم وصف ما تشعر به أو مشاركة تفاصيل طبية أدناه — الدعم يخصّ التطبيق لا صحتك.',
   'support.app.title': 'مشكلات في التطبيق',
   'support.app.noAddress':
     'لم تُضبط بيانات التواصل مع دعم التطبيق في هذه النسخة بعد. اسأل في الاستقبال، أو استخدم رقم الهاتف المدوّن في خطاب موعدك.',
@@ -707,7 +712,7 @@ export const ar: Messages = {
   'appointments.empty.upcoming.title': 'لا توجد مواعيد محجوزة',
   'appointments.empty.upcoming.body': 'عند حجزك موعدًا سيظهر هنا.',
   'appointments.empty.past.title': 'لا توجد مواعيد سابقة',
-  'appointments.empty.past.body': 'ستُدرج هنا المواعيد التي حضرتها.',
+  'appointments.empty.past.body': 'ستُدرج هنا المواعيد التي حضرتها سابقًا والمواعيد الملغاة.',
   'appointments.loadMore': 'عرض مواعيد أسبق',
   'appointments.loadMore.upcoming': 'عرض مواعيد لاحقة',
   'appointments.loadMore.hint': 'يُعرض {shown} من {total}. يحمّل الصفحة التالية.',
@@ -1173,7 +1178,7 @@ export const ar: Messages = {
   'ai.unavailable.body':
     'لم يُفعَّل مساعد ميدورا الذكي بعد، لذلك لا يستطيع الإجابة. ليس هناك خلل في هاتفك أو حسابك، وإعادة المحاولة لن تغيّر شيئًا.',
   'ai.unavailable.instead':
-    'لأي أمر يخص صحتك، تواصل مع فريق الرعاية أو احجز موعدًا. وفي حالة الطوارئ، استخدم الزر أدناه.',
+    'لأي أمر يخص صحتك، تواصل مع فريق الرعاية أو احجز موعدًا. وفي حالة الطوارئ، استخدم زر الطوارئ أعلى الشاشة.',
   'ai.chat.replyArrived': 'ردّ المساعد.',
   'ai.chat.failed': 'لم تكتمل العملية، أو انقطع الرد قبل أن ينتهي.',
   'ai.chat.rateLimited': 'رسائل كثيرة في وقت قصير. يمكنك المحاولة مرة أخرى بعد {seconds} ثانية.',

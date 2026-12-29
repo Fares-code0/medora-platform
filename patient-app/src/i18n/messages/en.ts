@@ -99,7 +99,7 @@ export const en = {
   // used to be plain English strings in the service layer, which made
   // every refusal half-translated: "Recent activity غير متاح بعد."
   'capability.profileEdit': 'Editing your personal details',
-  'capability.privacyRequests': 'Your privacy requests',
+  'capability.privacyRequests': 'Viewing your privacy requests',
   'capability.dataExport': 'Requesting your data',
   'capability.accountClosure': 'Requesting to close your account',
   'capability.clinic': 'Hospital information',
@@ -355,7 +355,6 @@ export const en = {
   'nav.tab.unreadMany': '{tab}, {count} unread notifications',
   'nav.title.discover': 'Discover',
   'nav.title.doctor': 'Doctor',
-  'nav.title.clinic': 'Our hospital',
   'nav.title.hospitals': 'Hospitals',
   'nav.title.compareHospitals': 'Compare hospitals',
   'nav.title.hospital': 'Hospital',
@@ -412,6 +411,9 @@ export const en = {
   // never the record, so neither is offered here.
   'home.assistant.tag': 'AI',
   'home.assistant.cta': 'Chat with Medora AI',
+  'home.assistant.cta.unavailable': 'Open Medora AI',
+  // With no AI provider connected (`env.assistantEnabled` off).
+  'home.assistant.unavailable': 'Medora AI is not available yet, so it cannot answer questions.',
   'home.assistant.a11y': '{title}. {body}',
   'home.assistant.topic.general': 'Health questions',
   'home.assistant.topic.appointments': 'Appointments',
@@ -419,6 +421,7 @@ export const en = {
   'home.assistant.topic.insurance': 'Insurance',
   // The floating assistant button on the main tabs.
   'ai.fab.hint': 'Opens Medora AI',
+  'ai.fab.hint.unavailable': 'Opens Medora AI, which is not available yet',
   'home.activity.empty.title': 'Nothing has happened yet',
   'home.activity.empty.body':
     'Appointments, results and messages will be listed here as they arrive.',
@@ -567,6 +570,9 @@ export const en = {
   'link.title': 'Link your hospital record',
   'link.banner.title': 'Link your hospital record',
   'link.banner.body':
+    'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors and use Emergency help.',
+  // Only where Medora AI can answer (`env.assistantEnabled`).
+  'link.banner.body.assistant':
     'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors, use Emergency help and Medora AI.',
   'link.banner.action': 'How to link',
   'link.banner.hint': 'Opens the steps and your linking code',
@@ -668,7 +674,7 @@ export const en = {
   'support.title': 'Help and feedback',
   'support.care.title': 'Questions about your care',
   'support.care.body':
-    'Send those to your hospital through Messages, where they reach the people looking after you and are kept with your record. Please do not describe how you are feeling or share medical details below — support is about the app, not your health.',
+    'Contact your hospital directly, by phone or at reception. In Discover, open Hospitals and choose your hospital to see its phone number if it has one listed. Please do not describe how you are feeling or share medical details below — support is about the app, not your health.',
   'support.app.title': 'Problems with the app',
   'support.app.noAddress':
     'Contact details for app support have not been set up in this build yet. Ask at reception, or use the phone number on your appointment letter.',
@@ -778,7 +784,8 @@ export const en = {
   'appointments.empty.upcoming.title': 'Nothing booked',
   'appointments.empty.upcoming.body': 'When you book an appointment it will appear here.',
   'appointments.empty.past.title': 'No past appointments',
-  'appointments.empty.past.body': 'Appointments you have already had will be listed here.',
+  'appointments.empty.past.body':
+    'Appointments you have already had, and ones that were cancelled, will be listed here.',
   'appointments.loadMore': 'Show earlier appointments',
   'appointments.loadMore.upcoming': 'Show later appointments',
   'appointments.loadMore.hint': 'Showing {shown} of {total}. Loads the next page.',
@@ -1298,7 +1305,7 @@ export const en = {
   'ai.unavailable.body':
     'Medora AI has not been switched on yet, so it cannot answer. Nothing is wrong with your phone or your account, and trying again will not change it.',
   'ai.unavailable.instead':
-    'For anything about your health, contact your care team or book an appointment. For an emergency, use the button below.',
+    'For anything about your health, contact your care team or book an appointment. For an emergency, use the Emergency button at the top of the screen.',
   'ai.chat.replyArrived': 'The assistant has replied.',
   'ai.chat.failed': 'That did not go through, or the reply was cut short.',
   'ai.chat.rateLimited': 'Too many messages just now. You can try again in {seconds}s.',
