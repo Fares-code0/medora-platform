@@ -259,10 +259,12 @@ browser, in Arabic, at the app's largest text scale. **That is not a device
 result**, and a browser ignores some native text fitting. Main text wrapped. At
 320 px wide these did not look right, so check them on a small phone:
 
-- the Home assistant card: its title breaks inside words beside the badge;
+- the Home assistant card: its title breaks inside words beside the badge
+  (only in a build with the assistant enabled);
 - doctor cards: long names and specialties are cut to one line;
 - the search field: the placeholder is wider than the field;
-- the floating assistant button: it covers content near the bottom;
+- the floating assistant button: it covers content near the bottom (only in a
+  build with the assistant enabled);
 - the Emergency label in the header: it touches the screen edge.
 
 None of the four is a defect. Three are unverified claims and one is an open
