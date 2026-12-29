@@ -1,6 +1,7 @@
 import { Grid } from '@/components/layout';
 import { KpiWidget, TILE_GRID_CLASS } from '@/components/patterns';
 import type { StatisticDelta, StatisticTone } from '@/components/patterns';
+import { useT, type TranslateFn } from '@/i18n';
 
 import { formatKpiValue } from '../model/selectors';
 import type { KpiDatum, SemanticTone } from '../model/types';
@@ -30,12 +31,12 @@ const KPI_TONE: Record<SemanticTone, StatisticTone> = {
   error: 'error',
 };
 
-function toDelta(percent: number): StatisticDelta {
+function toDelta(percent: number, t: TranslateFn): StatisticDelta {
   return {
     direction: percent > 0 ? 'up' : percent < 0 ? 'down' : 'flat',
     label: `${Math.abs(percent).toFixed(1)}%`,
     tone: percent > 0 ? 'positive' : percent < 0 ? 'negative' : 'neutral',
-    comparison: 'vs previous period',
+    comparison: t('reports.kpi.comparison'),
   };
 }
 
@@ -43,6 +44,7 @@ function toDelta(percent: number): StatisticDelta {
 const KPI_GRID = `${TILE_GRID_CLASS} [@media(max-width:359px)]:grid-cols-1`;
 
 export function KpiRow({ kpis, loading }: { kpis: readonly KpiDatum[]; loading?: boolean }) {
+  const t = useT();
   if (loading) {
     return (
       <Grid gap={3} className={KPI_GRID}>
@@ -62,7 +64,7 @@ export function KpiRow({ kpis, loading }: { kpis: readonly KpiDatum[]; loading?:
           value={formatKpiValue(kpi)}
           icon={kpi.icon}
           tone={KPI_TONE[kpi.tone]}
-          delta={toDelta(kpi.deltaPercent)}
+          delta={toDelta(kpi.deltaPercent, t)}
           sparkline={kpi.spark}
         />
       ))}
