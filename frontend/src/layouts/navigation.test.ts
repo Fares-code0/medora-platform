@@ -132,17 +132,12 @@ describe('doctorNavigation Appointments group', () => {
     expect(doctorNavigation.bottomTabIds).toContain('appointments');
   });
 
-  it('labels the two time-off children in English and Arabic; fa/fr/tr fall back to English per key', async () => {
+  it('labels the two time-off children in English and Arabic', async () => {
     const catalogues = await loadAllCatalogues();
     expect(catalogues.en['nav.appointmentsUpcomingTimeOff']).toBe('Upcoming Time Off');
     expect(catalogues.en['nav.appointmentsBlockTimeOff']).toBe('Block Time Off');
     expect(catalogues.ar['nav.appointmentsUpcomingTimeOff']).toBe('الإجازات القادمة');
     expect(catalogues.ar['nav.appointmentsBlockTimeOff']).toBe('حجز إجازة');
-    // No translation of their own: the repository's per-key English fallback applies.
-    for (const code of ['fa', 'fr', 'tr'] as const) {
-      expect(catalogues[code]['nav.appointmentsUpcomingTimeOff']).toBeUndefined();
-      expect(catalogues[code]['nav.appointmentsBlockTimeOff']).toBeUndefined();
-    }
   });
 
   it('labels Add Appointment in every locale', async () => {
@@ -153,9 +148,6 @@ describe('doctorNavigation Appointments group', () => {
           ({
             en: 'Add Appointment',
             ar: 'إضافة موعد',
-            fa: 'افزودن نوبت',
-            fr: 'Ajouter un rendez-vous',
-            tr: 'Randevu ekle',
           })[code],
       ),
     );
@@ -170,8 +162,7 @@ describe('doctorNavigation Appointments group', () => {
  * ("Upcoming time off", "Published slots"). "Reschedule Requests" in the menu
  * and "Reschedule requests" on the page follow that same rule, so English
  * keeps both and this pins it for the whole group, so the four pairs cannot
- * drift apart one at a time. French and Turkish use sentence case on both
- * surfaces, and Arabic and Persian have no letter case: there the menu and
+ * drift apart one at a time. Arabic has no letter case: there the menu and
  * the title of the queue are the same text.
  */
 describe('Appointments group casing: Title Case menu, sentence-case page title', () => {
@@ -196,14 +187,11 @@ describe('Appointments group casing: Title Case menu, sentence-case page title',
     ]);
   });
 
-  it.each(['ar', 'fr', 'fa', 'tr'] as const)(
-    '%s names the reschedule-request queue the same in the menu and on the page',
-    (code) => {
-      const menu = catalogues[code]['nav.appointmentsRescheduleRequests'];
-      expect(menu).toEqual(expect.any(String));
-      expect(menu).toBe(catalogues[code]['route.rescheduleRequests']);
-    },
-  );
+  it('names the reschedule-request queue the same in the Arabic menu and on the page', () => {
+    const menu = catalogues.ar['nav.appointmentsRescheduleRequests'];
+    expect(menu).toEqual(expect.any(String));
+    expect(menu).toBe(catalogues.ar['route.rescheduleRequests']);
+  });
 });
 
 /**
@@ -220,9 +208,6 @@ describe('doctor sidebar group labels in every locale', () => {
   const expected = {
     en: ['Prescriptions', 'New Prescription', 'Medical Records', 'New Medical Record'],
     ar: ['الوصفات', 'وصفة جديدة', 'السجلات الطبية', 'سجل طبي جديد'],
-    fa: ['نسخه‌ها', 'نسخه جدید', 'پرونده‌های پزشکی', 'پرونده پزشکی جدید'],
-    fr: ['Ordonnances', 'Nouvelle ordonnance', 'Dossiers médicaux', 'Nouveau dossier médical'],
-    tr: ['Reçeteler', 'Yeni reçete', 'Tıbbi kayıtlar', 'Yeni tıbbi kayıt'],
   } as const;
 
   it.each(LOCALE_CODES)('%s carries the four labels', (code) => {
@@ -236,13 +221,7 @@ describe('doctor sidebar group labels in every locale', () => {
   });
 
   it('drops the old "All Prescriptions" wording everywhere', () => {
-    const old = [
-      'All Prescriptions',
-      'جميع الوصفات',
-      'همه نسخه‌ها',
-      'Toutes les ordonnances',
-      'Tüm reçeteler',
-    ];
+    const old = ['All Prescriptions', 'جميع الوصفات'];
     for (const code of LOCALE_CODES) {
       expect(old).not.toContain(catalogues[code]['nav.pharmacyAll']);
     }
@@ -348,7 +327,7 @@ describe('reception reschedule-request entry', () => {
 
 /**
  * #49: the administrator's two clinic-era section names now say "Hospital",
- * in every supported locale — no locale falls back to English for them.
+ * in every supported locale — Arabic does not fall back to English for them.
  */
 describe('hospital terminology in every locale', () => {
   let catalogues: Record<(typeof LOCALE_CODES)[number], PartialMessages>;
@@ -359,9 +338,6 @@ describe('hospital terminology in every locale', () => {
   const expected = {
     en: ['Hospital Overview', 'Hospital Policies'],
     ar: ['نظرة عامة على المستشفى', 'سياسات المستشفى'],
-    fa: ['نمای کلی بیمارستان', 'سیاست‌های بیمارستان'],
-    fr: ['Vue d’ensemble de l’hôpital', 'Politiques de l’hôpital'],
-    tr: ['Hastane genel bakışı', 'Hastane politikaları'],
   } as const;
 
   it.each(LOCALE_CODES)('%s names both in the menu and as the page title', (code) => {
