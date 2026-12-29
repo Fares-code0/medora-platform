@@ -5,17 +5,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { announce, headingA11y } from '@/accessibility/a11y';
 import { isolate } from '@/accessibility/bidi';
-import {
-  AsyncBoundary,
-  Button,
-  Card,
-  Chip,
-  Icon,
-  Input,
-  Screen,
-  Text,
-  useToast,
-} from '@/components';
+import { AsyncBoundary, Button, Card, Icon, Input, Screen, Text, useToast } from '@/components';
 import { SkeletonCard } from '@/components/feedback/Skeleton';
 import { useDraft } from '@/drafts/draft-store';
 import { useDateFormat, useT } from '@/i18n';
@@ -26,6 +16,7 @@ import { isDeviceTimeZone } from '@/utils/datetime';
 import { useRetryWait } from '@/utils/useRetryWait';
 
 import { ActionFailureCard } from '../components/ActionFailureCard';
+import { OptionRow } from '../components/OptionRow';
 import { classifyActionError, type ActionFailure } from '../errors';
 import { useAppointment, useRequestReschedule, useSlots } from '../hooks';
 import type { AppointmentDetail, BookableSlot } from '../model/types';
@@ -292,11 +283,15 @@ function RescheduleForm({
                   <Text variant="label" color="textSecondary" {...headingA11y(day.label)}>
                     {day.label}
                   </Text>
+                  {/* One time per row, as in the booking flow; the page scrolls. */}
                   <View
-                    style={[styles.wrap, { columnGap: theme.space[2], rowGap: theme.space[2] }]}
+                    accessibilityRole="radiogroup"
+                    accessibilityLabel={day.label}
+                    testID="reschedule-day-times"
+                    style={{ rowGap: theme.space[2] }}
                   >
                     {day.slots.map((slot) => (
-                      <Chip
+                      <OptionRow
                         key={slot.id}
                         testID={`reschedule-slot-${slot.id}`}
                         label={formatTime(slot.startsAt, timeZone)}
@@ -369,5 +364,4 @@ function groupByDay(
 const styles = StyleSheet.create({
   grow: { flex: 1 },
   row: { alignItems: 'flex-start', flexDirection: 'row' },
-  wrap: { flexDirection: 'row', flexWrap: 'wrap' },
 });

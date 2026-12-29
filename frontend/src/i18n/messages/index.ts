@@ -15,15 +15,15 @@ export type {
  * Every catalogue, keyed by locale — and loaded on demand (NEW-21).
  *
  * `Record<Locale, …>` keeps the locale set total: a new locale added to the
- * union without a loader fails here. The catalogues themselves are no longer
- * all total (owner decision, 2026-11-23): Arabic is typed `Messages`, so a key
- * added to `en` without its Arabic fails to compile in `ar.ts`; French,
- * Persian and Turkish are `PartialMessages` and fall back to English key by
- * key at lookup (`messageFor`). See `src/i18n/README.md`.
+ * union without a loader fails here. Arabic is typed `Messages`, so a key
+ * added to `en` without its Arabic fails to compile in `ar.ts`.
  *
- * What changed with NEW-21 is when they arrive. All five used to load on
- * every visit, though one language is active at a time; the four that are not
- * English are now their own chunks. English stays eager: it is the default
+ * `fr.ts`, `fa.ts` and `tr.ts` are kept but not loaded: Medora supports
+ * English and Arabic only (owner decision, 2026-12-29). See
+ * `src/i18n/README.md`.
+ *
+ * What changed with NEW-21 is when they arrive: Arabic is its own chunk,
+ * loaded when it is used. English stays eager: it is the default
  * and the fallback. `main.tsx` loads a returning user's stored language before
  * the first render, so nobody sees English flash and the page flip from
  * left-to-right to right-to-left; a switch at runtime keeps the current
@@ -32,9 +32,6 @@ export type {
 const LOADERS: Record<Locale, () => Promise<PartialMessages>> = {
   en: () => Promise.resolve(en),
   ar: () => import('./ar').then((module) => module.ar),
-  fr: () => import('./fr').then((module) => module.fr),
-  fa: () => import('./fa').then((module) => module.fa),
-  tr: () => import('./tr').then((module) => module.tr),
 };
 
 const loaded = new Map<Locale, PartialMessages>([['en', en]]);
@@ -85,9 +82,9 @@ export type MessageValue = Messages[keyof Messages];
 /**
  * The message for `key` in `locale`, and the locale it actually came from.
  *
- * A partial catalogue (fr, fa, tr) that lacks the key yields English — and
+ * A catalogue that has not loaded, or lacks the key, yields English — and
  * says so, because a plural form has to be chosen by *English* rules for an
- * English sentence: French puts 0 in `one`, and "0 result" is not English.
+ * English sentence.
  * `undefined` only for a key no catalogue has, which typed code cannot reach.
  */
 export function messageFor(

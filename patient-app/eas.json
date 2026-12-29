@@ -2,6 +2,8 @@
   "cli": { "version": ">= 12.0.0", "appVersionSource": "local" },
   "build": {
     "development": {
+      "node": "24.18.0",
+      "environment": "development",
       "developmentClient": true,
       "distribution": "internal",
       "env": {
@@ -10,13 +12,18 @@
       }
     },
     "preview": {
+      "node": "24.18.0",
+      "environment": "preview",
       "distribution": "internal",
+      "android": { "buildType": "apk" },
       "env": {
         "EXPO_PUBLIC_APP_ENV": "staging",
         "EXPO_PUBLIC_ENABLE_MOCKS": "false"
       }
     },
     "production": {
+      "node": "24.18.0",
+      "environment": "production",
       "autoIncrement": true,
       "env": {
         "EXPO_PUBLIC_APP_ENV": "production",

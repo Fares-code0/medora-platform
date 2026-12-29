@@ -526,7 +526,18 @@ export function RescheduleRequestsPage({
                           <dd className="tabular-nums text-text-primary">
                             {at(request.createdAt, request)}
                           </dd>
-                          {request.note === null ? null : (
+                          {atDesk ? (
+                            request.hasNote === true || request.note !== null ? (
+                              <>
+                                <dt className="text-text-secondary">
+                                  {t('rescheduleRequests.field.note')}
+                                </dt>
+                                <dd className="text-text-primary">
+                                  {t('rescheduleRequests.noteForDoctor')}
+                                </dd>
+                              </>
+                            ) : null
+                          ) : request.note === null ? null : (
                             <>
                               <dt className="text-text-secondary">
                                 {t('rescheduleRequests.field.note')}

@@ -9,6 +9,7 @@ import {
 import { createKeyFactory } from '@/api/query-keys';
 import { selectService } from '@/api/seam';
 import { MOCK_PATIENTS } from '@/features/shared-domain/patient-identity';
+import type { ApiError } from '@/types/api';
 import { maskDateOfBirth, maskMrn, maskName, maskPhone } from '@/utils/phi-mask';
 
 /**
@@ -89,19 +90,26 @@ export const httpMaskedDirectoryService: MaskedDirectoryService = {
 const MOCK_LATENCY_MS = 300;
 
 /**
- * The demo twin: the seeded roster, searched on its clear values as the
- * server searches, then masked with `utils/phi-mask` — the maskers the
+ * The demo twin: the seeded roster, searched as the server searches (part of a
+ * Patient ID or a whole name; a phone number or an MRN is refused), then masked with `utils/phi-mask` — the maskers the
  * backend's own parity spec holds to `shared/phi`.
  */
 export const mockMaskedDirectoryService: MaskedDirectoryService = {
   async list({ q, page }) {
     await new Promise((resolve) => setTimeout(resolve, MOCK_LATENCY_MS));
     const needle = q.trim().toLowerCase();
+    if (/^\d+-\d+$/.test(needle) || /^\+?[\d\s()-]{7,}$/.test(needle)) {
+      const error: ApiError = {
+        kind: 'validation',
+        code: 'directory_search_not_allowed',
+        fieldErrors: { q: ['Search by Patient ID or full name'] },
+      };
+      throw Object.assign(new Error(error.kind), error);
+    }
     const matches = MOCK_PATIENTS.filter(
       (patient) =>
         needle === '' ||
-        patient.name.toLowerCase().includes(needle) ||
-        patient.mrn.toLowerCase().includes(needle) ||
+        patient.name.toLowerCase() === needle ||
         patient.id.toLowerCase().includes(needle),
     );
     const totalPages = Math.max(1, Math.ceil(matches.length / DIRECTORY_PAGE_SIZE));

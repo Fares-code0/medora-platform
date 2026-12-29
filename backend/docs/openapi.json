@@ -10649,6 +10649,83 @@
         ],
         "type": "object"
       },
+      "StaffRescheduleRequestDecision": {
+        "additionalProperties": false,
+        "properties": {
+          "appointmentId": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string"
+          },
+          "decidedAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "decisionReason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasNote": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "requestedSlot": {
+            "additionalProperties": false,
+            "properties": {
+              "durationMin": {
+                "type": "number"
+              },
+              "id": {
+                "type": "string"
+              },
+              "startsAt": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "durationMin",
+              "id",
+              "startsAt"
+            ],
+            "type": "object"
+          },
+          "status": {
+            "enum": [
+              "approved",
+              "pending",
+              "rejected",
+              "superseded",
+              "withdrawn"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "appointmentId",
+          "createdAt",
+          "decidedAt",
+          "decisionReason",
+          "hasNote",
+          "id",
+          "note",
+          "requestedSlot",
+          "status"
+        ],
+        "type": "object"
+      },
       "StaffRescheduleRequestPage": {
         "additionalProperties": false,
         "properties": {
@@ -10737,6 +10814,9 @@
             ],
             "type": "object"
           },
+          "hasNote": {
+            "type": "boolean"
+          },
           "hospital": {
             "additionalProperties": false,
             "properties": {
@@ -10810,6 +10890,7 @@
           "decidedAt",
           "decisionReason",
           "doctor",
+          "hasNote",
           "hospital",
           "id",
           "note",
@@ -20132,7 +20213,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/RescheduleRequestView"
+                      "$ref": "#/components/schemas/StaffRescheduleRequestDecision"
                     }
                   },
                   "required": [
@@ -20234,7 +20315,7 @@
                   "additionalProperties": false,
                   "properties": {
                     "data": {
-                      "$ref": "#/components/schemas/RescheduleRequestView"
+                      "$ref": "#/components/schemas/StaffRescheduleRequestDecision"
                     }
                   },
                   "required": [

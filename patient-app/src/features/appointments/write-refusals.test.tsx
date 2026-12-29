@@ -88,6 +88,7 @@ async function walkToConfirm(reason = 'Ongoing chest pain') {
   fireEvent.press(await screen.findByTestId('booking-to-time'));
   fireEvent.press((await screen.findAllByTestId(/^booking-slot-/))[0]);
   fireEvent.press(screen.getByTestId('booking-to-reason'));
+  fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
   fireEvent.changeText(await screen.findByTestId('booking-reason'), reason);
   fireEvent.press(screen.getByTestId('booking-to-confirm'));
   await screen.findByTestId('booking-submit');

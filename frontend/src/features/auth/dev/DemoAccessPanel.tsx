@@ -85,8 +85,7 @@ const DEMO_DOCTOR_ACCOUNT = {
  * scans a production bundle for — moving them there would make every
  * release build fail that guard, correctly. So the panel carries its own
  * English and Arabic (`COPY` below) and stays wholly inside `features/auth/dev/`,
- * which a production build replaces with a stub. French, Persian and Turkish
- * read the English, as they do any key their catalogue lacks.
+ * which a production build replaces with a stub.
  */
 const COPY = {
   en: {

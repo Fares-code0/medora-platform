@@ -514,12 +514,17 @@ describe('F-08 — search is held to standing, capability and scope', () => {
 });
 
 describe('F-08 — the masked patient directory is the administrator’s scope', () => {
+  // The directory matches whole names, so each patient is asked for by theirs.
   const directory = async (token: string): Promise<number> => {
-    const response = await request(harness.server)
-      .get(`/api/v1/patients?pageSize=100&q=${UNIQUE}`)
-      .set(as(token));
-    if (response.status !== 200) return -response.status;
-    const ids = dataOf<{ items: { patientId: string }[] }>(response).items.map((row) => row.patientId);
+    const ids: string[] = [];
+    for (const name of [`Mine ${UNIQUE}`, `Theirs ${UNIQUE}`]) {
+      const response = await request(harness.server)
+        .get('/api/v1/patients')
+        .query({ pageSize: 100, q: name })
+        .set(as(token));
+      if (response.status !== 200) return -response.status;
+      ids.push(...dataOf<{ items: { patientId: string }[] }>(response).items.map((row) => row.patientId));
+    }
     return (ids.includes(minePatient.publicId) ? 1 : 0) + (ids.includes(theirsPatient.publicId) ? 2 : 0);
   };
 

@@ -72,6 +72,12 @@ function limitFor(
         max: env.RATE_LIMIT_AI_DOCTOR_MAX,
         windowSeconds: env.RATE_LIMIT_AI_DOCTOR_WINDOW_SECONDS,
       };
+    case 'patient_directory_search':
+      return {
+        enabled: env.RATE_LIMIT_ENABLED,
+        max: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX,
+        windowSeconds: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS,
+      };
     default:
       return config.rateLimit;
   }
@@ -87,6 +93,16 @@ function limitFor(
 function isEnforced(config: ConfigService, bucket: RateLimitBucket, flag: boolean): boolean {
   if (flag) return true;
   return config.env.APP_ENV === 'production' && PROTECTED_BUCKETS.includes(bucket);
+}
+
+/**
+ * Whether this request is one the bucket counts. `GET /patients` and its
+ * export serve both a doctor's own list and the masked directory; only a
+ * search of the directory is counted.
+ */
+function isCounted(bucket: RateLimitBucket, request: Request & RequestWithUser): boolean {
+  if (bucket !== 'patient_directory_search') return true;
+  return request[AUTHENTICATED_USER]?.role !== 'doctor' && request.query['q'] !== undefined;
 }
 
 /**
@@ -143,7 +159,7 @@ export const rateLimitUnavailable = (): AppException =>
  *
  * Only when neither store can count (`source: 'unavailable'`) does the
  * bucket's policy apply:
- * - `PROTECTED_BUCKETS` (the four patient booking buckets, `account_link`, `patient_ai_thread`) answer 503
+ * - `PROTECTED_BUCKETS` (the four patient booking buckets, `account_link`, `patient_ai_thread`, `patient_directory_search`) answer 503
  *   `rate_limit_unavailable` + `Retry-After`. Never unlimited.
  * - the address-keyed buckets (`auth`, `patient_ai`) let the request through
  *   — the single remaining fail-open, kept so a total counter failure cannot
@@ -181,6 +197,7 @@ abstract class BucketRateLimitGuard implements CanActivate {
     const subject = principal === undefined ? client : `u:${principal}`;
 
     for (const bucket of buckets) {
+      if (!isCounted(bucket, request)) continue;
       const { enabled, max, windowSeconds } = limitFor(this.config, bucket);
       if (!isEnforced(this.config, bucket, enabled)) continue;
 
