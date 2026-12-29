@@ -20,3 +20,7 @@ export type { HospitalStaffingService } from './http/staffing-service';
 /** The hospital's insurance coverage (#120, OD-14), live only for the same reason. */
 export { hospitalInsuranceService } from './http/insurance-service';
 export type { HospitalInsuranceService } from './http/insurance-service';
+
+/** The record issues reported in this hospital, live only for the same reason. */
+export { hospitalRecordIssuesService } from './http/record-issues-service';
+export type { HospitalRecordIssuesService } from './http/record-issues-service';

@@ -385,6 +385,45 @@ describe('lifecycle writes', () => {
   });
 });
 
+describe('opening an attachment (API §6.7)', () => {
+  const PATH = 'GET /medical-records/MR-10001/attachments/att-1/download';
+  const resolve = () => httpRecordService.resolveAttachment('MR-10001', 'att-1');
+
+  it('answers the signed link of the stored file', async () => {
+    const { requests } = stubApi({
+      [PATH]: () => envelope({ url: 'https://store.example/signed', expiresInSeconds: 300 }),
+    });
+    await expect(resolve()).resolves.toEqual({
+      kind: 'ready',
+      url: 'https://store.example/signed',
+    });
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each(['javascript:alert(1)', 'data:text/html,x', 'blob:https://x/1', 'not a url'])(
+    'never answers the link %s',
+    async (url) => {
+      stubApi({ [PATH]: () => envelope({ url, expiresInSeconds: 300 }) });
+      await expect(resolve()).resolves.toEqual({ kind: 'unsafe-link' });
+    },
+  );
+
+  it.each([
+    [403, 'scan_pending', 'scan-pending'],
+    [403, 'forbidden', 'forbidden'],
+    [404, 'not_found', 'not-found'],
+    [503, 'service_unavailable', 'no-storage'],
+  ])('reads %i %s as %s', async (status, code, kind) => {
+    stubApi({ [PATH]: () => json({ code, message: 'refused' }, status) });
+    await expect(resolve()).resolves.toEqual({ kind });
+  });
+
+  it('rejects when the request itself fails', async () => {
+    stubApi({ [PATH]: () => json({ code: 'server_error', message: 'boom' }, 500) });
+    await expect(resolve()).rejects.toMatchObject({ kind: 'server' });
+  });
+});
+
 describe('reporting an issue (API §6.9)', () => {
   it('posts the trimmed description and nothing else', async () => {
     const { requests } = stubApi({

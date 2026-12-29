@@ -268,6 +268,8 @@ export const routes = {
     accountLinking: '/hospital-admin/patients',
     /** Staffing (#120 Part B): employments and affiliations at this hospital. */
     staffing: '/hospital-admin/staffing',
+    /** The record issues doctors report at this hospital (API §6.9). */
+    recordIssues: '/hospital-admin/record-issues',
     /** This hospital's slice of the audit ledger (#120): the server scopes it. */
     audit: '/hospital-admin/audit',
     doctorEmployments: (doctorId: string) =>

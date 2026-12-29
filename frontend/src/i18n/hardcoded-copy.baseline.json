@@ -151,7 +151,6 @@
   "features/doctor/medical-records/components/authoring/RecordStepper.tsx": 1,
   "features/doctor/medical-records/components/authoring/RecordVisitStep.tsx": 19,
   "features/doctor/medical-records/components/detail/RecordAllergiesSection.tsx": 2,
-  "features/doctor/medical-records/components/detail/RecordAttachmentsSection.tsx": 10,
   "features/doctor/medical-records/components/detail/RecordDiagnosesSection.tsx": 4,
   "features/doctor/medical-records/components/detail/RecordEditHistorySection.tsx": 11,
   "features/doctor/medical-records/components/detail/RecordMedicationsSection.tsx": 2,

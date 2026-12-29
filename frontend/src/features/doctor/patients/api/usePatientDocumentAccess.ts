@@ -3,6 +3,7 @@ import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createKeyFactory } from '@/api/query-keys';
+import { followSignedUrl } from '@/api/signed-url';
 import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 
@@ -51,18 +52,16 @@ export interface PatientDocumentAccess {
 }
 
 /**
- * Hands the browser a signed URL. Cross-origin storage decides the
- * disposition, so `download` is a request rather than a guarantee — which
- * is correct: the file's own `Content-Disposition` is M25's to set, not
- * this component's to override.
+ * Whether this deployment can store and open files. A property of the
+ * deployment, not of the patient: one query for the session, shared by every
+ * surface that offers a stored file (this tab, a record's attachments).
  */
-function followUrl(url: string, filename: string, download: boolean): void {
-  const anchor = window.document.createElement('a');
-  anchor.href = url;
-  anchor.rel = 'noopener noreferrer';
-  if (download) anchor.download = filename;
-  else anchor.target = '_blank';
-  anchor.click();
+export function useDocumentStorage() {
+  return useQuery({
+    queryKey: STORAGE_KEY,
+    queryFn: () => patientDocumentsService.storageState(),
+    staleTime: Infinity,
+  });
 }
 
 function refusal(resolved: Exclude<ResolvedDocument, { kind: 'ready' }>): string {
@@ -80,13 +79,7 @@ export function usePatientDocumentAccess(patientId: string): PatientDocumentAcce
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  // Whether storage exists is a property of the deployment, not of the
-  // patient — one query for the session, shared by every profile.
-  const storage = useQuery({
-    queryKey: STORAGE_KEY,
-    queryFn: () => patientDocumentsService.storageState(),
-    staleTime: Infinity,
-  });
+  const storage = useDocumentStorage();
 
   const open = useCallback(
     (document: PatientDocument, asDownload: boolean) => {
@@ -95,7 +88,7 @@ export function usePatientDocumentAccess(patientId: string): PatientDocumentAcce
         .resolve(patientId, document.id)
         .then((resolved) => {
           if (resolved.kind === 'ready') {
-            followUrl(resolved.url, document.name, asDownload);
+            followSignedUrl(resolved.url, document.name, asDownload);
             return;
           }
           // Never a success toast, and never a fabricated file: the only
