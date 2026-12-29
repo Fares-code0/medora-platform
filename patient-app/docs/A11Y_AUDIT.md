@@ -238,6 +238,35 @@ records the digit decision made with it.
 | Whether the **Emergency affordance** is translated | **W-10** (clinical sign-off) | **Translation approved by the owner on 2026-11-23** — all application-controlled copy, including the Emergency affordances, the emergency guidance, urgent-help lines, AI disclaimers and the clinical vocabulary (lab flags, allergy severity, medication and prescription status, history kinds). It is now in the catalogue in both languages (`emergency.*` and the namespaces listed in `i18n.test.tsx`), and `auth-i18n.test.tsx`, `shell-i18n.test.tsx` and the emergency suites pin the Arabic in Arabic and the unchanged English in English. **The W-10 clinical and legal sign-off is still not given**: the Arabic emergency and clinical wording is an engineering draft awaiting the named clinical reviewer (`docs/SIGNOFF.md`). What stays open is that review, not the translation |
 | Interpolated numbers in Arabic | — (decision recorded 2026-11-23) | **Western digits (0-9).** A count, a step or a phone number interpolated into an Arabic sentence is written with Western digits, and phone numbers are bidi-isolated (LRI…PDI) so they read left-to-right. This matches what `Intl` produces for `ar` in current CLDR, which is what every date on screen already uses (`useDateFormat`), so a screen does not mix two digit systems. Some static Arabic sentences written earlier spell a digit in Arabic-Indic form (`٦` in "the 6-digit code"); that is copy, not formatting. Whether a device's ICU agrees with CLDR for `ar` is part of the B-07 device check |
 
+### 6.1 The device pass
+
+Run it on the `device-check` build (`docs/RELEASE.md` §3.1), once on Android and
+once on iOS, in Arabic and then in English. The flows are sign in, find a doctor,
+book, view, reschedule, cancel, and open the emergency screen. **No row has been
+run on a device.** Record the phone, the system version, the date and the result.
+
+| # | Check | Pass when | Android | iOS |
+|---|---|---|---|---|
+| 1 | TalkBack / VoiceOver through each flow | The reading order matches the screen, and every control says its name, role and state | not run | not run |
+| 2 | Focus after booking, and after a sheet closes | It lands on the confirmation, then back on the control that opened the sheet | not run | not run |
+| 3 | Largest system text size | Nothing is clipped or overlaps, and every action can be reached | not run | not run |
+| 4 | Arabic layout, after the restart the language change asks for | Rows, chevrons and progress run right to left | not run | not run |
+| 5 | Latin names, phone numbers and times inside Arabic text | They read in the right order, with Western digits | not run | not run |
+| 6 | Touch targets | Each is at least 44 pt, and neighbours are not hit by mistake | not run | not run |
+
+**Look here first.** On 2026-12-29 the sample-data app was opened in a desktop
+browser, in Arabic, at the app's largest text scale. **That is not a device
+result**, and a browser ignores some native text fitting. Main text wrapped. At
+320 px wide these did not look right, so check them on a small phone:
+
+- the Home assistant card: its title breaks inside words beside the badge
+  (only in a build with the assistant enabled);
+- doctor cards: long names and specialties are cut to one line;
+- the search field: the placeholder is wider than the field;
+- the floating assistant button: it covers content near the bottom (only in a
+  build with the assistant enabled);
+- the Emergency label in the header: it touches the screen edge.
+
 None of the four is a defect. Three are unverified claims and one is an open
 decision, and the difference from a defect matters: this document does not
 assert them.

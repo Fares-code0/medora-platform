@@ -36,7 +36,7 @@ export type DoctorSearchQuery = PagedQuery<PatientSafeDoctor>;
  */
 export function useDoctorSearch(params: Omit<DoctorSearchParams, 'page'>): DoctorSearchQuery {
   return usePagedQuery({
-    queryKey: doctorKeys.list(params as Record<string, unknown>),
+    queryKey: doctorKeys.list(params),
     queryFn: (page) => doctorService.search({ ...params, page }),
   });
 }
