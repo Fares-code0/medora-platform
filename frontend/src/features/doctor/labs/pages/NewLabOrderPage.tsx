@@ -41,6 +41,7 @@ import {
   orderNotice,
   type LabOrderAttempt,
 } from '../model/refusal';
+import { LAB_CATEGORY_KEYS, LAB_SPECIMEN_TYPE_KEYS } from '../model/types';
 
 /**
  * Order a lab (DX-23) — the flow §0 named as missing: "a doctor still cannot
@@ -117,7 +118,7 @@ export function NewLabOrderPage() {
         const count = orderable.specs.length;
         toast({
           variant: 'success',
-          title: count === 1 ? 'Order placed' : `${String(count)} orders placed`,
+          title: t('labs.order.placed', { count }),
         });
         // Straight to the worklist, filtered to this patient: the thing a
         // doctor wants next is confirmation it is queued, not the form again.
@@ -152,25 +153,29 @@ export function NewLabOrderPage() {
       <PageSections>
         <Breadcrumb
           items={[
-            { label: 'Overview', href: routes.doctor.overview },
-            { label: 'Labs', href: routes.doctor.labs },
-            { label: 'New order' },
+            { label: t('nav.overview'), href: routes.doctor.overview },
+            { label: t('nav.labs'), href: routes.doctor.labs },
+            { label: t('route.newLabOrder') },
           ]}
         />
 
         <ContentHeader
-          title="Order lab work"
-          caption="Choose the patient, the tests, and why the lab is being asked."
+          title={t('labs.order.title')}
+          caption={t('labs.order.caption')}
         />
 
         <FlowStepper
-          steps={ORDER_STEPS}
+          steps={ORDER_STEPS.map(({ id, labelKey, captionKey }) => ({
+            id,
+            label: t(labelKey),
+            caption: t(captionKey),
+          }))}
           current={effectiveStep}
           furthestReached={furthest}
           isStepValid={(s) => isOrderStepValid(effectiveDraft, s)}
           isStepReachable={(s) => isOrderStepReachable(effectiveDraft, s)}
           onSelect={goTo}
-          ariaLabel="Lab order steps"
+          ariaLabel={t('labs.order.steps')}
         />
 
         <Card>
@@ -184,7 +189,7 @@ export function NewLabOrderPage() {
             {effectiveStep === 'patient' ? (
               <Stack gap={3}>
                 <Select
-                  label="Patient"
+                  label={t('labs.field.patient')}
                   value={effectiveDraft.patient?.id ?? ''}
                   onChange={(value) => {
                     update({
@@ -192,15 +197,15 @@ export function NewLabOrderPage() {
                     });
                   }}
                   options={[
-                    { value: '', label: 'Select a patient…' },
+                    { value: '', label: t('labs.order.selectPatient') },
                     ...patients.map((p: Patient) => ({
                       value: p.id,
-                      label: `${p.name} · MRN ${p.mrn}`,
+                      label: t('labs.order.patientOption', { patient: p.name, mrn: p.mrn }),
                     })),
                   ]}
                 />
                 {patientsQuery.isPending ? (
-                  <p className="text-body-sm text-text-secondary">Loading the roster…</p>
+                  <p className="text-body-sm text-text-secondary">{t('labs.order.loadingRoster')}</p>
                 ) : null}
               </Stack>
             ) : null}
@@ -208,17 +213,17 @@ export function NewLabOrderPage() {
             {effectiveStep === 'tests' ? (
               <Stack gap={3}>
                 <p className="text-body-sm text-text-secondary">
-                  Each test becomes its own order, so results can be reviewed one at a time.
+                  {t('labs.order.testsHint')}
                 </p>
                 {catalogueQuery.isPending ? (
-                  <Stack gap={2} aria-busy="true" aria-label="Loading the test catalogue">
+                  <Stack gap={2} aria-busy="true" aria-label={t('labs.order.loadingCatalogue')}>
                     <Skeleton className="h-10 w-full" />
                     <Skeleton className="h-10 w-full" />
                   </Stack>
                 ) : null}
                 {catalogueQuery.isError ? (
                   <ErrorState
-                    title="Couldn't load the test catalogue"
+                    title={t('labs.catalogue.loadError')}
                     error={catalogueQuery.error}
                     onRetry={() => void catalogueQuery.refetch()}
                   />
@@ -240,7 +245,8 @@ export function NewLabOrderPage() {
                           }}
                         />
                         <p className="ms-7 text-caption text-text-tertiary">
-                          {spec.category} · {spec.specimen} · {spec.analytes.length} analytes
+                          {t(LAB_CATEGORY_KEYS[spec.category])} · {t(LAB_SPECIMEN_TYPE_KEYS[spec.specimen])} ·{' '}
+                          {t('labs.order.analytes', { count: spec.analytes.length })}
                         </p>
                       </li>
                     );
@@ -252,7 +258,7 @@ export function NewLabOrderPage() {
             {effectiveStep === 'details' ? (
               <Stack gap={3}>
                 <Select
-                  label="Priority"
+                  label={t('labs.field.priority')}
                   value={effectiveDraft.priority}
                   onChange={(value) => {
                     update({ priority: value as LabPriority });
@@ -263,7 +269,7 @@ export function NewLabOrderPage() {
                   }))}
                 />
                 <Select
-                  label="Ordering department"
+                  label={t('labs.order.department')}
                   value={effectiveDraft.department}
                   onChange={(value) => {
                     update({ department: value });
@@ -271,20 +277,20 @@ export function NewLabOrderPage() {
                   options={LAB_DEPARTMENTS.map((d) => ({ value: d, label: d }))}
                 />
                 <Textarea
-                  label="Clinical indication"
+                  label={t('labs.field.clinicalIndication')}
                   value={effectiveDraft.clinicalIndication}
                   onChange={(event) => {
                     update({ clinicalIndication: event.target.value });
                   }}
                   rows={3}
-                  placeholder="Why is the lab being asked for this?"
-                  helperText="Required — the laboratory reads it to decide add-on and reflex testing."
+                  placeholder={t('labs.order.indicationPlaceholder')}
+                  helperText={t('labs.order.indicationHelp')}
                 />
 
                 <div className="rounded-surface border border-border bg-surface-sunken p-3">
                   <p className="text-body-sm font-medium text-text-primary">
-                    {effectiveDraft.patient?.name ?? '—'} · {selected.length} test
-                    {selected.length === 1 ? '' : 's'}
+                    {effectiveDraft.patient?.name ?? '—'} ·{' '}
+                    {t('labs.order.testCount', { count: selected.length })}
                   </p>
                   <p className="text-caption text-text-secondary">
                     {selected.map((s) => s.name).join(' · ')}
@@ -296,7 +302,7 @@ export function NewLabOrderPage() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">
               <div>
                 {blockedBy !== null && effectiveStep === 'details' ? (
-                  <p className="text-body-sm text-error">{ORDER_BLOCKED_META[blockedBy]}</p>
+                  <p className="text-body-sm text-error">{t(ORDER_BLOCKED_META[blockedBy])}</p>
                 ) : null}
               </div>
               <div className="flex flex-wrap gap-2">
@@ -306,7 +312,7 @@ export function NewLabOrderPage() {
                     navigate(routes.doctor.labs);
                   }}
                 >
-                  Cancel
+                  {t('ui.cancel')}
                 </Button>
                 {previousStep !== undefined ? (
                   <Button
@@ -315,7 +321,7 @@ export function NewLabOrderPage() {
                       goTo(previousStep);
                     }}
                   >
-                    Back
+                    {t('labs.order.back')}
                   </Button>
                 ) : null}
                 {nextStep === undefined ? (
@@ -324,7 +330,7 @@ export function NewLabOrderPage() {
                     disabled={orderable === null || orderLabs.isPending}
                     onClick={submit}
                   >
-                    {orderLabs.isPending ? 'Placing…' : 'Place order'}
+                    {t(orderLabs.isPending ? 'labs.order.placing' : 'labs.order.place')}
                   </Button>
                 ) : (
                   <Button
@@ -333,7 +339,7 @@ export function NewLabOrderPage() {
                       goTo(nextStep);
                     }}
                   >
-                    Continue
+                    {t('labs.order.continue')}
                   </Button>
                 )}
               </div>

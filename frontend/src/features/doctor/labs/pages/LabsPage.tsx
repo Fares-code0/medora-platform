@@ -19,7 +19,7 @@ import { Breadcrumb, Button, DataTable, IconButton, Pagination, Tabs, Tooltip } 
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSearchBox } from '@/hooks/useSearchBox';
-import { formatDate } from '@/i18n';
+import { formatDate, useT } from '@/i18n';
 import { routes } from '@/routes';
 import { runExport, type ExportDataset } from '@/utils/export';
 import { pageSlice } from '@/utils/pagination';
@@ -95,6 +95,7 @@ function labsDataset(rows: readonly LabTest[]): ExportDataset {
 }
 
 export function LabsPage() {
+  const t = useT();
   const navigate = useNavigate();
   const { toast } = useToast();
   const isMd = useMediaQuery('(min-width: 768px)');
@@ -176,12 +177,13 @@ export function LabsPage() {
   );
 
   const columns = useMemo(
-    () => buildLabColumns({ onOpenTest: openTest, rowReview }),
-    [openTest, rowReview],
+    () => buildLabColumns({ t, onOpenTest: openTest, rowReview }),
+    [t, openTest, rowReview],
   );
 
   const activeChips = toActiveFilterChips(
     list.filters,
+    t,
     (patientId) => tests.find((test) => test.patient.id === patientId)?.patient.name,
   );
   const hasSearchOrFilters = list.q !== '' || list.hasActiveFilters;
@@ -200,8 +202,8 @@ export function LabsPage() {
   const emptyState = hasSearchOrFilters ? (
     <EmptyState
       icon={SearchX}
-      title="No tests match"
-      description="Nothing matches the current search and filters."
+      title={t('labs.page.noMatch.title')}
+      description={t('labs.page.noMatch.body')}
       action={
         <Button
           variant="secondary"
@@ -210,7 +212,7 @@ export function LabsPage() {
             list.clearSearchAndFilters();
           }}
         >
-          Clear search &amp; filters
+          {t('labs.page.clearSearchAndFilters')}
         </Button>
       }
     />
@@ -219,11 +221,11 @@ export function LabsPage() {
     <EmptyState
       icon={CheckCheck}
       tone="success"
-      title="All results reviewed"
-      description="Nothing is waiting on you. New results appear here as the lab releases them."
+      title={t('labs.page.inboxEmpty.title')}
+      description={t('labs.page.inboxEmpty.body')}
       action={
         <Button variant="secondary" onClick={() => list.setTab('all')}>
-          View all results
+          {t('labs.page.viewAll')}
         </Button>
       }
     />
@@ -231,26 +233,26 @@ export function LabsPage() {
     <EmptyState
       icon={FlaskConical}
       tone="info"
-      title="No laboratory tests yet"
-      description="Tests appear here as orders are placed and results are released."
+      title={t('labs.page.empty.title')}
+      description={t('labs.page.empty.body')}
     />
   );
 
   const tableError = isError
-    ? { title: "Couldn't load laboratory tests", onRetry: () => void refetch(), error }
+    ? { title: t('labs.page.loadError'), onRetry: () => void refetch(), error }
     : undefined;
 
   return (
     <PageContainer width="2xl">
       <PageSections>
         <ContentHeader
-          title="Laboratory"
-          caption="Review results, track orders, and trend any analyte over time."
+          title={t('labs.page.title')}
+          caption={t('labs.page.caption')}
           icon={FlaskConical}
           tone="info"
           breadcrumb={
             <Breadcrumb
-              items={[{ label: 'Overview', href: routes.doctor.overview }, { label: 'Labs' }]}
+              items={[{ label: t('nav.overview'), href: routes.doctor.overview }, { label: t('nav.labs') }]}
             />
           }
           actions={
@@ -258,13 +260,13 @@ export function LabsPage() {
               <ExportButton
                 getDataset={() => labsDataset(sorted)}
                 onExported={(format) =>
-                  toast({ variant: 'success', title: `Labs exported (${format.toUpperCase()})` })
+                  toast({ variant: 'success', title: t('labs.page.exported', { format: format.toUpperCase() }) })
                 }
               />
               {/* The existing order page (POST /lab-orders) — the same
                   destination as the sidebar's Labs › New Order. */}
               <Button leadingIcon={Plus} onClick={() => navigate(routes.doctor.newLabOrder())}>
-                New order
+                {t('route.newLabOrder')}
               </Button>
             </>
           }
@@ -281,12 +283,12 @@ export function LabsPage() {
 
         <Stack gap={4}>
           <Tabs
-            aria-label="Laboratory views"
+            aria-label={t('labs.page.views')}
             value={list.tab}
             onValueChange={(value) => list.setTab(value === 'inbox' ? 'inbox' : 'all')}
             items={[
-              { value: 'inbox', label: 'Inbox', count: summary.awaitingReview },
-              { value: 'all', label: 'All results', count: summary.total },
+              { value: 'inbox', label: t('labs.page.tab.inbox'), count: summary.awaitingReview },
+              { value: 'all', label: t('labs.page.tab.all'), count: summary.total },
             ]}
           />
 
@@ -296,8 +298,8 @@ export function LabsPage() {
             onClearAll={list.clearFilters}
             search={
               <SearchBar
-                label="Search laboratory tests"
-                placeholder="Search patient, MRN, lab ID, test name, doctor…"
+                label={t('labs.page.searchLabel')}
+                placeholder={t('labs.page.searchPlaceholder')}
                 value={searchInput}
                 onValueChange={setSearchInput}
                 resultCount={isPending ? null : filtered.length}
@@ -305,10 +307,10 @@ export function LabsPage() {
             }
             actions={
               <>
-                <Tooltip content="Refresh">
+                <Tooltip content={t('labs.page.refresh')}>
                   <IconButton
                     icon={RefreshCw}
-                    aria-label="Refresh laboratory tests"
+                    aria-label={t('labs.page.refreshLabel')}
                     loading={isFetching && !isPending}
                     onClick={() => void refetch()}
                   />
@@ -319,7 +321,8 @@ export function LabsPage() {
                   onClick={filtersDrawer.open}
                   aria-expanded={filtersDrawer.isOpen}
                 >
-                  Filters{activeChips.length > 0 ? ` (${String(activeChips.length)})` : ''}
+                  {t('ui.filters')}
+                  {activeChips.length > 0 ? ` (${String(activeChips.length)})` : ''}
                 </Button>
               </>
             }
@@ -331,7 +334,7 @@ export function LabsPage() {
               className="flex flex-wrap items-center justify-between gap-3 rounded-surface border border-border bg-primary-subtle px-4 py-2"
             >
               <p className="text-body-sm font-medium text-primary">
-                {selectedIds.length} test{selectedIds.length === 1 ? '' : 's'} selected
+                {t('labs.page.selected', { count: selectedIds.length })}
               </p>
               <div className="flex items-center gap-2">
                 {/*
@@ -347,7 +350,7 @@ export function LabsPage() {
                   leadingIcon={CheckCheck}
                   onClick={() => actions.openBulkReview(selectedTests)}
                 >
-                  Mark reviewed
+                  {t('labs.action.markReviewed')}
                 </Button>
                 <Button
                   variant="ghost"
@@ -360,14 +363,14 @@ export function LabsPage() {
                     });
                     toast({
                       variant: 'success',
-                      title: `Exported ${String(selectedTests.length)} tests`,
+                      title: t('labs.page.exportedSelected', { count: selectedTests.length }),
                     });
                   }}
                 >
-                  Export selected
+                  {t('labs.page.exportSelected')}
                 </Button>
                 <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
-                  Clear selection
+                  {t('labs.page.clearSelection')}
                 </Button>
               </div>
             </div>
@@ -375,7 +378,7 @@ export function LabsPage() {
 
           {isMd ? (
             <DataTable
-              caption="Laboratory tests with flag, patient, test, order, status, and review details"
+              caption={t('labs.page.tableCaption')}
               columns={columns}
               rows={pageRows}
               getRowId={(test) => test.id}

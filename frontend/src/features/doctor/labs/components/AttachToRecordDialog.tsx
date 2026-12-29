@@ -5,7 +5,6 @@ import { Stack } from '@/components/layout';
 import { Button, Checkbox, Modal, Radio, RadioGroup } from '@/components/ui';
 import { useAttachableRecordsQuery } from '@/features/doctor/medical-records';
 import {
-  ATTACH_BLOCKED_META,
   assessAttachability,
   type AttachableReport,
   type AttachmentTarget,
@@ -14,6 +13,7 @@ import {
 import { useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
+import { ATTACH_BLOCKED_KEYS } from '../model/refusal';
 import { abnormalResultCount, type LabTest } from '../model/types';
 
 /**
@@ -119,14 +119,14 @@ export function AttachToRecordDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Attach this report to a medical record"
+      title={t('labs.attach.title')}
       description={`${test.testName} · ${test.id}`}
       size="md"
       dismissible={!submitting}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button
             loading={submitting}
@@ -135,44 +135,43 @@ export function AttachToRecordDialog({
               if (attachable !== null) onConfirm(attachable);
             }}
           >
-            Attach report
+            {t('labs.attach.confirm')}
           </Button>
         </>
       }
     >
       <Stack gap={4}>
         {errorMessage !== null ? (
-          <Alert variant="error" critical title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'The report was not attached'}>
+          <Alert variant="error" critical title={outcomeUnknown ? t('ui.refusal.unknownTitle') : t('labs.attach.failed')}>
             {errorMessage}
-            {outcomeUnknown ? null : ' Nothing was added to the record.'}
+            {outcomeUnknown ? null : ` ${t('labs.attach.nothingAdded')}`}
           </Alert>
         ) : null}
 
         {records.isPending ? (
           <div className="flex items-center gap-3 py-4">
-            <Spinner size="sm" label="Loading encounters" />
-            <p className="text-body-sm text-text-secondary">Loading this patient&apos;s records…</p>
+            <Spinner size="sm" label={t('labs.attach.loadingLabel')} />
+            <p className="text-body-sm text-text-secondary">{t('labs.attach.loading')}</p>
           </div>
         ) : records.isError ? (
           <Alert
             variant="error"
-            title="Couldn't load this patient's records"
+            title={t('labs.attach.loadError')}
             actions={
               <Button variant="secondary" size="sm" onClick={() => void records.refetch()}>
-                Retry
+                {t('ui.retry')}
               </Button>
             }
           >
-            Without the encounter list there is nothing to attach to, so attaching stays
-            unavailable.
+            {t('labs.attach.loadErrorBody')}
           </Alert>
         ) : options.length === 0 ? (
-          <Alert variant="warning" title="This patient has no medical records yet">
-            A report can only be attached to an existing encounter.
+          <Alert variant="warning" title={t('labs.attach.none.title')}>
+            {t('labs.attach.none.body')}
           </Alert>
         ) : (
           <RadioGroup
-            label="Encounter"
+            label={t('labs.attach.encounter')}
             name="attach-record"
             value={recordId === '' ? null : recordId}
             disabled={submitting}
@@ -187,7 +186,7 @@ export function AttachToRecordDialog({
              * Scoped to this result's patient — see part 1 of the identity
              * check above. There is no "all patients" mode to slip into.
              */
-            helperText={`Records for ${test.patient.name} (MRN ${test.patient.mrn}) only.`}
+            helperText={t('labs.attach.scope', { patient: test.patient.name, mrn: test.patient.mrn })}
           >
             {options.map((record) => {
               const taken = alreadyAttachedTo.has(record.recordId);
@@ -198,7 +197,7 @@ export function AttachToRecordDialog({
                   disabled={taken}
                   label={`${formatDate(record.visitDate)} — ${record.label}`}
                   description={
-                    taken ? 'This report is already on this record.' : `Seen by ${record.doctor}`
+                    taken ? t('labs.attach.taken') : t('labs.attach.seenBy', { doctor: record.doctor })
                   }
                 />
               );
@@ -212,19 +211,25 @@ export function AttachToRecordDialog({
               checked={confirmed}
               disabled={submitting}
               onChange={(event) => setConfirmed(event.target.checked)}
-              label={`Attach to ${selected.patientName}, MRN ${selected.patientMrn}?`}
-              description={`${test.testName} (${String(test.results.length)} value${
-                test.results.length === 1 ? '' : 's'
-              }${test.hasCriticalResult ? ', including a critical value' : ''}) will be linked to the ${formatDate(
-                selected.visitDate,
-              )} encounter. Attachments are not removable.`}
+              label={t('labs.attach.identity', {
+                patient: selected.patientName,
+                mrn: selected.patientMrn,
+              })}
+              description={t(
+                test.hasCriticalResult ? 'labs.attach.bodyCritical' : 'labs.attach.body',
+                {
+                  test: test.testName,
+                  count: test.results.length,
+                  date: formatDate(selected.visitDate),
+                },
+              )}
             />
           </div>
         ) : null}
 
         {attachable === null && !records.isPending && !records.isError && options.length > 0 ? (
           <p role="status" className="text-caption text-text-tertiary">
-            {ATTACH_BLOCKED_META[blockedBy]}
+            {t(ATTACH_BLOCKED_KEYS[blockedBy])}
           </p>
         ) : null}
       </Stack>
