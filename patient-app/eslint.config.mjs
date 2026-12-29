@@ -124,11 +124,24 @@ export default tseslint.config(
   /* Config files sit outside every tsconfig project, so type-aware rules
      cannot run on them. Same arrangement as `frontend/eslint.config.js`. */
   {
-    files: ['*.config.{js,mjs,ts}', 'eslint.config.mjs', 'jest.config.js', 'plugins/*.js'],
+    files: [
+      '*.config.{js,mjs,ts}',
+      'eslint.config.mjs',
+      'jest.config.js',
+      'plugins/*.js',
+      'e2e/*.js',
+    ],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: {
       globals: { module: 'readonly', require: 'readonly', __dirname: 'readonly' },
     },
+  },
+
+  /* Jest loads these two as CommonJS. */
+  {
+    files: ['e2e/*.js'],
+    languageOptions: { globals: { fetch: 'readonly' } },
+    rules: { '@typescript-eslint/no-require-imports': 'off' },
   },
 
   /* The one module allowed to talk to the platform keychain. */
@@ -145,7 +158,7 @@ export default tseslint.config(
 
   /* Tests may reach across layers to assert the rules the layers enforce. */
   {
-    files: ['**/*.test.{ts,tsx}', 'src/test/**/*.{ts,tsx}'],
+    files: ['**/*.test.{ts,tsx}', 'src/test/**/*.{ts,tsx}', 'e2e/**/*.{ts,tsx}'],
     rules: {
       'import/no-restricted-paths': 'off',
       'no-restricted-imports': 'off',
