@@ -3,10 +3,8 @@
  *
  * **English is the only file written by hand as prose.** Arabic is typed
  * `Messages` against this object — every key, so a key added here without its
- * Arabic is a compile error. French, Persian and Turkish are typed
- * `PartialMessages` (owner decision, 2026-11-23): a key they lack renders in
- * English. Adding a string is therefore: add it here, add it to `ar.ts`, and
- * add it to the other three when a translator has it. See `../README.md`.
+ * Arabic is a compile error. Adding a string is therefore:
+ * add it here and add it to `ar.ts`. See `../README.md`.
  *
  * A plural message is an object of CLDR forms (`{ one, other }` in English;
  * all six — zero, one, two, few, many, other — in Arabic), selected by
@@ -1843,7 +1841,7 @@ export const en = {
   'notifications.prefs.loadError': 'Couldn\'t load your notification preferences',
   'notifications.prefs.channels': 'Delivery channels',
   'notifications.prefs.quietHours': 'Quiet hours',
-  'notifications.prefs.quietHoursCaption': 'Non-critical notifications are held during this window.',
+  'notifications.prefs.quietHoursCaption': 'Non-critical emails wait until this window ends, on the hospital’s clock. The bell shows them at once.',
   'notifications.prefs.quietHoursEnable': 'Enable quiet hours',
   'notifications.prefs.quietFrom': 'From',
   'notifications.prefs.quietTo': 'To',
@@ -1999,6 +1997,7 @@ export const en = {
   'rescheduleRequests.field.requested': 'Requested time',
   'rescheduleRequests.field.received': 'Received',
   'rescheduleRequests.field.note': "Patient's note",
+  'rescheduleRequests.noteForDoctor': 'The patient left a note for the doctor.',
   'rescheduleRequests.requestedValue': '{time} · {minutes} min',
   'rescheduleRequests.status.pending': 'Pending',
   'rescheduleRequests.status.approved': 'Approved',
@@ -2807,7 +2806,7 @@ export const en = {
   'staff.directory.maskedTitle': 'Identifiers are masked',
   'staff.directory.maskedBody': 'Names, record numbers and contact details are masked by the server for your role, and cannot be revealed here. Use the Patient ID to refer to a patient.',
   'staff.directory.searchLabel': 'Search patients',
-  'staff.directory.searchPlaceholder': 'Name, Patient ID or MRN',
+  'staff.directory.searchPlaceholder': 'Patient ID or full name',
   'staff.directory.tableCaption': 'Registered patients with masked identifiers',
   'staff.directory.column.patientId': 'Patient ID',
   'staff.directory.column.name': 'Name',
@@ -2818,7 +2817,9 @@ export const en = {
   'staff.directory.empty.title': 'No patients registered',
   'staff.directory.empty.body': 'Registered patients will appear here.',
   'staff.directory.noMatch.title': 'No patients match this search',
-  'staff.directory.noMatch.body': 'Try a Patient ID or a different spelling.',
+  'staff.directory.noMatch.body': 'Enter a Patient ID or the full name.',
+  'staff.directory.unsupported.title': 'This directory is not searched by phone number or MRN',
+  'staff.directory.unsupported.body': 'Search by Patient ID or full name.',
   'accountLink.linked.reference': 'Record linked:',
   'messaging.edit.action': 'Edit message',
   'messaging.edit.edited': 'Edited',
@@ -3313,10 +3314,7 @@ export type Messages = {
 };
 
 /**
- * A partial catalogue — what French, Persian and Turkish are typed as (owner
- * decision, 2026-11-23). A key they lack renders in English, which is what
- * those users already saw for every untranslated feature interior, rather
- * than blocking a string from shipping in Arabic until three more languages
- * have it. See `src/i18n/README.md`.
+ * A catalogue that may lack keys: what the lookup reads, and how the kept but
+ * unused `fr.ts`, `fa.ts` and `tr.ts` are typed. See `src/i18n/README.md`.
  */
 export type PartialMessages = Partial<Messages>;

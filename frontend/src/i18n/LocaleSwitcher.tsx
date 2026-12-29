@@ -12,10 +12,10 @@ import { useT } from './useT';
  *
  * One control, mounted wherever a language can be chosen — the login screen
  * and Settings → Appearance today. It is a `Select` rather than a flag row
- * on purpose: flags name countries, not languages, and Arabic, Persian and
- * French are each spoken across many of them.
+ * on purpose: flags name countries, not languages, and Arabic and English
+ * are each spoken across many of them.
  *
- * Options are labelled with the **endonym** — العربية, Türkçe — because that
+ * Options are labelled with the **endonym** — العربية, English — because that
  * is what a speaker scans a language list for. The accessible name adds the
  * English name, so a screen reader that has not yet switched voices still
  * announces something its current voice can pronounce.

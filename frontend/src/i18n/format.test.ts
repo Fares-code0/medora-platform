@@ -71,24 +71,21 @@ describe('the words follow the language', () => {
   it('names the month in each language', () => {
     const month = (locale: Locale) => formatDateWith(MOMENT, { month: 'long' }, locale);
     expect(month('en')).toBe('March');
-    expect(month('fr')).toBe('mars');
-    expect(month('tr')).toBe('Mart');
     expect(month('ar')).toBe('مارس');
-    expect(month('fa')).toBe('مارس');
   });
 
-  it('is what bare Intl would get wrong: native digits and, for Persian, another calendar', () => {
+  it('is what bare Intl can get wrong: native digits', () => {
     // The reason the module exists. If these ever stop holding, the guard
     // above still does; this only proves it is guarding something.
-    const raw = new Intl.DateTimeFormat('fa', { year: 'numeric' }).format(MOMENT);
+    const raw = new Intl.DateTimeFormat('ar-EG', { year: 'numeric' }).format(MOMENT);
     expect(raw).toMatch(NATIVE_DIGIT);
-    expect(formatDateWith(MOMENT, { year: 'numeric' }, 'fa')).toBe('2026');
+    expect(formatDateWith(MOMENT, { year: 'numeric' }, 'ar')).toBe('2026');
   });
 
   it('formats in the active language when none is passed', () => {
-    setFormatLocale('fr');
-    expect(formatLocale()).toBe('fr');
-    expect(formatDateWith(MOMENT, { month: 'long' })).toBe('mars');
+    setFormatLocale('ar');
+    expect(formatLocale()).toBe('ar');
+    expect(formatDateWith(MOMENT, { month: 'long' })).toBe('مارس');
   });
 });
 

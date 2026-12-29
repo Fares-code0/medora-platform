@@ -541,7 +541,8 @@ have been the *second* control on a channel with no first one.
 | Condition | Result |
 | --- | --- |
 | Scheme is not `https:` or `http:` | Rejected. `z.string().url()` accepted `javascript:`, `file:` and `data:`, and this value is concatenated into every request |
-| `https:` | Accepted, in every environment |
+| `https:` in `development` | Accepted |
+| `https:` in staging or production | Accepted when the host is public and the path ends with `/api/v1`. A loopback or private address works only on the developer's own network, and without the prefix every request is a 404 |
 | `http:` and `APP_ENV` is not `development` | Rejected. Staging holds real accounts; it is not a laxer production |
 | `http:`, `development`, host is loopback / `10.0.0.0/8` / `172.16.0.0/12` / `192.168.0.0/16` / `169.254.0.0/16` | Accepted |
 | `http:`, `development`, any other host | Rejected. A `.env` copied to a shared machine is the case this catches |

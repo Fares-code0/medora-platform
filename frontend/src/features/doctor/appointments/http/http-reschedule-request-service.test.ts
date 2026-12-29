@@ -40,6 +40,14 @@ describe('httpRescheduleRequestService', () => {
   const page = (items: readonly unknown[]) =>
     envelope({ items, page: 2, pageSize: 20, totalItems: 21, totalPages: 2 });
 
+  it('reads that a note exists without its text', async () => {
+    stubApi({
+      'GET /appointments/reschedule-requests': () => page([{ ...ROW, note: null, hasNote: true }]),
+    });
+    const { items } = await httpRescheduleRequestService.list('pending', 1);
+    expect(items[0]).toMatchObject({ note: null, hasNote: true });
+  });
+
   it('asks for one page of one status and reads the envelope', async () => {
     const { requests } = stubApi({ 'GET /appointments/reschedule-requests': () => page([ROW]) });
 

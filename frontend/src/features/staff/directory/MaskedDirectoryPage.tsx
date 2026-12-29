@@ -6,8 +6,7 @@ import { Search, Users } from 'lucide-react';
 import { contextRefusalOf } from '@/api/write-refusal';
 import { Alert, EmptyState, ErrorState } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections } from '@/components/layout';
-import { DataTable, Input, Pagination, type DataTableColumn } from '@/components/ui';
-import { useDebouncedValue } from '@/hooks/useDebouncedValue';
+import { Button, DataTable, Input, Pagination, type DataTableColumn } from '@/components/ui';
 import { useT, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 
@@ -27,6 +26,10 @@ import {
  * is what a front desk or a laboratory needs to match a request to a record —
  * not who the patient is. Opening a chart is not offered: charts are reached
  * through a care relationship, which no staff role has.
+ *
+ * The server matches a Patient ID or a whole name, so a search is sent when
+ * the user asks for it, not while they type. A phone number or an MRN is
+ * refused, and the page says so instead of showing an empty result.
  */
 
 const show = (value: string | null) => value ?? '—';
@@ -97,7 +100,7 @@ export function MaskedDirectoryPage({
   const columns = useMemo(() => directoryColumns(t), [t]);
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
-  const q = useDebouncedValue(search.trim(), 300);
+  const [q, setQ] = useState('');
 
   const query = useQuery({
     queryKey: [...staffDirectoryKeys.lists(), { q, page }] as const,
@@ -111,6 +114,7 @@ export function MaskedDirectoryPage({
   // only where the account's hospital or standing can change meanwhile.
   const refused = isApiError(query.error) && query.error.kind === 'forbidden';
   const canChange = contextRefusalOf(query.error) !== undefined;
+  const unsupported = isApiError(query.error) && query.error.code === 'directory_search_not_allowed';
 
   return (
     <PageContainer width="2xl">
@@ -125,18 +129,35 @@ export function MaskedDirectoryPage({
           {t('staff.directory.maskedBody')}
         </Alert>
 
-        <Input
-          type="search"
-          label={t('staff.directory.searchLabel')}
-          leadingIcon={Search}
-          value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
+        <form
+          role="search"
+          className="flex max-w-lg items-end gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            setQ(search.trim());
             setPage(1);
           }}
-          placeholder={t('staff.directory.searchPlaceholder')}
-          containerClassName="max-w-md"
-        />
+        >
+          <Input
+            type="search"
+            label={t('staff.directory.searchLabel')}
+            leadingIcon={Search}
+            value={search}
+            onChange={(event) => {
+              setSearch(event.target.value);
+              // An emptied box is the whole directory again.
+              if (event.target.value.trim() === '') {
+                setQ('');
+                setPage(1);
+              }
+            }}
+            placeholder={t('staff.directory.searchPlaceholder')}
+            containerClassName="flex-1"
+          />
+          <Button type="submit" variant="secondary">
+            {t('ui.search')}
+          </Button>
+        </form>
 
         {selectHint === undefined ? null : (
           <p className="text-body-sm text-text-secondary">
@@ -144,7 +165,12 @@ export function MaskedDirectoryPage({
           </p>
         )}
 
-        {refused ? (
+        {unsupported ? (
+          <EmptyState
+            title={t('staff.directory.unsupported.title')}
+            description={t('staff.directory.unsupported.body')}
+          />
+        ) : refused ? (
           <ErrorState
             error={query.error}
             {...(canChange
@@ -180,7 +206,7 @@ export function MaskedDirectoryPage({
         />
         )}
 
-        {query.data !== undefined && query.data.totalItems > DIRECTORY_PAGE_SIZE ? (
+        {!unsupported && query.data !== undefined && query.data.totalItems > DIRECTORY_PAGE_SIZE ? (
           <Pagination
             page={query.data.page}
             pageSize={DIRECTORY_PAGE_SIZE}

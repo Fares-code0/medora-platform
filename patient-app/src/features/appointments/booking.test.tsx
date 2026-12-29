@@ -8,6 +8,7 @@ import { doctorService } from '@/features/doctors/service';
 import type { RootStackParamList } from '@/navigation/routes';
 import { renderWithProviders } from '@/test/render';
 import type { ApiError } from '@/types/api';
+import { dayOffsetIn, startOfDayIn } from '@/utils/datetime';
 
 import { BookingFlow } from './booking/BookingFlow';
 import { resetAppointmentFixtures } from './fixtures/appointment-fixtures';
@@ -119,6 +120,7 @@ async function walkToConfirm(reason = 'Ongoing chest pain', notes?: string): Pro
   fireEvent.press(slot);
   fireEvent.press(screen.getByTestId('booking-to-reason'));
 
+  fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
   fireEvent.changeText(await screen.findByTestId('booking-reason'), reason);
   if (notes !== undefined) {
     fireEvent.changeText(screen.getByTestId('booking-notes'), notes);
@@ -161,6 +163,7 @@ describe('the five steps', () => {
     fireEvent.press(screen.getByTestId('booking-to-reason'));
     expect(screen.getByText('Step 4 of 5')).toBeTruthy();
 
+    fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
     fireEvent.changeText(screen.getByTestId('booking-reason'), 'Follow-up');
     fireEvent.press(screen.getByTestId('booking-to-confirm'));
     expect(screen.getByText('Step 5 of 5')).toBeTruthy();
@@ -187,9 +190,9 @@ describe('the five steps', () => {
     const submit = screen.getByTestId('booking-to-confirm');
     expect(submit.props.accessibilityState.disabled).toBe(true);
 
-    // Whitespace is not a reason.
-    fireEvent.changeText(screen.getByTestId('booking-reason'), '   ');
-    expect(screen.getByTestId('booking-to-confirm').props.accessibilityState.disabled).toBe(true);
+    // Choosing is enough; "Other" alone needs no typing.
+    fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
+    expect(screen.getByTestId('booking-to-confirm').props.accessibilityState.disabled).toBe(false);
   });
 
   it('caps the reason at the length the column accepts', async () => {
@@ -199,6 +202,7 @@ describe('the five steps', () => {
     fireEvent.press((await screen.findAllByTestId(/^booking-slot-/))[0]);
     fireEvent.press(screen.getByTestId('booking-to-reason'));
 
+    fireEvent.press(screen.getByTestId('booking-reason-option-other'));
     const input = screen.getByTestId('booking-reason');
     fireEvent.changeText(input, 'x'.repeat(400));
     // Truncated in the client rather than rejected by the server.
@@ -470,6 +474,7 @@ describe('the discard guard (I-03)', () => {
     const [slot] = await screen.findAllByTestId(/^booking-slot-/);
     fireEvent.press(slot);
     fireEvent.press(screen.getByTestId('booking-to-reason'));
+    fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
     fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Ongoing headaches');
 
     // Back three times to the first step, then change your mind about
@@ -571,6 +576,7 @@ describe('the optional note (I-05)', () => {
     fireEvent.press(screen.getByTestId('booking-to-reason'));
 
     // Reason filled, note empty: the step must still advance.
+    fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
     fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Follow-up');
     expect(screen.getByTestId('booking-to-confirm').props.accessibilityState.disabled).toBe(false);
   });
@@ -625,6 +631,7 @@ describe('the doctor being booked', () => {
     fireEvent.press(await screen.findByTestId('booking-to-time'));
     fireEvent.press((await screen.findAllByTestId(/^booking-slot-/))[0]);
     fireEvent.press(screen.getByTestId('booking-to-reason'));
+    fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
     fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Sore throat');
     fireEvent.press(screen.getByTestId('booking-to-confirm'));
 
@@ -644,6 +651,7 @@ describe('the doctor being booked', () => {
     fireEvent.press(await screen.findByTestId('booking-to-time'));
     fireEvent.press((await screen.findAllByTestId(/^booking-slot-/))[0]);
     fireEvent.press(screen.getByTestId('booking-to-reason'));
+    fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
     fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Sore throat');
     fireEvent.press(screen.getByTestId('booking-to-confirm'));
 
@@ -678,7 +686,7 @@ describe('times at more than one hospital, or in another zone (#41)', () => {
 
   it('selects nothing when two hospitals offer the requested time', async () => {
     const when = startOfTomorrow(1).toISOString();
-    jest
+    const listSlots = jest
       .spyOn(appointmentService, 'listSlots')
       .mockResolvedValue([
         slotAt('SL-A', when, 'East', 'Asia/Amman'),
@@ -686,7 +694,17 @@ describe('times at more than one hospital, or in another zone (#41)', () => {
       ]);
     renderBooking({ doctorId: 'DR-1001', startsAt: when });
 
-    await screen.findByTestId('booking-slot-SL-B');
+    // The first answer names the hospitals' zone, and the flow then asks again
+    // for that zone's day, showing the loading state in between. Judged before
+    // that second answer, the list may be on screen or not; so wait for the
+    // window that is final, and for both times in it.
+    const day = startOfDayIn(dayOffsetIn(when, 'Asia/Amman') ?? 0, 'Asia/Amman').toISOString();
+    await waitFor(() => {
+      expect(listSlots.mock.calls[listSlots.mock.calls.length - 1]?.[1]).toBe(day);
+      expect(screen.getByTestId('booking-slot-SL-A')).toBeTruthy();
+      expect(screen.getByTestId('booking-slot-SL-B')).toBeTruthy();
+    });
+    expect(screen.getByTestId('booking-slot-SL-B').props.accessibilityState.selected).toBe(false);
     expect(screen.getByTestId('booking-slot-SL-A').props.accessibilityState.selected).toBe(false);
     expect(screen.getByTestId('booking-to-reason').props.accessibilityState.disabled).toBe(true);
   });
@@ -708,7 +726,7 @@ describe('times at more than one hospital, or in another zone (#41)', () => {
   });
 
   it("says the times are the hospital's, on the time step and on Confirm", async () => {
-    jest
+    const listSlots = jest
       .spyOn(appointmentService, 'listSlots')
       .mockImplementation(async (_doctor, from) => [
         slotAt('SL-Z', new Date(Date.parse(from) + 3_600_000).toISOString(), 'East', ZONE),
@@ -716,10 +734,18 @@ describe('times at more than one hospital, or in another zone (#41)', () => {
     renderBooking({ doctorId: 'DR-1001' });
 
     fireEvent.press(await screen.findByTestId('booking-to-time'));
-    fireEvent.press(await screen.findByTestId('booking-slot-SL-Z'));
+    // As above: the first list is replaced once it has named the zone, so
+    // choose from the one for that zone's day.
+    const day = startOfDayIn(1, ZONE).toISOString();
+    await waitFor(() => {
+      expect(listSlots.mock.calls[listSlots.mock.calls.length - 1]?.[1]).toBe(day);
+      expect(screen.getByTestId('booking-slot-SL-Z')).toBeTruthy();
+    });
+    fireEvent.press(screen.getByTestId('booking-slot-SL-Z'));
     expect(screen.getByTestId('booking-time-zone')).toBeTruthy();
 
     fireEvent.press(screen.getByTestId('booking-to-reason'));
+    fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
     fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Sore throat');
     fireEvent.press(screen.getByTestId('booking-to-confirm'));
     expect(await screen.findByTestId('booking-confirm-zone')).toBeTruthy();
