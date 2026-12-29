@@ -30,6 +30,7 @@ import type { Patient } from '@/features/shared-domain/patient-identity';
 import { useDisclosure } from '@/hooks/useDisclosure';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useSearchBox } from '@/hooks/useSearchBox';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { runExport, type ExportDataset } from '@/utils/export';
 import { pageSlice } from '@/utils/pagination';
@@ -62,20 +63,21 @@ function SelectionBar({
   onExport: () => void;
   onClear: () => void;
 }) {
+  const t = useT();
   return (
     <div
       role="status"
       className="flex flex-wrap items-center justify-between gap-3 rounded-surface border border-border bg-primary-subtle px-4 py-2"
     >
       <p className="text-body-sm font-medium text-primary">
-        {count} patient{count === 1 ? '' : 's'} selected
+        {t('patients.page.selected', { count })}
       </p>
       <div className="flex items-center gap-2">
         <Button variant="ghost" size="sm" leadingIcon={Download} onClick={onExport}>
-          Export selected
+          {t('appointments.page.exportSelected')}
         </Button>
         <Button variant="ghost" size="sm" onClick={onClear}>
-          Clear selection
+          {t('appointments.page.clearSelection')}
         </Button>
       </div>
     </div>
@@ -114,6 +116,7 @@ function patientsDataset(rows: readonly Patient[]): ExportDataset {
 }
 
 export function PatientsPage() {
+  const t = useT();
   const navigate = useNavigate();
   const { toast } = useToast();
   const isMd = useMediaQuery('(min-width: 768px)');
@@ -150,7 +153,7 @@ export function PatientsPage() {
     [sorted, list.page, list.pageSize],
   );
 
-  const activeChips = toActiveFilterChips(list.filters);
+  const activeChips = toActiveFilterChips(list.filters, t);
   const hasSearchOrFilters = list.q !== '' || list.hasActiveFilters;
 
   const clearSearchAndFilters = () => {
@@ -161,15 +164,15 @@ export function PatientsPage() {
   const emptyState = hasSearchOrFilters ? (
     <EmptyState
       icon={SearchX}
-      title="No patients match"
+      title={t('patients.page.noMatchTitle')}
       description={
         list.q !== ''
-          ? `Nothing matches "${list.q}" with the current filters.`
-          : 'Nothing matches the current filters.'
+          ? t('patients.page.noMatchQuery', { query: list.q })
+          : t('patients.page.noMatchFilters')
       }
       action={
         <Button variant="secondary" onClick={clearSearchAndFilters}>
-          Clear search & filters
+          {t('appointments.page.clearSearchAndFilters')}
         </Button>
       }
     />
@@ -177,13 +180,13 @@ export function PatientsPage() {
     <EmptyState
       icon={Users}
       tone="primary"
-      title="No patients yet"
-      description="Patients are assigned to you when they book their first appointment."
+      title={t('patients.page.emptyTitle')}
+      description={t('patients.page.emptyBody')}
     />
   );
 
   const tableError = isError
-    ? { title: "Couldn't load your patients", onRetry: () => void refetch(), error }
+    ? { title: t('patients.page.loadError'), onRetry: () => void refetch(), error }
     : undefined;
 
   const toggleSelect = (id: string) =>
@@ -195,13 +198,16 @@ export function PatientsPage() {
     <PageContainer width="2xl">
       <PageSections>
         <ContentHeader
-          title="Patients"
-          caption="Every patient under your care — search, filter, and act."
+          title={t('nav.patients')}
+          caption={t('patients.page.caption')}
           icon={Users}
           tone="primary"
           breadcrumb={
             <Breadcrumb
-              items={[{ label: 'Overview', href: routes.doctor.overview }, { label: 'Patients' }]}
+              items={[
+                { label: t('nav.overview'), href: routes.doctor.overview },
+                { label: t('nav.patients') },
+              ]}
             />
           }
           actions={
@@ -212,26 +218,31 @@ export function PatientsPage() {
                 // Opens the booking dialog, not just the book (Q-03).
                 onClick={() => navigate(routes.doctor.bookAppointment())}
               >
-                New appointment
+                {t('appointments.page.newAppointment')}
               </Button>
               <Button leadingIcon={UserPlus} onClick={() => navigate(routes.doctor.newPatient)}>
-                Add patient
+                {t('route.addPatient')}
               </Button>
               <Dropdown
                 align="end"
-                menuLabel="More patient actions"
+                menuLabel={t('patients.page.moreActions')}
                 entries={[
                   {
                     id: 'export',
-                    label: 'Export patients (CSV)',
+                    label: t('patients.page.exportCsv'),
                     icon: Download,
                     onSelect: () => {
                       runExport('csv', patientsDataset(sorted));
-                      toast({ variant: 'success', title: 'Patients exported (CSV)' });
+                      toast({
+                        variant: 'success',
+                        title: t('patients.page.exported', { format: 'CSV' }),
+                      });
                     },
                   },
                 ]}
-                trigger={<IconButton icon={EllipsisVertical} aria-label="More patient actions" />}
+                trigger={
+                  <IconButton icon={EllipsisVertical} aria-label={t('patients.page.moreActions')} />
+                }
               />
             </>
           }
@@ -246,8 +257,8 @@ export function PatientsPage() {
             onClearAll={list.clearFilters}
             search={
               <SearchBar
-                label="Search patients"
-                placeholder="Search name, MRN, patient ID, phone…"
+                label={t('patients.page.searchLabel')}
+                placeholder={t('patients.page.searchPlaceholder')}
                 value={searchInput}
                 onValueChange={setSearchInput}
                 resultCount={isPending ? null : filtered.length}
@@ -255,10 +266,10 @@ export function PatientsPage() {
             }
             actions={
               <>
-                <Tooltip content="Refresh list">
+                <Tooltip content={t('patients.page.refresh')}>
                   <IconButton
                     icon={RefreshCw}
-                    aria-label="Refresh patient list"
+                    aria-label={t('patients.page.refreshLabel')}
                     loading={isFetching && !isPending}
                     onClick={() => void refetch()}
                   />
@@ -268,7 +279,7 @@ export function PatientsPage() {
                   onExported={(format) =>
                     toast({
                       variant: 'success',
-                      title: `Patients exported (${format.toUpperCase()})`,
+                      title: t('patients.page.exported', { format: format.toUpperCase() }),
                     })
                   }
                 />
@@ -278,7 +289,9 @@ export function PatientsPage() {
                   onClick={filtersDrawer.open}
                   aria-expanded={filtersDrawer.isOpen}
                 >
-                  Filters{activeChips.length > 0 ? ` (${String(activeChips.length)})` : ''}
+                  {activeChips.length > 0
+                    ? t('appointments.page.filtersCount', { count: activeChips.length })
+                    : t('ui.filters')}
                 </Button>
               </>
             }
@@ -295,7 +308,7 @@ export function PatientsPage() {
                 });
                 toast({
                   variant: 'success',
-                  title: `Exported ${String(selected.length)} patients`,
+                  title: t('patients.page.exportedSelected', { count: selected.length }),
                 });
               }}
               onClear={() => setSelectedIds([])}
@@ -304,7 +317,7 @@ export function PatientsPage() {
 
           {isMd ? (
             <DataTable
-              caption="Patients under your care, with contact, visit, and risk details"
+              caption={t('patients.page.tableCaption')}
               columns={PATIENT_COLUMNS}
               rows={pageRows}
               getRowId={(patient) => patient.id}

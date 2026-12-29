@@ -2,6 +2,7 @@ import { EmptyState } from '@/components/feedback';
 import { Section, Stack } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import { DataTable, type DataTableColumn } from '@/components/ui';
+import { type TranslateFn, useT } from '@/i18n';
 import { dayDiffFromToday, formatDate, formatTime } from '@/utils/dates';
 
 import { APPOINTMENT_STATUS_META, type AppointmentRecord } from '../../model/profile-types';
@@ -12,32 +13,32 @@ import { APPOINTMENT_STATUS_META, type AppointmentRecord } from '../../model/pro
  * this view is read-only history and outlook.
  */
 
-const COLUMNS: ReadonlyArray<DataTableColumn<AppointmentRecord>> = [
+const buildColumns = (t: TranslateFn): ReadonlyArray<DataTableColumn<AppointmentRecord>> => [
   {
     id: 'dateTime',
-    header: 'Date & time',
+    header: t('patients.appointments.dateTime'),
     cell: (appointment) => (
       <span className="whitespace-nowrap tabular-nums">
         {formatDate(appointment.dateTime)} · {formatTime(appointment.dateTime)}
       </span>
     ),
   },
-  { id: 'type', header: 'Type', cell: (appointment) => appointment.type },
+  { id: 'type', header: t('patients.appointments.type'), cell: (appointment) => appointment.type },
   {
     id: 'doctor',
-    header: 'Doctor',
+    header: t('appointmentDetail.doctor'),
     cell: (appointment) => (
       <span className="whitespace-nowrap text-text-secondary">{appointment.doctor}</span>
     ),
   },
   {
     id: 'department',
-    header: 'Department',
+    header: t('appointments.column.department'),
     cell: (appointment) => appointment.department ?? '—',
   },
   {
     id: 'status',
-    header: 'Status',
+    header: t('appointments.column.status'),
     cell: (appointment) => {
       const meta = APPOINTMENT_STATUS_META[appointment.status];
       return <StatusBadge status={meta.kind} label={meta.label} />;
@@ -46,6 +47,8 @@ const COLUMNS: ReadonlyArray<DataTableColumn<AppointmentRecord>> = [
 ];
 
 export function AppointmentsTab({ appointments }: { appointments: readonly AppointmentRecord[] }) {
+  const t = useT();
+  const columns = buildColumns(t);
   const upcoming = appointments.filter(
     (appointment) => dayDiffFromToday(appointment.dateTime) >= 0,
   );
@@ -53,31 +56,39 @@ export function AppointmentsTab({ appointments }: { appointments: readonly Appoi
 
   return (
     <Stack gap={8}>
-      <Section title="Upcoming" headingAs="h3" caption={`${String(upcoming.length)} scheduled`}>
+      <Section
+        title={t('patients.appointments.upcoming')}
+        headingAs="h3"
+        caption={t('patients.appointments.scheduledCount', { count: upcoming.length })}
+      >
         <DataTable
-          caption="Upcoming appointments for this patient"
-          columns={COLUMNS}
+          caption={t('patients.appointments.upcomingCaption')}
+          columns={columns}
           rows={upcoming}
           getRowId={(appointment) => appointment.id}
           emptyState={
             <EmptyState
-              title="Nothing scheduled"
-              description="Upcoming appointments with this patient will appear here."
+              title={t('patients.appointments.nothingTitle')}
+              description={t('patients.appointments.nothingBody')}
               className="py-8"
             />
           }
         />
       </Section>
-      <Section title="Previous" headingAs="h3" caption={`${String(previous.length)} past`}>
+      <Section
+        title={t('patients.appointments.previous')}
+        headingAs="h3"
+        caption={t('patients.appointments.pastCount', { count: previous.length })}
+      >
         <DataTable
-          caption="Previous appointments for this patient"
-          columns={COLUMNS}
+          caption={t('patients.appointments.previousCaption')}
+          columns={columns}
           rows={previous}
           getRowId={(appointment) => appointment.id}
           emptyState={
             <EmptyState
-              title="No past appointments"
-              description="Completed and cancelled visits will appear here."
+              title={t('patients.appointments.noPastTitle')}
+              description={t('patients.appointments.noPastBody')}
               className="py-8"
             />
           }

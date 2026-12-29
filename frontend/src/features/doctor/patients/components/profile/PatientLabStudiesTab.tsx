@@ -57,19 +57,17 @@ function StudyRow({ study }: { study: PatientLabStudy }) {
         </p>
         <p className="text-caption text-text-tertiary tabular-nums">
           {formatDate(study.date)}
-          {released
-            ? ` · ${String(study.resultCount)} analyte${study.resultCount === 1 ? '' : 's'}`
-            : ''}
+          {released ? ` · ${t('patients.labs.analytes', { count: study.resultCount })}` : ''}
         </p>
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2">
         {study.hasCriticalResult ? (
-          <StatusBadge status="critical" label="Critical" />
+          <StatusBadge status="critical" label={t('rx.severity.critical')} />
         ) : study.abnormalCount > 0 ? (
           <StatusBadge
             status="expiring"
-            label={`${String(study.abnormalCount)} abnormal`}
+            label={t('patients.labs.abnormal', { count: study.abnormalCount })}
           />
         ) : null}
 
@@ -81,9 +79,9 @@ function StudyRow({ study }: { study: PatientLabStudy }) {
          */}
         {released ? (
           study.reviewed ? (
-            <Badge variant="success">Reviewed</Badge>
+            <Badge variant="success">{t('patients.labs.reviewed')}</Badge>
           ) : (
-            <Badge variant="warning">Awaiting review</Badge>
+            <Badge variant="warning">{t('patients.labs.awaitingReview')}</Badge>
           )
         ) : (
           <StatusBadge status={status.kind} label={t(status.labelKey)} />
@@ -93,7 +91,7 @@ function StudyRow({ study }: { study: PatientLabStudy }) {
           to={`${routes.doctor.labs}/${study.labId}`}
           className="text-body-sm font-medium text-primary underline-offset-2 hover:underline focus-visible:underline"
         >
-          Open result
+          {t('patients.labs.open')}
         </Link>
       </div>
     </li>
@@ -101,6 +99,7 @@ function StudyRow({ study }: { study: PatientLabStudy }) {
 }
 
 export function PatientLabStudiesTab({ patientId }: PatientLabStudiesTabProps) {
+  const t = useT();
   const { data, isPending, isError, refetch } = usePatientLabStudiesQuery(patientId);
 
   if (isPending) {
@@ -115,8 +114,8 @@ export function PatientLabStudiesTab({ patientId }: PatientLabStudiesTabProps) {
   if (isError) {
     return (
       <ErrorState
-        title="Lab results could not be loaded"
-        description="The laboratory record for this patient is unavailable."
+        title={t('patients.labs.errorTitle')}
+        description={t('patients.labs.errorBody')}
         onRetry={() => void refetch()}
       />
     );
@@ -128,8 +127,8 @@ export function PatientLabStudiesTab({ patientId }: PatientLabStudiesTabProps) {
     return (
       <EmptyState
         icon={FlaskConical}
-        title="No lab work on record"
-        description="Nothing has been ordered for this patient yet."
+        title={t('patients.labs.emptyTitle')}
+        description={t('patients.labs.emptyBody')}
       />
     );
   }
@@ -138,7 +137,7 @@ export function PatientLabStudiesTab({ patientId }: PatientLabStudiesTabProps) {
     <Grid columns={{ base: 1, md: 2 }} gap={4}>
       {data.truncated ? (
         <p className="text-body-sm text-text-secondary md:col-span-2">
-          Showing the most recent studies only — older ones are on the Labs screen.
+          {t('patients.labs.truncated')}
         </p>
       ) : null}
       {groups.map((group) => (
@@ -146,7 +145,7 @@ export function PatientLabStudiesTab({ patientId }: PatientLabStudiesTabProps) {
           key={group.id}
           padding="compact"
           title={group.label}
-          subtitle={`${String(group.studies.length)} stud${group.studies.length === 1 ? 'y' : 'ies'}`}
+          subtitle={t('patients.studies.count', { count: group.studies.length })}
         >
           <ul className="flex flex-col divide-y divide-border">
             {group.studies.map((study) => (

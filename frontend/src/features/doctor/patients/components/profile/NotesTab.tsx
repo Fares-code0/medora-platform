@@ -4,7 +4,8 @@ import { EmptyState } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import { Avatar, Button } from '@/components/ui';
-import { formatDate, formatTime, relativeDayLabel } from '@/utils/dates';
+import { useT } from '@/i18n';
+import { formatDate, formatTime, localizedRelativeDayLabel } from '@/utils/dates';
 
 import { canActOnNote } from '../../model/profile-service';
 import type { ClinicalNote } from '../../model/profile-types';
@@ -35,19 +36,20 @@ export function NotesTab({
   onEdit?: ((note: ClinicalNote) => void) | undefined;
   onSign?: ((note: ClinicalNote) => void) | undefined;
 }) {
+  const t = useT();
   return (
     <Stack gap={4}>
       {onAdd !== undefined ? (
         <div className="flex justify-end">
           <Button variant="secondary" size="sm" leadingIcon={Plus} onClick={onAdd}>
-            Write note
+            {t('patients.notes.write')}
           </Button>
         </div>
       ) : null}
       {notes.length === 0 ? (
         <EmptyState
-          title="No clinical notes yet"
-          description="Notes written for this patient will appear here with author and signature state."
+          title={t('patients.notes.emptyTitle')}
+          description={t('patients.notes.emptyBody')}
         />
       ) : (
         <ol className="flex flex-col divide-y divide-border">
@@ -61,12 +63,12 @@ export function NotesTab({
                     <p className="text-body-sm font-semibold text-text-primary">{note.title}</p>
                     <StatusBadge
                       status={note.signed ? 'completed' : 'pending'}
-                      label={note.signed ? 'Signed' : 'Unsigned'}
+                      label={t(note.signed ? 'patients.notes.signed' : 'patients.notes.unsigned')}
                     />
                   </div>
                   <p className="mt-0.5 text-caption text-text-tertiary tabular-nums">
                     {note.author} · {formatDate(note.authoredAt)} {formatTime(note.authoredAt)} ·{' '}
-                    {relativeDayLabel(note.authoredAt)}
+                    {localizedRelativeDayLabel(note.authoredAt)}
                   </p>
                   <p className="mt-2 whitespace-pre-line text-body-sm leading-relaxed text-text-secondary">
                     {note.body}
@@ -78,10 +80,10 @@ export function NotesTab({
                           variant="ghost"
                           size="sm"
                           leadingIcon={FilePenLine}
-                          aria-label={`Edit note: ${note.title}`}
+                          aria-label={t('patients.notes.editNamed', { title: note.title })}
                           onClick={() => onEdit(note)}
                         >
-                          Edit
+                          {t('ui.edit')}
                         </Button>
                       ) : null}
                       {onSign !== undefined ? (
@@ -89,10 +91,10 @@ export function NotesTab({
                           variant="secondary"
                           size="sm"
                           leadingIcon={PenLine}
-                          aria-label={`Sign note: ${note.title}`}
+                          aria-label={t('patients.notes.signNamed', { title: note.title })}
                           onClick={() => onSign(note)}
                         >
-                          Sign
+                          {t('patients.notes.sign')}
                         </Button>
                       ) : null}
                     </div>

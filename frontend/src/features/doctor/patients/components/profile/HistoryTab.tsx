@@ -3,7 +3,8 @@ import { Plus, Trash2 } from 'lucide-react';
 import { EmptyState } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Badge, Button, IconButton } from '@/components/ui';
-import { formatDate, relativeDayLabel } from '@/utils/dates';
+import { useT } from '@/i18n';
+import { formatDate, localizedRelativeDayLabel } from '@/utils/dates';
 
 import { HISTORY_KIND_META, type MedicalHistoryEvent } from '../../model/profile-types';
 
@@ -26,19 +27,20 @@ export function HistoryTab({
   /** Opens the removal dialog for one event; the per-event button is absent without it. */
   onRemove?: ((event: MedicalHistoryEvent) => void) | undefined;
 }) {
+  const t = useT();
   return (
     <Stack gap={4}>
       {onAdd !== undefined ? (
         <div className="flex justify-end">
           <Button variant="secondary" size="sm" leadingIcon={Plus} onClick={onAdd}>
-            Add event
+            {t('patients.history.add')}
           </Button>
         </div>
       ) : null}
       {events.length === 0 ? (
         <EmptyState
-          title="No medical history recorded"
-          description="Diagnoses, surgeries, and vaccinations will appear here as they are documented."
+          title={t('patients.history.emptyTitle')}
+          description={t('patients.history.emptyBody')}
         />
       ) : (
         <Timeline events={events} onRemove={onRemove} />
@@ -54,6 +56,7 @@ function Timeline({
   events: readonly MedicalHistoryEvent[];
   onRemove: ((event: MedicalHistoryEvent) => void) | undefined;
 }) {
+  const t = useT();
   return (
     <ol className="relative flex flex-col gap-6 border-s border-border ps-6">
       {events.map((event) => {
@@ -70,19 +73,19 @@ function Timeline({
             <div className="flex items-start gap-2">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                 <p className="text-body-sm font-semibold text-text-primary">{event.title}</p>
-                <Badge variant="neutral">{meta.label}</Badge>
+                <Badge variant="neutral">{t(meta.labelKey)}</Badge>
               </div>
               {onRemove === undefined ? null : (
                 <IconButton
                   icon={Trash2}
                   size="sm"
-                  aria-label={`Remove history event: ${event.title}`}
+                  aria-label={t('patients.history.removeNamed', { title: event.title })}
                   onClick={() => onRemove(event)}
                 />
               )}
             </div>
             <p className="mt-0.5 text-caption text-text-tertiary tabular-nums">
-              {formatDate(event.date)} · {relativeDayLabel(event.date)}
+              {formatDate(event.date)} · {localizedRelativeDayLabel(event.date)}
               {event.facility ? ` · ${event.facility}` : ''}
             </p>
             {event.detail === '' ? null : (

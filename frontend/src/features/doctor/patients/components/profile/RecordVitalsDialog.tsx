@@ -5,6 +5,7 @@ import { useToast } from '@/app/providers';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Input, Modal } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import { useRecordVitalsMutation } from '../../api/usePatientProfileQuery';
 import {
@@ -45,12 +46,13 @@ export function RecordVitalsDialog({
   patientName,
   onClose,
 }: RecordVitalsDialogProps) {
+  const t = useT();
   const { toast } = useToast();
   const record = useRecordVitalsMutation(patientId);
   const [draft, setDraft] = useState<VitalsDraft>(EMPTY_VITALS);
   const [showIssues, setShowIssues] = useState(false);
 
-  const issues = vitalsIssues(draft);
+  const issues = vitalsIssues(draft, t);
 
   const close = () => {
     setDraft(EMPTY_VITALS);
@@ -66,7 +68,7 @@ export function RecordVitalsDialog({
     record.mutate(input, {
       onSuccess: () => {
         close();
-        toast({ variant: 'success', title: 'Vital signs recorded' });
+        toast({ variant: 'success', title: t('patients.vitalsDialog.recorded') });
       },
     });
   };
@@ -83,7 +85,7 @@ export function RecordVitalsDialog({
         min={limit.min}
         max={limit.max}
         required
-        label={`${limit.label} (${limit.unit})`}
+        label={t('patients.vitalsDialog.field', { label: t(limit.labelKey), unit: limit.unit })}
         value={value === null || Number.isNaN(value) ? '' : String(value)}
         onChange={(event) => setDraft({ ...draft, [key]: parse(event.target.value) })}
         error={showIssues ? issues[key] : undefined}
@@ -96,16 +98,16 @@ export function RecordVitalsDialog({
       open={open}
       onClose={close}
       size="md"
-      title="Record vital signs"
-      description={`For ${patientName}. All readings are required; BMI is calculated from height and weight.`}
+      title={t('patients.vitalsDialog.title')}
+      description={t('patients.vitalsDialog.description', { name: patientName })}
       dismissible={!record.isPending}
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={record.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={submit} loading={record.isPending}>
-            Record vitals
+            {t('patients.overview.recordVitals')}
           </Button>
         </>
       }
@@ -120,8 +122,11 @@ export function RecordVitalsDialog({
         <Stack gap={4}>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{VITALS_FIELDS.map(field)}</div>
           {record.isError ? (
-            <Alert variant="error" title={failureTitle(record.error, 'The reading was not recorded')}>
-              {writeFailure(record.error, 'Nothing was saved. Please try again.')}
+            <Alert
+              variant="error"
+              title={failureTitle(record.error, t('patients.vitalsDialog.failed'))}
+            >
+              {writeFailure(record.error, t('patients.error.nothingSaved'))}
             </Alert>
           ) : null}
         </Stack>

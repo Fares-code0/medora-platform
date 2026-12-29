@@ -4,6 +4,7 @@ import { Alert, EmptyState } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import { Button, DataTable, type DataTableColumn } from '@/components/ui';
+import { type TranslateFn, useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import { ALLERGY_SEVERITY_META, type AllergyRecord } from '../../model/profile-types';
@@ -14,30 +15,30 @@ import { ALLERGY_SEVERITY_META, type AllergyRecord } from '../../model/profile-t
  * header strip, severe allergies are visible from every tab (UX 1.5).
  */
 
-const COLUMNS: ReadonlyArray<DataTableColumn<AllergyRecord>> = [
+const buildColumns = (t: TranslateFn): ReadonlyArray<DataTableColumn<AllergyRecord>> => [
   {
     id: 'allergen',
-    header: 'Allergy',
+    header: t('patients.allergies.allergy'),
     cell: (allergy) => <span className="font-medium">{allergy.allergen}</span>,
   },
   {
     id: 'severity',
-    header: 'Severity',
+    header: t('patients.allergies.severity'),
     cell: (allergy) => {
       const meta = ALLERGY_SEVERITY_META[allergy.severity];
-      return <StatusBadge status={meta.kind} label={meta.label} />;
+      return <StatusBadge status={meta.kind} label={t(meta.labelKey)} />;
     },
   },
-  { id: 'reaction', header: 'Reaction', cell: (allergy) => allergy.reaction },
+  { id: 'reaction', header: t('patients.allergies.reaction'), cell: (allergy) => allergy.reaction },
   {
     id: 'notes',
-    header: 'Notes',
+    header: t('patients.tab.notes'),
     cell: (allergy) =>
       allergy.notes === null ? <span className="text-text-tertiary">—</span> : allergy.notes,
   },
   {
     id: 'recorded',
-    header: 'Recorded',
+    header: t('patients.allergies.recorded'),
     cell: (allergy) => (
       <span className="whitespace-nowrap tabular-nums">{formatDate(allergy.recordedAt)}</span>
     ),
@@ -51,6 +52,7 @@ export interface AllergiesTabProps {
 }
 
 export function AllergiesTab({ allergies, onRecord }: AllergiesTabProps) {
+  const t = useT();
   const severe = allergies.filter((allergy) => allergy.severity === 'severe');
 
   return (
@@ -58,7 +60,7 @@ export function AllergiesTab({ allergies, onRecord }: AllergiesTabProps) {
       {onRecord !== undefined ? (
         <div className="flex justify-end">
           <Button variant="secondary" size="sm" leadingIcon={Plus} onClick={onRecord}>
-            Record allergy
+            {t('patients.allergies.record')}
           </Button>
         </div>
       ) : null}
@@ -66,20 +68,22 @@ export function AllergiesTab({ allergies, onRecord }: AllergiesTabProps) {
         <Alert
           variant="error"
           critical
-          title={`Severe: ${severe.map((allergy) => allergy.allergen).join(', ')}`}
+          title={t('patients.allergies.severeTitle', {
+            list: severe.map((allergy) => allergy.allergen).join(t('patients.listSeparator')),
+          })}
         >
-          Verify against every prescription and procedure. This alert cannot be dismissed.
+          {t('patients.allergies.severeBody')}
         </Alert>
       ) : null}
       <DataTable
-        caption="Documented allergies with severity, reaction, and notes"
-        columns={COLUMNS}
+        caption={t('patients.allergies.tableCaption')}
+        columns={buildColumns(t)}
         rows={allergies}
         getRowId={(allergy) => allergy.id}
         emptyState={
           <EmptyState
-            title="No known allergies"
-            description="Documented allergies and reactions will appear here."
+            title={t('patients.allergies.emptyTitle')}
+            description={t('patients.allergies.emptyBody')}
           />
         }
       />

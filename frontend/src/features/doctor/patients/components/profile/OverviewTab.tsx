@@ -6,7 +6,8 @@ import { Alert } from '@/components/feedback';
 import { Grid, Stack } from '@/components/layout';
 import { StatusBadge, Fact, FactGrid } from '@/components/patterns';
 import { Badge, Button, Card } from '@/components/ui';
-import { formatDate, formatTime, relativeDayLabel } from '@/utils/dates';
+import { useT } from '@/i18n';
+import { formatDate, formatTime, localizedRelativeDayLabel } from '@/utils/dates';
 
 import {
   APPOINTMENT_STATUS_META,
@@ -57,11 +58,12 @@ export function OverviewTab({
   /** Opens the resolve-alert confirmation; the action is absent without it. */
   onResolveAlert?: ((alert: ClinicalAlert) => void) | undefined;
 }) {
+  const t = useT();
   const { patient, profile } = bundle;
   const recordVitals =
     onRecordVitals === undefined ? undefined : (
       <Button variant="ghost" size="sm" leadingIcon={Activity} onClick={onRecordVitals}>
-        Record vitals
+        {t('patients.overview.recordVitals')}
       </Button>
     );
   const recentVisits = profile.appointments
@@ -71,13 +73,10 @@ export function OverviewTab({
   return (
     <Stack gap={4}>
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-caption text-text-secondary">
-          This hospital&apos;s record of the patient: what this hospital has recorded, not their
-          history at other providers.
-        </p>
+        <p className="text-caption text-text-secondary">{t('patients.overview.provenance')}</p>
         {onRaiseAlert !== undefined ? (
           <Button variant="secondary" size="sm" leadingIcon={BellPlus} onClick={onRaiseAlert}>
-            Raise alert
+            {t('patients.overview.raiseAlert')}
           </Button>
         ) : null}
       </div>
@@ -93,10 +92,10 @@ export function OverviewTab({
                 variant="ghost"
                 size="sm"
                 // Several banners can share the page; the name says which one.
-                aria-label={`Resolve alert: ${alert.message}`}
+                aria-label={t('patients.overview.resolveNamed', { message: alert.message })}
                 onClick={() => onResolveAlert(alert)}
               >
-                Resolve
+                {t('patients.overview.resolve')}
               </Button>
             )
           }
@@ -104,46 +103,48 @@ export function OverviewTab({
       ))}
 
       {profile.summary === '' ? null : (
-        <Card padding="compact" title="Patient summary">
+        <Card padding="compact" title={t('patients.overview.summary')}>
           <p className="text-body-sm leading-relaxed text-text-secondary">{profile.summary}</p>
         </Card>
       )}
 
       <Grid columns={{ base: 1, md: 2 }} gap={4}>
         {profile.vitals === null ? (
-          <Card padding="compact" title="Vital signs" headerAction={recordVitals}>
-            <p className="text-body-sm text-text-secondary">No vital signs recorded yet.</p>
+          <Card padding="compact" title={t('patients.overview.vitals')} headerAction={recordVitals}>
+            <p className="text-body-sm text-text-secondary">{t('patients.overview.noVitals')}</p>
           </Card>
         ) : (
           <Card
             padding="compact"
-            title="Vital signs"
-            subtitle={`Recorded ${formatDate(profile.vitals.recordedAt)}`}
+            title={t('patients.overview.vitals')}
+            subtitle={t('patients.overview.recordedOn', {
+              date: formatDate(profile.vitals.recordedAt),
+            })}
             headerAction={recordVitals}
           >
             <FactGrid>
-              <Fact label="Blood pressure">
+              <Fact label={t('patients.vitals.bloodPressure')}>
                 <VitalValue>{profile.vitals.bloodPressure}</VitalValue>
               </Fact>
-              <Fact label="Heart rate">
+              <Fact label={t('patients.vitals.heartRate')}>
                 <VitalValue>{profile.vitals.heartRateBpm} bpm</VitalValue>
               </Fact>
-              <Fact label="Temperature">
+              <Fact label={t('patients.vitals.temperature')}>
                 <VitalValue>{profile.vitals.temperatureC} °C</VitalValue>
               </Fact>
-              <Fact label="Respiratory rate">
+              <Fact label={t('patients.vitals.respiratoryRate')}>
                 <VitalValue>{profile.vitals.respiratoryRate} /min</VitalValue>
               </Fact>
-              <Fact label="SpO₂">
+              <Fact label={t('patients.vitals.spo2')}>
                 <VitalValue>{profile.vitals.oxygenSaturation}%</VitalValue>
               </Fact>
-              <Fact label="BMI">
+              <Fact label={t('patients.vitals.bmi')}>
                 <VitalValue>{profile.vitals.bmi ?? '—'}</VitalValue>
               </Fact>
-              <Fact label="Weight">
+              <Fact label={t('patients.vitals.weight')}>
                 <VitalValue>{profile.vitals.weightKg} kg</VitalValue>
               </Fact>
-              <Fact label="Height">
+              <Fact label={t('patients.vitals.height')}>
                 <VitalValue>{profile.vitals.heightCm} cm</VitalValue>
               </Fact>
             </FactGrid>
@@ -152,11 +153,13 @@ export function OverviewTab({
 
         <Card
           padding="compact"
-          title="Chronic diseases"
-          subtitle={`${String(patient.chronicConditions.length)} documented`}
+          title={t('patients.overview.chronic')}
+          subtitle={t('patients.overview.chronicCount', {
+            count: patient.chronicConditions.length,
+          })}
         >
           {patient.chronicConditions.length === 0 ? (
-            <p className="text-body-sm text-text-secondary">No documented chronic conditions.</p>
+            <p className="text-body-sm text-text-secondary">{t('patients.overview.noChronic')}</p>
           ) : (
             <div className="flex flex-wrap gap-2">
               {patient.chronicConditions.map((condition) => (
@@ -180,11 +183,11 @@ export function OverviewTab({
 
         <Card
           padding="compact"
-          title="Recent visits"
-          subtitle={recentVisits.length === 0 ? undefined : 'Latest completed appointments'}
+          title={t('patients.overview.recentVisits')}
+          subtitle={recentVisits.length === 0 ? undefined : t('patients.overview.recentVisitsHint')}
         >
           {recentVisits.length === 0 ? (
-            <p className="text-body-sm text-text-secondary">No completed visits yet.</p>
+            <p className="text-body-sm text-text-secondary">{t('patients.overview.noVisits')}</p>
           ) : (
             <ul className="flex flex-col divide-y divide-border">
               {recentVisits.map((visit) => {
@@ -200,7 +203,7 @@ export function OverviewTab({
                       </p>
                       <p className="text-caption text-text-tertiary">
                         {formatDate(visit.dateTime)} {formatTime(visit.dateTime)} ·{' '}
-                        {relativeDayLabel(visit.dateTime)}
+                        {localizedRelativeDayLabel(visit.dateTime)}
                       </p>
                     </div>
                     <StatusBadge status={meta.kind} label={meta.label} />

@@ -4,6 +4,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Stack } from '@/components/layout';
+import { useT } from '@/i18n';
 
 /**
  * One lazily loaded profile tab (FE-10.2): a skeleton while its record is
@@ -16,13 +17,18 @@ export function ProfileTabPanel<T>({
   children,
 }: {
   query: UseQueryResult<T>;
-  /** What the tab holds, for the error message: "medical history". */
+  /** What the tab holds, translated, for the error message: "medical history". */
   label: string;
   children: (data: T) => ReactNode;
 }) {
+  const t = useT();
   if (query.isPending) {
     return (
-      <Stack gap={3} aria-busy="true" aria-label={`Loading ${label}`}>
+      <Stack
+        gap={3}
+        aria-busy="true"
+        aria-label={t('patients.profile.loadingNamed', { name: label })}
+      >
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-10 w-2/3" />
@@ -32,7 +38,7 @@ export function ProfileTabPanel<T>({
   if (query.isError) {
     return (
       <ErrorState
-        title={`Couldn't load ${label}`}
+        title={t('ui.loadErrorNamed', { name: label })}
         error={query.error}
         onRetry={() => void query.refetch()}
       />
