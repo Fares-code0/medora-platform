@@ -188,6 +188,7 @@ export class PrescriptionService {
       );
     }
     assertListedFrequency(input.frequency, medication.frequencies);
+    assertDoseIsStrength(input.dosage, input.strength);
 
     // `authoring.ts:213`, verbatim and rank-1: a controlled medication
     // cannot carry refills. Enforced here rather than in the schema
@@ -904,6 +905,23 @@ function assertListedFrequency(frequency: string, listed: readonly string[]): vo
       ],
     },
     'Unknown frequency',
+  );
+}
+
+/**
+ * The dose is the strength that was chosen: what the web form always sends
+ * (`http-prescription-service.ts`), and until #483 any text here was signed.
+ * It says nothing about whether the dose is safe; see `NOT_CHECKED`.
+ *
+ * Only for a prescription being written (owner decision 2026-12-28): one that
+ * exists already is signed and renewed as before, whatever its dose says.
+ * `prisma/ops/prescription-text-inventory.sql` counts those, per hospital.
+ */
+function assertDoseIsStrength(dosage: string, strength: string): void {
+  if (dosage === strength) return;
+  throw AppException.validation(
+    { dosage: [`The dose must be the chosen strength: ${strength}.`] },
+    'Unknown dose',
   );
 }
 
