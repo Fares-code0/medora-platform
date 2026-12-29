@@ -1,7 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
 
 import { useCan } from '@/app/providers';
-import { useT } from '@/i18n';
+import { isolateLtr, useIsRtl, useT } from '@/i18n';
 import type { ShellSearchResult, ShellSearchValue } from '@/layouts';
 import { doctorNavigation } from '@/layouts';
 import { routes } from '@/routes';
@@ -241,6 +241,7 @@ export function searchIndex(
 export function useDoctorSearchIndex(): ShellSearchValue {
   const can = useCan();
   const t = useT();
+  const rtl = useIsRtl();
   /*
    * Nothing is fetched until the field is engaged (D-26, ported from #63).
    * Five datasets behind mock latency on every doctor page load is five
@@ -264,6 +265,9 @@ export function useDoctorSearchIndex(): ShellSearchValue {
       entries.push({ result, domain, terms: terms.map((term) => term.toLowerCase()) });
     };
 
+    // A reference or dose keeps its left-to-right order inside an Arabic hint.
+    const run = (value: string) => (rtl ? isolateLtr(value) : value);
+
     // Order is the tie-break when two entries match equally well: a patient
     // outranks their own appointments, which outrank their records.
     for (const patient of patients.data ?? []) {
@@ -272,7 +276,7 @@ export function useDoctorSearchIndex(): ShellSearchValue {
         {
           id: `patient-${patient.id}`,
           label: patient.name,
-          hint: `Patient · MRN ${patient.mrn}`,
+          hint: t('doctorSearch.patient', { mrn: run(patient.mrn) }),
           path: routes.doctor.patient(patient.id),
         },
         [patient.name, patient.mrn, patient.id],
@@ -285,7 +289,9 @@ export function useDoctorSearchIndex(): ShellSearchValue {
         {
           id: `appointment-${appointment.id}`,
           label: `${appointment.patient.name} — ${appointment.visitType}`,
-          hint: `Appointment · ${formatDateIn(appointment.dateTime, appointment.timeZone ?? null)}`,
+          hint: t('doctorSearch.appointment', {
+            date: formatDateIn(appointment.dateTime, appointment.timeZone ?? null),
+          }),
           path: routes.doctor.appointment(appointment.id),
         },
         [
@@ -304,7 +310,7 @@ export function useDoctorSearchIndex(): ShellSearchValue {
         {
           id: `record-${record.id}`,
           label: `${record.patient.name} — ${record.visitType}`,
-          hint: `Record · ${formatDate(record.visitDate)}`,
+          hint: t('doctorSearch.record', { date: formatDate(record.visitDate) }),
           path: routes.doctor.medicalRecord(record.id),
         },
         [
@@ -323,7 +329,7 @@ export function useDoctorSearchIndex(): ShellSearchValue {
         {
           id: `lab-${lab.id}`,
           label: `${lab.patient.name} — ${lab.testName}`,
-          hint: `Lab · ${lab.testCode}`,
+          hint: t('doctorSearch.lab', { code: run(lab.testCode) }),
           path: routes.doctor.labReport(lab.id),
         },
         [lab.patient.name, lab.patient.mrn, lab.testName, lab.testCode, lab.id],
@@ -336,7 +342,7 @@ export function useDoctorSearchIndex(): ShellSearchValue {
         {
           id: `prescription-${prescription.id}`,
           label: `${prescription.patient.name} — ${prescription.medication.name}`,
-          hint: `Prescription · ${prescription.dosage}`,
+          hint: t('doctorSearch.prescription', { dosage: run(prescription.dosage) }),
           path: routes.doctor.prescription(prescription.id),
         },
         [
@@ -360,7 +366,9 @@ export function useDoctorSearchIndex(): ShellSearchValue {
             id: `nav-${item.id}`,
             label: t(item.labelKey),
             hint:
-              section.labelKey === undefined ? 'Go to' : `Go to · ${t(section.labelKey)}`,
+              section.labelKey === undefined
+                ? t('doctorSearch.goTo')
+                : t('doctorSearch.goToSection', { section: t(section.labelKey) }),
             path: item.path,
           },
           [t(item.labelKey)],
@@ -384,7 +392,7 @@ export function useDoctorSearchIndex(): ShellSearchValue {
     }
 
     return entries;
-  }, [patients.data, appointments.data, records.data, labs.data, prescriptions.data, can, t]);
+  }, [patients.data, appointments.data, records.data, labs.data, prescriptions.data, can, t, rtl]);
 
   const search = useCallback(
     (term: string): readonly ShellSearchResult[] => searchIndex(index, term),

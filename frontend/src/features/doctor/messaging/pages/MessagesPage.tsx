@@ -30,7 +30,7 @@ import { FolderRail } from '../components/FolderRail';
 import { StaleNotice } from '../components/StaleNotice';
 import { useStartNewMessage } from '../hooks/useStartNewMessage';
 import {
-  FOLDER_LABELS,
+  FOLDER_LABEL_KEYS,
   MESSAGING_FOLDERS,
   filterConversations,
   indexContacts,
@@ -214,11 +214,11 @@ export function MessagesPage() {
       <EmptyState
         icon={MessagesSquare}
         tone="primary"
-        title="Conversation not found"
+        title={t('messaging.page.notFound')}
         description={t('messaging.thread.unavailableBody')}
         action={
           <Button variant="secondary" size="sm" onClick={backToList}>
-            Back to inbox
+            {t('messaging.page.backToInbox')}
           </Button>
         }
       />
@@ -226,11 +226,11 @@ export function MessagesPage() {
       <EmptyState
         icon={MessagesSquare}
         tone="primary"
-        title="Select a conversation"
-        description="Pick a thread from the list, or start a new message to a colleague or patient."
+        title={t('notifications.chat.empty.title')}
+        description={t('messaging.page.selectBody')}
         action={
           <Button size="sm" onClick={startNewMessage}>
-            New message
+            {t('route.newMessage')}
           </Button>
         }
       />
@@ -256,7 +256,7 @@ export function MessagesPage() {
   ) {
     return (
       <div className="mx-auto max-w-container-2xl px-3 py-3 md:px-4">
-        <h1 className={cn('mb-2', PHONE_PAGE_TITLE_CLASS)}>Messages</h1>
+        <h1 className={cn('mb-2', PHONE_PAGE_TITLE_CLASS)}>{t('nav.messages')}</h1>
         {forbidden ? (
           <ErrorState
             title={t('messaging.list.forbidden')}
@@ -264,7 +264,7 @@ export function MessagesPage() {
           />
         ) : (
           <ErrorState
-            title="Couldn't load your conversations"
+            title={t('messaging.list.loadError')}
             {...(offlineBeforeLoad ? { description: t('messaging.stale.offlineEmpty') } : {})}
             error={conversationsQuery.error}
             onRetry={() => void conversationsQuery.refetch()}
@@ -289,7 +289,9 @@ export function MessagesPage() {
        * spending the vertical space the three-pane layout does not have.
        */}
       <div className="flex h-[calc(100dvh-172px)] flex-col gap-2 md:h-[calc(100dvh-96px)]">
-        <h1 className={showListOnMobile ? PHONE_PAGE_TITLE_CLASS : 'sr-only'}>Messages</h1>
+        <h1 className={showListOnMobile ? PHONE_PAGE_TITLE_CLASS : 'sr-only'}>
+          {t('nav.messages')}
+        </h1>
         <div
           className={cn(
             // One shrinkable column below lg: an implicit `auto` track grows to
@@ -332,7 +334,7 @@ export function MessagesPage() {
                       : 'text-text-secondary hover:bg-surface-sunken',
                   )}
                 >
-                  {FOLDER_LABELS[entry]}
+                  {t(FOLDER_LABEL_KEYS[entry])}
                   {counts[entry] > 0 ? ` (${String(counts[entry])})` : ''}
                 </button>
               ))}
@@ -342,7 +344,7 @@ export function MessagesPage() {
                 className="ms-auto shrink-0"
                 onClick={startNewMessage}
               >
-                New
+                {t('messaging.page.new')}
               </Button>
             </div>
 

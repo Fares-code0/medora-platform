@@ -8,10 +8,11 @@ import {
   MOCK_APPOINTMENTS_TREND,
   MOCK_KPIS,
   MOCK_NOTIFICATIONS,
-  MOCK_SATISFACTION,
+  MOCK_RATINGS,
   MOCK_SCHEDULE,
   MOCK_STATISTICS,
 } from '../model/mock-data';
+import { satisfactionSlices } from '../model/pulse';
 
 /** The Overview over its seeded figures — every section present. */
 
@@ -58,7 +59,8 @@ export const mockDashboardService: DashboardService = {
       alerts: MOCK_NOTIFICATIONS,
       statistics: MOCK_STATISTICS,
       trend: MOCK_APPOINTMENTS_TREND,
-      satisfaction: MOCK_SATISFACTION,
+      // Labelled per call, so the stars follow the active language.
+      satisfaction: satisfactionSlices(MOCK_RATINGS),
       activity: MOCK_ACTIVITY,
       failedSections: [],
     };
