@@ -1,3 +1,5 @@
+import { formatLocale, translate } from '@/i18n';
+
 import {
   CurrentPasswordError,
   VerificationSubmitError,
@@ -294,11 +296,15 @@ async function submitVerificationDocument(
   await delay(420);
   if (!VERIFICATION_TYPES.includes(file.type)) {
     throw new VerificationSubmitError(
-      `${file.type === '' ? 'This file type' : file.type} is not accepted for verification_document`,
+      file.type === ''
+        ? translate(formatLocale(), 'settings.verification.error.typeUnknown')
+        : translate(formatLocale(), 'settings.verification.error.typeRefused', { type: file.type }),
     );
   }
   if (file.size > VERIFICATION_MAX_BYTES) {
-    throw new VerificationSubmitError('The file is larger than 10 MB.');
+    throw new VerificationSubmitError(
+      translate(formatLocale(), 'settings.verification.error.over10mb'),
+    );
   }
   const document: VerificationDocument = {
     id: localId('vdoc'),
