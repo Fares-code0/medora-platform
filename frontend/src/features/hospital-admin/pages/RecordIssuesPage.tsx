@@ -125,7 +125,9 @@ function RecordIssueQueue() {
       rowHeader: true,
       cell: ({ record, patientId }) => (
         <div className="min-w-0">
-          <bdi className="block font-medium text-text-primary">{record.id}</bdi>
+          <span className="block font-medium text-text-primary">
+            <bdi>{record.id}</bdi>
+          </span>
           <span className="block text-caption font-normal text-text-secondary">
             {t('hospitalAdmin.recordIssues.visit', { date: formatDate(record.visitDate) })}
           </span>
@@ -277,7 +279,11 @@ function Stamp({ at, by }: { at: string; by: string | null }) {
   return (
     <div className="text-caption text-text-secondary">
       <span className="block">{formatDateTime(at)}</span>
-      {by === null ? null : <bdi className="block">{by}</bdi>}
+      {by === null ? null : (
+        <span className="block">
+          <bdi>{by}</bdi>
+        </span>
+      )}
     </div>
   );
 }
