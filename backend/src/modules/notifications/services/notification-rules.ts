@@ -56,6 +56,17 @@ export interface NotificationRule {
   readonly priority: NotificationPriority;
   readonly kind: NotificationKind;
   readonly audiences: readonly Audience[];
+  /**
+   * Delivered although the recipient switched its category off (owner
+   * decision 2026-12-28, #480). Only for a notice whose silence can harm a
+   * patient; each one is an owner decision, and `notification-rules.spec.ts`
+   * pins the list.
+   *
+   * Never on `lab_order.critical_released`: the patient would get it while the
+   * identical `lab_order.completed` stays silent, and so learn that a result
+   * is critical, which that pair exists to hide.
+   */
+  readonly safetyCritical?: true;
   readonly title: string;
   /** Why this rule exists, and where it is written down. */
   readonly source: string;
@@ -98,6 +109,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
     priority: CRITICAL,
     kind: ALERT,
     audiences: ['doctor'],
+    safetyCritical: true,
     title: 'Critical lab result released',
     source: 'API §8.7 (alert) + UX 2.9 (pinned until acted on)',
   },

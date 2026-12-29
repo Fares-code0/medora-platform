@@ -1841,7 +1841,7 @@ export const en = {
   'notifications.prefs.loadError': 'Couldn\'t load your notification preferences',
   'notifications.prefs.channels': 'Delivery channels',
   'notifications.prefs.quietHours': 'Quiet hours',
-  'notifications.prefs.quietHoursCaption': 'Non-critical notifications are held during this window.',
+  'notifications.prefs.quietHoursCaption': 'Non-critical emails wait until this window ends, on the hospital’s clock. The bell shows them at once.',
   'notifications.prefs.quietHoursEnable': 'Enable quiet hours',
   'notifications.prefs.quietFrom': 'From',
   'notifications.prefs.quietTo': 'To',

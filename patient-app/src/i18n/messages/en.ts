@@ -511,15 +511,15 @@ export const en = {
   'notificationPrefs.category.alwaysOn': 'Always on',
 
   'notificationPrefs.section.quietHours': 'Quiet hours',
-  'notificationPrefs.quietHours.toggle': 'Hold notifications overnight',
+  'notificationPrefs.quietHours.toggle': 'Hold emails overnight',
   'notificationPrefs.quietHours.from': 'From',
   'notificationPrefs.quietHours.to': 'Until',
   'notificationPrefs.quietHours.hint': '24-hour time, like 22:00',
   'notificationPrefs.quietHours.invalid': 'Enter a 24-hour time, like 22:00.',
   'notificationPrefs.quietHours.identical': 'Choose two different times.',
-  'notificationPrefs.quietHours.window': 'Held between {from} and {to}.',
+  'notificationPrefs.quietHours.window': 'Emails wait between {from} and {to}.',
   'notificationPrefs.quietHours.urgent':
-    'Urgent alerts always come through, whatever the time. Quiet hours hold back everything else until morning.',
+    'Emails wait until quiet hours end. The notice is in the app straight away. The times follow your hospital’s clock.',
 
   'notificationPrefs.entry': 'Notification settings',
   'notificationPrefs.entry.subtitle': 'Channels, categories and quiet hours',

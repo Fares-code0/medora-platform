@@ -435,7 +435,7 @@ POST /api/v1/prescriptions/RX-200003/sign
 | 10.2 | `POST /notifications/{id}/read` · `/unread` · `/archive` · `/favorite` · `/pin` | Row actions (optimistic client, rollback on failure) | ✓ |
 | 10.3 | `POST /notifications/read-all` · `POST /notifications/clear-read` | Bulk actions (bell footer) | ✓ |
 | 10.4 | `GET /notifications/badge-counts` | `{ notifications, messages }` unread counts — **poll target (10–15 s), must be O(1)-cheap**; display caps at 99+ client-side | ✓ |
-| 10.5 | `GET/PUT /me/notification-preferences` | `NotificationPreferences`: channels {email,sms,push,desktop,inApp} × per-category booleans + quietHours {enabled, from "HH:MM", to}. **`categories.security` must remain true** (422 otherwise); quiet hours never suppress critical lab alerts | ✓ |
+| 10.5 | `GET/PUT /me/notification-preferences` | `NotificationPreferences`: channels {email,sms,push,desktop,inApp} × per-category booleans + quietHours {enabled, from "HH:MM", to}. **`categories.security` must remain true** (422 otherwise); quiet hours never suppress critical lab alerts, and neither does a `laboratory` category that is off (a channel that is off still does). Quiet hours are read on the hospital's clock; an email raised in them is queued and sent once they end, the other channels are skipped, and the feed has the notification at once (#480) | ✓ |
 | 10.6 | `GET /notifications/summary` | Cards (unread/critical/by-category) | ✓ |
 
 Server-side creation only (fan-out from domain events; critical items pinned until acted on).
