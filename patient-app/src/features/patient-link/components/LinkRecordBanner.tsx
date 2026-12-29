@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { Button, Card, Icon, Text } from '@/components';
+import { env } from '@/configs/env';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
 
@@ -12,7 +13,8 @@ import { useIsLinked } from '../hooks';
  * Shown only when the server has said the account is NOT linked; while the
  * state is unknown (loading, or the read failed) it renders nothing, so an
  * unknown is never reported as "not linked". Nothing is disabled around
- * it: discovery, Emergency and the general assistant work unlinked.
+ * it: discovery, Emergency and, where the build offers it, the general
+ * assistant work unlinked.
  *
  * `onLink` rather than a navigation call inside: Home and Profile reach
  * the link screen through different navigators.
@@ -32,7 +34,7 @@ export function LinkRecordBanner({ onLink }: { readonly onLink: () => void }) {
             {t('link.banner.title')}
           </Text>
           <Text variant="bodySm" color="textSecondary">
-            {t('link.banner.body')}
+            {t(env.assistantEnabled ? 'link.banner.body.assistant' : 'link.banner.body')}
           </Text>
           <Button
             label={t('link.banner.action')}

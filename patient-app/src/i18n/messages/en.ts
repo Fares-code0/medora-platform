@@ -548,6 +548,9 @@ export const en = {
   'link.title': 'Link your hospital record',
   'link.banner.title': 'Link your hospital record',
   'link.banner.body':
+    'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors and use Emergency help.',
+  // Only where this build offers Medora AI (`env.assistantEnabled`).
+  'link.banner.body.assistant':
     'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors, use Emergency help and Medora AI.',
   'link.banner.action': 'How to link',
   'link.banner.hint': 'Opens the steps and your linking code',

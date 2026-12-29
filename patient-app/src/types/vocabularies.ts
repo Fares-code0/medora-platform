@@ -125,17 +125,6 @@ export const NOTIFICATION_PRIORITIES = ['normal', 'important', 'critical'] as co
 export type NotificationPriority = (typeof NOTIFICATION_PRIORITIES)[number];
 
 /**
- * `AnnouncementPriority` — a clinic announcement's, not a
- * notification's, and the two are deliberately different words for
- * different things. A notification is addressed to one person and its
- * `critical` means "this phone should ring at 3am"; an announcement is
- * addressed to everyone who uses the clinic and its `high` means "read
- * this before your next visit". The parity test binds both.
- */
-export const ANNOUNCEMENT_PRIORITIES = ['low', 'normal', 'high'] as const;
-export type AnnouncementPriority = (typeof ANNOUNCEMENT_PRIORITIES)[number];
-
-/**
  * The patient-facing *release* state of a record or result.
  *
  * This one is NOT a backend enum, and saying so is the point. AD-5 has
