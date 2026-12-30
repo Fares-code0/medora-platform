@@ -7,7 +7,7 @@ import { ErrorState, Skeleton } from '@/components/feedback';
 import { SettingsLayout } from '@/components/layout';
 import { AvailabilitySection } from '@/features/doctor/appointments';
 import { notificationCapabilities } from '@/features/doctor/notifications';
-import { useT } from '@/i18n';
+import { useT, type MessageKey } from '@/i18n';
 import { routes } from '@/routes';
 
 import { useSettingsQuery } from '../api/useSettingsQueries';
@@ -152,7 +152,12 @@ function SectionRouter({
       return <SecuritySection document={document} />;
     case 'privacy':
       return (
-        <SettingsCenterGate document={document} area="Privacy preferences" onRetry={onRetry}>
+        <SettingsCenterGate
+          document={document}
+          area="Privacy preferences"
+          errorKey="settings.center.privacyError"
+          onRetry={onRetry}
+        >
           <PrivacySection document={document} />
         </SettingsCenterGate>
       );
@@ -179,7 +184,12 @@ function SectionRouter({
       return <AccessibilitySection />;
     case 'integrations':
       return (
-        <SettingsCenterGate document={document} area="Integrations" onRetry={onRetry}>
+        <SettingsCenterGate
+          document={document}
+          area="Integrations"
+          errorKey="settings.center.integrationsError"
+          onRetry={onRetry}
+        >
           <IntegrationsSection document={document} />
         </SettingsCenterGate>
       );
@@ -199,14 +209,18 @@ function SectionRouter({
 function SettingsCenterGate({
   document,
   area,
+  errorKey,
   onRetry,
   children,
 }: {
   document: SettingsDocument;
+  /** Names the area in the error's ref; `NotConnectedSection` shows no name. */
   area: string;
+  errorKey: MessageKey;
   onRetry: () => void;
   children: ReactNode;
 }) {
+  const t = useT();
   switch (document.settingsCenter) {
     case 'served':
       return children;
@@ -215,8 +229,8 @@ function SettingsCenterGate({
     case 'failed':
       return (
         <ErrorState
-          title={`Couldn't load ${area.toLowerCase()}`}
-          description="The server did not answer. Your other settings are unaffected."
+          title={t(errorKey)}
+          description={t('settings.center.noAnswer')}
           onRetry={onRetry}
           headingLevel="h2"
         />

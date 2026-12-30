@@ -52,8 +52,6 @@ const DELTA_TONES: Record<StatisticDelta['tone'], BadgeVariant> = {
 
 const DELTA_ICONS = { up: TrendingUp, down: TrendingDown, flat: Minus } as const;
 
-const SPOKEN_DIRECTION = { up: 'up', down: 'down', flat: 'unchanged' } as const;
-
 function MetricWidget({
   kpiId,
   titleKey,
@@ -110,6 +108,7 @@ function MetricWidget({
 }
 
 function MetricBody({ metric }: { metric: OverviewKpi }) {
+  const t = useT();
   const Icon = metric.icon;
   const DeltaIcon = metric.delta ? DELTA_ICONS[metric.delta.direction] : null;
 
@@ -136,8 +135,12 @@ function MetricBody({ metric }: { metric: OverviewKpi }) {
               <Badge variant={DELTA_TONES[metric.delta.tone]} icon={DeltaIcon}>
                 {metric.delta.label}
                 <span className="sr-only">
-                  {` ${SPOKEN_DIRECTION[metric.delta.direction]}${
-                    metric.delta.comparison ? ` ${metric.delta.comparison}` : ''
+                  {` ${
+                    metric.delta.comparison
+                      ? t(`dash.delta.${metric.delta.direction}Compared`, {
+                          comparison: metric.delta.comparison,
+                        })
+                      : t(`dash.delta.${metric.delta.direction}`)
                   }`}
                 </span>
               </Badge>

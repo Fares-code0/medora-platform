@@ -11,10 +11,10 @@ import {
   Tooltip,
   type DataTableColumn,
 } from '@/components/ui';
+import { type TranslateFn, useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import type { PatientDocumentAccess } from '../../api/usePatientDocumentAccess';
-import { DOCUMENT_STORAGE_UNAVAILABLE } from '../../model/patient-documents-service';
 import { DOCUMENT_CATEGORY_META, type PatientDocument } from '../../model/profile-types';
 
 import { UploadDocumentDialog } from './UploadDocumentDialog';
@@ -61,12 +61,13 @@ function formatSize(sizeKb: number): string {
 }
 
 function buildColumns(
+  t: TranslateFn,
   access: PatientDocumentAccess | null,
 ): ReadonlyArray<DataTableColumn<PatientDocument>> {
   const columns: DataTableColumn<PatientDocument>[] = [
     {
       id: 'name',
-      header: 'File name',
+      header: t('patients.documents.fileName'),
       cell: (document) => {
         const Icon = DOCUMENT_CATEGORY_META[document.category].icon;
         return (
@@ -83,26 +84,28 @@ function buildColumns(
     },
     {
       id: 'category',
-      header: 'Category',
+      header: t('patients.documents.category'),
       cell: (document) => (
-        <Badge variant="neutral">{DOCUMENT_CATEGORY_META[document.category].label}</Badge>
+        <Badge variant="neutral">{t(DOCUMENT_CATEGORY_META[document.category].labelKey)}</Badge>
       ),
     },
     {
       id: 'uploaded',
-      header: 'Uploaded',
+      header: t('patients.documents.uploaded'),
       cell: (document) => (
         <div className="min-w-0">
           <p className="whitespace-nowrap text-body-sm tabular-nums">
             {formatDate(document.uploadedAt)}
           </p>
-          <p className="text-caption text-text-tertiary">by {document.uploadedBy}</p>
+          <p className="text-caption text-text-tertiary">
+            {t('patients.documents.uploadedBy', { name: document.uploadedBy })}
+          </p>
         </div>
       ),
     },
     {
       id: 'size',
-      header: 'Size',
+      header: t('patients.documents.size'),
       numeric: true,
       cell: (document) => <span dir="ltr">{formatSize(document.sizeKb)}</span>,
     },
@@ -114,7 +117,7 @@ function buildColumns(
     ...columns,
     {
       id: 'actions',
-      header: 'Actions',
+      header: t('appointments.column.actions'),
       align: 'right',
       width: '140px',
       cell: (document) => (
@@ -128,13 +131,13 @@ function buildColumns(
               access.view(document);
             }}
           >
-            View
+            {t('admin.clinic.view')}
           </Button>
-          <Tooltip content="Download">
+          <Tooltip content={t('patients.documents.download')}>
             <IconButton
               icon={Download}
               size="sm"
-              aria-label={`Download ${document.name}`}
+              aria-label={t('patients.documents.downloadNamed', { name: document.name })}
               onClick={() => {
                 access.download(document);
               }}
@@ -155,6 +158,7 @@ export function DocumentsTab({
   patientId: string;
   access: PatientDocumentAccess;
 }) {
+  const t = useT();
   const connected = access.storage === 'available';
   const [uploadOpen, setUploadOpen] = useState(false);
 
@@ -163,9 +167,8 @@ export function DocumentsTab({
       {/* Rendered only once the indicator has answered, so the notice does
           not flash on a build that does have storage. */}
       {access.storage === 'unconfigured' ? (
-        <Alert variant="info" title="Stored files cannot be opened in this build">
-          {DOCUMENT_STORAGE_UNAVAILABLE} The documents below are listed from the patient record;
-          opening one needs the files service of API §17, which is not deployed here.
+        <Alert variant="info" title={t('patients.documents.unavailableTitle')}>
+          {t('patients.documents.unavailableBody')}
         </Alert>
       ) : null}
 
@@ -178,7 +181,7 @@ export function DocumentsTab({
             loading={access.uploading}
             onClick={() => setUploadOpen(true)}
           >
-            Upload document
+            {t('patients.upload.title')}
           </Button>
           <UploadDocumentDialog
             open={uploadOpen}
@@ -190,14 +193,14 @@ export function DocumentsTab({
       ) : null}
 
       <DataTable
-        caption="Uploaded documents with category, upload metadata, and size"
-        columns={buildColumns(connected ? access : null)}
+        caption={t('patients.documents.tableCaption')}
+        columns={buildColumns(t, connected ? access : null)}
         rows={documents}
         getRowId={(document) => document.id}
         emptyState={
           <EmptyState
-            title="No documents uploaded"
-            description="Referrals, consents, and external records will appear here."
+            title={t('patients.documents.emptyTitle')}
+            description={t('patients.documents.emptyBody')}
           />
         }
       />

@@ -4,9 +4,9 @@ import { ErrorState, Skeleton } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Radio, RadioGroup, SearchInput } from '@/components/ui';
 import { usePatientDirectoryQuery, type Patient } from '@/features/shared-domain/patient-identity';
-import { isolateLtr } from '@/i18n';
+import { useT } from '@/i18n';
 
-import { toPrescriptionPatient, type StepValidation } from '../../model/authoring';
+import { issueMessage, toPrescriptionPatient, type StepValidation } from '../../model/authoring';
 import type { PrescriptionPatientSnapshot } from '../../model/types';
 
 /**
@@ -35,6 +35,7 @@ export function PatientStep({
   validation,
   showIssues,
 }: PatientStepProps) {
+  const t = useT();
   const [query, setQuery] = useState('');
   const directory = usePatientDirectoryQuery();
   const patients = directory.data ?? NO_PATIENTS;
@@ -50,13 +51,11 @@ export function PatientStep({
     );
   }, [patients, query]);
 
-  const issue = showIssues
-    ? validation.issues.find((entry) => entry.field === 'patient')
-    : undefined;
+  const issue = showIssues ? issueMessage(t, validation, 'patient') : undefined;
 
   if (directory.isPending) {
     return (
-      <Stack gap={3} aria-busy="true" aria-label="Loading patients">
+      <Stack gap={3} aria-busy="true" aria-label={t('pharmacy.patientStep.loading')}>
         <Skeleton className="h-10 w-full" />
         <Skeleton className="h-14 w-full" />
         <Skeleton className="h-14 w-full" />
@@ -67,7 +66,7 @@ export function PatientStep({
   if (directory.isError) {
     return (
       <ErrorState
-        title="Couldn't load your patients"
+        title={t('pharmacy.patientStep.loadError')}
         error={directory.error}
         onRetry={() => void directory.refetch()}
       />
@@ -77,23 +76,28 @@ export function PatientStep({
   return (
     <Stack gap={4}>
       <SearchInput
-        label="Find a patient"
-        placeholder="Search by name or MRN…"
+        label={t('pharmacy.patientStep.find')}
+        placeholder={t('pharmacy.patientStep.placeholder')}
         value={query}
         onChange={(event) => setQuery(event.target.value)}
         onClear={() => setQuery('')}
-        helperText={`${String(matches.length)} of ${String(patients.length)} patients`}
+        helperText={t('pharmacy.patientStep.count', {
+          shown: matches.length,
+          total: patients.length,
+        })}
       />
 
       {matches.length === 0 ? (
-        <p className="text-body-sm text-text-secondary">No patient matches “{query}”.</p>
+        <p className="text-body-sm text-text-secondary">
+          {t('pharmacy.patientStep.noMatch', { query })}
+        </p>
       ) : (
         <RadioGroup
-          label="Patient"
+          label={t('pharmacy.field.patient')}
           name="prescription-patient"
           required
           value={selectedPatientId}
-          error={issue?.message}
+          error={issue}
           onChange={(value) => {
             const patient = patients.find((candidate) => candidate.id === value);
             if (patient) onSelect(toPrescriptionPatient(patient));
@@ -103,14 +107,22 @@ export function PatientStep({
             <Radio
               key={patient.id}
               value={patient.id}
-              label={`${patient.name} · MRN ${patient.mrn}`}
-              description={isolateLtr(
-                `${String(patient.age)} yrs · ${patient.gender} · ${patient.bloodType} · ${
+              label={t('pharmacy.patient.withMrn', { name: patient.name, mrn: patient.mrn })}
+              description={t('pharmacy.patient.optionLine', {
+                age: patient.age,
+                gender: t(
+                  patient.gender === 'female'
+                    ? 'pharmacy.patient.femaleLower'
+                    : 'pharmacy.patient.maleLower',
+                ),
+                bloodType: patient.bloodType,
+                allergies:
                   patient.allergies.length > 0
-                    ? `Allergies: ${patient.allergies.join(', ')}`
-                    : 'No known allergies'
-                }`,
-              )}
+                    ? t('pharmacy.patient.allergiesList', {
+                        allergies: patient.allergies.join(t('pharmacy.listSeparator')),
+                      })
+                    : t('pharmacy.patient.noKnownAllergies'),
+              })}
             />
           ))}
         </RadioGroup>

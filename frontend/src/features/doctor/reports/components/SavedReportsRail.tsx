@@ -5,6 +5,7 @@ import { BookmarkPlus, EllipsisVertical, Star } from 'lucide-react';
 import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
 import { Button, Dropdown, IconButton, Input, Modal, type MenuEntry } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 
 import {
   useCreateSavedReportMutation,
@@ -27,10 +28,6 @@ import { reportsService } from '../service';
  * than leaving the rail looking as if it had worked.
  */
 
-function categoryLabel(report: SavedReport): string {
-  return REPORT_CATEGORIES.find((c) => c.id === report.category)?.label ?? report.category;
-}
-
 export interface SavedReportsRailProps {
   saved: readonly SavedReport[];
   currentFilters: ReportFilters;
@@ -39,6 +36,11 @@ export interface SavedReportsRailProps {
 
 export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReportsRailProps) {
   const { toast } = useToast();
+  const t = useT();
+  const categoryLabel = (report: SavedReport): string => {
+    const meta = REPORT_CATEGORIES.find((c) => c.id === report.category);
+    return meta ? t(meta.labelKey) : report.category;
+  };
   const createMutation = useCreateSavedReportMutation();
   const renameMutation = useRenameSavedReportMutation();
   const duplicateMutation = useDuplicateSavedReportMutation();
@@ -57,11 +59,11 @@ export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReport
     setDialog({ mode: 'rename', id: report.id });
   };
 
-  const failed = (title: string) => (error: Error) =>
+  const failed = (title: MessageKey) => (error: Error) =>
     toast({
       variant: 'error',
-      title,
-      description: writeRefusal(error) ?? 'Nothing was changed. Please try again.',
+      title: t(title),
+      description: writeRefusal(error) ?? t('reports.nothingChanged'),
     });
 
   const submit = () => {
@@ -71,14 +73,14 @@ export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReport
       createMutation.mutate(
         { name: trimmed, filters: currentFilters },
         {
-          onSuccess: () => toast({ variant: 'success', title: 'Report saved' }),
-          onError: failed('Could not save the report'),
+          onSuccess: () => toast({ variant: 'success', title: t('reports.saved.saved') }),
+          onError: failed('reports.saved.saveFailed'),
         },
       );
     } else if (dialog?.mode === 'rename' && dialog.id) {
       renameMutation.mutate(
         { id: dialog.id, name: trimmed },
-        { onError: failed('Could not rename the report') },
+        { onError: failed('reports.saved.renameFailed') },
       );
     }
     setDialog(null);
@@ -94,34 +96,34 @@ export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReport
       ? [
           {
             id: 'fav',
-            label: report.favorite ? 'Remove favorite' : 'Add to favorites',
+            label: report.favorite ? t('reports.saved.removeFavorite') : t('reports.saved.addFavorite'),
             icon: Star,
             onSelect: () =>
               favoriteMutation.mutate(report.id, {
-                onError: failed('Could not update favorites'),
+                onError: failed('reports.saved.favoriteFailed'),
               }),
           },
         ]
       : []),
-    ...(canRename ? [{ id: 'rename', label: 'Rename', onSelect: () => openRename(report) }] : []),
+    ...(canRename ? [{ id: 'rename', label: t('reports.saved.rename'), onSelect: () => openRename(report) }] : []),
     {
       id: 'duplicate',
-      label: 'Duplicate',
+      label: t('reports.saved.duplicate'),
       onSelect: () =>
         duplicateMutation.mutate(report.id, {
-          onSuccess: () => toast({ variant: 'success', title: 'Report duplicated' }),
-          onError: failed('Could not duplicate the report'),
+          onSuccess: () => toast({ variant: 'success', title: t('reports.saved.duplicated') }),
+          onError: failed('reports.saved.duplicateFailed'),
         }),
     },
     { id: 'sep', type: 'separator' },
     {
       id: 'delete',
-      label: 'Delete',
+      label: t('ui.delete'),
       destructive: true,
       onSelect: () =>
         deleteMutation.mutate(report.id, {
-          onSuccess: () => toast({ variant: 'success', title: 'Report deleted' }),
-          onError: failed('Could not delete the report'),
+          onSuccess: () => toast({ variant: 'success', title: t('reports.saved.deleted') }),
+          onError: failed('reports.saved.deleteFailed'),
         }),
     },
   ];
@@ -145,10 +147,10 @@ export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReport
       </button>
       <Dropdown
         trigger={
-          <IconButton icon={EllipsisVertical} aria-label={`${report.name} options`} size="sm" />
+          <IconButton icon={EllipsisVertical} aria-label={t('reports.saved.optionsFor', { name: report.name })} size="sm" />
         }
         entries={menuFor(report)}
-        menuLabel={`${report.name} options`}
+        menuLabel={t('reports.saved.optionsFor', { name: report.name })}
       />
     </li>
   );
@@ -156,22 +158,24 @@ export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReport
   return (
     <div className="rounded-surface border border-border bg-surface p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-h5 font-semibold text-text-primary">Saved reports</h3>
+        <h3 className="text-h5 font-semibold text-text-primary">
+          {t('reports.saved.title')}
+        </h3>
         <Button variant="ghost" size="sm" leadingIcon={BookmarkPlus} onClick={openCreate}>
-          Save view
+          {t('reports.saved.saveView')}
         </Button>
       </div>
 
       {saved.length === 0 ? (
         <p className="text-body-sm text-text-secondary">
-          No saved reports yet. Save the current view to find it here.
+          {t('reports.saved.empty')}
         </p>
       ) : (
         <div className="flex flex-col gap-4">
           {favorites.length > 0 ? (
             <div>
               <p className="mb-1 px-2 text-caption font-semibold uppercase tracking-wider text-text-tertiary">
-                Favorites
+                {t('reports.saved.favorites')}
               </p>
               <ul className="flex flex-col">
                 {favorites.map((report) => (
@@ -182,7 +186,7 @@ export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReport
           ) : null}
           <div>
             <p className="mb-1 px-2 text-caption font-semibold uppercase tracking-wider text-text-tertiary">
-              Recent
+              {t('reports.saved.recent')}
             </p>
             <ul className="flex flex-col">
               {recent.map((report) => (
@@ -196,24 +200,24 @@ export function SavedReportsRail({ saved, currentFilters, onApply }: SavedReport
       <Modal
         open={dialog !== null}
         onClose={() => setDialog(null)}
-        title={dialog?.mode === 'rename' ? 'Rename report' : 'Save this view'}
+        title={dialog?.mode === 'rename' ? t('reports.saved.renameTitle') : t('reports.saved.saveTitle')}
         size="sm"
         footer={
           <>
             <Button variant="secondary" onClick={() => setDialog(null)}>
-              Cancel
+              {t('ui.cancel')}
             </Button>
             <Button onClick={submit} disabled={name.trim() === ''}>
-              {dialog?.mode === 'rename' ? 'Rename' : 'Save'}
+              {dialog?.mode === 'rename' ? t('reports.saved.rename') : t('ui.save')}
             </Button>
           </>
         }
       >
         <Input
-          label="Report name"
+          label={t('reports.saved.name')}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="e.g. Monthly executive summary"
+          placeholder={t('reports.saved.namePlaceholder')}
           autoFocus
           onKeyDown={(event) => {
             if (event.key === 'Enter') {

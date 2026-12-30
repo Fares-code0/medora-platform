@@ -50,13 +50,14 @@ export interface AllergyRecord {
   readonly recordedAt: string;
 }
 
+/** `label` is the English the PDF export prints; components render `labelKey`. */
 export const ALLERGY_SEVERITY_META: Record<
   AllergySeverity,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly label: string; readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
-  mild: { label: 'Mild', kind: 'info' },
-  moderate: { label: 'Moderate', kind: 'expiring' },
-  severe: { label: 'Severe', kind: 'critical' },
+  mild: { label: 'Mild', labelKey: 'patients.severity.mild', kind: 'info' },
+  moderate: { label: 'Moderate', labelKey: 'patients.severity.moderate', kind: 'expiring' },
+  severe: { label: 'Severe', labelKey: 'patients.severity.severe', kind: 'critical' },
 };
 
 /* ── Medications ────────────────────────────────────────────────── */
@@ -76,11 +77,11 @@ export interface MedicationRecord {
 
 export const MEDICATION_STATUS_META: Record<
   MedicationStatus,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
-  active: { label: 'Active', kind: 'active' },
-  completed: { label: 'Completed', kind: 'completed' },
-  discontinued: { label: 'Discontinued', kind: 'cancelled' },
+  active: { labelKey: 'rx.status.active', kind: 'active' },
+  completed: { labelKey: 'rx.status.completed', kind: 'completed' },
+  discontinued: { labelKey: 'rx.status.discontinued', kind: 'cancelled' },
 };
 
 /* ── Medical history timeline ───────────────────────────────────── */
@@ -99,13 +100,13 @@ export interface MedicalHistoryEvent {
 
 export const HISTORY_KIND_META: Record<
   HistoryEventKind,
-  { readonly label: string; readonly icon: LucideIcon }
+  { readonly labelKey: MessageKey; readonly icon: LucideIcon }
 > = {
-  diagnosis: { label: 'Diagnosis', icon: Stethoscope },
-  surgery: { label: 'Surgery', icon: Slice },
-  procedure: { label: 'Procedure', icon: Activity },
-  hospitalization: { label: 'Hospitalization', icon: Building2 },
-  vaccination: { label: 'Vaccination', icon: Syringe },
+  diagnosis: { labelKey: 'patients.historyKind.diagnosis', icon: Stethoscope },
+  surgery: { labelKey: 'patients.historyKind.surgery', icon: Slice },
+  procedure: { labelKey: 'patients.historyKind.procedure', icon: Activity },
+  hospitalization: { labelKey: 'patients.historyKind.hospitalization', icon: Building2 },
+  vaccination: { labelKey: 'patients.historyKind.vaccination', icon: Syringe },
 };
 
 /* ── Lab & imaging studies (placeholder cards) ──────────────────── */
@@ -127,11 +128,11 @@ export interface StudyCategory {
 
 export const STUDY_STATUS_META: Record<
   StudyStatus,
-  { readonly label: string; readonly kind: StatusKind }
+  { readonly labelKey: MessageKey; readonly kind: StatusKind }
 > = {
-  completed: { label: 'Completed', kind: 'completed' },
-  pending: { label: 'Pending', kind: 'pending' },
-  critical: { label: 'Critical', kind: 'critical' },
+  completed: { labelKey: 'lab.status.completed', kind: 'completed' },
+  pending: { labelKey: 'appointmentStatus.pending', kind: 'pending' },
+  critical: { labelKey: 'rx.severity.critical', kind: 'critical' },
 };
 
 /* ── Appointments ───────────────────────────────────────────────── */
@@ -213,13 +214,13 @@ export type DocumentCategory = 'referral' | 'consent' | 'external-record' | 'ins
 
 export const DOCUMENT_CATEGORY_META: Record<
   DocumentCategory,
-  { readonly label: string; readonly icon: LucideIcon }
+  { readonly labelKey: MessageKey; readonly icon: LucideIcon }
 > = {
-  referral: { label: 'Referral', icon: FileText },
-  consent: { label: 'Consent', icon: FileCheck },
-  'external-record': { label: 'External record', icon: FileHeart },
-  insurance: { label: 'Insurance', icon: ShieldCheck },
-  report: { label: 'Report', icon: FileText },
+  referral: { labelKey: 'patients.documentKind.referral', icon: FileText },
+  consent: { labelKey: 'patients.documentKind.consent', icon: FileCheck },
+  'external-record': { labelKey: 'patients.documentKind.externalRecord', icon: FileHeart },
+  insurance: { labelKey: 'patients.documentKind.insurance', icon: ShieldCheck },
+  report: { labelKey: 'patients.documentKind.report', icon: FileText },
 };
 
 export interface PatientDocument {

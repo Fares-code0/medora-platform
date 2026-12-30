@@ -18,8 +18,8 @@
  *    backend binds only `UnconfiguredPushProvider`, so every push delivery
  *    is recorded as `skipped / no-provider`. On this side there is no
  *    `expo-notifications` (refused by (4) below), no FCM/APNs
- *    credentials, and no real EAS `projectId` (`app.json` holds a zero
- *    UUID), so there is no token to send even though the endpoint in (1)
+ *    credentials, and no EAS `projectId` (`app.json` is not linked to an
+ *    Expo project yet), so there is no token to send even though the endpoint in (1)
  *    would accept one.
  * 3. ~~`AD-1` — a patient has no user row.~~ Resolved by ADR-030: a
  *    patient is an account, and `GET /notifications` already serves this

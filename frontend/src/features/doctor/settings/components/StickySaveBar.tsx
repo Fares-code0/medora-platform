@@ -2,6 +2,7 @@ import { AnimatePresence, m } from 'framer-motion';
 import { Check } from 'lucide-react';
 
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n';
 
 /**
  * Sticky save bar — the enterprise account-settings pattern (Stripe/Linear):
@@ -25,9 +26,11 @@ export function StickySaveBar({
   onSave,
   onCancel,
   saving = false,
-  message = 'You have unsaved changes',
-  saveLabel = 'Save changes',
+  message,
+  saveLabel,
 }: StickySaveBarProps) {
+  const t = useT();
+
   return (
     <AnimatePresence>
       {visible ? (
@@ -41,11 +44,11 @@ export function StickySaveBar({
           <div className="flex items-center justify-between gap-4 rounded-surface border border-border bg-surface-overlay px-4 py-3 shadow-modal">
             <p className="flex items-center gap-2 text-body-sm font-medium text-text-secondary">
               <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-pill bg-warning" />
-              {message}
+              {message ?? t('settings.saveBar.unsaved')}
             </p>
             <div className="flex items-center gap-2">
               <Button variant="ghost" size="sm" onClick={onCancel} disabled={saving}>
-                Cancel
+                {t('ui.cancel')}
               </Button>
               <Button
                 variant="primary"
@@ -54,7 +57,7 @@ export function StickySaveBar({
                 loading={saving}
                 onClick={onSave}
               >
-                {saveLabel}
+                {saveLabel ?? t('settings.saveBar.save')}
               </Button>
             </div>
           </div>

@@ -62,6 +62,7 @@ will refuse by name rather than pretend.
 | `npm run typecheck` | `tsc --noEmit` |
 | `npm run lint` | ESLint (mirrors `frontend/eslint.config.js` plus mobile rules) |
 | `npm test` | Jest + React Native Testing Library |
+| `npm run test:e2e` | Patient journeys against a local backend ([e2e/README.md](e2e/README.md)) |
 | `npm run build` | `expo export` — bundles the app the way a release does |
 
 ### Quality gate

@@ -1,4 +1,5 @@
 import { StatusBadge } from '@/components/patterns';
+import { useT } from '@/i18n';
 
 import { RECORD_MEDICATION_STATUS_META, type MedicalRecord } from '../../model/types';
 
@@ -6,10 +7,11 @@ import { EmptySectionNote, RecordSectionCard } from './RecordSectionCard';
 
 /** Medications prescribed or reviewed during this encounter. */
 export function RecordMedicationsSection({ record }: { record: MedicalRecord }) {
+  const t = useT();
   return (
-    <RecordSectionCard title="Medications">
+    <RecordSectionCard title={t('records.field.medications')}>
       {record.medications.length === 0 ? (
-        <EmptySectionNote>No medications were prescribed at this visit.</EmptySectionNote>
+        <EmptySectionNote>{t('records.detail.noMedications')}</EmptySectionNote>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
           {record.medications.map((medication) => {
@@ -28,7 +30,7 @@ export function RecordMedicationsSection({ record }: { record: MedicalRecord }) 
                     {medication.instructions ? ` · ${medication.instructions}` : ''}
                   </p>
                 </div>
-                <StatusBadge status={meta.kind} label={meta.label} />
+                <StatusBadge status={meta.kind} label={t(meta.labelKey)} />
               </li>
             );
           })}

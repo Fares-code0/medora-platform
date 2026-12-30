@@ -1,3 +1,5 @@
+import type { MessageKey } from '@/i18n';
+
 import type { DocumentCategory, PatientDocument } from './profile-types';
 
 /**
@@ -83,13 +85,12 @@ export type ResolvedDocument =
  * tab cannot render a claim the service did not make — the rule
  * `record-attachments/store.ts` follows for its own note.
  */
-export const DOCUMENT_SCAN_MESSAGE: Record<'scan-pending' | 'infected', string> = {
+export const DOCUMENT_SCAN_MESSAGE: Record<'scan-pending' | 'infected', MessageKey> = {
   // Not "try again in a moment": with no scanner bound the file stays
   // pending indefinitely (backend `UnconfiguredMalwareScanner`), so the only
   // honest promise is the server's own — it opens once the scan completes.
-  'scan-pending':
-    'This file has not cleared the malware scan yet, so it cannot be opened. It opens once the scan completes.',
-  infected: 'This file did not pass the malware scan, so it will not be opened.',
+  'scan-pending': 'patients.documents.scanPending',
+  infected: 'patients.documents.infected',
 };
 
 /**
@@ -102,8 +103,7 @@ export const DOCUMENT_SCAN_MESSAGE: Record<'scan-pending' | 'infected', string> 
  * the symptom, so it reads as a deployment fact and not as an error the
  * doctor could have caused.
  */
-export const DOCUMENT_STORAGE_UNAVAILABLE =
-  'No document service is connected in this build, so the stored file cannot be opened or downloaded.';
+export const DOCUMENT_STORAGE_UNAVAILABLE: MessageKey = 'patients.documents.noService';
 
 /** What came back from an attempt to store a file (D-04b). */
 export type UploadOutcome =

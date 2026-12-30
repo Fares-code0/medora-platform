@@ -1,4 +1,3 @@
-import type { FlowStep } from '@/components/patterns';
 import {
   LAB_DEPARTMENTS,
   type LabPriority,
@@ -6,7 +5,7 @@ import {
   type TestSpec,
 } from '@/features/shared-domain/lab-studies';
 import type { Patient } from '@/features/shared-domain/patient-identity';
-
+import type { MessageKey } from '@/i18n';
 
 /**
  * Ordering a lab (DX-23).
@@ -24,10 +23,14 @@ import type { Patient } from '@/features/shared-domain/patient-identity';
 
 export type OrderStepId = 'patient' | 'tests' | 'details';
 
-export const ORDER_STEPS: readonly FlowStep<OrderStepId>[] = [
-  { id: 'patient', label: 'Patient', caption: 'Who the work is for' },
-  { id: 'tests', label: 'Tests', caption: 'What to run' },
-  { id: 'details', label: 'Details', caption: 'Priority and indication' },
+export const ORDER_STEPS: ReadonlyArray<{
+  readonly id: OrderStepId;
+  readonly labelKey: MessageKey;
+  readonly captionKey: MessageKey;
+}> = [
+  { id: 'patient', labelKey: 'labs.order.step.patient', captionKey: 'labs.order.step.patientCaption' },
+  { id: 'tests', labelKey: 'labs.order.step.tests', captionKey: 'labs.order.step.testsCaption' },
+  { id: 'details', labelKey: 'labs.order.step.details', captionKey: 'labs.order.step.detailsCaption' },
 ];
 
 export const ORDER_STEP_IDS: readonly OrderStepId[] = ORDER_STEPS.map((step) => step.id);
@@ -106,12 +109,12 @@ export type OrderBlockedReason =
   | 'no-orderer'
   | 'unknown-test';
 
-export const ORDER_BLOCKED_META: Record<OrderBlockedReason, string> = {
-  'no-patient': 'Choose the patient this work is for.',
-  'no-tests': 'Choose at least one test to order.',
-  'no-indication': 'A clinical indication is required — the lab reads it.',
-  'no-orderer': 'No signed-in clinician to attribute this order to.',
-  'unknown-test': 'One of the selected tests is not in the catalogue.',
+export const ORDER_BLOCKED_META: Record<OrderBlockedReason, MessageKey> = {
+  'no-patient': 'labs.orderBlocked.noPatient',
+  'no-tests': 'labs.orderBlocked.noTests',
+  'no-indication': 'labs.orderBlocked.noIndication',
+  'no-orderer': 'labs.orderBlocked.noOrderer',
+  'unknown-test': 'labs.orderBlocked.unknownTest',
 };
 
 export interface OrderAssessmentInput {

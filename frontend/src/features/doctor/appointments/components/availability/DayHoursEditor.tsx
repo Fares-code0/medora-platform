@@ -1,10 +1,11 @@
 import { Plus, Trash2 } from 'lucide-react';
 
 import { Button, IconButton, Input, Switch } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import {
   MAX_RANGES_PER_DAY,
-  WEEKDAY_LABELS,
+  WEEKDAY_LABEL_KEYS,
   type AvailabilityDay,
   type TimeRange,
 } from '../../model/availability';
@@ -27,7 +28,8 @@ interface DayHoursEditorProps {
 }
 
 export function DayHoursEditor({ day, errors, disabled, onChange }: DayHoursEditorProps) {
-  const label = WEEKDAY_LABELS[day.weekday];
+  const t = useT();
+  const label = t(WEEKDAY_LABEL_KEYS[day.weekday]);
   const errorId = `availability-${day.weekday}-errors`;
   const invalid = errors !== undefined && errors.length > 0;
 
@@ -40,7 +42,7 @@ export function DayHoursEditor({ day, errors, disabled, onChange }: DayHoursEdit
         <Switch
           checked={day.open}
           label={label}
-          description={day.open ? undefined : 'Closed'}
+          description={day.open ? undefined : t('appt.day.closed')}
           disabled={disabled}
           onCheckedChange={(open) =>
             onChange(
@@ -56,7 +58,7 @@ export function DayHoursEditor({ day, errors, disabled, onChange }: DayHoursEdit
         <div className="flex flex-col gap-3 ps-1 sm:ps-12">
           <RangeList
             dayLabel={label}
-            noun="Window"
+            noun="window"
             ranges={day.windows}
             fallback={NEW_WINDOW}
             disabled={disabled}
@@ -64,7 +66,7 @@ export function DayHoursEditor({ day, errors, disabled, onChange }: DayHoursEdit
           />
           <RangeList
             dayLabel={label}
-            noun="Break"
+            noun="break"
             ranges={day.breaks}
             fallback={NEW_BREAK}
             disabled={disabled}
@@ -93,25 +95,25 @@ function RangeList({
   onChange,
 }: {
   readonly dayLabel: string;
-  readonly noun: 'Window' | 'Break';
+  readonly noun: 'window' | 'break';
   readonly ranges: readonly TimeRange[];
   readonly fallback: TimeRange;
   readonly disabled: boolean;
   readonly onChange: (next: readonly TimeRange[]) => void;
 }) {
-  const plural = noun === 'Window' ? 'Working hours' : 'Breaks';
+  const t = useT();
   const update = (index: number, patch: Partial<TimeRange>) =>
     onChange(ranges.map((range, at) => (at === index ? { ...range, ...patch } : range)));
 
   return (
     <div className="flex flex-col gap-2">
-      <p className="text-caption font-medium text-text-secondary">{plural}</p>
+      <p className="text-caption font-medium text-text-secondary">{t(`appt.${noun}.heading`)}</p>
       {ranges.length === 0 ? (
-        <p className="text-body-sm text-text-tertiary">No {plural.toLowerCase()}.</p>
+        <p className="text-body-sm text-text-tertiary">{t(`appt.${noun}.none`)}</p>
       ) : (
         <ul className="flex flex-col gap-2">
           {ranges.map((range, index) => {
-            const name = `${dayLabel} ${noun.toLowerCase()} ${String(index + 1)}`;
+            const name = { day: dayLabel, number: index + 1 };
             return (
               <li
                 key={index}
@@ -121,7 +123,7 @@ function RangeList({
               >
                 <Input
                   type="time"
-                  aria-label={`${name} start`}
+                  aria-label={t(`appt.${noun}.start`, name)}
                   value={range.start}
                   disabled={disabled}
                   onChange={(event) => update(index, { start: event.target.value })}
@@ -136,7 +138,7 @@ function RangeList({
                 </span>
                 <Input
                   type="time"
-                  aria-label={`${name} end`}
+                  aria-label={t(`appt.${noun}.end`, name)}
                   value={range.end}
                   disabled={disabled}
                   onChange={(event) => update(index, { end: event.target.value })}
@@ -148,7 +150,7 @@ function RangeList({
                 />
                 <IconButton
                   icon={Trash2}
-                  aria-label={`Remove ${name}`}
+                  aria-label={t(`appt.${noun}.remove`, name)}
                   disabled={disabled}
                   onClick={() => onChange(ranges.filter((_, at) => at !== index))}
                 />
@@ -164,9 +166,9 @@ function RangeList({
           leadingIcon={Plus}
           disabled={disabled || ranges.length >= MAX_RANGES_PER_DAY}
           onClick={() => onChange([...ranges, fallback])}
-          aria-label={`Add ${noun.toLowerCase()} to ${dayLabel}`}
+          aria-label={t(`appt.${noun}.addTo`, { day: dayLabel })}
         >
-          Add {noun.toLowerCase()}
+          {t(`appt.${noun}.add`)}
         </Button>
       </div>
     </div>

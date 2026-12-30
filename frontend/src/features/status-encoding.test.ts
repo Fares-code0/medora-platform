@@ -430,7 +430,11 @@ describe('non-status direct Badge consumers are untouched', () => {
     ['features/doctor/labs/components/LabCells.tsx', 'test.category'],
     // The "New" badge's text is its catalogue key now (`t('appointments.patient.newBadge')`).
     ['features/doctor/appointments/components/AppointmentCells.tsx', 'appointments.patient.newBadge'],
-    ['features/doctor/medical-records/components/detail/RecordDiagnosesSection.tsx', 'Primary'],
+    // The same: the badge's text is `t('records.detail.primary')`.
+    [
+      'features/doctor/medical-records/components/detail/RecordDiagnosesSection.tsx',
+      'records.detail.primary',
+    ],
   ] as const;
 
   /*

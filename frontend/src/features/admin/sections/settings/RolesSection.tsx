@@ -4,21 +4,19 @@ import { Plus } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
 import { Badge, Button } from '@/components/ui';
+import { useT, type TranslateFn } from '@/i18n';
 
 import type { AccessRole } from '../../access/access-service';
 import { CreateRoleDialog } from '../../access/CreateRoleDialog';
+import { roleName } from '../../access/role-name';
 import { useAccessRoles, useCreateRoleMutation } from '../../access/useAccessQueries';
 import { AsyncSection } from '../../components/primitives';
-import { PLATFORM_ROLE_LABEL, PLATFORM_ROLES, type PlatformRole } from '../../permissions';
+import { PLATFORM_ROLE_LABEL_KEY } from '../../permissions';
 import { adminRefusal } from '../../refusal';
 
 /** A role's name: the server's list, then the platform names, then the code. */
-function labelOf(code: string, roles: readonly AccessRole[]): string {
-  const listed = roles.find((role) => role.code === code)?.label;
-  if (listed !== undefined) return listed;
-  return (PLATFORM_ROLES as readonly string[]).includes(code)
-    ? PLATFORM_ROLE_LABEL[code as PlatformRole]
-    : code;
+function labelOf(t: TranslateFn, code: string, roles: readonly AccessRole[]): string {
+  return roleName(t, code, roles.find((role) => role.code === code)?.label) ?? code;
 }
 
 /**
@@ -33,6 +31,7 @@ function labelOf(code: string, roles: readonly AccessRole[]): string {
  * created, it has no matrix column, and its holders cannot use this web app.
  */
 export function RolesSection() {
+  const t = useT();
   const { toast } = useToast();
   const roles = useAccessRoles();
   const create = useCreateRoleMutation();
@@ -47,11 +46,10 @@ export function RolesSection() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 id="roles-heading" className="text-h4 font-semibold text-text-primary">
-            Roles
+            {t('adminx.roles.title')}
           </h3>
           <p className="text-caption text-text-secondary">
-            The platform roles have a column in the matrix above. A custom role copies a platform
-            role’s permissions when it is created.
+            {t('adminx.roles.body')}
           </p>
         </div>
         <Button
@@ -64,7 +62,7 @@ export function RolesSection() {
           }}
           disabled={roles.data === undefined}
         >
-          New custom role
+          {t('adminx.roles.new')}
         </Button>
       </div>
 
@@ -77,32 +75,32 @@ export function RolesSection() {
         <ul className="flex flex-col divide-y divide-border rounded-surface border border-border">
           {list.map((role) => (
             <li key={role.code} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
-              <span className="text-body-sm font-medium text-text-primary">{role.label}</span>
+              <span className="text-body-sm font-medium text-text-primary">{roleName(t, role.code, role.label)}</span>
               <code className="font-mono text-caption text-text-tertiary">{role.code}</code>
               {role.system ? (
-                <Badge variant="neutral">Platform</Badge>
+                <Badge variant="neutral">{t('adminx.roles.platform')}</Badge>
               ) : (
-                <Badge variant="info">Custom</Badge>
+                <Badge variant="info">{t('adminx.roles.custom')}</Badge>
               )}
               {role.baseRole !== null ? (
                 <span className="text-caption text-text-secondary">
-                  Based on {labelOf(role.baseRole, list)}
+                  {t('adminx.roles.basedOn', { role: labelOf(t, role.baseRole, list) })}
                 </span>
               ) : null}
               <span className="ms-auto text-caption text-text-secondary">
-                {role.members} {role.members === 1 ? 'account' : 'accounts'} · {role.activeMembers}{' '}
-                active
+                {t('adminx.count.accounts', { count: role.members })} ·{' '}
+                {t('adminx.count.active', { count: role.activeMembers })}
               </span>
               {!role.system ? (
                 <span className="basis-full text-caption text-text-tertiary">
-                  No web workspace yet — its accounts can use the API, not this app.
+                  {t('adminx.roles.noWorkspace')}
                 </span>
               ) : null}
             </li>
           ))}
         </ul>
         {custom.length === 0 ? (
-          <p className="text-caption text-text-tertiary">No custom roles yet.</p>
+          <p className="text-caption text-text-tertiary">{t('adminx.roles.none')}</p>
         ) : null}
       </AsyncSection>
 
@@ -119,8 +117,11 @@ export function RolesSection() {
               setCreating(false);
               toast({
                 variant: 'success',
-                title: 'Role created',
-                description: `${role.label} starts with ${PLATFORM_ROLE_LABEL[input.baseRole]}’s permissions.`,
+                title: t('adminx.roles.created'),
+                description: t('adminx.roles.createdBody', {
+                  role: role.label,
+                  base: t(PLATFORM_ROLE_LABEL_KEY[input.baseRole]),
+                }),
               });
             },
             onError: (error) => setCreateError(adminRefusal(error)),

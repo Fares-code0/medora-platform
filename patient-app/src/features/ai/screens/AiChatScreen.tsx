@@ -23,6 +23,7 @@ import {
   useKeyboardAvoidance,
   useKeyboardVisible,
 } from '@/components/layout/screen-content';
+import { env } from '@/configs/env';
 import {
   clearDraft,
   draftGeneration,
@@ -99,6 +100,10 @@ type AiNavigation = NavigationProp<HomeStackParamList & RootStackParamList>;
  *
  * - **503** → `AiUnavailableNotice` in place of the composer. No fake
  *   reply, no retry loop: the assistant is off.
+ * - **no provider in this build** (`env.assistantEnabled` is off) → the
+ *   same notice before anything is typed. The composer stays: the server
+ *   checks a message for emergency signs even with no provider, and a
+ *   finished reply removes the notice.
  * - **409 `patient_not_linked`** (a personal conversation) → the link
  *   notice, with the typed text left in the field.
  * - **a server escalation** → `AiEscalationCard`, prominently, with the
@@ -453,6 +458,17 @@ function AiChatSession({
   // conversation is created — the link guidance is shown instead.
   const needsLink = wantsLink && linkedId === null;
 
+  // Said before the patient types, not only after a refused question.
+  const notSwitchedOn =
+    !env.assistantEnabled &&
+    chat.turn === 'idle' &&
+    arrived === 0 &&
+    !awaiting &&
+    !loadingDetail &&
+    !history.isError &&
+    !notLinked &&
+    !needsLink;
+
   const deleted = useWasDeleted(chat.conversationId ?? openedId);
   const onDeleted = useRef(onNewChat);
   useEffect(() => {
@@ -667,7 +683,7 @@ function AiChatSession({
         ) : null}
 
         {notLinked || needsLink ? <NotLinkedNotice /> : null}
-        {unavailable ? <AiUnavailableNotice /> : null}
+        {unavailable || notSwitchedOn ? <AiUnavailableNotice /> : null}
       </ScrollView>
 
       <AiComposer

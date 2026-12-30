@@ -1,6 +1,7 @@
 import { FileText, FlaskConical, Pill, type LucideIcon } from 'lucide-react';
 
 import type { NamedSeries, SemanticTone, Slice } from '@/components/charts';
+import { formatLocale, translate, type MessageKey, type MessageParams } from '@/i18n';
 import { routes } from '@/routes';
 
 import type { OverviewStatistic } from './mock-data';
@@ -16,6 +17,9 @@ import type { OverviewStatistic } from './mock-data';
  * rating buckets, an activity kind. Labels, tones, icons and links are
  * chosen here.
  */
+
+/** Called outside React; every label is in the active language. */
+const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
 
 /* ── Appointments trend ─────────────────────────────────────────── */
 
@@ -35,12 +39,12 @@ export function trendSeries(days: readonly TrendDay[]): readonly NamedSeries[] {
   const label = (day: string) => String(Number(day.slice(8, 10)));
   return [
     {
-      name: 'Completed',
+      name: say('appointments.summary.completed'),
       tone: 'primary',
       points: days.map((entry) => ({ label: label(entry.day), value: entry.completed })),
     },
     {
-      name: 'Cancelled',
+      name: say('appointments.summary.cancelled'),
       tone: 'error',
       points: days.map((entry) => ({ label: label(entry.day), value: entry.cancelled })),
     },
@@ -79,7 +83,7 @@ export function satisfactionSlices(buckets: readonly RatingBucket[]): readonly S
   return [...buckets]
     .sort((a, b) => b.rating - a.rating)
     .map((bucket) => ({
-      label: `${String(bucket.rating)} ${bucket.rating === 1 ? 'star' : 'stars'}`,
+      label: say('dash.rating.stars', { count: bucket.rating }),
       value: bucket.count,
       tone: RATING_TONES[bucket.rating] ?? 'secondary',
     }));
@@ -150,13 +154,13 @@ function tenthsLabel(tenths: number): string {
  *   going from 4% to 5% is "1.0 pts", not "25%". A rise is the bad direction.
  */
 export function noShowRateStatistic(current: NoShowWindow, prior: NoShowWindow): OverviewStatistic {
-  const label = `No-show rate (${String(PULSE_WINDOW_DAYS)}d)`;
+  const label = say('dash.noShow.label', { days: PULSE_WINDOW_DAYS });
   if (current.appointments === 0) {
     return {
       id: 'no-show-rate',
       label,
       value: '—',
-      caption: `No appointments in the last ${String(PULSE_WINDOW_DAYS)} days`,
+      caption: say('dash.noShow.empty', { days: PULSE_WINDOW_DAYS }),
     };
   }
 
@@ -165,9 +169,7 @@ export function noShowRateStatistic(current: NoShowWindow, prior: NoShowWindow):
     id: 'no-show-rate',
     label,
     value: `${tenthsLabel(tenths)}%`,
-    caption: `${String(current.noShows)} of ${String(current.appointments)} ${
-      current.appointments === 1 ? 'appointment' : 'appointments'
-    }`,
+    caption: say('dash.noShow.caption', { noShows: current.noShows, count: current.appointments }),
   };
 
   if (
@@ -182,9 +184,9 @@ export function noShowRateStatistic(current: NoShowWindow, prior: NoShowWindow):
     ...statistic,
     delta: {
       direction: change > 0 ? 'up' : change < 0 ? 'down' : 'flat',
-      label: `${tenthsLabel(Math.abs(change))} pts`,
+      label: say('dash.delta.points', { value: tenthsLabel(Math.abs(change)) }),
       tone: change > 0 ? 'negative' : change < 0 ? 'positive' : 'neutral',
-      comparison: `vs previous ${String(PULSE_WINDOW_DAYS)} days`,
+      comparison: say('dash.delta.previousDays', { days: PULSE_WINDOW_DAYS }),
     },
   };
 }

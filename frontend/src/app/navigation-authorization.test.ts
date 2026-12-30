@@ -160,6 +160,7 @@ const WORKSPACES: readonly {
       appointments: ['/admin/appointments'],
       staffing: [`${HOSPITAL}/doctor-employments`, `${HOSPITAL}/staff-affiliations`],
       'account-linking': ['/patients'],
+      'record-issues': ['/admin/record-issues'],
       audit: ['/audit-events'],
       reports: [],
     },

@@ -1,4 +1,5 @@
 import type { StatusKind } from '@/components/patterns';
+import type { MessageKey } from '@/i18n';
 
 import { isCriticalFlag, type LabResultItem, type LabReview, type LabTest } from './types';
 
@@ -41,7 +42,7 @@ export type LabReviewState = 'not-required' | 'unreviewed' | 'reviewed';
 
 export const LAB_REVIEW_META: Record<
   LabReviewState,
-  { readonly label: string; readonly kind: StatusKind | null }
+  { readonly label: string; readonly labelKey: MessageKey; readonly kind: StatusKind | null }
 > = {
   /*
    * Only the state that needs a doctor gets a badge. A column of green
@@ -49,9 +50,9 @@ export const LAB_REVIEW_META: Record<
    * that matters, and `reviewed` renders as its own attribution line instead
    * ("Reviewed by … · date"), which carries more and shouts less.
    */
-  'not-required': { label: 'No result yet', kind: null },
-  unreviewed: { label: 'Awaiting review', kind: 'awaiting' },
-  reviewed: { label: 'Reviewed', kind: null },
+  'not-required': { label: 'No result yet', labelKey: 'labs.review.none', kind: null },
+  unreviewed: { label: 'Awaiting review', labelKey: 'labs.review.awaiting', kind: 'awaiting' },
+  reviewed: { label: 'Reviewed', labelKey: 'labs.review.reviewed', kind: null },
 };
 
 /**
@@ -151,12 +152,12 @@ export type ReviewBlockedReason =
   | 'missing-note'
   | 'no-reviewer';
 
-export const REVIEW_BLOCKED_META: Record<ReviewBlockedReason, string> = {
-  'no-results': 'This order has no released results, so there is nothing to review.',
-  'already-reviewed': 'This result has already been marked reviewed.',
-  'unacknowledged-critical': 'Acknowledge every critical value before marking this reviewed.',
-  'missing-note': 'A critical value needs a short note saying what was done about it.',
-  'no-reviewer': 'The reviewing clinician is unknown.',
+export const REVIEW_BLOCKED_META: Record<ReviewBlockedReason, MessageKey> = {
+  'no-results': 'labs.reviewBlocked.noResults',
+  'already-reviewed': 'labs.reviewBlocked.alreadyReviewed',
+  'unacknowledged-critical': 'labs.reviewBlocked.unacknowledged',
+  'missing-note': 'labs.reviewBlocked.missingNote',
+  'no-reviewer': 'labs.reviewBlocked.noReviewer',
 };
 
 export interface ReviewabilityInput {
@@ -241,10 +242,10 @@ export type BulkRefusalReason =
   | 'already-reviewed'
   | 'no-results';
 
-export const BULK_REFUSAL_META: Record<BulkRefusalReason, string> = {
-  'not-normal': 'Has values outside the reference range — review it on its own.',
-  'already-reviewed': 'Already reviewed.',
-  'no-results': 'No released results yet.',
+export const BULK_REFUSAL_META: Record<BulkRefusalReason, MessageKey> = {
+  'not-normal': 'labs.bulkRefused.notNormal',
+  'already-reviewed': 'labs.bulkRefused.alreadyReviewed',
+  'no-results': 'labs.bulkRefused.noResults',
 };
 
 export interface BulkRefusal {

@@ -20,7 +20,6 @@ import { AppointmentDetailScreen } from '@/features/appointments/screens/Appoint
 import { AppointmentsScreen } from '@/features/appointments/screens/AppointmentsScreen';
 import { RescheduleRequestScreen } from '@/features/appointments/screens/RescheduleRequestScreen';
 import { ConsentScreen } from '@/features/auth/screens/ConsentScreen';
-import { ClinicScreen } from '@/features/clinic/screens/ClinicScreen';
 import { DepartmentScreen } from '@/features/clinic/screens/DepartmentScreen';
 import { DiscoverScreen } from '@/features/doctors/screens/DiscoverScreen';
 import { DoctorProfileScreen } from '@/features/doctors/screens/DoctorProfileScreen';
@@ -153,11 +152,6 @@ function DiscoverNavigator() {
         name="Hospital"
         component={HospitalDetailScreen}
         options={({ route }) => ({ title: route.params.hospitalName ?? t('nav.title.hospital') })}
-      />
-      <DiscoverStack.Screen
-        name="Clinic"
-        component={ClinicScreen}
-        options={{ title: t('nav.title.clinic') }}
       />
       {/*
         The header title is the department's own name, which arrived in

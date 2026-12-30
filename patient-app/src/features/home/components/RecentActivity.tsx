@@ -3,7 +3,6 @@ import { StyleSheet, View } from 'react-native';
 
 import { createKeyFactory } from '@/api/query-keys';
 import { Card, Divider, EmptyState, ListItem, Section, Text } from '@/components';
-import { SkeletonCard } from '@/components/feedback/Skeleton';
 import type { IconName } from '@/components/Icon';
 import { useT, type MessageKey, useDateFormat } from '@/i18n';
 import { useTheme } from '@/theme';
@@ -23,6 +22,11 @@ export const activityKeys = createKeyFactory('activity');
  * consequence is in the table below: there is no code path by which a
  * value, a name or a note reaches the app's front screen, because there
  * is no string from the server on it.
+ *
+ * ── Nothing while it loads ───────────────────────────────────────────
+ *
+ * No route serves this feed yet, so a loading area would appear and then
+ * vanish every time Home opens. The section arrives with its data.
  *
  * ── Three outcomes, three different renderings ───────────────────────
  *
@@ -80,13 +84,11 @@ export function RecentActivity({ onOpenAppointment }: RecentActivityProps) {
   });
 
   // See the table above: a failure is an absence here, not a message.
-  if (activity.isError) return null;
+  if (activity.isError || activity.isPending) return null;
 
   return (
     <Section title={t('home.activity.title')}>
-      {activity.isPending ? (
-        <SkeletonCard testID="home-activity-loading" />
-      ) : activity.data.length === 0 ? (
+      {activity.data.length === 0 ? (
         <EmptyState
           testID="home-activity-empty"
           icon="activity"

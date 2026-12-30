@@ -1,3 +1,5 @@
+import type { MessageKey, TranslateFn } from '@/i18n';
+
 import type { PrescriptionDraft } from './authoring';
 import type { Formulary, MedicationMonograph } from './catalogue';
 import type {
@@ -171,11 +173,23 @@ export interface AddPrescriptionNoteInput {
   readonly author: string;
 }
 
-export const CANCELLATION_REASONS: readonly string[] = [
-  'Adverse reaction',
-  'Therapy no longer indicated',
-  'Switched to an alternative medication',
-  'Prescribed in error',
-  'Patient request',
-  'Duplicate prescription',
-];
+/**
+ * The reasons, as the record stores them: the English value is what is sent
+ * and kept, whatever language the doctor chose it in. The key is its label.
+ */
+export const CANCELLATION_REASON_KEYS: Readonly<Record<string, MessageKey>> = {
+  'Adverse reaction': 'pharmacy.endReason.adverseReaction',
+  'Therapy no longer indicated': 'pharmacy.endReason.notIndicated',
+  'Switched to an alternative medication': 'pharmacy.endReason.switched',
+  'Prescribed in error': 'pharmacy.endReason.error',
+  'Patient request': 'pharmacy.endReason.patientRequest',
+  'Duplicate prescription': 'pharmacy.endReason.duplicate',
+};
+
+export const CANCELLATION_REASONS: readonly string[] = Object.keys(CANCELLATION_REASON_KEYS);
+
+/** A stored reason in the reader's language; one outside the list, as it is. */
+export function cancellationReasonLabel(t: TranslateFn, reason: string): string {
+  const key = CANCELLATION_REASON_KEYS[reason];
+  return key === undefined ? reason : t(key);
+}

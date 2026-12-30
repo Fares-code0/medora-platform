@@ -4,6 +4,7 @@ import { Upload } from 'lucide-react';
 
 import { Stack } from '@/components/layout';
 import { Button, Modal, Select } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import {
   DOCUMENT_CATEGORY_META,
@@ -40,14 +41,15 @@ export function UploadDocumentDialog({
   onClose,
   onUpload,
 }: UploadDocumentDialogProps) {
+  const t = useT();
   const fileRef = useRef<HTMLInputElement>(null);
   const [category, setCategory] = useState<DocumentCategory | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [showIssues, setShowIssues] = useState(false);
 
   const issues = {
-    category: category === null ? 'Choose what kind of document this is' : undefined,
-    file: file === null ? 'Choose a file to upload' : undefined,
+    category: category === null ? t('patients.upload.issue.category') : undefined,
+    file: file === null ? t('patients.upload.issue.file') : undefined,
   };
 
   const close = () => {
@@ -69,16 +71,16 @@ export function UploadDocumentDialog({
       open={open}
       onClose={close}
       size="md"
-      title="Upload document"
-      description="The file is filed on this patient’s record."
+      title={t('patients.upload.title')}
+      description={t('patients.upload.description')}
       dismissible={!uploading}
       footer={
         <>
           <Button variant="ghost" onClick={close} disabled={uploading}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={() => void submit()} loading={uploading}>
-            Upload
+            {t('patients.upload.submit')}
           </Button>
         </>
       }
@@ -92,14 +94,14 @@ export function UploadDocumentDialog({
       >
         <Stack gap={4}>
           <Select
-            label="Category"
+            label={t('patients.documents.category')}
             required
             value={category}
-            placeholder="Choose…"
+            placeholder={t('patients.choose')}
             onChange={(value) => setCategory(value as DocumentCategory)}
             options={CATEGORIES.map((value) => ({
               value,
-              label: DOCUMENT_CATEGORY_META[value].label,
+              label: t(DOCUMENT_CATEGORY_META[value].labelKey),
             }))}
             error={showIssues ? issues.category : undefined}
           />
@@ -130,10 +132,10 @@ export function UploadDocumentDialog({
                 disabled={uploading}
                 onClick={() => fileRef.current?.click()}
               >
-                {file === null ? 'Choose file' : 'Choose another file'}
+                {t(file === null ? 'patients.upload.choose' : 'patients.upload.chooseAnother')}
               </Button>
               <span className="min-w-0 truncate text-body-sm text-text-secondary">
-                {file === null ? 'No file chosen' : file.name}
+                {file === null ? t('patients.upload.noFile') : file.name}
               </span>
             </div>
             {showIssues && issues.file !== undefined ? (

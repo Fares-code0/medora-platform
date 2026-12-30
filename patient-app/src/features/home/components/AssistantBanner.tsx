@@ -5,6 +5,7 @@ import { decorative, pressableA11y } from '@/accessibility/a11y';
 import { Text } from '@/components';
 import { AiLauncherDisc } from '@/components/brand/MedoraAiGlass';
 import { resolveGlyph } from '@/components/Icon';
+import { env } from '@/configs/env';
 import { useT, type MessageKey } from '@/i18n';
 import { radius, useTheme } from '@/theme';
 import { AI_LAUNCHER_DISC, AI_LAUNCHER_INK } from '@/theme/ai-launcher-tokens';
@@ -42,8 +43,9 @@ const TOPICS: readonly MessageKey[] = [
  * ── What it may say ──────────────────────────────────────────────────
  * The honesty rules on Home's assistant entry are unchanged
  * (`home-screen.test.tsx`): no "ask me anything", no "coming soon", no
- * status dot, nothing that claims an assistant is switched on — the
- * server answers that where a question is asked. The topic chips are the
+ * status dot, nothing that claims an assistant is switched on. Unless the
+ * build says a provider is connected (`env.assistantEnabled`), the text and
+ * the call to action say that it is not available yet. The topic chips are the
  * four things Medora AI is documented to cover (ADR-050), and
  * "health records" is deliberately not one of them.
  *
@@ -63,7 +65,7 @@ export function AssistantBanner({
   const theme = useTheme();
   const t = useT();
   const title = t('ai.home.title');
-  const body = t('ai.home.entry');
+  const body = t(env.assistantEnabled ? 'ai.home.entry' : 'home.assistant.unavailable');
 
   return (
     <Pressable
@@ -138,7 +140,7 @@ export function AssistantBanner({
       >
         <Feather name="message-circle" size={18} color={AI_LAUNCHER_INK} {...decorative} />
         <Text variant="label" style={styles.ink}>
-          {t('home.assistant.cta')}
+          {t(env.assistantEnabled ? 'home.assistant.cta' : 'home.assistant.cta.unavailable')}
         </Text>
         <Feather
           name={resolveGlyph('forward', I18nManager.isRTL) as keyof typeof Feather.glyphMap}

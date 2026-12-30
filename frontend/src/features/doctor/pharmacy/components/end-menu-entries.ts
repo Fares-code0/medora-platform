@@ -1,10 +1,11 @@
 import { Trash2, type LucideIcon } from 'lucide-react';
 
 import type { MenuEntry } from '@/components/ui';
+import type { TranslateFn } from '@/i18n';
 
 import {
-  DISCARD_DRAFT_LABEL,
-  END_ACT_LABEL,
+  DISCARD_DRAFT_LABEL_KEY,
+  END_ACT_LABEL_KEY,
   endActFor,
   isDiscardableDraft,
 } from '../model/selectors';
@@ -27,16 +28,19 @@ export function endMenuEntries(
   prescription: PrescriptionSummary,
   onSelect: () => void,
   icon: LucideIcon,
+  t: TranslateFn,
 ): MenuEntry[] {
   const act = endActFor(prescription);
   if (act !== null) {
-    return [{ id: `end-${act}`, label: END_ACT_LABEL[act], icon, destructive: true, onSelect }];
+    return [
+      { id: `end-${act}`, label: t(END_ACT_LABEL_KEY[act]), icon, destructive: true, onSelect },
+    ];
   }
   if (isDiscardableDraft(prescription)) {
     return [
       {
         id: 'discard-draft',
-        label: DISCARD_DRAFT_LABEL,
+        label: t(DISCARD_DRAFT_LABEL_KEY),
         icon: Trash2,
         destructive: true,
         onSelect,

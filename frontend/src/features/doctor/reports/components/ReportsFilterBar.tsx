@@ -1,6 +1,7 @@
 import { SlidersHorizontal, X } from 'lucide-react';
 
 import { Button, Chip } from '@/components/ui';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 
 import { type useReportFilters } from '../hooks/useReportFilters';
@@ -41,13 +42,14 @@ export function ReportsFilterBar({
   activeChips,
   onClear,
 }: ReportsFilterBarProps) {
+  const t = useT();
   return (
     <div className="sticky top-0 z-sticky -mx-4 border-b border-border bg-background/95 px-4 py-3 backdrop-blur md:-mx-6 md:px-6">
       {/* Category pills */}
       <div
         className="flex gap-1.5 overflow-x-auto pb-2"
         role="tablist"
-        aria-label="Report category"
+        aria-label={t('reports.filter.categories')}
       >
         {REPORT_CATEGORIES.map((category) => {
           const Icon = category.icon;
@@ -67,7 +69,7 @@ export function ReportsFilterBar({
               )}
             >
               <Icon className="h-3.5 w-3.5 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-              {category.label}
+              {t(category.labelKey)}
             </button>
           );
         })}
@@ -91,7 +93,7 @@ export function ReportsFilterBar({
                     : 'text-text-secondary hover:text-text-primary',
                 )}
               >
-                {range.label}
+                {t(range.labelKey)}
               </button>
             );
           })}
@@ -103,7 +105,7 @@ export function ReportsFilterBar({
           leadingIcon={SlidersHorizontal}
           onClick={onOpenFilters}
         >
-          Filters
+          {t('ui.filters')}
           {advancedCount > 0 ? (
             <span className="ms-1 inline-flex h-4 min-w-4 items-center justify-center rounded-pill bg-primary px-1 text-micro font-bold text-text-inverse">
               {advancedCount}
@@ -124,7 +126,7 @@ export function ReportsFilterBar({
             className="inline-flex items-center gap-1 rounded-surface px-2 py-1 text-caption font-medium text-text-tertiary hover:text-text-primary"
           >
             <X className="h-3 w-3" strokeWidth={2} aria-hidden="true" />
-            Clear all
+            {t('ui.clearAll')}
           </button>
         </div>
       ) : null}

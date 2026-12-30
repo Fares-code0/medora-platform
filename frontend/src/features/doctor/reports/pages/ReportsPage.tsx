@@ -5,7 +5,7 @@ import { ChartColumnBig, Download } from 'lucide-react';
 import { ErrorState } from '@/components/feedback';
 import { ContentHeader, Grid, PageContainer, PageSections } from '@/components/layout';
 import { Button } from '@/components/ui';
-import { useT } from '@/i18n';
+import { useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import {
@@ -21,7 +21,13 @@ import { ReportsFiltersDrawer } from '../components/ReportsFiltersDrawer';
 import { SavedReportsRail } from '../components/SavedReportsRail';
 import { ScheduledReportsPanel } from '../components/ScheduledReportsPanel';
 import { useReportFilters } from '../hooks/useReportFilters';
-import { CATEGORY_VIEW, type ReportFilters, type SavedReport } from '../model/types';
+import {
+  CATEGORY_VIEW,
+  MEDICATION_VALUE_KEY,
+  STATUS_VALUE_KEY,
+  type ReportFilters,
+  type SavedReport,
+} from '../model/types';
 import { reportsService } from '../service';
 
 /**
@@ -31,16 +37,29 @@ import { reportsService } from '../service';
  * scheduled report rails. All state is URL-owned so any view is shareable.
  */
 
-function chipLabel(key: string, value: string): string {
-  const prefix: Record<string, string> = {
-    department: 'Dept',
-    status: 'Status',
-    medication: 'Medication',
-    labTest: 'Lab test',
-    age: 'Age',
-    gender: 'Gender',
-  };
-  return `${prefix[key] ?? key}: ${value}`;
+const CHIP_LABEL_KEY: Readonly<Record<string, MessageKey>> = {
+  department: 'reports.chip.department',
+  status: 'reports.chip.status',
+  medication: 'reports.chip.medication',
+  labTest: 'reports.chip.labTest',
+  age: 'reports.chip.age',
+  gender: 'reports.chip.gender',
+};
+
+/** The filter values with words of their own; any other value is shown as it is. */
+const CHIP_VALUE_KEY: Readonly<Record<string, Readonly<Record<string, MessageKey>>>> = {
+  status: STATUS_VALUE_KEY,
+  medication: MEDICATION_VALUE_KEY,
+  gender: { female: 'reports.chip.female', male: 'reports.chip.male' },
+};
+
+function chipLabel(t: TranslateFn, key: string, value: string): string {
+  const labelKey = CHIP_LABEL_KEY[key];
+  // The value comes from the URL, so only an own key counts as one of ours.
+  const valueKeys = CHIP_VALUE_KEY[key] ?? {};
+  const valueKey = Object.hasOwn(valueKeys, value) ? valueKeys[value] : undefined;
+  const shown = valueKey === undefined ? value : t(valueKey);
+  return labelKey === undefined ? `${key}: ${shown}` : t(labelKey, { value: shown });
 }
 
 /**
@@ -104,10 +123,10 @@ export function ReportsPage() {
           (reportsService.capabilities.advancedFilters as readonly string[]).includes(key),
       ).map((key) => ({
         key,
-        label: chipLabel(key, String(filters[key])),
+        label: chipLabel(t, key, String(filters[key])),
         onRemove: () => setFilter(key, 'all'),
       })),
-    [filters, setFilter],
+    [filters, setFilter, t],
   );
 
   const applySaved = (report: SavedReport) => {
@@ -126,8 +145,8 @@ export function ReportsPage() {
     <PageContainer width="2xl">
       <PageSections>
         <ContentHeader
-          title="Reports & Analytics"
-          caption="Executive dashboards across your practice — revenue, patients, labs, and more."
+          title={t('reports.title')}
+          caption={t('reports.caption')}
           icon={ChartColumnBig}
           tone="primary"
           actions={
@@ -137,7 +156,7 @@ export function ReportsPage() {
               leadingIcon={Download}
               onClick={() => setExportOpen(true)}
             >
-              Export
+              {t('ui.export')}
             </Button>
           }
         />
@@ -172,8 +191,8 @@ export function ReportsPage() {
           </div>
         ) : analytics.isError || (!analytics.isPending && !analytics.data) ? (
           <ErrorState
-            title="Couldn't load analytics"
-            description="Something went wrong building this report. Please try again."
+            title={t('reports.loadFailed.title')}
+            description={t('reports.loadFailed.body')}
             onRetry={() => void analytics.refetch()}
           />
         ) : analytics.data ? (

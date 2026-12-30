@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
 
+import { formatLocale, translate } from '@/i18n';
+
 import {
   AUTHORING_STEP_IDS,
   canAdvanceTo,
@@ -311,8 +313,7 @@ export function usePrescriptionAuthoring(options: AuthoringFlowOptions): Authori
         subjectKey: subjectKey(subject),
         attemptedAt: new Date().toISOString(),
         reason: 'error',
-        message:
-          "The patient's current medications could not be loaded, so interactions and duplicate therapy cannot be screened.",
+        message: translate(formatLocale(), 'pharmacy.safety.failure.medicationsUnknown'),
       });
       setSafetyPhase('settled');
       return;

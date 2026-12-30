@@ -4,8 +4,9 @@ import { Plus } from 'lucide-react';
 
 import { Alert } from '@/components/feedback';
 import { Button, Input, Modal, Select } from '@/components/ui';
+import { useT } from '@/i18n';
 
-import { PLATFORM_ROLE_LABEL, PLATFORM_ROLES, type PlatformRole } from '../permissions';
+import { PLATFORM_ROLE_LABEL_KEY, PLATFORM_ROLES, type PlatformRole } from '../permissions';
 
 import { normalizeRoleCode, validateRoleDraft, type RoleDraftErrors } from './role-rules';
 
@@ -18,11 +19,6 @@ import { normalizeRoleCode, validateRoleDraft, type RoleDraftErrors } from './ro
  * keep the API's permissions, but the web client cannot open a workspace for
  * them, because the session names a role without its base.
  */
-const BASE_OPTIONS = PLATFORM_ROLES.map((role) => ({
-  value: role,
-  label: PLATFORM_ROLE_LABEL[role],
-}));
-
 export function CreateRoleDialog({
   open,
   submitting,
@@ -40,6 +36,7 @@ export function CreateRoleDialog({
   onClose: () => void;
   onConfirm: (input: { code: string; label: string; baseRole: PlatformRole }) => void;
 }) {
+  const t = useT();
   const [code, setCode] = useState('');
   const [label, setLabel] = useState('');
   const [baseRole, setBaseRole] = useState('');
@@ -69,15 +66,15 @@ export function CreateRoleDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="New custom role"
-      description="A custom role starts with a copy of its base role’s permissions."
+      title={t('adminx.roles.new')}
+      description={t('adminx.roles.create.body')}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button leadingIcon={Plus} loading={submitting} onClick={submit}>
-            Create role
+            {t('adminx.roles.create.submit')}
           </Button>
         </>
       }
@@ -91,14 +88,14 @@ export function CreateRoleDialog({
         }}
       >
         {error ? (
-          <Alert variant="error" title="No role was created">
+          <Alert variant="error" title={t('adminx.roles.create.failed')}>
             {error}
           </Alert>
         ) : null}
 
         <Input
-          label="Name"
-          placeholder="Ward clerk"
+          label={t('adminx.roles.create.name')}
+          placeholder={t('adminx.roles.create.namePlaceholder')}
           value={label}
           onChange={(event) => setLabel(event.target.value)}
           error={errors.label}
@@ -106,9 +103,9 @@ export function CreateRoleDialog({
         />
 
         <Input
-          label="Code"
+          label={t('adminx.roles.create.code')}
           placeholder="ward-clerk"
-          helperText="Letters, digits, underscore and hyphen. Stored in lower case; it cannot be changed later."
+          helperText={t('adminx.roles.create.codeHelp')}
           value={code}
           onChange={(event) => setCode(event.target.value)}
           error={errors.code}
@@ -117,18 +114,19 @@ export function CreateRoleDialog({
         />
 
         <Select
-          label="Base role"
-          placeholder="Choose a base role"
-          options={BASE_OPTIONS}
+          label={t('adminx.roles.create.base')}
+          placeholder={t('adminx.roles.create.chooseBase')}
+          options={PLATFORM_ROLES.map((role) => ({
+            value: role,
+            label: t(PLATFORM_ROLE_LABEL_KEY[role]),
+          }))}
           value={baseRole === '' ? null : baseRole}
           onChange={setBaseRole}
           error={errors.baseRole}
         />
 
-        <Alert variant="info" title="Not usable in this web app yet">
-          Accounts given a custom role keep its permissions on the Medora API, but cannot sign in to
-          this web app: the app opens a workspace by role, and the session does not yet say which
-          base role a custom role came from. The role has no column in the matrix above.
+        <Alert variant="info" title={t('adminx.roles.create.notUsable')}>
+          {t('adminx.roles.create.notUsableBody')}
         </Alert>
       </form>
     </Modal>

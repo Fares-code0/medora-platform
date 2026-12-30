@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 
 import { writeRefusal, writeUnconfirmed } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
+import { useT, type TranslateFn } from '@/i18n';
 import { isApiError } from '@/types/api';
 
 import {
@@ -9,8 +10,14 @@ import {
   useSetRecordStatusMutation,
   useSignNoteMutation,
 } from '../api/useRecordMutations';
+import { inline } from '../model/localize';
 import type { SignableNote } from '../model/record-lifecycle';
-import type { MedicalRecord, MedicalRecordStatus, RecordClinicalNote } from '../model/types';
+import {
+  RECORD_STATUS_META,
+  type MedicalRecord,
+  type MedicalRecordStatus,
+  type RecordClinicalNote,
+} from '../model/types';
 
 /**
  * The D-21 lifecycle actions in one place, so the record page and any future
@@ -28,7 +35,7 @@ import type { MedicalRecord, MedicalRecordStatus, RecordClinicalNote } from '../
  * own explanation for a conflict (a transition off the map, a note signed
  * meanwhile), and a plain sentence for the rest — never "API error: …".
  */
-function failureMessage(error: Error): string {
+function failureMessage(t: TranslateFn, error: Error): string {
   if (!isApiError(error)) return error.message;
   const shared = writeRefusal(error);
   if (shared !== undefined) return shared;
@@ -37,15 +44,13 @@ function failureMessage(error: Error): string {
       // Server details are phrases; the dialogs follow them with a sentence.
       return /[.!?]$/.test(error.detail) ? error.detail : `${error.detail}.`;
     case 'forbidden':
-      return 'You are not allowed to make this change to this record.';
+      return t('records.refusal.forbidden');
     case 'not_found':
-      return 'This record is no longer available to you.';
+      return t('records.refusal.notFound');
     case 'validation':
-      return (
-        Object.values(error.fieldErrors)[0]?.[0] ?? 'Some of what was entered was not accepted.'
-      );
+      return Object.values(error.fieldErrors)[0]?.[0] ?? t('records.refusal.validation');
     default:
-      return 'The server did not accept this. Nothing was changed.';
+      return t('records.refusal.other');
   }
 }
 
@@ -57,12 +62,13 @@ function failureMessage(error: Error): string {
 const outcomeKnown = (error: Error): boolean => !writeUnconfirmed(error);
 
 /** The refusal, followed by `unchanged` only when that is known to be true. */
-function refusalWithOutcome(error: Error, unchanged: string): string {
-  const message = failureMessage(error);
+function refusalWithOutcome(t: TranslateFn, error: Error, unchanged: string): string {
+  const message = failureMessage(t, error);
   return outcomeKnown(error) ? `${message} ${unchanged}` : message;
 }
 
 export function useRecordLifecycleActions() {
+  const t = useT();
   const { toast } = useToast();
   const { profile } = useDoctorProfile();
   const clinician = profile.fullName || 'Doctor';
@@ -92,25 +98,28 @@ export function useRecordLifecycleActions() {
         onSuccess: (updated) => {
           toast({
             variant: 'success',
-            title: 'Note signed',
-            description: `Recorded against ${clinician} on ${updated.id}. It can no longer be edited — corrections are addenda.`,
+            title: t('records.sign.done.title'),
+            description: t('records.sign.done.body', {
+              name: inline(clinician),
+              id: updated.id,
+            }),
           });
           setSigning(null);
           setSignError(null);
         },
         onError: (error) => {
-          setSignError(refusalWithOutcome(error, 'It is unchanged and still unsigned.'));
+          setSignError(refusalWithOutcome(t, error, t('records.sign.unchanged')));
           toast({
             variant: 'error',
-            title: 'Could not sign the note',
+            title: t('records.sign.refused'),
             description: outcomeKnown(error)
-              ? 'It is unchanged and still unsigned.'
-              : 'Check the note before signing again.',
+              ? t('records.sign.unchanged')
+              : t('records.sign.checkFirst'),
           });
         },
       });
     },
-    [signNote, clinician, toast],
+    [signNote, clinician, toast, t],
   );
 
   const confirmAmend = useCallback(
@@ -123,27 +132,26 @@ export function useRecordLifecycleActions() {
           onSuccess: () => {
             toast({
               variant: 'success',
-              title: 'Addendum added',
-              description:
-                'It stands beside the signed note rather than replacing it, and is unsigned until you sign it.',
+              title: t('records.amend.done.title'),
+              description: t('records.amend.done.body'),
             });
             setAmending(null);
             setAmendError(null);
           },
           onError: (error) => {
-            setAmendError(refusalWithOutcome(error, 'The record is unchanged.'));
+            setAmendError(refusalWithOutcome(t, error, t('records.unchanged')));
             toast({
               variant: 'error',
-              title: 'Could not add the addendum',
+              title: t('records.amend.refused'),
               description: outcomeKnown(error)
-                ? 'The record is unchanged.'
-                : 'Check the record before adding it again.',
+                ? t('records.unchanged')
+                : t('records.amend.checkFirst'),
             });
           },
         },
       );
     },
-    [amendRecord, amending, clinician, toast],
+    [amendRecord, amending, clinician, toast, t],
   );
 
   const changeStatus = useCallback(
@@ -154,18 +162,21 @@ export function useRecordLifecycleActions() {
           onSuccess: (updated) =>
             toast({
               variant: 'success',
-              title: `${updated.id} is now ${status}`,
+              title: t('records.status.changed', {
+                id: updated.id,
+                status: t(RECORD_STATUS_META[status].labelKey).toLowerCase(),
+              }),
             }),
           onError: (error) =>
             toast({
               variant: 'error',
-              title: 'Could not change the status',
-              description: refusalWithOutcome(error, 'The record is unchanged.'),
+              title: t('records.status.refused'),
+              description: refusalWithOutcome(t, error, t('records.unchanged')),
             }),
         },
       );
     },
-    [setStatus, clinician, toast],
+    [setStatus, clinician, toast, t],
   );
 
   return {

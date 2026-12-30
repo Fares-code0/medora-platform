@@ -2,6 +2,7 @@ import { Minus, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
 
 import { TONE_CLASSES } from '@/components/charts';
 import { Skeleton } from '@/components/feedback';
+import { useT } from '@/i18n';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { cn } from '@/utils/cn';
 
@@ -27,6 +28,7 @@ export function InsightsPanel({
   insights: readonly Insight[];
   loading?: boolean;
 }) {
+  const t = useT();
   return (
     <div className="flex h-full flex-col rounded-surface border border-border bg-gradient-to-b from-accent-subtle to-surface p-4">
       <div className="mb-3 flex items-center gap-2">
@@ -37,8 +39,8 @@ export function InsightsPanel({
           <MedoraAiLogo className="h-4 w-4" />
         </span>
         <div>
-          <h3 className="text-h5 font-semibold text-text-primary">AI insights</h3>
-          <p className="text-caption text-text-secondary">Auto-generated from this view</p>
+          <h3 className="text-h5 font-semibold text-text-primary">{t('reports.insights.title')}</h3>
+          <p className="text-caption text-text-secondary">{t('reports.insights.subtitle')}</p>
         </div>
       </div>
 
@@ -49,7 +51,7 @@ export function InsightsPanel({
           ))}
         </div>
       ) : insights.length === 0 ? (
-        <p className="text-body-sm text-text-secondary">No insights for this view.</p>
+        <p className="text-body-sm text-text-secondary">{t('reports.insights.empty')}</p>
       ) : (
         <ul className="flex flex-col gap-2.5">
           {insights.map((insight) => {
@@ -59,6 +61,7 @@ export function InsightsPanel({
               <li key={insight.id} className="rounded-surface border border-border bg-surface p-3">
                 <div className="flex items-center justify-between gap-2">
                   <span
+                    dir="auto"
                     className={cn('text-caption font-semibold uppercase tracking-wider', tone.text)}
                   >
                     {insight.title}
@@ -71,7 +74,7 @@ export function InsightsPanel({
                     />
                   ) : null}
                 </div>
-                <p className="mt-1 text-body-sm text-text-secondary">{insight.detail}</p>
+                <p dir="auto" className="mt-1 text-body-sm text-text-secondary">{insight.detail}</p>
               </li>
             );
           })}

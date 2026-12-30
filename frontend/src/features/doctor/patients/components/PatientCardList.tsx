@@ -8,7 +8,7 @@ import {
   RISK_LEVEL_META,
   type Patient,
 } from '@/features/shared-domain/patient-identity';
-import { useT } from '@/i18n';
+import { useDirection, useT, useTx } from '@/i18n';
 import { formatDate, formatTime, dayDiffFromToday } from '@/utils/dates';
 
 import { PatientNameCell } from './PatientNameCell';
@@ -31,6 +31,8 @@ function PatientCard({
   onToggleSelect: (id: string) => void;
 }) {
   const t = useT();
+  const tx = useTx();
+  const direction = useDirection();
   const next = patient.nextAppointment;
   return (
     <Card padding="compact" className={selected ? 'border-primary' : undefined}>
@@ -38,14 +40,17 @@ function PatientCard({
       <div className="flex flex-wrap items-start justify-between gap-3 [&>*]:min-w-0 [&>:last-child]:ms-auto">
         <div className="flex items-start gap-3">
           <Checkbox
-            aria-label={`Select ${patient.name}`}
+            aria-label={t('patients.cards.select', { name: patient.name })}
             checked={selected}
             onChange={() => onToggleSelect(patient.id)}
           />
           <div className="min-w-0">
             <PatientNameCell patient={patient} />
             <p className="mt-1 font-mono text-caption text-text-primary">
-              MRN {patient.mrn} · {patient.id}
+              {tx('appointments.drawer.mrnLine', {
+                mrn: <span dir="ltr">{patient.mrn}</span>,
+                id: <span dir="ltr">{patient.id}</span>,
+              })}
             </p>
           </div>
         </div>
@@ -68,25 +73,30 @@ function PatientCard({
 
       {/* Two columns while the labels fit side by side, one at large text. */}
       <FactGrid className="mt-3 grid-cols-[repeat(auto-fit,minmax(max(6.25rem,calc(50%-1rem)),1fr))]">
-        <Fact label="Age / gender">
-          <span dir="ltr">
-            {patient.age} · {patient.gender === 'female' ? 'Female' : 'Male'}
+        <Fact label={t('patients.cards.ageGender')}>
+          <span dir={direction}>
+            {patient.age} ·{' '}
+            {t(
+              patient.gender === 'female'
+                ? 'appointments.patient.female'
+                : 'appointments.patient.male',
+            )}
           </span>
         </Fact>
-        <Fact label="Blood type">
+        <Fact label={t('patients.field.bloodType')}>
           <span dir="ltr">{patient.bloodType}</span>
         </Fact>
-        <Fact label="Phone" truncate={false}>
+        <Fact label={t('patients.field.phone')} truncate={false}>
           <span dir="ltr">{patient.phone}</span>
         </Fact>
-        <Fact label="Last visit">
+        <Fact label={t('patients.field.lastVisit')}>
           {patient.lastVisit === null ? '—' : formatDate(patient.lastVisit)}
         </Fact>
-        <Fact label="Next appointment">
+        <Fact label={t('patients.field.nextAppointment')}>
           {next === null
             ? '—'
             : dayDiffFromToday(next) === 0
-              ? `Today ${formatTime(next)}`
+              ? t('patients.todayAt', { time: formatTime(next) })
               : formatDate(next)}
         </Fact>
       </FactGrid>
@@ -113,6 +123,7 @@ export function PatientCardList({
   error,
   emptyState,
 }: PatientCardListProps) {
+  const t = useT();
   if (loading) {
     return (
       <div aria-busy="true" className="flex flex-col gap-3">
@@ -130,7 +141,13 @@ export function PatientCardList({
   }
 
   if (error) {
-    return <ErrorState title={error.title ?? "Couldn't load patients"} onRetry={error.onRetry} error={error.error} />;
+    return (
+      <ErrorState
+        title={error.title ?? t('patients.cards.loadError')}
+        onRetry={error.onRetry}
+        error={error.error}
+      />
+    );
   }
 
   if (patients.length === 0) {

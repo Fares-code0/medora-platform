@@ -1,5 +1,11 @@
 import { hashString } from '@/features/shared-domain/patient-identity';
-import { formatNumber as formatAppNumber } from '@/i18n';
+import {
+  formatLocale,
+  formatNumber as formatAppNumber,
+  translate,
+  type MessageKey,
+  type MessageParams,
+} from '@/i18n';
 
 import {
   BASE_AGE,
@@ -206,7 +212,12 @@ function maxPoint(points: readonly SeriesPoint[]): SeriesPoint | undefined {
   );
 }
 
+/**
+ * Written in the active language when the snapshot is fetched; a language
+ * change invalidates the query, so the insights follow it (`LocaleRemount`).
+ */
 export function deriveInsights(snapshot: AnalyticsSnapshot): readonly Insight[] {
+  const say = (key: MessageKey, params?: MessageParams) => translate(formatLocale(), key, params);
   const insights: Insight[] = [];
 
   const topDept = maxSlice(snapshot.departments);
@@ -214,8 +225,11 @@ export function deriveInsights(snapshot: AnalyticsSnapshot): readonly Insight[] 
     insights.push({
       id: 'workload',
       kind: 'workload',
-      title: 'Highest workload',
-      detail: `${topDept.label} carries the most patients this period (${formatNumber(topDept.value)}).`,
+      title: say('reports.insight.workload.title'),
+      detail: say('reports.insight.workload.body', {
+        department: topDept.label,
+        value: formatNumber(topDept.value),
+      }),
       trend: 'up',
       tone: 'primary',
     });
@@ -226,8 +240,11 @@ export function deriveInsights(snapshot: AnalyticsSnapshot): readonly Insight[] 
     insights.push({
       id: 'busiest',
       kind: 'busiest',
-      title: 'Busiest day',
-      detail: `${busiest.label} is your peak day with ${formatNumber(busiest.value)} appointments.`,
+      title: say('reports.insight.busiest.title'),
+      detail: say('reports.insight.busiest.body', {
+        day: busiest.label,
+        value: formatNumber(busiest.value),
+      }),
       trend: 'flat',
       tone: 'info',
     });
@@ -238,8 +255,8 @@ export function deriveInsights(snapshot: AnalyticsSnapshot): readonly Insight[] 
     insights.push({
       id: 'critical',
       kind: 'critical',
-      title: 'Critical patients',
-      detail: `${formatNumber(critical.value)} lab results flagged critical — review promptly.`,
+      title: say('reports.insight.critical.title'),
+      detail: say('reports.insight.critical.body', { value: formatNumber(critical.value) }),
       trend: critical.value > 15 ? 'up' : 'flat',
       tone: 'error',
     });
@@ -250,8 +267,11 @@ export function deriveInsights(snapshot: AnalyticsSnapshot): readonly Insight[] 
     insights.push({
       id: 'pharmacy',
       kind: 'pharmacy',
-      title: 'Prescription trends',
-      detail: `${topDrug.label} lead prescriptions at ${formatNumber(topDrug.value)} orders.`,
+      title: say('reports.insight.pharmacy.title'),
+      detail: say('reports.insight.pharmacy.body', {
+        drugClass: topDrug.label,
+        value: formatNumber(topDrug.value),
+      }),
       trend: 'up',
       tone: 'warning',
     });
@@ -264,8 +284,8 @@ export function deriveInsights(snapshot: AnalyticsSnapshot): readonly Insight[] 
     insights.push({
       id: 'lab',
       kind: 'lab',
-      title: 'Lab throughput',
-      detail: `${String(rate)}% of lab orders were completed this period.`,
+      title: say('reports.insight.lab.title'),
+      detail: say('reports.insight.lab.body', { percent: rate }),
       trend: rate >= 70 ? 'up' : 'down',
       tone: 'success',
     });
@@ -276,10 +296,11 @@ export function deriveInsights(snapshot: AnalyticsSnapshot): readonly Insight[] 
     insights.push({
       id: 'revenue',
       kind: 'revenue',
-      title: 'Revenue momentum',
-      detail: `Revenue is ${revenueKpi.deltaPercent >= 0 ? 'up' : 'down'} ${formatPercent(
-        Math.abs(revenueKpi.deltaPercent),
-      )} versus the previous period.`,
+      title: say('reports.insight.revenue.title'),
+      detail: say(
+        revenueKpi.deltaPercent >= 0 ? 'reports.insight.revenue.up' : 'reports.insight.revenue.down',
+        { percent: formatPercent(Math.abs(revenueKpi.deltaPercent)) },
+      ),
       trend: revenueKpi.deltaPercent >= 0 ? 'up' : 'down',
       tone: 'accent',
     });

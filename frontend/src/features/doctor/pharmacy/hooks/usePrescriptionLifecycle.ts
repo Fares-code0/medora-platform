@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { writeFailure, writeRefusal } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
+import { useT, type MessageKey, type TranslateFn } from '@/i18n';
 import { routes } from '@/routes';
 
 import {
@@ -13,7 +14,11 @@ import {
   useRenewPrescriptionMutation,
 } from '../api/usePrescriptionMutations';
 import { prescriptionKeys } from '../api/usePrescriptionsQuery';
-import { PRESCRIPTION_NOT_DRAFT, PRESCRIPTION_NOT_FOUND } from '../model/prescription-service';
+import {
+  PRESCRIPTION_NOT_DRAFT,
+  PRESCRIPTION_NOT_FOUND,
+  cancellationReasonLabel,
+} from '../model/prescription-service';
 import { endActFor, isDiscardableDraft, type EndAct } from '../model/selectors';
 import type { PrescriptionSummary } from '../model/types';
 
@@ -32,20 +37,32 @@ import type { PrescriptionSummary } from '../model/types';
  */
 
 /** What a refused discard means, in the doctor's words. */
-function discardFailure(error: unknown): string {
+function discardFailure(t: TranslateFn, error: unknown): string {
   if (error instanceof Error && error.message === PRESCRIPTION_NOT_DRAFT) {
-    return 'It is no longer an unsigned draft — it may have been signed. A signed prescription is cancelled or discontinued instead.';
+    return t('pharmacy.discard.notDraft');
   }
   if (error instanceof Error && error.message === PRESCRIPTION_NOT_FOUND) {
-    return 'It was not found. It may already have been discarded.';
+    return t('pharmacy.discard.notFound');
   }
-  return writeRefusal(error) ?? 'It is unchanged. Please try again.';
+  return writeRefusal(error) ?? t('pharmacy.unchangedRetry');
 }
+
+/** What the toast says once an act is done, or refused. */
+const END_TOAST: Readonly<
+  Record<EndAct, { readonly doneKey: MessageKey; readonly failedKey: MessageKey }>
+> = {
+  cancel: { doneKey: 'pharmacy.end.cancel.done', failedKey: 'pharmacy.end.cancel.failed' },
+  discontinue: {
+    doneKey: 'pharmacy.end.discontinue.done',
+    failedKey: 'pharmacy.end.discontinue.failed',
+  },
+};
 
 export function usePrescriptionLifecycle(options: { onDiscarded?: () => void } = {}) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const t = useT();
   const { profile } = useDoctorProfile();
   const { onDiscarded } = options;
 
@@ -76,28 +93,26 @@ export function usePrescriptionLifecycle(options: { onDiscarded?: () => void } =
         onSuccess: (draft) => {
           toast({
             variant: 'info',
-            title: `Renewing ${prescription.id}`,
-            description:
-              'A draft was pre-filled from it. The safety screen runs again before you can sign.',
+            title: t('pharmacy.renew.started', { id: prescription.id }),
+            description: t('pharmacy.renew.startedBody'),
           });
           navigate(routes.doctor.newPrescription({ draftId: draft.id }));
         },
         onError: (error) =>
           toast({
             variant: 'error',
-            title: 'Could not start the renewal',
-            description: writeFailure(error, 'Please try again.'),
+            title: t('pharmacy.renew.failed'),
+            description: writeFailure(error, t('pharmacy.tryAgain')),
           }),
       });
     },
-    [renew, toast, navigate],
+    [renew, toast, navigate, t],
   );
 
   const onConfirmEnd = useCallback(
     (reason: string, details: string) => {
       if (ending === null) return;
       const { prescription, act } = ending;
-      const done = act === 'cancel' ? 'cancelled' : 'discontinued';
       end.mutate(
         {
           act,
@@ -110,21 +125,24 @@ export function usePrescriptionLifecycle(options: { onDiscarded?: () => void } =
           onSuccess: () => {
             toast({
               variant: 'success',
-              title: `${prescription.id} ${done}`,
-              description: `${prescription.medication.name} — ${reason}.`,
+              title: t(END_TOAST[act].doneKey, { id: prescription.id }),
+              description: t('pharmacy.end.doneBody', {
+                medication: prescription.medication.name,
+                reason: cancellationReasonLabel(t, reason),
+              }),
             });
             setEnding(null);
           },
           onError: (error) =>
             toast({
               variant: 'error',
-              title: `Could not ${act} the prescription`,
-              description: writeRefusal(error) ?? 'It is unchanged. Please try again.',
+              title: t(END_TOAST[act].failedKey),
+              description: writeRefusal(error) ?? t('pharmacy.unchangedRetry'),
             }),
         },
       );
     },
-    [end, ending, profile.fullName, toast],
+    [end, ending, profile.fullName, toast, t],
   );
 
   const onConfirmDiscard = useCallback(() => {
@@ -134,8 +152,10 @@ export function usePrescriptionLifecycle(options: { onDiscarded?: () => void } =
       onSuccess: () => {
         toast({
           variant: 'success',
-          title: `${prescription.id} discarded`,
-          description: `The unsigned draft for ${prescription.medication.name} is off your list.`,
+          title: t('pharmacy.discard.done', { id: prescription.id }),
+          description: t('pharmacy.discard.doneBody', {
+            medication: prescription.medication.name,
+          }),
         });
         setDiscarding(null);
         onDiscarded?.();
@@ -148,11 +168,11 @@ export function usePrescriptionLifecycle(options: { onDiscarded?: () => void } =
       onError: (error) =>
         toast({
           variant: 'error',
-          title: 'Could not discard the draft',
-          description: discardFailure(error),
+          title: t('pharmacy.discard.failed'),
+          description: discardFailure(t, error),
         }),
     });
-  }, [discard, discarding, onDiscarded, queryClient, toast]);
+  }, [discard, discarding, onDiscarded, queryClient, toast, t]);
 
   return {
     discarding,
