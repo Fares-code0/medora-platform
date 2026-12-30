@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 
+import { createUnconfirmed } from '@/api/write-refusal';
 import { isApiError } from '@/types/api';
 
 import type { CompleteRecordDraft, MedicalRecordDraft } from '../model/authoring';
@@ -24,6 +25,24 @@ import { medicalRecordKeys, recordDraftKeys } from './useMedicalRecordsQuery';
  */
 function refreshOnConflict(queryClient: QueryClient, error: Error, recordId: string): void {
   if (!isApiError(error) || error.kind !== 'conflict') return;
+  refreshRecord(queryClient, recordId);
+}
+
+/**
+ * The same for signing and for an addendum, and also when the outcome is not
+ * known: the write may have been stored, and the message asks the doctor to
+ * check the record first, so what is checked has to be read again.
+ */
+function refreshOnConflictOrUnknown(
+  queryClient: QueryClient,
+  error: Error,
+  recordId: string,
+): void {
+  if (createUnconfirmed(error)) refreshRecord(queryClient, recordId);
+  else refreshOnConflict(queryClient, error, recordId);
+}
+
+function refreshRecord(queryClient: QueryClient, recordId: string): void {
   void queryClient.invalidateQueries({ queryKey: medicalRecordKeys.detail(recordId) });
   void queryClient.invalidateQueries({ queryKey: medicalRecordKeys.lists() });
 }
@@ -88,7 +107,7 @@ export function useSignNoteMutation() {
       queryClient.setQueryData(medicalRecordKeys.detail(updated.id), updated);
       void queryClient.invalidateQueries({ queryKey: medicalRecordKeys.lists() });
     },
-    onError: (error, signable) => refreshOnConflict(queryClient, error, signable.recordId),
+    onError: (error, signable) => refreshOnConflictOrUnknown(queryClient, error, signable.recordId),
   });
 }
 
@@ -101,7 +120,7 @@ export function useAmendRecordMutation() {
       queryClient.setQueryData(medicalRecordKeys.detail(updated.id), updated);
       void queryClient.invalidateQueries({ queryKey: medicalRecordKeys.lists() });
     },
-    onError: (error, input) => refreshOnConflict(queryClient, error, input.recordId),
+    onError: (error, input) => refreshOnConflictOrUnknown(queryClient, error, input.recordId),
   });
 }
 

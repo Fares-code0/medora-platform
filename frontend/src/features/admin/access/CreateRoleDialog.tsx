@@ -157,7 +157,10 @@ export function CreateRoleDialog({
             <Select
               label={t('admin.hospitals.column.name')}
               placeholder={t('adminx.roles.create.hospital')}
-              options={(hospitals.data ?? []).map(({ id, name }) => ({ value: id, label: name }))}
+              options={(hospitals.data ?? [])
+                // The server refuses a role for a hospital that is not active.
+                .filter(({ active }) => active)
+                .map(({ id, name }) => ({ value: id, label: name }))}
               value={hospitalId === '' ? null : hospitalId}
               onChange={setHospitalId}
               error={errors.hospitalId}

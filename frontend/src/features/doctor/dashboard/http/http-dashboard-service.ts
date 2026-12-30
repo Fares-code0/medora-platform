@@ -404,7 +404,8 @@ export const httpDashboardService: DashboardService = {
     // beneath it cannot disagree.
     const pendingRequests = readNumber(summary, 'pending', 'summary');
     const alerts = readArray(queue, 'items', 'actionQueue').map(toAlert);
-    // The queue is capped; `totalItems` counts what the cap left out too.
+    // The list is capped; `totalItems` counts what it left out, up to the 50 the
+    // server reads per kind.
     const moreAlerts = readBoolean(queue, 'truncated', 'actionQueue')
       ? Math.max(0, readNumber(queue, 'totalItems', 'actionQueue') - alerts.length)
       : 0;

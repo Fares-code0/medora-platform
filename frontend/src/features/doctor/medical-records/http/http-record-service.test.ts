@@ -372,38 +372,18 @@ describe('lifecycle writes', () => {
     expect(requests[0]?.body).toEqual({ title: 'Addendum', body: 'Correction.' });
   });
 
-  it('sends the same key when the same addendum is sent again after a lost answer', async () => {
-    let lost = true;
-    const answer = () => {
-      if (lost) throw new TypeError('Failed to fetch');
-      return json(envelope(detail()), 201);
-    };
+  it('sends an addendum under the key it is given', async () => {
     const { requests } = stubApi({
-      'POST /medical-records/MR-10001/notes': answer,
-      'POST /medical-records/MR-10002/notes': answer,
+      'POST /medical-records/MR-10001/notes': () => json(envelope(detail()), 201),
     });
-    const send = (body = 'Correction.', recordId = 'MR-10001') =>
-      httpRecordService.amendRecord({ recordId, title: 'Addendum', body, author: 'x' });
-    const lastKey = () => requests.at(-1)?.headers['Idempotency-Key'];
-
-    await expect(send()).rejects.toMatchObject({ kind: 'network' });
-    const key = lastKey();
-    expect(key).toBeTruthy();
-
-    // Another text, or another record, is another request.
-    await expect(send('Something else.')).rejects.toMatchObject({ kind: 'network' });
-    expect(lastKey()).not.toBe(key);
-    await expect(send('Correction.', 'MR-10002')).rejects.toMatchObject({ kind: 'network' });
-    expect(lastKey()).not.toBe(key);
-
-    lost = false;
-    await send();
-    expect(lastKey()).toBe(key);
-
-    // Once stored, the same addendum sent again is a new one.
-    await send();
-    expect(lastKey()).toBeTruthy();
-    expect(lastKey()).not.toBe(key);
+    await httpRecordService.amendRecord({
+      recordId: 'MR-10001',
+      title: 'Addendum',
+      body: 'Correction.',
+      author: 'x',
+      idempotencyKey: 'key-1',
+    });
+    expect(requests[0]?.headers['Idempotency-Key']).toBe('key-1');
   });
 
   it('moves the status through the guarded endpoint, and reports a refusal as given', async () => {

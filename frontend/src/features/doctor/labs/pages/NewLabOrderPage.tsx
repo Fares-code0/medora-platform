@@ -88,10 +88,12 @@ export function NewLabOrderPage() {
   // Applies the deep link once the roster has loaded, without making the
   // preset a second source of truth for the draft.
   // The doctor's department likewise: a live profile answers after first render.
+  // Not once an attempt has been sent: its retry has to be the same order.
   const effectiveDraft: LabOrderDraft = {
     ...draft,
     patient: draft.patient ?? preset,
-    department: draft.department === '' ? profile.department : draft.department,
+    department:
+      draft.department === '' && attempts.length === 0 ? profile.department : draft.department,
   };
   const departments =
     profile.department === '' || LAB_DEPARTMENTS.includes(profile.department)
@@ -119,6 +121,7 @@ export function NewLabOrderPage() {
   const submit = () => {
     if (orderable === null || submitting.current) return;
     submitting.current = true;
+    setDraft((previous) => ({ ...previous, department: orderable.department }));
     const version = orderVersion(orderable);
     orderLabs.mutate(orderable, {
       onSuccess: () => {

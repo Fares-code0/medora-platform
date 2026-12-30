@@ -1,5 +1,13 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type UseMutationResult,
+} from '@tanstack/react-query';
+
+import { createEntryKeys, type EntryKeyFor } from '@/api/entry-keys';
 import { isApiError } from '@/types/api';
 
 import {
@@ -94,15 +102,42 @@ export function useAddAllergyMutation(patientId: string) {
 }
 
 /**
+ * A write that adds an entry to the chart, with the `Idempotency-Key`s of the
+ * dialog it is used in. Every dialog resets its mutation as it closes, and
+ * that is where its keys end too: the next opening writes a new entry, even an
+ * identical one.
+ */
+function useChartEntryMutation<TEntry, TInput>(
+  patientId: string,
+  store: (input: TInput, keyFor: EntryKeyFor) => Promise<TEntry>,
+): UseMutationResult<TEntry, Error, TInput> {
+  const queryClient = useQueryClient();
+  const [keys] = useState(createEntryKeys);
+  const mutation = useMutation<TEntry, Error, TInput>({
+    mutationFn: (input) => store(input, (body) => keys.keyFor([patientId, body])),
+    onSuccess: () => {
+      keys.forget();
+      return queryClient.invalidateQueries({ queryKey: patientKeys.detail(patientId) });
+    },
+  });
+  const { reset } = mutation;
+  return {
+    ...mutation,
+    reset: () => {
+      keys.forget();
+      reset();
+    },
+  };
+}
+
+/**
  * Records vital signs — pessimistic, and settles only once the chart has
  * refetched, so "recorded" is never announced over the previous reading.
  */
 export function useRecordVitalsMutation(patientId: string) {
-  const queryClient = useQueryClient();
-  return useMutation<VitalSigns, Error, NewVitalsInput>({
-    mutationFn: (input) => patientProfileService.recordVitals(patientId, input),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: patientKeys.detail(patientId) }),
-  });
+  return useChartEntryMutation<VitalSigns, NewVitalsInput>(patientId, (input, keyFor) =>
+    patientProfileService.recordVitals(patientId, input, keyFor),
+  );
 }
 
 /**
@@ -110,11 +145,9 @@ export function useRecordVitalsMutation(patientId: string) {
  * refetched, so the banner is on the Overview when "raised" is announced.
  */
 export function useAddAlertMutation(patientId: string) {
-  const queryClient = useQueryClient();
-  return useMutation<ClinicalAlert, Error, NewAlertInput>({
-    mutationFn: (input) => patientProfileService.addAlert(patientId, input),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: patientKeys.detail(patientId) }),
-  });
+  return useChartEntryMutation<ClinicalAlert, NewAlertInput>(patientId, (input, keyFor) =>
+    patientProfileService.addAlert(patientId, input, keyFor),
+  );
 }
 
 /**
@@ -122,11 +155,9 @@ export function useAddAlertMutation(patientId: string) {
  * its tabs, so the History tab refetches with it.
  */
 export function useAddHistoryEventMutation(patientId: string) {
-  const queryClient = useQueryClient();
-  return useMutation<MedicalHistoryEvent, Error, NewHistoryEventInput>({
-    mutationFn: (input) => patientProfileService.addHistoryEvent(patientId, input),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: patientKeys.detail(patientId) }),
-  });
+  return useChartEntryMutation<MedicalHistoryEvent, NewHistoryEventInput>(patientId, (input, keyFor) =>
+    patientProfileService.addHistoryEvent(patientId, input, keyFor),
+  );
 }
 
 /**
@@ -134,11 +165,9 @@ export function useAddHistoryEventMutation(patientId: string) {
  * its Notes tab, under the same key) has refetched.
  */
 export function useAddNoteMutation(patientId: string) {
-  const queryClient = useQueryClient();
-  return useMutation<ClinicalNote, Error, { input: ChartNoteInput; author: NoteAuthor }>({
-    mutationFn: ({ input, author }) => patientProfileService.addNote(patientId, input, author),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: patientKeys.detail(patientId) }),
-  });
+  return useChartEntryMutation<ClinicalNote, { input: ChartNoteInput; author: NoteAuthor }>(patientId, ({ input, author }, keyFor) =>
+    patientProfileService.addNote(patientId, input, author, keyFor),
+  );
 }
 
 export function useUpdateNoteMutation(patientId: string) {

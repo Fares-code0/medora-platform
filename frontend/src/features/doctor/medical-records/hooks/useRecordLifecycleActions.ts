@@ -1,5 +1,6 @@
 import { useCallback, useState } from 'react';
 
+import { createEntryKeys } from '@/api/entry-keys';
 import { createUnconfirmed, writeRefusal } from '@/api/write-refusal';
 import { useDoctorProfile, useToast } from '@/app/providers';
 import { useT, type TranslateFn } from '@/i18n';
@@ -92,6 +93,7 @@ export function useRecordLifecycleActions() {
   const [amending, setAmending] = useState<MedicalRecord | null>(null);
   const [signError, setSignError] = useState<string | null>(null);
   const [amendError, setAmendError] = useState<string | null>(null);
+  const [amendKeys] = useState(createEntryKeys);
 
   const openSign = useCallback((note: RecordClinicalNote) => {
     setSignError(null);
@@ -99,9 +101,11 @@ export function useRecordLifecycleActions() {
   }, []);
 
   const openAmend = useCallback((record: MedicalRecord) => {
+    // A new opening is a new addendum, even with the same text.
+    amendKeys.forget();
     setAmendError(null);
     setAmending(record);
-  }, []);
+  }, [amendKeys]);
 
   const confirmSign = useCallback(
     (signable: SignableNote) => {
@@ -140,7 +144,13 @@ export function useRecordLifecycleActions() {
       const record = amending;
       if (record === null) return;
       amendRecord.mutate(
-        { recordId: record.id, title, body, author: clinician },
+        {
+          recordId: record.id,
+          title,
+          body,
+          author: clinician,
+          idempotencyKey: amendKeys.keyFor([record.id, title.trim(), body.trim()]),
+        },
         {
           onSuccess: () => {
             toast({
@@ -166,7 +176,7 @@ export function useRecordLifecycleActions() {
         },
       );
     },
-    [amendRecord, amending, clinician, toast, t],
+    [amendRecord, amendKeys, amending, clinician, toast, t],
   );
 
   const changeStatus = useCallback(

@@ -138,6 +138,7 @@ describe('Chart notes on the patient record', () => {
         PATIENT_ID,
         { title: 'Telephone encounter', body: 'Reviewed results by phone.' },
         ME,
+        expect.any(Function),
       );
       expect(
         await screen.findByRole('button', { name: 'Sign note: Telephone encounter' }),

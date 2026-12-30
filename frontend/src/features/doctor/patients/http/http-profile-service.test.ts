@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { clearSessionMemory } from '@/api/session-memory';
+import { createEntryKeys, type EntryKeyFor } from '@/api/entry-keys';
 import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
 
 import { NOT_NOTE_AUTHOR, PATIENT_NOT_FOUND } from '../model/profile-service';
@@ -16,7 +16,6 @@ import { httpProfileService } from './http-profile-service';
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  clearSessionMemory();
 });
 
 const PATIENT = {
@@ -738,13 +737,15 @@ describe('httpProfileService chart notes — DEC-001', () => {
   });
 });
 
-describe('httpProfileService — a chart entry sent again after a lost answer', () => {
+describe('httpProfileService — a chart entry’s idempotency key', () => {
   const ENTRIES = [
     {
       tab: 'vitals',
       answer: VITALS,
-      send: (variant: number, patientId = 'PT-1001') =>
-        httpProfileService.recordVitals(patientId, {
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.recordVitals(
+          'PT-1001',
+          {
           systolic: 128,
           diastolic: 82,
           heartRate: 74 + variant,
@@ -753,16 +754,22 @@ describe('httpProfileService — a chart entry sent again after a lost answer', 
           oxygenSaturation: 97,
           weightKg: 81.5,
           heightCm: 176,
-        }),
+          },
+          keyFor,
+        ),
     },
     {
       tab: 'alerts',
       answer: { id: 'alr-1', severity: 'warning', message: 'Falls risk.' },
-      send: (variant: number, patientId = 'PT-1001') =>
-        httpProfileService.addAlert(patientId, {
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.addAlert(
+          'PT-1001',
+          {
           severity: 'warning',
           message: `Falls risk ${String(variant)}`,
-        }),
+          },
+          keyFor,
+        ),
     },
     {
       tab: 'notes',
@@ -776,11 +783,12 @@ describe('httpProfileService — a chart entry sent again after a lost answer', 
         signedAt: null,
         aiAssisted: false,
       },
-      send: (variant: number, patientId = 'PT-1001') =>
+      send: (variant: number, keyFor?: EntryKeyFor) =>
         httpProfileService.addNote(
-          patientId,
+          'PT-1001',
           { title: 'Call', body: `Reviewed ${String(variant)}` },
           { id: 'usr_doctor_amelia', name: 'Dr. Amelia' },
+          keyFor,
         ),
     },
     {
@@ -793,78 +801,39 @@ describe('httpProfileService — a chart entry sent again after a lost answer', 
         detail: null,
         facility: null,
       },
-      send: (variant: number, patientId = 'PT-1001') =>
-        httpProfileService.addHistoryEvent(patientId, {
+      send: (variant: number, keyFor?: EntryKeyFor) =>
+        httpProfileService.addHistoryEvent(
+          'PT-1001',
+          {
           kind: 'surgery',
           title: `Appendectomy ${String(variant)}`,
           occurredOn: '2019-05-14',
           detail: '',
           facility: '',
-        }),
+          },
+          keyFor,
+        ),
     },
   ];
 
-  /** Answers as `next` says: a lost connection, a 2xx nobody can read, or the entry. */
-  function stubEntry(tab: string, answer: unknown) {
-    const state: { next: 'lost' | 'unreadable' | 'stored' } = { next: 'stored' };
-    const handler = () => {
-      if (state.next === 'lost') throw new TypeError('Failed to fetch');
-      return json(state.next === 'unreadable' ? {} : envelope(answer), 201);
-    };
+  it.each(ENTRIES)('sends a $tab entry under the key its form gives it', async (entry) => {
     const { requests } = stubApi({
-      [`POST /patients/PT-1001/${tab}`]: handler,
-      [`POST /patients/PT-1002/${tab}`]: handler,
+      [`POST /patients/PT-1001/${entry.tab}`]: () => json(envelope(entry.answer), 201),
     });
-    return { state, lastKey: () => requests.at(-1)?.headers['Idempotency-Key'] };
-  }
+    const { keyFor } = createEntryKeys();
 
-  it.each(ENTRIES)('repeats the key of an unanswered $tab entry only', async (entry) => {
-    const { state, lastKey } = stubEntry(entry.tab, entry.answer);
-
-    state.next = 'lost';
-    await expect(entry.send(0)).rejects.toMatchObject({ kind: 'network' });
-    const key = lastKey();
-    expect(key).toBeTruthy();
-
-    // Another body, or the same one on another chart, is another request.
-    await expect(entry.send(1)).rejects.toMatchObject({ kind: 'network' });
-    expect(lastKey()).not.toBe(key);
-    await expect(entry.send(0, 'PT-1002')).rejects.toMatchObject({ kind: 'network' });
-    expect(lastKey()).not.toBe(key);
-
-    // A 2xx that cannot be read was stored, so its retry has to replay too.
-    state.next = 'unreadable';
-    await expect(entry.send(0)).rejects.toMatchObject({ code: 'malformed_response' });
-    expect(lastKey()).toBe(key);
-
-    state.next = 'stored';
+    await entry.send(0, keyFor);
+    await entry.send(0, keyFor);
+    await entry.send(1, keyFor);
     await entry.send(0);
-    expect(lastKey()).toBe(key);
 
-    // Once stored, the same entry sent again is a new one.
-    await entry.send(0);
-    expect(lastKey()).toBeTruthy();
-    expect(lastKey()).not.toBe(key);
-  });
-
-  it('keeps the key when only the account’s grant changes, and drops it with the session', async () => {
-    const { state, lastKey } = stubEntry('alerts', undefined);
-    state.next = 'lost';
-    const send = () =>
-      httpProfileService
-        .addAlert('PT-1001', { severity: 'warning', message: 'Falls risk.' })
-        .catch(() => undefined);
-
-    await send();
-    const key = lastKey();
-    expect(key).toBeTruthy();
-
-    clearSessionMemory({ sameAccount: true });
-    await send();
-    expect(lastKey()).toBe(key);
-
-    clearSessionMemory();
-    await send();
-    expect(lastKey()).not.toBe(key);
+    const [first, again, edited, none] = requests.map(
+      (request) => request.headers['Idempotency-Key'],
+    );
+    expect(first).toBeTruthy();
+    expect(again).toBe(first);
+    expect(edited).toBeTruthy();
+    expect(edited).not.toBe(first);
+    expect(none).toBeUndefined();
   });
 });

@@ -218,6 +218,26 @@ describe('the department an order is filed under', () => {
     expect(bodies[0]).not.toHaveProperty('department');
   });
 
+  it('does not change under a retry when the profile answers in between', async () => {
+    department = '';
+    const bodies: unknown[] = [];
+    const orders = api((request, _, attempt) => {
+      bodies.push(request.body);
+      return attempt === 1 ? lost() : placed(request);
+    });
+    await openForm(userEvent.setup(), [CBC]);
+    pressTwice();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/not be placed twice/);
+    department = 'Nephrology';
+    await ready();
+    pressTwice();
+
+    expect(await screen.findByText('The worklist')).toBeInTheDocument();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1]).toEqual(bodies[0]);
+    expect(orders()[1]).toEqual(orders()[0]);
+  });
+
   it('is the one the doctor chose', async () => {
     const bodies = sentBodies();
     const user = userEvent.setup();

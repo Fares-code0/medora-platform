@@ -128,6 +128,8 @@ export interface AmendRecordInput {
   readonly title: string;
   readonly body: string;
   readonly author: string;
+  /** The same for every try of one addendum, so a lost answer is not a second note. */
+  readonly idempotencyKey?: string;
 }
 
 export interface SetRecordStatusInput {

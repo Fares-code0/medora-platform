@@ -547,20 +547,20 @@ describe('the live permission matrix review — the server’s dry run (API §15
 describe('live roles (API §15.1, §15.4 — DEC-013)', () => {
   const HOSPITAL_ID = '7b0f6a52-3f0c-4a8e-9a55-0d2f1c9b7e11';
   const hospitals = () =>
-    pageOf([
-      {
-        id: HOSPITAL_ID,
-        publicId: 'HSP-1',
-        name: 'Nile Hospital',
+    pageOf(
+      [
+        { id: HOSPITAL_ID, publicId: 'HSP-1', name: 'Nile Hospital', status: 'ACTIVE' },
+        { id: 'closed', publicId: 'HSP-2', name: 'Closed Hospital', status: 'INACTIVE' },
+      ].map((hospital) => ({
+        ...hospital,
         legalName: null,
-        status: 'active',
         timezone: 'Africa/Cairo',
         phone: null,
         email: null,
         createdAt: '2026-01-01T00:00:00.000Z',
         updatedAt: '2026-01-01T00:00:00.000Z',
-      },
-    ]);
+      })),
+    );
 
   it('lists custom roles with their base, and says they have no web workspace', async () => {
     stubApi({
@@ -612,6 +612,8 @@ describe('live roles (API §15.1, §15.4 — DEC-013)', () => {
     expect(hospital).toHaveAttribute('aria-invalid', 'true');
     expect(requests.some((request) => request.method === 'POST')).toBe(false);
     await user.click(hospital);
+    // Nor one for a hospital that is not active.
+    expect(screen.queryByRole('option', { name: 'Closed Hospital' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: 'Nile Hospital' }));
     await user.click(dialog.getByRole('button', { name: 'Create role' }));
 

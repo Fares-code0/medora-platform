@@ -269,4 +269,26 @@ describe('a custom range reaches the revenue alternate', () => {
     );
     expect(around.topVisitTypes.reduce((sum, row) => sum + row.value, 0)).toBe(4);
   });
+
+  it('leaves out a visit at the midnight the range ends on', async () => {
+    const day = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+    const [patientId] = charts;
+    await bookVisits('revenue-doctor', patientId ?? '', 'Follow-up', 1);
+    const latest = await harness.prisma.appointment.findFirstOrThrow({
+      where: { patient: { publicId: patientId ?? '' } },
+      orderBy: { createdAt: 'desc' },
+      select: { id: true },
+    });
+    await harness.prisma.appointment.update({
+      where: { id: latest.id },
+      data: { startsAt: new Date(`${day(-20)}T00:00:00Z`) },
+    });
+
+    const counted = async (from: string, to: string) =>
+      dataOf<RevenueAlternate>(
+        await analytics(doctorToken, `?category=revenue&range=custom&from=${from}&to=${to}`).expect(200),
+      ).topVisitTypes;
+    expect(await counted(day(-25), day(-21))).toEqual([]);
+    expect(await counted(day(-20), day(-19))).toEqual([{ label: 'Follow-up', value: 1 }]);
+  });
 });

@@ -219,7 +219,9 @@ describe('a signature whose outcome is unknown', () => {
   it('says to check the record after an addendum meets the API’s own 500', async () => {
     const user = userEvent.setup();
     const created = await recordService.createRecord(completeDraft(), ME);
-    vi.spyOn(recordService, 'getRecord').mockResolvedValue({ ...created, notes: [] });
+    const read = vi
+      .spyOn(recordService, 'getRecord')
+      .mockResolvedValue({ ...created, notes: [] });
     vi.spyOn(recordService, 'amendRecord').mockRejectedValue(SERVER_ERROR);
 
     renderDetail(created.id);
@@ -227,8 +229,11 @@ describe('a signature whose outcome is unknown', () => {
     const dialog = await screen.findByRole('dialog', { name: /Add an addendum/ }, LOAD);
     await user.type(within(dialog).getByRole('textbox', { name: /Addendum title/ }), 'Correction');
     await user.type(within(dialog).getByRole('textbox', { name: 'Addendum' }), 'Left.');
+    const reads = read.mock.calls.length;
     await user.click(within(dialog).getByRole('button', { name: 'Add addendum' }));
 
+    // The record behind the dialog is read again, so there is something to check.
+    await waitFor(() => expect(read.mock.calls.length).toBeGreaterThan(reads), LOAD);
     expect(
       await within(dialog).findByText(/Check the record before adding it again\./, undefined, LOAD),
     ).toBeInTheDocument();
