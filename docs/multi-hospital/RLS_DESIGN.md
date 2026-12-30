@@ -168,7 +168,7 @@ representative tables (below), not on each of the 68 individually.
 | B6 | Hospital ownership for `queue_entries`, `waiting_room_entries` — #21 | Database, needs B3-style mapping |
 | B8 | Creating a patient under RLS: a new patient has no HospitalMedicalRecord at insert time, so no identity policy can admit the INSERT; the flow (create patient + HMR, or a dedicated insert policy) needs a decision | Owner + Backend |
 | B9 | The audit partition job needs DDL and cannot run as the runtime role (`DATABASE_ROLES.md` §4) | Database + Backend (decision) |
-| B7 | Open policy questions in the effective-employment rule: does VACATION, or an unverified doctor (`verification_status`), yield clinical context? The proposal allows VACATION and ignores verification — #18 | Owner decision |
+| B7 | **Resolved** — #18, [`OWNER_DECISIONS.md`](OWNER_DECISIONS.md) "Doctor lifecycle (#18)". A doctor on VACATION has clinical context. An unverified doctor may log in but has none; a suspended doctor has none; a terminated employment ends the login. The Backend enforces it (#60, #61). The historical proposal file allows VACATION and ignores verification | Decided |
 
 ## 7. Rollout plan (once B1–B4 are resolved)
 
