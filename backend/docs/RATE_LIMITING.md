@@ -70,7 +70,9 @@ Missing configuration therefore silently leaves the credential routes and both A
 unprotected. Nothing in this repository (compose is a development stack, `frontend/vercel.json`
 proxies nothing) puts a gateway limit in front of them. **The deployment must set
 `RATE_LIMIT_ENABLED=true`** after the `TRUST_PROXY` checklist below; the boot `warn` exists so
-the omission is visible in the logs. The AI send buckets are deliberately not protected yet:
+the omission is visible in the logs. One case is refused outright: with an AI provider configured
+(`AI_PROVIDER` and `AI_API_KEY` both set), production and staging do not start without
+`RATE_LIMIT_ENABLED=true` (owner decision on #269). The AI send buckets are deliberately not protected yet:
 making them so is tracked under #269/#249 (see the decision at the end of this document).
 
 ## The per-user buckets (#78, #98, #100, #153, #269)

@@ -348,7 +348,17 @@ and post a summary on #78, #269 and #316.
 
 ---
 
-## 8. Pending decision: AI send routes (#269, #249, #73)
+## 8. AI send routes (#269, #249, #73)
+
+**Decided by the owner (2026-12-30): option A, the limiter is required in production.** It is
+enforced at boot, not only by a release checklist: production and staging refuse to start when an
+AI provider is configured (`AI_PROVIDER` and `AI_API_KEY` both set) and `RATE_LIMIT_ENABLED` is
+not `true`. Without a provider nothing changes: no send can reach a model, so a deployment whose
+`TRUST_PROXY` is not verified yet (#316) still starts. Option B is not chosen, so what the table
+says about option A still holds: `patient_ai` is counted per address, and both buckets let a send
+through when no counter can answer. The boot refusal goes one step
+beyond the table, which describes option A as a checklist item; the table and the recommendation
+are kept as they were decided on.
 
 `patient_ai` (patient AI send, per client address) and `ai_doctor` (clinician AI send, per account)
 are **not** protected buckets. In production with `RATE_LIMIT_ENABLED` unset or `false` they are not
@@ -367,8 +377,9 @@ is already protected; that part is done.
 the AI sends should be protected. Whether sends should fail closed on a Redis outage is the owner
 and Security's call, because it ties AI availability to Redis.
 
-Also open under #269 (values, not mechanism): the per-patient conversation cap (hard 409 at N live
-threads, auto-archive, or none) and the `patient_ai_thread` values, owner Product/Security.
+Still open under #269 (values, not mechanism): the per-patient conversation cap (hard 409 at N live threads,
+auto-archive, or none), of which nothing is implemented, and confirmation of the
+`patient_ai_thread` values, owner Product/Security.
 
 ---
 

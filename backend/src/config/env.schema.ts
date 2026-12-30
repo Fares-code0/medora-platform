@@ -491,6 +491,9 @@ export const envSchema = z.object({
    * The per-account controls (login lockout, OTP attempts, mail cooldowns)
    * do not depend on it and are always on.
    *
+   * Production and staging refuse to start without it once an AI provider is
+   * configured (#269, `productionRules`).
+   *
    * The numbers are guardrails, not product rules — the same footing as
    * the upload limits (`file-policy.ts`): no source states them.
    */
@@ -823,6 +826,20 @@ export function productionRules(env: Env, ctx: z.RefinementCtx): void {
       code: 'custom',
       path: ['DATABASE_CONTEXT_KEY'],
       message: 'is still the example placeholder — generate one with `openssl rand -base64 32`',
+    });
+  }
+
+  // #269 (owner decision): with a provider every AI send can be billed, and the
+  // send buckets are counted only while the limiter is on. "Configured" means
+  // what `ConfigService.isAiConfigured` means. Without a provider nothing is
+  // asked, so a deployment whose proxy is not verified yet still starts.
+  if ((env.AI_PROVIDER ?? '').length > 0 && (env.AI_API_KEY ?? '').length > 0 && !env.RATE_LIMIT_ENABLED) {
+    ctx.addIssue({
+      code: 'custom',
+      path: ['RATE_LIMIT_ENABLED'],
+      message:
+        'must be true in ' + where + ' when an AI provider is configured — the AI send routes are not limited without it. ' +
+        'Verify TRUST_PROXY first (docs/RATE_LIMITING.md)',
     });
   }
 
