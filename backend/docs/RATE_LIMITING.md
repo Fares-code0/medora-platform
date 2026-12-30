@@ -238,7 +238,7 @@ failure the disabled default prevents.
 | `account_link` and `patient_ai` limits over HTTP | No HTTP test exists (unit level only) | **Gap** |
 | **The production proxy's real `X-Forwarded-For` behaviour** | Only on the deployment, per the checklist above | **NOT VERIFIED — pending** |
 
-## Open decision: protect the AI send buckets (#269, #249)
+## AI send buckets: option A decided (#269, #249)
 
 Once a model provider is configured (#73), every send is a billable call, and `patient_ai` and
 `ai_doctor` are enforced only while `RATE_LIMIT_ENABLED=true`. Two ways to close it:
@@ -248,7 +248,6 @@ Once a model provider is configured (#73), every send is a billable call, and `p
 | A. Require `RATE_LIMIT_ENABLED=true` in production (DevOps checklist, boot `warn` already added) | No code change; also turns on the per-address `auth` limit | Depends on a verified `TRUST_PROXY` |
 | B. Make `ai_doctor` protected, and make `patient_ai` per-account and protected | Enforced with the flag unset; 503 when no counter can answer | Changes two existing, intentionally fail-open contracts and their specs (`rate-limit.guard.spec.ts` "is not protected", `memory-rate-limiter.spec.ts`); `patient_ai` is address-keyed today, and forcing an address-keyed bucket behind an unverified proxy would throttle everyone together |
 
-Not done here because B changes assertions of existing tests. Owner: Security/Backend. The
-options, with a labelled recommendation, are in the runbook, section 8. The related decision on
-the Redis-outage fallback mode (`partition` or `refuse`) is in runbook section 3.1; both decisions
-are pending.
+**Decided 2026-12-30: option A**, enforced at boot in production and staging once an AI provider is
+configured (runbook, section 8). B is not chosen. The Redis-outage fallback mode (`partition` or
+`refuse`, runbook section 3.1) is still open.

@@ -2,30 +2,18 @@ import { describe, expect, it } from 'vitest';
 
 import {
   type AiAdapterScenario,
-  type AiAgentAdapterScenario,
   EXPECTED_FAILURES,
   checkAbort,
-  checkAgentStep,
   checkDescription,
   checkFailure,
-  checkStructured,
   checkTextStream,
   checkUnconfigured,
-  checkUnconfiguredAgentCalls,
-  describeAiAgentAdapterContract,
   describeAiGatewayAdapterContract,
   describeUnconfiguredAiGatewayContract,
 } from '../../../test/support/ai-gateway.contract';
 
-import type { AiAgentEvent, AiAgentRequest, AiStructuredRequest, AiStructuredResult, AiUsageSink } from './ai-agent.types';
 import { AiGatewayError } from './ai-gateway.errors';
-import type {
-  AiDelta,
-  AiGatewayAdapter,
-  AiGatewayPort,
-  AiGenerationRequest,
-  AiModelDescription,
-} from './ai-gateway.types';
+import type { AiDelta, AiGatewayPort, AiGenerationRequest, AiModelDescription } from './ai-gateway.types';
 import { ResilientAiGateway } from './resilient-ai-gateway';
 import { UnconfiguredAiGateway } from './unconfigured-ai-gateway';
 
@@ -88,67 +76,6 @@ class ScriptedAdapter implements AiGatewayPort {
   }
 }
 
-/** The same for the IC-01 calls: plays a scripted transport, checks nothing itself. */
-class ScriptedAgentAdapter implements AiGatewayAdapter {
-  constructor(private readonly scenario: AiAgentAdapterScenario) {}
-
-  generate(request: AiGenerationRequest, signal?: AbortSignal): AsyncIterable<AiDelta> {
-    return new ScriptedAdapter(this.failing()).generate(request, signal);
-  }
-
-  async *runAgentStep(
-    request: AiAgentRequest,
-    signal?: AbortSignal,
-    onUsage?: AiUsageSink,
-  ): AsyncGenerator<AiAgentEvent> {
-    const { scenario } = this;
-    if (scenario.kind !== 'step') {
-      yield* this.fail(request, signal);
-      return;
-    }
-    for (const text of scenario.text) yield { type: 'text', text };
-    for (const { id, name, json } of scenario.toolCalls) yield { type: 'tool_call', id, name, input: parse(json) };
-    if (scenario.usage !== undefined) onUsage?.(scenario.usage);
-    yield { type: 'stop', reason: scenario.reason };
-  }
-
-  async generateStructured(
-    request: AiStructuredRequest,
-    signal?: AbortSignal,
-    onUsage?: AiUsageSink,
-  ): Promise<AiStructuredResult<unknown>> {
-    const { scenario } = this;
-    if (scenario.kind !== 'structured') {
-      for await (const _never of this.fail(request, signal)) break;
-      throw new Error('fixture: the scenario did not fail');
-    }
-    if (scenario.usage !== undefined) onUsage?.(scenario.usage);
-    if (scenario.reason === 'end') return { stopReason: 'end', value: parse(scenario.json) };
-    return { stopReason: scenario.reason as 'refusal' };
-  }
-
-  describe(): AiModelDescription {
-    return { name: 'Scripted agent adapter', version: 'contract-1', configured: true };
-  }
-
-  private failing(): AiAdapterScenario {
-    if (this.scenario.kind === 'step' || this.scenario.kind === 'structured') throw new Error('fixture: not a failure');
-    return this.scenario;
-  }
-
-  private fail(request: Pick<AiGenerationRequest, 'system'>, signal?: AbortSignal): AsyncGenerator<never> {
-    return new ScriptedAdapter(this.failing()).generate(request as AiGenerationRequest, signal) as AsyncGenerator<never>;
-  }
-}
-
-function parse(json: string): unknown {
-  try {
-    return JSON.parse(json);
-  } catch {
-    return json;
-  }
-}
-
 describeUnconfiguredAiGatewayContract('UnconfiguredAiGateway', () => new UnconfiguredAiGateway());
 describeUnconfiguredAiGatewayContract(
   'ResilientAiGateway(UnconfiguredAiGateway) — the production AI_GATEWAY binding',
@@ -158,71 +85,6 @@ describeUnconfiguredAiGatewayContract(
 describeAiGatewayAdapterContract('scripted conforming adapter', {
   create: (scenario) => new ScriptedAdapter(scenario),
   secrets: [SECRET_KEY, RAW_BODY],
-});
-
-describeAiAgentAdapterContract('scripted conforming adapter', {
-  create: (scenario) => new ScriptedAgentAdapter(scenario),
-  secrets: [SECRET_KEY, RAW_BODY],
-});
-
-describe('AI_GATEWAY agent adapter contract — catches non-conforming adapters', () => {
-  const usage = { inputTokens: 21, outputTokens: 8 };
-  const step = {
-    kind: 'step',
-    text: ['a'],
-    toolCalls: [{ id: 'c1', name: 'lookup_first', json: '{"topic":"x"}' }],
-    reason: 'tool_use',
-    usage,
-  } as const;
-  const answer = { kind: 'structured', json: '{"topic":"x"}', reason: 'end', usage } as const;
-
-  /** The conforming adapter with its events rewritten. */
-  function rewriting(rewrite: (event: AiAgentEvent) => readonly AiAgentEvent[], report = true): AiGatewayAdapter {
-    const honest = new ScriptedAgentAdapter(step);
-    return {
-      generate: (request, signal) => honest.generate(request, signal),
-      describe: () => honest.describe(),
-      async *runAgentStep(request, signal, onUsage) {
-        for await (const event of honest.runAgentStep(request, signal, report ? onUsage : undefined)) yield* rewrite(event);
-      },
-    };
-  }
-
-  it.each([
-    ['a lost tool call', (event: AiAgentEvent) => (event.type === 'tool_call' ? [] : [event]), 'the tool calls differ from what the provider asked for'],
-    ['changed arguments', (event: AiAgentEvent) => (event.type === 'tool_call' ? [{ ...event, input: {} }] : [event]), 'the tool calls differ from what the provider asked for'],
-    ['a missing stop', (event: AiAgentEvent) => (event.type === 'stop' ? [] : [event]), 'the step did not end with exactly one stop event'],
-    ['a stop before the end', (event: AiAgentEvent) => (event.type === 'stop' ? [event, { type: 'text', text: '' } as const] : [event]), 'the step did not end with exactly one stop event'],
-    ['the wrong reason', (event: AiAgentEvent) => (event.type === 'stop' ? [{ ...event, reason: 'end' } as const] : [event]), "the stop reason is 'end', expected 'tool_use'"],
-    ['lost text', (event: AiAgentEvent) => (event.type === 'text' ? [] : [event]), 'the concatenated text events differ from the provider text'],
-  ])('flags %s', async (_label, rewrite, violation) => {
-    expect(await checkAgentStep(rewriting(rewrite), step)).toContain(violation);
-  });
-
-  it('flags usage that was not passed on, and usage nobody counted', async () => {
-    expect(await checkAgentStep(rewriting((event) => [event], false), step)).toEqual([
-      'the reported usage differs from the provider count',
-    ]);
-    const { usage: _counted, ...uncounted } = step;
-    expect(await checkAgentStep(rewriting((event) => [event]), uncounted)).toEqual([
-      'usage was reported although the provider supplied none',
-    ]);
-  });
-
-  it('flags a structured result that hides a cut answer', async () => {
-    const adapter = new ScriptedAgentAdapter(answer);
-    expect(await checkStructured(adapter, { ...answer, reason: 'max_tokens' })).toEqual([
-      'the structured result differs from what the provider answered',
-    ]);
-  });
-
-  it('flags a binding that lacks the calls it must refuse', async () => {
-    const textOnly: AiGatewayPort = new ScriptedAdapter({ kind: 'text', chunks: ['a'] });
-    expect(await checkUnconfiguredAgentCalls(textOnly)).toEqual([
-      'runAgentStep() threw Error, not an AiGatewayError',
-      'generateStructured() threw Error, not an AiGatewayError',
-    ]);
-  });
 });
 
 describe('AI_GATEWAY adapter contract — catches non-conforming adapters', () => {

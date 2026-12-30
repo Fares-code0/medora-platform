@@ -335,7 +335,7 @@ The owner accepted this ADR for their part, and asked that a provider be chosen 
 |---|---|
 | D1 | The owner accepts Option A. The backend lead and the AI engineer must still accept it |
 | D3 | The evaluation comes first. Gemini Flash stays a preference; no product, version or budget is approved |
-| D16 | The rate limiter is required in production (#269). The other limits, the cost ceiling and the switches are still open |
+| D16 | The rate limiter is required in production once a provider is configured (#269). The other limits, the cost ceiling and the switches are still open |
 | All others | Unchanged and open |
 
 The banner at the top still applies: no provider account, live call or real patient data, and generation stays off.

@@ -101,7 +101,7 @@ All are read once at boot; changing one needs a restart (or redeploy) of every i
 | `APP_ENV` | `production` | one of `development`, `test`, `staging`, `production` | Invalid value refuses boot. **Only `production` forces the protected buckets on**; `staging` does not (see 7.1) | verified in code |
 | `REDIS_URL` | the **one** Redis every API instance shares | valid URL (required for all environments, `env.schema.ts:109`) | missing/invalid refuses boot. Unreachable Redis does **not** refuse boot: it triggers the fallback | verified in code |
 | `TRUST_PROXY` | from the topology (section 2); empty only if clients connect to the API directly | empty/`false`/`0` = none; positive integer = hop count; comma list of addresses/CIDRs/`loopback`/`linklocal`/`uniquelocal`; **`true` is refused** | invalid value or `true` refuses boot (`config/trust-proxy.ts:36-61`, `env.schema.ts:454-463`) | verified in code; **production value unverified** |
-| `RATE_LIMIT_ENABLED` | `true`, after `TRUST_PROXY` is verified | `true`/`false`/`1`/`0` only | other strings refuse boot. **Unset = `false`**, nothing refuses boot | verified in code; **production value unverified** |
+| `RATE_LIMIT_ENABLED` | `true`, after `TRUST_PROXY` is verified | `true`/`false`/`1`/`0` only | other strings refuse boot. **Unset = `false`**; that refuses boot only in production and staging with an AI provider configured (section 8) | verified in code; **production value unverified** |
 | `RATE_LIMIT_AUTH_MAX` / `_WINDOW_SECONDS` | keep `20` / `60` unless Security decides otherwise | positive integers | n/a | engineering guardrail, not a product rule |
 | `RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX` / `_WINDOW_SECONDS` | `5` / `60` | positive integers | n/a | owner decision 2026-12-10 (#78) |
 | `RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX` / `_WINDOW_SECONDS` | `10` / `60` | | | owner decision 2026-12-10 |
@@ -394,4 +394,4 @@ auto-archive, or none), of which nothing is implemented, and confirmation of the
 | Production flag, `TRUST_PROXY`, `RATE_LIMIT_MAX_INSTANCES`, fallback mode, Redis topology | **Unverified**: not in the repository |
 | Behaviour of the real production proxy's `X-Forwarded-For` | **Unverified** |
 | Alerts and dashboards for the five metrics | **Do not exist in the repository**; external state unverified |
-| Fallback mode, AI send protection, `patient_ai_thread` values, conversation cap | **Decisions pending** |
+| Fallback mode, `patient_ai_thread` values, conversation cap | **Decisions pending** |

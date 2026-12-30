@@ -2,19 +2,9 @@ import { Logger } from '@nestjs/common';
 
 import type { AiCircuitState, AiGatewayMetrics, AiGatewayOutcome } from '../metrics';
 
-import { AgentStepReader, assertToolSpecs, parseStructured, UnusableModelOutput } from './ai-agent-checks';
-import type {
-  AiAgentEvent,
-  AiAgentRequest,
-  AiStructuredRequest,
-  AiStructuredResult,
-  AiUsage,
-  AiUsageSink,
-} from './ai-agent.types';
 import { AiGatewayError } from './ai-gateway.errors';
 import type {
   AiDelta,
-  AiGatewayAdapter,
   AiGatewayPort,
   AiGenerationRequest,
   AiModelDescription,
@@ -43,14 +33,6 @@ import type {
  *   generations it opens and fails fast (`circuit_open`) without calling the
  *   adapter; after `breakerCooldownMs` one half-open probe is let through,
  *   which closes it on success or re-opens it on failure.
- * - **The same for an agent step and a structured answer** (IC-01): one path
- *   serves all three calls. A structured answer has no first token, so only
- *   the deadline bounds it.
- * - **Checked model output** (`ai-agent-checks.ts`): tool arguments and
- *   structured values reach the caller only if they match their schema.
- * - **Tools are off** unless `toolCalls` says otherwise, and nothing in this
- *   repository does: ADR-064 D2 is open. A request offering tools is refused
- *   `unconfigured` before the adapter sees it.
  * - **Abort propagation**: the caller's signal aborts the attempt's own
  *   signal, which is what the adapter receives; an abort is never retried
  *   and never counted against the breaker.
@@ -80,39 +62,12 @@ export interface AiResilienceOptions {
   readonly retryMaxDelayMs: number;
   readonly breakerFailureThreshold: number;
   readonly breakerCooldownMs: number;
-  /**
-   * Whether a request may offer tools. Absent means no. Turning it on is a
-   * reviewed code change that waits for ADR-064 D2, not a deployment setting.
-   */
-  readonly toolCalls?: boolean;
 }
 
 /** DI token for the adapter the decorator wraps. Kernel-internal. */
 export const AI_GATEWAY_INNER = Symbol('AI_GATEWAY_INNER');
 
 type Ticket = 'normal' | 'probe';
-
-/** One kind of call to the adapter, and what makes its output deliverable. */
-interface GatewayCall<Raw, Out> {
-  /** Starts one attempt. */
-  open(signal: AbortSignal, onUsage: AiUsageSink): AsyncIterable<Raw>;
-  /** A new reader per attempt: a retried attempt must not see an earlier one's events. */
-  reader(): {
-    /** Checks one event and returns what may be delivered now. */
-    read(event: Raw): readonly Out[];
-    /** What the normal end of the stream releases, or throws if it was incomplete. */
-    end(): readonly Out[];
-  };
-  readonly retries: boolean;
-  readonly firstTokenTimeout: boolean;
-}
-
-interface Progress {
-  /** Something reached the caller: from here on a failure is final. */
-  emitted: boolean;
-  /** The adapter finished and its output was accepted. */
-  completed: boolean;
-}
 
 /**
  * Consecutive-failure breaker. `closed` → (N failures) → `open` →
@@ -198,7 +153,7 @@ export class ResilientAiGateway implements AiGatewayPort {
   readonly breaker: AiCircuitBreaker;
 
   constructor(
-    private readonly inner: AiGatewayAdapter,
+    private readonly inner: AiGatewayPort,
     private readonly options: AiResilienceOptions,
     private readonly metrics?: AiGatewayMetrics,
     private readonly random: () => number = Math.random,
@@ -216,87 +171,7 @@ export class ResilientAiGateway implements AiGatewayPort {
     return this.inner.describe();
   }
 
-  generate(request: AiGenerationRequest, signal?: AbortSignal): AsyncGenerator<AiDelta> {
-    return this.run<AiDelta, AiDelta>(
-      {
-        open: (attemptSignal) => this.inner.generate(request, attemptSignal),
-        reader: () => ({ read: (delta) => [checkedDelta(delta)], end: () => [] }),
-        retries: true,
-        firstTokenTimeout: true,
-      },
-      signal,
-    );
-  }
-
-  async *runAgentStep(
-    request: AiAgentRequest,
-    signal?: AbortSignal,
-    onUsage?: AiUsageSink,
-  ): AsyncGenerator<AiAgentEvent> {
-    if (request.tools.length > 0) {
-      if (this.options.toolCalls !== true) throw notAvailable('Tool calls are not enabled (ADR-064 D2)');
-      assertToolSpecs(request);
-    }
-    const { inner } = this;
-    yield* this.run<AiAgentEvent, AiAgentEvent>(
-      {
-        open: (attemptSignal, report) => {
-          if (inner.runAgentStep === undefined) throw notAvailable('The adapter does not support agent steps');
-          return inner.runAgentStep(request, attemptSignal, report);
-        },
-        reader: () => {
-          const step = new AgentStepReader(request);
-          return {
-            read: (event) => step.read(event),
-            end: () => {
-              // An abort that lands with the last event still asks for no tool.
-              if (isAborted(signal)) throw abortReason(signal);
-              return step.end();
-            },
-          };
-        },
-        // Once a tool that prepares something has run in this turn, a failed
-        // step is final: nothing after it is asked for a second time.
-        retries: !request.turns.some((turn) => turn.role === 'tool' && turn.effect !== 'read'),
-        firstTokenTimeout: true,
-      },
-      signal,
-      onUsage,
-    );
-  }
-
-  async generateStructured<T>(
-    request: AiStructuredRequest<T>,
-    signal?: AbortSignal,
-    onUsage?: AiUsageSink,
-  ): Promise<AiStructuredResult<T>> {
-    const { inner } = this;
-    const results = this.run<AiStructuredResult<unknown>, AiStructuredResult<T>>(
-      {
-        open: (attemptSignal, report) => {
-          if (inner.generateStructured === undefined) {
-            throw notAvailable('The adapter does not support structured output');
-          }
-          return once(inner.generateStructured(request, attemptSignal, report));
-        },
-        reader: () => ({ read: (result) => [parseStructured(request, result)], end: () => [] }),
-        retries: true,
-        firstTokenTimeout: false,
-      },
-      signal,
-      onUsage,
-    );
-    let answer: AiStructuredResult<T> | undefined;
-    for await (const result of results) answer = result;
-    if (answer === undefined) throw new AiGatewayError('invalid_response', { detail: 'The adapter returned nothing' });
-    return answer;
-  }
-
-  private async *run<Raw, Out>(
-    call: GatewayCall<Raw, Out>,
-    signal: AbortSignal | undefined,
-    onUsage?: AiUsageSink,
-  ): AsyncGenerator<Out> {
+  async *generate(request: AiGenerationRequest, signal?: AbortSignal): AsyncGenerator<AiDelta> {
     if (isAborted(signal)) throw abortReason(signal);
 
     let ticket: Ticket;
@@ -308,15 +183,13 @@ export class ResilientAiGateway implements AiGatewayPort {
     }
 
     const deadlineAt = Date.now() + this.options.deadlineMs;
-    const progress: Progress = { emitted: false, completed: false };
-    /** The last count of each attempt that reported one. */
-    const usage: AiUsage[] = [];
+    const progress = { emitted: false };
     let settled = false;
 
     try {
       for (let attempt = 1; ; attempt += 1) {
         try {
-          yield* this.attempt(call, signal, deadlineAt, progress, (count) => (usage[attempt - 1] = count));
+          yield* this.attempt(request, signal, deadlineAt, progress);
           settled = true;
           this.breaker.success(ticket);
           this.observe('success');
@@ -330,8 +203,7 @@ export class ResilientAiGateway implements AiGatewayPort {
           }
 
           const error = classify(cause);
-          const final = progress.emitted || !call.retries;
-          const delay = this.retryDelay(error, attempt, final, deadlineAt);
+          const delay = this.retryDelay(error, attempt, progress.emitted, deadlineAt);
           if (delay !== null) {
             this.metrics?.observeRetry(error.kind);
             const slept = await sleep(delay, signal);
@@ -345,7 +217,7 @@ export class ResilientAiGateway implements AiGatewayPort {
           }
 
           settled = true;
-          if (error.kind === 'unconfigured' || error instanceof UnusableModelOutput) this.breaker.neutral(ticket);
+          if (error.kind === 'unconfigured') this.breaker.neutral(ticket);
           else this.breaker.failure(ticket);
           this.observe(error.kind);
           throw error;
@@ -353,32 +225,25 @@ export class ResilientAiGateway implements AiGatewayPort {
       }
     } finally {
       // The caller stopped pulling (`return()` at a `yield`): a client that
-      // went away. Neither a success nor a provider failure, unless the
-      // adapter had already finished (a caller that stops at `stop`).
-      if (!settled && progress.completed) {
-        this.breaker.success(ticket);
-        this.observe('success');
-      } else if (!settled) {
+      // went away. Neither a success nor a provider failure.
+      if (!settled) {
         this.breaker.neutral(ticket);
         this.observe('aborted');
       }
-      const total = sumOf(usage);
-      if (total !== null) onUsage?.(total);
     }
   }
 
   /**
    * The backoff before the next attempt, or `null` when there is none: not
-   * retryable, `final` (output emitted, or a call that is never retried),
-   * retries spent, or no time left.
+   * retryable, output already emitted, retries spent, or no time left.
    */
   private retryDelay(
     error: AiGatewayError,
     attempt: number,
-    final: boolean,
+    emitted: boolean,
     deadlineAt: number,
   ): number | null {
-    if (final || !error.retryable || attempt > this.options.maxRetries) return null;
+    if (emitted || !error.retryable || attempt > this.options.maxRetries) return null;
 
     const ceiling = Math.min(
       this.options.retryMaxDelayMs,
@@ -392,13 +257,12 @@ export class ResilientAiGateway implements AiGatewayPort {
   }
 
   /** One call to the inner adapter, under its own abort signal and timers. */
-  private async *attempt<Raw, Out>(
-    call: GatewayCall<Raw, Out>,
+  private async *attempt(
+    request: AiGenerationRequest,
     signal: AbortSignal | undefined,
     deadlineAt: number,
-    progress: Progress,
-    onUsage: AiUsageSink,
-  ): AsyncGenerator<Out> {
+    progress: { emitted: boolean },
+  ): AsyncGenerator<AiDelta> {
     const controller = new AbortController();
     let timedOut: 'deadline' | 'first_token' | null = null;
 
@@ -424,38 +288,37 @@ export class ResilientAiGateway implements AiGatewayPort {
       controller.abort();
     }, remaining);
     let firstTokenTimer: ReturnType<typeof setTimeout> | undefined =
-      call.firstTokenTimeout && this.options.firstTokenTimeoutMs < remaining
+      this.options.firstTokenTimeoutMs < remaining
         ? setTimeout(() => {
             timedOut = 'first_token';
             controller.abort();
           }, this.options.firstTokenTimeoutMs)
         : undefined;
 
-    let iterator: AsyncIterator<Raw> | undefined;
+    const iterator = this.inner.generate(request, controller.signal)[Symbol.asyncIterator]();
     let finished = false;
 
     try {
-      const reader = call.reader();
-      iterator = call.open(controller.signal, onUsage)[Symbol.asyncIterator]();
       for (;;) {
         const next = iterator.next();
         // The losing side of the race must not become an unhandled rejection.
         next.catch(() => undefined);
         const step = await Promise.race([next, aborted]);
-        const ready = step.done === true ? reader.end() : reader.read(step.value);
+        if (step.done === true) {
+          finished = true;
+          return;
+        }
+        if (typeof (step.value as { text?: unknown } | undefined)?.text !== 'string') {
+          throw new AiGatewayError('invalid_response', {
+            detail: 'The adapter yielded a delta without text',
+          });
+        }
         if (firstTokenTimer !== undefined) {
           clearTimeout(firstTokenTimer);
           firstTokenTimer = undefined;
         }
-        if (step.done === true) {
-          finished = true;
-          progress.completed = true;
-        }
-        for (const event of ready) {
-          progress.emitted = true;
-          yield event;
-        }
-        if (finished) return;
+        progress.emitted = true;
+        yield step.value;
       }
     } catch (cause) {
       if (isAborted(signal)) throw abortReason(signal);
@@ -479,7 +342,7 @@ export class ResilientAiGateway implements AiGatewayPort {
         // Tell the adapter to stop (its HTTP request is in flight), and
         // release its iterator without waiting on it.
         controller.abort();
-        void Promise.resolve(iterator?.return?.()).catch(() => undefined);
+        void Promise.resolve(iterator.return?.()).catch(() => undefined);
       }
     }
   }
@@ -500,36 +363,6 @@ function classify(cause: unknown): AiGatewayError {
     retryable: false,
     detail: 'The adapter raised an untyped error',
   });
-}
-
-/** Refused by configuration, so neither retried nor counted by the breaker. */
-function notAvailable(detail: string): AiGatewayError {
-  return new AiGatewayError('unconfigured', { detail });
-}
-
-function checkedDelta(delta: AiDelta): AiDelta {
-  if (typeof (delta as { text?: unknown } | undefined)?.text !== 'string') {
-    throw new AiGatewayError('invalid_response', { detail: 'The adapter yielded a delta without text' });
-  }
-  return delta;
-}
-
-/** One promise as a stream of one, so a structured answer shares the streaming path. */
-async function* once<T>(value: Promise<T>): AsyncGenerator<T> {
-  yield await value;
-}
-
-/** The total of the attempts that reported a usable count, or `null` when none did. */
-function sumOf(attempts: readonly (AiUsage | undefined)[]): AiUsage | null {
-  const counted = attempts.filter(
-    (usage): usage is AiUsage =>
-      usage !== undefined && [usage.inputTokens, usage.outputTokens].every((n) => Number.isSafeInteger(n) && n >= 0),
-  );
-  if (counted.length === 0) return null;
-  return {
-    inputTokens: counted.reduce((sum, usage) => sum + usage.inputTokens, 0),
-    outputTokens: counted.reduce((sum, usage) => sum + usage.outputTokens, 0),
-  };
 }
 
 /** A function, not an inline check: TypeScript would keep an earlier narrowing across awaits. */

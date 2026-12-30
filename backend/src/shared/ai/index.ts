@@ -10,28 +10,12 @@ export { AiKernelModule } from './ai.module';
 export {
   AI_GATEWAY,
   type AiDelta,
-  type AiGatewayAdapter,
   type AiGatewayPort,
   type AiGenerationRequest,
   type AiModelDescription,
   type AiRole,
   type AiTurn,
 } from './ai-gateway.types';
-export type {
-  AiAgentEvent,
-  AiAgentRequest,
-  AiAgentTurn,
-  AiAudience,
-  AiStopReason,
-  AiStructuredRequest,
-  AiStructuredResult,
-  AiToolCall,
-  AiToolEffect,
-  AiToolOutcome,
-  AiToolSpec,
-  AiUsage,
-  AiUsageSink,
-} from './ai-agent.types';
 export {
   AI_GATEWAY_ERROR_KINDS,
   AiGatewayError,

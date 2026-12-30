@@ -1,11 +1,3 @@
-import type {
-  AiAgentEvent,
-  AiAgentRequest,
-  AiStructuredRequest,
-  AiStructuredResult,
-  AiUsageSink,
-} from './ai-agent.types';
-
 /**
  * The LLM port (RM M16.1, API §11).
  *
@@ -125,42 +117,6 @@ export interface AiGatewayPort {
    * deployment is not actually running.
    */
   describe(): AiModelDescription;
-
-  /**
-   * One step of an agent loop: text, tool requests, and why the model stopped
-   * (IC-01, `ai-agent.types.ts`). Optional, so text-only callers and doubles
-   * are unaffected; the bound gateway always has it.
-   *
-   * Tool calls arrive together, after the text, just before `stop`, and only
-   * when the step ended in `tool_use`: a step that failed, was cancelled or
-   * was cut short asks for nothing.
-   */
-  runAgentStep?(
-    request: AiAgentRequest,
-    signal?: AbortSignal,
-    onUsage?: AiUsageSink,
-  ): AsyncIterable<AiAgentEvent>;
-
-  /** One value of the requested shape, already checked against it (IC-01). */
-  generateStructured?<T>(
-    request: AiStructuredRequest<T>,
-    signal?: AbortSignal,
-    onUsage?: AiUsageSink,
-  ): Promise<AiStructuredResult<T>>;
-}
-
-/**
- * What a provider adapter implements: the port, except that its structured
- * value is unchecked. `ResilientAiGateway` checks it, so no adapter has to
- * claim a type for JSON a model wrote. Arguments or a value that are not even
- * JSON are passed on as the raw text; the check refuses them.
- */
-export interface AiGatewayAdapter extends Pick<AiGatewayPort, 'generate' | 'describe' | 'runAgentStep'> {
-  generateStructured?(
-    request: AiStructuredRequest,
-    signal?: AbortSignal,
-    onUsage?: AiUsageSink,
-  ): Promise<AiStructuredResult<unknown>>;
 }
 
 export interface AiModelDescription {

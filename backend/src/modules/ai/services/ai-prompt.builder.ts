@@ -117,7 +117,7 @@ function describeContext(context: ResolvedContext): string {
     dataItem({ source: 'patient', id: context.patient.publicId, name: context.patient.fullName }),
   ];
   let binding =
-    'This conversation is about the patient in the DATA block (the clinician_context_data element below). Each line in it is one JSON item.';
+    'This conversation is about the patient in the DATA block (the clinician_context_data element below). Each line in it is one JSON item, in which \\u003c stands for < and \\u003e for >.';
 
   if (context.entity !== null) {
     binding += ' It is grounded in the bound_item of the same block.';

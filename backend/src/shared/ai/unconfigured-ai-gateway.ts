@@ -2,13 +2,8 @@ import { Injectable } from '@nestjs/common';
 
 import { AiGatewayError } from './ai-gateway.errors';
 import type {
-  AiAgentEvent,
-  AiAgentRequest,
-  AiStructuredRequest,
-} from './ai-agent.types';
-import type {
   AiDelta,
-  AiGatewayAdapter,
+  AiGatewayPort,
   AiGenerationRequest,
   AiModelDescription,
 } from './ai-gateway.types';
@@ -37,7 +32,7 @@ import type {
  * message with status `error`.
  */
 @Injectable()
-export class UnconfiguredAiGateway implements AiGatewayAdapter {
+export class UnconfiguredAiGateway implements AiGatewayPort {
   /**
    * Rejects on the first pull, before any delta.
    *
@@ -50,15 +45,11 @@ export class UnconfiguredAiGateway implements AiGatewayAdapter {
    * a `for await`.
    */
   generate(_request: AiGenerationRequest, _signal?: AbortSignal): AsyncIterable<AiDelta> {
-    return refusing();
-  }
-
-  runAgentStep(_request: AiAgentRequest, _signal?: AbortSignal): AsyncIterable<AiAgentEvent> {
-    return refusing();
-  }
-
-  generateStructured(_request: AiStructuredRequest, _signal?: AbortSignal): Promise<never> {
-    return Promise.reject(unconfigured());
+    return {
+      [Symbol.asyncIterator]: (): AsyncIterator<AiDelta> => ({
+        next: () => Promise.reject(unconfigured()),
+      }),
+    };
   }
 
   describe(): AiModelDescription {
@@ -68,14 +59,6 @@ export class UnconfiguredAiGateway implements AiGatewayAdapter {
       configured: false,
     };
   }
-}
-
-function refusing<T>(): AsyncIterable<T> {
-  return {
-    [Symbol.asyncIterator]: (): AsyncIterator<T> => ({
-      next: () => Promise.reject(unconfigured()),
-    }),
-  };
 }
 
 /**
