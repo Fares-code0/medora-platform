@@ -79,6 +79,13 @@ it replaces Node 20, which is past its end of life). `file-type@22` and
    section, in a pull request. It moves no package version.
 3. Run `npm ci` again in every checkout after switching Node back.
 
+### PostgreSQL version: 19
+
+Approved by the owner for production on 2026-12-30, **subject to Shamail (Database)** (#267). Nothing has been installed or upgraded. Run
+preflight with `-v target_major=19`. Where this file says a check was made on PostgreSQL 16, that is what was tested then.
+Provider checks, verification steps, CI versions and what to do if only an older major is offered:
+[runbook, section 14](../../docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md#14-postgresql-19-approved-as-the-production-version-2026-12-30).
+
 ### Step 2 — `db:seed:production`
 
 Creates the permissions, roles and role bundles, the departments and other vocabularies,

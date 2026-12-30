@@ -349,6 +349,9 @@ upgrade is **postponed** by owner decision; nothing in this section has been run
 production configuration is changed by it. Do not start any step without the owner's written approval of
 the date, the maintenance window and the rollback criteria.
 
+**Note, 2026-12-30:** the owner has now approved **19 as the production version**, subject to Shamail; see section 14. The approvals
+named above are still needed.
+
 ### 13.1 Backup and restore tooling compatibility (what this runbook already establishes)
 
 - Dump with the `pg_dump` of the **newest** major involved. A 19 client can dump a 16 server; an older client
@@ -388,3 +391,66 @@ the date, the maintenance window and the rollback criteria.
 
 Open owner decisions: go-live date, window length, RTO/RPO, upgrade method, rollback decision owner, whether
 managed-service constraints apply. None is decided here.
+
+## 14. PostgreSQL 19 approved as the production version (2026-12-30)
+
+**Decision (#267).** The owner approved PostgreSQL **19** for production on 2026-12-30
+([record](../DECISIONS.md#owner-decision-record--approval-of-2026-12-30)). **Shamail (Database) must still agree.** No date, window or
+provider was approved, and nothing has been run.
+
+**Which path.** This repository documents no production database. If there is none, 19 is a first installation: use section 12 and skip
+13.2. If one exists on an older major, use section 13.2.
+
+### 14.1 Check before choosing a provider
+
+| Check | Why | Pass |
+|---|---|---|
+| Major version 19 is generally available, not a preview, and gets minor updates | The approved version | Written in the provider's own documentation |
+| Extensions `pgcrypto`, `citext`, `pg_trgm`, `btree_gist` | The migrations create them, and preflight fails without them | `CREATE EXTENSION` works for the owner role on a test instance |
+| `pg_stat_statements` can be preloaded | Monitoring (section 9). Preflight only warns | Present, or the gap is accepted in writing |
+| TLS with a CA file we can download, and a certificate that names the host | The API starts only with `DATABASE_SSL_MODE=verify-full` | A connection with the wrong CA is refused |
+| Roles without `SUPERUSER` and `BYPASSRLS`, and `ALTER DATABASE … SET timezone` | Row-Level Security and section 12 | Preflight exits 0 |
+| Each statement of `backend/prisma/roles/harden-database.sql` | A managed service may have no superuser (#488) | A result for every statement; Security accepts any gap |
+| Point-in-time recovery and restore into a new instance | Section 3 | One restore done and timed |
+
+### 14.2 Verification steps
+
+Run them on a disposable 19 instance at the chosen provider, with no real data. Stop at the first failure.
+
+1. **Client tools.** `pg_dump`, `pg_restore` and `psql` are major 19 on every machine that runs a backup, a restore or a migration
+   (`pg_dump --version`). An older client cannot dump a 19 server.
+2. **Migrations.** `npm --prefix backend run db:deploy`, then `npm --prefix backend run db:status`. `db:check` also needs a shadow database, so
+   run it in CI or locally, not on the provider.
+3. **Preflight** with `-v target_major=19` (the default is 16), plus `expected_latest` and `expected_count`
+   ([ops README](../../backend/prisma/ops/README.md)). Exit 0.
+4. **Extensions.** `SELECT extname, extversion FROM pg_extension;` and keep the output. After an upgrade from 16, run `ALTER EXTENSION … UPDATE` (section 11).
+5. **Backup and restore.** `backend/prisma/ops/restore-drill.sh` with `PREFLIGHT_ARGS="-v target_major=19"`, then a point-in-time restore. Record both times.
+6. **Application.** Start the API as the restricted role and check `GET /api/v1/ready`, then the section 6 smoke test.
+
+### 14.3 CI versions
+
+| Job | PostgreSQL today |
+|---|---|
+| `backend` (owner suite, `db:check`), in `ci.yml` | 19 |
+| `backend-image`, in `ci.yml` | **16** |
+| `backend-runtime-role` (restricted role and hospital isolation), in `ci.yml` | **16** |
+| `perf-nightly.yml` | 19 |
+
+All are pinned by digest. **CI does not yet run the restricted-role suite on the approved production version.** Recommended, but not done
+here: run `backend-runtime-role` and `backend-image` on 19 before production, and keep a 16 run only while something uses 16. This is a
+CI change for DevOps and Database to approve. Keep #267 open until it is decided.
+
+### 14.4 If the provider only offers an older major
+
+Do not lower the version quietly. In this order:
+
+1. Choose a provider that offers 19.
+2. Wait, if it has a published date for 19 that fits the plan.
+3. Run 19 on our own server. Backups, updates and failover are then ours (section 3).
+4. Start on the older major, only with a written decision from the owner **and** Shamail. Then:
+   - that major must run in CI for all three backend jobs first. Only 16 and 19 are tested there today; 17 and 18 are not;
+   - never below 16: the staging boot check refuses it;
+   - run preflight with that major as `target_major`;
+   - set the date for the move to 19, and follow section 13.2.
+
+A dump from 19 is not meant to be restored into an older major, so data does not move back.
