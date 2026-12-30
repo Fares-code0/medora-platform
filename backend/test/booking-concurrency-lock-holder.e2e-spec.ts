@@ -295,7 +295,7 @@ describe('a schedule lock that is not released in time (#281)', () => {
       },
       { timeout: 60_000 },
     );
-    await waitUntil(async () => (gate.arrivals() === 1 ? true : undefined), 'the holder to lock the row', 10_000);
+    await waitUntil(() => Promise.resolve(gate.arrivals() === 1 ? true : undefined), 'the holder to lock the row', 10_000);
 
     let responses: Record<string, request.Response>;
     try {
