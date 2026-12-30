@@ -1,22 +1,27 @@
-# Medora — Database deliverables
+# Medora — historical database export
 
-This folder contains the database hand-off files for the Medora repository.
-The database model is based on the **current backend implementation** shipped
-with this project, not the older frontend schema-extraction document or an
-older database dump.
+> **Out of date. Do not create a database from this folder.** `schema.sql`
+> covers the first **34 of the 126 migrations** in `backend/prisma/migrations/`
+> (counted 2026-12-30). It is kept as a historical export and is not a source
+> of truth. The database is defined by `backend/prisma/` only.
 
 ## Contents
 
-- `schema.sql` — one-file PostgreSQL export made by concatenating all 34
-  checked-in Prisma migrations in timestamp order. It includes the extensions,
-  tables, enums, indexes, constraints, triggers, functions, and later additive
-  changes defined by those migrations.
-- `manifest.json` — inventory of the source files and a SHA-256 fingerprint
-  for `schema.sql`.
+- `schema.sql` — the first 34 Prisma migrations, concatenated in timestamp
+  order on 2026-11-22. The last one included is
+  `20261113100000_appointment_no_overlap`; everything from
+  `20261121090000_session_refresh_grace` onwards is missing. A database made
+  from it does not match the application.
+- `manifest.json` — the inventory and SHA-256 fingerprint of that export. Its
+  counts (34 migrations, 112 models, 80 enums) describe the project on that
+  date, not today.
+
+Whether this folder is retired or regenerated is not decided yet (#108). Until
+then, do not edit `schema.sql` or `manifest.json` by hand.
 
 ## Source of truth
 
-The canonical implementation remains in the backend:
+The canonical implementation is in the backend:
 
 | Purpose | Project path |
 |---|---|
@@ -26,11 +31,10 @@ The canonical implementation remains in the backend:
 | Seed implementation | `backend/prisma/seed.ts` and `backend/prisma/seed/` |
 | Database scripts | `backend/package.json` |
 
-Do not independently edit `schema.sql` or create a second hand-maintained
-schema. Make database changes in Prisma schema/migrations first, then
-regenerate the export.
+Make database changes in the Prisma schema and migrations. Do not create a
+second hand-maintained schema.
 
-## Recommended: create a new application database
+## Create a new application database
 
 Use a **new, empty PostgreSQL 16+ database**. Do not point setup at an existing
 or shared `medora` database.
@@ -71,34 +75,17 @@ npm --prefix backend run db:status
 npm --prefix backend run db:check
 ```
 
-## Optional: standalone SQL bootstrap
+## Do not run `schema.sql`
 
-`schema.sql` is provided for database administrators who specifically need a
-single SQL file for a fresh, disposable database. Run it only against a
-**new, empty** PostgreSQL database:
+- It stops at migration 34, so the later tables, constraints and Row-Level
+  Security changes are absent.
+- It does not fill Prisma's `public._prisma_migrations` table. Running
+  `prisma migrate deploy` afterwards would replay every migration against
+  objects that already exist.
+- It was only inspected when it was made. It has no recorded run against a
+  live PostgreSQL server (`live_postgresql_execution_test: false`).
 
-```bash
-psql -v ON_ERROR_STOP=1 -d <fresh_database> -f database/schema.sql
-```
+## Safety
 
-Important:
-
-- This SQL export does **not** populate Prisma's
-  `public._prisma_migrations` history table.
-- Do not run `schema.sql` and then run `prisma migrate deploy` on that same
-  database. Prisma would see the migrations as unapplied and try to replay
-  them.
-- For the application, the recommended route is `db:deploy` followed by
-  `db:seed`; that records migration history correctly.
-
-## Safety and verification status
-
-- The export contains all 34 migration files found in this repository, in
-  timestamp order.
-- The Prisma source contains 112 models and 80 enums.
-- `manifest.json` records the file hash and source inventory.
-- This package was statically inspected. It was **not** executed against a
-  live PostgreSQL server in this environment, so no claim is made that a
-  fresh server restore was integration-tested here.
 - Never run `db:reset` against a database containing data you need.
 - Back up shared databases and review pending migrations before applying them.
