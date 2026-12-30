@@ -16,7 +16,7 @@
  */
 
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { HospitalStaffingRepository } from '../src/modules/hospitals/repositories/hospital-staffing.repository';
 import { AiConversationRepository } from '../src/modules/ai/repositories/ai-conversation.repository';
@@ -304,6 +304,28 @@ describe('a stored thread follows the hospital its owner works in now (OD-12)', 
     await send('ai-iso-mover', bound, 'A follow-up').expect(200);
     await request(harness.server).delete(`${THREADS}/${bound}`).set(as('ai-iso-mover')).expect(204);
     expect(await listed('ai-iso-mover')).toEqual([general]);
+  });
+
+  it('refuses a send whose thread and context resolve to different hospitals', async () => {
+    const atHospitalA = await thread('ai-iso-mover', { mode: 'patient', patientId: shared.id });
+    calls.length = 0;
+    const repository = harness.app.get(AiConversationRepository);
+    const header = repository.header.bind(repository);
+    const spy = vi.spyOn(repository, 'header').mockImplementationOnce(async (...args) => {
+      const found = await header(...args);
+      await transfer('ai-iso-mover', hospitalB);
+      return found;
+    });
+
+    try {
+      expect((await send('ai-iso-mover', atHospitalA, 'A follow-up')).status).toBe(404);
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(calls).toHaveLength(0);
+      expect(await harness.prisma.aiMessage.count({ where: { conversationId: atHospitalA } })).toBe(0);
+    } finally {
+      spy.mockRestore();
+      await transfer('ai-iso-mover', hospitalA);
+    }
   });
 
   it('a patient-bound thread with no hospital is found at none (legacy row)', async () => {

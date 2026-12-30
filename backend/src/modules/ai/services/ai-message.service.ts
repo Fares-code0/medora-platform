@@ -146,6 +146,12 @@ export class AiMessageService {
       refId: header.refPublicId,
     });
 
+    // The thread and its context must belong to the same hospital: each
+    // was resolved by its own read of the doctor's current employment.
+    if (resolved.chart !== undefined && resolved.chart.hospitalId !== reader.hospitalId) {
+      throw AppException.notFound('Conversation not found');
+    }
+
     const settings = await this.settings.effective(user.id);
 
     // The doctor's turn, persisted before anything is generated: a
