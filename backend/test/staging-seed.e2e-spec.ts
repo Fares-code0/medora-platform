@@ -429,6 +429,20 @@ describe('the documented order', () => {
     }
     expect(await snapshot()).toEqual(before);
   });
+
+  it('nor does one whose URL sets another time zone', async () => {
+    const before = await snapshot();
+    const url = new URL(stagingEnv()['DATABASE_URL']!);
+    url.searchParams.set('options', '-c TimeZone=Asia/Tokyo');
+    const { code, output } = await run(
+      { ...stagingEnv(), DATABASE_URL: url.toString() },
+      '--confirm-database',
+      confirmation(),
+    );
+    expect(code, output).toBe(0);
+    expect(output).toContain('slots 0');
+    expect(await snapshot()).toEqual(before);
+  });
 });
 
 describe('through the API', () => {

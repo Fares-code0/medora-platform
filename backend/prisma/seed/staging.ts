@@ -151,6 +151,8 @@ function guarded<T>(
     async (tx) => {
       // The guard's raw counts must read the tables Prisma writes, whatever `search_path` the role or URL sets.
       await tx.$executeRaw`SET LOCAL search_path TO public, pg_temp`;
+      // Likewise the clock: `options` in the URL replaces the session's UTC, and slots would move and double.
+      await tx.$executeRaw`SET LOCAL TIME ZONE 'UTC'`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('medora.seed.staging', 0))`;
       await assertSyntheticDatabase(tx, {
         database: options.database,
@@ -795,8 +797,8 @@ async function ensureTesters(
       data: {
         publicId: `${STAGING_TESTER_PREFIX}${handle}`,
         firstName: 'Fictional',
-        lastName: `Tester ${String(order + 1)}`,
-        displayName: `Fictional Tester ${String(order + 1)}`,
+        lastName: `Tester ${handle}`,
+        displayName: `Fictional Tester ${handle}`,
         email,
         phone: '+1-555-0130',
         roleId: idOf(reference.roles, 'patient'),
@@ -808,7 +810,7 @@ async function ensureTesters(
     });
     await createPatient(tx, context, reference, now, {
       mrn: `${STAGING_MRN_PREFIX}T-${handle}`,
-      fullName: `Fictional Tester ${String(order + 1)}`,
+      fullName: `Fictional Tester ${handle}`,
       gender: 'FEMALE',
       order: Math.floor(order / contexts.length),
       upcoming: false,
