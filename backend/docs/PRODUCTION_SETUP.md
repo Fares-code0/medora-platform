@@ -513,7 +513,7 @@ property, except where a spec is cited elsewhere in the repository.
 | `files.malware-scan` | Safe, with wasted work | `markScanned` is `updateMany … WHERE scanResult IS NULL`, so the first verdict wins and a concurrent scan of the same file is discarded. The batch cursor is in-process, so two processes can scan the same batch |
 | `files.orphan-sweep` | Safe | Object removal is idempotent on S3 (`DeleteObject` of an absent key succeeds, per `s3-file-storage.ts`); `markObjectRemoved` blanks `storageKey`, which drops the row from `sweepable` |
 | `notifications.event-drain` | Safe against concurrent runs; at-least-once on crash or timeout, one notification per (event, recipient) (#270) | `claimNext` spends an attempt on one `pending` row (`FOR UPDATE SKIP LOCKED`) and leaves it `pending`; the fan-out (notifications and delivery rows) and the `delivered` flip are then one transaction holding the row lock, so a crash, deploy or timeout rolls the whole fan-out back and a later run retries it, and a concurrent drain skips the locked row or finds it no longer `pending`. A failed attempt keeps the masked `last_error` and stays `pending` until `OUTBOX_MAX_ATTEMPTS` (5), then `failed` (dead letter, error log with `alert`, `deadLettered` in the job outcome). Retry spacing is the 1-minute interval; no column was added. See `NOTIFICATION_OUTBOX.md` |
-| `notifications.delivery-run` | Safe against concurrent runs; at-least-once on crash or on a slow batch | `claim` takes up to 50 rows with `SKIP LOCKED` and stamps `last_attempt_at` once for the batch; a `sending` row is re-claimable after `DELIVERY_LEASE_SECONDS` (600 s). A worker that dies after the provider accepted a send but before recording it re-sends after the lease. **No crash is needed**: the job timeout is 120 s (`notification.jobs.ts`) but `JobRunner.withTimeout` never cancels the handler, and the SMTP transport uses nodemailer's default timeouts, so a batch that outlasts the lease can be re-claimed and re-sent even on a single instance. Attempts are capped (`DELIVERY_MAX_ATTEMPTS` = 5). **Reported, not changed** |
+| `notifications.delivery-run` | Safe against concurrent runs; at-least-once on crash or on a slow batch | `claim` takes up to 50 rows with `SKIP LOCKED` and stamps `last_attempt_at` once for the batch; a `sending` row is re-claimable after `DELIVERY_LEASE_SECONDS` (600 s). A worker that dies after the provider accepted a send but before recording it re-sends after the lease. **No crash is needed**: the job timeout is 120 s (`notification.jobs.ts`) but `JobRunner.withTimeout` never cancels the handler, and one email may take up to 150 s (`SmtpMailer`, #491: 30 s until the relay has the message, 120 s for its answer), so a batch that outlasts the lease can be re-claimed and re-sent even on a single instance. Attempts are capped (`DELIVERY_MAX_ATTEMPTS` = 5). **Reported, not changed** |
 | `pharmacy.prescription-expiry-sweep` | Safe | `expirePast` updates with a compare-and-set on the status it read; `markRefillsDue` updates `WHERE refillStatus = 'AVAILABLE'`. A concurrent pair can report overlapping counts in their results; the state change happens once |
 
 `auth.refresh-successor-sweep` also runs on every instance regardless of topology: `SuccessorRetentionService` (ADR-045, RA-045.2) performs the same sweep independently of `JOBS_ENABLED` and `JOBS_DRIVER`, which is why the job's own duplicate runs are harmless (`auth.jobs.ts` header).
@@ -693,15 +693,18 @@ Every PostgreSQL connection is encrypted and verified in production and staging,
   - `psql` and `pg_dump` run by hand, including the commands in the runbooks. Nothing enforces verification there: export `PGSSLMODE=verify-full` and `PGSSLROOTCERT=<CA>` first, and keep `sslmode` out of the URL, which would override them.
   - `db:dictionary`, `db:seed:multihospital` and `perf/dataset/generate.ts`, which are for disposable databases only (`db:seed:multihospital` refuses anything but the loopback test database the driver will really use). Never point them at staging or production.
 
-## 6. Redis and object storage TLS (#341)
+## 6. Redis, object storage and mail TLS (#341, #496)
 
-Production and staging refuse to start unless both connections use TLS with certificate and hostname
-verification (`src/config/service-tls.ts`). Development, test and CI keep cleartext Redis and MinIO.
+Production and staging refuse to start unless the Redis and object-storage connections use TLS with
+certificate and hostname verification (`src/config/service-tls.ts`), and they send mail only over such a
+connection. Development, test and CI keep cleartext Redis, MinIO and mail.
 
 | Variable | Production / staging | Local / CI |
 |---|---|---|
 | `REDIS_URL` | **`rediss://…`**, lower case, no query parameter except `family` | `redis://localhost:6379` |
 | `S3_ENDPOINT` | **`https://…`** | `http://localhost:9000` |
+| `SMTP_PORT` | `465` for implicit TLS; any other port (`587`) must offer STARTTLS | `1025` |
+| `SMTP_USER`, `SMTP_PASSWORD` | both required; the server refuses to start with only the user (#491) | unset |
 | `NODE_TLS_REJECT_UNAUTHORIZED` | unset; `0` is refused | unset |
 | `NODE_EXTRA_CA_CERTS` | only for a private CA: path to its PEM bundle | unset |
 
@@ -710,6 +713,10 @@ verification (`src/config/service-tls.ts`). Development, test and CI keep cleart
   `db:seed`. The seeds refuse before they write anything, and `NODE_ENV=production` alone counts as production
   for them. The CLI commands (`admin:bootstrap`, `crypto:reencrypt`, `audit:retention`, `retention:dry-run`)
   validate the whole environment, so they need these values too.
+- **Mail (#496):** the relay is not contacted at boot. One that offers no TLS, or whose certificate is untrusted or
+  does not name `SMTP_HOST`, receives neither credentials nor a message: each email fails, the readiness check
+  reports mail as `down`, and the log names the cause under `smtp.reason` (for example
+  `ERR_TLS_CERT_ALTNAME_INVALID`). Implicit TLS on a port other than 465 is not supported.
 - **The certificate must name the host** in the URL (DNS name, or IP address if the URL uses one). With
   `S3_FORCE_PATH_STYLE=false` the client connects to `<bucket>.<endpoint host>`, so the storage certificate must
   cover that name too.
