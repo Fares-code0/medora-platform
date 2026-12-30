@@ -443,3 +443,35 @@ describe('usePrescriptionAuthoring — reset', () => {
     expect(result.current.signability.signable).toBeNull();
   });
 });
+
+describe('usePrescriptionAuthoring — instructions follow the dose', () => {
+  it('proposes them again when the strength or the frequency changes', () => {
+    const { result } = render();
+    fillDosage(result);
+    expect(result.current.draft.dosage.instructions).toContain('500 mg');
+
+    act(() => {
+      result.current.setStrength('850 mg');
+    });
+    expect(result.current.draft.dosage.instructions).toContain('850 mg');
+    expect(result.current.draft.dosage.instructions).not.toContain('500 mg');
+
+    const other = findMedicationSpec('Metformin', MEDICATION_CATALOGUE)?.frequencies[1] ?? '';
+    act(() => {
+      result.current.setDosage('frequency', other);
+    });
+    expect(result.current.draft.dosage.instructions).toContain(other.toLowerCase());
+  });
+
+  it('keeps what the doctor wrote', () => {
+    const { result } = render();
+    fillDosage(result);
+    act(() => {
+      result.current.setDosage('instructions', 'With breakfast.');
+    });
+    act(() => {
+      result.current.setStrength('850 mg');
+    });
+    expect(result.current.draft.dosage.instructions).toBe('With breakfast.');
+  });
+});

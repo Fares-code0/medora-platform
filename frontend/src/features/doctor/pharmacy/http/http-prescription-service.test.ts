@@ -526,6 +526,24 @@ describe('renew', () => {
     });
   });
 
+  it.each(['20mg', '1 tablet'])(
+    'leaves the strength to the doctor when the old dose "%s" is not a listed one',
+    async (dosage) => {
+      stubApi({
+        'GET /medications': () => pageOf([LIPITOR]),
+        'GET /prescriptions/RX-200000': () =>
+          envelope(prescriptionView({ status: 'active', dosage })),
+      });
+      const draft = await httpPrescriptionService.renew('RX-200000');
+      const formulary = await httpPrescriptionService.listMedications();
+
+      // Not the first listed strength: that is another dose, chosen by nobody.
+      expect(draft.medication).toEqual({ genericName: 'Atorvastatin', strength: '' });
+      expect(draft.dosage.instructions).toBe('Take one tablet at night.');
+      expect(completeDraft(draft, formulary)).toBeNull();
+    },
+  );
+
   it('creates a new prescription when the renewal changed the therapy', async () => {
     stubApi({
       'GET /medications': () => pageOf([LIPITOR]),

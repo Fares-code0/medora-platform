@@ -8,10 +8,10 @@ import {
   completeDraft,
   emptyDraft,
   findMedicationSpec,
+  instructionsAfterChange,
   nextStep,
   previousStep,
   stepIndex,
-  suggestedInstructions,
   suggestedQuantity,
   validateAllSteps,
   type AuthoringStepId,
@@ -240,17 +240,26 @@ export function usePrescriptionAuthoring(options: AuthoringFlowOptions): Authori
   const setStrength = useCallback(
     (strength: string) => {
       invalidateVerdict();
-      setDraft((current) =>
-        current.medication === null
-          ? current
-          : {
-              ...current,
-              medication: { ...current.medication, strength },
-              updatedAt: new Date().toISOString(),
-            },
-      );
+      setDraft((current) => {
+        if (current.medication === null) return current;
+        const spec = findMedicationSpec(current.medication.genericName, formulary);
+        const { frequency, instructions } = current.dosage;
+        const before = { strength: current.medication.strength, frequency };
+        return {
+          ...current,
+          medication: { ...current.medication, strength },
+          dosage: {
+            ...current.dosage,
+            instructions:
+              spec === null
+                ? instructions
+                : instructionsAfterChange(spec, before, { strength, frequency }, instructions),
+          },
+          updatedAt: new Date().toISOString(),
+        };
+      });
     },
-    [invalidateVerdict],
+    [invalidateVerdict, formulary],
   );
 
   const setDosage = useCallback(
@@ -272,16 +281,16 @@ export function usePrescriptionAuthoring(options: AuthoringFlowOptions): Authori
               quantity: suggestedQuantity(dosage.frequency, dosage.durationDays),
             };
           }
-          if (dosage.frequency !== null && dosage.instructions.trim() === '') {
-            dosage = {
-              ...dosage,
-              instructions: suggestedInstructions(
-                spec,
-                current.medication?.strength ?? '',
-                dosage.frequency,
-              ),
-            };
-          }
+          const strength = current.medication?.strength ?? '';
+          dosage = {
+            ...dosage,
+            instructions: instructionsAfterChange(
+              spec,
+              { strength, frequency: current.dosage.frequency },
+              { strength, frequency: dosage.frequency },
+              dosage.instructions,
+            ),
+          };
         }
 
         return { ...current, dosage, updatedAt: new Date().toISOString() };

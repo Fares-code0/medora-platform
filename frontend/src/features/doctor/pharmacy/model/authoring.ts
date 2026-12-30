@@ -180,6 +180,27 @@ export function suggestedInstructions(
   return `${verb} ${strength}, ${frequency.toLowerCase()}${via}.`;
 }
 
+/**
+ * The instructions after the strength or the frequency changed. Text the form
+ * proposed names the old dose, so it is proposed again; text the doctor wrote
+ * is left as it is.
+ */
+export function instructionsAfterChange(
+  spec: MedicationSpec,
+  before: { readonly strength: string; readonly frequency: string | null },
+  after: { readonly strength: string; readonly frequency: string | null },
+  text: string,
+): string {
+  const proposed =
+    text.trim() === '' ||
+    (before.frequency !== null &&
+      text === suggestedInstructions(spec, before.strength, before.frequency));
+  if (!proposed) return text;
+  return after.strength === '' || after.frequency === null
+    ? ''
+    : suggestedInstructions(spec, after.strength, after.frequency);
+}
+
 /* ── Per-step validation ────────────────────────────────────────── */
 
 export interface FieldIssue {

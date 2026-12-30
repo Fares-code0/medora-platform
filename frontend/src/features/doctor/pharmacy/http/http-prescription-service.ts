@@ -23,6 +23,7 @@ import {
   EMPTY_DOSAGE,
   emptyDraft,
   findMedicationSpec,
+  instructionsAfterChange,
   type CompleteDraft,
   type PrescriptionDraft,
 } from '../model/authoring';
@@ -640,20 +641,28 @@ export const httpPrescriptionService: PrescriptionService = {
     if (spec === null) throw new Error(translate(formatLocale(), 'pharmacy.renew.notInFormulary'));
 
     const now = new Date().toISOString();
-    const strength = spec.strengths.includes(source.dosage) ? source.dosage : null;
+    // An older prescription can carry a dose the formulary does not list
+    // ("1 tablet"). Then the strength stays empty and the doctor chooses it:
+    // the first listed one would be a different dose that nobody asked for.
+    const strength = spec.strengths.includes(source.dosage) ? source.dosage : '';
     const frequency = spec.frequencies.includes(source.frequency) ? source.frequency : null;
     const base = emptyDraft(`draft-renew-${prescriptionId}-${Date.now().toString(36)}`, now);
     const draft: PrescriptionDraft = {
       ...base,
       patient: source.patient,
-      medication: { genericName: spec.genericName, strength: strength ?? spec.strengths[0] ?? '' },
+      medication: { genericName: spec.genericName, strength },
       dosage: {
         ...EMPTY_DOSAGE,
         frequency,
         durationDays: source.durationDays,
         quantity: source.quantity,
         refillsAllowed: source.refillsAllowed,
-        instructions: source.instructions,
+        instructions: instructionsAfterChange(
+          spec,
+          { strength: source.dosage, frequency: source.frequency },
+          { strength, frequency },
+          source.instructions,
+        ),
       },
       origin: 'renewal',
       renewedFrom: prescriptionId,
