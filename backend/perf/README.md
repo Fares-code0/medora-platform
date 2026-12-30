@@ -165,13 +165,13 @@ and the run stays as the budgets left it. Making the 20% rule fail a run needs t
 of the pull request that added it, and the owner's explicit approval. A failed **security check** on
 either version does fail the run.
 
-| Budgets | Comparison    | Meaning                                                    |
-| ------- | ------------- | ---------------------------------------------------------- |
-| Met     | No slowdown   | Healthy                                                    |
-| Met     | Slowdown      | Medora got slower                                          |
-| Missed  | Slowdown      | Medora probably got slower                                 |
-| Missed  | No slowdown   | No large slowdown found: look at the runner                |
-| Any     | No conclusion | **Not a pass.** Too many unusable pairs; the summary lists |
+| Budgets | Comparison    | Meaning                                      |
+| ------- | ------------- | -------------------------------------------- |
+| Met     | No slowdown   | Healthy                                      |
+| Met     | Slowdown      | Medora got slower                            |
+| Missed  | Slowdown      | Medora probably got slower                   |
+| Missed  | No slowdown   | No large slowdown found: look at the runner  |
+| Any     | No conclusion | **Not a pass.** The summary gives the reason |
 
 **The baseline** is the full commit SHA in [`compare/baseline.json`](compare/baseline.json). Nothing
 updates it: small slowdowns would each become the new normal. It changes only in an approved pull
@@ -212,8 +212,8 @@ counts like the others.
 **The pairs must agree.** A warning or slowdown is reported only if the 93% interval of a metric that
 reaches it is entirely above ×1. Otherwise there is no conclusion: on a busy runner, identical code
 once came out at ×1.25 with an interval from ×0.78 to ×1.47. The summary then says what it looks like.
-With 2 or more unusable pairs the interval has no lower end, so a slowdown can only be suspected. "No slowdown" does not say how small a
-slowdown the run could have seen; the interval does.
+With 2 or more unusable pairs the interval has no lower end, so a slowdown can only be suspected.
+"No slowdown" does not say how small a slowdown the run could have seen; the interval does.
 
 **A slow runner or a slower Medora?** When a budget is missed, the summary also shows the badge p95 of
 the baseline in the comparison. In 48 runs up to 2026-12-27 it was 9.9 to 15.7 ms where the 50 ms badge
@@ -221,7 +221,24 @@ budget was met and 15.5 to 25.8 ms where it was missed. That points to slow mach
 touch, so a value near 15.6 ms decides nothing. The number is for information only, and the run stays
 failed.
 
+The steps "Build" and "Generate the synthetic dataset" show the same before the load starts, because
+they are fixed work. Over 78 runs up to 2026-12-29, the badge budget was missed in 0 of 34 where the two
+together took 28 s or less, in 9 of 23 at 29 to 35 s, and in 20 of 21 at 36 s or more.
+
 **Validating the method.** A manual run takes `comparison`: `self` (this commit against itself; must
 find nothing), `self-slowed` (every response of one side 40% slower, `compare/slow-down.ts`; must be
-found) and `self-busy` (two CPU-bound loops beside both; must find nothing). A false _warning_ is possible:
-one in 19 same-version runs, at ×1.144.
+found) and `self-busy` (two CPU-bound loops beside both; must find nothing). On the slowest runners
+`self-busy` cannot send its 65 requests/s, so it ends without a conclusion.
+
+**How small a slowdown it finds.** Calculated, not measured: the pairs of 34 same-version runs, each
+used in both directions, with one side multiplied by a known factor.
+
+| Real slowdown | No slowdown | No conclusion | Warning | Slowdown |
+| ------------: | ----------: | ------------: | ------: | -------: |
+|          none |          64 |             3 |       1 |        0 |
+|           10% |          19 |            10 |      37 |        2 |
+|           20% |           1 |             4 |      16 |       47 |
+|           25% |           0 |             2 |       2 |       64 |
+|           40% |           0 |             0 |       0 |       68 |
+
+So a false _warning_ is possible, and a slowdown of 10% can go unseen.
