@@ -39,6 +39,12 @@ import {
   lostRace,
 } from '../../../common/http/optimistic-concurrency';
 import {
+  type OptionalPageQuery,
+  pageRequestOf,
+  requireComplete,
+  UNPAGED_TAKE,
+} from '../../../common/http/optional-paging';
+import {
   appliedFilterNames,
   csvFileName,
   EXPORT_ROW_LIMIT,
@@ -103,6 +109,15 @@ import {
 
 import { assertEditable, recordStatusMachine } from './record-status.machine';
 import { toDetailView, toVersionView, toView } from './record-projection';
+
+/** One page of `GET …/{id}/versions`, newest first (#282). */
+export interface PaginatedRecordVersions {
+  readonly items: readonly RecordVersionView[];
+  readonly page: number;
+  readonly pageSize: number;
+  readonly totalItems: number;
+  readonly totalPages: number;
+}
 
 export interface PaginatedRecords {
   readonly items: readonly MedicalRecordView[];
@@ -626,10 +641,29 @@ export class RecordService {
   async versions(
     user: AuthenticatedUser,
     publicId: string,
-  ): Promise<readonly RecordVersionView[]> {
+    query: OptionalPageQuery,
+  ): Promise<readonly RecordVersionView[] | PaginatedRecordVersions> {
     const current = await this.require(user, publicId);
+    const page = pageRequestOf(query);
+    if (page === null) {
+      const rows = await this.records.versions(current.id, { skip: 0, take: UNPAGED_TAKE });
+      return requireComplete(rows).map(toVersionView);
+    }
 
-    return (await this.records.versions(current.id)).map(toVersionView);
+    const [rows, totalItems] = await Promise.all([
+      this.records.versions(current.id, {
+        skip: (page.page - 1) * page.pageSize,
+        take: page.pageSize,
+      }),
+      this.records.countVersions(current.id),
+    ]);
+    return {
+      items: rows.map(toVersionView),
+      page: page.page,
+      pageSize: page.pageSize,
+      totalItems,
+      totalPages: Math.ceil(totalItems / page.pageSize),
+    };
   }
 
   /** API §6.9 — flag a data error into the admin queue. */

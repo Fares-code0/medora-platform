@@ -878,7 +878,10 @@ export class RecordRepository {
   }
 
   /** API §6.8 — the version history, newest first. */
-  versions(recordId: string): Promise<
+  versions(
+    recordId: string,
+    window: { readonly skip: number; readonly take: number },
+  ): Promise<
     readonly {
       version: number;
       changedAt: Date;
@@ -899,7 +902,12 @@ export class RecordRepository {
         changes: true,
       },
       orderBy: { version: 'desc' },
+      ...window,
     });
+  }
+
+  countVersions(recordId: string): Promise<number> {
+    return this.prisma.db.recordVersion.count({ where: { recordId } });
   }
 
   /** API §6.9 — flag a data error into the admin queue. */
