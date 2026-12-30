@@ -395,13 +395,8 @@ export class AuditRepository {
               { occurredAt: cursor.occurredAt, id: { lt: cursor.id } },
             ],
           }),
-      ...(query.ip === undefined
-        ? {}
-        : {
-            // `inet` has no `LIKE`, so a prefix search is a cast. An
-            // exact address still uses `audit_events_ip_address_idx`.
-            ipAddress: query.ip.includes('/') ? { equals: query.ip } : { equals: query.ip },
-          }),
+      // One address or a range of them; `audit.schema.ts` decides which.
+      ...(query.ip === undefined ? {} : { ipAddress: query.ip }),
     };
   }
 }

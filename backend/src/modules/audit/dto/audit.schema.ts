@@ -9,6 +9,8 @@
  * ever written under returns an empty page that looks like "no events".
  */
 
+import { isIP, isIPv4 } from 'node:net';
+
 import { z } from 'zod';
 
 export const AUDIT_CATEGORIES = [
@@ -23,6 +25,41 @@ export const AUDIT_SEVERITIES = ['info', 'warning', 'critical'] as const;
 
 /** §14.1's `actorRole` filter. Snapshotted on the row, not joined. */
 export const AUDIT_ACTOR_ROLES = ['doctor', 'admin', 'system'] as const;
+
+/** What an `ip` filter matches, as a condition on the `inet` column. */
+type IpCondition = { readonly equals: string } | { readonly gte: string; readonly lte: string };
+
+/**
+ * An address matches itself; one to three whole IPv4 octets match every
+ * address under them. `null` is anything PostgreSQL could not read as either.
+ *
+ * `inet` has no `LIKE`, but it sorts a network before the addresses in it, so
+ * a prefix is a range, which `audit_events_ip_address_idx` can serve.
+ */
+function ipCondition(value: string): IpCondition | null {
+  // `address/netmask` equals only a row stored with that netmask. It is not
+  // a subnet search.
+  const [address = '', netmask, ...rest] = value.split('/');
+  const version = isIP(address);
+  if (version !== 0) {
+    // A zone (`fe80::1%eth0`) is an address to Node and not to `inet`.
+    if (address.includes('%') || rest.length > 0) return null;
+    if (netmask === undefined) return { equals: value };
+
+    return /^(0|[1-9]\d{0,2})$/.test(netmask) && Number(netmask) <= (version === 4 ? 32 : 128)
+      ? { equals: value }
+      : null;
+  }
+
+  const octets = value.replace(/\.$/, '').split('.');
+  const missing = 4 - octets.length;
+  if (missing < 1) return null;
+
+  const fill = (octet: string) => [...octets, ...Array<string>(missing).fill(octet)].join('.');
+  if (!isIPv4(fill('0'))) return null;
+
+  return { gte: `${fill('0')}/${String(octets.length * 8)}`, lte: fill('255') };
+}
 
 /**
  * §14.1's filters, plus keyset pagination.
@@ -46,7 +83,21 @@ export const auditQuerySchema = z.object({
   from: z.string().datetime({ offset: true }).optional(),
   to: z.string().datetime({ offset: true }).optional(),
   /** An address or a prefix — `ip=10.` finds a subnet. */
-  ip: z.string().trim().max(45).optional(),
+  ip: z
+    .string()
+    .trim()
+    .max(45)
+    .transform((value, ctx) => {
+      const condition = ipCondition(value);
+      if (condition !== null) return condition;
+
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Enter an IP address, or the first octets of an IPv4 address such as 203.0.113',
+      });
+      return z.NEVER;
+    })
+    .optional(),
   incidentRef: z.string().trim().max(40).optional(),
   /** `<occurredAt ISO>|<uuid>` — opaque to clients, and validated here. */
   cursor: z.string().trim().max(120).optional(),
