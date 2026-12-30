@@ -51,7 +51,8 @@ function psql(sql: string, user?: string, args: string[] = []): Promise<Run> {
   });
 }
 
-const harden = (user?: string, name = database.name): Promise<Run> => psql(SCRIPT.replaceAll('__DATABASE__', name), user);
+const harden = (user?: string, name = database.name, args: string[] = []): Promise<Run> =>
+  psql(SCRIPT.replaceAll('__DATABASE__', name), user, args);
 
 /** What PUBLIC still holds. */
 async function publicHolds(): Promise<{ largeObjects: string[]; temporary: boolean }> {
@@ -134,8 +135,9 @@ describe('harden-database.sql', () => {
     expect(output).toContain(`runtime role ${PLAIN} has no CONNECTION LIMIT`);
   });
 
-  it('a superuser: completes, is recorded, and binds an ordinary role', async () => {
-    const { code, output } = await harden();
+  // With autocommit off (a common ~/.psqlrc line) psql would print "complete" and roll everything back at exit.
+  it('a superuser, even with autocommit off: completes, is recorded, and binds an ordinary role', async () => {
+    const { code, output } = await harden(undefined, undefined, ['-v', 'AUTOCOMMIT=off']);
     expect(code, output).toBe(0);
     expect(output).toContain('database hardening complete');
     expect(await publicHolds()).toEqual({ largeObjects: [], temporary: false });

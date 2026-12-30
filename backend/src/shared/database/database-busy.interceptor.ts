@@ -17,6 +17,29 @@ import { isDatabaseBusy } from './prisma-errors';
 /** Seconds a client is told to wait before retrying a busy database. */
 export const DATABASE_BUSY_RETRY_AFTER_SECONDS = 2;
 
+function databaseBusyResponse(): AppException {
+  return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
+    message: 'Service unavailable',
+    code: 'service_unavailable',
+    detail: 'The service is busy. Try again.',
+    retryAfterSeconds: DATABASE_BUSY_RETRY_AFTER_SECONDS,
+  });
+}
+
+/**
+ * The same 503 for work done before any interceptor runs: a guard's reads.
+ * The handler has not started, so nothing of the request is written and a
+ * retry is always safe.
+ */
+export async function retryableWhenBusy<T>(work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    if (error instanceof HttpException || !isDatabaseBusy(error)) throw error;
+    throw databaseBusyResponse();
+  }
+}
+
 /**
  * ADR-057 — a global, retryable 503 for "the database could not take this
  * request right now and nothing was written": pool exhaustion
@@ -30,7 +53,9 @@ export const DATABASE_BUSY_RETRY_AFTER_SECONDS = 2;
  * reaches `AllExceptionsFilter` and stays a 500.
  *
  * An interceptor rather than a change to `AllExceptionsFilter`, because
- * `common/` is the lowest layer and may not import the shared kernel.
+ * `common/` is the lowest layer and may not import the shared kernel. Guards
+ * run before interceptors, so the two that read the database answer the same
+ * 503 through `retryableWhenBusy`.
  */
 @Injectable()
 export class DatabaseBusyInterceptor implements NestInterceptor {
@@ -53,15 +78,7 @@ export class DatabaseBusyInterceptor implements NestInterceptor {
           return throwError(() => error);
         }
         this.logger.warn('Database busy: answering 503 (pool, lock wait or transaction timeout)');
-        return throwError(
-          () =>
-            new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
-              message: 'Service unavailable',
-              code: 'service_unavailable',
-              detail: 'The service is busy. Try again.',
-              retryAfterSeconds: DATABASE_BUSY_RETRY_AFTER_SECONDS,
-            }),
-        );
+        return throwError(databaseBusyResponse);
       }),
     );
   }

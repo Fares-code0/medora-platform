@@ -20,7 +20,7 @@
 | B5 | The restore procedure had no TLS check | Documentation gap | Runbook §5 step 8 |
 | B6 | The check on the real restored staging server | Blocked: staging | Needs #235 |
 | C1 | #57 says that `PrismaPg` sets no pool options | Stale | Pool size and timeouts come from validated env since OPS-03 |
-| C2 | A connection refused by the server (`53300`, what a role `CONNECTION LIMIT` raises) became a 500, not the retryable 503 | Confirmed problem | Fixed, tested on a real limited role |
+| C2 | A connection refused by the server (`53300`, what a role `CONNECTION LIMIT` raises) became a 500, not the retryable 503 | Confirmed problem | Fixed in handlers and guards, tested on a real limited role |
 | C3 | The shadow could hold the whole pool when `DATABASE_POOL_MAX` was at or below its in-flight cap | Confirmed problem | Fixed: refused at start while the shadow is on |
 | C4 | Nothing compared the pool with the server's limits, or noticed a role without a limit | Confirmed gap | Staging boot and `preflight.sql` warn. They choose no number |
 | C5 | `DATABASE_POOL_MAX` is implicitly 10 when unset, in production too | Implicit default | Documented, not changed: an existing test requires it to be optional |

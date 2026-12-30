@@ -17,6 +17,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AllowEndedSession } from '../../../common/auth/allow-ended-session.decorator';
 import { AllowIdleSession } from '../../../common/auth/allow-idle-session.decorator';
+import { Prisma } from '../../../generated/prisma/client';
 import {
   AUTHENTICATED_USER,
   type AuthenticatedUser,
@@ -124,6 +125,23 @@ describe('AccessTokenGuard', () => {
     await expect(guard.canActivate(context)).resolves.toBe(true);
     expect(verify).not.toHaveBeenCalled();
     expect(isActive).not.toHaveBeenCalled();
+  });
+
+  // Guards run before the interceptor that answers this for handlers (ADR-057).
+  it('answers a retryable 503 when the session read gets no connection (53300)', async () => {
+    isActive.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('x', { code: 'P2037', clientVersion: 'test' }),
+    );
+    const error = await refusal(guard.canActivate(contextFor('guarded', 'Bearer t').context));
+
+    expect(error.getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE);
+    expect(error).toMatchObject({ code: 'service_unavailable', retryAfterSeconds: 2 });
+  });
+
+  it('leaves any other failure of the session read as it is', async () => {
+    const failure = new Error('relation does not exist');
+    isActive.mockRejectedValueOnce(failure);
+    await expect(guard.canActivate(contextFor('guarded', 'Bearer t').context)).rejects.toBe(failure);
   });
 
   it('refuses a guarded route with no bearer token, before any session read', async () => {

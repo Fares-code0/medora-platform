@@ -111,9 +111,11 @@ What the code does about it, without choosing a number:
   pool alone exceeds that, and when the role has no `CONNECTION LIMIT`. Warnings, because a pooler makes the first legitimate.
 * `preflight.sql` prints the role's limit and `max_connections`, and warns when there is no limit.
 * A connection the server refuses (`53300`: role, database or server limit) is the same retryable 503 as an
-  exhausted pool. Before 2026-12-28 it was a 500 (`test/database-connection-limit.e2e-spec.ts`).
+  exhausted pool, in a handler and in the two guards that read the database first. Before 2026-12-28 it was a 500 (`test/database-connection-limit.e2e-spec.ts`,
+  `test/guard-policy-read.e2e-spec.ts`).
 * With the hospital-scope shadow on, `HOSPITAL_SCOPE_SHADOW_MAX_IN_FLIGHT` must be below `DATABASE_POOL_MAX`, or the
-  application does not start.
+  application does not start. Command-line tools read the same settings: turn the shadow off for one that runs
+  with a smaller pool.
 
 `DATABASE_POOL_MAX` still defaults to 10 when unset, in production too. That is the former behaviour, not an approved value.
 

@@ -17,7 +17,7 @@
 -- (backend/docs/PRODUCTION_SETUP.md §5); replace the token first:
 --
 --   set -o pipefail
---   sed -e 's/__DATABASE__/medora/g' harden-database.sql | psql "<superuser connection>"
+--   sed -e 's/__DATABASE__/medora/g' harden-database.sql | psql -X "<superuser connection>"
 --
 -- It is done only when it prints "database hardening complete": without
 -- pipefail, a sed that cannot find this file gives psql nothing to run, and exit 0.
@@ -30,10 +30,12 @@
 -- (DATABASE_ROLES.md §7), not a step to skip.
 --
 -- Do not wrap it in one transaction (psql -1): the failure would undo the
--- steps that worked. Idempotent. Nothing in the application uses large objects
+-- steps that worked. For the same reason a ~/.psqlrc that turns autocommit off is
+-- overridden below. Idempotent. Nothing in the application uses large objects
 -- or temporary tables (Prisma does not; grep of src/ for lo_ / TEMP: none).
 
 \set ON_ERROR_STOP 1
+\set AUTOCOMMIT on
 
 DO $target$
 BEGIN

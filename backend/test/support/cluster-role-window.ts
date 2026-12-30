@@ -141,7 +141,8 @@ export async function withMigrationGate<T>(sharedUrl: string, work: () => Promis
  * provisioning. A role left with privileges only in the current database, or in
  * the caller's own isolated one (`ownDatabase`, whose migrations grant to it when
  * it exists), is not refused: the templates are idempotent and the teardown
- * drops the one and cleans the other.
+ * drops the one and cleans the other. Nor is a grant on another database itself
+ * (CONNECT, TEMPORARY): `DROP OWNED BY` removes that from anywhere.
  */
 export async function assertRoleUnusedElsewhere(client: Client, role: string, ownDatabase: string): Promise<void> {
   const { rows } = await client.query<{ name: string }>(
@@ -149,7 +150,9 @@ export async function assertRoleUnusedElsewhere(client: Client, role: string, ow
        FROM pg_shdepend s
        JOIN pg_roles r ON r.oid = s.refobjid AND s.refclassid = 'pg_authid'::regclass
        JOIN pg_database d ON d.oid = CASE WHEN s.classid = 'pg_database'::regclass THEN s.objid ELSE s.dbid END
-      WHERE r.rolname = $1 AND d.datname NOT IN (current_database(), $2)
+      WHERE r.rolname = $1
+        AND (s.classid <> 'pg_database'::regclass OR s.deptype = 'o')
+        AND d.datname NOT IN (current_database(), $2)
       ORDER BY 1`,
     [role, ownDatabase],
   );
