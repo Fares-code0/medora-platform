@@ -239,6 +239,13 @@ describe('time limits on a send (#491)', () => {
     }
   });
 
+  it('does not leave a socket open for a relay that never finishes answering QUIT', async () => {
+    const { result, sink } = await against({ silentAt: 'QUIT', dripMs: 50 });
+    expect(result.ok).toBe(true);
+    expect(sink.connections).toBe(1);
+    await vi.waitFor(() => expect(sink.connections).toBe(0), { timeout: 3_000 });
+  });
+
   it('gives up mid-conversation over TLS too, closing the connection', async () => {
     const certificate = { key: readFileSync(file('server.key'), 'utf8'), cert: readFileSync(file('server.pem'), 'utf8') };
     relay = await SmtpSink.start({ certificate, silentAt: 'MAIL', dripMs: 50 });

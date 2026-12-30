@@ -136,6 +136,9 @@ export class SmtpMailer implements Mailer {
       throw Object.assign(new Error('SMTP time limit exceeded'), { code: 'ETIMEDOUT', timeoutType: expired });
     } finally {
       clearTimeout(timer);
+      // The result is known; what is left is QUIT, which nodemailer does not wait
+      // for. A relay that never finishes answering it must not keep the socket.
+      setTimeout(() => socket.destroy(), limits.connectMs).unref();
     }
   }
 
@@ -210,8 +213,9 @@ export class SmtpMailer implements Mailer {
  *
  * `reason` is why a connection failed: the TLS or system code nodemailer keeps
  * in `originalCode` (`SELF_SIGNED_CERT_IN_CHAIN`, `ERR_TLS_CERT_ALTNAME_INVALID`,
- * `ECONNREFUSED`), or which time limit passed. `REPLY_TIMEOUT` alone means the
- * relay may have accepted the message. Constants only, never a message text.
+ * `ECONNREFUSED`), or which time limit passed. `REPLY_TIMEOUT` means the
+ * relay may have accepted the message; so can a connection lost at that point
+ * (`errorCode` `ECONNECTION` or `ESOCKET`). Constants only, never a message text.
  */
 export function smtpDiagnostics(error: unknown): Record<string, string | number> {
   if (!(error instanceof Error)) return { thrown: typeof error };
