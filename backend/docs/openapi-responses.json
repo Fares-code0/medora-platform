@@ -608,6 +608,240 @@
       ],
       "type": "object"
     },
+    "AdminReportAppointmentsView": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelled": {
+          "type": "number"
+        },
+        "completed": {
+          "type": "number"
+        },
+        "noShow": {
+          "type": "number"
+        },
+        "noShowRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "started": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "cancelled",
+        "completed",
+        "noShow",
+        "noShowRate",
+        "started",
+        "total"
+      ],
+      "type": "object"
+    },
+    "AdminReportDepartmentsView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/AdminReportDepartmentView"
+          },
+          "type": "array"
+        },
+        "totalItems": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "totalItems"
+      ],
+      "type": "object"
+    },
+    "AdminReportDepartmentView": {
+      "additionalProperties": false,
+      "properties": {
+        "cancelled": {
+          "type": "number"
+        },
+        "completed": {
+          "type": "number"
+        },
+        "department": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "noShow": {
+          "type": "number"
+        },
+        "noShowRate": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "started": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "cancelled",
+        "completed",
+        "department",
+        "noShow",
+        "noShowRate",
+        "started",
+        "total"
+      ],
+      "type": "object"
+    },
+    "AdminReportDoctorView": {
+      "additionalProperties": false,
+      "properties": {
+        "appointments": {
+          "type": "number"
+        },
+        "completed": {
+          "type": "number"
+        },
+        "doctorId": {
+          "type": "string"
+        },
+        "doctorName": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "appointments",
+        "completed",
+        "doctorId",
+        "doctorName"
+      ],
+      "type": "object"
+    },
+    "AdminReportDoctorWorkloadView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/AdminReportDoctorView"
+          },
+          "type": "array"
+        },
+        "totalItems": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "totalItems"
+      ],
+      "type": "object"
+    },
+    "AdminReportPatientsView": {
+      "additionalProperties": false,
+      "properties": {
+        "newRegistrations": {
+          "type": "number"
+        },
+        "total": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "newRegistrations",
+        "total"
+      ],
+      "type": "object"
+    },
+    "AdminReportPlatformWorkloadView": {
+      "additionalProperties": false,
+      "properties": {
+        "averageAppointmentsPerDoctor": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "doctorsWithAppointments": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "averageAppointmentsPerDoctor",
+        "doctorsWithAppointments"
+      ],
+      "type": "object"
+    },
+    "AdminReportRangeView": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket": {
+          "enum": [
+            "day",
+            "month"
+          ],
+          "type": "string"
+        },
+        "from": {
+          "type": "string"
+        },
+        "timezone": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "bucket",
+        "from",
+        "timezone",
+        "to"
+      ],
+      "type": "object"
+    },
+    "AdminReportTrendPointView": {
+      "additionalProperties": false,
+      "properties": {
+        "appointments": {
+          "type": "number"
+        },
+        "bucket": {
+          "type": "string"
+        },
+        "cancelled": {
+          "type": "number"
+        },
+        "completed": {
+          "type": "number"
+        },
+        "newPatients": {
+          "type": "number"
+        },
+        "noShow": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "appointments",
+        "bucket",
+        "cancelled",
+        "completed",
+        "newPatients",
+        "noShow"
+      ],
+      "type": "object"
+    },
     "AffectedRoleView": {
       "additionalProperties": false,
       "properties": {
@@ -3158,6 +3392,45 @@
         "id",
         "role",
         "startedAt"
+      ],
+      "type": "object"
+    },
+    "HospitalReportView": {
+      "additionalProperties": false,
+      "properties": {
+        "appointments": {
+          "$ref": "#/components/schemas/AdminReportAppointmentsView"
+        },
+        "departments": {
+          "$ref": "#/components/schemas/AdminReportDepartmentsView"
+        },
+        "doctorWorkload": {
+          "$ref": "#/components/schemas/AdminReportDoctorWorkloadView"
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "patients": {
+          "$ref": "#/components/schemas/AdminReportPatientsView"
+        },
+        "range": {
+          "$ref": "#/components/schemas/AdminReportRangeView"
+        },
+        "trend": {
+          "items": {
+            "$ref": "#/components/schemas/AdminReportTrendPointView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "appointments",
+        "departments",
+        "doctorWorkload",
+        "generatedAt",
+        "patients",
+        "range",
+        "trend"
       ],
       "type": "object"
     },
@@ -8237,6 +8510,45 @@
       ],
       "type": "object"
     },
+    "PlatformReportView": {
+      "additionalProperties": false,
+      "properties": {
+        "appointments": {
+          "$ref": "#/components/schemas/AdminReportAppointmentsView"
+        },
+        "departments": {
+          "$ref": "#/components/schemas/AdminReportDepartmentsView"
+        },
+        "doctorWorkload": {
+          "$ref": "#/components/schemas/AdminReportPlatformWorkloadView"
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "patients": {
+          "$ref": "#/components/schemas/AdminReportPatientsView"
+        },
+        "range": {
+          "$ref": "#/components/schemas/AdminReportRangeView"
+        },
+        "trend": {
+          "items": {
+            "$ref": "#/components/schemas/AdminReportTrendPointView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "appointments",
+        "departments",
+        "doctorWorkload",
+        "generatedAt",
+        "patients",
+        "range",
+        "trend"
+      ],
+      "type": "object"
+    },
     "PlatformUserView": {
       "additionalProperties": false,
       "properties": {
@@ -13203,6 +13515,18 @@
       "kind": "json",
       "schema": {
         "$ref": "#/components/schemas/RecordIssueView"
+      }
+    },
+    "AdminReports_hospital": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/HospitalReportView"
+      }
+    },
+    "AdminReports_platform": {
+      "kind": "json",
+      "schema": {
+        "$ref": "#/components/schemas/PlatformReportView"
       }
     },
     "AiConversation_create": {
