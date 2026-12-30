@@ -247,7 +247,8 @@ destructive data changes until a good one exists. Prove it with a restore into a
 **Checks.**
 1. Read the first error: `pg_restore.err` in the drill's `OUT` directory. Common causes are a missing role (§4 of the
    backup runbook), an older client, or a session that is not UTC.
-2. Fingerprints and `preflight.sql` (§6 of the backup runbook). `catalog.diff` and `rows.diff` show what differs.
+2. Fingerprints and `preflight.sql` (§6 of the backup runbook). `catalog-normalised.diff` and `rows.diff` show what
+   differs, and `preflight.out` why a preflight failed. `catalog.diff` can list harmless formatting on a good restore.
 3. Is `DATA_ENCRYPTION_KEY` for that backup available? Without it the encrypted columns cannot be read.
 
 **Safe actions.** Drop the **new, incomplete** database and restore again into a new name, or try the previous backup. Switch
