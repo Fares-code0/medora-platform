@@ -21,7 +21,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type AuthHarness, createAuthHarness, dataOf } from './support/auth-app';
 import { withMigrationGate } from './support/cluster-role-window';
 import { contextStatement, installContextKey } from './support/context-key';
-import { applyRoleStatement, dropTestRole } from './support/role-provisioning-lock';
+import { applyRoleStatement } from './support/role-provisioning-lock';
 import { RUNTIME_URL_ENV } from './support/runtime-role';
 
 const execFileAsync = promisify(execFile);
@@ -33,6 +33,8 @@ const ROLE = `medora_perf_dataset_${RUN}`;
 const ROLE_PASSWORD = randomBytes(16).toString('hex');
 const PERF_PASSWORD = randomBytes(16).toString('hex');
 const HOSPITALS = 3;
+/** Per case: some spawn a process or sign in, which can take over 5 s on a busy 2-CPU runner. */
+const SLOW = 60_000;
 
 const onDatabase = (credentials?: { user: string; password: string }): string => {
   const url = new URL(SHARED_URL);
@@ -55,8 +57,8 @@ const childEnv = {
   REDIS_URL: redis.toString(),
   PERF_PASSWORD,
 };
-const run = (...args: string[]) =>
-  execFileAsync('npx', args, {
+const run = (tool: 'tsx' | 'prisma', ...args: string[]) =>
+  execFileAsync(join(BACKEND, 'node_modules', '.bin', tool), args, {
     cwd: BACKEND,
     env: childEnv,
     shell: process.platform === 'win32',
@@ -80,8 +82,9 @@ interface PerfDoctor {
 }
 
 let owner: Client;
-let runtime: Client;
+let runtime: Client | undefined;
 let harness: AuthHarness | undefined;
+let checked = false;
 /** The first doctor of each hospital. */
 let doctors: PerfDoctor[] = [];
 
@@ -89,7 +92,11 @@ const rows = async <T extends object>(client: Client, sql: string, values: unkno
   (await client.query<T>(sql, values)).rows;
 
 /** `sql` as the runtime role, in the signed context of `doctor` at their hospital. */
-async function asDoctor<T extends object>(doctor: PerfDoctor, sql: string): Promise<T[]> {
+async function asDoctor<T extends object>(
+  runtime: Client,
+  doctor: PerfDoctor,
+  sql: string,
+): Promise<T[]> {
   await runtime.query('BEGIN');
   try {
     const context = contextStatement({
@@ -116,6 +123,10 @@ const patientsAt = async (hospitalId: string): Promise<string[]> =>
   ).map((row) => row.public_id);
 
 beforeAll(async () => {
+  // Before anything is created: only next to the disposable test database.
+  if (SHARED_URL === '' || new URL(SHARED_URL).pathname !== '/medora_test')
+    throw new Error('This spec only creates its database next to the disposable medora_test.');
+  checked = true;
   const server = new Client({ connectionString: plain(SHARED_URL) });
   await server.connect();
   await server.query(`CREATE DATABASE "${DATABASE}"`).finally(() => server.end());
@@ -164,19 +175,25 @@ beforeAll(async () => {
 }, 300_000);
 
 afterAll(async () => {
-  await harness?.close();
-  await runtime?.end();
-  if (owner === undefined) return;
-  await dropTestRole(owner, ROLE);
-  await owner.end();
-  const server = new Client({ connectionString: plain(SHARED_URL) });
-  await server.connect();
-  await server
-    .query(`DROP DATABASE IF EXISTS "${DATABASE}" WITH (FORCE)`)
-    .finally(() => server.end());
+  if (!checked) return;
+  try {
+    await harness?.close();
+  } finally {
+    await Promise.allSettled([runtime?.end(), owner?.end()]);
+    const server = new Client({ connectionString: plain(SHARED_URL) });
+    await server.connect();
+    try {
+      await server.query(`DROP DATABASE IF EXISTS "${DATABASE}" WITH (FORCE)`);
+      // Every privilege the role held was in that database, so nothing can
+      // keep it now, wherever the setup stopped.
+      await server.query(`DROP ROLE IF EXISTS ${ROLE}`);
+    } finally {
+      await server.end();
+    }
+  }
 }, 60_000);
 
-describe('the synthetic dataset over several hospitals', () => {
+describe('the synthetic dataset over several hospitals', { timeout: SLOW }, () => {
   it('gives every hospital doctors, patients and activity', async () => {
     expect(doctors).toHaveLength(HOSPITALS);
     const employed = await rows<{ doctors: number }>(
@@ -201,12 +218,14 @@ describe('the synthetic dataset over several hospitals', () => {
               count(*) FILTER (WHERE records = 2)::int AS shared,
               count(*) FILTER (WHERE records = 2 AND visited = 2)::int AS seen,
               count(*) FILTER (WHERE led = records)::int AS led
-         FROM (SELECT p.id,
-                 (SELECT count(*) FROM hospital_medical_records r WHERE r.patient_id = p.id) AS records,
-                 (SELECT count(DISTINCT a.hospital_id) FROM appointments a WHERE a.patient_id = p.id) AS visited,
-                 (SELECT count(*) FROM patient_doctor_assignments c
-                   WHERE c.patient_id = p.id AND c.role = 'primary') AS led
-                 FROM patients p) counted`,
+         FROM patients p
+         JOIN (SELECT patient_id, count(*) AS records FROM hospital_medical_records GROUP BY 1) r
+           ON r.patient_id = p.id
+         LEFT JOIN (SELECT patient_id, count(DISTINCT hospital_id) AS visited FROM appointments GROUP BY 1) a
+           ON a.patient_id = p.id
+         LEFT JOIN (SELECT patient_id, count(*) AS led FROM patient_doctor_assignments
+                     WHERE role = 'primary' GROUP BY 1) c
+           ON c.patient_id = p.id`,
     );
     const { patients = 0, shared = 0, seen = 0, led = 0 } = found ?? {};
     expect(patients).toBe(2_000);
@@ -228,6 +247,7 @@ describe('the synthetic dataset over several hospitals', () => {
   });
 
   it('shows a doctor only their hospital’s patients under the restricted role', async () => {
+    if (runtime === undefined) throw new Error('the runtime role is not connected');
     expect(
       await rows(
         runtime,
@@ -242,12 +262,14 @@ describe('the synthetic dataset over several hospitals', () => {
       expect(expected.length).toBeGreaterThan(0);
       expect(expected.length).toBeLessThan(2_000);
       const seen = await asDoctor<{ public_id: string }>(
+        runtime,
         doctor,
         'SELECT public_id FROM patients ORDER BY 1',
       );
       expect(seen.map((row) => row.public_id)).toEqual(expected);
       for (const table of CLINICAL_TABLES) {
         const hospitals = await asDoctor<{ hospital_id: string }>(
+          runtime,
           doctor,
           `SELECT DISTINCT hospital_id::text FROM ${table}`,
         );
