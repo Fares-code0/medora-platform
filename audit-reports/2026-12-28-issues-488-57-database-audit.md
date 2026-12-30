@@ -54,6 +54,12 @@ New: `harden-database`, `restore-drill-tls` and `database-connection-limit` (`ba
 On 19 the suite skips that one case and runs the refusals. By hand, with 19 client tools, the drill on 19 restored
 and matched both fingerprints; its final preflight failed on the lab setup (`fsync=off`, no idle timeout on the role).
 
+**Update 2026-12-30: the leftover-role failure.** Reproduced: the spec provisions the fixed-name, cluster-wide role
+`medora_audit_maintenance`. When another database on the cluster already grants to that role, `DROP OWNED BY` cannot
+reach those grants, so every case passes and the file fails in teardown (`2BP01`). It is leftover test state, not a
+product defect. The spec now refuses such a cluster before it provisions anything, naming the databases, and never drops a role it
+refused to provision over. A clean cluster, or one with only the bare role left, passes 38 of 38.
+
 ## Files
 
 - **Inspected:** `backend/prisma/{roles,ops,migrations}/`, `backend/prisma.config.ts`, `backend/src/config/{database-tls,env.schema}.ts`,
