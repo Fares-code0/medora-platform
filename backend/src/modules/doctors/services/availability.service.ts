@@ -34,7 +34,11 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { ACTIVITY_RECORDER, type ActivityRecorder } from '../../../shared/activity';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { Prisma } from '../../../generated/prisma/client';
-import { isLockNotGranted, isPoolExhausted } from '../../../shared/database';
+import {
+  DATABASE_BUSY_RETRY_AFTER_SECONDS,
+  isLockNotGranted,
+  isPoolExhausted,
+} from '../../../shared/database';
 import type { Weekday } from '../../../generated/prisma/enums';
 import type {
   AvailabilityDay,
@@ -467,5 +471,6 @@ function scheduleBusy(): AppException {
     message: 'Service unavailable',
     code: 'service_unavailable',
     detail: "The doctor's schedule is being changed by another request. Try again.",
+    retryAfterSeconds: DATABASE_BUSY_RETRY_AFTER_SECONDS,
   });
 }

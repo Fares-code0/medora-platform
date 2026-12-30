@@ -11,7 +11,8 @@
  *
  * Publishing refuses — under the doctor's schedule lock (BE-1), so a
  * concurrent booking or publish cannot slip between check and insert —
- * a slot that is not in the future, that falls outside the doctor's
+ * a slot that is not in the future, that is more than 90 hospital days ahead
+ * (`beyond_publishing_horizon`), that falls outside the doctor's
  * working hours or in a break (D5, `outside_working_hours`: the grid of the
  * doctor's CURRENT employment, evaluated in the HOSPITAL's timezone), that
  * crosses the hospital's local midnight (`past_midnight`), that overlaps the
@@ -40,9 +41,10 @@ import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
 import { commitIdempotencyWithin } from '../../../shared/idempotency';
-import type {
-  PublishedSlotListQuery,
-  PublishSlotsInput,
+import {
+  PUBLISHING_HORIZON_DAYS,
+  type PublishedSlotListQuery,
+  type PublishSlotsInput,
 } from '../dto/published-slot.schema';
 import { AppointmentRepository } from '../repositories/appointment.repository';
 import {
@@ -50,6 +52,8 @@ import {
   type OwnSlotRow,
 } from '../repositories/published-slot.repository';
 
+import { addCivilDays } from './civil-day';
+import { civilDate } from './clinic-calendar';
 import { HospitalTimezoneResolver } from './hospital-timezone';
 import { mentionsConstraint } from './booking-errors';
 import { SlotConflictChecker } from './slot-conflict.checker';
@@ -132,6 +136,7 @@ export class PublishedSlotService {
     // D8: the hospital's own zone decides the weekday, the clock time and
     // the midnight limit — not the platform's, not the server's.
     const { timeZone } = await this.zones.forHospital(employment.hospitalId);
+    assertWithinHorizon(input, timeZone, now);
 
     const created = await this.conflicts
       .underScheduleLock([employment.doctorId], async (tx) => {
@@ -317,6 +322,29 @@ export class PublishedSlotService {
     }
 
     return employment;
+  }
+}
+
+/**
+ * ADR-061 §2 item 3 (#72): a slot may start at most `PUBLISHING_HORIZON_DAYS`
+ * hospital calendar days after the hospital's today, that last day included.
+ * A 422 on the slot's own field, as for a past start, with its own `code`.
+ */
+export function assertWithinHorizon(
+  input: PublishSlotsInput,
+  timeZone: string,
+  now: Date,
+): void {
+  const lastDate = addCivilDays(civilDate(now, timeZone), PUBLISHING_HORIZON_DAYS);
+  const message = `A slot can be published at most ${String(PUBLISHING_HORIZON_DAYS)} days ahead`;
+  const fieldErrors: Record<string, string[]> = {};
+  input.forEach((slot, index) => {
+    if (civilDate(slot.startsAt, timeZone) > lastDate) {
+      fieldErrors[input.length === 1 ? 'startsAt' : `${String(index)}.startsAt`] = [message];
+    }
+  });
+  if (Object.keys(fieldErrors).length > 0) {
+    throw AppException.validation(fieldErrors, message, 'beyond_publishing_horizon');
   }
 }
 

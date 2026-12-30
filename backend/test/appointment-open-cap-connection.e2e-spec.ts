@@ -43,7 +43,7 @@ let records: PatientRecord[];
 let patient: PatientSession;
 const TAG = 'xconn';
 const MAX = MAX_OPEN_FUTURE_APPOINTMENTS;
-let day = 60;
+let day = 10;
 
 const runtimeUrl = ((): string | undefined => {
   const url = process.env['E2E_RUNTIME_DATABASE_URL'];

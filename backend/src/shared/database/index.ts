@@ -18,6 +18,7 @@ export {
   isUniqueViolation,
 } from './prisma-errors';
 export { PrismaService } from './prisma.service';
+export { DATABASE_BUSY_RETRY_AFTER_SECONDS } from './database-busy.interceptor';
 export {
   applySoftDeleteFilter,
   FILTERED_READ_OPERATIONS,

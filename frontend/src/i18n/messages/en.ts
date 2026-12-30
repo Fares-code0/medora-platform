@@ -2166,6 +2166,7 @@ export const en = {
       'These settings describe {count} slots; one request publishes at most {max}. Choose a later start, an earlier last start or a smaller number.',
   },
   'publishedSlots.issue.date': 'Choose a date.',
+  'publishedSlots.issue.beyondHorizon': 'A slot can be published at most 90 days ahead.',
   'publishedSlots.issue.time': 'Enter a time.',
   'publishedSlots.issue.duration': 'Enter a whole number of minutes between 5 and 480.',
   'publishedSlots.issue.count': 'Enter a whole number of at least 1.',

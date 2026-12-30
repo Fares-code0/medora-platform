@@ -2328,6 +2328,7 @@ export const ar: Messages = {
       'تصف هذه الإعدادات {count} موعد، والطلب الواحد ينشر {max} موعد بحد أقصى. اختر وقت بدء لاحقًا أو آخر وقت بدء أبكر أو عددًا أصغر.',
   },
   'publishedSlots.issue.date': 'اختر تاريخًا.',
+  'publishedSlots.issue.beyondHorizon': 'لا يمكن نشر موعد يبعد أكثر من 90 يومًا من اليوم.',
   'publishedSlots.issue.time': 'أدخل وقتًا.',
   'publishedSlots.issue.duration': 'أدخل عددًا صحيحًا من الدقائق بين 5 و480.',
   'publishedSlots.issue.count': 'أدخل عددًا صحيحًا لا يقل عن 1.',

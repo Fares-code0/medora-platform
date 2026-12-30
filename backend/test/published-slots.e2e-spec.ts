@@ -19,6 +19,8 @@ import {
   type WorkingWindow,
 } from './support/booking-fixture';
 import { AppException } from '../src/common/errors/app.exception';
+import { addCivilDays, startOfCivilDate } from '../src/modules/appointments/services/civil-day';
+import { civilDate } from '../src/modules/appointments/services/clinic-calendar';
 import { translatePublishError } from '../src/modules/appointments/services/published-slot.service';
 import { createPatientRecords, destroyPatientRecords } from './support/patient-fixture';
 
@@ -443,6 +445,70 @@ describe('POST /me/published-slots — the hospital zone decides (D5, D8)', () =
     const response = await publish(tokyo, { startsAt: at(monday, '14:50'), durationMin: 30 });
     expect(response.status).toBe(409);
     expect(conflictOf(response).fieldErrors?.reason).toEqual(['past_midnight']);
+  });
+});
+
+describe('POST /me/published-slots — the 90-day limit (ADR-061 §2 item 3, #72)', () => {
+  /** `days` calendar days after today in `timeZone`, as `YYYY-MM-DD`. */
+  const localDate = (timeZone: string, days: number): string =>
+    addCivilDays(civilDate(new Date(), timeZone), days);
+
+  // Honolulu (UTC-10) and Kiritimati (UTC+14) are never on the same date, so
+  // at least one of them is on another date than the server at any moment.
+  it.each(['Pacific/Honolulu', 'Pacific/Kiritimati'])(
+    'allows the last minute of day 90 and refuses day 91 in %s',
+    async (timeZone) => {
+      const key = `pslothz${timeZone.slice(8, 11).toLowerCase()}`;
+      const far = await bookingDoctor(harness, `slot-${key}`, key);
+      await harness.prisma.hospital.update({ where: { id: far.hospitalId }, data: { timezone: timeZone } });
+      const day91 = startOfCivilDate(localDate(timeZone, 91), timeZone).getTime();
+
+      const last = await publish(far, {
+        startsAt: new Date(day91 - 6 * 60_000).toISOString(),
+        durationMin: 5,
+      });
+      expect(last.status, JSON.stringify(last.body)).toBe(201);
+
+      const over = await publish(far, { startsAt: new Date(day91).toISOString(), durationMin: 5 });
+      expect(over.status).toBe(422);
+      expect(errorBody(over)).toMatchObject({
+        code: 'beyond_publishing_horizon',
+        fieldErrors: { startsAt: ['A slot can be published at most 90 days ahead'] },
+      });
+    },
+  );
+
+  it('names the offending slots of a batch, 0-based, and writes nothing', async () => {
+    const before = await harness.prisma.publishedSlot.count({
+      where: { employment: { doctorId: doctor.doctorId } },
+    });
+    const response = await publish(doctor, [
+      { startsAt: futureAt(80, '09:00'), durationMin: 30 },
+      { startsAt: futureAt(120, '09:00'), durationMin: 30 },
+    ]);
+    expect(response.status).toBe(422);
+    expect(errorBody(response).code).toBe('beyond_publishing_horizon');
+    expect(Object.keys(errorBody(response).fieldErrors ?? {})).toEqual(['1.startsAt']);
+    expect(
+      await harness.prisma.publishedSlot.count({ where: { employment: { doctorId: doctor.doctorId } } }),
+    ).toBe(before);
+  });
+
+  it('leaves a slot already published further ahead listed and withdrawable', async () => {
+    const employment = await harness.prisma.doctorEmployment.findFirstOrThrow({
+      where: { doctorId: doctor.doctorId, endedAt: null },
+    });
+    const old = await harness.prisma.publishedSlot.create({
+      data: {
+        hospitalId: employment.hospitalId,
+        doctorEmploymentId: employment.id,
+        startsAt: new Date(futureAt(150, '09:00')),
+        durationMinutes: 30,
+      },
+    });
+    const listed = await list(doctor, `${PUBLISHED_SLOTS}?from=${futureAt(149, '00:00')}`);
+    expect(dataOf<{ items: SlotView[] }>(listed).items.map((item) => item.id)).toEqual([old.id]);
+    expect((await withdraw(doctor, old.id)).status).toBe(200);
   });
 });
 

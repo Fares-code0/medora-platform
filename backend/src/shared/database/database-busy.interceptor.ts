@@ -14,7 +14,12 @@ import { AppException } from '../../common/errors/app.exception';
 import { hasCommittedWrite, trackCommittedWrites } from './commit-tracking';
 import { isDatabaseBusy } from './prisma-errors';
 
-/** Seconds a client is told to wait before retrying a busy database. */
+/**
+ * Seconds a client is told to wait before retrying a busy database. Also sent
+ * with the 503 of a locked doctor's schedule (#281), which is the same wait
+ * answered by its own handler. Short, because the request has already waited
+ * for the lock timeout and a schedule transaction normally ends well within it.
+ */
 export const DATABASE_BUSY_RETRY_AFTER_SECONDS = 2;
 
 /**

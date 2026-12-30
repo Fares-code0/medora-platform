@@ -47,6 +47,7 @@ import {
   type PublishedSlotStatus,
 } from '../model/published-slot-service';
 import {
+  lastPublishDate,
   planSlots,
   publishRefusal,
   toPublishInput,
@@ -333,6 +334,7 @@ function PublishedSlotsBody({ availability }: { readonly availability: WeeklyAva
                   label={t('publishedSlots.form.date')}
                   value={draft.date}
                   min={today}
+                  max={lastPublishDate(now, zone)}
                   required
                   error={fieldIssue('date')}
                   onChange={(event) => edit({ date: event.target.value })}

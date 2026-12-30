@@ -574,9 +574,19 @@ export class HospitalStaffingService {
     }
   }
 
+  /**
+   * The department named by a new employment, transfer or affiliation: one of
+   * the hospital's own, and active (#265 P4). Only a new assignment is checked.
+   * Whoever is already in a department that is deactivated later stays in it.
+   */
   private async requireDepartment(departmentId: string | undefined, hospitalId: string): Promise<void> {
-    if (departmentId !== undefined && !(await this.staffing.departmentBelongs(departmentId, hospitalId))) {
+    if (departmentId === undefined) return;
+    const status = await this.staffing.departmentStatus(departmentId, hospitalId);
+    if (status === null) {
       throw AppException.validation({ departmentId: ['The department is not part of this hospital'] });
+    }
+    if (status !== 'ACTIVE') {
+      throw AppException.validation({ departmentId: ['The department is not active'] });
     }
   }
 
