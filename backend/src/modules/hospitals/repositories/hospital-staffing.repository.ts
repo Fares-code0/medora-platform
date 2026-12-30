@@ -333,12 +333,16 @@ export class HospitalStaffingRepository {
     });
   }
 
-  async departmentBelongs(departmentId: string, hospitalId: string): Promise<boolean> {
+  /** The department's status, or `null` when it is not one of this hospital's. */
+  async departmentStatus(
+    departmentId: string,
+    hospitalId: string,
+  ): Promise<'ACTIVE' | 'INACTIVE' | null> {
     const row = await this.prisma.db.hospitalDepartment.findFirst({
       where: { id: departmentId, hospitalId, deletedAt: null },
-      select: { id: true },
+      select: { status: true },
     });
-    return row !== null;
+    return row?.status ?? null;
   }
 
   async doctor(doctorId: string): Promise<DoctorRow | null> {
