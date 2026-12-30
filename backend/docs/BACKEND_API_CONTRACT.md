@@ -556,7 +556,7 @@ Internal (not HTTP): `AuditService.write(event)` — the single choke point ever
 | 18.9 | Queue | `GET /administration/queue` · `POST …/{id}/advance|assign-room|remove` — ticket, priority routine/priority/urgent, waiting/estimated minutes, delayed flag. Each change commits with its audit row: if that cannot be written, **503 `audit_unavailable`** and nothing changed |
 | 18.10 | Waiting room | `GET /administration/waiting-room` · `POST …/{id}/call|seat` (waiting→called→in-room), audited as 18.9 |
 | 18.11 | Announcements | CRUD + pin/archive — priority low/normal/high, expiresAt |
-| 18.12 | Policies | CRUD — category, summary, version bump on edit. An edit applies only to the version it read: one overtaken by a concurrent edit is **409** `stale_write` and writes nothing |
+| 18.12 | Policies | CRUD — category, summary, version bump on edit. Of two edits that overlap, the one overtaken is **409** `stale_write` and writes nothing. The check covers the request itself: an edit prepared from an older version and sent later still applies |
 | 18.13 | Templates | CRUD — kind prescription/certificate/referral/lab-request/radiology-request/discharge; usageCount derived |
 | 18.14 | Audit feed | `GET /administration/audit-events` (thin recent feed; full surface = module 14) |
 | 18.15 | Platform status | `GET /administration/platform-status` → `PlatformStatus` (revenueMonth+delta, activeUsers, doctors, patients, departments, appointmentsMonth, growth, `system` health {status, uptimePercent, cpu/ram %, storage GB, apiResponseMs}, `license` {plan, seatsUsed/Total, renewsOn}, registrations[]) — sourced from monitoring + DB |
