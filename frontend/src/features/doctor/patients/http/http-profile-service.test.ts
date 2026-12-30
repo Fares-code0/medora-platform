@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { clearSessionMemory } from '@/api/session-memory';
 import { envelope, json, pageOf, stubApi } from '@/test/api-stub';
 
 import { NOT_NOTE_AUTHOR, PATIENT_NOT_FOUND } from '../model/profile-service';
@@ -15,6 +16,7 @@ import { httpProfileService } from './http-profile-service';
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  clearSessionMemory();
 });
 
 const PATIENT = {
@@ -259,7 +261,7 @@ describe('httpProfileService.getTab — one tab, one read', () => {
     const history = await httpProfileService.getTab('PT-1001', 'history');
 
     expect(requests.map((request) => request.path)).toEqual(['/patients/PT-1001/history']);
-    expect(history[0]).toMatchObject({ date: '2019-05-14', detail: '' });
+    expect(history[0]).toMatchObject({ date: '2019-05-14T00:00:00', detail: '' });
   });
 
   it('maps notes with the author handle the API sends', async () => {
@@ -290,7 +292,10 @@ describe('httpProfileService.getTab — one tab, one read', () => {
       {
         id: 'chemistry-imaging',
         label: 'Chest',
-        studies: [{ id: 's2', name: 'Chest X-ray', date: '2026-09-02', status: 'pending' }],
+        // A day, read as local midnight so it is the 2nd west of UTC too.
+        studies: [
+          { id: 's2', name: 'Chest X-ray', date: '2026-09-02T00:00:00', status: 'pending' },
+        ],
       },
     ]);
   });
@@ -491,7 +496,8 @@ describe('httpProfileService.addHistoryEvent — API §4.6', () => {
       id: 'hst-1',
       kind: 'surgery',
       title: 'Laparoscopic cholecystectomy',
-      date: '2019-05-14',
+      // A day, read as local midnight so it is the 14th west of UTC too.
+      date: '2019-05-14T00:00:00',
       detail: '',
       facility: 'City Hospital',
     });
@@ -729,5 +735,136 @@ describe('httpProfileService chart notes — DEC-001', () => {
       kind: 'forbidden',
       code: NOT_NOTE_AUTHOR,
     });
+  });
+});
+
+describe('httpProfileService — a chart entry sent again after a lost answer', () => {
+  const ENTRIES = [
+    {
+      tab: 'vitals',
+      answer: VITALS,
+      send: (variant: number, patientId = 'PT-1001') =>
+        httpProfileService.recordVitals(patientId, {
+          systolic: 128,
+          diastolic: 82,
+          heartRate: 74 + variant,
+          temperatureC: 36.8,
+          respiratoryRate: 16,
+          oxygenSaturation: 97,
+          weightKg: 81.5,
+          heightCm: 176,
+        }),
+    },
+    {
+      tab: 'alerts',
+      answer: { id: 'alr-1', severity: 'warning', message: 'Falls risk.' },
+      send: (variant: number, patientId = 'PT-1001') =>
+        httpProfileService.addAlert(patientId, {
+          severity: 'warning',
+          message: `Falls risk ${String(variant)}`,
+        }),
+    },
+    {
+      tab: 'notes',
+      answer: {
+        id: 'note-1',
+        title: 'Call',
+        body: 'Reviewed.',
+        authoredAt: '2026-10-21T10:00:00.000Z',
+        author: 'usr_doctor_amelia',
+        signed: false,
+        signedAt: null,
+        aiAssisted: false,
+      },
+      send: (variant: number, patientId = 'PT-1001') =>
+        httpProfileService.addNote(
+          patientId,
+          { title: 'Call', body: `Reviewed ${String(variant)}` },
+          { id: 'usr_doctor_amelia', name: 'Dr. Amelia' },
+        ),
+    },
+    {
+      tab: 'history',
+      answer: {
+        id: 'hst-1',
+        kind: 'surgery',
+        title: 'Appendectomy',
+        occurredOn: '2019-05-14',
+        detail: null,
+        facility: null,
+      },
+      send: (variant: number, patientId = 'PT-1001') =>
+        httpProfileService.addHistoryEvent(patientId, {
+          kind: 'surgery',
+          title: `Appendectomy ${String(variant)}`,
+          occurredOn: '2019-05-14',
+          detail: '',
+          facility: '',
+        }),
+    },
+  ];
+
+  /** Answers as `next` says: a lost connection, a 2xx nobody can read, or the entry. */
+  function stubEntry(tab: string, answer: unknown) {
+    const state: { next: 'lost' | 'unreadable' | 'stored' } = { next: 'stored' };
+    const handler = () => {
+      if (state.next === 'lost') throw new TypeError('Failed to fetch');
+      return json(state.next === 'unreadable' ? {} : envelope(answer), 201);
+    };
+    const { requests } = stubApi({
+      [`POST /patients/PT-1001/${tab}`]: handler,
+      [`POST /patients/PT-1002/${tab}`]: handler,
+    });
+    return { state, lastKey: () => requests.at(-1)?.headers['Idempotency-Key'] };
+  }
+
+  it.each(ENTRIES)('repeats the key of an unanswered $tab entry only', async (entry) => {
+    const { state, lastKey } = stubEntry(entry.tab, entry.answer);
+
+    state.next = 'lost';
+    await expect(entry.send(0)).rejects.toMatchObject({ kind: 'network' });
+    const key = lastKey();
+    expect(key).toBeTruthy();
+
+    // Another body, or the same one on another chart, is another request.
+    await expect(entry.send(1)).rejects.toMatchObject({ kind: 'network' });
+    expect(lastKey()).not.toBe(key);
+    await expect(entry.send(0, 'PT-1002')).rejects.toMatchObject({ kind: 'network' });
+    expect(lastKey()).not.toBe(key);
+
+    // A 2xx that cannot be read was stored, so its retry has to replay too.
+    state.next = 'unreadable';
+    await expect(entry.send(0)).rejects.toMatchObject({ code: 'malformed_response' });
+    expect(lastKey()).toBe(key);
+
+    state.next = 'stored';
+    await entry.send(0);
+    expect(lastKey()).toBe(key);
+
+    // Once stored, the same entry sent again is a new one.
+    await entry.send(0);
+    expect(lastKey()).toBeTruthy();
+    expect(lastKey()).not.toBe(key);
+  });
+
+  it('keeps the key when only the account’s grant changes, and drops it with the session', async () => {
+    const { state, lastKey } = stubEntry('alerts', undefined);
+    state.next = 'lost';
+    const send = () =>
+      httpProfileService
+        .addAlert('PT-1001', { severity: 'warning', message: 'Falls risk.' })
+        .catch(() => undefined);
+
+    await send();
+    const key = lastKey();
+    expect(key).toBeTruthy();
+
+    clearSessionMemory({ sameAccount: true });
+    await send();
+    expect(lastKey()).toBe(key);
+
+    clearSessionMemory();
+    await send();
+    expect(lastKey()).not.toBe(key);
   });
 });

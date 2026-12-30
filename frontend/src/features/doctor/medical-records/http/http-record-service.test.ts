@@ -133,6 +133,16 @@ describe('toRecord', () => {
     });
   });
 
+  it('reads whether a note is the caller’s, and leaves it open on an API that does not say', () => {
+    const mine = (value?: unknown) =>
+      toRecord(detail({ notes: [value === undefined ? NOTE : { ...NOTE, mine: value }] })).notes[0]
+        ?.mine;
+    expect(mine(true)).toBe(true);
+    expect(mine(false)).toBe(false);
+    expect(mine()).toBeUndefined();
+    expect(() => mine('yes')).toThrow();
+  });
+
   it('shows a missing department as a dash rather than guessing one', () => {
     expect(toRecord(detail({ department: null })).department).toBe('—');
   });
@@ -360,6 +370,40 @@ describe('lifecycle writes', () => {
     });
 
     expect(requests[0]?.body).toEqual({ title: 'Addendum', body: 'Correction.' });
+  });
+
+  it('sends the same key when the same addendum is sent again after a lost answer', async () => {
+    let lost = true;
+    const answer = () => {
+      if (lost) throw new TypeError('Failed to fetch');
+      return json(envelope(detail()), 201);
+    };
+    const { requests } = stubApi({
+      'POST /medical-records/MR-10001/notes': answer,
+      'POST /medical-records/MR-10002/notes': answer,
+    });
+    const send = (body = 'Correction.', recordId = 'MR-10001') =>
+      httpRecordService.amendRecord({ recordId, title: 'Addendum', body, author: 'x' });
+    const lastKey = () => requests.at(-1)?.headers['Idempotency-Key'];
+
+    await expect(send()).rejects.toMatchObject({ kind: 'network' });
+    const key = lastKey();
+    expect(key).toBeTruthy();
+
+    // Another text, or another record, is another request.
+    await expect(send('Something else.')).rejects.toMatchObject({ kind: 'network' });
+    expect(lastKey()).not.toBe(key);
+    await expect(send('Correction.', 'MR-10002')).rejects.toMatchObject({ kind: 'network' });
+    expect(lastKey()).not.toBe(key);
+
+    lost = false;
+    await send();
+    expect(lastKey()).toBe(key);
+
+    // Once stored, the same addendum sent again is a new one.
+    await send();
+    expect(lastKey()).toBeTruthy();
+    expect(lastKey()).not.toBe(key);
   });
 
   it('moves the status through the guarded endpoint, and reports a refusal as given', async () => {

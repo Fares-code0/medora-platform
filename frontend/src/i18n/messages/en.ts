@@ -5802,6 +5802,7 @@ export const en = {
     'Letters, digits, underscore and hyphen. Stored in lower case; it cannot be changed later.',
   'adminx.roles.create.base': 'Base role',
   'adminx.roles.create.chooseBase': 'Choose a base role',
+  'adminx.roles.create.hospital': 'Name the hospital this role belongs to',
   'adminx.roles.create.notUsable': 'Not usable in this web app yet',
   'adminx.roles.create.notUsableBody':
     'Accounts given a custom role keep its permissions on the Medora API, but cannot sign in to this web app: the app opens a workspace by role, and the session does not yet say which base role a custom role came from. The role has no column in the matrix above.',

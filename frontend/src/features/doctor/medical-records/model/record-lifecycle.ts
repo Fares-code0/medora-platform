@@ -83,7 +83,8 @@ export function unsignedNotes(record: MedicalRecord): readonly RecordClinicalNot
 /**
  * A record accepts an addendum once it carries a signed note — before that,
  * the unsigned note is still the working draft and there is nothing to
- * append *to*. An archived record accepts nothing.
+ * append *to*. A completed or archived record accepts nothing: the server
+ * refuses it with 409 `record_not_editable`.
  *
  * A record with **no notes at all** accepts one: that is a record whose
  * first note failed to save after the record itself was created (the two
@@ -91,7 +92,10 @@ export function unsignedNotes(record: MedicalRecord): readonly RecordClinicalNot
  * never be given one.
  */
 export function canAmend(record: MedicalRecord): boolean {
-  return record.status !== 'archived' && (hasSignedNote(record) || record.notes.length === 0);
+  return (
+    (record.status === 'draft' || record.status === 'active') &&
+    (hasSignedNote(record) || record.notes.length === 0)
+  );
 }
 
 /**
@@ -143,6 +147,16 @@ export type NoteSignabilityResult =
   | { readonly signable: null; readonly blockedBy: NoteSignBlockedReason };
 
 /**
+ * Whether the reader wrote the note. The server's `mine` compares accounts, so
+ * it decides; the names are compared only when it is absent, because one
+ * doctor's name can be stored two ways ("Amelia Chen", "Dr. Amelia Chen") and
+ * two doctors can share one.
+ */
+export function isOwnNote(note: RecordClinicalNote, reader: string): boolean {
+  return note.mine ?? note.author === reader;
+}
+
+/**
  * The only producer of `SignableNote`.
  *
  * The author check is the one rule here that is clinical rather than
@@ -160,7 +174,7 @@ export function assessNoteSignability(input: NoteSignabilityInput): NoteSignabil
   if (note === undefined) return { signable: null, blockedBy: 'not-found' };
   if (note.signed) return { signable: null, blockedBy: 'already-signed' };
   if (note.body.trim() === '') return { signable: null, blockedBy: 'empty-body' };
-  if (note.author !== signedBy) return { signable: null, blockedBy: 'not-the-author' };
+  if (!isOwnNote(note, signedBy)) return { signable: null, blockedBy: 'not-the-author' };
 
   return {
     signable: { [SIGNABLE]: true, recordId: record.id, noteId: note.id, signedBy },

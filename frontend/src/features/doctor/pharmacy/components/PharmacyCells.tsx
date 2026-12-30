@@ -46,7 +46,9 @@ export function PrescriptionWarningMarker({ prescription }: { prescription: Pres
   const t = useT();
   const severity = highestWarningSeverity(prescription);
   if (severity === null || severity === 'info') return null;
-  const label = t('pharmacy.cell.safetyWarnings', { count: prescription.warnings.length });
+  // An `info` finding is a notice, not a warning.
+  const count = prescription.warnings.filter((warning) => warning.severity !== 'info').length;
+  const label = t('pharmacy.cell.safetyWarnings', { count });
   return (
     <Tooltip content={label}>
       <span

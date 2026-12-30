@@ -145,4 +145,39 @@ describe('attaching a file to a record', () => {
       kind: 'network',
     });
   });
+
+  /** Uploads, with the filing step answering as given, and says whether the file was discarded. */
+  async function fileWith(link: () => unknown) {
+    const { requests } = stubApi({
+      'POST /files': () => envelope({ id: FILE_ID }),
+      [LINK]: link,
+      [`DELETE /files/${FILE_ID}`]: () => json(null, 200),
+    });
+    await httpAttachmentUploadService.upload(input()).catch(() => undefined);
+    return requests.some((request) => request.method === 'DELETE');
+  }
+
+  it.each([
+    [422, 'validation_failed'],
+    [403, 'forbidden'],
+    [404, 'not_found'],
+    [409, 'record_not_editable'],
+  ])('discards the upload the record refused (%i %s)', async (status, code) => {
+    expect(await fileWith(() => refused(status, code))).toBe(true);
+  });
+
+  it.each([
+    ['it is already filed', () => refused(409, 'attachment_already_linked')],
+    ['the API failed', () => json({ message: 'boom', ref: 'ERR-1' }, 500)],
+    ['a gateway answered', () => new Response('Bad gateway', { status: 502 })],
+    ['the answer cannot be read', () => json(envelope({ id: RECORD_ID }), 201)],
+    [
+      'the connection was lost',
+      () => {
+        throw new TypeError('Failed to fetch');
+      },
+    ],
+  ])('keeps the upload when %s: it may be on the record', async (_case, link) => {
+    expect(await fileWith(link)).toBe(false);
+  });
 });

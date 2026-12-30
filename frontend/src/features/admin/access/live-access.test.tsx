@@ -306,6 +306,7 @@ describe('the live staff invitation', () => {
     expect(
       await within(dialog).findByText('An account with this email already exists.'),
     ).toBeInTheDocument();
+    expect(within(dialog).getByText('No invitation was sent')).toBeInTheDocument();
 
     await user.clear(email);
     await user.type(email, 'new.admin@medora.health');
@@ -320,6 +321,48 @@ describe('the live staff invitation', () => {
       email: 'new.admin@medora.health',
       role: 'admin',
     });
+  });
+
+  it('does not say that nothing was sent when the answer was lost', async () => {
+    stubApi({
+      'GET /admin/users': () => pageOf([userView()]),
+      'POST /auth/admin-invitations': () => new Response('Bad gateway', { status: 502 }),
+    });
+    const user = userEvent.setup();
+    renderPanel(<UsersPanel />);
+    await screen.findByText('Dr. Amelia Chen', undefined, LOAD);
+
+    await user.click(screen.getByRole('button', { name: 'Invite staff member' }));
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    await user.type(within(dialog).getByLabelText('Work email'), 'new.admin@medora.health{Enter}');
+
+    expect(await within(dialog).findByText(/not known whether it was saved/)).toBeInTheDocument();
+    expect(within(dialog).getByText('The outcome is not known')).toBeInTheDocument();
+    expect(within(dialog).queryByText('No invitation was sent')).not.toBeInTheDocument();
+  });
+
+  it('sends one invitation when Enter is pressed again while it is being sent', async () => {
+    const { fetchMock } = stubApi({ 'GET /admin/users': () => pageOf([userView()]) });
+    const user = userEvent.setup();
+    renderPanel(<UsersPanel />);
+    await screen.findByText('Dr. Amelia Chen', undefined, LOAD);
+
+    await user.click(screen.getByRole('button', { name: 'Invite staff member' }));
+    const dialog = await screen.findByRole('dialog', undefined, LOAD);
+    const email = within(dialog).getByLabelText('Work email');
+    // The invitation is never answered.
+    fetchMock.mockClear();
+    fetchMock.mockReturnValue(new Promise(() => undefined));
+    await user.type(email, 'new.admin@medora.health{Enter}');
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: /Send invitation/ })).toHaveAttribute(
+        'aria-busy',
+        'true',
+      ),
+    );
+    await user.type(email, '{Enter}');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('offers only the roles an invitation may confer', async () => {
@@ -502,6 +545,23 @@ describe('the live permission matrix review — the server’s dry run (API §15
 });
 
 describe('live roles (API §15.1, §15.4 — DEC-013)', () => {
+  const HOSPITAL_ID = '7b0f6a52-3f0c-4a8e-9a55-0d2f1c9b7e11';
+  const hospitals = () =>
+    pageOf([
+      {
+        id: HOSPITAL_ID,
+        publicId: 'HSP-1',
+        name: 'Nile Hospital',
+        legalName: null,
+        status: 'active',
+        timezone: 'Africa/Cairo',
+        phone: null,
+        email: null,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    ]);
+
   it('lists custom roles with their base, and says they have no web workspace', async () => {
     stubApi({
       'GET /roles': () =>
@@ -532,6 +592,7 @@ describe('live roles (API §15.1, §15.4 — DEC-013)', () => {
         created = true;
         return json(envelope(roleView('ward-clerk', 'Ward clerk', 0, 'reception')), 201);
       },
+      'GET /hospitals': hospitals,
     });
     const user = userEvent.setup();
     renderPanel(<RolesSection />);
@@ -541,7 +602,17 @@ describe('live roles (API §15.1, §15.4 — DEC-013)', () => {
     await user.type(dialog.getByLabelText('Name'), 'Ward clerk');
     await user.type(dialog.getByLabelText('Code'), 'Ward-Clerk');
     await user.click(dialog.getByRole('combobox', { name: 'Base role' }));
+    // The server refuses a role based on `admin` (multi-hospital §2.8).
+    expect(screen.queryByRole('option', { name: 'Administrator' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: 'Reception' }));
+    await user.click(dialog.getByRole('button', { name: 'Create role' }));
+
+    // A custom role belongs to a hospital, and a Platform Admin has to name it.
+    const hospital = dialog.getByRole('combobox', { name: /Hospital/ });
+    expect(hospital).toHaveAttribute('aria-invalid', 'true');
+    expect(requests.some((request) => request.method === 'POST')).toBe(false);
+    await user.click(hospital);
+    await user.click(screen.getByRole('option', { name: 'Nile Hospital' }));
     await user.click(dialog.getByRole('button', { name: 'Create role' }));
 
     await waitFor(() =>
@@ -549,6 +620,7 @@ describe('live roles (API §15.1, §15.4 — DEC-013)', () => {
         code: 'ward-clerk',
         label: 'Ward clerk',
         baseRole: 'reception',
+        hospitalId: HOSPITAL_ID,
       }),
     );
     expect(await screen.findByText('Ward clerk', undefined, LOAD)).toBeInTheDocument();
@@ -558,6 +630,7 @@ describe('live roles (API §15.1, §15.4 — DEC-013)', () => {
   it('shows the server’s refusal and creates nothing on a 409', async () => {
     stubApi({
       'GET /roles': () => envelope([roleView('reception', 'Reception', 1)]),
+      'GET /hospitals': hospitals,
       'POST /roles': () =>
         json(
           {
@@ -577,10 +650,30 @@ describe('live roles (API §15.1, §15.4 — DEC-013)', () => {
     await user.type(dialog.getByLabelText('Code'), 'clerk');
     await user.click(dialog.getByRole('combobox', { name: 'Base role' }));
     await user.click(screen.getByRole('option', { name: 'Reception' }));
+    await user.click(await dialog.findByRole('combobox', { name: /Hospital/ }, LOAD));
+    await user.click(screen.getByRole('option', { name: 'Nile Hospital' }));
     await user.click(dialog.getByRole('button', { name: 'Create role' }));
 
     expect(await dialog.findByText('No role was created')).toBeInTheDocument();
     expect(toasts.some((entry) => entry.title === 'Role created')).toBe(false);
+  });
+
+  it('says when the hospitals cannot be read, and reads them again on request', async () => {
+    let down = true;
+    stubApi({
+      'GET /roles': () => envelope([roleView('reception', 'Reception', 1)]),
+      'GET /hospitals': () => (down ? json({ code: 'internal', ref: 'E' }, 500) : hospitals()),
+    });
+    const user = userEvent.setup();
+    renderPanel(<RolesSection />);
+
+    await user.click(await screen.findByRole('button', { name: 'New custom role' }, LOAD));
+    const dialog = within(screen.getByRole('dialog'));
+    const retry = await dialog.findByRole('button', { name: /retry|try again/i }, LOAD);
+    down = false;
+    await user.click(retry);
+
+    expect(await dialog.findByRole('combobox', { name: /Hospital/ }, LOAD)).toBeInTheDocument();
   });
 
   it('names a custom role in the Users panel instead of printing its code', async () => {

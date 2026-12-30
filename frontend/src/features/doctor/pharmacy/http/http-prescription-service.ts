@@ -276,7 +276,7 @@ export function toPrescription(value: unknown): Prescription {
       const item = asRecord(entry, 'prescription.history');
       return {
         id: readString(item, 'id', 'prescription.history'),
-        date: readString(item, 'date', 'prescription.history'),
+        date: readDay(item, 'date', 'prescription.history'),
         event: readString(item, 'event', 'prescription.history'),
         detail: readString(item, 'detail', 'prescription.history'),
       };

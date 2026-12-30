@@ -22,8 +22,11 @@ vi.mock('../service', async () => {
 
 const toasts: { variant?: string; title: string }[] = [];
 
+/** The signed-in doctor's department; not one of the form's built-in five. */
+let department = 'Nephrology';
+
 vi.mock('@/app/providers', () => ({
-  useDoctorProfile: () => ({ profile: { fullName: 'Dr. Amelia Chen' } }),
+  useDoctorProfile: () => ({ profile: { fullName: 'Dr. Amelia Chen', department } }),
   useToast: () => ({
     toast: (entry: { variant?: string; title: string }) => {
       toasts.push(entry);
@@ -41,6 +44,7 @@ vi.mock('@/features/doctor/patients/api/usePatientsQuery', () => {
 
 beforeEach(() => {
   toasts.length = 0;
+  department = 'Nephrology';
 });
 
 afterEach(() => {
@@ -172,6 +176,60 @@ function pressTwice() {
 
 const ready = () =>
   waitFor(() => expect(screen.getByRole('button', { name: 'Place order' })).toBeEnabled());
+
+describe('the department an order is filed under', () => {
+  function sentBodies() {
+    const bodies: Record<string, unknown>[] = [];
+    api((request) => {
+      bodies.push(request.body as Record<string, unknown>);
+      return placed(request);
+    });
+    return bodies;
+  }
+
+  it('is the doctor’s own by default, and the list offers it', async () => {
+    const bodies = sentBodies();
+    const user = userEvent.setup();
+    await openForm(user, [CBC]);
+
+    const select = screen.getByRole('combobox', { name: 'Ordering department' });
+    expect(select).toHaveTextContent('Nephrology');
+    await user.click(select);
+    expect(screen.getByRole('option', { name: 'Nephrology' })).toBeInTheDocument();
+    await user.click(screen.getByRole('option', { name: 'Nephrology' }));
+    pressTwice();
+
+    expect(await screen.findByText('The worklist')).toBeInTheDocument();
+    expect(bodies).toEqual([expect.objectContaining({ department: 'Nephrology' })]);
+  });
+
+  it('is left to the server when the profile names none, rather than guessed', async () => {
+    department = '';
+    const bodies = sentBodies();
+    await openForm(userEvent.setup(), [CBC]);
+
+    expect(screen.getByRole('combobox', { name: 'Ordering department' })).toHaveTextContent(
+      'Choose a department',
+    );
+    pressTwice();
+
+    expect(await screen.findByText('The worklist')).toBeInTheDocument();
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0]).not.toHaveProperty('department');
+  });
+
+  it('is the one the doctor chose', async () => {
+    const bodies = sentBodies();
+    const user = userEvent.setup();
+    await openForm(user, [CBC]);
+    await user.click(screen.getByRole('combobox', { name: 'Ordering department' }));
+    await user.click(screen.getByRole('option', { name: 'Cardiology' }));
+    pressTwice();
+
+    expect(await screen.findByText('The worklist')).toBeInTheDocument();
+    expect(bodies).toEqual([expect.objectContaining({ department: 'Cardiology' })]);
+  });
+});
 
 describe('ordering a lab', () => {
   it('places one order for two presses, under a key', async () => {

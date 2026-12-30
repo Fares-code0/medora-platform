@@ -39,7 +39,7 @@ import type { AccessRole, AccessService, AccessUser, RoleCounts } from '../acces
  * | `saveMatrix` | `PUT /roles/matrix` `{ grid, revision, confirm }`     |
  * | `invite`     | `POST /auth/admin-invitations` — ADR-035 §5           |
  * | `listRoles`  | `GET /roles` — API §15.1                              |
- * | `createRole` | `POST /roles` `{ code, label, baseRole }` — API §15.4 |
+ * | `createRole` | `POST /roles` `{ code, label, baseRole, hospitalId }` — API §15.4 |
  *
  * There is no route to reset the matrix to its seeded baseline, so
  * `resetMatrix` answers not connected and the panel does not offer it.
@@ -186,7 +186,7 @@ function conflictCurrent(detail: string): unknown {
 }
 
 export const httpAccessService: AccessService = {
-  capabilities: { resetMatrix: false },
+  capabilities: { resetMatrix: false, hospitalRoles: true },
 
   async listUsers({ search, role }) {
     const items = await fetchAllPages(
@@ -221,9 +221,9 @@ export const httpAccessService: AccessService = {
     return (roles as readonly unknown[]).map(toAccessRole);
   },
 
-  async createRole({ code, label, baseRole }) {
+  async createRole({ code, label, baseRole, hospitalId }) {
     return toAccessRole(
-      readData(await apiClient.post('/roles', { code, label, baseRole }), 'role'),
+      readData(await apiClient.post('/roles', { code, label, baseRole, hospitalId }), 'role'),
     );
   },
 

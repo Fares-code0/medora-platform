@@ -214,6 +214,8 @@ export function toRecord(value: unknown): MedicalRecord {
       return {
         id: readString(item, 'id', 'record.notes'),
         author: readString(item, 'author', 'record.notes'),
+        // Absent on an API from before the field.
+        mine: item.mine === undefined ? undefined : readBoolean(item, 'mine', 'record.notes'),
         authoredAt: readString(item, 'authoredAt', 'record.notes'),
         title: readString(item, 'title', 'record.notes'),
         body: readString(item, 'body', 'record.notes'),
@@ -302,9 +304,9 @@ function toVersion(value: unknown): RecordVersion {
 const drafts = new Map<string, MedicalRecordDraft>();
 
 /**
- * One `Idempotency-Key` per record being created (ADR-014), as for prescriptions:
- * the same draft sent again after a lost answer replays the record it already
- * made, and an edited one is a different request, so it takes a new key.
+ * One `Idempotency-Key` per record or addendum being created (ADR-014), as for
+ * prescriptions: the same one sent again after a lost answer replays what it
+ * already made, and an edited one is a different request, so it takes a new key.
  */
 const createKeys = new Map<string, string>();
 
@@ -412,10 +414,14 @@ export const httpRecordService: RecordService = {
     );
   },
 
-  amendRecord({ recordId, title, body }) {
-    return readRecord(
-      apiClient.post(`${recordPath(recordId)}/notes`, { title: title.trim(), body: body.trim() }),
+  async amendRecord({ recordId, title, body }) {
+    const note = { title: title.trim(), body: body.trim() };
+    const intent = JSON.stringify(['addendum', recordId, note]);
+    const amended = await readRecord(
+      apiClient.post(`${recordPath(recordId)}/notes`, note, { idempotencyKey: createKey(intent) }),
     );
+    createKeys.delete(intent);
+    return amended;
   },
 
   setStatus({ recordId, status }) {

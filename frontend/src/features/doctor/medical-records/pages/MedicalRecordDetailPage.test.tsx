@@ -107,8 +107,26 @@ describe('signing a note', () => {
     }, LOAD);
   }, CASE_TIMEOUT);
 
+  it('offers Sign on your own note when the record names you differently', async () => {
+    const created = await recordService.createRecord(completeDraft(), ME);
+    vi.spyOn(recordService, 'getRecord').mockResolvedValue({
+      ...created,
+      notes: created.notes.map((note) => ({ ...note, author: 'Amelia Chen', mine: true })),
+    });
+    renderDetail(created.id);
+
+    await userEvent.click(await screen.findByRole('button', { name: /Sign the note/ }, LOAD));
+    const dialog = await screen.findByRole('alertdialog', undefined, LOAD);
+    expect(within(dialog).getByRole('button', { name: 'Sign note' })).toBeEnabled();
+  }, CASE_TIMEOUT);
+
   it('offers NO Sign control on a note written by someone else', async () => {
-    const created = await recordService.createRecord(completeDraft(), 'Dr. Hassan Fouad');
+    const created = await recordService.createRecord(completeDraft(), ME);
+    vi.spyOn(recordService, 'getRecord').mockResolvedValue({
+      ...created,
+      // Even one who shares your name: the server says whose it is.
+      notes: created.notes.map((note) => ({ ...note, mine: false })),
+    });
     renderDetail(created.id);
 
     await screen.findByRole('heading', { name: 'Clinical notes' }, LOAD);
@@ -116,6 +134,25 @@ describe('signing a note', () => {
     expect(
       screen.queryByRole('button', { name: /Sign the note/ }),
     ).not.toBeInTheDocument();
+  }, CASE_TIMEOUT);
+
+  it('goes by the author’s name when the API does not say whose note it is', async () => {
+    const created = await recordService.createRecord(completeDraft(), ME);
+    const [own] = created.notes;
+    if (own === undefined) throw new Error('fixture has no note');
+    vi.spyOn(recordService, 'getRecord').mockResolvedValue({
+      ...created,
+      notes: [
+        { ...own, id: 'n-mine', title: 'Mine', mine: undefined },
+        { ...own, id: 'n-theirs', title: 'Theirs', author: 'Dr. Hassan Fouad', mine: undefined },
+      ],
+    });
+    renderDetail(created.id);
+
+    expect(
+      await screen.findByRole('button', { name: /Sign the note "Mine"/ }, LOAD),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sign the note "Theirs"/ })).not.toBeInTheDocument();
   }, CASE_TIMEOUT);
 
   it('a failed signature leaves the note unsigned and says so', async () => {
@@ -154,6 +191,48 @@ describe('a signature whose outcome is unknown', () => {
       await within(dialog).findByText(/not known whether this was saved/i, undefined, LOAD),
     ).toBeInTheDocument();
     expect(within(dialog).queryByText(/still unsigned/i)).not.toBeInTheDocument();
+  }, CASE_TIMEOUT);
+
+  /** The API's own 500, which can follow a note that was stored or signed. */
+  const SERVER_ERROR = Object.assign(new Error('API error: server'), {
+    kind: 'server',
+    code: 'internal_error',
+    ref: 'req-7f3a',
+  });
+
+  it('says to check the note after the API’s own 500, not that nothing changed', async () => {
+    const user = userEvent.setup();
+    const created = await recordService.createRecord(completeDraft(), ME);
+    vi.spyOn(recordService, 'signNote').mockRejectedValue(SERVER_ERROR);
+
+    renderDetail(created.id);
+    await user.click(await screen.findByRole('button', { name: /Sign the note/ }, LOAD));
+    const dialog = await screen.findByRole('alertdialog', undefined, LOAD);
+    await user.click(within(dialog).getByRole('button', { name: 'Sign note' }));
+
+    expect(
+      await within(dialog).findByText(/Check the note before signing again\./, undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/still unsigned|nothing was changed/i)).not.toBeInTheDocument();
+  }, CASE_TIMEOUT);
+
+  it('says to check the record after an addendum meets the API’s own 500', async () => {
+    const user = userEvent.setup();
+    const created = await recordService.createRecord(completeDraft(), ME);
+    vi.spyOn(recordService, 'getRecord').mockResolvedValue({ ...created, notes: [] });
+    vi.spyOn(recordService, 'amendRecord').mockRejectedValue(SERVER_ERROR);
+
+    renderDetail(created.id);
+    await user.click(await screen.findByRole('button', { name: 'Add addendum' }, LOAD));
+    const dialog = await screen.findByRole('dialog', { name: /Add an addendum/ }, LOAD);
+    await user.type(within(dialog).getByRole('textbox', { name: /Addendum title/ }), 'Correction');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Addendum' }), 'Left.');
+    await user.click(within(dialog).getByRole('button', { name: 'Add addendum' }));
+
+    expect(
+      await within(dialog).findByText(/Check the record before adding it again\./, undefined, LOAD),
+    ).toBeInTheDocument();
+    expect(within(dialog).queryByText(/is unchanged|nothing was changed/i)).not.toBeInTheDocument();
   }, CASE_TIMEOUT);
 });
 

@@ -142,6 +142,33 @@ describe('LivePoliciesSection', () => {
     expect(toast).toHaveBeenCalledWith({ variant: 'success', title: 'Policy published' });
   });
 
+  it('reads the list again when a policy is added after the list failed to load', async () => {
+    let stored = false;
+    stubApi({
+      'GET /administration/policies': () =>
+        stored
+          ? envelope([row(), row({ id: 'n1', title: 'Visitors' })])
+          : json({ code: 'server_error' }, 500),
+      'POST /administration/policies': () => {
+        stored = true;
+        return envelope(row({ id: 'n1', title: 'Visitors' }));
+      },
+    });
+    renderSection();
+    await screen.findByRole('button', { name: /retry/i }, LOAD);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Publish policy' }));
+    const drawer = await screen.findByRole('dialog', { name: 'Publish policy' });
+    await userEvent.type(within(drawer).getByLabelText(/Policy title/), 'Visitors');
+    await userEvent.type(within(drawer).getByLabelText(/Category/), 'Safety');
+    await userEvent.type(within(drawer).getByLabelText(/Summary/), 'Two at a time.');
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Publish' }));
+
+    // The rows nobody could read are there too, not only the new one.
+    expect(await screen.findByText('Visitors', {}, LOAD)).toBeInTheDocument();
+    expect(await screen.findByText('Hand hygiene', {}, LOAD)).toBeInTheDocument();
+  });
+
   it('validates locally before sending', async () => {
     const api = stubApi({ 'GET /administration/policies': () => envelope([]) });
     renderSection();

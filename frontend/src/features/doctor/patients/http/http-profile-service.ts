@@ -14,6 +14,7 @@ import {
   readOptionalString,
   readString,
 } from '@/api/http';
+import { registerSessionMemoryReset } from '@/api/session-memory';
 import { toPatient } from '@/features/shared-domain/patient-identity';
 import { isApiError } from '@/types/api';
 
@@ -159,7 +160,7 @@ function toHistoryEvent(value: unknown): MedicalHistoryEvent {
     id: readString(dto, 'id', what),
     kind: readEnum(dto, 'kind', HISTORY_KINDS, what),
     title: readString(dto, 'title', what),
-    date: readString(dto, 'occurredOn', what),
+    date: readDay(dto, 'occurredOn', what),
     detail: readOptionalString(dto, 'detail', what) ?? '',
     facility: readOptionalString(dto, 'facility', what),
   };
@@ -252,7 +253,7 @@ function toStudyCategories(groups: readonly unknown[]): {
         record: {
           id: readString(dto, 'id', what),
           name: readString(dto, 'name', what),
-          date: readString(dto, 'performedOn', what),
+          date: readDay(dto, 'performedOn', what),
           status: readEnum(dto, 'status', STUDY_STATUSES, what),
         },
       };
@@ -301,6 +302,39 @@ async function scoped<T>(read: () => Promise<T>): Promise<T> {
     if (isApiError(error) && error.kind === 'not_found') throw new Error(PATIENT_NOT_FOUND);
     throw error;
   }
+}
+
+/**
+ * One `Idempotency-Key` per chart entry being stored (ADR-014), as for records:
+ * the same entry sent again after a lost answer replays the one it already
+ * made, and an edited one is a different request, so it takes a new key.
+ */
+const createKeys = new Map<string, string>();
+
+// An entry names its patient: its key ends with the session that wrote it. A
+// change to the same account's grant keeps the key its retry has to repeat.
+registerSessionMemoryReset((sameAccount) => {
+  if (!sameAccount) createKeys.clear();
+});
+
+/** Stores a chart entry on a route the server marks `@Idempotent()`. */
+async function createEntry<T>(
+  patientId: string,
+  route: 'vitals' | 'alerts' | 'notes' | 'history',
+  body: unknown,
+  read: (answer: unknown) => T,
+): Promise<T> {
+  const intent = JSON.stringify([patientId, route, body]);
+  const idempotencyKey = createKeys.get(intent) ?? crypto.randomUUID();
+  createKeys.set(intent, idempotencyKey);
+  // Read before the key is dropped: an answer nobody can read was stored too.
+  const entry = read(
+    await apiClient.post(`/patients/${encodeURIComponent(patientId)}/${route}`, body, {
+      idempotencyKey,
+    }),
+  );
+  createKeys.delete(intent);
+  return entry;
 }
 
 async function readProfile(patientId: string): Promise<PatientProfileBundle> {
@@ -360,28 +394,22 @@ export const httpProfileService: PatientProfileService = {
   },
 
   recordVitals(patientId, input) {
-    return scoped(async () => {
-      const vitals = toVitals(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/vitals`, input),
-          'vitals',
-        ),
-      );
-      if (vitals === null) throw malformedResponse('vitals');
-      return vitals;
-    });
+    return scoped(() =>
+      createEntry(patientId, 'vitals', input, (answer) => {
+        const vitals = toVitals(readData(answer, 'vitals'));
+        if (vitals === null) throw malformedResponse('vitals');
+        return vitals;
+      }),
+    );
   },
 
   addAlert(patientId, input) {
-    return scoped(async () =>
-      toAlert(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/alerts`, {
-            severity: input.severity,
-            message: input.message.trim(),
-          }),
-          'alert',
-        ),
+    return scoped(() =>
+      createEntry(
+        patientId,
+        'alerts',
+        { severity: input.severity, message: input.message.trim() },
+        (answer) => toAlert(readData(answer, 'alert')),
       ),
     );
   },
@@ -401,15 +429,12 @@ export const httpProfileService: PatientProfileService = {
   },
 
   addNote(patientId, input) {
-    return scoped(async () =>
-      toNote(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/notes`, {
-            title: input.title.trim(),
-            body: input.body.trim(),
-          }),
-          'note',
-        ),
+    return scoped(() =>
+      createEntry(
+        patientId,
+        'notes',
+        { title: input.title.trim(), body: input.body.trim() },
+        (answer) => toNote(readData(answer, 'note')),
       ),
     );
   },
@@ -494,18 +519,18 @@ export const httpProfileService: PatientProfileService = {
   addHistoryEvent(patientId, input) {
     const detail = input.detail.trim();
     const facility = input.facility.trim();
-    return scoped(async () =>
-      toHistoryEvent(
-        readData(
-          await apiClient.post(`/patients/${encodeURIComponent(patientId)}/history`, {
-            kind: input.kind,
-            title: input.title.trim(),
-            occurredOn: input.occurredOn,
-            ...(detail === '' ? {} : { detail }),
-            ...(facility === '' ? {} : { facility }),
-          }),
-          'history event',
-        ),
+    return scoped(() =>
+      createEntry(
+        patientId,
+        'history',
+        {
+          kind: input.kind,
+          title: input.title.trim(),
+          occurredOn: input.occurredOn,
+          ...(detail === '' ? {} : { detail }),
+          ...(facility === '' ? {} : { facility }),
+        },
+        (answer) => toHistoryEvent(readData(answer, 'history event')),
       ),
     );
   },

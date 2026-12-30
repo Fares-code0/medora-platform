@@ -1,5 +1,5 @@
 import { say } from '../localized';
-import { PLATFORM_ROLES } from '../permissions';
+import { PLATFORM_ROLES, type PlatformRole } from '../permissions';
 
 /**
  * A custom role's rules (API §15.4), restated from the server's
@@ -13,7 +13,14 @@ export interface RoleDraft {
   readonly code: string;
   readonly label: string;
   readonly baseRole: string;
+  /** Empty until chosen; absent where the build does not ask for one. */
+  readonly hospitalId?: string;
 }
+
+/** The platform roles a custom role may copy: the server refuses `admin` (multi-hospital §2.8). */
+export const BASE_ROLES: readonly PlatformRole[] = PLATFORM_ROLES.filter(
+  (role) => role !== 'admin',
+);
 
 export type RoleDraftErrors = Partial<Record<keyof RoleDraft, string>>;
 
@@ -43,10 +50,11 @@ export function validateRoleDraft(
   else if (label.length > 60) errors.label = say('adminx.roles.error.labelLong');
 
   // The server accepts any existing role as a template; the client offers
-  // the platform roles only, because a custom role's own bundle is a copy
+  // these platform roles only, because a custom role's own bundle is a copy
   // the matrix cannot show (it has no column for it).
-  if (!(PLATFORM_ROLES as readonly string[]).includes(draft.baseRole)) {
+  if (!(BASE_ROLES as readonly string[]).includes(draft.baseRole)) {
     errors.baseRole = say('adminx.roles.create.chooseBase');
   }
+  if (draft.hospitalId === '') errors.hospitalId = say('adminx.roles.create.hospital');
   return errors;
 }
