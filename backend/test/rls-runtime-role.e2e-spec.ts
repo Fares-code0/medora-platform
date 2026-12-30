@@ -18,7 +18,7 @@ import { join } from 'node:path';
 import { Client, Pool, type PoolClient } from 'pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
-import { ConsoleLogger } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 
 import {
   EXIT_NO_URL,
@@ -774,8 +774,8 @@ describe('the audit maintenance role and the retention command (H1)', () => {
         dropEnabled: boolean;
       }
       const sweepOnce = async (): Promise<{ swept: Swept; warned: string[] }> => {
-        const errors = vi.spyOn(ConsoleLogger.prototype, 'error');
-        const warnings = vi.spyOn(ConsoleLogger.prototype, 'warn');
+        const errors = vi.spyOn(Logger.prototype, 'error');
+        const warnings = vi.spyOn(Logger.prototype, 'warn');
         const result = capture();
         try {
           const code = await runAuditRetentionCommand(
