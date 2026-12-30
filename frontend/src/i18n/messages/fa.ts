@@ -698,7 +698,6 @@ export const fa: PartialMessages = {
   'appointments.calendar.dayEmptyBody': 'نوبت‌های این تاریخ روی خط زمانی نمایش داده می‌شوند.',
   'appointments.dialog.rejectTitle': 'رد {reference}؟',
   'appointments.dialog.cancelTitle': 'لغو {reference}؟',
-  'appointments.dialog.notifiedWithReason': 'به {patient} همراه با دلیل فوراً اطلاع داده می‌شود.',
   'appointments.dialog.rejectConfirm': 'رد درخواست',
   'appointments.dialog.completeTitle': '{reference} به‌عنوان انجام‌شده علامت بخورد؟',
   'appointments.dialog.completeBody': 'ویزیت به‌عنوان انجام‌شده ثبت می‌شود.',

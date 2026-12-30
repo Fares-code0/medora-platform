@@ -705,7 +705,6 @@ export const tr: PartialMessages = {
   'appointments.calendar.dayEmptyBody': 'Bu tarihe planlanan randevular zaman çizelgesinde görünür.',
   'appointments.dialog.rejectTitle': '{reference} reddedilsin mi?',
   'appointments.dialog.cancelTitle': '{reference} iptal edilsin mi?',
-  'appointments.dialog.notifiedWithReason': '{patient} gerekçeyle birlikte hemen bilgilendirilecek.',
   'appointments.dialog.rejectConfirm': 'Talebi reddet',
   'appointments.dialog.completeTitle': '{reference} tamamlandı olarak işaretlensin mi?',
   'appointments.dialog.completeBody': 'Muayene tamamlandı olarak kaydedilecek.',

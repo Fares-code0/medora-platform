@@ -920,8 +920,8 @@ export const en = {
     'Appointments scheduled for this date will appear on the timeline.',
   'appointments.dialog.rejectTitle': 'Reject {reference}?',
   'appointments.dialog.cancelTitle': 'Cancel {reference}?',
-  'appointments.dialog.notifiedWithReason':
-    '{patient} will be notified immediately with the reason.',
+  'appointments.dialog.patientNotice':
+    'If {patient} has a Medora account, they get a notice without the reason. If not, Medora tells them nothing: contact them.',
   'appointments.dialog.rejectConfirm': 'Reject request',
   'appointments.dialog.completeTitle': 'Mark {reference} as completed?',
   'appointments.dialog.completeBody': 'The consultation will be recorded as completed.',
@@ -1637,8 +1637,8 @@ export const en = {
   'timeOff.resolution.reschedule.description': 'Medora does not tell the patient, and they cannot pick a time in the app: contact them. Applies to requests still awaiting your decision; booked appointments are reported as skipped.',
   'timeOff.resolution.handover': 'Record that a colleague is needed',
   'timeOff.resolution.handover.description': 'Queues a notice for the hospital’s reception, without your reason. The patients are not told, and the appointments stay as they are until reception assigns another doctor. If an appointment is soon, call reception.',
-  'timeOff.resolution.cancel': 'Cancel with an apology',
-  'timeOff.resolution.cancel.description': 'Each appointment is cancelled. A patient with a Medora account gets a notice and can read the reason in the app; you will see who has none.',
+  'timeOff.resolution.cancel': 'Cancel the appointments',
+  'timeOff.resolution.cancel.description': 'Each appointment is cancelled. A patient with a Medora account gets a notice without the reason; you will see who has none.',
   'timeOff.status.scheduled': 'Scheduled',
   'timeOff.status.confirmed': 'Confirmed',
   'timeOff.status.pending': 'Pending',
@@ -2391,11 +2391,13 @@ export const en = {
   'oversight.reassign.none.body':
     'No other doctor of the same specialty can take this appointment at the moment. Try again once the roster changes, or have the appointment cancelled and rebooked for the patient.',
   'oversight.reassign.department': 'Department: {name}',
-  'oversight.reassign.patientNotified': 'Patient and new doctor notified',
+  'oversight.reassign.patientNotice': 'Notice to the patient and new doctor',
   'oversight.reassign.whenNotified':
-    'Sent once the change is confirmed. The previous doctor is not notified.',
-  'oversight.reassign.done': 'Now with {doctor}. The patient and the new doctor are notified.',
-  'oversight.reassign.doneUnnamed': 'The patient and the new doctor are notified.',
+    'Queued once the change is confirmed. A patient without a Medora account gets nothing: contact them. The previous doctor is not notified.',
+  'oversight.reassign.done':
+    'Now with {doctor}, who gets a notice. The patient gets one only with a Medora account: otherwise contact them.',
+  'oversight.reassign.doneUnnamed':
+    'The new doctor gets a notice. The patient gets one only with a Medora account: otherwise contact them.',
   'oversight.reassign.failed': 'Reassignment failed',
   'oversight.nudge.action':
     'Send reminder',
@@ -2411,7 +2413,7 @@ export const en = {
   'oversight.nudge.recent.title': 'A reminder already went out',
   'oversight.nudge.recent.body':
     'This appointment had a reminder less than {minutes} minutes ago, possibly from your earlier attempt, so another one was not sent. You can send the next one once that time has passed.',
-  'oversight.nudge.batch.sent': 'Reminders sent: {sent} of {total}.',
+  'oversight.nudge.batch.sent': 'Reminders recorded: {sent} of {total}.',
   'oversight.nudge.batch.recent':
     'Already reminded less than {minutes} minutes ago, so not reminded again: {count}.',
   'oversight.nudge.batch.rest': 'Not confirmed, and left to send again: {count}. {reason}',
@@ -6084,7 +6086,7 @@ export const en = {
   'oversight.delivery.pending': 'Pending',
   'oversight.delivery.failed': 'Failed',
   'oversight.event.requested': 'Requested',
-  'oversight.event.nudged': 'Reminder sent',
+  'oversight.event.nudged': 'Reminder recorded',
   'oversight.event.reassigned': 'Reassigned',
   'oversight.event.cancelledAdministratively': 'Cancelled administratively',
   'oversight.event.noShow': 'Marked no-show',
@@ -6170,10 +6172,14 @@ export const en = {
     one: '{weekday} {time} — {count} appointment',
     other: '{weekday} {time} — {count} appointments',
   },
-  'oversight.nudge.toastOne': 'Reminder sent for {reference}',
-  'oversight.nudge.toastOneUnnamed': 'Reminder sent for the request',
-  'oversight.nudge.toastMany': { one: '{count} reminders sent', other: '{count} reminders sent' },
-  'oversight.nudge.toastBody': 'Recorded on each appointment history.',
+  'oversight.nudge.toastOne': 'Reminder recorded for {reference}',
+  'oversight.nudge.toastOneUnnamed': 'Reminder recorded for the request',
+  'oversight.nudge.toastMany': {
+    one: '{count} reminder recorded',
+    other: '{count} reminders recorded',
+  },
+  'oversight.nudge.toastBody':
+    'A patient with a Medora account gets a notice. One without an account gets nothing: contact them.',
   'oversight.nudge.message':
     '{reference} ({visitType}) has been awaiting your response for {age}. Please confirm, propose another time, or decline so the patient can be rebooked.',
   'oversight.nudge.messageMany':
@@ -6200,7 +6206,8 @@ export const en = {
   },
   'oversight.reassign.load': '{percent}% loaded',
   'oversight.cancel.toastTitle': '{reference} cancelled',
-  'oversight.cancel.toastBody': 'The patient has been notified with the apology template.',
+  'oversight.cancel.toastBody':
+    'A patient with a Medora account gets a notice. One without an account gets nothing: contact them.',
   'oversight.cancel.title': "Cancel {reference} on the clinic's behalf?",
   'oversight.cancel.keep': 'Keep the appointment',
   'oversight.cancel.confirm': 'Cancel and notify patient',
@@ -6209,9 +6216,9 @@ export const en = {
   'oversight.cancel.reason': 'What happened?',
   'oversight.cancel.reasonPlaceholder':
     'e.g. Cardiology clinic closed Thursday for the power works; patient offered Monday instead.',
-  'oversight.cancel.previewTitle': 'The patient receives',
+  'oversight.cancel.previewTitle': 'What the patient is told',
   'oversight.cancel.preview':
-    'We are sorry — your appointment on {when} has been cancelled by the clinic. Someone will contact you to arrange a new time. We apologise for the disruption.',
+    'With a Medora account: a notice that the clinic cancelled, with the appointment reference only. No reason, apology or new time is sent. Without an account: nothing. Contact the patient to arrange a new time.',
   'reports.title': 'Reports & Analytics',
   'reports.caption':
     'Executive dashboards across your practice — revenue, patients, labs, and more.',

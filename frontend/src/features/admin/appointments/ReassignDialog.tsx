@@ -212,7 +212,7 @@ export function ReassignDialog({
               error={reasonError}
             />
             <div className="flex flex-wrap items-center gap-2 text-caption text-text-secondary">
-              <Badge variant="info">{t('oversight.reassign.patientNotified')}</Badge>
+              <Badge variant="info">{t('oversight.reassign.patientNotice')}</Badge>
               <span>{t('oversight.reassign.whenNotified')}</span>
             </div>
           </>

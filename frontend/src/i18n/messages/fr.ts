@@ -723,8 +723,6 @@ export const fr: PartialMessages = {
     'Les rendez-vous prévus à cette date apparaîtront sur la chronologie.',
   'appointments.dialog.rejectTitle': 'Refuser {reference} ?',
   'appointments.dialog.cancelTitle': 'Annuler {reference} ?',
-  'appointments.dialog.notifiedWithReason':
-    '{patient} recevra immédiatement une notification avec le motif.',
   'appointments.dialog.rejectConfirm': 'Refuser la demande',
   'appointments.dialog.completeTitle': 'Marquer {reference} comme terminé ?',
   'appointments.dialog.completeBody': 'La consultation sera enregistrée comme terminée.',

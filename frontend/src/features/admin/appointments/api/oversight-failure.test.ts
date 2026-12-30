@@ -50,7 +50,7 @@ describe('an intervention that already happened', () => {
         expect(failure.message).toMatch(/\p{Script=Arabic}/u);
         expect(failure.message).not.toContain('Server words');
       }
-      expect(oversightFailure(batch).message).toMatch(/التذكيرات المرسلة: 1 من 3/);
+      expect(oversightFailure(batch).message).toMatch(/التذكيرات المسجّلة: 1 من 3/);
     } finally {
       setFormatLocale('en');
     }
