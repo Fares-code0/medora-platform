@@ -96,6 +96,24 @@ notifications are read, and 30% of those are archived. Prescriptions are drafts 
 unsigned. Audit events cover the last 60 days, so they land in both the current month's partition
 and `audit_events_default`.
 
+**Several hospitals.** `--hospitals N` (default `1`, at most half the number of doctors) spreads the
+same volumes over N hospitals:
+
+```bash
+npx tsx perf/dataset/generate.ts --scale medium --hospitals 4
+```
+
+Doctors take turns, one active employment each. A patient's hospital is their primary doctor's, so the
+hospitals differ in size as the doctors' lists do. About 5% of patients also have a record and a primary
+doctor at a second hospital, where about 30% of their visits, orders and prescriptions happen. Secondary
+doctors and conversations stay inside one hospital, and audit events other than sign-ins carry the
+actor's. `test/perf-dataset-hospitals.e2e-spec.ts` checks that a doctor reaches only their own
+hospital's patients in it as the restricted role.
+
+The default writes the same rows as before the option existed. The nightly and the baseline comparison
+use it, and there is no baseline for several hospitals: do not compare a run on such a dataset with one
+on the default.
+
 Every doctor shares `PERF_PASSWORD`, hashed once. The audit log is read as `perf-admin@perf.medora.test`,
 a Platform Admin: the ledger is administrator-only, and an administrator signs in only with a second
 factor (ADR-035 §7). Its TOTP key is derived from `PERF_PASSWORD` by both the generator and the k6
