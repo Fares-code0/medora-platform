@@ -10,6 +10,7 @@ are in [`docs/multi-hospital/BACKUP_RESTORE_RUNBOOK.md`](../../../docs/multi-hos
 | `catalog-fingerprint.sql` | One line per object class (count + md5) or, with `-v detail=1`, one line per object; comparable across PostgreSQL 16 → 19 | No |
 | `row-fingerprint.sql` | Per table / leaf partition: row count and content md5 (UTC rendering) | No |
 | `restore-drill.sh` | `pg_dump -Fc` → new database → `pg_restore --exit-on-error` under `PGTZ=UTC` → fingerprints compared → preflight | Creates the destination database only |
+| `prescription-text-inventory.sql` | Aggregate counts, for the one hospital named in `-v hospital=`, of the existing prescriptions whose dose is not the chosen strength or whose frequency is not in the catalogue (#483). Prints no patient or prescription data. Run by an authorised schema owner; refuses a role under Row-Level Security | No (READ ONLY transaction, rolled back) |
 | `require-verified-tls.sh` | Sourced by `restore-drill.sh` and `../roles/verify-patient-scope-deploy.sh`: refuses a remote target without verified TLS (#398) | No |
 
 ## preflight.sql

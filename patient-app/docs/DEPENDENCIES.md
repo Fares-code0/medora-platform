@@ -105,10 +105,7 @@ blocked on a backend; it is blocked on that decision.
 
 Run `npm audit` in `patient-app/`. Re-measured **2026-11-01**, on the tree the
 Expo SDK 57 upgrade left behind (`expo@~57.0.30`, `react-native@0.86.3`).
-**The tree has moved since:** `package.json` now pins `expo@~58.0.23`,
-`react-native@0.88.1` and `react@19.3.0` (SDK 58), and the counts below were
-**not** re-measured on it — they describe SDK 57, and the SDK-upgrade row in §5
-has fired again:
+The table, §4.1 and §4.2 describe that SDK 57 tree. §4.3 has the current one.
 
 | Severity  | 2026-09-12 | 2026-11-01 |
 | --------- | ---------- | ---------- |
@@ -250,6 +247,29 @@ each remaining advisory is a transitive dependency of `@expo/cli` or
 nothing in this set reaches a phone and `npm audit fix --force` on a build
 toolchain is how a working SDK install is broken. Re-derive the split when §5
 says to; do not act on the total.
+
+### 4.3 Re-measured on 2026-12-29, on SDK 58
+
+`expo@~58.0.23`, `react-native@0.88.1`, `react@19.3.0`. `npm audit fix` applied
+every fix that stays inside the declared version ranges. `package.json` did not
+change (#400).
+
+| Severity  | Before | After  |
+| --------- | ------ | ------ |
+| High      | 6      | 5      |
+| Moderate  | 18     | 12     |
+| **Total** | **24** | **17** |
+
+`node-forge` and the `typescript-eslint` family are clear. What is left:
+
+| Advisory on                          | Severity | Reached through                                                           | Fix                                                                       |
+| ------------------------------------ | -------- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `zod` 3                              | high     | The app itself (§4.1)                                                     | `zod` 4, a major upgrade: the owner's decision                            |
+| `parse5` (4 entries)                 | high     | `jest-environment-jsdom`, tests only                                      | A release of the Jest tooling that takes it                               |
+| `glob`, `minimatch` (12 entries)     | moderate | `@expo/fingerprint`, `babel-plugin-module-resolver`, Jest: build and test | Upstream releases. npm offers older majors of direct packages: not applied |
+
+Only `zod` reaches a phone. `expo` is listed because of `@expo/fingerprint` and has
+no advisory of its own.
 
 ## 5. When this document must be revisited
 

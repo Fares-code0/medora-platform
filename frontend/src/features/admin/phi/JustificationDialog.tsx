@@ -4,6 +4,7 @@ import { ShieldAlert } from 'lucide-react';
 
 import { Alert } from '@/components/feedback';
 import { Button, Modal, Radio, RadioGroup, Textarea } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import type { PhiJustificationCategory } from '../administration.types';
 
@@ -33,6 +34,7 @@ export function JustificationDialog({
   onClose: () => void;
   onConfirm: (category: PhiJustificationCategory, reason: string) => void;
 }) {
+  const t = useT();
   const [category, setCategory] = useState<PhiJustificationCategory>('clinical-review');
   const [reason, setReason] = useState('');
   const [reasonError, setReasonError] = useState<string | undefined>(undefined);
@@ -63,15 +65,15 @@ export function JustificationDialog({
       onClose={onClose}
       role="alertdialog"
       dismissible={false}
-      title="Justify this access"
-      description={`Revealing identifiers for ${subjectLabel}. This is recorded against your account and visible in the system log.`}
+      title={t('adminx.phi.dialog.title')}
+      description={t('adminx.phi.dialog.body', { subject: subjectLabel })}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Keep masked
+            {t('adminx.phi.dialog.keep')}
           </Button>
           <Button onClick={submit} loading={submitting} leadingIcon={ShieldAlert}>
-            Reveal and log
+            {t('adminx.phi.dialog.confirm')}
           </Button>
         </>
       }
@@ -85,14 +87,14 @@ export function JustificationDialog({
         }}
       >
         {error ? (
-          <Alert variant="error" title="Nothing was revealed">
+          <Alert variant="error" title={t('adminx.phi.dialog.nothingRevealed')}>
             {error}
           </Alert>
         ) : null}
 
         <RadioGroup
           name="phi-justification-category"
-          label="Reason category"
+          label={t('adminx.phi.dialog.category')}
           value={category}
           onChange={(next) => setCategory(next as PhiJustificationCategory)}
         >
@@ -100,15 +102,15 @@ export function JustificationDialog({
             <Radio
               key={entry.id}
               value={entry.id}
-              label={entry.label}
-              description={entry.description}
+              label={t(entry.labelKey)}
+              description={t(entry.descriptionKey)}
             />
           ))}
         </RadioGroup>
 
         <Textarea
-          label="What are you doing?"
-          placeholder="e.g. Confirming the patient on ticket A-104 before reassigning their appointment."
+          label={t('adminx.phi.dialog.what')}
+          placeholder={t('adminx.phi.dialog.placeholder')}
           rows={3}
           value={reason}
           onChange={(event) => setReason(event.target.value)}
@@ -116,8 +118,7 @@ export function JustificationDialog({
         />
 
         <p className="text-caption text-text-secondary">
-          Identifiers stay visible for {PHI_ELEVATION_MINUTES} minutes for this record only, then
-          re-mask automatically.
+          {t('adminx.phi.dialog.window', { minutes: PHI_ELEVATION_MINUTES })}
         </p>
       </form>
     </Modal>

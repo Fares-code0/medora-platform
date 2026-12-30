@@ -173,6 +173,13 @@ export interface AccountSettings {
 
 /* ── Security ───────────────────────────────────────────────────── */
 
+/**
+ * What the adapter puts where the server named no device or location. The
+ * Security section shows its translation; any other value is data.
+ */
+export const UNKNOWN_DEVICE = 'Unknown device';
+export const UNKNOWN_LOCATION = 'Location unknown';
+
 export interface TrustedDevice {
   readonly id: string;
   readonly name: string;
@@ -260,7 +267,7 @@ export interface IntegrationMeta {
   readonly id: IntegrationId;
   readonly name: string;
   readonly category: 'Calendar' | 'Meetings';
-  readonly description: string;
+  readonly descriptionKey: MessageKey;
 }
 
 export const INTEGRATION_META: readonly IntegrationMeta[] = [
@@ -268,25 +275,25 @@ export const INTEGRATION_META: readonly IntegrationMeta[] = [
     id: 'google-calendar',
     name: 'Google Calendar',
     category: 'Calendar',
-    description: 'Two-way sync of appointments with your Google Calendar.',
+    descriptionKey: 'settings.integrations.googleCalendar',
   },
   {
     id: 'outlook',
     name: 'Outlook Calendar',
     category: 'Calendar',
-    description: 'Sync your Medora schedule into Microsoft Outlook.',
+    descriptionKey: 'settings.integrations.outlook',
   },
   {
     id: 'zoom',
     name: 'Zoom',
     category: 'Meetings',
-    description: 'Create Zoom links automatically for telehealth visits.',
+    descriptionKey: 'settings.integrations.zoom',
   },
   {
     id: 'teams',
     name: 'Microsoft Teams',
     category: 'Meetings',
-    description: 'Host telehealth consultations over Microsoft Teams.',
+    descriptionKey: 'settings.integrations.teams',
   },
 ];
 
@@ -295,14 +302,14 @@ export const INTEGRATION_META: readonly IntegrationMeta[] = [
 export type ActivityKind =
   'profile' | 'password' | 'login' | 'settings' | 'security' | 'integration' | 'privacy';
 
-export const ACTIVITY_KIND_LABELS: Record<ActivityKind, string> = {
-  profile: 'Profile',
-  password: 'Password',
-  login: 'Login',
-  settings: 'Settings',
-  security: 'Security',
-  integration: 'Integration',
-  privacy: 'Privacy',
+export const ACTIVITY_KIND_LABELS: Record<ActivityKind, MessageKey> = {
+  profile: 'settings.activity.kind.profile',
+  password: 'settings.activity.kind.password',
+  login: 'settings.activity.kind.login',
+  settings: 'settings.activity.kind.settings',
+  security: 'settings.activity.kind.security',
+  integration: 'settings.activity.kind.integration',
+  privacy: 'settings.activity.kind.privacy',
 };
 
 export interface ActivityEntry {
@@ -330,11 +337,11 @@ export const VERIFICATION_DOCUMENT_KINDS: readonly VerificationDocumentKind[] = 
 ];
 
 /** The admin review's own names (`features/admin/doctors/doctors.ts`), so both sides read alike. */
-export const VERIFICATION_DOCUMENT_KIND_LABELS: Record<VerificationDocumentKind, string> = {
-  medical_license: 'Medical licence',
-  degree_certificate: 'Degree certificate',
-  national_id: 'Identity document',
-  other: 'Other supporting document',
+export const VERIFICATION_DOCUMENT_KIND_LABELS: Record<VerificationDocumentKind, MessageKey> = {
+  medical_license: 'settings.verification.kind.medicalLicense',
+  degree_certificate: 'settings.verification.kind.degreeCertificate',
+  national_id: 'settings.verification.kind.nationalId',
+  other: 'settings.verification.kind.other',
 };
 
 /**
@@ -349,10 +356,10 @@ export const REQUIRED_VERIFICATION_DOCUMENT_KINDS: readonly VerificationDocument
 
 export type VerificationDecision = 'pending' | 'approved' | 'rejected';
 
-export const VERIFICATION_DECISION_LABELS: Record<VerificationDecision, string> = {
-  pending: 'Awaiting review',
-  approved: 'Approved',
-  rejected: 'Rejected',
+export const VERIFICATION_DECISION_LABELS: Record<VerificationDecision, MessageKey> = {
+  pending: 'settings.verification.decision.pending',
+  approved: 'settings.verification.decision.approved',
+  rejected: 'settings.verification.decision.rejected',
 };
 
 export interface VerificationDocument {

@@ -1,5 +1,6 @@
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 
 import type { AppointmentsStackParamList } from '@/navigation/routes';
 import { renderWithProviders } from '@/test/render';
@@ -132,6 +133,33 @@ describe('the request screen', () => {
     expect(send.mock.calls[0]?.[1]).toEqual({ slotId: 'SL-2', note: 'Travelling' });
     expect(send.mock.calls[0]?.[2]).toBeTruthy();
     await waitFor(() => expect(view.nav.goBack).toHaveBeenCalled());
+  });
+
+  it('lists the times one per row, one selectable at a time, with no sideways scroll', async () => {
+    const view = setup([slot('SL-2', 48), slot('SL-3', 48.5), slot('SL-4', 72)]);
+    fireEvent.press(await view.findByTestId('reschedule-slot-SL-2'));
+
+    const selected = () =>
+      view
+        .getAllByTestId(/^reschedule-slot-/)
+        .map((row) => row.props.accessibilityState.selected as boolean);
+    expect(selected()).toEqual([true, false, false]);
+    fireEvent.press(view.getByTestId('reschedule-slot-SL-4'));
+    expect(selected()).toEqual([false, false, true]);
+
+    for (const list of view.getAllByTestId('reschedule-day-times')) {
+      expect(list.props.accessibilityRole).toBe('radiogroup');
+      const style = StyleSheet.flatten(list.props.style);
+      expect(style.flexDirection ?? 'column').toBe('column');
+      expect(style.flexWrap).toBeUndefined();
+    }
+    for (const row of view.getAllByTestId(/^reschedule-slot-/)) {
+      expect(row.props.accessibilityRole).toBe('radio');
+      expect(StyleSheet.flatten(row.props.style).minHeight).toBeGreaterThanOrEqual(44);
+    }
+    expect(
+      view.UNSAFE_queryAllByType(ScrollView).filter((node) => node.props.horizontal === true),
+    ).toHaveLength(0);
   });
 
   it('will not send without a chosen time', async () => {
@@ -356,14 +384,14 @@ describe('status on the appointment detail', () => {
 describe('describing a stored cancellation reason', () => {
   const t = (key: string) => (key.endsWith('transport') ? 'I cannot get there' : key);
   it('localizes a patient code and keeps the note', () => {
-    expect(describeCancelledReason('patient:transport Car broke', t as never)).toBe(
+    expect(describeCancelledReason('patient:transport Car broke', t)).toBe(
       'I cannot get there — Car broke',
     );
-    expect(describeCancelledReason('patient:transport', t as never)).toBe('I cannot get there');
+    expect(describeCancelledReason('patient:transport', t)).toBe('I cannot get there');
   });
   it('returns nothing for anything else — it may be staff-typed (R-06)', () => {
-    expect(describeCancelledReason('Cancelled by the clinic', t as never)).toBeNull();
-    expect(describeCancelledReason('patient:unknown_code', t as never)).toBeNull();
+    expect(describeCancelledReason('Cancelled by the clinic', t)).toBeNull();
+    expect(describeCancelledReason('patient:unknown_code', t)).toBeNull();
   });
 });
 

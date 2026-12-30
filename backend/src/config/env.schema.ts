@@ -552,6 +552,14 @@ export const envSchema = z.object({
    */
   RATE_LIMIT_PATIENT_AI_THREAD_MAX: positiveInt.default(10),
   RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS: positiveInt.default(60),
+  /**
+   * Per-**user** limit on searching the masked patient directory
+   * (`patient_directory_search`: `GET /patients` and its export with `q`, for
+   * every role but `doctor`). Protected like the buckets above. The values are
+   * **pending owner/Security confirmation**.
+   */
+  RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX: positiveInt.default(100),
+  RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS: positiveInt.default(3600),
 
   /**
    * Issue #100, option C: a per-instance budget partition for the protected
@@ -1043,6 +1051,7 @@ export function crossRules(env: Env, ctx: z.RefinementCtx): void {
     'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX',
     'RATE_LIMIT_ACCOUNT_LINK_MAX',
     'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
+    'RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX',
   ] as const) {
     if (instances > env[variable]) {
       ctx.addIssue({

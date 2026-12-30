@@ -188,6 +188,7 @@ export class PrescriptionService {
       );
     }
     assertListedFrequency(input.frequency, medication.frequencies);
+    assertDoseIsStrength(input.dosage, input.strength);
 
     // `authoring.ts:213`, verbatim and rank-1: a controlled medication
     // cannot carry refills. Enforced here rather than in the schema
@@ -308,8 +309,6 @@ export class PrescriptionService {
     }
 
     await this.scope.assertCanReach(principalOf(user), current.patient.publicId);
-    // Again here: a draft may be older than this rule or than today's catalogue.
-    await this.assertFrequencyOf(current);
 
     const actorName = await this.actorName(user);
     const signedAt = new Date();
@@ -672,9 +671,6 @@ export class PrescriptionService {
       );
     }
 
-    // A renewal copies the frequency and cannot change it.
-    await this.assertFrequencyOf(source);
-
     const durationDays = input.durationDays ?? source.durationDays;
     const startDate = input.startDate ?? new Date();
     const endDate = new Date(startDate);
@@ -754,15 +750,6 @@ export class PrescriptionService {
     await this.scope.assertCanReach(principalOf(user), row.patient.publicId);
 
     return toPrescriptionDetailView(row, new Date());
-  }
-
-  /** `assertListedFrequency` for a stored prescription, against today's catalogue. */
-  private async assertFrequencyOf(prescription: {
-    readonly frequency: string;
-    readonly medication: { readonly id: string };
-  }): Promise<void> {
-    const medication = await this.medications.findById(prescription.medication.id);
-    assertListedFrequency(prescription.frequency, medication?.frequencies ?? []);
   }
 
   /**
@@ -903,6 +890,9 @@ const EXPORT_COLUMNS: readonly CsvColumn<PrescriptionView>[] = [
  * The rank-1 rule from `authoring.ts:233`, held by the server (#483): only a
  * frequency the catalogue lists for this medication, letter for letter. It
  * says nothing about whether the resulting daily dose is appropriate.
+ *
+ * Only for a prescription being written (owner decision 2026-12-28): one that
+ * is stored already is signed and renewed whatever its frequency says.
  */
 function assertListedFrequency(frequency: string, listed: readonly string[]): void {
   if (listed.includes(frequency)) return;
@@ -915,6 +905,23 @@ function assertListedFrequency(frequency: string, listed: readonly string[]): vo
       ],
     },
     'Unknown frequency',
+  );
+}
+
+/**
+ * The dose is the strength that was chosen: what the web form always sends
+ * (`http-prescription-service.ts`), and until #483 any text here was signed.
+ * It says nothing about whether the dose is safe; see `NOT_CHECKED`.
+ *
+ * Only for a prescription being written (owner decision 2026-12-28): one that
+ * exists already is signed and renewed as before, whatever its dose says.
+ * `prisma/ops/prescription-text-inventory.sql` counts those, per hospital.
+ */
+function assertDoseIsStrength(dosage: string, strength: string): void {
+  if (dosage === strength) return;
+  throw AppException.validation(
+    { dosage: [`The dose must be the chosen strength: ${strength}.`] },
+    'Unknown dose',
   );
 }
 

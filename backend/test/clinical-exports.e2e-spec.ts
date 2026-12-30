@@ -317,7 +317,7 @@ beforeAll(async () => {
       patientId: formulaPatient.id,
       medicationId: amoxil.id,
       strength: '500 mg',
-      dosage: '1 capsule',
+      dosage: '500 mg',
       frequency: 'Three times daily',
       durationDays: 7,
       quantity: 21,

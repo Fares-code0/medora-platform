@@ -66,7 +66,7 @@ const EMBEDDED: RescheduleRequest = {
   createdAt: '2099-10-01T08:00:00.000Z',
   decidedAt: null,
   context: {
-    patientName: 'Omar Saleh',
+    patientName: 'Om••• S•••',
     appointment: { startsAt: '2099-10-05T09:00:00.000Z', durationMin: 30 },
     hospital: { name: 'Riyadh North', timezone: 'Asia/Riyadh' },
   },
@@ -132,12 +132,34 @@ describe('the desk queue', () => {
     renderDesk();
 
     const rows = await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD);
-    expect(within(rows).getByText('Omar Saleh')).toBeInTheDocument();
+    expect(within(rows).getByText('Om••• S•••')).toBeInTheDocument();
     // Status and page only: the server derives the hospital from the session.
     expect(list).toHaveBeenCalledWith('pending', 1);
     expect(list.mock.calls.every((call) => call.length === 2)).toBe(true);
     expect(reads.book).not.toHaveBeenCalled();
     expect(reads.availability).not.toHaveBeenCalled();
+  });
+
+  it('says only that the patient left a note for the doctor, and nothing when there is none', async () => {
+    spyDoctorReads();
+    vi.spyOn(rescheduleRequestService, 'list').mockResolvedValue(
+      pageOf([
+        { ...EMBEDDED, hasNote: true },
+        // Never rendered at the desk, even if a server were to send it.
+        { ...EMBEDDED, id: 'rr-desk-3', note: 'the text of the note' },
+        { ...EMBEDDED, id: 'rr-desk-4' },
+      ]),
+    );
+    renderDesk();
+
+    const rows = within(
+      await screen.findByRole('list', { name: 'Pending reschedule requests' }, LOAD),
+    ).getAllByRole('listitem');
+    for (const row of rows.slice(0, 2)) {
+      expect(within(row).getByText('The patient left a note for the doctor.')).toBeInTheDocument();
+    }
+    expect(within(rows[2]!).queryByText(/left a note/)).toBeNull();
+    expect(document.body.textContent).not.toContain('the text of the note');
   });
 
   it('shows the appointment reference without linking into the doctor area', async () => {
@@ -297,7 +319,7 @@ describe('the desk queue refused', () => {
     await userEvent.click(
       await screen.findByRole(
         'button',
-        { name: named('Approve the reschedule request for Omar Saleh') },
+        { name: named('Approve the reschedule request for Om••• S•••') },
         LOAD,
       ),
     );

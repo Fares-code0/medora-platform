@@ -342,7 +342,7 @@ describe('signed out, there is no discovery or booking (PA-1, DR-09)', () => {
     'DiscoverTab',
     'DiscoverRoot',
     'DoctorProfile',
-    'Clinic',
+    'Hospitals',
     'Department',
   ];
 
@@ -429,6 +429,9 @@ describe('a deep link opens with the tab root underneath', () => {
   it.each([
     ['doctors/DR-1001', ['DiscoverRoot', 'DoctorProfile']],
     ['hospitals/HOS-1', ['DiscoverRoot', 'Hospital']],
+    ['hospitals', ['DiscoverRoot', 'Hospitals']],
+    // The retired single-clinic page: its link opens what replaced it.
+    ['clinic', ['DiscoverRoot', 'Hospitals']],
     ['appointments/APT-2001', ['AppointmentsRoot', 'AppointmentDetail']],
     ['messages/CV-1', ['MessagesRoot', 'Thread']],
     ['notifications', ['ProfileRoot', 'Notifications']],

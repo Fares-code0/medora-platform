@@ -9,6 +9,7 @@ import { ErrorState, Skeleton } from '@/components/feedback';
 import { PAGE_TITLE_CLASS, PageContainer, PageSections } from '@/components/layout';
 import { StatusBadge } from '@/components/patterns';
 import {Avatar, Button, ConfirmationDialog, Tabs} from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 import { routes } from '@/routes';
 
 import { AsyncSection } from '../components/primitives';
@@ -62,12 +63,12 @@ import { SuspensionImpact } from './SuspensionImpact';
 
 type ProfileTab = 'profile' | 'documents' | 'activity' | 'appointments' | 'statistics';
 
-const TABS: readonly { value: ProfileTab; label: string }[] = [
-  { value: 'profile', label: 'Profile' },
-  { value: 'documents', label: 'Documents' },
-  { value: 'activity', label: 'Activity' },
-  { value: 'appointments', label: 'Appointments' },
-  { value: 'statistics', label: 'Statistics' },
+const TABS: readonly { value: ProfileTab; labelKey: MessageKey }[] = [
+  { value: 'profile', labelKey: 'adminx.profile.tab.profile' },
+  { value: 'documents', labelKey: 'adminx.profile.tab.documents' },
+  { value: 'activity', labelKey: 'adminx.profile.tab.activity' },
+  { value: 'appointments', labelKey: 'adminx.profile.tab.appointments' },
+  { value: 'statistics', labelKey: 'adminx.profile.tab.statistics' },
 ];
 
 function isProfileTab(value: string | null): value is ProfileTab {
@@ -81,7 +82,7 @@ function isProfileTab(value: string | null): value is ProfileTab {
  * Appointments goes too: the live book refuses platform scope, so the tab
  * could only ever show an error.
  */
-function tabsFor(doctor: DoctorRecord): readonly { value: ProfileTab; label: string }[] {
+function tabsFor(doctor: DoctorRecord): readonly { value: ProfileTab; labelKey: MessageKey }[] {
   return TABS.filter((tab) => {
     if (tab.value === 'activity') return doctor.activity !== null;
     if (tab.value === 'statistics') return doctor.statistics !== null;
@@ -91,6 +92,7 @@ function tabsFor(doctor: DoctorRecord): readonly { value: ProfileTab; label: str
 }
 
 function DoctorProfilePageContent() {
+  const t = useT();
   const { doctorId = '' } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -159,9 +161,9 @@ function DoctorProfilePageContent() {
     return (
       <div className="flex flex-col items-center gap-4">
         <ErrorState
-          title="No such doctor"
+          title={t('adminx.profile.notFound.title')}
           headingLevel="h1"
-          description="This profile does not exist, or the doctor has been removed from the platform."
+          description={t('adminx.profile.notFound.body')}
           className="w-full"
         />
         <Button
@@ -169,7 +171,7 @@ function DoctorProfilePageContent() {
           leadingIcon={ArrowLeft}
           onClick={() => void navigate(routes.admin.doctors)}
         >
-          Back to doctors
+          {t('adminx.profile.back')}
         </Button>
       </div>
     );
@@ -206,7 +208,7 @@ function DoctorProfilePageContent() {
                     setRequestingDocs(true);
                   }}
                 >
-                  Request documents
+                  {t('adminx.action.requestDocuments')}
                 </Button>
                 <Button
                   variant="secondary"
@@ -216,7 +218,7 @@ function DoctorProfilePageContent() {
                     setRejectingApplication(true);
                   }}
                 >
-                  Reject application
+                  {t('adminx.action.rejectApplication')}
                 </Button>
               </>
             ) : null}
@@ -230,15 +232,15 @@ function DoctorProfilePageContent() {
                     { doctorId: doctor.id, actor },
                     {
                       onSuccess: succeed(
-                        'Returned to review',
-                        'The application is back in the pending queue.',
+                        t('adminx.profile.toast.returned'),
+                        t('adminx.profile.toast.returnedBody'),
                       ),
-                      onError: fail('Nothing was changed'),
+                      onError: fail(t('adminx.profile.toast.nothingChanged')),
                     },
                   );
                 }}
               >
-                Return to review
+                {t('adminx.action.returnToReview')}
               </Button>
             ) : null}
             {doctorsCapabilities.resetAccess ? (
@@ -247,12 +249,12 @@ function DoctorProfilePageContent() {
                 leadingIcon={KeyRound}
                 onClick={() => setResetting(true)}
               >
-                Reset access
+                {t('adminx.action.resetAccess')}
               </Button>
             ) : null}
             {canReactivate(doctor) ? (
               <Button leadingIcon={UserRoundCheck} onClick={() => setReactivating(true)}>
-                Reactivate
+                {t('adminx.action.reactivate')}
               </Button>
             ) : null}
             {canSuspend(doctor) ? (
@@ -264,7 +266,7 @@ function DoctorProfilePageContent() {
                   setSuspending(true);
                 }}
               >
-                Suspend
+                {t('adminx.action.suspend')}
               </Button>
             ) : null}
           </>
@@ -272,10 +274,10 @@ function DoctorProfilePageContent() {
       />
 
       <Tabs
-        aria-label="Doctor profile sections"
+        aria-label={t('adminx.profile.sections')}
         value={tab}
         onValueChange={setTab}
-        items={tabs.map((entry) => ({ value: entry.value, label: entry.label }))}
+        items={tabs.map((entry) => ({ value: entry.value, label: t(entry.labelKey) }))}
       />
 
       <AsyncSection isLoading={false} isError={false}>
@@ -288,10 +290,10 @@ function DoctorProfilePageContent() {
                 { doctorId: doctor.id, actor, fields },
                 {
                   onSuccess: succeed(
-                    'Administrative fields updated',
-                    'The change is recorded against your account.',
+                    t('adminx.profile.toast.fieldsUpdated'),
+                    t('adminx.profile.toast.fieldsUpdatedBody'),
                   ),
-                  onError: fail('Nothing was changed'),
+                  onError: fail(t('adminx.profile.toast.nothingChanged')),
                 },
               );
             }}
@@ -309,8 +311,8 @@ function DoctorProfilePageContent() {
               mutations.approveDocument.mutate(
                 { doctorId: doctor.id, documentId, actor },
                 {
-                  onSuccess: succeed('Document approved'),
-                  onError: fail('The document was not approved'),
+                  onSuccess: succeed(t('adminx.profile.toast.documentApproved')),
+                  onError: fail(t('adminx.profile.toast.documentNotApproved')),
                 },
               );
             }}
@@ -323,10 +325,10 @@ function DoctorProfilePageContent() {
                 { doctorId: doctor.id, actor },
                 {
                   onSuccess: succeed(
-                    `${doctor.name} is verified`,
-                    'They can now be assigned patients on the platform.',
+                    t('adminx.profile.toast.verified', { name: doctor.name }),
+                    t('adminx.profile.toast.verifiedBody'),
                   ),
-                  onError: fail('Verification was not completed'),
+                  onError: fail(t('adminx.profile.toast.verifyFailed')),
                 },
               );
             }}
@@ -342,12 +344,17 @@ function DoctorProfilePageContent() {
 
       <ReasonDialog
         open={rejectingDocument !== null}
-        title={`Reject ${rejectingDocument === null ? 'this document' : (rejectingDocument.filename ?? DOCUMENT_LABEL[rejectingDocument.kind])}?`}
-        description="The doctor is told what was wrong and can upload a replacement."
-        confirmLabel="Reject document"
+        title={t('adminx.rejectDocument.title', {
+          document:
+            rejectingDocument === null
+              ? t('adminx.rejectDocument.thisDocument')
+              : (rejectingDocument.filename ?? DOCUMENT_LABEL[rejectingDocument.kind]),
+        })}
+        description={t('adminx.rejectDocument.body')}
+        confirmLabel={t('adminx.rejectDocument.confirm')}
         confirmIcon={X}
         tone="destructive"
-        placeholder="e.g. The scan is cropped; page two of the certificate is missing."
+        placeholder={t('adminx.rejectDocument.placeholder')}
         submitting={mutations.rejectDocument.isPending}
         error={actionError}
         outcomeUnknown={outcomeUnknown}
@@ -360,18 +367,21 @@ function DoctorProfilePageContent() {
           if (target === null) return;
           mutations.rejectDocument.mutate(
             { doctorId: doctor.id, documentId: target.id, actor, reason },
-            { onSuccess: succeed('Document rejected'), onError: fail('Nothing was changed') },
+            {
+              onSuccess: succeed(t('adminx.profile.toast.documentRejected')),
+              onError: fail(t('adminx.profile.toast.nothingChanged')),
+            },
           );
         }}
       />
 
       <ReasonDialog
         open={requestingDocs}
-        title={`Request more documents from ${doctor.name}?`}
-        description="They stay in the queue as “Docs requested” until the files arrive."
-        confirmLabel="Send request"
+        title={t('adminx.requestDocuments.title', { name: doctor.name })}
+        description={t('adminx.requestDocuments.body')}
+        confirmLabel={t('adminx.requestDocuments.confirm')}
         confirmIcon={FileWarning}
-        placeholder="e.g. A clear scan of both pages of the degree certificate."
+        placeholder={t('adminx.requestDocuments.placeholder')}
         consequence={<DocumentKindPicker value={requestKinds} onChange={setRequestKinds} />}
         submitting={mutations.requestDocuments.isPending}
         error={actionError}
@@ -382,24 +392,27 @@ function DoctorProfilePageContent() {
         }}
         onConfirm={(reason) => {
           if (requestKinds.length === 0) {
-            setActionError('Choose at least one document to request.');
+            setActionError(t('adminx.requestDocuments.chooseOne'));
             return;
           }
           mutations.requestDocuments.mutate(
             { doctorId: doctor.id, actor, reason, kinds: requestKinds },
-            { onSuccess: succeed('Request sent'), onError: fail('Nothing was sent') },
+            {
+              onSuccess: succeed(t('adminx.profile.toast.requestSent')),
+              onError: fail(t('adminx.doctors.toast.nothingSent')),
+            },
           );
         }}
       />
 
       <ReasonDialog
         open={rejectingApplication}
-        title={`Reject ${doctor.name}’s application?`}
-        description="The account is suspended and the reason is sent to them."
-        confirmLabel="Reject application"
+        title={t('adminx.rejectApplication.title', { name: doctor.name })}
+        description={t('adminx.rejectApplication.body')}
+        confirmLabel={t('adminx.action.rejectApplication')}
         confirmIcon={Ban}
         tone="destructive"
-        placeholder="e.g. The licence number does not match the national register."
+        placeholder={t('adminx.rejectApplication.placeholder')}
         submitting={mutations.rejectApplication.isPending}
         error={actionError}
         outcomeUnknown={outcomeUnknown}
@@ -410,19 +423,22 @@ function DoctorProfilePageContent() {
         onConfirm={(reason) => {
           mutations.rejectApplication.mutate(
             { doctorId: doctor.id, actor, reason },
-            { onSuccess: succeed('Application rejected'), onError: fail('Nothing was changed') },
+            {
+              onSuccess: succeed(t('adminx.profile.toast.applicationRejected')),
+              onError: fail(t('adminx.profile.toast.nothingChanged')),
+            },
           );
         }}
       />
 
       <ReasonDialog
         open={suspending}
-        title={`Suspend ${doctor.name}?`}
-        description="They lose access immediately. Their patients and records are untouched."
-        confirmLabel="Suspend account"
+        title={t('adminx.suspend.title', { name: doctor.name })}
+        description={t('adminx.suspend.body')}
+        confirmLabel={t('adminx.action.suspendAccount')}
         confirmIcon={Ban}
         tone="destructive"
-        placeholder="e.g. Prescribing audit opened following a pharmacy report."
+        placeholder={t('adminx.suspend.placeholder')}
         consequence={<SuspensionImpact doctorId={doctor.id} doctorName={doctor.name} />}
         submitting={mutations.suspend.isPending}
         error={actionError}
@@ -436,10 +452,10 @@ function DoctorProfilePageContent() {
             { doctorId: doctor.id, actor, reason },
             {
               onSuccess: succeed(
-                `${doctor.name} suspended`,
-                'Any upcoming appointments still need reassigning.',
+                t('adminx.doctors.toast.suspended', { name: doctor.name }),
+                t('adminx.doctors.toast.suspendedBody'),
               ),
-              onError: fail('Nothing was changed'),
+              onError: fail(t('adminx.profile.toast.nothingChanged')),
             },
           );
         }}
@@ -452,14 +468,14 @@ function DoctorProfilePageContent() {
           mutations.reactivate.mutate(
             { doctorId: doctor.id, actor },
             {
-              onSuccess: succeed(`${doctor.name} reactivated`),
-              onError: fail('Reactivation failed'),
+              onSuccess: succeed(t('adminx.doctors.toast.reactivated', { name: doctor.name })),
+              onError: fail(t('adminx.doctors.toast.reactivateFailed')),
             },
           );
         }}
-        title={`Reactivate ${doctor.name}?`}
-        description="They regain access straight away. The suspension stays on their record."
-        confirmLabel="Reactivate"
+        title={t('adminx.reactivate.title', { name: doctor.name })}
+        description={t('adminx.reactivate.body')}
+        confirmLabel={t('adminx.action.reactivate')}
         tone="primary"
         loading={mutations.reactivate.isPending}
       />
@@ -470,12 +486,15 @@ function DoctorProfilePageContent() {
         onConfirm={() => {
           mutations.resetAccess.mutate(
             { doctorId: doctor.id, actor },
-            { onSuccess: succeed('Reset link sent'), onError: fail('Nothing was sent') },
+            {
+              onSuccess: succeed(t('adminx.doctors.toast.resetSent')),
+              onError: fail(t('adminx.doctors.toast.nothingSent')),
+            },
           );
         }}
-        title={`Send an access reset to ${doctor.name}?`}
-        description={`A reset link goes to ${doctor.email}. You are not setting a password — only they can do that.`}
-        confirmLabel="Send reset link"
+        title={t('adminx.reset.title', { name: doctor.name })}
+        description={t('adminx.reset.body', { email: doctor.email })}
+        confirmLabel={t('adminx.reset.confirm')}
         tone="primary"
         loading={mutations.resetAccess.isPending}
       />
@@ -496,6 +515,7 @@ function IdentityHeader({
   actions: React.ReactNode;
   onBack: () => void;
 }) {
+  const t = useT();
   const licenceExpiresAt = licenceExpiry(doctor);
   const now = Date.now();
 
@@ -503,7 +523,7 @@ function IdentityHeader({
     <div className="flex flex-col gap-4">
       <div>
         <Button variant="ghost" size="sm" leadingIcon={ArrowLeft} onClick={onBack}>
-          All doctors
+          {t('adminx.profile.all')}
         </Button>
       </div>
 
@@ -527,17 +547,17 @@ function IdentityHeader({
             </div>
             <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-caption text-text-tertiary">
               <div className="flex gap-1.5">
-                <dt>Joined</dt>
+                <dt>{t('adminx.profile.joined')}</dt>
                 <dd className="text-text-secondary">{formatDate(doctor.joinedAt)}</dd>
               </div>
               <div className="flex gap-1.5">
-                <dt>Licence expires</dt>
+                <dt>{t('adminx.profile.licenceExpires')}</dt>
                 <dd className="text-text-secondary">
                   {licenceExpiresAt === null ? '—' : formatDate(licenceExpiresAt)}
                 </dd>
               </div>
               <div className="flex gap-1.5">
-                <dt>Last active</dt>
+                <dt>{t('adminx.profile.lastActive')}</dt>
                 <dd className="text-text-secondary">{formatSince(doctor.lastActiveAt, now)}</dd>
               </div>
             </dl>
@@ -548,7 +568,7 @@ function IdentityHeader({
 
       {doctor.account === 'suspended' && doctor.suspensionReason !== null ? (
         <p className="rounded-surface bg-error-subtle px-4 py-2.5 text-body-sm text-error">
-          Suspended — {doctor.suspensionReason}
+          {t('adminx.profile.suspendedReason', { reason: doctor.suspensionReason })}
         </p>
       ) : null}
     </div>

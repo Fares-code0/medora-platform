@@ -5,7 +5,7 @@ import { clinicService } from '@/features/clinic/service';
 import { en } from '@/i18n/messages';
 import { renderWithProviders } from '@/test/render';
 
-import { Announcements } from './components/Announcements';
+import { announcementKeys, Announcements } from './components/Announcements';
 
 /**
  * Announcements on Home — checklist F-08.
@@ -103,24 +103,12 @@ describe('what a patient sees', () => {
 });
 
 /**
- * The skeleton is `decorative` — hidden from assistive technology, and
- * therefore from RNTL's queries unless it is asked for hidden elements.
- * Waiting for it to go is how these tests know the query has settled;
- * an assertion about an absence taken mid-flight would pass for the
- * wrong reason.
- *
- * The poll throws its own message rather than `expect(node).toBeNull()`.
- * A failed `toBeNull` pretty-prints the received `ReactTestInstance`, and
- * under React 19 that walks the fiber graph — about 1.4 s of synchronous
- * work, longer than `waitFor`'s whole 1 s budget. So one early poll that
- * caught the skeleton still mounted was enough to time the wait out,
- * with the query already settled and the tree already empty.
+ * Loading renders nothing either, so an absence taken mid-flight would
+ * pass for the wrong reason: these tests wait for the query to settle.
  */
 async function settled(view: Awaited<ReturnType<typeof render>>) {
   await waitFor(() => {
-    if (view.queryByTestId('home-announcements-loading', { includeHiddenElements: true })) {
-      throw new Error('the announcements skeleton is still mounted');
-    }
+    expect(view.queryClient.getQueryState(announcementKeys.lists())?.status).not.toBe('pending');
   });
 }
 
@@ -145,15 +133,10 @@ describe('the two silences', () => {
     expect(view.queryByText(en['home.announcements.title'])).toBeNull();
   });
 
-  it('shows a skeleton under its heading while it is still loading', async () => {
+  it('renders nothing while it is still loading', async () => {
     const view = await render(() => new Promise<readonly ClinicAnnouncement[]>(() => {}));
 
-    // The heading is the visible half; the skeleton itself is
-    // `decorative`, so a screen reader is not read six unlabelled boxes
-    // and RNTL needs telling to look at hidden elements.
-    expect(view.getByText(en['home.announcements.title'])).toBeTruthy();
-    expect(
-      view.getByTestId('home-announcements-loading', { includeHiddenElements: true }),
-    ).toBeTruthy();
+    expect(view.queryByText(en['home.announcements.title'])).toBeNull();
+    expect(view.queryByTestId('home-announcements')).toBeNull();
   });
 });

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Card } from '@/components/ui';
+import { useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import { type PrescriptionSummary } from '../model/types';
@@ -42,6 +43,7 @@ export function PrescriptionCardList({
   error,
   emptyState,
 }: PrescriptionCardListProps) {
+  const t = useT();
   if (loading) {
     return (
       <div aria-busy="true" className="flex flex-col gap-3">
@@ -59,7 +61,13 @@ export function PrescriptionCardList({
   }
 
   if (error) {
-    return <ErrorState title={error.title ?? "Couldn't load prescriptions"} onRetry={error.onRetry} error={error.error} />;
+    return (
+      <ErrorState
+        title={error.title ?? t('pharmacy.page.loadError')}
+        onRetry={error.onRetry}
+        error={error.error}
+      />
+    );
   }
 
   if (prescriptions.length === 0) {
@@ -89,18 +97,18 @@ export function PrescriptionCardList({
             </div>
             {/* Two columns while the labels fit side by side, one at large text. */}
             <FactGrid className="mt-3 grid-cols-[repeat(auto-fit,minmax(max(6.25rem,calc(50%-1rem)),1fr))]">
-              <Fact label="Rx ID">
+              <Fact label={t('pharmacy.field.rxId')}>
                 <span className="font-mono">{prescription.id}</span>
               </Fact>
-              <Fact label="MRN">
+              <Fact label={t('pharmacy.field.mrn')}>
                 <span className="font-mono">{prescription.patient.mrn}</span>
               </Fact>
-              <Fact label="Medication">
+              <Fact label={t('pharmacy.field.medication')}>
                 {prescription.medication.name} · {prescription.dosage}
               </Fact>
-              <Fact label="Frequency">{prescription.frequency}</Fact>
-              <Fact label="Start">{formatDate(prescription.startDate)}</Fact>
-              <Fact label="Prescribed by">{prescription.prescribingDoctor}</Fact>
+              <Fact label={t('pharmacy.field.frequency')}>{prescription.frequency}</Fact>
+              <Fact label={t('pharmacy.field.start')}>{formatDate(prescription.startDate)}</Fact>
+              <Fact label={t('pharmacy.field.prescribedBy')}>{prescription.prescribingDoctor}</Fact>
             </FactGrid>
           </Card>
         </li>

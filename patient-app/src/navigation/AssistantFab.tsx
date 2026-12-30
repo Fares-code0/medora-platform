@@ -1,6 +1,7 @@
 import { StyleSheet, View } from 'react-native';
 
 import { AiLauncherSphere } from '@/components/brand/MedoraAiGlass';
+import { env } from '@/configs/env';
 import { useT } from '@/i18n';
 import { useTheme } from '@/theme';
 import { AI_LAUNCHER_SPHERE } from '@/theme/ai-launcher-tokens';
@@ -73,7 +74,7 @@ export function AssistantFab({
         testID="assistant-fab"
         onPress={onPress}
         accessibilityLabel={t('ai.home.title')}
-        accessibilityHint={t('ai.fab.hint')}
+        accessibilityHint={t(env.assistantEnabled ? 'ai.fab.hint' : 'ai.fab.hint.unavailable')}
       />
     </View>
   );

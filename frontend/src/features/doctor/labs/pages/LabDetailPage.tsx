@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { EmptyState, ErrorState, Skeleton } from '@/components/feedback';
 import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/layout';
 import { Breadcrumb, Card, LinkButton } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { formatDate } from '@/utils/dates';
 
@@ -24,6 +25,7 @@ import { LabTestInfoCard } from '../components/detail/LabTestInfoCard';
 import { LabTimelineSection } from '../components/detail/LabTimelineSection';
 import { MarkReviewedDialog } from '../components/MarkReviewedDialog';
 import { useLabReviewActions } from '../hooks/useLabReviewActions';
+import { LAB_CATEGORY_KEYS } from '../model/types';
 import { labService } from '../service';
 
 /**
@@ -73,6 +75,7 @@ function DetailSkeleton() {
 }
 
 export function LabDetailPage() {
+  const t = useT();
   const { labId = '' } = useParams();
   const query = useLabTestQuery(labId);
   const allTests = useLabTestsQuery();
@@ -84,9 +87,9 @@ export function LabDetailPage() {
   const breadcrumb = (
     <Breadcrumb
       items={[
-        { label: 'Overview', href: routes.doctor.overview },
-        { label: 'Labs', href: routes.doctor.labs },
-        { label: query.data?.id ?? 'Result' },
+        { label: t('nav.overview'), href: routes.doctor.overview },
+        { label: t('nav.labs'), href: routes.doctor.labs },
+        { label: query.data?.id ?? t('route.labResult') },
       ]}
     />
   );
@@ -109,12 +112,12 @@ export function LabDetailPage() {
           {breadcrumb}
           <EmptyState
             icon={FlaskConical}
-            title="Lab result not found"
+            title={t('labs.detail.notFound.title')}
             headingLevel="h1"
-            description={`No laboratory test with id "${labId}" exists.`}
+            description={t('labs.detail.notFound.body', { id: labId })}
             action={
               <LinkButton href={routes.doctor.labs} variant="secondary">
-                Back to labs
+                {t('labs.detail.back')}
               </LinkButton>
             }
           />
@@ -129,7 +132,7 @@ export function LabDetailPage() {
         <PageSections>
           {breadcrumb}
           <ErrorState
-            title="Couldn't load this lab result"
+            title={t('labs.detail.loadError')}
             headingLevel="h1"
             onRetry={() => void query.refetch()}
           />
@@ -150,7 +153,7 @@ export function LabDetailPage() {
           // Shown: the caption names the patient above the document, and the
           // patient summary card stacks after it below lg.
           showCaption
-          caption={`${test.testName} · ${test.category} · ${formatDate(test.requestedDate)} · ${test.patient.name}`}
+          caption={`${test.testName} · ${t(LAB_CATEGORY_KEYS[test.category])} · ${formatDate(test.requestedDate)} · ${test.patient.name}`}
           breadcrumb={breadcrumb}
           actions={
             <LabQuickActions

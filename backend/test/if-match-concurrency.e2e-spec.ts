@@ -660,7 +660,7 @@ describe('true concurrency — simultaneous requests holding one ETag', () => {
         patientId: patient,
         medicationId,
         strength: '500 mg',
-        dosage: '1 capsule',
+        dosage: '500 mg',
         frequency: 'Three times daily',
         durationDays: 7,
         quantity: 21,

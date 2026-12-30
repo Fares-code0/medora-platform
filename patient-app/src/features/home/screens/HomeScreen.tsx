@@ -32,7 +32,7 @@ import { RecentActivity } from '../components/RecentActivity';
  *  3. The assistant banner.
  *  4. The next appointment.
  *  5. Quick actions.
- *  6. Announcements, then recent activity.
+ *  6. Announcements, then recent activity, each only once it has loaded.
  *  7. The not-medical-advice note.
  *
  * ── Emergency lives in the header only, and it never dials ───────────
@@ -63,10 +63,11 @@ import { RecentActivity } from '../components/RecentActivity';
  * because patients were not finding it — and added a floating
  * assistant button to every main tab (`navigation/AssistantFab.tsx`).
  *
- * What did NOT change is the honesty rule. The banner claims nothing
- * about whether an assistant is switched on (the server answers that,
- * with a 503, where a question is asked), and it offers only what Medora
- * AI is documented to cover. `home-screen.test.tsx` holds both
+ * Both stay visible with no AI provider connected (owner, 2026-12-29);
+ * the banner then says that Medora AI is not available yet.
+ *
+ * What did NOT change is the honesty rule: the banner offers only what
+ * Medora AI is documented to cover. `home-screen.test.tsx` holds both
  * the new order and the unchanged forbidden phrases.
  */
 interface QuickAction {
@@ -90,7 +91,7 @@ export function HomeScreen() {
   const identity = useIdentity();
   // Only visits still going ahead: this card shows no status, so a cancelled
   // one would be presented as the next to attend.
-  const upcoming = useAppointments('next');
+  const upcoming = useAppointments('upcoming');
   useRefreshAppointmentsOnFocus();
   // F-09: an account with no clinical record gets an explanation, not
   // "Nothing booked" — `useRecordLink.ts` carries why.

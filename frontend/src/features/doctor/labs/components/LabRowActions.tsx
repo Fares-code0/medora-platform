@@ -14,6 +14,7 @@ import { useNavigate } from 'react-router-dom';
 
 import { Button, Dropdown, IconButton, Tooltip, type MenuEntry } from '@/components/ui';
 import { isAiAssistantAvailable } from '@/configs/ai-availability';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { MedoraAiLogo } from '@/shared/components/branding';
 import { exportPdf, printDataset } from '@/utils/export';
@@ -53,15 +54,16 @@ export interface LabRowActionsProps {
 }
 
 export function LabRowActions({ test, onOpenTest, review }: LabRowActionsProps) {
+  const t = useT();
   const navigate = useNavigate();
 
   const entries: MenuEntry[] = [
-    { id: 'view-test', label: 'View result', icon: Eye, onSelect: () => onOpenTest(test) },
+    { id: 'view-test', label: t('labs.action.viewResult'), icon: Eye, onSelect: () => onOpenTest(test) },
     ...(review?.canTrend === true
       ? [
           {
             id: 'view-trend',
-            label: 'View trend',
+            label: t('labs.action.viewTrend'),
             icon: LineChart,
             onSelect: review.onViewTrend,
           } satisfies MenuEntry,
@@ -71,7 +73,7 @@ export function LabRowActions({ test, onOpenTest, review }: LabRowActionsProps) 
       ? [
           {
             id: 'attach-record',
-            label: 'Attach to record',
+            label: t('labs.action.attach'),
             icon: Paperclip,
             onSelect: review.onAttach,
           } satisfies MenuEntry,
@@ -84,7 +86,7 @@ export function LabRowActions({ test, onOpenTest, review }: LabRowActionsProps) 
             // still in the lab ("chased, verbally reported") as much as on
             // a released one.
             id: 'annotate',
-            label: 'Add note',
+            label: t('labs.action.addNote'),
             icon: MessageSquarePlus,
             onSelect: review.onAnnotate,
           } satisfies MenuEntry,
@@ -92,26 +94,26 @@ export function LabRowActions({ test, onOpenTest, review }: LabRowActionsProps) 
       : []),
     {
       id: 'view-patient',
-      label: 'View patient',
+      label: t('labs.action.viewPatient'),
       icon: UserRound,
       onSelect: () => navigate(routes.doctor.patient(test.patient.id)),
     },
     {
       id: 'view-record',
-      label: 'View medical record',
+      label: t('labs.action.viewRecord'),
       icon: FolderHeart,
       onSelect: () => navigate(`${routes.doctor.medicalRecords}?patient=${test.patient.id}`),
     },
     { type: 'separator', id: 'sep-documents' },
     {
       id: 'print',
-      label: 'Print report',
+      label: t('labs.action.print'),
       icon: Printer,
       onSelect: () => printDataset(labReportDataset(test)),
     },
     {
       id: 'export-pdf',
-      label: 'Export PDF',
+      label: t('labs.action.exportPdf'),
       icon: FileDown,
       onSelect: () => exportPdf(labReportDataset(test)),
     },
@@ -119,7 +121,7 @@ export function LabRowActions({ test, onOpenTest, review }: LabRowActionsProps) 
       ? [
           {
             id: 'ai',
-            label: 'AI analysis',
+            label: t('labs.action.aiAnalysis'),
             icon: MedoraAiLogo,
             onSelect: () =>
               navigate(
@@ -143,32 +145,31 @@ export function LabRowActions({ test, onOpenTest, review }: LabRowActionsProps) 
           onClick={review.onMarkReviewed}
           // The visible label stays one word: the column is narrow and the
           // full sentence belongs to assistive tech, not to the layout.
-          aria-label={
-            review.isCritical
-              ? `Acknowledge the critical values on ${test.id} and mark it reviewed`
-              : `Mark lab result ${test.id} reviewed`
-          }
+          aria-label={t(
+            review.isCritical ? 'labs.action.reviewCriticalLabel' : 'labs.action.reviewLabel',
+            { id: test.id },
+          )}
         >
-          Review
+          {t('labs.action.review')}
         </Button>
       ) : null}
-      <Tooltip content="View result">
+      <Tooltip content={t('labs.action.viewResult')}>
         <IconButton
           icon={Eye}
           size="sm"
-          aria-label={`View lab result ${test.id}`}
+          aria-label={t('labs.action.viewLabel', { id: test.id })}
           onClick={() => onOpenTest(test)}
         />
       </Tooltip>
       <Dropdown
         align="end"
-        menuLabel={`Actions for ${test.id}`}
+        menuLabel={t('labs.action.menuFor', { id: test.id })}
         entries={entries}
         trigger={
           <IconButton
             icon={EllipsisVertical}
             size="sm"
-            aria-label={`More actions for ${test.id}`}
+            aria-label={t('labs.action.moreFor', { id: test.id })}
           />
         }
       />

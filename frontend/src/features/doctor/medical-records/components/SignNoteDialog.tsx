@@ -1,8 +1,10 @@
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Modal } from '@/components/ui';
+import { useT } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/dates';
 
+import { inline } from '../model/localize';
 import {
   NOTE_SIGN_BLOCKED_META,
   assessNoteSignability,
@@ -45,6 +47,7 @@ export function SignNoteDialog({
   submitting,
   errorMessage,
 }: SignNoteDialogProps) {
+  const t = useT();
   if (record === null || note === null) return null;
 
   const { signable, blockedBy } = assessNoteSignability({
@@ -57,15 +60,19 @@ export function SignNoteDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Sign this clinical note?"
-      description={`${note.title} · ${record.patient.name} (MRN ${record.patient.mrn})`}
+      title={t('records.sign.title')}
+      description={t('records.subject', {
+        subject: inline(note.title),
+        name: inline(record.patient.name),
+        mrn: inline(record.patient.mrn),
+      })}
       size="md"
       role="alertdialog"
       dismissible={!submitting}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Go back
+            {t('ui.goBack')}
           </Button>
           <Button
             loading={submitting}
@@ -74,7 +81,7 @@ export function SignNoteDialog({
               if (signable !== null) onConfirm(signable);
             }}
           >
-            Sign note
+            {t('records.notes.sign')}
           </Button>
         </>
       }
@@ -83,7 +90,7 @@ export function SignNoteDialog({
         {errorMessage !== null ? (
           // The message says whether the note is known to be unchanged
           // (`useRecordLifecycleActions`): after a lost connection it may not be.
-          <Alert variant="error" critical title="Signing failed">
+          <Alert variant="error" critical title={t('records.sign.failed')}>
             {errorMessage}
           </Alert>
         ) : null}
@@ -91,19 +98,18 @@ export function SignNoteDialog({
         <div className="rounded-surface border border-border bg-surface-sunken p-4">
           <p className="text-body-sm font-semibold text-text-primary">{note.title}</p>
           <p className="mt-0.5 text-caption text-text-tertiary tabular-nums">
-            {note.author} · {formatDate(note.authoredAt)} · {formatTime(note.authoredAt)}
+            <bdi>{note.author}</bdi> · {formatDate(note.authoredAt)} · {formatTime(note.authoredAt)}
           </p>
           <p className="mt-3 whitespace-pre-wrap text-body-sm text-text-secondary">{note.body}</p>
         </div>
 
-        <Alert variant="warning" title="Signing is not reversible">
-          A signed note is a record of what you believed at this time. It can never be edited —
-          a correction is an addendum that stands beside it, under its own timestamp.
+        <Alert variant="warning" title={t('records.sign.irreversible.title')}>
+          {t('records.sign.irreversible.body')}
         </Alert>
 
         {signable === null ? (
           <p role="status" className="text-caption text-text-secondary">
-            {NOTE_SIGN_BLOCKED_META[blockedBy]}
+            {t(NOTE_SIGN_BLOCKED_META[blockedBy])}
           </p>
         ) : null}
       </Stack>

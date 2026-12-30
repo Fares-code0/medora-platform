@@ -5,6 +5,7 @@ import { useAuth } from '@/app/providers';
 import { EmptyState } from '@/components/feedback';
 import { PageContainer, PageSections } from '@/components/layout';
 import { LinkButton } from '@/components/ui';
+import { useT } from '@/i18n';
 import { routes } from '@/routes';
 import { workspaceFor } from '@/routes/workspaces';
 
@@ -38,6 +39,7 @@ import { workspaceFor } from '@/routes/workspaces';
 export function LegacyAdministrationRoute() {
   const { pathname, search, hash } = useLocation();
   const { user } = useAuth();
+  const t = useT();
 
   if (user?.role === 'admin') {
     const rest = pathname.slice(routes.legacy.administrationRoot.length).replace(/^\/+|\/+$/g, '');
@@ -57,10 +59,10 @@ export function LegacyAdministrationRoute() {
       <PageSections>
         <EmptyState
           icon={Building2}
-          title="Clinic operations moved to the administration area"
-          description="Queue, waiting room, rooms and shifts are managed by administrators now. Your own clinic day — today's patients, their times and their status — is on your appointments calendar."
+          title={t('shell.clinicMoved.title')}
+          description={t('shell.clinicMoved.body')}
           action={
-            <LinkButton href={routes.doctor.appointments}>Go to my appointments</LinkButton>
+            <LinkButton href={routes.doctor.appointments}>{t('shell.clinicMoved.action')}</LinkButton>
           }
         />
       </PageSections>

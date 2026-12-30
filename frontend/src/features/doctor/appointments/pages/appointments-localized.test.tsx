@@ -25,7 +25,7 @@ import { AppointmentsPage } from './AppointmentsPage';
  */
 
 const LOAD = { timeout: 10_000 };
-const LOCALES: readonly Locale[] = ['en', 'ar', 'fr', 'fa', 'tr'];
+const LOCALES: readonly Locale[] = ['en', 'ar'];
 
 beforeAll(async () => {
   const proto = window.HTMLDialogElement.prototype as unknown as Record<string, unknown>;
@@ -101,8 +101,10 @@ describe('the appointments page in Arabic', () => {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
     expect(screen.getByRole('button', { name: 'موعد جديد' })).toBeInTheDocument();
+    expect(screen.getAllByText('مراجعة الأدوية').length).toBeGreaterThan(0);
 
     for (const english of [
+      'Medication review',
       'Appointments',
       'List',
       'Day',
@@ -118,7 +120,7 @@ describe('the appointments page in Arabic', () => {
   }, 20_000);
 });
 
-describe('the month view in five languages', () => {
+describe('the month view in each language', () => {
   const DAY = '2099-10-14';
   // Five visits on one day: three chips, then "+2 more".
   const crowded = Array.from({ length: 5 }, (_, index) =>
@@ -131,9 +133,6 @@ describe('the month view in five languages', () => {
   const MORE: Readonly<Record<Locale, string>> = {
     en: '+2 more',
     ar: '+2 أخرى',
-    fr: '+2 autres',
-    fa: '+2 مورد دیگر',
-    tr: '+2 tane daha',
   };
 
   it.each(LOCALES)('counts the overflow in %s, with the count inside the message', (locale) => {
@@ -160,25 +159,17 @@ describe('the month view in five languages', () => {
     expect(translate('en', 'appointments.calendar.more', { count: 1 })).toBe('+1 more');
     expect(translate('ar', 'appointments.calendar.more', { count: 1 })).toBe('+1 آخر');
     expect(translate('ar', 'appointments.calendar.more', { count: 5 })).toBe('+5 أخرى');
-    expect(translate('fr', 'appointments.calendar.more', { count: 1 })).toBe('+1 autre');
-    expect(translate('fr', 'appointments.calendar.more', { count: 4 })).toBe('+4 autres');
   });
 });
 
-describe('the Hospital Overview speaks of the hospital, in five languages', () => {
+describe('the Hospital Overview speaks of the hospital, in each language', () => {
   const PULSE: Readonly<Record<Locale, string>> = {
     en: 'Hospital pulse',
     ar: 'نبض المستشفى',
-    fr: 'Pouls de l’hôpital',
-    fa: 'نبض بیمارستان',
-    tr: 'Hastane nabzı',
   };
   const OCCUPANCY: Readonly<Record<Locale, string>> = {
     en: 'Hospital occupancy',
     ar: 'إشغال المستشفى',
-    fr: 'Taux d’occupation de l’hôpital',
-    fa: 'اشغال بیمارستان',
-    tr: 'Hastane doluluğu',
   };
 
   it.each(LOCALES)('names the pulse and occupancy widgets in %s', (locale) => {
@@ -198,9 +189,6 @@ describe('the week range in the language’s own punctuation', () => {
   const RANGE: Readonly<Record<Locale, string>> = {
     en: 'Nov 30 – Dec 6, 2026',
     ar: '30 نوفمبر – 6 ديسمبر 2026',
-    fr: '30 nov. – 6 déc. 2026',
-    fa: '30 نوامبر تا 6 دسامبر 2026',
-    tr: '30 Kas – 6 Ara 2026',
   };
 
   it.each(LOCALES)('labels the week in %s with no Latin comma outside English', (locale) => {
@@ -213,12 +201,12 @@ describe('the week range in the language’s own punctuation', () => {
     // Intl may separate the range with thin or no-break spaces; `\s` matches both.
     const label = screen.getByText((_, el) => el?.getAttribute('aria-live') === 'polite');
     expect(label.textContent?.replace(/\s+/g, ' ')).toBe(RANGE[locale]);
-    if (locale === 'ar' || locale === 'fa') expect(label.textContent).not.toContain(',');
+    if (locale === 'ar') expect(label.textContent).not.toContain(',');
   });
 });
 
 describe('the day/week card’s time line', () => {
-  it.each(['ar', 'fa'] as const)(
+  it.each(['ar'] as const)(
     'keeps only the clock digits monospaced in %s, with the duration in the normal face',
     (locale) => {
       setPreference('locale', locale);
@@ -242,7 +230,7 @@ describe('the day/week card’s time line', () => {
       expect(time?.className).toContain('font-mono');
       expect(time?.textContent).toBe('08:00');
       // The duration words are outside the monospaced run.
-      expect(line?.textContent).toMatch(locale === 'ar' ? /لمدة 30 دقيقة/ : /به مدت 30 دقیقه/);
+      expect(line?.textContent).toMatch(/لمدة 30 دقيقة/);
       expect(time?.textContent).not.toMatch(/\p{Script=Arabic}/u);
       // The visit type keeps its own width; the badge wraps beneath it.
       const visitType = container.querySelector('[data-visit-type]');

@@ -636,7 +636,7 @@ export function AppointmentsPage() {
               : 'appointments.dialog.cancelTitle',
             { reference: isolateLtr(dialog.appointment.id) },
           )}
-          consequence={t('appointments.dialog.notifiedWithReason', {
+          consequence={t('appointments.dialog.patientNotice', {
             patient: isolate(dialog.appointment.patient.name),
           })}
           confirmLabel={t(

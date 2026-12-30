@@ -6,6 +6,7 @@ import {
   type Presence,
   type SharedLink,
 } from '@/features/shared-domain/conversations';
+import { formatLocale, translate, type MessageKey } from '@/i18n';
 
 /**
  * Pure derivations over the messaging workspace — folder filtering,
@@ -15,38 +16,38 @@ import {
  * `MessagingFolder` and its presentation constants live here rather than
  * in the shared conversation model: a folder is a property of the
  * doctor's inbox (this feature's view over the shared conversations), not
- * of a conversation itself, and `PRESENCE_META`/`ROLE_LABELS` are display
- * strings/CSS classes for this feature's UI, not domain data the admin
+ * of a conversation itself, and `PRESENCE_META`/`ROLE_LABEL_KEYS` are display
+ * message keys/CSS classes for this feature's UI, not domain data the admin
  * side needs.
  */
 
 export type MessagingFolder = 'inbox' | 'unread' | 'starred' | 'sent' | 'drafts' | 'archived';
 
-export const FOLDER_LABELS: Record<MessagingFolder, string> = {
-  inbox: 'Inbox',
-  unread: 'Unread',
-  starred: 'Starred',
-  sent: 'Sent',
-  drafts: 'Drafts',
-  archived: 'Archived',
+export const FOLDER_LABEL_KEYS: Record<MessagingFolder, MessageKey> = {
+  inbox: 'nav.section.inbox',
+  unread: 'notifications.view.unread',
+  starred: 'notifications.view.starred',
+  sent: 'messaging.folder.sent',
+  drafts: 'messaging.folder.drafts',
+  archived: 'notifications.view.archived',
 };
 
-export const MESSAGING_FOLDERS = Object.keys(FOLDER_LABELS) as readonly MessagingFolder[];
+export const MESSAGING_FOLDERS = Object.keys(FOLDER_LABEL_KEYS) as readonly MessagingFolder[];
 
 export const PRESENCE_META: Record<
   Presence,
-  { readonly label: string; readonly dotClass: string }
+  { readonly labelKey: MessageKey; readonly dotClass: string }
 > = {
-  online: { label: 'Online', dotClass: 'bg-success' },
-  away: { label: 'Away', dotClass: 'bg-warning' },
-  offline: { label: 'Offline', dotClass: 'bg-text-disabled' },
+  online: { labelKey: 'newMessage.presence.online', dotClass: 'bg-success' },
+  away: { labelKey: 'newMessage.presence.away', dotClass: 'bg-warning' },
+  offline: { labelKey: 'newMessage.presence.offline', dotClass: 'bg-text-disabled' },
 };
 
-export const ROLE_LABELS: Record<ContactRole, string> = {
-  doctor: 'Doctor',
-  nurse: 'Nurse',
-  pharmacist: 'Pharmacist',
-  patient: 'Patient',
+export const ROLE_LABEL_KEYS: Record<ContactRole, MessageKey> = {
+  doctor: 'newMessage.role.doctor',
+  nurse: 'newMessage.role.nurse',
+  pharmacist: 'newMessage.role.pharmacist',
+  patient: 'newMessage.role.patient',
 };
 
 /**
@@ -77,7 +78,10 @@ export function conversationContacts(
 /** Direct chats: the contact's name; group threads: the stored topic. */
 export function conversationTitle(conversation: Conversation, contacts: ContactIndex): string {
   if (conversation.topic !== null) return conversation.topic;
-  return conversationContacts(conversation, contacts)[0]?.name ?? 'Conversation';
+  return (
+    conversationContacts(conversation, contacts)[0]?.name ??
+    translate(formatLocale(), 'messaging.list.untitled')
+  );
 }
 
 export function lastMessage(conversation: Conversation) {
@@ -85,15 +89,19 @@ export function lastMessage(conversation: Conversation) {
 }
 
 export function conversationPreview(conversation: Conversation): string {
-  if (conversation.draft !== '') return `Draft: ${conversation.draft}`;
+  const locale = formatLocale();
+  if (conversation.draft !== '') {
+    return translate(locale, 'messaging.list.draftPreview', { body: conversation.draft });
+  }
   const last = lastMessage(conversation);
-  if (last === undefined) return 'No messages yet';
-  const prefix = last.authorId === ME_ID ? 'You: ' : '';
+  if (last === undefined) return translate(locale, 'messaging.list.noMessages');
   const flattened = last.body
-    .replace(/```[\s\S]*?```/g, '[code]')
+    .replace(/```[\s\S]*?```/g, translate(locale, 'messaging.list.code'))
     .replace(/\s+/g, ' ')
     .trim();
-  return `${prefix}${flattened}`;
+  return last.authorId === ME_ID
+    ? translate(locale, 'notifications.chat.you', { body: flattened })
+    : flattened;
 }
 
 export function inFolder(conversation: Conversation, folder: MessagingFolder): boolean {

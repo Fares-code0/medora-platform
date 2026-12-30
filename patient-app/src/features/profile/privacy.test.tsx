@@ -154,6 +154,7 @@ describe('when the requests cannot be read', () => {
     // to ask for their data is owed an answer, and silence would read as
     // "asked and ignored".
     expect(await view.findByText(/not available yet/i)).toBeTruthy();
+    expect(view.getByText(/^Viewing your privacy requests is still being built\./)).toBeTruthy();
     await waitFor(() => {
       expect(view.queryByTestId('privacy-export-request')).toBeNull();
     });

@@ -99,7 +99,7 @@ export const en = {
   // used to be plain English strings in the service layer, which made
   // every refusal half-translated: "Recent activity غير متاح بعد."
   'capability.profileEdit': 'Editing your personal details',
-  'capability.privacyRequests': 'Your privacy requests',
+  'capability.privacyRequests': 'Viewing your privacy requests',
   'capability.dataExport': 'Requesting your data',
   'capability.accountClosure': 'Requesting to close your account',
   'capability.clinic': 'Hospital information',
@@ -355,7 +355,6 @@ export const en = {
   'nav.tab.unreadMany': '{tab}, {count} unread notifications',
   'nav.title.discover': 'Discover',
   'nav.title.doctor': 'Doctor',
-  'nav.title.clinic': 'Our hospital',
   'nav.title.hospitals': 'Hospitals',
   'nav.title.compareHospitals': 'Compare hospitals',
   'nav.title.hospital': 'Hospital',
@@ -412,6 +411,9 @@ export const en = {
   // never the record, so neither is offered here.
   'home.assistant.tag': 'AI',
   'home.assistant.cta': 'Chat with Medora AI',
+  'home.assistant.cta.unavailable': 'Open Medora AI',
+  // With no AI provider connected (`env.assistantEnabled` off).
+  'home.assistant.unavailable': 'Medora AI is not available yet, so it cannot answer questions.',
   'home.assistant.a11y': '{title}. {body}',
   'home.assistant.topic.general': 'Health questions',
   'home.assistant.topic.appointments': 'Appointments',
@@ -419,6 +421,7 @@ export const en = {
   'home.assistant.topic.insurance': 'Insurance',
   // The floating assistant button on the main tabs.
   'ai.fab.hint': 'Opens Medora AI',
+  'ai.fab.hint.unavailable': 'Opens Medora AI, which is not available yet',
   'home.activity.empty.title': 'Nothing has happened yet',
   'home.activity.empty.body':
     'Appointments, results and messages will be listed here as they arrive.',
@@ -475,6 +478,11 @@ export const en = {
   'notificationPrefs.intro':
     'Choose how Medora reaches you and what it tells you about. Your hospital still records everything either way.',
   'notificationPrefs.saveFailed': 'That setting could not be saved. It has been put back.',
+  'notificationPrefs.unconfirmed.toast': 'We could not confirm that change.',
+  'notificationPrefs.unconfirmed.body':
+    'We could not confirm your last change. It may or may not have been saved. Medora will check again when your connection returns.',
+  'notificationPrefs.unconfirmed.check': 'Check again',
+  'notificationPrefs.unconfirmed.setting': 'Not confirmed. This may already have changed.',
 
   'notificationPrefs.section.channels': 'How Medora reaches you',
   'notificationPrefs.channel.push': 'Push notifications',
@@ -506,15 +514,15 @@ export const en = {
   'notificationPrefs.category.alwaysOn': 'Always on',
 
   'notificationPrefs.section.quietHours': 'Quiet hours',
-  'notificationPrefs.quietHours.toggle': 'Hold notifications overnight',
+  'notificationPrefs.quietHours.toggle': 'Hold emails overnight',
   'notificationPrefs.quietHours.from': 'From',
   'notificationPrefs.quietHours.to': 'Until',
   'notificationPrefs.quietHours.hint': '24-hour time, like 22:00',
   'notificationPrefs.quietHours.invalid': 'Enter a 24-hour time, like 22:00.',
   'notificationPrefs.quietHours.identical': 'Choose two different times.',
-  'notificationPrefs.quietHours.window': 'Held between {from} and {to}.',
+  'notificationPrefs.quietHours.window': 'Emails wait between {from} and {to}.',
   'notificationPrefs.quietHours.urgent':
-    'Urgent alerts always come through, whatever the time. Quiet hours hold back everything else until morning.',
+    'Emails wait until quiet hours end. The notice is in the app straight away. The times follow your hospital’s clock.',
 
   'notificationPrefs.entry': 'Notification settings',
   'notificationPrefs.entry.subtitle': 'Channels, categories and quiet hours',
@@ -562,6 +570,9 @@ export const en = {
   'link.title': 'Link your hospital record',
   'link.banner.title': 'Link your hospital record',
   'link.banner.body':
+    'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors and use Emergency help.',
+  // Only where Medora AI can answer (`env.assistantEnabled`).
+  'link.banner.body.assistant':
     'To see your appointments and records from a hospital, staff there need to link your account to your record. Meanwhile you can still find doctors, use Emergency help and Medora AI.',
   'link.banner.action': 'How to link',
   'link.banner.hint': 'Opens the steps and your linking code',
@@ -663,7 +674,7 @@ export const en = {
   'support.title': 'Help and feedback',
   'support.care.title': 'Questions about your care',
   'support.care.body':
-    'Send those to your hospital through Messages, where they reach the people looking after you and are kept with your record. Please do not describe how you are feeling or share medical details below — support is about the app, not your health.',
+    'Contact your hospital directly, by phone or at reception. In Discover, open Hospitals and choose your hospital to see its phone number if it has one listed. Please do not describe how you are feeling or share medical details below — support is about the app, not your health.',
   'support.app.title': 'Problems with the app',
   'support.app.noAddress':
     'Contact details for app support have not been set up in this build yet. Ask at reception, or use the phone number on your appointment letter.',
@@ -773,7 +784,8 @@ export const en = {
   'appointments.empty.upcoming.title': 'Nothing booked',
   'appointments.empty.upcoming.body': 'When you book an appointment it will appear here.',
   'appointments.empty.past.title': 'No past appointments',
-  'appointments.empty.past.body': 'Appointments you have already had will be listed here.',
+  'appointments.empty.past.body':
+    'Appointments you have already had, and ones that were cancelled, will be listed here.',
   'appointments.loadMore': 'Show earlier appointments',
   'appointments.loadMore.upcoming': 'Show later appointments',
   'appointments.loadMore.hint': 'Showing {shown} of {total}. Loads the next page.',
@@ -873,6 +885,43 @@ export const en = {
   'booking.reason.title': 'Why are you coming in?',
   'booking.reason.label': 'Reason for the appointment',
   'booking.reason.hint': '{used} of {max} characters. The hospital reads this before your visit.',
+  'booking.reason.help': 'Choose the closest match. The hospital reads this before your visit.',
+  'booking.reason.otherLabel': 'Tell the hospital more (optional)',
+  'booking.reason.option.fever': 'Fever',
+  'booking.reason.option.headache': 'Headache',
+  'booking.reason.option.fatigue': 'Tiredness or low energy',
+  'booking.reason.option.cough': 'Cough',
+  'booking.reason.option.checkUp': 'General check-up',
+  'booking.reason.option.chestDiscomfort': 'Chest discomfort',
+  'booking.reason.option.palpitations': 'Fast or irregular heartbeat',
+  'booking.reason.option.bloodPressure': 'Blood pressure follow-up',
+  'booking.reason.option.skinRash': 'Skin rash',
+  'booking.reason.option.acne': 'Acne',
+  'booking.reason.option.itching': 'Itching',
+  'booking.reason.option.skinExam': 'Skin examination',
+  'booking.reason.option.jointPain': 'Joint pain',
+  'booking.reason.option.backPain': 'Back pain',
+  'booking.reason.option.injury': 'Injury',
+  'booking.reason.option.mobility': 'Difficulty moving',
+  'booking.reason.option.childCheckUp': 'Routine child check-up',
+  'booking.reason.option.eyePain': 'Eye pain',
+  'booking.reason.option.blurredVision': 'Blurred vision',
+  'booking.reason.option.eyeExam': 'Eye examination',
+  'booking.reason.option.toothache': 'Toothache',
+  'booking.reason.option.dentalCleaning': 'Dental cleaning',
+  'booking.reason.option.gums': 'Gum problems',
+  'booking.reason.option.bloodSugar': 'Blood sugar follow-up',
+  'booking.reason.option.thyroid': 'Thyroid follow-up',
+  'booking.reason.option.weightChange': 'Weight change',
+  'booking.reason.option.dizziness': 'Dizziness',
+  'booking.reason.option.numbness': 'Numbness or tingling',
+  'booking.reason.option.memory': 'Memory concerns',
+  'booking.reason.option.treatmentFollowUp': 'Treatment follow-up',
+  'booking.reason.option.imaging': 'Scan or X-ray',
+  'booking.reason.option.newConcern': 'A new health concern',
+  'booking.reason.option.results': 'Discuss test results',
+  'booking.reason.option.followUp': 'Follow-up visit',
+  'booking.reason.option.other': 'Other reason',
   'booking.reason.next': 'Review',
   'booking.confirm.title': 'Check and send',
   'booking.confirm.doctor': 'Doctor',
@@ -1256,7 +1305,7 @@ export const en = {
   'ai.unavailable.body':
     'Medora AI has not been switched on yet, so it cannot answer. Nothing is wrong with your phone or your account, and trying again will not change it.',
   'ai.unavailable.instead':
-    'For anything about your health, contact your care team or book an appointment. For an emergency, use the button below.',
+    'For anything about your health, contact your care team or book an appointment. For an emergency, use the Emergency button at the top of the screen.',
   'ai.chat.replyArrived': 'The assistant has replied.',
   'ai.chat.failed': 'That did not go through, or the reply was cut short.',
   'ai.chat.rateLimited': 'Too many messages just now. You can try again in {seconds}s.',

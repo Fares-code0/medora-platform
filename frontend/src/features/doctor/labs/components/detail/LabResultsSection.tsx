@@ -78,9 +78,9 @@ function ResultRow({
             size="sm"
             leadingIcon={LineChart}
             onClick={() => onViewTrend(result.analyte)}
-            aria-label={`View the trend for ${result.analyte}`}
+            aria-label={t('labs.results.trendLabel', { analyte: result.analyte })}
           >
-            Trend
+            {t('labs.results.trend')}
           </Button>
         ) : null}
       </td>
@@ -95,13 +95,14 @@ export function LabResultsSection({
   test: LabTest;
   onViewTrend?: ((analyte: string) => void) | undefined;
 }) {
+  const t = useT();
   if (test.results.length === 0) {
     return (
-      <LabSectionCard title="Test results">
+      <LabSectionCard title={t('labs.results.title')}>
         <EmptySectionNote>
-          {test.status === 'cancelled'
-            ? 'This order was cancelled before results were produced.'
-            : 'Results are not yet available — this order is still in progress.'}
+          {t(
+            test.status === 'cancelled' ? 'labs.results.cancelled' : 'labs.results.notAvailable',
+          )}
         </EmptySectionNote>
       </LabSectionCard>
     );
@@ -113,17 +114,12 @@ export function LabResultsSection({
 
   return (
     <LabSectionCard
-      title="Test results"
-      caption={
-        preliminary
-          ? 'Preliminary values, not yet released by the laboratory.'
-          : 'Values shown against their reference ranges.'
-      }
+      title={t('labs.results.title')}
+      caption={t(preliminary ? 'labs.results.captionPreliminary' : 'labs.results.caption')}
     >
       {preliminary ? (
-        <Alert variant="warning" title="Preliminary results">
-          The laboratory has entered these values but not released them. They may still change, and
-          they are not in the review queue until the order is completed.
+        <Alert variant="warning" title={t('labs.results.preliminary.title')}>
+          {t('labs.results.preliminary.body')}
         </Alert>
       ) : null}
 
@@ -131,40 +127,43 @@ export function LabResultsSection({
         <Alert
           variant="error"
           critical
-          title={`Critical result${criticalAnalytes.length === 1 ? '' : 's'}: ${criticalAnalytes
-            .map(
-              (result) =>
-                `${result.analyte} ${result.value}${result.unit ? ` ${result.unit}` : ''}`,
-            )
-            .join(' · ')}`}
+          title={t('labs.results.critical', {
+            count: criticalAnalytes.length,
+            values: criticalAnalytes
+              .map(
+                (result) =>
+                  `${result.analyte} ${result.value}${result.unit ? ` ${result.unit}` : ''}`,
+              )
+              .join(' · '),
+          })}
         >
-          {preliminary
-            ? 'Not yet released — the ordering team is notified when the laboratory releases it. Verify and correlate clinically before acting.'
-            : 'Flagged to the ordering team — verify and correlate clinically before acting.'}
+          {t(
+            preliminary ? 'labs.results.criticalPreliminary' : 'labs.results.criticalReleased',
+          )}
         </Alert>
       ) : null}
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[32rem] border-collapse text-body-sm">
           <caption className="sr-only">
-            Laboratory results for {test.testName} with reference ranges and flags
+            {t('labs.results.tableCaption', { test: test.testName })}
           </caption>
           <thead>
             <tr className="border-b border-border text-caption font-semibold uppercase tracking-wider text-text-tertiary">
               <th scope="col" className="py-2 pe-4 text-start">
-                Analyte
+                {t('labs.field.analyte')}
               </th>
               <th scope="col" className="py-2 pe-4 text-start">
-                Result
+                {t('labs.results.result')}
               </th>
               <th scope="col" className="py-2 pe-4 text-start">
-                Reference range
+                {t('labs.results.range')}
               </th>
               <th scope="col" className="py-2 pe-4 text-start">
-                Flag
+                {t('labs.field.flag')}
               </th>
               <th scope="col" className="py-2 text-end">
-                <span className="sr-only">Trend</span>
+                <span className="sr-only">{t('labs.results.trend')}</span>
               </th>
             </tr>
           </thead>

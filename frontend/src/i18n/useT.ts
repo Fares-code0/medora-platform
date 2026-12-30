@@ -159,13 +159,9 @@ export type RichTranslateFn = (key: MessageKey, params: RichMessageParams) => Re
  * The translation hook.
  *
  * Arabic is total — typed `Messages` against English — so an Arabic user
- * never meets an English string the catalogue knows about. French, Persian and
- * Turkish are partial (owner decision, 2026-11-23, reversing F-19's
- * "every catalogue is total"): a key they have not translated yet renders in
- * English rather than holding a string back from Arabic until all four
- * languages have it. That fallback is resolved per key in `messageFor`; the
- * provider still selects a language only once its catalogue has loaded
- * (NEW-21).
+ * never meets an English string the catalogue knows about. The provider
+ * selects a language only once its catalogue has loaded (NEW-21); until then
+ * `messageFor` answers in English.
  *
  * Plurals: a key whose English value is `{ one, other }` is a plural message,
  * and `t(key, { count })` picks the form by the language's CLDR rules — all

@@ -564,6 +564,17 @@ describe('the per-user rate limits (#78)', () => {
   });
 });
 
+describe('the patient_directory_search limit', () => {
+  it('defaults to 100 per hour, and refuses a non-positive max', () => {
+    setEnv({});
+    const env = loadEnv();
+    expect(env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX).toBe(100);
+    expect(env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS).toBe(3600);
+    setEnv({ RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX: '0' });
+    expect(captureError().message).toContain('RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX');
+  });
+});
+
 describe('the patient_ai_thread limit (#269)', () => {
   it('defaults to 10 per 60 s without any variable set', () => {
     setEnv({});
@@ -653,6 +664,7 @@ describe('the protected fallback partition (#100)', () => {
     'RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX',
     'RATE_LIMIT_ACCOUNT_LINK_MAX',
     'RATE_LIMIT_PATIENT_AI_THREAD_MAX',
+    'RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX',
   ])(
     'refuses more instances than %s',
     (variable) => {

@@ -1,5 +1,5 @@
 import type { DoctorProfile } from '@/app/providers';
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, type MessageKey } from '@/i18n';
 
 import type { SecuritySettings, SettingsDocument } from './types';
 
@@ -13,10 +13,10 @@ import type { SecuritySettings, SettingsDocument } from './types';
 
 export interface CompletionField {
   /** Which profile field the check covers. */
-  readonly label: string;
+  readonly labelKey: MessageKey;
   readonly complete: boolean;
   /** Shown as the recommendation when the field is missing. */
-  readonly recommendation: string;
+  readonly recommendationKey: MessageKey;
 }
 
 export interface ProfileCompletion {
@@ -30,69 +30,69 @@ const hasText = (value: string): boolean => value.trim().length > 0;
 export function selectProfileCompletion(profile: DoctorProfile): ProfileCompletion {
   const fields: readonly CompletionField[] = [
     {
-      label: 'Profile photo',
+      labelKey: 'photo.title',
       complete: profile.photo !== null,
-      recommendation: 'Add a photo so colleagues recognize you in shared views.',
+      recommendationKey: 'settings.completion.photo',
     },
     {
-      label: 'Full name',
+      labelKey: 'admin.staff.field.name',
       complete: hasText(profile.fullName),
-      recommendation: 'Add your full name.',
+      recommendationKey: 'settings.completion.fullName',
     },
     {
-      label: 'Medical title',
+      labelKey: 'settings.profile.field.title',
       complete: hasText(profile.title),
-      recommendation: 'Add your credentials (e.g. MD, FACP).',
+      recommendationKey: 'settings.completion.medicalTitle',
     },
     {
-      label: 'Specialty',
+      labelKey: 'signup.specialty',
       complete: hasText(profile.specialty),
-      recommendation: 'Add your specialty so referrals reach you.',
+      recommendationKey: 'settings.completion.specialty',
     },
     {
-      label: 'License number',
+      labelKey: 'settings.profile.field.license',
       complete: hasText(profile.licenseNumber),
-      recommendation: 'Add your license number for verification.',
+      recommendationKey: 'settings.completion.license',
     },
     {
-      label: 'Department',
+      labelKey: 'appointments.column.department',
       complete: hasText(profile.department),
-      recommendation: 'Add your department.',
+      recommendationKey: 'settings.completion.department',
     },
     {
-      label: 'Years of experience',
+      labelKey: 'settings.profile.field.experience',
       complete: profile.yearsOfExperience > 0,
-      recommendation: 'Add your years of experience.',
+      recommendationKey: 'settings.completion.experience',
     },
     {
-      label: 'Languages',
+      labelKey: 'settings.profile.field.languages',
       complete: profile.languages.length > 0,
-      recommendation: 'List the languages you consult in.',
+      recommendationKey: 'settings.completion.languages',
     },
     {
-      label: 'Biography',
+      labelKey: 'settings.profile.field.biography',
       complete: hasText(profile.biography),
-      recommendation: 'Write a short biography for your public profile.',
+      recommendationKey: 'settings.completion.biography',
     },
     {
-      label: 'Education',
+      labelKey: 'settings.profile.field.education',
       complete: profile.education.length > 0,
-      recommendation: 'Add your degrees and training.',
+      recommendationKey: 'settings.completion.education',
     },
     {
-      label: 'Certifications',
+      labelKey: 'settings.profile.field.certifications',
       complete: profile.certifications.length > 0,
-      recommendation: 'List your board certifications.',
+      recommendationKey: 'settings.completion.certifications',
     },
     {
-      label: 'Skills',
+      labelKey: 'settings.profile.field.skills',
       complete: profile.skills.length > 0,
-      recommendation: 'Highlight your clinical areas of focus.',
+      recommendationKey: 'settings.completion.skills',
     },
     {
-      label: 'Contact phone',
+      labelKey: 'settings.profile.field.contactPhone',
       complete: hasText(profile.contactPhone),
-      recommendation: 'Add a contact phone number.',
+      recommendationKey: 'settings.completion.contactPhone',
     },
   ];
 
@@ -108,8 +108,8 @@ export function selectProfileCompletion(profile: DoctorProfile): ProfileCompleti
 
 export interface SecurityPosture {
   readonly level: 'strong' | 'good' | 'at-risk';
-  readonly headline: string;
-  readonly items: readonly { readonly label: string; readonly ok: boolean }[];
+  readonly headlineKey: MessageKey;
+  readonly items: readonly { readonly labelKey: MessageKey; readonly ok: boolean }[];
 }
 
 export function selectSecurityPosture(
@@ -121,24 +121,24 @@ export function selectSecurityPosture(
   );
   const otherSessions = security.activeSessions.filter((session) => !session.current).length;
 
-  const items = [
-    { label: 'Two-factor authentication enabled', ok: security.twoFactorEnabled },
-    { label: 'Password changed in the last 180 days', ok: passwordAgeDays <= 180 },
-    { label: 'No more than 2 other active sessions', ok: otherSessions <= 2 },
+  const items: SecurityPosture['items'] = [
+    { labelKey: 'settings.posture.twoFactor', ok: security.twoFactorEnabled },
+    { labelKey: 'settings.posture.passwordAge', ok: passwordAgeDays <= 180 },
+    { labelKey: 'settings.posture.sessions', ok: otherSessions <= 2 },
   ];
 
   const okCount = items.filter((item) => item.ok).length;
   const level: SecurityPosture['level'] =
     okCount === items.length ? 'strong' : okCount >= 2 ? 'good' : 'at-risk';
 
-  const headline =
+  const headlineKey: MessageKey =
     level === 'strong'
-      ? 'Your account security is strong.'
+      ? 'settings.posture.strong'
       : level === 'good'
-        ? 'Your account is in good shape — one improvement available.'
-        : 'Your account needs attention.';
+        ? 'settings.posture.good'
+        : 'settings.posture.atRisk';
 
-  return { level, headline, items };
+  return { level, headlineKey, items };
 }
 
 /* ── Small formatting helpers shared by the sections ────────────── */

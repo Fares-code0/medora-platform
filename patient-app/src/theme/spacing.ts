@@ -39,7 +39,7 @@ export const radius = {
   inset: 14,
   control: 20,
   surface: 22,
-  /** The top of a bottom sheet, matching the floating tab bar. */
+  /** The top of a bottom sheet. */
   sheet: 28,
   pill: 9999,
 } as const;

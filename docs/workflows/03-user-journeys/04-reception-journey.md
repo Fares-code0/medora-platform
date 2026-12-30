@@ -12,6 +12,8 @@ Reception is a hospital-affiliated staff role for front-desk appointment and que
 - Default permissions include `patients.view`, `appointments.manageOwn`, `appointments.reassign`, `messages.send`, and `communications.viewMetadata`. Runtime policy/route decorators can narrow them; admin may configure/revoke only within role ceiling.
 - Active hospital staff affiliation is required for hospital operations. A department reference does not create a department authorization boundary.
 - Patient directory identity remains masked; Reception has no `patients.revealIdentity`.
+- The directory is searched by Patient ID or by a whole name, and takes no other filter. A phone number or an MRN is not a search term.
+- The reschedule-request queue shows the same masked name, MRN and phone, with the Patient ID. A patient's note is not shown, only that the patient left one for the doctor.
 - The appointment oversight route uses `appointments.reassign`; administrative cancel is separately gated by `appointments.cancelAdministratively`.
 - Reception can read its hospital's queue/waiting-room endpoints, but their write endpoints remain Admin-only. It cannot link a Patient record because `patients.manageAccounts` is outside the Reception ceiling.
 
@@ -176,6 +178,7 @@ Evidence: `backend/src/modules/administration/controllers/administration.control
 - Revoked capability: route may disappear or API returns 403; deep links do not grant the capability.
 - Masked identity: clear identity remains unavailable without its separate permission/elevation.
 - Concurrent/stale appointment/request state: backend returns validation or conflict and the screen must refresh.
+- Queue and waiting-room rows: Reception reads the patient's name to check people in and call them; the Hospital Admin reads it masked ([ADR-054 §15](../../adr/ADR-054-clinical-exposure-boundaries.md)).
 - Queue write: Reception is denied by backend role guard even though Queue and Waiting Room are visible.
 - Mock/live seam: fixtures may show a successful interaction that does not persist to backend.
 

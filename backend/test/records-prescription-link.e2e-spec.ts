@@ -178,7 +178,7 @@ async function createDraft(
       patientId,
       medicationId: amoxilId,
       strength: '500 mg',
-      dosage: '1 capsule',
+      dosage: '500 mg',
       frequency: 'Three times daily',
       durationDays: 7,
       quantity: 21,
@@ -280,7 +280,7 @@ describe('RM M15.2 verify — prescribing from a record links both ways', () => 
     expect(record.medications).toHaveLength(1);
     expect(record.medications[0]).toMatchObject({
       name: 'Amoxil',
-      dosage: '1 capsule',
+      dosage: '500 mg',
       frequency: 'Three times daily',
       instructions: 'Take with food.',
       status: 'active',
@@ -302,7 +302,7 @@ describe('RM M15.2 verify — prescribing from a record links both ways', () => 
     const event = record.timeline.find((entry) => entry.kind === 'medication-prescribed');
 
     expect(event).toBeDefined();
-    expect(event?.detail).toBe('Amoxil — 1 capsule, Three times daily');
+    expect(event?.detail).toBe('Amoxil — 500 mg, Three times daily');
     // Attributed to the prescriber, not to "System": somebody signed it.
     expect(event?.actor).not.toBe('System');
   });

@@ -9,6 +9,7 @@ import { apiClient } from '@/api/client';
 import { patientLinkEndpoints } from '@/api/endpoints/patient-link';
 import { createQueryClient } from '@/api/query-client';
 import { ToastProvider } from '@/components';
+import { env } from '@/configs/env';
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
 import { SessionProvider, useSession } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
@@ -313,6 +314,26 @@ describe('the link banner', () => {
     );
     expect(await t.view.findByText('اربط سجلّك في المستشفى')).toBeTruthy();
   });
+
+  // PAT-04: it must not send a patient to an assistant this build hides.
+  it.each([
+    ['en', true, /find doctors, use Emergency help and Medora AI/],
+    ['en', false, /find doctors and use Emergency help\.$/],
+    ['ar', true, /«مساعدة طارئة» ومساعد ميدورا الذكي/],
+    ['ar', false, /واستخدام «مساعدة طارئة»\.$/],
+  ] as const)('in %s, with the assistant offered: %s', async (locale, offered, expected) => {
+    const assistant = jest.replaceProperty(env, 'assistantEnabled', offered);
+    track({ mockRestore: () => assistant.restore() });
+    track(jest.spyOn(patientLinkService, 'getState').mockResolvedValue(UNLINKED));
+    const t = await mount(
+      <SignedIn>
+        <LinkRecordBanner onLink={jest.fn()} />
+      </SignedIn>,
+      { locale },
+    );
+    expect(await t.view.findByText(expected)).toBeTruthy();
+    if (!offered) expect(t.view.queryByText(/Medora AI|ميدورا الذكي/)).toBeNull();
+  });
 });
 
 describe('the link screen', () => {
@@ -356,9 +377,7 @@ describe('the link screen', () => {
   });
 
   it('keeps the code on screen when a background re-read of the state fails', async () => {
-    const getState = track(
-      jest.spyOn(patientLinkService, 'getState').mockResolvedValue(UNLINKED),
-    );
+    const getState = track(jest.spyOn(patientLinkService, 'getState').mockResolvedValue(UNLINKED));
     track(
       jest.spyOn(patientLinkService, 'issueCode').mockResolvedValue({
         code: 'K7XM2PQR',

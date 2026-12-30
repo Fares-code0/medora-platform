@@ -1,7 +1,9 @@
 import { Button } from '@/components/ui';
+import { useT, type MessageKey } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/dates';
 
 import { useRecordVersionsQuery } from '../../api/useMedicalRecordsQuery';
+import { inline } from '../../model/localize';
 
 import { EmptySectionNote, RecordSectionCard } from './RecordSectionCard';
 
@@ -22,19 +24,19 @@ import { EmptySectionNote, RecordSectionCard } from './RecordSectionCard';
  * key.
  */
 
-const FIELD_LABEL: Readonly<Record<string, string>> = {
-  visitDate: 'Visit date',
-  visitType: 'Visit type',
-  department: 'Department',
-  priority: 'Priority',
-  chiefComplaint: 'Chief complaint',
-  historyOfPresentIllness: 'History of present illness',
-  physicalExamination: 'Physical examination',
-  followUpDate: 'Follow-up date',
-  diagnoses: 'Diagnoses',
-  treatmentPlan: 'Treatment plan',
-  medications: 'Medications',
-  allergies: 'Allergies',
+const FIELD_LABEL_KEY: Readonly<Record<string, MessageKey>> = {
+  visitDate: 'records.field.visitDate',
+  visitType: 'appointments.column.visitType',
+  department: 'appointments.column.department',
+  priority: 'appointments.column.priority',
+  chiefComplaint: 'records.field.chiefComplaint',
+  historyOfPresentIllness: 'records.field.history',
+  physicalExamination: 'records.field.examination',
+  followUpDate: 'records.field.followUpDate',
+  diagnoses: 'records.field.diagnoses',
+  treatmentPlan: 'records.field.treatmentPlan',
+  medications: 'records.field.medications',
+  allergies: 'records.field.allergies',
 };
 
 function show(value: unknown): string {
@@ -58,29 +60,38 @@ function isBeforeAfter(value: unknown): value is { before: unknown; after: unkno
 }
 
 export function RecordEditHistorySection({ recordId }: { recordId: string }) {
+  const t = useT();
   const query = useRecordVersionsQuery(recordId);
+  /** A field the catalogue does not name is shown as the server named it. */
+  const fieldLabel = (field: string) => {
+    const key = FIELD_LABEL_KEY[field];
+    return key === undefined ? field : t(key);
+  };
 
   return (
-    <RecordSectionCard title="Edit history">
+    <RecordSectionCard title={t('records.history.title')}>
       {query.isPending ? (
-        <EmptySectionNote>Loading edit history…</EmptySectionNote>
+        <EmptySectionNote>{t('records.history.loading')}</EmptySectionNote>
       ) : query.isError ? (
         <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-body-sm text-error">
-            Couldn&rsquo;t load the edit history.
+            {t('records.history.failed')}
           </p>
           <Button size="sm" variant="secondary" onClick={() => void query.refetch()}>
-            Retry
+            {t('ui.retry')}
           </Button>
         </div>
       ) : query.data.length === 0 ? (
-        <EmptySectionNote>No edits recorded. The record is as it was created.</EmptySectionNote>
+        <EmptySectionNote>{t('records.history.none')}</EmptySectionNote>
       ) : (
         <ol className="flex flex-col gap-4">
           {query.data.map((version) => (
             <li key={version.version} className="flex flex-col gap-1">
               <p className="text-body-sm font-semibold text-text-primary">
-                Version {version.version} · {version.actor}
+                {t('records.history.version', {
+                  version: version.version,
+                  actor: inline(version.actor),
+                })}
               </p>
               <p className="text-caption text-text-tertiary tabular-nums">
                 {formatDate(version.changedAt)} · {formatTime(version.changedAt)}
@@ -90,7 +101,7 @@ export function RecordEditHistorySection({ recordId }: { recordId: string }) {
               )}
               {version.reason === null ? null : (
                 <p className="whitespace-pre-line break-words text-body-sm text-text-primary">
-                  <span className="font-medium">Reason:</span> {version.reason}
+                  <span className="font-medium">{t('records.history.reason')}</span> {version.reason}
                 </p>
               )}
               <dl className="mt-1 flex flex-col gap-2">
@@ -99,25 +110,27 @@ export function RecordEditHistorySection({ recordId }: { recordId: string }) {
                   return (
                     <div key={field} className="rounded-control border border-border p-2">
                       <dt className="text-caption font-medium text-text-secondary">
-                        {lists === null ? (FIELD_LABEL[field] ?? field) : 'Lists replaced'}
+                        {lists === null ? fieldLabel(field) : t('records.history.listsReplaced')}
                       </dt>
                       {lists !== null ? (
                         <dd className="mt-1 text-body-sm text-text-primary">
-                          {lists.map((list) => FIELD_LABEL[list] ?? list).join(', ')}
+                          {lists.map(fieldLabel).join(t('records.separator.comma'))}
                         </dd>
                       ) : isBeforeAfter(change) ? (
                         <dd className="mt-1 grid grid-cols-1 gap-1 text-body-sm sm:grid-cols-2">
                           <span className="whitespace-pre-line break-words text-text-tertiary line-through">
-                            <span className="sr-only">Before: </span>
+                            <span className="sr-only">{t('records.history.before')} </span>
                             {show(change.before)}
                           </span>
                           <span className="whitespace-pre-line break-words text-text-primary">
-                            <span className="sr-only">After: </span>
+                            <span className="sr-only">{t('records.history.after')} </span>
                             {show(change.after)}
                           </span>
                         </dd>
                       ) : (
-                        <dd className="mt-1 text-body-sm text-text-secondary">Changed</dd>
+                        <dd className="mt-1 text-body-sm text-text-secondary">
+                          {t('records.history.changed')}
+                        </dd>
                       )}
                     </div>
                   );

@@ -5,6 +5,7 @@ import { Stack } from '@/components/layout';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Button } from '@/components/ui';
 import { useLabAttachmentsQuery } from '@/features/shared-domain/record-attachments';
+import { useT, useTx } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/dates';
 
 import { criticalResults } from '../../model/review';
@@ -32,15 +33,17 @@ export function LabReviewSection({
   test: LabTest;
   onAttach: (() => void) | undefined;
 }) {
+  const t = useT();
+  const tx = useTx();
   const attachments = useLabAttachmentsQuery(test.id);
   const critical = criticalResults(test);
   const filed = attachments.data ?? [];
 
   if (test.results.length === 0) {
     return (
-      <LabSectionCard title="Review">
+      <LabSectionCard title={t('labs.reviewCard.title')}>
         <EmptySectionNote>
-          Nothing has been released for this order yet, so there is nothing to review.
+          {t('labs.reviewCard.nothing')}
         </EmptySectionNote>
       </LabSectionCard>
     );
@@ -48,8 +51,8 @@ export function LabReviewSection({
 
   return (
     <LabSectionCard
-      title="Review"
-      caption="Who signed off on this result, and where it was filed."
+      title={t('labs.reviewCard.title')}
+      caption={t('labs.reviewCard.caption')}
       /*
        * "Mark reviewed" is deliberately NOT repeated here. It is the page's
        * primary action in the header, and two buttons with the same name on
@@ -59,7 +62,7 @@ export function LabReviewSection({
       actions={
         onAttach !== undefined ? (
           <Button variant="secondary" size="sm" leadingIcon={Paperclip} onClick={onAttach}>
-            Attach to record
+            {t('labs.action.attach')}
           </Button>
         ) : null
       }
@@ -71,35 +74,36 @@ export function LabReviewSection({
             critical={critical.length > 0}
             title={
               critical.length > 0
-                ? `Awaiting review — ${String(critical.length)} critical value${critical.length === 1 ? '' : 's'}`
-                : 'Awaiting review'
+                ? t('labs.reviewCard.awaitingCritical', { count: critical.length })
+                : t('labs.review.awaiting')
             }
           >
-            {critical.length > 0
-              ? 'UX §2.6 makes review mandatory here: each critical value has to be acknowledged and what was done about it recorded.'
-              : 'This result is in your Inbox until it is marked reviewed.'}
+            {t(critical.length > 0 ? 'labs.reviewCard.criticalBody' : 'labs.reviewCard.body')}
           </Alert>
         ) : (
           <>
             <FactGrid>
-              <Fact label="Reviewed by">{test.review.reviewedBy}</Fact>
-              <Fact label="Reviewed at">
+              <Fact label={t('labs.reviewCard.reviewedBy')}>{test.review.reviewedBy}</Fact>
+              <Fact label={t('labs.reviewCard.reviewedAt')}>
                 {formatDate(test.review.reviewedAt)} · {formatTime(test.review.reviewedAt)}
               </Fact>
-              <Fact label="Critical values acknowledged">
+              <Fact label={t('labs.reviewCard.acknowledged')}>
                 {critical.length === 0
-                  ? 'None on this result'
+                  ? t('labs.reviewCard.noCritical')
                   : test.review.acknowledgedCriticalIds === null
                     ? // Not served, but a review over a critical value cannot
                       // exist without every one acknowledged (API §8.7).
-                      `All ${String(critical.length)}`
-                    : `${String(test.review.acknowledgedCriticalIds.length)} of ${String(critical.length)}`}
+                      t('labs.reviewCard.all', { count: critical.length })
+                    : t('labs.reviewCard.someOf', {
+                        count: test.review.acknowledgedCriticalIds.length,
+                        total: critical.length,
+                      })}
               </Fact>
             </FactGrid>
             {test.review.note !== null && test.review.note !== '' ? (
               <div className="rounded-surface border border-border bg-surface-sunken p-3">
                 <p className="text-caption font-semibold uppercase tracking-wider text-text-tertiary">
-                  What was done
+                  {t('labs.reviewCard.whatWasDone')}
                 </p>
                 <p className="mt-1 text-body-sm text-text-primary">{test.review.note}</p>
               </div>
@@ -108,10 +112,10 @@ export function LabReviewSection({
         )}
 
         <div>
-          <p className="text-body-sm font-medium text-text-primary">Filed to medical records</p>
+          <p className="text-body-sm font-medium text-text-primary">{t('labs.reviewCard.filed')}</p>
           {filed.length === 0 ? (
             <p className="mt-1 text-caption text-text-tertiary">
-              This report is not attached to any encounter yet.
+              {t('labs.reviewCard.notFiled')}
             </p>
           ) : (
             <ul className="mt-2 flex flex-col divide-y divide-border">
@@ -126,8 +130,11 @@ export function LabReviewSection({
                     {attachment.name}
                   </p>
                   <p className="ps-6 text-caption text-text-tertiary">
-                    Record <span className="font-mono">{attachment.recordId}</span> ·{' '}
-                    {attachment.attachedBy} · {formatDate(attachment.attachedAt)}
+                    {tx('labs.reviewCard.record', {
+                      id: <span className="font-mono">{attachment.recordId}</span>,
+                    })}{' '}
+                    ·{' '}
+                    <bdi>{attachment.attachedBy}</bdi> · {formatDate(attachment.attachedAt)}
                   </p>
                   {/* The store's own wording, not this component's claim. */}
                   <p className="ps-6 text-caption text-text-tertiary">{attachment.note}</p>

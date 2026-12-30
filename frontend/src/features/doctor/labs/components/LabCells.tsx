@@ -2,7 +2,7 @@ import { CheckCheck } from 'lucide-react';
 
 import { StatusBadge } from '@/components/patterns';
 import { Avatar, Badge } from '@/components/ui';
-import { useT } from '@/i18n';
+import { useDirection, useT } from '@/i18n';
 import { formatDate } from '@/utils/dates';
 
 import {
@@ -12,6 +12,7 @@ import {
   reviewState,
 } from '../model/review';
 import {
+  LAB_CATEGORY_KEYS,
   LAB_PRIORITY_META,
   LAB_RESULT_FLAG_META,
   LAB_STATUS_META,
@@ -25,14 +26,23 @@ import {
  */
 
 export function LabPatientCell({ test }: { test: LabTest }) {
+  const t = useT();
+  const dir = useDirection();
   return (
     <div className="flex items-center gap-3">
       <Avatar name={test.patient.name} size="sm" decorative />
       <div className="min-w-0">
         <p className="truncate text-body-sm font-medium text-text-primary">{test.patient.name}</p>
         <p className="text-caption text-text-tertiary">
-          <span dir="ltr">
-            {test.patient.age} · {test.patient.gender === 'female' ? 'F' : 'M'}
+          <span dir={dir}>
+            {t('appointments.patient.ageSex', {
+              age: test.patient.age,
+              sex: t(
+                test.patient.gender === 'female'
+                  ? 'appointments.patient.femaleShort'
+                  : 'appointments.patient.maleShort',
+              ),
+            })}
           </span>
         </p>
       </div>
@@ -41,20 +51,22 @@ export function LabPatientCell({ test }: { test: LabTest }) {
 }
 
 export function LabTestNameCell({ test }: { test: LabTest }) {
+  const t = useT();
   const abnormal = test.status === 'completed' ? abnormalResultCount(test) : 0;
   return (
     <div className="min-w-0">
       <p className="truncate text-body-sm font-medium text-text-primary">{test.testName}</p>
       <p className="text-caption text-text-tertiary">
         <span className="font-mono">{test.testCode}</span>
-        {abnormal > 0 ? ` · ${String(abnormal)} abnormal` : ''}
+        {abnormal > 0 ? ` · ${t('labs.cell.abnormal', { count: abnormal })}` : ''}
       </p>
     </div>
   );
 }
 
 export function LabCategoryCell({ test }: { test: LabTest }) {
-  return <Badge variant="neutral">{test.category}</Badge>;
+  const t = useT();
+  return <Badge variant="neutral">{t(LAB_CATEGORY_KEYS[test.category])}</Badge>;
 }
 
 export function LabStatusBadge({ test }: { test: LabTest }) {
@@ -87,8 +99,8 @@ export function LabFlagCell({ test }: { test: LabTest }) {
   if (hasPreliminaryResults(test)) {
     return (
       <div className="min-w-0">
-        <StatusBadge status="pending" label="Preliminary" />
-        <p className="mt-1 text-caption text-text-tertiary">Not yet released</p>
+        <StatusBadge status="pending" label={t('labs.cell.preliminary')} />
+        <p className="mt-1 text-caption text-text-tertiary">{t('labs.cell.notReleased')}</p>
       </div>
     );
   }
@@ -105,8 +117,8 @@ export function LabFlagCell({ test }: { test: LabTest }) {
       />
       <p className="mt-1 text-caption text-text-tertiary">
         {abnormal === 0
-          ? `${String(test.results.length)} within range`
-          : `${String(abnormal)} of ${String(test.results.length)} abnormal`}
+          ? t('labs.cell.withinRange', { count: test.results.length })
+          : t('labs.cell.abnormalOf', { abnormal, total: test.results.length })}
       </p>
     </div>
   );
@@ -119,6 +131,7 @@ export function LabFlagCell({ test }: { test: LabTest }) {
  * ("who cleared this, and when"), and which a green pill would not carry.
  */
 export function LabReviewCell({ test }: { test: LabTest }) {
+  const t = useT();
   const state = reviewState(test);
   const meta = LAB_REVIEW_META[state];
 
@@ -126,7 +139,7 @@ export function LabReviewCell({ test }: { test: LabTest }) {
     return (
       <StatusBadge
         status={meta.kind}
-        label={criticalResults(test).length > 0 ? 'Critical — review' : meta.label}
+        label={t(criticalResults(test).length > 0 ? 'labs.review.critical' : meta.labelKey)}
       />
     );
   }
@@ -136,7 +149,7 @@ export function LabReviewCell({ test }: { test: LabTest }) {
       <div className="min-w-0">
         <p className="flex items-center gap-1.5 text-body-sm text-text-secondary">
           <CheckCheck aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.75} />
-          Reviewed
+          {t('labs.review.reviewed')}
         </p>
         <p className="truncate text-caption text-text-tertiary">
           {test.review.reviewedBy} · {formatDate(test.review.reviewedAt)}
@@ -145,5 +158,5 @@ export function LabReviewCell({ test }: { test: LabTest }) {
     );
   }
 
-  return <span className="text-text-tertiary">{meta.label}</span>;
+  return <span className="text-text-tertiary">{t(meta.labelKey)}</span>;
 }

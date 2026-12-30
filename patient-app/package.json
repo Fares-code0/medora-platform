@@ -16,6 +16,9 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
+    "test:e2e": "jest --config e2e/jest.config.js --silent",
+    "check:build-env": "node scripts/check-build-env.mjs",
+    "eas-build-post-install": "npm run check:build-env",
     "build": "expo export --platform android --output-dir dist --clear"
   },
   "dependencies": {

@@ -2,6 +2,7 @@ import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { RichTextField } from '@/components/patterns';
 import { Button, Input, Select } from '@/components/ui';
+import { useT, useTx } from '@/i18n';
 
 import {
   VITALS_BOUNDS,
@@ -12,6 +13,7 @@ import {
   type DraftVitals,
   type VitalsField,
 } from '../../model/authoring';
+import { inline } from '../../model/localize';
 import { DIAGNOSES, type RecordDiagnosis } from '../../model/types';
 
 /**
@@ -66,6 +68,8 @@ export function RecordClinicalStep({
   showIssues,
   attachesVitals,
 }: RecordClinicalStepProps) {
+  const t = useT();
+  const tx = useTx();
   const implausible = implausibleVitals(vitals);
   const bmi = bmiFor(vitals);
   const bloodPressureInvalid =
@@ -79,40 +83,44 @@ export function RecordClinicalStep({
   return (
     <Stack gap={6}>
       {attachesVitals ? null : (
-        <Alert variant="info" title="Vitals are not part of this form yet">
-          The records service does not attach vital signs to a record, so none are collected
-          here. Readings taken at this visit belong on the patient&apos;s chart.
+        <Alert variant="info" title={t('records.vitals.notCollected.title')}>
+          {t('records.vitals.notCollected.body')}
         </Alert>
       )}
       <section hidden={!attachesVitals}>
-        <h3 className="text-body-sm font-semibold text-text-primary">Vitals</h3>
+        <h3 className="text-body-sm font-semibold text-text-primary">{t('records.field.vitals')}</h3>
         <p className="mt-0.5 text-caption text-text-secondary">
-          Optional — leave anything that was not measured blank. BMI is calculated.
+          {t('records.vitals.hint')}
         </p>
 
         {implausible.length > 0 ? (
           <Alert
             variant="warning"
             className="mt-3"
-            title={`Check ${String(implausible.length)} value${implausible.length === 1 ? '' : 's'}`}
+            title={t('records.vitals.check', { count: implausible.length })}
           >
-            {implausible
-              .map((field) => {
-                const bounds = VITALS_BOUNDS[field];
-                return `${bounds.label} should be between ${String(bounds.min)} and ${String(bounds.max)} ${bounds.unit}`;
-              })
-              .join('; ')}
-            . These bounds catch typing slips, not abnormal results.
+            {t('records.vitals.boundsBody', {
+              list: implausible
+                .map((field) => {
+                  const bounds = VITALS_BOUNDS[field];
+                  return t('records.vitals.boundsItem', {
+                    label: t(bounds.labelKey),
+                    min: bounds.min,
+                    max: inline(`${String(bounds.max)} ${bounds.unit}`),
+                  });
+                })
+                .join(t('records.separator.semicolon')),
+            })}
           </Alert>
         ) : null}
 
         <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Input
-            label="Blood pressure"
+            label={t('records.vitals.bloodPressure')}
             placeholder="120/80"
             value={vitals.bloodPressure}
             onChange={(event) => onVitalChange('bloodPressure', event.target.value)}
-            error={bloodPressureInvalid ? 'Enter it as systolic/diastolic, e.g. 120/80.' : undefined}
+            error={bloodPressureInvalid ? t('records.vitals.bloodPressureInvalid') : undefined}
           />
           {numericFields.map((field) => {
             const bounds = VITALS_BOUNDS[field];
@@ -120,12 +128,12 @@ export function RecordClinicalStep({
               <Input
                 key={field}
                 type="number"
-                label={`${bounds.label} (${bounds.unit})`}
+                label={`${t(bounds.labelKey)} (${inline(bounds.unit)})`}
                 value={vitals[field] === null ? '' : String(vitals[field])}
                 onChange={(event) => onVitalChange(field, toNumberOrNull(event.target.value))}
                 error={
                   implausible.includes(field)
-                    ? `Between ${String(bounds.min)} and ${String(bounds.max)}.`
+                    ? t('records.vitals.between', { min: bounds.min, max: bounds.max })
                     : undefined
                 }
               />
@@ -134,19 +142,23 @@ export function RecordClinicalStep({
         </div>
 
         <p className="mt-3 text-body-sm text-text-secondary">
-          BMI:{' '}
-          {bmi === null ? (
-            <span className="text-text-secondary">needs height and weight</span>
-          ) : (
-            <span className="font-medium tabular-nums text-text-primary">{bmi}</span>
-          )}
+          {tx('records.vitals.bmiLine', {
+            value:
+              bmi === null ? (
+                <span className="text-text-secondary">{t('records.vitals.bmiNeeds')}</span>
+              ) : (
+                <span className="font-medium tabular-nums text-text-primary">{bmi}</span>
+              ),
+          })}
         </p>
       </section>
 
       <section>
-        <h3 className="text-body-sm font-semibold text-text-primary">Diagnoses</h3>
+        <h3 className="text-body-sm font-semibold text-text-primary">
+          {t('records.field.diagnoses')}
+        </h3>
         <p className="mt-0.5 text-caption text-text-secondary">
-          The first one added is primary; choose a different one to promote it.
+          {t('records.new.diagnoses.hint')}
         </p>
 
         {diagnoses.length === 0 ? (
@@ -158,8 +170,8 @@ export function RecordClinicalStep({
             }
           >
             {showIssues
-              ? 'Add at least one diagnosis before continuing.'
-              : 'None added yet.'}
+              ? t('records.new.diagnoses.required')
+              : t('records.new.diagnoses.none')}
           </p>
         ) : (
           <ul className="mt-3 flex flex-col divide-y divide-border">
@@ -173,7 +185,11 @@ export function RecordClinicalStep({
                     <span className="font-mono">{diagnosis.code}</span> — {diagnosis.label}
                   </p>
                   <p className="text-caption text-text-secondary">
-                    {diagnosis.isPrimary ? 'Primary diagnosis' : 'Secondary'}
+                    {t(
+                      diagnosis.isPrimary
+                        ? 'records.new.diagnoses.primary'
+                        : 'records.new.diagnoses.secondary',
+                    )}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -183,16 +199,16 @@ export function RecordClinicalStep({
                       size="sm"
                       onClick={() => onMakePrimary(diagnosis.code)}
                     >
-                      Make primary
+                      {t('records.new.diagnoses.makePrimary')}
                     </Button>
                   )}
                   <Button
                     variant="ghost"
                     size="sm"
                     onClick={() => onRemoveDiagnosis(diagnosis.code)}
-                    aria-label={`Remove ${diagnosis.label}`}
+                    aria-label={t('ui.removeItem', { label: inline(diagnosis.label) })}
                   >
-                    Remove
+                    {t('ui.remove')}
                   </Button>
                 </div>
               </li>
@@ -203,8 +219,8 @@ export function RecordClinicalStep({
         {unusedDiagnoses.length > 0 ? (
           <div className="mt-3">
             <Select
-              label="Add a diagnosis"
-              placeholder="Search the ICD-10 shortlist"
+              label={t('records.new.diagnoses.add')}
+              placeholder={t('records.new.diagnoses.placeholder')}
               options={unusedDiagnoses.map((concept) => ({
                 value: concept.code,
                 label: `${concept.code} — ${concept.label}`,
@@ -212,34 +228,36 @@ export function RecordClinicalStep({
               value={null}
               onChange={onAddDiagnosis}
               containerClassName="sm:max-w-md"
-              helperText="The demo vocabulary is a fourteen-item shortlist, not a full ICD-10 index."
+              helperText={t('records.new.diagnoses.help')}
             />
           </div>
         ) : null}
       </section>
 
       <section>
-        <h3 className="text-body-sm font-semibold text-text-primary">Clinical note</h3>
+        <h3 className="text-body-sm font-semibold text-text-primary">
+          {t('records.new.note.heading')}
+        </h3>
         <p className="mt-0.5 text-caption text-text-secondary">
-          Markdown, previewable. It arrives unsigned and is signed on the record itself.
+          {t('records.new.note.hint')}
         </p>
         <Stack gap={4} className="mt-3">
           <Input
-            label="Note title"
+            label={t('records.new.note.title')}
             required
             value={note.title}
             onChange={(event) => onNoteChange('title', event.target.value)}
-            placeholder="e.g. Cardiology follow-up"
-            error={showIssues && note.title.trim() === '' ? 'Give the note a title.' : undefined}
+            placeholder={t('records.new.note.titlePlaceholder')}
+            error={showIssues && note.title.trim() === '' ? t('records.new.note.titleRequired') : undefined}
           />
           <RichTextField
-            label="Note"
+            label={t('records.new.note.body')}
             required
             rows={8}
             value={note.body}
             onChange={(next: string) => onNoteChange('body', next)}
-            placeholder="Assessment and plan…"
-            error={showIssues && note.body.trim() === '' ? 'A note needs content.' : undefined}
+            placeholder={t('records.new.note.bodyPlaceholder')}
+            error={showIssues && note.body.trim() === '' ? t('records.new.note.bodyRequired') : undefined}
           />
         </Stack>
       </section>

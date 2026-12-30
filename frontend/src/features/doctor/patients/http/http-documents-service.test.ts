@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { apiClient, UPLOAD_TIMEOUT_MS } from '@/api/client';
+import { translate } from '@/i18n';
 import { envelope, json, stubApi } from '@/test/api-stub';
 
 import { DOCUMENT_STORAGE_UNAVAILABLE } from '../model/patient-documents-service';
@@ -105,7 +106,7 @@ describe('opening a document', () => {
 
     await expect(httpDocumentsService.resolve(PATIENT, DOCUMENT_ID)).resolves.toEqual({
       kind: 'unavailable',
-      reason: DOCUMENT_LINK_REFUSED,
+      reason: translate('en', DOCUMENT_LINK_REFUSED),
     });
   });
 
@@ -122,7 +123,7 @@ describe('opening a document', () => {
     try {
       await expect(httpDocumentsService.resolve(PATIENT, DOCUMENT_ID)).resolves.toEqual({
         kind: 'unavailable',
-        reason: DOCUMENT_LINK_REFUSED,
+        reason: translate('en', DOCUMENT_LINK_REFUSED),
       });
     } finally {
       vi.unstubAllEnvs();
@@ -155,7 +156,7 @@ describe('opening a document', () => {
 
     await expect(httpDocumentsService.resolve(PATIENT, DOCUMENT_ID)).resolves.toEqual({
       kind: 'unavailable',
-      reason: DOCUMENT_STORAGE_UNAVAILABLE,
+      reason: translate('en', DOCUMENT_STORAGE_UNAVAILABLE),
     });
   });
 
@@ -257,7 +258,7 @@ describe('uploading a document', () => {
 
     await expect(
       httpDocumentsService.upload({ patientId: PATIENT, file: pdf(), category: 'report' }),
-    ).resolves.toEqual({ kind: 'unavailable', reason: DOCUMENT_STORAGE_UNAVAILABLE });
+    ).resolves.toEqual({ kind: 'unavailable', reason: translate('en', DOCUMENT_STORAGE_UNAVAILABLE) });
   });
 
   it('reads 413 from the body limit as a rejected file', async () => {

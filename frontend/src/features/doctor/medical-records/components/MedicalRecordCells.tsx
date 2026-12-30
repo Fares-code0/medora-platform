@@ -1,5 +1,6 @@
 import { StatusBadge } from '@/components/patterns';
 import { Avatar } from '@/components/ui';
+import { useT } from '@/i18n';
 
 import {
   RECORD_PRIORITY_META,
@@ -14,14 +15,20 @@ import {
  */
 
 export function RecordPatientCell({ record }: { record: MedicalRecordSummary }) {
+  const t = useT();
   return (
     <div className="flex items-center gap-3">
       <Avatar name={record.patient.name} size="sm" decorative />
       <div className="min-w-0">
         <p className="truncate text-body-sm font-medium text-text-primary">{record.patient.name}</p>
         <p className="text-caption text-text-tertiary">
-          <span dir="ltr">
-            {record.patient.age} · {record.patient.gender === 'female' ? 'F' : 'M'}
+          <span dir="auto">
+            {record.patient.age} ·{' '}
+            {t(
+              record.patient.gender === 'female'
+                ? 'appointments.patient.femaleShort'
+                : 'appointments.patient.maleShort',
+            )}
           </span>
         </p>
       </div>
@@ -30,6 +37,7 @@ export function RecordPatientCell({ record }: { record: MedicalRecordSummary }) 
 }
 
 export function RecordDiagnosisCell({ record }: { record: MedicalRecordSummary }) {
+  const t = useT();
   const primary = primaryDiagnosis(record);
   if (primary === null) {
     return <span className="text-text-tertiary">—</span>;
@@ -40,18 +48,20 @@ export function RecordDiagnosisCell({ record }: { record: MedicalRecordSummary }
       <p className="truncate text-body-sm text-text-primary">{primary.label}</p>
       <p className="text-caption text-text-primary">
         <span className="font-mono">{primary.code}</span>
-        {extra > 0 ? ` · +${String(extra)} more` : ''}
+        {extra > 0 ? ` · ${t('records.list.moreDiagnoses', { count: extra })}` : ''}
       </p>
     </div>
   );
 }
 
 export function RecordStatusBadge({ record }: { record: MedicalRecordSummary }) {
+  const t = useT();
   const meta = RECORD_STATUS_META[record.status];
-  return <StatusBadge status={meta.kind} label={meta.label} />;
+  return <StatusBadge status={meta.kind} label={t(meta.labelKey)} />;
 }
 
 export function RecordPriorityBadge({ record }: { record: MedicalRecordSummary }) {
+  const t = useT();
   const meta = RECORD_PRIORITY_META[record.priority];
-  return <StatusBadge status={meta.kind} label={meta.label} />;
+  return <StatusBadge status={meta.kind} label={t(meta.labelKey)} />;
 }

@@ -83,7 +83,7 @@ export function ReasonDialog({
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button
             variant={tone === 'destructive' ? 'destructive' : 'primary'}
@@ -105,7 +105,12 @@ export function ReasonDialog({
         }}
       >
         {error ? (
-          <Alert variant="error" title={outcomeUnknown ? t('ui.refusal.unknownTitle') : 'Nothing was changed'}>
+          <Alert
+            variant="error"
+            title={t(
+              outcomeUnknown ? 'ui.refusal.unknownTitle' : 'adminx.profile.toast.nothingChanged',
+            )}
+          >
             {error}
           </Alert>
         ) : null}
@@ -113,8 +118,8 @@ export function ReasonDialog({
         {consequence}
 
         <Textarea
-          label="Reason"
-          helperText="Sent to the doctor and recorded against your account."
+          label={t('admin.oversight.request.reason')}
+          helperText={t('adminx.reason.help')}
           placeholder={placeholder}
           rows={3}
           value={reason}

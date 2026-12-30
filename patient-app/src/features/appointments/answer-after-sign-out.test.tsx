@@ -170,6 +170,7 @@ async function sendBooking() {
   const slot = (await screen.findAllByTestId(/^booking-slot-/))[0];
   await act(async () => void fireEvent.press(slot));
   await press('booking-to-reason');
+  fireEvent.press(await screen.findByTestId('booking-reason-option-other'));
   fireEvent.changeText(await screen.findByTestId('booking-reason'), 'Ongoing chest pain');
   await press('booking-to-confirm');
   await press('booking-submit');

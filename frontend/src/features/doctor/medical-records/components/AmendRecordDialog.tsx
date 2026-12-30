@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import { Alert } from '@/components/feedback';
 import { Stack } from '@/components/layout';
 import { Button, Input, Modal, Textarea } from '@/components/ui';
+import { useT } from '@/i18n';
 
+import { inline } from '../model/localize';
 import type { MedicalRecord } from '../model/types';
 
 /**
@@ -33,6 +35,7 @@ export function AmendRecordDialog({
   submitting,
   errorMessage,
 }: AmendRecordDialogProps) {
+  const t = useT();
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
 
@@ -50,21 +53,25 @@ export function AmendRecordDialog({
     <Modal
       open={open}
       onClose={onClose}
-      title="Add an addendum"
-      description={`${record.id} · ${record.patient.name} (MRN ${record.patient.mrn})`}
+      title={t('records.amend.title')}
+      description={t('records.subject', {
+        subject: record.id,
+        name: inline(record.patient.name),
+        mrn: inline(record.patient.mrn),
+      })}
       size="md"
       dismissible={!submitting}
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={submitting}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button
             loading={submitting}
             disabled={!ready}
             onClick={() => onConfirm(title, body)}
           >
-            Add addendum
+            {t('records.action.addAddendum')}
           </Button>
         </>
       }
@@ -73,34 +80,33 @@ export function AmendRecordDialog({
         {errorMessage !== null ? (
           // The message says whether the record is known to be unchanged
           // (`useRecordLifecycleActions`): after a lost connection it may not be.
-          <Alert variant="error" critical title="Adding the addendum failed">
+          <Alert variant="error" critical title={t('records.amend.failed')}>
             {errorMessage}
           </Alert>
         ) : null}
 
-        <Alert variant="info" title="Addenda append; they never replace">
-          The signed notes already on this record stay exactly as they are. Your addendum stands
-          beside them under your name, and arrives unsigned until you sign it.
+        <Alert variant="info" title={t('records.amend.info.title')}>
+          {t('records.amend.info.body')}
         </Alert>
 
         <Input
-          label="Addendum title"
+          label={t('records.amend.field.title')}
           required
           value={title}
           disabled={submitting}
           onChange={(event) => setTitle(event.target.value)}
-          placeholder="e.g. Correction — laterality"
+          placeholder={t('records.amend.field.titlePlaceholder')}
         />
 
         <Textarea
-          label="Addendum"
+          label={t('records.amend.field.body')}
           required
           rows={6}
           value={body}
           disabled={submitting}
           onChange={(event) => setBody(event.target.value)}
-          placeholder="What is being added or corrected, and why."
-          helperText={`Recorded against ${author}.`}
+          placeholder={t('records.amend.field.bodyPlaceholder')}
+          helperText={t('records.amend.recordedAgainst', { name: inline(author) })}
         />
       </Stack>
     </Modal>

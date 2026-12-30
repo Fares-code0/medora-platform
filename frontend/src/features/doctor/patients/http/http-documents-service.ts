@@ -1,6 +1,8 @@
 import { apiClient, UPLOAD_TIMEOUT_MS } from '@/api/client';
 import { asRecord, readData, readNumber, readString } from '@/api/http';
+import { isFollowableUrl } from '@/api/signed-url';
 import { writeRefusal } from '@/api/write-refusal';
+import { formatLocale, translate, type MessageKey } from '@/i18n';
 import { isApiError, type ApiError } from '@/types/api';
 
 import {
@@ -58,6 +60,9 @@ import { toDocument } from './http-profile-service';
  * for the server's orphan sweep (M25.5).
  */
 
+/** In the active UI locale: these run outside React. */
+const say = (key: MessageKey) => translate(formatLocale(), key);
+
 function path(...segments: readonly string[]): string {
   return `/${segments.map(encodeURIComponent).join('/')}`;
 }
@@ -80,27 +85,7 @@ async function storageState(): Promise<DocumentStorageState> {
   return services.storage === 'up' ? 'available' : 'unconfigured';
 }
 
-/**
- * The signed URL is followed by an anchor click in this origin
- * (`usePatientDocumentAccess`), so its scheme decides what that click does.
- * A `javascript:` URL runs script here, and a `data:` or `blob:` one renders
- * content the server never stored — a compromised or misconfigured API must
- * not be able to turn "Open" into either. An object store signs `https:`
- * links; plain `http:` is accepted only in a development build, for the
- * compose stack's MinIO on `localhost`.
- */
-function isFollowableUrl(value: string): boolean {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return false;
-  }
-  return url.protocol === 'https:' || (import.meta.env.DEV && url.protocol === 'http:');
-}
-
-export const DOCUMENT_LINK_REFUSED =
-  'The document service answered with a link this app will not open.';
+export const DOCUMENT_LINK_REFUSED: MessageKey = 'patients.documents.linkRefused';
 
 async function resolve(patientId: string, documentId: string): Promise<ResolvedDocument> {
   try {
@@ -110,7 +95,7 @@ async function resolve(patientId: string, documentId: string): Promise<ResolvedD
     const what = 'document download';
     const dto = asRecord(readData(body, what), what);
     const url = readString(dto, 'url', what);
-    if (!isFollowableUrl(url)) return { kind: 'unavailable', reason: DOCUMENT_LINK_REFUSED };
+    if (!isFollowableUrl(url)) return { kind: 'unavailable', reason: say(DOCUMENT_LINK_REFUSED) };
     return {
       kind: 'ready',
       url,
@@ -121,15 +106,15 @@ async function resolve(patientId: string, documentId: string): Promise<ResolvedD
     if (error.kind === 'forbidden' && error.code === 'scan_pending')
       return { kind: 'scan-pending' };
     if (isStorageUnavailable(error)) {
-      return { kind: 'unavailable', reason: DOCUMENT_STORAGE_UNAVAILABLE };
+      return { kind: 'unavailable', reason: say(DOCUMENT_STORAGE_UNAVAILABLE) };
     }
     if (error.kind === 'not_found') {
-      return { kind: 'unavailable', reason: 'This document is no longer on the patient record.' };
+      return { kind: 'unavailable', reason: say('patients.documents.gone') };
     }
     if (error.kind === 'forbidden') {
       return {
         kind: 'unavailable',
-        reason: writeRefusal(error) ?? 'You do not have access to this patient’s documents.',
+        reason: writeRefusal(error) ?? say('patients.documents.noAccess'),
       };
     }
     throw error;
@@ -154,22 +139,22 @@ async function storeFile(file: File): Promise<string | UploadOutcome> {
   } catch (error) {
     if (!isApiError(error)) throw error;
     if (isStorageUnavailable(error)) {
-      return { kind: 'unavailable', reason: DOCUMENT_STORAGE_UNAVAILABLE };
+      return { kind: 'unavailable', reason: say(DOCUMENT_STORAGE_UNAVAILABLE) };
     }
     if (error.kind === 'validation') {
       return {
         kind: 'rejected',
-        reason: firstFieldError(error, 'file') ?? 'The server did not accept this file.',
+        reason: firstFieldError(error, 'file') ?? say('patients.documents.notAccepted'),
       };
     }
     if (error.kind === 'server' && error.ref === 'HTTP-413') {
-      return { kind: 'rejected', reason: 'The file is larger than the server accepts.' };
+      return { kind: 'rejected', reason: say('patients.documents.tooLarge') };
     }
     throw error;
   }
 }
 
-const NOT_FILED = 'The file was uploaded but could not be filed on this patient’s record.';
+const NOT_FILED: MessageKey = 'patients.documents.notFiled';
 
 export const httpDocumentsService: PatientDocumentsService = {
   storageState,
@@ -192,15 +177,15 @@ export const httpDocumentsService: PatientDocumentsService = {
         const words = firstFieldError(error, 'fileId');
         return {
           kind: 'rejected',
-          reason: words === undefined ? NOT_FILED : `${NOT_FILED} ${words}`,
+          reason: words === undefined ? say(NOT_FILED) : `${say(NOT_FILED)} ${words}`,
         };
       }
       if (error.kind === 'conflict') {
-        return { kind: 'rejected', reason: 'This upload is already filed on a record.' };
+        return { kind: 'rejected', reason: say('patients.documents.alreadyFiled') };
       }
       if (error.kind === 'not_found' || error.kind === 'forbidden') {
-        const why = writeRefusal(error) ?? 'The chart is not in your care scope.';
-        return { kind: 'rejected', reason: `${NOT_FILED} ${why}` };
+        const why = writeRefusal(error) ?? say('patients.documents.outOfScope');
+        return { kind: 'rejected', reason: `${say(NOT_FILED)} ${why}` };
       }
       throw error;
     }

@@ -9,7 +9,13 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 
-import type { LabTimelineKind } from '@/features/shared-domain/lab-studies';
+import type {
+  LabSpecimenCondition,
+  LabSpecimenType,
+  LabTestCategory,
+  LabTimelineKind,
+} from '@/features/shared-domain/lab-studies';
+import type { MessageKey } from '@/i18n';
 
 /**
  * Laboratory presentation model.
@@ -33,13 +39,47 @@ export * from '@/features/shared-domain/lab-studies';
 
 export const LAB_TIMELINE_META: Record<
   LabTimelineKind,
-  { readonly label: string; readonly icon: LucideIcon }
+  { readonly labelKey: MessageKey; readonly icon: LucideIcon }
 > = {
-  ordered: { label: 'Order placed', icon: Stethoscope },
-  collected: { label: 'Specimen collected', icon: TestTube },
-  received: { label: 'Received in lab', icon: Truck },
-  processing: { label: 'Processing started', icon: FlaskConical },
-  resulted: { label: 'Results entered', icon: Microscope },
-  verified: { label: 'Verified & released', icon: CheckCircle2 },
-  cancelled: { label: 'Order cancelled', icon: Ban },
+  ordered: { labelKey: 'labs.timeline.ordered', icon: Stethoscope },
+  collected: { labelKey: 'labs.timeline.collected', icon: TestTube },
+  received: { labelKey: 'labs.timeline.received', icon: Truck },
+  processing: { labelKey: 'labs.timeline.processing', icon: FlaskConical },
+  resulted: { labelKey: 'labs.timeline.resulted', icon: Microscope },
+  verified: { labelKey: 'labs.timeline.verified', icon: CheckCircle2 },
+  cancelled: { labelKey: 'labs.timeline.cancelled', icon: Ban },
+};
+
+/*
+ * The closed vocabularies the API sends as English words. The value stays the
+ * filter and wire value; these are only how it is shown.
+ */
+export const LAB_CATEGORY_KEYS: Record<LabTestCategory, MessageKey> = {
+  Hematology: 'labs.category.hematology',
+  Chemistry: 'labs.category.chemistry',
+  Microbiology: 'labs.category.microbiology',
+  Immunology: 'labs.category.immunology',
+  Pathology: 'labs.category.pathology',
+  Urinalysis: 'labs.category.urinalysis',
+  Hormones: 'labs.category.hormones',
+  'Blood Bank': 'labs.category.bloodBank',
+};
+
+export const LAB_SPECIMEN_TYPE_KEYS: Record<LabSpecimenType, MessageKey> = {
+  Serum: 'labs.specimenType.serum',
+  Plasma: 'labs.specimenType.plasma',
+  'Whole blood': 'labs.specimenType.wholeBlood',
+  Urine: 'labs.specimenType.urine',
+  Swab: 'labs.specimenType.swab',
+  'Tissue biopsy': 'labs.specimenType.tissueBiopsy',
+  Stool: 'labs.specimenType.stool',
+  Sputum: 'labs.specimenType.sputum',
+  CSF: 'labs.specimenType.csf',
+};
+
+export const LAB_SPECIMEN_CONDITION_KEYS: Record<LabSpecimenCondition, MessageKey> = {
+  Acceptable: 'labs.specimenCondition.acceptable',
+  Hemolyzed: 'labs.specimenCondition.hemolyzed',
+  Clotted: 'labs.specimenCondition.clotted',
+  'Insufficient volume': 'labs.specimenCondition.insufficient',
 };

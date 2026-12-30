@@ -3,10 +3,11 @@ import type { ReactNode } from 'react';
 import { ErrorState, Skeleton } from '@/components/feedback';
 import { Fact, FactGrid } from '@/components/patterns';
 import { Card } from '@/components/ui';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
-import { formatDate, relativeDayLabel } from '@/utils/dates';
+import { formatDate, localizedRelativeDayLabel } from '@/utils/dates';
 
-import { type LabTest } from '../model/types';
+import { LAB_CATEGORY_KEYS, type LabTest } from '../model/types';
 
 import { labRowClassName } from './lab-row-tint';
 import {
@@ -49,6 +50,7 @@ export function LabCardList({
   error,
   emptyState,
 }: LabCardListProps) {
+  const t = useT();
   if (loading) {
     return (
       <div aria-busy="true" className="flex flex-col gap-3">
@@ -66,7 +68,7 @@ export function LabCardList({
   }
 
   if (error) {
-    return <ErrorState title={error.title ?? "Couldn't load laboratory tests"} onRetry={error.onRetry} error={error.error} />;
+    return <ErrorState title={error.title ?? t('labs.page.loadError')} onRetry={error.onRetry} error={error.error} />;
   }
 
   if (tests.length === 0) {
@@ -98,18 +100,18 @@ export function LabCardList({
             </div>
             {/* Two columns while the labels fit side by side, one at large text. */}
             <FactGrid className="mt-3 grid-cols-[repeat(auto-fit,minmax(max(6.25rem,calc(50%-1rem)),1fr))]">
-              <Fact label="Lab ID">
+              <Fact label={t('labs.field.labId')}>
                 <span className="font-mono">{test.id}</span>
               </Fact>
-              <Fact label="MRN">
+              <Fact label={t('labs.field.mrn')}>
                 <span className="font-mono">{test.patient.mrn}</span>
               </Fact>
-              <Fact label="Test">{test.testName}</Fact>
-              <Fact label="Category">{test.category}</Fact>
-              <Fact label="Requested">
-                {formatDate(test.requestedDate)} · {relativeDayLabel(test.requestedDate)}
+              <Fact label={t('labs.field.test')}>{test.testName}</Fact>
+              <Fact label={t('labs.field.category')}>{t(LAB_CATEGORY_KEYS[test.category])}</Fact>
+              <Fact label={t('labs.field.requested')}>
+                {formatDate(test.requestedDate)} · {localizedRelativeDayLabel(test.requestedDate)}
               </Fact>
-              <Fact label="Ordered by">{test.orderedBy}</Fact>
+              <Fact label={t('labs.field.orderedBy')}>{test.orderedBy}</Fact>
             </FactGrid>
           </Card>
         </li>

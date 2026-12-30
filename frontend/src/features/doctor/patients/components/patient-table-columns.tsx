@@ -1,10 +1,11 @@
 import { type DataTableColumn } from '@/components/ui';
 import { type Patient } from '@/features/shared-domain/patient-identity';
+import { formatLocale, type MessageKey, translate } from '@/i18n';
 
 import { DateCell, NextAppointmentCell } from './PatientDateCells';
 import { PatientNameCell } from './PatientNameCell';
 import { PatientRowActions } from './PatientRowActions';
-import { PatientRiskCell, PatientStatusCell } from './PatientStatusCells';
+import { PatientGenderCell, PatientRiskCell, PatientStatusCell } from './PatientStatusCells';
 
 /**
  * Column set for the patients DataTable (UX 2.2). Cell components live in
@@ -21,12 +22,19 @@ import { PatientRiskCell, PatientStatusCell } from './PatientStatusCells';
  * a laptop width instead of behind the horizontal scroll.
  *
  * Identifiers never wrap — an MRN broken at its hyphen reads as two values.
+ *
+ * Headers are getters, read in the active UI locale each time the table
+ * renders.
  */
+
+const headerText = (key: MessageKey) => translate(formatLocale(), key);
 
 export const PATIENT_COLUMNS: ReadonlyArray<DataTableColumn<Patient>> = [
   {
     id: 'name',
-    header: 'Patient',
+    get header() {
+      return headerText('appointments.column.patient');
+    },
     sortable: true,
     width: '220px',
     // The floor is on the content: the name truncates inside a flex row, so
@@ -47,42 +55,64 @@ export const PATIENT_COLUMNS: ReadonlyArray<DataTableColumn<Patient>> = [
   },
   {
     id: 'mrn',
-    header: 'MRN',
+    get header() {
+      return headerText('appointments.column.mrn');
+    },
     sortable: true,
     mono: true,
     cell: (patient) => <span className="whitespace-nowrap">{patient.mrn}</span>,
   },
   {
     id: 'id',
-    header: 'Patient ID',
+    get header() {
+      return headerText('patients.column.id');
+    },
     mono: true,
     cell: (patient) => <span className="whitespace-nowrap">{patient.id}</span>,
   },
   {
     id: 'status',
-    header: 'Status',
+    get header() {
+      return headerText('appointments.column.status');
+    },
     cell: (patient) => <PatientStatusCell status={patient.status} />,
   },
   {
     id: 'riskLevel',
-    header: 'Risk',
+    get header() {
+      return headerText('patients.column.risk');
+    },
     sortable: true,
     cell: (patient) => <PatientRiskCell level={patient.riskLevel} />,
   },
-  { id: 'age', header: 'Age', sortable: true, numeric: true, cell: (patient) => patient.age },
+  {
+    id: 'age',
+    get header() {
+      return headerText('patients.column.age');
+    },
+    sortable: true,
+    numeric: true,
+    cell: (patient) => patient.age,
+  },
   {
     id: 'gender',
-    header: 'Gender',
-    cell: (patient) => (patient.gender === 'female' ? 'Female' : 'Male'),
+    get header() {
+      return headerText('patients.field.gender');
+    },
+    cell: (patient) => <PatientGenderCell gender={patient.gender} />,
   },
   {
     id: 'bloodType',
-    header: 'Blood',
+    get header() {
+      return headerText('patients.column.blood');
+    },
     cell: (patient) => <span dir="ltr">{patient.bloodType}</span>,
   },
   {
     id: 'phone',
-    header: 'Phone',
+    get header() {
+      return headerText('patients.field.phone');
+    },
     mono: true,
     cell: (patient) => (
       <span className="whitespace-nowrap" dir="ltr">
@@ -92,19 +122,25 @@ export const PATIENT_COLUMNS: ReadonlyArray<DataTableColumn<Patient>> = [
   },
   {
     id: 'lastVisit',
-    header: 'Last visit',
+    get header() {
+      return headerText('patients.field.lastVisit');
+    },
     sortable: true,
     cell: (patient) => <DateCell iso={patient.lastVisit} />,
   },
   {
     id: 'nextAppointment',
-    header: 'Next appointment',
+    get header() {
+      return headerText('patients.field.nextAppointment');
+    },
     sortable: true,
     cell: (patient) => <NextAppointmentCell iso={patient.nextAppointment} />,
   },
   {
     id: 'actions',
-    header: 'Actions',
+    get header() {
+      return headerText('appointments.column.actions');
+    },
     align: 'right',
     width: '140px',
     cell: (patient) => <PatientRowActions patient={patient} />,

@@ -333,7 +333,7 @@ describe('D-06 — the Idempotency-Key result commits with the operation', () =>
       patientId: patient,
       medicationId: medication.id,
       strength: '500 mg',
-      dosage: '1 capsule',
+      dosage: '500 mg',
       frequency: 'Three times daily',
       durationDays: 7,
       quantity: 21,

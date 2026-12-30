@@ -41,9 +41,11 @@ import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
 import { TenantContextResolver } from '../../../shared/authz';
 import { isExclusionViolation, runAsSystem } from '../../../shared/database';
 import { OUTBOX, type OutboxPort } from '../../../shared/outbox';
-import type { RescheduleRequestView } from '../dto/patient-appointment.dto';
 import type { RejectRescheduleRequestInput } from '../dto/patient-appointment.schema';
-import type { StaffRescheduleRequestPage } from '../dto/staff-reschedule-request.dto';
+import type {
+  StaffRescheduleRequestDecision,
+  StaffRescheduleRequestPage,
+} from '../dto/staff-reschedule-request.dto';
 import {
   STAFF_QUEUE_DEFAULT_PAGE_SIZE,
   type StaffRescheduleRequestListQuery,
@@ -64,8 +66,7 @@ import {
   PATIENT_RESCHEDULABLE,
   RESCHEDULE_REQUEST_EXPIRED_REASON,
 } from './patient-appointment.policy';
-import { toRequestView } from './reschedule-request.projection';
-import { toStaffRequestView } from './staff-reschedule-request.projection';
+import { toStaffDecisionView, toStaffRequestView } from './staff-reschedule-request.projection';
 import { scheduleBusy } from './slot-conflict.checker';
 
 /** The appointment can no longer move: the request is superseded. */
@@ -121,7 +122,7 @@ export class RescheduleRequestService {
     ]);
     const now = new Date();
     const items = rows.map((row) =>
-      toStaffRequestView(row, slots, hospitals.get(row.hospitalId) ?? { name: '', timezone: 'UTC' }, now),
+      toStaffRequestView(row, slots, hospitals.get(row.hospitalId) ?? { name: '', timezone: 'UTC' }, now, scope.kind),
     );
     return {
       items,
@@ -137,7 +138,7 @@ export class RescheduleRequestService {
     user: AuthenticatedUser,
     requestId: string,
     precondition?: IfMatch,
-  ): Promise<RescheduleRequestView> {
+  ): Promise<StaffRescheduleRequestDecision> {
     const scope = await this.resolveQueueActor(user);
     const request = await this.requests.requestForScope(scope, requestId);
     if (request === null) throw requestNotFound();
@@ -256,7 +257,7 @@ export class RescheduleRequestService {
     requestId: string,
     input: RejectRescheduleRequestInput,
     precondition?: IfMatch,
-  ): Promise<RescheduleRequestView> {
+  ): Promise<StaffRescheduleRequestDecision> {
     const scope = await this.resolveQueueActor(user);
     const request = await this.requests.requestForScope(scope, requestId);
     if (request === null) throw requestNotFound();
@@ -317,16 +318,16 @@ export class RescheduleRequestService {
     });
 
     return withVersion(
-      toRequestView(rejected, await this.requests.slotTimings([rejected.requestedSlotId])),
+      toStaffDecisionView(rejected, await this.requests.slotTimings([rejected.requestedSlotId]), scope.kind),
       rejected.updatedAt,
     );
   }
 
-  private async view(requestId: string, scope: StaffScope): Promise<RescheduleRequestView> {
+  private async view(requestId: string, scope: StaffScope): Promise<StaffRescheduleRequestDecision> {
     const row = await this.requests.requestForScope(scope, requestId);
     if (row === null) throw requestNotFound();
     return withVersion(
-      toRequestView(row, await this.requests.slotTimings([row.requestedSlotId])),
+      toStaffDecisionView(row, await this.requests.slotTimings([row.requestedSlotId]), scope.kind),
       row.updatedAt,
     );
   }

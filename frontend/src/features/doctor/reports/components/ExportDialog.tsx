@@ -5,6 +5,7 @@ import type { LucideIcon } from 'lucide-react';
 
 import { useToast } from '@/app/providers';
 import { Button, Modal } from '@/components/ui';
+import { useT } from '@/i18n';
 import { cn } from '@/utils/cn';
 import { runExport, type ExportDataset } from '@/utils/export';
 
@@ -50,6 +51,7 @@ export interface ExportDialogProps {
 
 export function ExportDialog({ open, onClose, snapshot }: ExportDialogProps) {
   const { toast } = useToast();
+  const t = useT();
   const exportMutation = useExportMutation();
   const [format, setFormat] = useState<ExportFormat>('csv');
 
@@ -65,18 +67,21 @@ export function ExportDialog({ open, onClose, snapshot }: ExportDialogProps) {
     exportMutation.mutate(format, {
       onSuccess: () => {
         runExport(format, buildReportDataset(snapshot));
-        const label = EXPORT_FORMATS.find((f) => f.id === format)?.label ?? format;
+        const meta = EXPORT_FORMATS.find((f) => f.id === format);
         toast({
           variant: 'success',
-          title: format === 'print' ? 'Sent to printer' : `Exported as ${label}`,
+          title:
+            format === 'print'
+              ? t('reports.export.printed')
+              : t('reports.export.done', { format: meta ? t(meta.labelKey) : format }),
         });
         onClose();
       },
       onError: () =>
         toast({
           variant: 'error',
-          title: 'Export failed',
-          description: 'No file was created. Please try again.',
+          title: t('reports.export.failed'),
+          description: t('reports.export.failedBody'),
         }),
     });
   };
@@ -85,16 +90,16 @@ export function ExportDialog({ open, onClose, snapshot }: ExportDialogProps) {
     <Modal
       open={open}
       onClose={onClose}
-      title="Export report"
-      description="Choose a format for the current analytics view."
+      title={t('reports.export.title')}
+      description={t('reports.export.description')}
       size="md"
       footer={
         <>
           <Button variant="secondary" onClick={onClose} disabled={exportMutation.isPending}>
-            Cancel
+            {t('ui.cancel')}
           </Button>
           <Button onClick={run} loading={exportMutation.isPending} disabled={!snapshot}>
-            Export
+            {t('ui.export')}
           </Button>
         </>
       }
@@ -140,23 +145,24 @@ export function ExportDialog({ open, onClose, snapshot }: ExportDialogProps) {
                   selected ? 'text-primary' : 'text-text-primary',
                 )}
               >
-                {option.label}
+                {t(option.labelKey)}
               </span>
-              <span className="text-caption text-text-secondary">{option.description}</span>
+              <span className="text-caption text-text-secondary">{t(option.descriptionKey)}</span>
             </button>
           );
         })}
       </div>
       {snapshot ? (
         <p className="mt-3 text-caption text-text-secondary">
-          {formatNumber(
-            snapshot.kpis.length + snapshot.departments.length + snapshot.labStatus.length,
-          )}{' '}
-          data points across KPIs and breakdowns will be included.
+          {t('reports.export.points', {
+            value: formatNumber(
+              snapshot.kpis.length + snapshot.departments.length + snapshot.labStatus.length,
+            ),
+          })}
         </p>
       ) : (
         <p className="mt-3 text-caption text-text-secondary">
-          The analytics have not loaded, so there is nothing to export yet.
+          {t('reports.export.notLoaded')}
         </p>
       )}
     </Modal>

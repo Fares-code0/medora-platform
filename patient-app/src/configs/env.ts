@@ -139,15 +139,31 @@ export function apiBaseUrlRejection(value: string, appEnv: string): string | nul
     );
   }
 
-  if (url.protocol === 'https:') return null;
-
   if (appEnv !== 'development') {
-    return (
-      'EXPO_PUBLIC_API_BASE_URL must use https: outside a development build. ' +
-      `This build is "${appEnv}" and the URL is cleartext http:, which publishes the ` +
-      "patient's access token and their clinical data to every hop on the network (T-14)."
-    );
+    if (url.protocol !== 'https:') {
+      return (
+        'EXPO_PUBLIC_API_BASE_URL must use https: outside a development build. ' +
+        `This build is "${appEnv}" and the URL is cleartext http:, which publishes the ` +
+        "patient's access token and their clinical data to every hop on the network (T-14)."
+      );
+    }
+    // A build for other people's phones: on them, "localhost" is the phone,
+    // and a private address is some other device on their own Wi-Fi.
+    if (isLocalHost(url.hostname)) {
+      return (
+        `EXPO_PUBLIC_API_BASE_URL points at "${url.hostname}", which only works on the ` +
+        `developer's own machine or network. This build is "${appEnv}": use the public API address.`
+      );
+    }
+    // Without the prefix every request is a 404, which a tester sees as an
+    // app that installs, opens and can do nothing.
+    if (!/\/api\/v1\/?$/.test(url.pathname)) {
+      return 'EXPO_PUBLIC_API_BASE_URL must end with /api/v1, where the backend serves its routes (ADR-011).';
+    }
+    return null;
   }
+
+  if (url.protocol === 'https:') return null;
 
   if (!isLocalHost(url.hostname)) {
     return (
@@ -268,6 +284,16 @@ const envSchema = z
       .refine(isHttpsUrl, 'EXPO_PUBLIC_PRIVACY_URL must be an https URL, or unset')
       .optional(),
     /**
+     * Whether this build's server has an AI provider. It never hides
+     * Medora AI: while off, Home, the floating button and the chat say
+     * that it is not available yet. Off unless set, because the server has
+     * no route that says so before a patient has typed a question.
+     */
+    EXPO_PUBLIC_ASSISTANT_ENABLED: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
+    /**
      * The emergency numbers the Emergency screen offers (checklist N-04).
      *
      * Operator-supplied and OPTIONAL. The app never ships a number of its
@@ -354,6 +380,8 @@ export type Env = {
   readonly termsUrl: string | null;
   /** Where the privacy policy is published (E-05). */
   readonly privacyUrl: string | null;
+  /** Whether Medora AI has a provider to answer with (F-05). */
+  readonly assistantEnabled: boolean;
   /** Operator-configured emergency lines; empty when unconfigured (N-04). */
   readonly emergencyNumbers: readonly ConfiguredEmergencyNumber[];
 };
@@ -383,6 +411,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     supportEmail: parsed.data.EXPO_PUBLIC_SUPPORT_EMAIL ?? null,
     termsUrl: parsed.data.EXPO_PUBLIC_TERMS_URL ?? null,
     privacyUrl: parsed.data.EXPO_PUBLIC_PRIVACY_URL ?? null,
+    assistantEnabled: parsed.data.EXPO_PUBLIC_ASSISTANT_ENABLED,
     emergencyNumbers: parsed.data.EXPO_PUBLIC_EMERGENCY_NUMBERS,
   };
 }
@@ -403,5 +432,6 @@ export const env: Env = parseEnv({
   EXPO_PUBLIC_SUPPORT_EMAIL: process.env.EXPO_PUBLIC_SUPPORT_EMAIL as string | undefined,
   EXPO_PUBLIC_TERMS_URL: process.env.EXPO_PUBLIC_TERMS_URL as string | undefined,
   EXPO_PUBLIC_PRIVACY_URL: process.env.EXPO_PUBLIC_PRIVACY_URL as string | undefined,
+  EXPO_PUBLIC_ASSISTANT_ENABLED: process.env.EXPO_PUBLIC_ASSISTANT_ENABLED as string | undefined,
   EXPO_PUBLIC_EMERGENCY_NUMBERS: process.env.EXPO_PUBLIC_EMERGENCY_NUMBERS as string | undefined,
 });

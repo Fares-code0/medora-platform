@@ -11,7 +11,7 @@ import { ContentHeader, PageContainer, PageSections, Stack } from '@/components/
 import { Breadcrumb, Button, Card } from '@/components/ui';
 import { env } from '@/configs/env';
 import { patientKeys, usePatientDirectoryQuery } from '@/features/shared-domain/patient-identity';
-import { useT } from '@/i18n';
+import { useT, useTx } from '@/i18n';
 import { routes } from '@/routes';
 import { isApiError } from '@/types/api';
 
@@ -58,7 +58,7 @@ import {
   type SignabilityResult,
 } from '../model/safety-check';
 import {
-  SAFETY_SIMULATION_LABEL,
+  SAFETY_SIMULATION_KEY,
   parseSafetySimulation,
   simulateSafetyRunner,
 } from '../model/safety-simulation';
@@ -100,6 +100,7 @@ function refusalOf(error: Error, fallback: string): string {
 }
 
 export function NewPrescriptionPage() {
+  const t = useT();
   const [searchParams] = useSearchParams();
 
   const patientParam = searchParams.get('patient');
@@ -148,8 +149,8 @@ export function NewPrescriptionPage() {
     return (
       <PageContainer width="xl">
         <ErrorState
-          title="Couldn't load the formulary"
-          description="A prescription cannot be written without it."
+          title={t('pharmacy.new.formularyError')}
+          description={t('pharmacy.new.formularyErrorBody')}
           error={formulary.error}
           onRetry={() => void formulary.refetch()}
         />
@@ -159,7 +160,7 @@ export function NewPrescriptionPage() {
   if (formulary.data === undefined || (patientParam !== null && directory.isPending)) {
     return (
       <PageContainer width="xl">
-        <Stack gap={3} aria-busy="true" aria-label="Loading the prescription form">
+        <Stack gap={3} aria-busy="true" aria-label={t('pharmacy.new.loading')}>
           <Skeleton className="h-12 w-1/2" />
           <Skeleton className="h-64 w-full" />
         </Stack>
@@ -174,7 +175,7 @@ export function NewPrescriptionPage() {
       initialPatient={initialPatient}
       initialDraft={resumedDraft}
       runner={runner}
-      simulationNote={simulation === null ? null : SAFETY_SIMULATION_LABEL[simulation]}
+      simulationNote={simulation === null ? null : t(SAFETY_SIMULATION_KEY[simulation])}
       waitingForDraft={waitingForDraft}
       missingDraft={draftParam !== null && resumeSettled.current && resumedDraft === null}
     />
@@ -203,6 +204,7 @@ function AuthoringFlow({
   const navigate = useNavigate();
   const { toast } = useToast();
   const t = useT();
+  const tx = useTx();
 
   const queryClient = useQueryClient();
   const prescriptionsQuery = usePrescriptionsQuery();
@@ -329,17 +331,17 @@ function AuthoringFlow({
       onSuccess: () =>
         toast({
           variant: 'success',
-          title: 'Saved as draft',
-          description: 'Kept for this session. Nothing has been signed or sent.',
+          title: t('pharmacy.new.saved'),
+          description: t('pharmacy.new.savedBody'),
         }),
       onError: () =>
         toast({
           variant: 'error',
-          title: 'Could not save the draft',
-          description: 'Please try again.',
+          title: t('pharmacy.new.saveFailed'),
+          description: t('pharmacy.tryAgain'),
         }),
     });
-  }, [saveDraft, flow.draft, toast]);
+  }, [saveDraft, flow.draft, toast, t]);
 
   /*
    * An attempt from this form may have issued the prescription. It stays so: a
@@ -353,10 +355,10 @@ function AuthoringFlow({
         onSuccess: (prescription) => {
           toast({
             variant: 'success',
-            title: `Prescription ${prescription.id} signed`,
+            title: t('pharmacy.new.signed', { id: prescription.id }),
             description: prescriptionService.capabilities.transmits
-              ? 'Signed and issued. It is on the patient’s record.'
-              : 'Recorded in this session. No pharmacy system is connected, so nothing was transmitted.',
+              ? t('pharmacy.new.signedIssued')
+              : t('pharmacy.new.signedLocal'),
           });
           navigate(routes.doctor.prescription(prescription.id));
         },
@@ -366,12 +368,12 @@ function AuthoringFlow({
             variant: 'error',
             title: mayBeIssued.current
               ? t('ui.refusal.unknownTitle')
-              : 'Could not sign the prescription',
+              : t('pharmacy.new.signFailed'),
             description: refusalOf(
               error,
               mayBeIssued.current
                 ? t('ui.refusal.unknownWrite')
-                : 'Nothing was issued. Please try again.',
+                : t('pharmacy.new.signFailedBody'),
             ),
           });
           // The server's screen disagreed, so any verdict or screen from before
@@ -391,11 +393,11 @@ function AuthoringFlow({
 
   const blockedNotice =
     flow.blockedBy?.kind === 'invalid-step'
-      ? `Finish the ${
-          AUTHORING_STEPS[stepIndex(flow.blockedBy.step)]?.label ?? ''
-        } step before moving on.`
+      ? t('pharmacy.new.finishStep', {
+          step: t(AUTHORING_STEPS[stepIndex(flow.blockedBy.step)]!.labelKey),
+        })
       : flow.blockedBy?.kind === 'safety-not-cleared'
-        ? 'Review is unavailable until the safety screen completes.'
+        ? t('pharmacy.new.reviewBlocked')
         : null;
 
   const safetyScreen =
@@ -418,36 +420,38 @@ function AuthoringFlow({
     <PageContainer width="xl">
       <PageSections>
         <ContentHeader
-          title="New prescription"
+          title={t('route.newPrescription')}
           icon={FilePlus2}
           tone="success"
-          caption="Patient, medication, dosage — then a blocking safety screen before you can sign."
+          caption={t('pharmacy.new.caption')}
           breadcrumb={
             <Breadcrumb
               items={[
-                { label: 'Overview', href: routes.doctor.overview },
-                { label: 'Pharmacy', href: routes.doctor.pharmacy },
-                { label: 'New prescription' },
+                { label: t('nav.overview'), href: routes.doctor.overview },
+                { label: t('nav.pharmacy'), href: routes.doctor.pharmacy },
+                { label: t('route.newPrescription') },
               ]}
             />
           }
         />
 
         {simulationNote !== null ? (
-          <Alert variant="warning" title="Safety-check fault injection is active">
-            {simulationNote} This is a demo switch for exercising the fail-closed path — drop the{' '}
-            <code>simulate</code> parameter for the real check.
+          <Alert variant="warning" title={t('pharmacy.new.simulationTitle')}>
+            {tx('pharmacy.new.simulationBody', {
+              note: simulationNote,
+              param: <code>simulate</code>,
+            })}
           </Alert>
         ) : null}
 
         {missingDraft ? (
-          <Alert variant="warning" title="That draft is no longer available">
-            Drafts are kept for the session only. Starting a new prescription instead.
+          <Alert variant="warning" title={t('pharmacy.new.missingDraft')}>
+            {t('pharmacy.new.missingDraftBody')}
           </Alert>
         ) : null}
 
         {waitingForDraft ? (
-          <p className="text-body-sm text-text-secondary">Loading draft…</p>
+          <p className="text-body-sm text-text-secondary">{t('pharmacy.new.loadingDraft')}</p>
         ) : null}
 
         <AuthoringStepper
@@ -461,11 +465,11 @@ function AuthoringFlow({
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
           <div className="min-w-0 lg:col-span-8">
             <Stack gap={4}>
-              <Card title={meta.label} subtitle={meta.caption} headingAs="h2">
+              <Card title={t(meta.labelKey)} subtitle={t(meta.captionKey)} headingAs="h2">
                 {/* Focus target for step changes. Visually hidden and not a
                     heading, so the document outline is unchanged. */}
                 <span ref={stepPanelRef} tabIndex={-1} className="sr-only">
-                  {meta.label}. {meta.caption}
+                  {t(meta.labelKey)}. {t(meta.captionKey)}
                 </span>
 
                 {flow.step === 'patient' ? (
@@ -517,7 +521,7 @@ function AuthoringFlow({
               </Card>
 
               {blockedNotice !== null ? (
-                <Alert variant="warning" title="Not yet">
+                <Alert variant="warning" title={t('pharmacy.new.notYet')}>
                   {blockedNotice}
                 </Alert>
               ) : null}
@@ -529,11 +533,11 @@ function AuthoringFlow({
 
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <Button variant="ghost" onClick={flow.back} disabled={flow.step === 'patient'}>
-                  Back
+                  {t('pharmacy.new.back')}
                 </Button>
                 <div className="flex flex-wrap gap-2">
                   <Button variant="ghost" onClick={() => navigate(routes.doctor.pharmacy)}>
-                    Cancel
+                    {t('ui.cancel')}
                   </Button>
                   {flow.step === 'review' ? null : (
                     <Button
@@ -544,7 +548,9 @@ function AuthoringFlow({
                       }
                       disabled={flow.step === 'dosage' && !medicationsKnown}
                     >
-                      {flow.step === 'dosage' ? 'Run safety screen' : 'Continue'}
+                      {flow.step === 'dosage'
+                        ? t('pharmacy.new.runScreen')
+                        : t('pharmacy.new.continue')}
                     </Button>
                   )}
                 </div>
@@ -555,10 +561,9 @@ function AuthoringFlow({
           <div className="min-w-0 lg:col-span-4">
             <div className="lg:sticky lg:top-6">
               {flow.draft.patient === null ? (
-                <Card title="Patient context" headingAs="h3" padding="compact">
+                <Card title={t('pharmacy.new.contextTitle')} headingAs="h3" padding="compact">
                   <p className="text-body-sm text-text-secondary">
-                    Choose a patient and their allergies and current medications stay pinned here
-                    for the rest of the flow.
+                    {t('pharmacy.new.contextEmpty')}
                   </p>
                 </Card>
               ) : (

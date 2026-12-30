@@ -54,9 +54,9 @@ written yet:
 - iOS: a distribution certificate, a provisioning profile, an App Store Connect
   app record;
 - Android: an upload key, a Play Console app record;
-- `eas.json` has `development`, `preview` and `production` profiles, and
-  `app.json` carries `extra.eas.projectId` as **an all-zero placeholder** — it
-  is not a real project.
+- `eas.json` has its profiles, but `app.json` has **no `extra.eas.projectId`**:
+  the app is not linked to an Expo project yet. The account owner links it once
+  (§3.1).
 
 **These are credentials, not code.** They belong to whoever owns the developer
 accounts, and this runbook cannot invent them.
@@ -87,6 +87,55 @@ the one mechanism that can stop it remotely.
    `eas submit`.
 7. Tag the commit that was submitted, so §4.3 has something exact to roll back
    *to*.
+
+### 3.1 Test builds
+
+A test build uses the `preview` profile. It calls itself `staging`, never shows
+sample data, and produces an Android APK that a tester can install directly.
+
+#### Link the Expo project, once
+
+In `patient-app/`, signed in to the Expo account that will own the app, run
+`npx eas-cli@latest init` and commit the `extra.eas.projectId` it writes. The
+ID is not a secret. Every build below needs it.
+
+#### The device-check build: sample data, no backend
+
+`eas build --profile device-check --platform android` gives an APK that opens on
+its own with invented data. It exists for the screen reader, text size and Arabic
+checks in `docs/A11Y_AUDIT.md` §6, and needs only the project link. Sign in with
+the sample patient in `src/features/auth/fixtures/`. Never give it to a patient.
+
+#### The preview build: a real backend
+
+**No preview build can work yet.** It needs:
+
+| Needed | Tracked in |
+|---|---|
+| A public staging API | #492 |
+| A staging web app, because the email verification and password reset links open there | #493 |
+| Test hospitals, doctors, slots and linked patient accounts | #494 |
+| The Expo project link above | W-03 |
+| For iOS, an Apple Developer account. Ad hoc builds also need each tester's device registered | W-03 |
+
+Once those exist:
+
+1. In the EAS **preview** environment, set `EXPO_PUBLIC_API_BASE_URL` to the public
+   staging address, ending in `/api/v1`. It is compiled into the app and readable by
+   anyone who has it, so it is not a secret. Do not write it in `eas.json`.
+2. Check the values locally with `npm run check:build-env`.
+3. Run the four gates in §1.
+4. Build with `eas build --profile preview`.
+
+EAS runs the same check after installing packages (`eas-build-post-install`), so a
+build with a missing, local or incomplete address stops there. Without it, the build
+would succeed and the app would close as soon as a tester opened it.
+
+The `preview` profile does not serve TestFlight, which needs a store build and a new
+build number each time. Add a profile for it if TestFlight is chosen.
+
+The assistant and push notifications are not operational in a test build. The assistant
+says so on its own screen, and push shows as *Not available yet* in the settings.
 
 ---
 

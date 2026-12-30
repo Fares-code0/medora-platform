@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { translate } from '@/i18n';
+
 import {
   DOCUMENT_SCAN_MESSAGE,
   type ResolvedDocument,
@@ -44,8 +46,8 @@ describe('the patient-documents service', () => {
   });
 
   it('names both scan outcomes, so neither surfaces as a bare code', () => {
-    expect(DOCUMENT_SCAN_MESSAGE['scan-pending']).toMatch(/not cleared the malware scan/i);
-    expect(DOCUMENT_SCAN_MESSAGE.infected).toMatch(/malware scan/i);
+    expect(translate('en', DOCUMENT_SCAN_MESSAGE['scan-pending'])).toMatch(/not cleared the malware scan/i);
+    expect(translate('en', DOCUMENT_SCAN_MESSAGE.infected)).toMatch(/malware scan/i);
   });
 });
 

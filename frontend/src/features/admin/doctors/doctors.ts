@@ -14,7 +14,9 @@
  */
 
 import type { StatusKind } from '@/components/patterns';
-import { formatDateWith } from '@/i18n';
+import { formatDateWith, type MessageKey } from '@/i18n';
+
+import { localizedLabels, say } from '../localized';
 
 import type {
   AccountStatus,
@@ -132,19 +134,19 @@ export function verificationBlockers(doctor: DoctorRecord, now: number): readonl
   for (const kind of REQUIRED_DOCUMENTS) {
     const document = doctor.documents.find((entry) => entry.kind === kind);
     if (document === undefined) {
-      blockers.push(`${DOCUMENT_LABEL[kind]} has not been uploaded.`);
+      blockers.push(say('adminx.blocker.missing', { document: DOCUMENT_LABEL[kind] }));
       continue;
     }
     if (isExpired(document, now)) {
-      blockers.push(`${DOCUMENT_LABEL[kind]} has expired.`);
+      blockers.push(say('adminx.blocker.expired', { document: DOCUMENT_LABEL[kind] }));
       continue;
     }
     if (document.decision === 'rejected') {
-      blockers.push(`${DOCUMENT_LABEL[kind]} was rejected.`);
+      blockers.push(say('adminx.blocker.rejected', { document: DOCUMENT_LABEL[kind] }));
       continue;
     }
     if (document.decision !== 'approved') {
-      blockers.push(`${DOCUMENT_LABEL[kind]} has not been approved.`);
+      blockers.push(say('adminx.blocker.notApproved', { document: DOCUMENT_LABEL[kind] }));
     }
   }
   return blockers;
@@ -207,14 +209,14 @@ export function availableDecisions(
       ? {
           decision: 'complete',
           enabled: false,
-          blockedBecause: 'This doctor is already verified.',
+          blockedBecause: say('adminx.blocker.alreadyVerified'),
         }
       : blockers.length === 0
         ? { decision: 'complete', enabled: true }
         : {
             decision: 'complete',
             enabled: false,
-            blockedBecause: blockers[0] ?? 'The document file is incomplete.',
+            blockedBecause: blockers[0] ?? say('adminx.blocker.incomplete'),
           };
 
   return [
@@ -240,11 +242,11 @@ export interface ReasonValidation {
 
 export function validateReason(reason: string): ReasonValidation {
   const trimmed = reason.trim();
-  if (trimmed.length === 0) return { ok: false, message: 'A written reason is required.' };
+  if (trimmed.length === 0) return { ok: false, message: say('adminx.reason.required') };
   if (trimmed.length < REASON_MIN_LENGTH) {
     return {
       ok: false,
-      message: `Give at least ${String(REASON_MIN_LENGTH)} characters — this is sent to the doctor.`,
+      message: say('adminx.reason.tooShort.doctor', { count: REASON_MIN_LENGTH }),
     };
   }
   return { ok: true };
@@ -353,12 +355,15 @@ export function hasImpossibleTravel(doctor: DoctorRecord): boolean {
 
 /* ── Labels & badge variants ──────────────────────────────────── */
 
-export const VERIFICATION_LABEL: Record<VerificationStatus, string> = {
-  verified: 'Verified',
-  pending: 'Pending',
-  'docs-requested': 'Docs requested',
-  rejected: 'Rejected',
+/** Catalogue keys, for the export, which stays English. */
+export const VERIFICATION_LABEL_KEY: Record<VerificationStatus, MessageKey> = {
+  verified: 'adminx.verification.verified',
+  pending: 'adminx.verification.pending',
+  'docs-requested': 'adminx.verification.docsRequested',
+  rejected: 'adminx.verification.rejected',
 };
+
+export const VERIFICATION_LABEL = localizedLabels(VERIFICATION_LABEL_KEY);
 
 /**
  * §3.2 specified these as raw hues (success · warning · info · error), which
@@ -387,11 +392,14 @@ export const VERIFICATION_KIND: Record<VerificationStatus, StatusKind> = {
   rejected: 'rejected',
 };
 
-export const ACCOUNT_LABEL: Record<AccountStatus, string> = {
-  active: 'Active',
-  suspended: 'Suspended',
-  vacation: 'Vacation',
+/** Catalogue keys, for the export, which stays English. */
+export const ACCOUNT_LABEL_KEY: Record<AccountStatus, MessageKey> = {
+  active: 'adminx.account.active',
+  suspended: 'adminx.account.suspended',
+  vacation: 'adminx.account.vacation',
 };
+
+export const ACCOUNT_LABEL = localizedLabels(ACCOUNT_LABEL_KEY);
 
 /*
  * `suspended` takes `cancelled` rather than a bare alarm hue: a suspension is
@@ -405,20 +413,20 @@ export const ACCOUNT_KIND: Record<AccountStatus, StatusKind> = {
   vacation: 'info',
 };
 
-export const DOCUMENT_LABEL: Record<DocumentKind, string> = {
-  'medical-license': 'Medical licence',
-  degree: 'Degree certificate',
-  identity: 'Identity document',
-  insurance: 'Malpractice insurance',
-  reference: 'Professional reference',
-  other: 'Other supporting document',
-};
+export const DOCUMENT_LABEL = localizedLabels<DocumentKind>({
+  'medical-license': 'adminx.document.medicalLicense',
+  degree: 'adminx.document.degree',
+  identity: 'adminx.document.identity',
+  insurance: 'adminx.document.insurance',
+  reference: 'adminx.document.reference',
+  other: 'adminx.document.other',
+});
 
-export const DOCUMENT_DECISION_LABEL: Record<string, string> = {
-  approved: 'Approved',
-  rejected: 'Rejected',
-  pending: 'Awaiting review',
-};
+export const DOCUMENT_DECISION_LABEL: Readonly<Record<string, string>> = localizedLabels({
+  approved: 'adminx.decision.approved',
+  rejected: 'adminx.decision.rejected',
+  pending: 'adminx.decision.pending',
+});
 
 /*
  * `pending` here is labelled "Awaiting review", but it is the ADMINISTRATOR
@@ -432,11 +440,11 @@ export const DOCUMENT_DECISION_KIND: Record<string, StatusKind> = {
   pending: 'pending',
 };
 
-export const LOGIN_RESULT_LABEL: Record<string, string> = {
-  success: 'Success',
-  failed: 'Failed',
-  blocked: 'Blocked',
-};
+export const LOGIN_RESULT_LABEL: Readonly<Record<string, string>> = localizedLabels({
+  success: 'adminx.login.success',
+  failed: 'adminx.login.failed',
+  blocked: 'adminx.login.blocked',
+});
 
 /*
  * A login attempt is already over by the time it is rendered, so every value
@@ -451,26 +459,26 @@ export const LOGIN_RESULT_KIND: Record<string, StatusKind> = {
   blocked: 'cancelled',
 };
 
-export const DECISION_LABEL: Record<VerificationDecision, string> = {
-  complete: 'Complete verification',
-  'request-documents': 'Request more documents',
-  reject: 'Reject application',
-  'reinstate-review': 'Return to review',
-};
+export const DECISION_LABEL = localizedLabels<VerificationDecision>({
+  complete: 'adminx.action.completeVerification',
+  'request-documents': 'adminx.action.requestMoreDocuments',
+  reject: 'adminx.action.rejectApplication',
+  'reinstate-review': 'adminx.action.returnToReview',
+});
 
-export const TAB_LABEL: Record<DoctorTab, string> = {
-  all: 'All',
-  pending: 'Pending verification',
-  active: 'Active',
-  suspended: 'Suspended',
-};
+export const TAB_LABEL = localizedLabels<DoctorTab>({
+  all: 'adminx.doctors.tab.all',
+  pending: 'adminx.doctors.tab.pending',
+  active: 'adminx.doctors.tab.active',
+  suspended: 'adminx.doctors.tab.suspended',
+});
 
-export const JOINED_RANGE_LABEL: Record<JoinedRangeKey, string> = {
-  any: 'Joined any time',
-  '30d': 'Joined in 30 days',
-  '90d': 'Joined in 90 days',
-  '365d': 'Joined in a year',
-};
+export const JOINED_RANGE_LABEL = localizedLabels<JoinedRangeKey>({
+  any: 'adminx.doctors.joined.any',
+  '30d': 'adminx.doctors.joined.30d',
+  '90d': 'adminx.doctors.joined.90d',
+  '365d': 'adminx.doctors.joined.365d',
+});
 
 /** Role templates offered on invite and on the administrative fields form. */
 export const ROLE_TEMPLATES: readonly string[] = [
@@ -515,22 +523,20 @@ export function formatDateTime(iso: string): string {
 
 /** `3 h ago` · `2 d ago` — last-active reads better as a distance. */
 export function formatSince(iso: string | null, now: number): string {
-  if (iso === null) return 'Never';
+  if (iso === null) return say('adminx.since.never');
   const at = new Date(iso).getTime();
   if (Number.isNaN(at)) return iso;
   const ms = Math.max(0, now - at);
   if (ms < 60 * 60_000) {
     const minutes = Math.max(1, Math.floor(ms / 60_000));
-    return `${String(minutes)} min ago`;
+    return say('adminx.since.minutes', { count: minutes });
   }
   const hours = Math.floor(ms / 3_600_000);
-  if (hours < 48) return `${String(hours)} h ago`;
-  return `${String(Math.floor(hours / 24))} d ago`;
+  if (hours < 48) return say('adminx.since.hours', { count: hours });
+  return say('adminx.since.days', { count: Math.floor(hours / 24) });
 }
 
 /** The queue hint under the doctors list — the verb agrees with the count ("1 doctor is"). */
 export function pendingSentence(count: number): string {
-  return count === 1
-    ? '1 doctor is waiting on a verification decision.'
-    : `${String(count)} doctors are waiting on a verification decision.`;
+  return say('adminx.doctors.pendingSentence', { count });
 }

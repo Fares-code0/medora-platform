@@ -1,6 +1,7 @@
 import { MessageSquarePlus } from 'lucide-react';
 
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n';
 import { formatDate, formatTime } from '@/utils/dates';
 
 import type { LabTest } from '../../model/types';
@@ -27,6 +28,7 @@ export interface LabAnnotationsSectionProps {
 }
 
 export function LabAnnotationsSection({ test, onAnnotate }: LabAnnotationsSectionProps) {
+  const t = useT();
   const analyteName = (resultId: string | null) =>
     resultId === null
       ? null
@@ -34,16 +36,16 @@ export function LabAnnotationsSection({ test, onAnnotate }: LabAnnotationsSectio
 
   return (
     <LabSectionCard
-      title="Notes"
+      title={t('labs.notes.title')}
       caption={
         test.annotations.length === 0
           ? undefined
-          : `${String(test.annotations.length)} note${test.annotations.length === 1 ? '' : 's'}`
+          : t('labs.notes.count', { count: test.annotations.length })
       }
       actions={
         onAnnotate === null ? undefined : (
           <Button variant="secondary" size="sm" leadingIcon={MessageSquarePlus} onClick={onAnnotate}>
-            Add note
+            {t('labs.action.addNote')}
           </Button>
         )
       }
@@ -52,11 +54,11 @@ export function LabAnnotationsSection({ test, onAnnotate }: LabAnnotationsSectio
         // Not "no notes": the service has nowhere to keep them, so an empty
         // list would claim an absence nobody checked.
         <p className="text-body-sm text-text-secondary">
-          Notes on results are not available from the laboratory service yet.
+          {t('labs.notes.unavailable')}
         </p>
       ) : test.annotations.length === 0 ? (
         <p className="text-body-sm text-text-secondary">
-          No notes on this result yet.
+          {t('labs.notes.empty')}
         </p>
       ) : (
         <ul className="flex flex-col divide-y divide-border">
@@ -69,7 +71,7 @@ export function LabAnnotationsSection({ test, onAnnotate }: LabAnnotationsSectio
                 </p>
                 <p className="text-caption text-text-tertiary">
                   {annotation.author} · {formatDate(annotation.createdAt)} {formatTime(annotation.createdAt)}
-                  {analyte === null ? '' : ` · about ${analyte}`}
+                  {analyte === null ? '' : ` · ${t('labs.notes.about', { analyte })}`}
                 </p>
                 {/*
                   * Secondary, not tertiary: this is the DX-10 honesty marker

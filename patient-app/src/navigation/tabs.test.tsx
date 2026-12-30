@@ -2,8 +2,10 @@ import { createRef } from 'react';
 
 import { NavigationContainer, type NavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { act, fireEvent, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor, within } from '@testing-library/react-native';
+import { PixelRatio, StyleSheet, type ViewProps } from 'react-native';
 
+import { env } from '@/configs/env';
 import type { AuthService, SignInResult } from '@/features/auth/model/types';
 import { SessionProvider } from '@/features/auth/SessionProvider';
 import { createTokenStorage } from '@/features/auth/storage';
@@ -219,6 +221,40 @@ describe('the floating tab bar (2026-12-11)', () => {
     expect(bar.props.style).toBeTruthy();
   });
 
+  it.each([
+    [1, 52],
+    [1.6, 58],
+  ])('is a compact, fully rounded pill at %sx text, with 44dp tabs', async (scale, height) => {
+    const fontScale = jest.spyOn(PixelRatio, 'getFontScale').mockReturnValue(scale);
+    try {
+      const view = renderTabs();
+      await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), {
+        timeout: 10_000,
+      });
+
+      const pill = within(view.getByTestId('floating-tab-bar')).UNSAFE_getByProps({
+        accessibilityRole: 'tablist',
+      });
+      const pillStyle = StyleSheet.flatten(pill.props.style);
+      expect(pillStyle.height).toBe(height);
+      const [background] = pill.findAll(
+        (node: { props: ViewProps }) =>
+          StyleSheet.flatten(node.props.style)?.borderRadius === height / 2,
+      );
+      expect(background).toBeDefined();
+
+      for (const name of ['Home', 'Discover', 'Appointments', 'Messages', 'Profile']) {
+        const tab = StyleSheet.flatten(view.getByTestId(`tab-${name}Tab`).props.style);
+        expect(tab.minHeight).toBeGreaterThanOrEqual(44);
+        expect(tab.minWidth).toBeGreaterThanOrEqual(44);
+      }
+      // The tabs fill the pill less its padding: that must clear the floor too.
+      expect(height - pillStyle.padding * 2).toBeGreaterThanOrEqual(44);
+    } finally {
+      fontScale.mockRestore();
+    }
+  });
+
   it('follows a programmatic navigation the same way (Home → "Find a doctor")', async () => {
     // The selected state is driven by the navigator's state alone, so a
     // tab reached from a Home quick action looks exactly like a tapped one.
@@ -254,6 +290,23 @@ describe('the floating assistant button (2026-12-11)', () => {
     if (testId !== 'home-screen') await openTab(view, label, testId);
 
     expect(view.getByTestId('assistant-fab').props.accessibilityLabel).toBe('Medora AI');
+  });
+
+  it('stays on the tabs with no AI provider, and says it is not available yet', async () => {
+    const assistant = jest.replaceProperty(env, 'assistantEnabled', false);
+    try {
+      const view = renderTabs();
+      await waitFor(() => expect(view.getByTestId('home-screen')).toBeTruthy(), {
+        timeout: 10_000,
+      });
+      expect(view.getByTestId('assistant-fab').props.accessibilityHint).toBe(
+        'Opens Medora AI, which is not available yet',
+      );
+      await openTab(view, 'Discover', 'discover-screen');
+      expect(view.getByTestId('assistant-fab')).toBeTruthy();
+    } finally {
+      assistant.restore();
+    }
   });
 
   it('opens the Medora AI chat directly, and is not shown on it', async () => {

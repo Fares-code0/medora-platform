@@ -3,8 +3,10 @@ import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { createKeyFactory } from '@/api/query-keys';
+import { followSignedUrl } from '@/api/signed-url';
 import { writeRefusal } from '@/api/write-refusal';
 import { useToast } from '@/app/providers';
+import { isolate, useT, type TranslateFn } from '@/i18n';
 
 import {
   DOCUMENT_SCAN_MESSAGE,
@@ -51,22 +53,22 @@ export interface PatientDocumentAccess {
 }
 
 /**
- * Hands the browser a signed URL. Cross-origin storage decides the
- * disposition, so `download` is a request rather than a guarantee — which
- * is correct: the file's own `Content-Disposition` is M25's to set, not
- * this component's to override.
+ * Whether this deployment can store and open files. A property of the
+ * deployment, not of the patient: one query for the session, shared by every
+ * surface that offers a stored file (this tab, a record's attachments).
  */
-function followUrl(url: string, filename: string, download: boolean): void {
-  const anchor = window.document.createElement('a');
-  anchor.href = url;
-  anchor.rel = 'noopener noreferrer';
-  if (download) anchor.download = filename;
-  else anchor.target = '_blank';
-  anchor.click();
+export function useDocumentStorage() {
+  return useQuery({
+    queryKey: STORAGE_KEY,
+    queryFn: () => patientDocumentsService.storageState(),
+    staleTime: Infinity,
+  });
 }
 
-function refusal(resolved: Exclude<ResolvedDocument, { kind: 'ready' }>): string {
-  return resolved.kind === 'unavailable' ? resolved.reason : DOCUMENT_SCAN_MESSAGE[resolved.kind];
+function refusal(t: TranslateFn, resolved: Exclude<ResolvedDocument, { kind: 'ready' }>): string {
+  return resolved.kind === 'unavailable'
+    ? resolved.reason
+    : t(DOCUMENT_SCAN_MESSAGE[resolved.kind]);
 }
 
 /**
@@ -75,18 +77,13 @@ function refusal(resolved: Exclude<ResolvedDocument, { kind: 'ready' }>): string
  * chart's Documents tab.
  */
 export function usePatientDocumentAccess(patientId: string): PatientDocumentAccess {
+  const t = useT();
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
 
-  // Whether storage exists is a property of the deployment, not of the
-  // patient — one query for the session, shared by every profile.
-  const storage = useQuery({
-    queryKey: STORAGE_KEY,
-    queryFn: () => patientDocumentsService.storageState(),
-    staleTime: Infinity,
-  });
+  const storage = useDocumentStorage();
 
   const open = useCallback(
     (document: PatientDocument, asDownload: boolean) => {
@@ -95,29 +92,29 @@ export function usePatientDocumentAccess(patientId: string): PatientDocumentAcce
         .resolve(patientId, document.id)
         .then((resolved) => {
           if (resolved.kind === 'ready') {
-            followUrl(resolved.url, document.name, asDownload);
+            followSignedUrl(resolved.url, document.name, asDownload);
             return;
           }
           // Never a success toast, and never a fabricated file: the only
           // thing this branch produces is the service's own words.
           toast({
             variant: 'error',
-            title: `${document.name} could not be opened`,
-            description: refusal(resolved),
+            title: t('patients.documents.openFailed', { name: isolate(document.name) }),
+            description: refusal(t, resolved),
           });
         })
         .catch(() => {
           toast({
             variant: 'error',
-            title: `${document.name} could not be opened`,
-            description: 'The document service did not answer. Nothing was downloaded.',
+            title: t('patients.documents.openFailed', { name: isolate(document.name) }),
+            description: t('patients.documents.openNoAnswer'),
           });
         })
         .finally(() => {
           setPendingId(null);
         });
     },
-    [patientId, toast],
+    [patientId, t, toast],
   );
 
   const view = useCallback(
@@ -147,9 +144,8 @@ export function usePatientDocumentAccess(patientId: string): PatientDocumentAcce
           });
           toast({
             variant: 'success',
-            title: `${input.file.name} uploaded`,
-            description:
-              'The file is on the patient record. It can be opened once the malware scan has cleared it.',
+            title: t('patients.documents.uploadDone', { name: isolate(input.file.name) }),
+            description: t('patients.documents.uploadDoneBody'),
           });
           return outcome.document;
         }
@@ -158,23 +154,22 @@ export function usePatientDocumentAccess(patientId: string): PatientDocumentAcce
         // says what happened and returns nothing.
         toast({
           variant: 'error',
-          title: `${input.file.name} was not uploaded`,
+          title: t('patients.documents.uploadFailed', { name: isolate(input.file.name) }),
           description: outcome.reason,
         });
         return null;
       } catch (error) {
         toast({
           variant: 'error',
-          title: `${input.file.name} was not uploaded`,
-          description:
-            writeRefusal(error) ?? 'The document service did not answer. Nothing was stored.',
+          title: t('patients.documents.uploadFailed', { name: isolate(input.file.name) }),
+          description: writeRefusal(error) ?? t('patients.documents.uploadNoAnswer'),
         });
         return null;
       } finally {
         setUploading(false);
       }
     },
-    [queryClient, toast],
+    [queryClient, t, toast],
   );
 
   return { storage: storage.data, pendingId, view, download, uploading, upload };

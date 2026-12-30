@@ -49,13 +49,24 @@ import {
  * than a failure — a patient with no account is an ordinary case
  * (ADR-030 links the two, it does not require the link).
  */
-export type Audience = 'patient' | 'doctor' | 'administrators' | 'reception';
+export type Audience = 'patient' | 'doctor' | 'administrators' | 'reception' | 'handover-desk';
 
 export interface NotificationRule {
   readonly category: NotificationCategory;
   readonly priority: NotificationPriority;
   readonly kind: NotificationKind;
   readonly audiences: readonly Audience[];
+  /**
+   * Delivered although the recipient switched its category off (owner
+   * decision 2026-12-28, #480). Only for a notice whose silence can harm a
+   * patient; each one is an owner decision, and `notification-rules.spec.ts`
+   * pins the list.
+   *
+   * Never on `lab_order.critical_released`: the patient would get it while the
+   * identical `lab_order.completed` stays silent, and so learn that a result
+   * is critical, which that pair exists to hide.
+   */
+  readonly safetyCritical?: true;
   readonly title: string;
   /** Why this rule exists, and where it is written down. */
   readonly source: string;
@@ -98,6 +109,7 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
     priority: CRITICAL,
     kind: ALERT,
     audiences: ['doctor'],
+    safetyCritical: true,
     title: 'Critical lab result released',
     source: 'API §8.7 (alert) + UX 2.9 (pinned until acted on)',
   },
@@ -278,6 +290,22 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
     audiences: ['patient', 'doctor'],
     title: 'Appointment cancelled by the clinic',
     source: 'API §5.10 — administrative action affecting both parties',
+  },
+
+  /**
+   * #449, owner decisions N1 and N4 (2026-12-28). `handover-desk` is the
+   * hospital's reception, or its Hospital Admin when no reception account can
+   * act. They learn that a handover was asked for and nothing else: the event
+   * never carries the doctor's written reason. The patient is not an audience;
+   * they hear of it from `appointment.reassigned`, once a doctor is assigned.
+   */
+  'appointment.handover_requested': {
+    category: APPOINTMENTS,
+    priority: NORMAL,
+    kind: UPDATE,
+    audiences: ['handover-desk'],
+    title: 'Handover requested',
+    source: 'Owner decisions N1 and N4, 2026-12-28 (#449)',
   },
 
   /**

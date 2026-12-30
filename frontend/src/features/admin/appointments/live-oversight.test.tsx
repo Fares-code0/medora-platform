@@ -265,7 +265,7 @@ describe('live appointment oversight', () => {
     expect(dialog).toHaveTextContent('The doctor is not notified');
     await user.click(within(dialog).getByRole('button', { name: 'Send reminder' }));
 
-    await waitFor(() => expect(toasts[0]?.title).toBe('Reminder sent for APT-10001'));
+    await waitFor(() => expect(toasts[0]?.title).toBe('Reminder recorded for APT-10001'));
     expect(requests.some((request) => request.path.endsWith('/nudge'))).toBe(true);
   });
 
@@ -309,9 +309,9 @@ describe('live appointment oversight', () => {
     await user.click(await screen.findByRole('button', { name: 'Actions for APT-10001' }, LOAD));
     await user.click(screen.getByRole('menuitem', { name: 'Reassign' }));
     const dialog = await screen.findByRole('dialog', undefined, LOAD);
-    expect(await within(dialog).findByText('Patient and new doctor notified')).toBeInTheDocument();
+    expect(await within(dialog).findByText('Notice to the patient and new doctor')).toBeInTheDocument();
     expect(
-      within(dialog).getByText('Sent once the change is confirmed. The previous doctor is not notified.'),
+      within(dialog).getByText('Queued once the change is confirmed. A patient without a Medora account gets nothing: contact them. The previous doctor is not notified.'),
     ).toBeInTheDocument();
     await user.click(await within(dialog).findByRole('radio', { name: /Dr. Salma Ibrahim/ }));
     await user.type(
@@ -327,7 +327,7 @@ describe('live appointment oversight', () => {
       }),
     );
     // Owner decision on #437: the previous doctor is not notified, and nobody is asked to tell them.
-    expect(toasts[0]?.description).toMatch(/The patient and the new doctor are notified\.$/);
+    expect(toasts[0]?.description).toMatch(/The patient gets one only with a Medora account: otherwise contact them\.$/);
     expect(document.body.textContent).not.toMatch(/doctors notified/i);
     await waitFor(() =>
       expect(
@@ -567,7 +567,7 @@ describe('one intervention per intent', () => {
 
     routes(book);
     answer(json(envelope(rowView())));
-    await waitFor(() => expect(toasts[0]?.title).toBe('Reminder sent for APT-10001'));
+    await waitFor(() => expect(toasts[0]?.title).toBe('Reminder recorded for APT-10001'));
   });
 });
 
@@ -603,13 +603,13 @@ describe('a bulk reminder that only partly went out', () => {
 
     const dialog = await remindBoth(user);
     expect(await within(dialog).findByText('Not every reminder was confirmed')).toBeInTheDocument();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Reminders sent: 1 of 2.');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Reminders recorded: 1 of 2.');
     expect(sent('APT-1')).toBe(1);
 
     const retry = await within(dialog).findByRole('button', { name: 'Send reminder' });
     await waitFor(() => expect(retry).not.toHaveAttribute('aria-busy'));
     pressTwice(retry);
-    await waitFor(() => expect(toasts[0]?.title).toBe('Reminder sent for APT-2'));
+    await waitFor(() => expect(toasts[0]?.title).toBe('Reminder recorded for APT-2'));
     expect([sent('APT-1'), sent('APT-2')]).toEqual([1, 2]);
   });
 
@@ -645,7 +645,7 @@ describe('a bulk reminder that only partly went out', () => {
       variant: 'info',
       title: 'No reminders are left to send',
       description:
-        'Reminders sent: 1 of 2. Already reminded less than 60 minutes ago, so not reminded again: 1.',
+        'Reminders recorded: 1 of 2. Already reminded less than 60 minutes ago, so not reminded again: 1.',
     });
     expect(screen.queryByRole('alert')).toBeNull();
   });

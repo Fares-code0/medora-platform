@@ -231,12 +231,20 @@ export class NotificationDispatchService {
     const targets = await this.resolve(event, rule);
     const now = new Date();
     const planned: PlannedWrite[] = [];
+    const timeZone = await this.recipients.quietHoursZone(targets[0]);
 
     for (const target of targets) {
       const prefs = await this.preferences(target.userId);
       planned.push({
         target,
-        channels: selectChannels({ prefs, category: rule.category, priority: rule.priority, now }),
+        channels: selectChannels({
+          prefs,
+          category: rule.category,
+          priority: rule.priority,
+          safetyCritical: rule.safetyCritical === true,
+          now,
+          timeZone,
+        }),
       });
     }
 
@@ -445,6 +453,23 @@ export class NotificationDispatchService {
         }
       }
       return allowed;
+    }
+
+    // #449: whoever can assign another doctor. The answer to the doctor uses
+    // the same rule: `AppointmentRepository.handoverDeskOf`.
+    if (audience === 'handover-desk') {
+      if (appointmentPublicId === null) return [];
+      const reception: string[] = [];
+      for (const userId of await this.recipients.receptionCandidatesFor(appointmentPublicId)) {
+        if (await this.permissions.can({ userId, roleCode: 'reception' }, 'appointments.reassign')) {
+          reception.push(userId);
+        }
+      }
+      const desk =
+        reception.length > 0
+          ? reception
+          : await this.recipients.hospitalAdministratorsFor(appointmentPublicId);
+      return desk.map((userId) => ({ userId, ...base }));
     }
 
     // An event about a medical record (`medical_record.issue_reported`)
