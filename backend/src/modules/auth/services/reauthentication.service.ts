@@ -81,7 +81,17 @@ export class ReauthenticationService implements OnModuleInit {
     this.port?.bind(this);
   }
 
-  async verify(principal: AuthenticatedUser, password: string): Promise<void> {
+  /**
+   * `secondFactorFollows`: the caller checks a second factor next, so a right
+   * password is only half the proof and the counter is left for the caller to
+   * clear once both are accepted — the rule `LoginService.login` applies to a
+   * two-factor account (AUTH-07).
+   */
+  async verify(
+    principal: AuthenticatedUser,
+    password: string,
+    options: { readonly secondFactorFollows?: boolean } = {},
+  ): Promise<void> {
     const user = await this.identity.findById(principal.id);
     if (user?.credentials == null) throw AppException.notFound('Account not found');
 
@@ -104,7 +114,7 @@ export class ReauthenticationService implements OnModuleInit {
       throw AppException.unauthorized('invalid_credentials', 'Password is not correct');
     }
 
-    await this.lockout.clear(user.id);
+    if (options.secondFactorFollows !== true) await this.lockout.clear(user.id);
     // The password is what reopens a session locked for inactivity.
     await this.sessions.resume(principal.sessionId, principal.id);
 

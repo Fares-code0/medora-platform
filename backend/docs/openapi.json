@@ -1827,6 +1827,22 @@
         ],
         "type": "object"
       },
+      "ConversationParticipantView": {
+        "additionalProperties": false,
+        "properties": {
+          "self": {
+            "type": "boolean"
+          },
+          "userId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "self",
+          "userId"
+        ],
+        "type": "object"
+      },
       "ConversationView": {
         "additionalProperties": false,
         "properties": {
@@ -1860,6 +1876,9 @@
               "id": {
                 "type": "string"
               },
+              "mine": {
+                "type": "boolean"
+              },
               "sentAt": {
                 "type": "string"
               }
@@ -1868,6 +1887,7 @@
               "authorId",
               "body",
               "id",
+              "mine",
               "sentAt"
             ],
             "type": [
@@ -1881,6 +1901,12 @@
           "participantIds": {
             "items": {
               "type": "string"
+            },
+            "type": "array"
+          },
+          "participants": {
+            "items": {
+              "$ref": "#/components/schemas/ConversationParticipantView"
             },
             "type": "array"
           },
@@ -1918,6 +1944,7 @@
           "lastMessage",
           "muted",
           "participantIds",
+          "participants",
           "patientId",
           "pinned",
           "readOnly",
@@ -5144,6 +5171,9 @@
           "kind": {
             "type": "string"
           },
+          "mine": {
+            "type": "boolean"
+          },
           "sentAt": {
             "type": "string"
           },
@@ -5159,6 +5189,7 @@
           "editedAt",
           "id",
           "kind",
+          "mine",
           "sentAt",
           "status"
         ],
@@ -9725,6 +9756,9 @@
           "id": {
             "type": "string"
           },
+          "mine": {
+            "type": "boolean"
+          },
           "signed": {
             "type": "boolean"
           },
@@ -9744,6 +9778,7 @@
           "authoredAt",
           "body",
           "id",
+          "mine",
           "signed",
           "signedAt",
           "title"
@@ -10329,6 +10364,9 @@
           "messageId": {
             "type": "string"
           },
+          "mine": {
+            "type": "boolean"
+          },
           "sentAt": {
             "type": "string"
           },
@@ -10344,6 +10382,7 @@
           "body",
           "conversationId",
           "messageId",
+          "mine",
           "sentAt",
           "topic"
         ],
@@ -14137,7 +14176,7 @@
                     "default": null
                   },
                   "name": {
-                    "maxLength": 120,
+                    "maxLength": 80,
                     "minLength": 1,
                     "type": "string"
                   },
@@ -14319,7 +14358,7 @@
                     ]
                   },
                   "name": {
-                    "maxLength": 120,
+                    "maxLength": 80,
                     "minLength": 1,
                     "type": "string"
                   },
@@ -31230,7 +31269,10 @@
                   },
                   "specimen": {
                     "properties": {
-                      "collectedAt": {},
+                      "collectedAt": {
+                        "description": "An ISO 8601 date or date-time",
+                        "type": "string"
+                      },
                       "collectedBy": {
                         "maxLength": 120,
                         "minLength": 1,
@@ -31256,7 +31298,10 @@
                         "minLength": 1,
                         "type": "string"
                       },
-                      "receivedAt": {},
+                      "receivedAt": {
+                        "description": "An ISO 8601 date or date-time",
+                        "type": "string"
+                      },
                       "type": {
                         "enum": [
                           "Serum",
@@ -37466,7 +37511,10 @@
                     "maxItems": 20,
                     "type": "array"
                   },
-                  "followUpDate": {},
+                  "followUpDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  },
                   "historyOfPresentIllness": {
                     "maxLength": 20000,
                     "minLength": 1,
@@ -37543,7 +37591,10 @@
                     "maxItems": 50,
                     "type": "array"
                   },
-                  "visitDate": {},
+                  "visitDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  },
                   "visitType": {
                     "maxLength": 40,
                     "minLength": 1,
@@ -37773,7 +37824,10 @@
                   },
                   "followUpDate": {
                     "anyOf": [
-                      {},
+                      {
+                        "description": "An ISO 8601 date or date-time",
+                        "type": "string"
+                      },
                       {
                         "type": "null"
                       }
@@ -37854,7 +37908,10 @@
                     "maxItems": 50,
                     "type": "array"
                   },
-                  "visitDate": {},
+                  "visitDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  },
                   "visitType": {
                     "maxLength": 40,
                     "minLength": 1,
@@ -46095,7 +46152,10 @@
                     "minimum": 0,
                     "type": "integer"
                   },
-                  "startDate": {},
+                  "startDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  },
                   "strength": {
                     "maxLength": 30,
                     "minLength": 1,
@@ -46605,7 +46665,10 @@
                     "minimum": 0,
                     "type": "integer"
                   },
-                  "startDate": {}
+                  "startDate": {
+                    "description": "An ISO 8601 date or date-time",
+                    "type": "string"
+                  }
                 },
                 "type": "object"
               }

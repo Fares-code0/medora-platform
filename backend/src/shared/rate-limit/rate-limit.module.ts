@@ -7,7 +7,7 @@ import { MetricsKernelModule, RateLimitMetrics } from '../metrics';
 import { MemoryRateLimiter } from './memory-rate-limiter';
 import { rateLimitBootNotices } from './rate-limit-boot';
 import { RateLimitGuard, fallbackMax } from './rate-limit.guard';
-import { RATE_LIMITER, type RateLimiter } from './rate-limit.types';
+import { RATE_LIMITER, TWO_FACTOR_REENROLL_LIMIT, type RateLimiter } from './rate-limit.types';
 import { RedisRateLimiter } from './redis-rate-limiter';
 import { ResilientRateLimiter } from './resilient-rate-limiter';
 
@@ -54,6 +54,7 @@ import { ResilientRateLimiter } from './resilient-rate-limiter';
                 config.env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX,
                 maxInstances,
               ),
+              two_factor_reenroll: fallbackMax(TWO_FACTOR_REENROLL_LIMIT.max, maxInstances),
             },
           },
         );
@@ -83,16 +84,16 @@ export class RateLimitKernelModule implements OnModuleInit {
     const { env } = this.config;
     if (mode === 'refuse') {
       this.logger.log(
-        'RATE_LIMIT_PROTECTED_FALLBACK=refuse: while Redis is down the protected buckets (patient_booking_create, patient_booking_cancel, patient_reschedule_request, patient_reschedule_withdraw, account_link, patient_ai_thread, patient_directory_search) answer 503 rate_limit_unavailable.',
+        'RATE_LIMIT_PROTECTED_FALLBACK=refuse: while Redis is down the protected buckets (patient_booking_create, patient_booking_cancel, patient_reschedule_request, patient_reschedule_withdraw, account_link, patient_ai_thread, patient_directory_search, two_factor_reenroll) answer 503 rate_limit_unavailable.',
       );
     } else {
       this.logger.log(
-        `Protected-bucket fallback while Redis is down: RATE_LIMIT_MAX_INSTANCES=${String(maxInstances)}, mode=partition, per-instance budget patient_booking_create=${String(fallbackMax(env.RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_BOOKING_CREATE_WINDOW_SECONDS)}s, patient_booking_cancel=${String(fallbackMax(env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_WINDOW_SECONDS)}s, patient_reschedule_request=${String(fallbackMax(env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_WINDOW_SECONDS)}s, patient_reschedule_withdraw=${String(fallbackMax(env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_WINDOW_SECONDS)}s, account_link=${String(fallbackMax(env.RATE_LIMIT_ACCOUNT_LINK_MAX, maxInstances))}/${String(env.RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS)}s, patient_ai_thread=${String(fallbackMax(env.RATE_LIMIT_PATIENT_AI_THREAD_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS)}s, patient_directory_search=${String(fallbackMax(env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS)}s.`,
+        `Protected-bucket fallback while Redis is down: RATE_LIMIT_MAX_INSTANCES=${String(maxInstances)}, mode=partition, per-instance budget patient_booking_create=${String(fallbackMax(env.RATE_LIMIT_PATIENT_BOOKING_CREATE_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_BOOKING_CREATE_WINDOW_SECONDS)}s, patient_booking_cancel=${String(fallbackMax(env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_BOOKING_CANCEL_WINDOW_SECONDS)}s, patient_reschedule_request=${String(fallbackMax(env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_RESCHEDULE_REQUEST_WINDOW_SECONDS)}s, patient_reschedule_withdraw=${String(fallbackMax(env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_RESCHEDULE_WITHDRAW_WINDOW_SECONDS)}s, account_link=${String(fallbackMax(env.RATE_LIMIT_ACCOUNT_LINK_MAX, maxInstances))}/${String(env.RATE_LIMIT_ACCOUNT_LINK_WINDOW_SECONDS)}s, patient_ai_thread=${String(fallbackMax(env.RATE_LIMIT_PATIENT_AI_THREAD_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_AI_THREAD_WINDOW_SECONDS)}s, patient_directory_search=${String(fallbackMax(env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX, maxInstances))}/${String(env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS)}s, two_factor_reenroll=${String(fallbackMax(TWO_FACTOR_REENROLL_LIMIT.max, maxInstances))}/${String(TWO_FACTOR_REENROLL_LIMIT.windowSeconds)}s.`,
       );
     }
     if (env.APP_ENV === 'production' && maxInstances === 1 && !explicit && mode === 'partition') {
       this.logger.warn(
-        'RATE_LIMIT_MAX_INSTANCES is not set: the Redis-outage fallback limits for the four patient booking buckets, account_link, patient_ai_thread and patient_directory_search are per instance, so N running instances allow up to N x the limit. The global bound holds only if RATE_LIMIT_MAX_INSTANCES is an upper bound on the processes that can serve one user within a window, including rolling-deploy surge and restarts.',
+        'RATE_LIMIT_MAX_INSTANCES is not set: the Redis-outage fallback limits for the four patient booking buckets, account_link, patient_ai_thread, patient_directory_search and two_factor_reenroll are per instance, so N running instances allow up to N x the limit. The global bound holds only if RATE_LIMIT_MAX_INSTANCES is an upper bound on the processes that can serve one user within a window, including rolling-deploy surge and restarts.',
       );
     }
   }

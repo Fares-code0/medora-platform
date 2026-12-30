@@ -58,21 +58,6 @@ export class AllExceptionsFilter implements ExceptionFilter {
     const correlationId = getCorrelationId(request);
 
     const status = resolveStatus(exception);
-    const body = this.buildBody(exception, status, correlationId);
-
-    if (exception instanceof AppException && exception.retryAfterSeconds !== undefined) {
-      response.setHeader('Retry-After', String(exception.retryAfterSeconds));
-    } else if (status === HttpStatus.TOO_MANY_REQUESTS) {
-      // The contract requires the header on every 429 (API §0.3); a
-      // rate limiter that omits it leaves the client guessing.
-      response.setHeader('Retry-After', '60');
-    }
-
-    if (exception instanceof AppException && exception.currentEtag !== undefined) {
-      response.setHeader('ETag', exception.currentEtag);
-    }
-
-    response.setHeader(CORRELATION_ID_HEADER, correlationId);
 
     // 5xx is the only class where the cause is ours to investigate, so
     // it is the only class we log at error level with a stack.
@@ -88,6 +73,31 @@ export class AllExceptionsFilter implements ExceptionFilter {
         'Unhandled exception',
       );
     }
+
+    // The response had already started (a streamed answer that failed part
+    // way): its status and headers are sent, and setting one now would throw
+    // inside this filter. Nothing can be added, so the response is ended.
+    if (response.headersSent) {
+      if (response.writable) response.end();
+      else response.destroy();
+      return;
+    }
+
+    const body = this.buildBody(exception, status, correlationId);
+
+    if (exception instanceof AppException && exception.retryAfterSeconds !== undefined) {
+      response.setHeader('Retry-After', String(exception.retryAfterSeconds));
+    } else if (status === HttpStatus.TOO_MANY_REQUESTS) {
+      // The contract requires the header on every 429 (API §0.3); a
+      // rate limiter that omits it leaves the client guessing.
+      response.setHeader('Retry-After', '60');
+    }
+
+    if (exception instanceof AppException && exception.currentEtag !== undefined) {
+      response.setHeader('ETag', exception.currentEtag);
+    }
+
+    response.setHeader(CORRELATION_ID_HEADER, correlationId);
 
     response.status(status).json(body);
   }

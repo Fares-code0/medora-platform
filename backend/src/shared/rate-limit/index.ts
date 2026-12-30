@@ -15,6 +15,7 @@ export {
   PRINCIPAL_KEYED_BUCKETS,
   PROTECTED_BUCKETS,
   RATE_LIMITER,
+  TWO_FACTOR_REENROLL_LIMIT,
   type CounterStore,
   type RateLimitBucket,
   type RateLimitHit,

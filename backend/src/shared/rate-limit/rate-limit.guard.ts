@@ -21,6 +21,7 @@ import {
   RATE_LIMITER,
   type RateLimitBucket,
   type RateLimiter,
+  TWO_FACTOR_REENROLL_LIMIT,
 } from './rate-limit.types';
 
 /** The limit one bucket enforces: `RATE_LIMIT_<BUCKET>_*`, `auth` numbers for the older buckets. */
@@ -78,6 +79,8 @@ function limitFor(
         max: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_MAX,
         windowSeconds: env.RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_WINDOW_SECONDS,
       };
+    case 'two_factor_reenroll':
+      return { enabled: env.RATE_LIMIT_ENABLED, ...TWO_FACTOR_REENROLL_LIMIT };
     default:
       return config.rateLimit;
   }
@@ -159,7 +162,7 @@ export const rateLimitUnavailable = (): AppException =>
  *
  * Only when neither store can count (`source: 'unavailable'`) does the
  * bucket's policy apply:
- * - `PROTECTED_BUCKETS` (the four patient booking buckets, `account_link`, `patient_ai_thread`, `patient_directory_search`) answer 503
+ * - `PROTECTED_BUCKETS` (the four patient booking buckets, `account_link`, `patient_ai_thread`, `patient_directory_search`, `two_factor_reenroll`) answer 503
  *   `rate_limit_unavailable` + `Retry-After`. Never unlimited.
  * - the address-keyed buckets (`auth`, `patient_ai`) let the request through
  *   — the single remaining fail-open, kept so a total counter failure cannot
@@ -246,7 +249,8 @@ export class RateLimitGuard extends BucketRateLimitGuard {
  * The per-user buckets (#78). Registered in `AuthModule` after the access
  * token and authorization guards, so the principal exists and a request
  * refused on authentication or authorization is not charged to the user's
- * allowance. The four patient booking buckets, `account_link` and `patient_ai_thread` are protected (no counter
+ * allowance. The four patient booking buckets, `account_link`, `patient_ai_thread`,
+ * `patient_directory_search` and `two_factor_reenroll` are protected (no counter
  * means 503); `ai_doctor` is not (no counter lets the request through).
  */
 @Injectable()

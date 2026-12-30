@@ -387,10 +387,15 @@ export class RolesService {
     const row = await this.roles.overridesFor(publicId);
     if (row === null) throw AppException.notFound('User not found');
 
+    // A list is a set of codes: one named twice is stored once, where the
+    // table's primary key would otherwise refuse the whole write.
+    const granted = [...new Set(input.granted)];
+    const revoked = [...new Set(input.revoked)];
+
     await this.roles.replaceOverrides({
       userId: row.userId,
-      granted: input.granted,
-      revoked: input.revoked,
+      granted,
+      revoked,
       actorId: actor.id,
     });
 
@@ -405,8 +410,8 @@ export class RolesService {
       entityType: 'user',
       entityId: publicId,
       metadata: {
-        granted: input.granted.join(' '),
-        revoked: input.revoked.join(' '),
+        granted: granted.join(' '),
+        revoked: revoked.join(' '),
         beforeGranted: row.granted.join(' '),
         beforeRevoked: row.revoked.join(' '),
       },
@@ -425,8 +430,8 @@ export class RolesService {
       userId: publicId,
       role: row.role,
       fromRole: [...fromRole],
-      granted: input.granted,
-      revoked: input.revoked,
+      granted,
+      revoked,
       effective: await this.effectiveFor(row.userId, row.role),
     };
   }

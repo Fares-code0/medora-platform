@@ -1826,6 +1826,22 @@
       ],
       "type": "object"
     },
+    "ConversationParticipantView": {
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "boolean"
+        },
+        "userId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "self",
+        "userId"
+      ],
+      "type": "object"
+    },
     "ConversationView": {
       "additionalProperties": false,
       "properties": {
@@ -1859,6 +1875,9 @@
             "id": {
               "type": "string"
             },
+            "mine": {
+              "type": "boolean"
+            },
             "sentAt": {
               "type": "string"
             }
@@ -1867,6 +1886,7 @@
             "authorId",
             "body",
             "id",
+            "mine",
             "sentAt"
           ],
           "type": [
@@ -1880,6 +1900,12 @@
         "participantIds": {
           "items": {
             "type": "string"
+          },
+          "type": "array"
+        },
+        "participants": {
+          "items": {
+            "$ref": "#/components/schemas/ConversationParticipantView"
           },
           "type": "array"
         },
@@ -1917,6 +1943,7 @@
         "lastMessage",
         "muted",
         "participantIds",
+        "participants",
         "patientId",
         "pinned",
         "readOnly",
@@ -5084,6 +5111,9 @@
         "kind": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "sentAt": {
           "type": "string"
         },
@@ -5099,6 +5129,7 @@
         "editedAt",
         "id",
         "kind",
+        "mine",
         "sentAt",
         "status"
       ],
@@ -9665,6 +9696,9 @@
         "id": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "signed": {
           "type": "boolean"
         },
@@ -9684,6 +9718,7 @@
         "authoredAt",
         "body",
         "id",
+        "mine",
         "signed",
         "signedAt",
         "title"
@@ -10269,6 +10304,9 @@
         "messageId": {
           "type": "string"
         },
+        "mine": {
+          "type": "boolean"
+        },
         "sentAt": {
           "type": "string"
         },
@@ -10284,6 +10322,7 @@
         "body",
         "conversationId",
         "messageId",
+        "mine",
         "sentAt",
         "topic"
       ],

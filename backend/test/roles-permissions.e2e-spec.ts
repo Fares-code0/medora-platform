@@ -776,6 +776,26 @@ describe('/users/{id}/permissions (§15.5)', () => {
     ).resolves.toBeGreaterThan(0);
   });
 
+  it('stores a capability named twice in one list once', async () => {
+    const token = await adminToken('repeated');
+    const subject = await seedAccount('repeatedsubject');
+    const publicId = (
+      await harness.prisma.user.findUniqueOrThrow({
+        where: { email: subject },
+        select: { publicId: true },
+      })
+    ).publicId;
+
+    const response = await request(harness.server)
+      .put(`/api/v1/users/${publicId}/permissions`)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ granted: ['logs.view', 'logs.view'], revoked: ['ai.use', 'ai.use'] });
+
+    expect(response.status).toBe(200);
+    expect(dataOf<UserPermissionsView>(response).granted).toEqual(['logs.view']);
+    expect(dataOf<UserPermissionsView>(response).revoked).toEqual(['ai.use']);
+  });
+
   it('rejects a body that both grants and revokes a capability', async () => {
     const token = await adminToken('contradiction');
     const subject = await seedAccount('confused');

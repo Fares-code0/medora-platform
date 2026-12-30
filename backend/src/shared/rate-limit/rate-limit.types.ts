@@ -27,6 +27,10 @@ export const RATE_LIMITER = Symbol('RATE_LIMITER');
  * directory or its export, per account
  * (RATE_LIMIT_PATIENT_DIRECTORY_SEARCH_*). Protected. A doctor's own list and
  * a request without a term are not counted (`isCounted` in the guard).
+ *
+ * `two_factor_reenroll`: `POST /me/2fa/reenroll`, per account
+ * (`TWO_FACTOR_REENROLL_LIMIT`). Protected. A bound on the route itself,
+ * independent of the account's guess budget.
  */
 export type RateLimitBucket =
   | 'auth'
@@ -38,7 +42,15 @@ export type RateLimitBucket =
   | 'account_link'
   | 'ai_doctor'
   | 'patient_ai_thread'
-  | 'patient_directory_search';
+  | 'patient_directory_search'
+  | 'two_factor_reenroll';
+
+/**
+ * Five requests in fifteen minutes: the sign-in lockout's own defaults
+ * (`SECURITY_LOGIN_ATTEMPT_LIMIT`, `SECURITY_LOCKOUT_MINUTES`). Fixed rather
+ * than configured; the values are pending Security confirmation.
+ */
+export const TWO_FACTOR_REENROLL_LIMIT = { max: 5, windowSeconds: 15 * 60 } as const;
 
 /** The four per-account patient booking buckets, one per route (#78). */
 export const PATIENT_BOOKING_BUCKETS = [
@@ -73,13 +85,15 @@ export const PRINCIPAL_KEYED_BUCKETS: readonly RateLimitBucket[] = [
   'ai_doctor',
   'patient_ai_thread',
   'patient_directory_search',
+  'two_factor_reenroll',
 ];
 
 /**
  * Buckets that are never allowed to run unlimited (owner decision D2). A
  * protected bucket guards a per-user write path (booking tables, the desk's
- * account-link route): when no counter at all can be consulted — Redis down
- * *and* the in-memory fallback unable to enforce — the request is refused
+ * account-link route) or a per-user guess (`two_factor_reenroll`): when no
+ * counter at all can be consulted — Redis down *and* the in-memory fallback
+ * unable to enforce — the request is refused
  * 503 `rate_limit_unavailable`, not let through. Every other bucket (the
  * address-keyed `auth` routes, `patient_ai`) fails open on a *total* outage
  * only, so sign-in stays available (see `rate-limit.guard.ts`).
@@ -89,6 +103,7 @@ export const PROTECTED_BUCKETS: readonly RateLimitBucket[] = [
   'account_link',
   'patient_ai_thread',
   'patient_directory_search',
+  'two_factor_reenroll',
 ];
 
 export interface RateLimitHit {

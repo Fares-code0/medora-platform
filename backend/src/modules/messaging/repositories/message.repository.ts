@@ -280,6 +280,17 @@ export class MessageRepository {
    * `read` so the sender's ✓✓ is true. A `read` status is only ever set
    * on messages the reader did not write — marking your own message read
    * would show a receipt nobody gave.
+   *
+   * The reader's own participant row is locked first. `send` increments the
+   * badge on that row in the transaction that inserts the message, so a send
+   * is either committed and counted below, or its increment waits for this
+   * commit; counting without the lock lost the badge of a message sent in
+   * between. No deadlock with `send`: the only rows both take are
+   * participant rows, and this takes one of them, before anything else.
+   *
+   * Receipts can arrive out of order. One older than the last recorded read
+   * changes nothing: the later read already covered it, and applying it
+   * would raise the badge again and move `last_read_at` back.
    */
   async markRead(input: {
     readonly conversationId: string;
@@ -287,6 +298,14 @@ export class MessageRepository {
     readonly upTo: Date;
   }): Promise<{ readonly receipted: number }> {
     const result = await this.prisma.$transaction(async (tx) => {
+      const [reader] = await tx.$queryRaw<{ lastReadAt: Date | null }[]>`
+        SELECT last_read_at AS "lastReadAt"
+          FROM conversation_participants
+         WHERE conversation_id = ${input.conversationId}::uuid AND user_id = ${input.userId}::uuid
+           FOR UPDATE`;
+      const lastReadAt = reader?.lastReadAt ?? null;
+      if (lastReadAt !== null && input.upTo < lastReadAt) return { receipted: 0 };
+
       const receipted = await tx.message.updateMany({
         where: {
           conversationId: input.conversationId,

@@ -199,4 +199,16 @@ export class OtpChallengeService {
     });
     return claimed.count === 1;
   }
+
+  /**
+   * Ends every open challenge of an account whose password has just been
+   * replaced: each was started with the old one, and completing it would
+   * open a session the new password never authorised.
+   */
+  async consumeAllFor(userId: string, tx: Prisma.TransactionClient): Promise<void> {
+    await tx.otpCode.updateMany({
+      where: { userId, consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+  }
 }

@@ -255,7 +255,10 @@ export class TwoFactorService {
    *    the account revokes this session.
    * 2. A code from the **current** authenticator. A wrong one spends from
    *    that same budget, so holding a session and the password does not
-   *    buy an unbounded search of six-digit codes.
+   *    buy an unbounded search of six-digit codes. The guess is reserved
+   *    before the code is checked, as at sign-in, and the counter is cleared
+   *    only once the password and the code are both accepted. The route
+   *    also has its own per-account rate limit (`two_factor_reenroll`).
    * 3. A new secret, returned for the user to add to their authenticator.
    *
    * Nothing is stored. The old factor and the existing recovery codes stay
@@ -280,17 +283,16 @@ export class TwoFactorService {
       throw AppException.conflict('Two-factor authentication is not enabled. Use setup instead.');
     }
 
-    await this.reauthentication.verify(user, password);
+    await this.reauthentication.verify(user, password, { secondFactorFollows: true });
+
+    const reservedOut = await this.lockout.reserveSecondFactorAttempt(user.id);
+    if (reservedOut > 0) await this.refuseCurrentFactor(user, reservedOut);
 
     const current = await this.secretFor(user.id);
     if (current === null || !this.totp.verify(current, code)) {
-      const locked = await this.lockout.recordFailure(user.id);
-      if (locked > 0) {
-        await this.sessions.revoke(user.sessionId);
-        throw AppException.rateLimited(locked, 'Too many failed attempts');
-      }
-      throw AppException.unauthorized('otp_invalid', 'That code is not valid');
+      await this.refuseCurrentFactor(user, await this.lockout.lockedForSeconds(user.id));
     }
+    await this.lockout.clear(user.id);
 
     const enrolment = this.totp.enrol(account.email);
     const claims: ReenrollmentClaims = {
@@ -406,6 +408,27 @@ export class TwoFactorService {
     } catch {
       return null;
     }
+  }
+
+  /**
+   * A refused code from the current factor. Always throws: 429 and the end of
+   * this session once the account is locked, 401 below the limit — the lock
+   * screen's outcomes, audited under its action.
+   */
+  private async refuseCurrentFactor(user: AuthenticatedUser, lockedFor: number): Promise<never> {
+    await this.audit.record({
+      action: 'auth.reauthenticate_failed',
+      actor: { userId: user.id, role: user.role, sessionId: user.sessionId },
+      entityType: 'user',
+      entityId: user.publicId,
+      metadata: { reason: lockedFor > 0 ? 'locked' : 'otp_invalid' },
+    });
+
+    if (lockedFor > 0) {
+      await this.sessions.revoke(user.sessionId);
+      throw AppException.rateLimited(lockedFor, 'Too many failed attempts');
+    }
+    throw AppException.unauthorized('otp_invalid', 'That code is not valid');
   }
 
   /** A base64 envelope from a re-enrollment token, decrypted, or `null`. */
