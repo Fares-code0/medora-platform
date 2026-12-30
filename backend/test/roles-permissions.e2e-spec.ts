@@ -606,6 +606,40 @@ describe('POST /roles (§15.4)', () => {
     expect(response.status).toBe(409);
   });
 
+  it.each(['system', 'SYSTEM', '  System '])('answers 422 for the reserved code "%s"', async (code) => {
+    const token = await adminToken('reserved');
+
+    const response = await request(harness.server)
+      .post(ROLES)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ code, label: 'System', baseRole: 'reception', hospitalId });
+
+    expect(response.status, JSON.stringify(response.body)).toBe(422);
+    expect(errorBody(response).fieldErrors?.['code']).toEqual(['This code is reserved; choose another']);
+    expect(await harness.prisma.role.count({ where: { code: 'system', hospitalId } })).toBe(0);
+  });
+
+  it('reserves exactly that code, and still lists a role that already has it', async () => {
+    const token = await adminToken('nearly');
+    const code = `system-${Date.now().toString(36)}`;
+    const created = await request(harness.server)
+      .post(ROLES)
+      .set('Authorization', `Bearer ${token}`)
+      .send({ code, label: 'Systems Clerk', baseRole: 'reception', hospitalId });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+
+    // Written straight to the database, as one created before the rule.
+    await harness.prisma.role.create({
+      data: { code: 'system', label: 'Older Role', isSystem: false, hospitalId },
+    });
+    const listed = await request(harness.server).get(ROLES).set('Authorization', `Bearer ${token}`);
+    expect(listed.status).toBe(200);
+    expect(dataOf<RoleView[]>(listed).map((role) => role.code)).toEqual(
+      expect.arrayContaining(['system', code]),
+    );
+    await harness.prisma.role.delete({ where: { code: 'system' } });
+  });
+
   it('answers 422 for an unknown base role', async () => {
     const token = await adminToken('nobase');
 
