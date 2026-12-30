@@ -151,8 +151,26 @@ The app carries a forced-upgrade gate. The floor arrives as an
 **there is no version endpoint, and none exists to invent** — and the gate sits
 above the auth stack, so a withdrawn build cannot sign anyone in.
 
-To stop a build: **have the backend send `X-Minimum-App-Version` set above the
-bad build's version.** No app update, no store review.
+To stop a build, **set `PATIENT_APP_MINIMUM_VERSION` on the API to a version
+above the bad build's**, and restart the API. No new image, no app update, no
+store review.
+
+1. Read the bad build's version: `expo.version` in the `app.json` it was built
+   from. The minimum itself is still allowed, so stopping `0.2.0` needs `0.2.1`
+   or higher.
+2. **Have a fixed build ready to install first, at or above that minimum.** Every
+   build below it stops working, and one set above every existing build stops
+   them all.
+3. Set the variable as `major.minor.patch` (e.g. `0.2.1`) and restart every API
+   instance. An unreadable value stops the API at boot and names the variable;
+   empty means no minimum.
+4. Check it: `curl -sI -X GET -H 'X-Client-Type: mobile' <API>/api/v1/health`
+   shows `X-Minimum-App-Version: 0.2.1`. Without the `X-Client-Type` header it is
+   absent, because web clients do not receive it.
+
+A running app blocks on its next API response. To lift the block, lower the
+value and restart; an app already blocked must be fully closed and
+reopened. Lower it rather than emptying it, so apps read an explicit new value.
 
 Four properties to know before using it:
 
@@ -165,10 +183,9 @@ Four properties to know before using it:
   letting it authenticate first is letting it do that thing.
 - **Emergency is not behind it.** Verify this on the day; it is the property
   that matters most and the one a refactor could quietly break.
-- **⛔ It is inert today.** The backend does not send the header — that is RM
-  **M41.2**, untouched. The client half is built and tested; **the lever has no
-  handle until the server grows one.** Until then §4.2 is the first real lever,
-  and that is the single most important sentence in this document.
+- **It works only where the API sends it (#500).** An API image from before that
+  change ignores the variable. **Not yet tried on a hosted API with a real
+  build** (needs #492); do that check before relying on it.
 
 ### 4.2 Withdraw the build from the stores
 
@@ -222,7 +239,7 @@ the early stages small and slow rather than a reason to skip them.
 
 | Decision | Who |
 |---|---|
-| Raise the minimum version (§4.1) | Whoever operates the backend — it is a header, not a deploy |
+| Raise the minimum version (§4.1) | Whoever operates the backend — it is a setting and a restart, not a new image |
 | Withdraw from the stores (§4.2) | Whoever holds the store accounts |
 | Ship a fix (§4.3) | Engineering |
 | Clinical or legal defect → stop now | Named in W-10, which is ⬜ |
@@ -236,7 +253,7 @@ Each of these is a checklist row, not an oversight:
 | Gap | Row | Consequence for a release |
 |---|---|---|
 | No signing or provisioning | **W-03** | Nothing can be submitted at all |
-| The forced-upgrade header is not sent | W-06 / RM M41.2 | §4.1 is inert; §4.2 is the first working lever |
+| The forced-upgrade block is untried on a hosted API | #492 / #500 | §4.1 is tested in the repository only; try it with a real build first |
 | No crash reporting | **W-04** | A crash in production is invisible until someone reports it |
 | No analytics | W-05 | Adoption and drop-off are unmeasurable |
 | No performance budget | **W-08** | "Is this build slower?" has no baseline to answer against |

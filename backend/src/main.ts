@@ -11,6 +11,7 @@ import { AppModule } from './app.module';
 import { applyBodyLimits } from './common/http/body-limits';
 import { applyCachePolicy } from './common/http/cache-policy';
 import { applyCompression } from './common/http/compression';
+import { applyMinimumAppVersion } from './common/http/minimum-app-version';
 import { applyCors, applySecurityHeaders } from './common/http/security-headers';
 import { applyTrustProxy } from './common/http/trust-proxy';
 import { crashAndExit, createBootLogger, useCrashLogger } from './common/logging/process-crash';
@@ -54,6 +55,9 @@ async function bootstrap(): Promise<void> {
   applyTrustProxy(app, config.trustProxy);
 
   applySecurityHeaders(app);
+
+  // The patient app's version floor, on every response to it (#500).
+  applyMinimumAppVersion(app, config.patientAppMinimumVersion);
 
   // `Cache-Control: no-store` unless a route says otherwise (RM M32.3,
   // `common/http/cache-policy.ts`).

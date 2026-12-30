@@ -8,6 +8,7 @@ import { loadEnv } from '../../src/config/env';
 import { applyBodyLimits } from '../../src/common/http/body-limits';
 import { applyCachePolicy } from '../../src/common/http/cache-policy';
 import { applyCompression } from '../../src/common/http/compression';
+import { applyMinimumAppVersion } from '../../src/common/http/minimum-app-version';
 import { applyCors, applySecurityHeaders } from '../../src/common/http/security-headers';
 import { applyTrustProxy } from '../../src/common/http/trust-proxy';
 import { applyHttpMetrics } from '../../src/shared/metrics';
@@ -188,6 +189,7 @@ export async function createAuthHarness(
   // so the suites exercise what ships (RM M37.1, AST-G2).
   applyTrustProxy(app, app.get(ConfigService).trustProxy);
   applySecurityHeaders(app);
+  applyMinimumAppVersion(app, app.get(ConfigService).patientAppMinimumVersion);
   applyCachePolicy(app);
   applyHttpMetrics(app);
   applyCompression(app);

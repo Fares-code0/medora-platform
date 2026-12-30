@@ -8,6 +8,7 @@ import type { AuthenticatedUser } from '../../../common/auth/authenticated-user'
 import { Public } from '../../../common/auth/public.decorator';
 import { AppException } from '../../../common/errors/app.exception';
 import { ConfigService } from '../../../config';
+import { isMobileClient } from '../../../common/http/client-type';
 import { zodBody } from '../../../common/validation/zod-validation.pipe';
 import { RateLimited } from '../../../shared/rate-limit';
 import {
@@ -22,7 +23,6 @@ import {
   verifyEmailSchema,
 } from '../dto';
 import { signInEnrolmentEnableSchema, signInEnrolmentSetupSchema } from '../dto/two-factor.schema';
-import { isMobileClient } from '../http/client-type';
 import { clearRefreshCookie, readRefreshCookie, setRefreshCookie } from '../http/refresh-cookie';
 import { RefreshService } from '../services/refresh.service';
 import { EmailVerificationService } from '../services/email-verification.service';

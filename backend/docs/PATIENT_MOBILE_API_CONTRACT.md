@@ -37,7 +37,7 @@ This document exists so the mobile client is not blocked on backend implementati
 
 Everything in §0 of the main contract holds: `/api/v1` base path, `{ data }` success envelope, the `{ message, code, fieldErrors, detail, ref }` error envelope, `Paginated<T>`, `X-Correlation-Id`, the 30 s timeout, `Idempotency-Key` on state-changing POSTs, and the status→client-kind mapping.
 
-Four deltas apply to a mobile client specifically:
+Five deltas apply to a mobile client specifically:
 
 1. **`X-Client-Type: mobile` selects the whole mobile auth mode.** Send it on **every** auth request. On the request side `/auth/refresh` reads the token from the body; on the response side `login`, `otp/verify` and `refresh` return `data.refreshToken` and set no cookie (ADR-014, ADR-034, MG §15.2). Only the exact lowercase value `mobile` selects it — `Mobile` and any other value are treated as a web client, so a typo fails closed into the cookie mechanism.
 
@@ -47,6 +47,7 @@ Four deltas apply to a mobile client specifically:
 2. **`401` means token, and nothing else** (ADR-013). Branch on the error `code`, never on the status alone. `invalid_credentials` is a wrong password and must **not** trigger refresh-then-logout; only a token failure may. The web client has a recorded defect here (`REPO_AUDIT.md` §4, finding 3.2 — `normalizeHttpError` drops `code`). **Read `code` from day one.**
 3. **Ownership failures return `404`, never `403`.** See §0.4. Render them as "not found", not as "forbidden".
 4. **The server owns every business rule.** The client renders `availableActions` from the server; it never computes whether a cancel is allowed. See §4.
+5. **`X-Minimum-App-Version` is the oldest app version still allowed to run** (#500). It is sent on **every** response, success or error (401, 404, 413 and 429 included), to a request that carries `X-Client-Type: mobile`, and only while the operator has set `PATIENT_APP_MINIMUM_VERSION`. The value is always `major.minor.patch`. Read it on every response before looking at the status, and block the app when its own version is lower. No header means no minimum is set, so do not block. Web clients never receive it. How to use it: `patient-app/docs/RELEASE.md` §4.1.
 
 ### 0.3 Authentication state machine
 

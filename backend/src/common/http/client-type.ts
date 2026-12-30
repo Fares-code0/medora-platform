@@ -3,8 +3,9 @@ import type { Request } from 'express';
 /**
  * `X-Client-Type` (ADR-014, API §0.1, MG §15.2).
  *
- * One header, read in one place, deciding one thing: whether the refresh
- * token travels as a cookie or in the JSON body.
+ * One header, read in one place. It decides whether the refresh token
+ * travels as a cookie or in the JSON body, and whether a response carries
+ * the patient app's version floor (`minimum-app-version.ts`, #500).
  *
  * ## What a native client cannot do
  *

@@ -157,6 +157,11 @@ export class ConfigService {
     return this.env.LINK_CODE_SPENT_RETENTION_DAYS ?? null;
   }
 
+  /** The oldest patient-app version allowed to run, or `undefined` for no minimum (#500). */
+  get patientAppMinimumVersion(): string | undefined {
+    return this.env.PATIENT_APP_MINIMUM_VERSION;
+  }
+
   /** `inline` timers or the BullMQ broker (M30.1). */
   get jobsDriver(): Env['JOBS_DRIVER'] {
     return this.env.JOBS_DRIVER;
