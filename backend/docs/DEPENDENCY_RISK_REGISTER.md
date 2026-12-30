@@ -32,6 +32,21 @@ update does not extend the deferral or change its proposed limit (2027-01-31). F
   release is 7.10.1.
 - The Node version no longer blocks Prisma 8: the image is `node:24-alpine` since #441.
 
+**B-1 deferral: extended by the owner on 2026-12-30** ([record](../../docs/DECISIONS.md#owner-decision-record--approval-of-2026-12-30)).
+This answers the overdue review above and replaces the "Proposed deadline" and "Reassess" cells of B-1 in section 2.
+
+| | |
+|---|---|
+| What | B-1 stays temporarily deferred. This is not a permanent risk acceptance |
+| Accepting owner | Fares (Product Owner). The person who does the technical work is still to be confirmed |
+| Next review | **2027-01-29**. The owner gave no date: this one was **proposed by the implementer**, 30 days on, following the review cycle in section 2. The owner may change it |
+| Until then | Check the Prisma stable channel **every week** (section 5, item 5): is there a 7.x with fixed `effect` and `mysql2`, or a stable `@prisma/client` and `@prisma/adapter-pg` 8? |
+| Limit | 2027-01-31, still only proposed. Two days after the review, so the review must fix it or set a new one |
+| Ends early if | a compatible fix appears, or application code starts to load either package |
+
+B-2 and B-3 keep their dates in section 2 (reassess by 2027-01-22). No decision defers a frontend or patient-app entry. The
+`database/` folder named in the record below was removed on 2026-12-30 (#108); it had no packages.
+
 **What remains in the clients**
 
 - `frontend/`: F-2, C-1, F-4, C-2 and C-3, with no new advisory.
