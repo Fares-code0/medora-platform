@@ -48,7 +48,14 @@ export interface ResolutionOutcome {
    * contacted. For the others a notice was queued — not delivered, not read.
    */
   readonly withoutNotice: readonly string[];
+  /**
+   * For a handover, who at the clinic each appointment's notice was queued
+   * for; `nobody` means the doctor has to contact the clinic. Empty otherwise.
+   */
+  readonly clinicNotice: readonly { readonly id: string; readonly to: ClinicRecipient }[];
 }
+
+export type ClinicRecipient = 'reception' | 'hospital-admin' | 'nobody';
 
 export interface TimeOffService {
   createBlock(input: {

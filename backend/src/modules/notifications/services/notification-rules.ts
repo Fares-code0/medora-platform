@@ -49,7 +49,7 @@ import {
  * than a failure — a patient with no account is an ordinary case
  * (ADR-030 links the two, it does not require the link).
  */
-export type Audience = 'patient' | 'doctor' | 'administrators' | 'reception';
+export type Audience = 'patient' | 'doctor' | 'administrators' | 'reception' | 'handover-desk';
 
 export interface NotificationRule {
   readonly category: NotificationCategory;
@@ -290,6 +290,22 @@ export const NOTIFICATION_RULES: Readonly<Record<string, NotificationRule>> = {
     audiences: ['patient', 'doctor'],
     title: 'Appointment cancelled by the clinic',
     source: 'API §5.10 — administrative action affecting both parties',
+  },
+
+  /**
+   * #449, owner decisions N1 and N4 (2026-12-28). `handover-desk` is the
+   * hospital's reception, or its Hospital Admin when no reception account can
+   * act. They learn that a handover was asked for and nothing else: the event
+   * never carries the doctor's written reason. The patient is not an audience;
+   * they hear of it from `appointment.reassigned`, once a doctor is assigned.
+   */
+  'appointment.handover_requested': {
+    category: APPOINTMENTS,
+    priority: NORMAL,
+    kind: UPDATE,
+    audiences: ['handover-desk'],
+    title: 'Handover requested',
+    source: 'Owner decisions N1 and N4, 2026-12-28 (#449)',
   },
 
   /**

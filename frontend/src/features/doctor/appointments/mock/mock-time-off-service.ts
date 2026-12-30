@@ -80,7 +80,12 @@ export const mockTimeOffService: TimeOffService = {
         resolved.push(appointment.id);
       }
     }
-    return { resolved, skipped, withoutNotice: action === 'cancel-apology' ? [] : resolved };
+    return {
+      resolved,
+      skipped,
+      withoutNotice: action === 'cancel-apology' ? [] : resolved,
+      clinicNotice: action === 'handover' ? resolved.map((id) => ({ id, to: 'reception' as const })) : [],
+    };
   },
 
   async listBlocks() {
