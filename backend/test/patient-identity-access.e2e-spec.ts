@@ -85,9 +85,54 @@ async function csvOf(who: string, query: Record<string, string>): Promise<string
   return response.text;
 }
 
-function expectNoClearIdentity(text: string): void {
-  for (const clear of [NAME, 'Quillfeather', MRN, PHONE, '733']) expect(text).not.toContain(clear);
+/** Generated values that can hold any three digits: ids and times. */
+const GENERATED =
+  /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b|\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})/gi;
+/** Any five neighbouring digits of the phone, however they are spaced: the mask keeps four. */
+const PHONE_DIGITS = PHONE.replace(/\D/g, '');
+const PHONE_PART = new RegExp(
+  Array.from({ length: PHONE_DIGITS.length - 4 }, (_, i) =>
+    [...PHONE_DIGITS.slice(i, i + 5)].join('[\\s().-]*'),
+  ).join('|'),
+);
+/** The phone's middle group, alone or with one neighbour, as in `+20 *** 733 ****`. */
+const PHONE_MIDDLE = /(?<!\d)0?7339?(?!\d)/;
+
+function clearIdentityIn(text: string): string[] {
+  const authored = text.replace(GENERATED, '<generated>');
+  return [
+    ...[NAME, 'Quillfeather', MRN, PHONE].filter((clear) => text.includes(clear)),
+    ...[PHONE_PART, PHONE_MIDDLE].flatMap((part) => part.exec(authored)?.[0] ?? []),
+  ];
 }
+
+function expectNoClearIdentity(text: string): void {
+  expect(clearIdentityIn(text)).toEqual([]);
+}
+
+describe('the clear-identity check', () => {
+  // #533: a random actor id held `733` and failed the run.
+  it.each([
+    ['an id', '{"actorId":"6adb03aa-3276-4b7a-aa72-c4497331f484"}'],
+    ['a time', '{"occurredAt":"2026-12-30T07:33:07.733Z"}'],
+    ['the masked phone and another masked number', '{"phone":"••• ••• 9152","mrn":"••••1733"}'],
+  ])('ignores %s', (_label, text) => {
+    expect(clearIdentityIn(text)).toEqual([]);
+  });
+
+  it.each([
+    ['as stored', PHONE],
+    ['without spaces', '+201007339152'],
+    ['in national form', '0100 733-9152'],
+    ['cut short', '1007339'],
+    ['one digit past the mask', '••• ••3 9152'],
+    ['its middle group alone', '+20 *** 733 ****'],
+    ['its middle group and one digit more', '••• 0733 ••••'],
+    ['next to an id', `6adb03aa-3276-4b7a-aa72-c4497331f484 ${PHONE}`],
+  ])('finds the phone %s', (_label, phone) => {
+    expect(clearIdentityIn(JSON.stringify({ phone }))).not.toEqual([]);
+  });
+});
 
 beforeAll(async () => {
   harness = await createAuthHarness('patient-identity-access');
