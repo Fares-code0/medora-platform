@@ -11,7 +11,7 @@
  * test here is the order of the checks and which ones each route runs.
  */
 
-import { HttpStatus, type ExecutionContext } from '@nestjs/common';
+import { HttpStatus, Logger, type ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -132,7 +132,11 @@ describe('AccessTokenGuard', () => {
     isActive.mockRejectedValueOnce(
       new Prisma.PrismaClientKnownRequestError('x', { code: 'P2037', clientVersion: 'test' }),
     );
+    const warned = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
     const error = await refusal(guard.canActivate(contextFor('guarded', 'Bearer t').context));
+    // The cause is not in the 503, so the log is where an operator finds it.
+    expect(JSON.stringify(warned.mock.calls)).toContain('P2037');
+    warned.mockRestore();
 
     expect(error.getStatus()).toBe(HttpStatus.SERVICE_UNAVAILABLE);
     expect(error).toMatchObject({ code: 'service_unavailable', retryAfterSeconds: 2 });

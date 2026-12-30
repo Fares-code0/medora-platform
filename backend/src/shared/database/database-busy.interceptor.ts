@@ -10,12 +10,15 @@ import {
 import { catchError, Observable, throwError } from 'rxjs';
 
 import { AppException } from '../../common/errors/app.exception';
+import { describeError } from '../../common/logging/error-description';
 
 import { hasCommittedWrite, trackCommittedWrites } from './commit-tracking';
 import { isDatabaseBusy } from './prisma-errors';
 
 /** Seconds a client is told to wait before retrying a busy database. */
 export const DATABASE_BUSY_RETRY_AFTER_SECONDS = 2;
+
+const logger = new Logger('DatabaseBusy');
 
 function databaseBusyResponse(): AppException {
   return new AppException(HttpStatus.SERVICE_UNAVAILABLE, {
@@ -36,6 +39,7 @@ export async function retryableWhenBusy<T>(work: () => Promise<T>): Promise<T> {
     return await work();
   } catch (error) {
     if (error instanceof HttpException || !isDatabaseBusy(error)) throw error;
+    logger.warn({ err: describeError(error) }, 'Database busy in a guard: answering 503');
     throw databaseBusyResponse();
   }
 }
