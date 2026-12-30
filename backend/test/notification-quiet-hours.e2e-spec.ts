@@ -76,7 +76,7 @@ async function bookedNotice(): Promise<string> {
   const record = records[used]!;
   used += 1;
   const patient = await bookingPatient(harness, `nqh-p${String(used)}`, record.id);
-  const slotId = await publishOne(doctor, futureAt(220 + used, '09:00'));
+  const slotId = await publishOne(doctor, futureAt(20 + used, '09:00'));
   const response = await bookSlot(patient, { slotId, reason: 'Check-up' });
   expect(response.status, JSON.stringify(response.body)).toBe(201);
   const reference = dataOf<{ id: string }>(response).id;

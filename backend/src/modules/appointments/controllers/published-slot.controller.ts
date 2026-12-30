@@ -60,7 +60,10 @@ export class PublishedSlotController {
    * of the answer:
    *
    * - 422 — `fieldErrors` keys are `startsAt` for a single-object body and
-   *   `<index>.startsAt` for an array.
+   *   `<index>.startsAt` for an array. `code` is `beyond_publishing_horizon`
+   *   when a slot is more than 90 days ahead, counted in the hospital's
+   *   calendar days from its today (day 90 is allowed); a past start and a
+   *   malformed body stay `validation_failed`.
    * - 409 `slot_conflict` — `fieldErrors.reason[0]` is one of
    *   `past_midnight` (the slot would cross the hospital's local midnight),
    *   `outside_working_hours` (not inside one of the doctor's working windows

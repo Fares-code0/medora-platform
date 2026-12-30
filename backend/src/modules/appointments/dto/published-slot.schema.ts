@@ -34,6 +34,14 @@ const publishedSlotInput = z
 export const MAX_SLOTS_PER_REQUEST = 100;
 
 /**
+ * How far ahead a slot may be published, in days (ADR-061 §2 item 3, #72).
+ *
+ * Counted in the hospital's calendar days, not in hours: day 0 is today in
+ * the hospital's timezone, and every time on day 90 is still allowed.
+ */
+export const PUBLISHING_HORIZON_DAYS = 90;
+
+/**
  * `POST /me/published-slots` — the contract's array, or a single object
  * for convenience. Both normalise to an array; the batch is all-or-nothing.
  */

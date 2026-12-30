@@ -95,7 +95,7 @@ async function pendingRequest(): Promise<Booked> {
   used += 1;
   const local = `${TAG}-p${String(used)}`;
   const patient = await bookingPatient(harness, local, patientId);
-  const slotId = await publishOne(doctor, futureAt(200 + used, '09:00'));
+  const slotId = await publishOne(doctor, futureAt(20 + used, '09:00'));
   const booked = await bookSlot(patient, { slotId, reason: 'Check-up' });
   expect(booked.status, JSON.stringify(booked.body)).toBe(201);
   return { reference: dataOf<{ id: string }>(booked).id, patientId, userId: patient.userId, email: testEmail(local) };
