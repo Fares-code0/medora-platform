@@ -8,7 +8,7 @@
 > **⚑ definition needed (owner)** marks a table or column with no documented meaning. It is a request for the owner to
 > define it (in the Prisma schema, as a `///` comment), not a gap to fill by guessing.
 
-Migrations: 126 (latest `20261223100000_audit_actor_role_width`).
+Migrations: 130 (latest `20261230092000_platform_settings_revision_on_erasure`).
 
 | | Count |
 |---|---|
@@ -3617,7 +3617,7 @@ Constraints:
 - CHECK `patient_vital_signs_oxygen_saturation_range`: `CHECK (oxygen_saturation >= 0 AND oxygen_saturation <= 100)`
 - CHECK `patient_vital_signs_respiratory_rate_range`: `CHECK (respiratory_rate >= 4 AND respiratory_rate <= 80)`
 - CHECK `patient_vital_signs_systolic_range`: `CHECK (blood_pressure_systolic >= 40 AND blood_pressure_systolic <= 300)`
-- CHECK `patient_vital_signs_temperature_range`: `CHECK (temperature_c >= 30::numeric AND temperature_c <= 45::numeric)`
+- CHECK `patient_vital_signs_temperature_range`: `CHECK (temperature_c >= 25::numeric AND temperature_c <= 45::numeric)`
 - CHECK `patient_vital_signs_weight_positive`: `CHECK (weight_kg > 0::numeric)`
 - FK `patient_vital_signs_hospital_medical_record_fkey`: `FOREIGN KEY (hospital_medical_record_id, hospital_id, patient_id) REFERENCES hospital_medical_records(id, hospital_id, patient_id) ON UPDATE CASCADE ON DELETE RESTRICT`
 - FK `patient_vital_signs_patient_id_fkey`: `FOREIGN KEY (patient_id) REFERENCES patients(id) ON UPDATE CASCADE ON DELETE CASCADE`
@@ -3847,7 +3847,7 @@ Indexes:
 
 Triggers:
 
-- `platform_settings_set_updated_at`: `CREATE TRIGGER platform_settings_set_updated_at BEFORE UPDATE ON platform_settings FOR EACH ROW EXECUTE FUNCTION set_updated_at()`
+- `platform_settings_set_updated_at`: `CREATE TRIGGER platform_settings_set_updated_at BEFORE UPDATE ON platform_settings FOR EACH ROW WHEN (NOT (old.updated_by IS NOT NULL AND new.updated_by IS NULL AND NOT new.value IS DISTINCT FROM old.value)) EXECUTE FUNCTION set_updated_at()`
 
 ### `policies`
 
