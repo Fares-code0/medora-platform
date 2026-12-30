@@ -53,7 +53,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
 import { AppException } from '../../../common/errors/app.exception';
 import { AUDIT_DISPATCHER, type AuditDispatcher } from '../../../shared/audit';
-import { FILE_STORAGE, type FileStoragePort } from '../../../shared/files';
+import {
+  checkSignature,
+  checkUpload,
+  FILE_STORAGE,
+  type FileStoragePort,
+} from '../../../shared/files';
 import type { LabAttachmentKind } from '../../../generated/prisma/enums';
 import type { LabOrderDetailView } from '../dto/lab-order.dto';
 import type { AttachToRecordInput, UploadLabAttachmentInput } from '../dto/lab-order.schema';
@@ -89,7 +94,19 @@ export class LabAttachmentService {
 
     const content = decodeBase64(input.content);
 
-    // The port first. A failure here — including the 503 it answers
+    // The rules `POST /files` applies, on the field this body carries the
+    // bytes in, and before storage so a refused file is never stored.
+    const violation =
+      checkUpload('lab_attachment', input.mimeType, content.byteLength, 'content') ??
+      checkSignature(input.mimeType, content, 'content');
+    if (violation !== null) {
+      throw AppException.validation(
+        { [violation.field]: [violation.message] },
+        'This file cannot be uploaded',
+      );
+    }
+
+    // The port before the row. A failure here — including the 503 it answers
     // until M25 — propagates before any row is written, which is what
     // keeps `files` free of rows describing bytes nobody stored.
     const stored = await this.storage.put({

@@ -490,13 +490,15 @@ export class LabOrderRepository {
    */
   async markReviewed(input: {
     readonly orderId: string;
+    /** The order as the caller assessed it: a result entered since then has not been acknowledged. */
+    readonly assessedAt: Date;
     readonly reviewerId: string;
     readonly reviewedAt: Date;
   }): Promise<DetailRow | null> {
     if (!UUID.test(input.reviewerId)) return null;
 
     const updated = await this.prisma.db.labOrder.updateMany({
-      where: { id: input.orderId, reviewedAt: null, deletedAt: null },
+      where: { id: input.orderId, updatedAt: input.assessedAt, reviewedAt: null, deletedAt: null },
       data: { reviewedAt: input.reviewedAt, reviewedBy: input.reviewerId },
     });
 
@@ -516,11 +518,16 @@ export class LabOrderRepository {
    * 5xx with nothing written.
    *
    * Returns the references that actually moved. A reference already
-   * reviewed by someone else between the read and the write loses its
-   * compare-and-set and is reported rather than counted.
+   * reviewed, or given another result, between the read and the write loses
+   * its compare-and-set and is reported rather than counted.
    */
   async markManyReviewed(input: {
-    readonly orderIds: readonly { readonly id: string; readonly reference: string }[];
+    readonly orderIds: readonly {
+      readonly id: string;
+      readonly reference: string;
+      /** As in `markReviewed`. */
+      readonly assessedAt: Date;
+    }[];
     readonly reviewerId: string;
     readonly reviewedAt: Date;
   }): Promise<readonly string[]> {
@@ -531,7 +538,7 @@ export class LabOrderRepository {
 
       for (const order of input.orderIds) {
         const updated = await tx.labOrder.updateMany({
-          where: { id: order.id, reviewedAt: null, deletedAt: null },
+          where: { id: order.id, updatedAt: order.assessedAt, reviewedAt: null, deletedAt: null },
           data: { reviewedAt: input.reviewedAt, reviewedBy: input.reviewerId },
         });
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { calendarDate } from './calendar-date';
+import { bodyDate, calendarDate } from './calendar-date';
 
 const messageFor = (value: unknown): string | undefined => calendarDate.safeParse(value).error?.issues[0]?.message;
 
@@ -18,5 +18,15 @@ describe('calendarDate', () => {
 
   it.each(['26-01-01', '2026-1-1', '2026-01-01T00:00:00Z', ' 2026-01-01', ''])('refuses the format of "%s"', (value) => {
     expect(messageFor(value)).toBe('Expected YYYY-MM-DD');
+  });
+});
+
+describe('bodyDate', () => {
+  it.each(['2026-02-28', '2024-02-29T10:00:00Z', '2026-02-28T23:30:00+03:00'])('reads %s', (value) => {
+    expect(bodyDate.parse(value)).toEqual(new Date(value));
+  });
+
+  it.each(['2026-02-30', '2026-02-30T10:00:00Z', '2026-13-01', 'tomorrow', '', null, 0, true])('refuses %s', (value) => {
+    expect(bodyDate.safeParse(value).success).toBe(false);
   });
 });

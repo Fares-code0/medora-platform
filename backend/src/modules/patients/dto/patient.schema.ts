@@ -10,6 +10,7 @@
 
 import { z } from 'zod';
 
+import { calendarDate } from '../../../common/validation/calendar-date';
 import { patchOf } from '../../../common/validation/patch-schema';
 import {
   ALERT_SEVERITY_VALUES,
@@ -28,6 +29,10 @@ export const BLOOD_TYPE_VALUES = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O
 const pastDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+  .refine((value) => calendarDate.safeParse(value).success, {
+    message: 'Not a real date',
+    abort: true,
+  })
   .refine((value) => {
     const parsed = new Date(`${value}T00:00:00Z`);
     return !Number.isNaN(parsed.getTime()) && parsed.getTime() < Date.now();
@@ -131,7 +136,15 @@ export const createPatientSchema = z.object({
   email: z.string().trim().email('Enter a valid email address').max(160).optional(),
   address: z.string().trim().max(500).optional(),
   medicalNotes: z.string().trim().max(5000).optional(),
-  allergies: z.array(allergyInput).max(30).default([]),
+  // Exactly, as `patient_allergies_hospital_unique` compares them: its text
+  // column is case-sensitive.
+  allergies: z
+    .array(allergyInput)
+    .max(30)
+    .refine((list) => new Set(list.map((allergy) => allergy.allergen)).size === list.length, {
+      message: 'List each allergen once',
+    })
+    .default([]),
   chronicConditions: z.array(z.string().trim().min(1).max(80)).max(30).default([]),
 });
 

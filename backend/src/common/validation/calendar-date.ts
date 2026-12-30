@@ -14,3 +14,18 @@ export const calendarDate = z
     const at = new Date(`${value}T00:00:00Z`);
     return !Number.isNaN(at.getTime()) && at.toISOString().slice(0, 10) === value;
   }, 'Not a real date');
+
+/**
+ * A date or a date-time in a request body, as a `Date`.
+ *
+ * It must be a string: `z.coerce.date()` alone reads `null` as 1 January 1970.
+ * Its calendar day must exist: `2026-02-30` would be stored as 2 March.
+ */
+export const bodyDate = z
+  .string()
+  .describe('An ISO 8601 date or date-time')
+  .refine((value) => {
+    const day = /^\d{4}-\d{2}-\d{2}/.exec(value)?.[0];
+    return day === undefined || calendarDate.safeParse(day).success;
+  }, 'Not a real date')
+  .pipe(z.coerce.date());

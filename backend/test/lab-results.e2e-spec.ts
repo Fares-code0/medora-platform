@@ -1,4 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Response } from 'supertest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+
+import { LabResultRepository } from '../src/modules/labs/repositories/lab-result.repository';
 
 import { type AuthHarness, createAuthHarness, dataOf, errorBody } from './support/auth-app';
 import {
@@ -11,6 +14,7 @@ import {
   toProcessing,
   type LabOrderView,
 } from './support/lab-fixture';
+import { createGate, waitUntil } from './support/barrier';
 
 /**
  * Results entry (RM M14.4 — API §8.6).
@@ -86,6 +90,10 @@ beforeAll(async () => {
   patientId = patient.id;
   charts.push(patient.id);
 }, 60_000);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 afterAll(async () => {
   if (harness === undefined) return;
@@ -346,6 +354,19 @@ describe('the batch is all-or-nothing', () => {
     expect(errorBody(response).fieldErrors?.['results.0']?.[0]).toContain('not a number');
   });
 
+  it('refuses a magnitude the column cannot hold, naming the field', async () => {
+    const reference = await processingOrder();
+
+    // 999999999.9999 is under 1e9 and rounds up to it at three decimals.
+    for (const value of ['1000000000', '-1e12', '999999999.9999']) {
+      const response = await post(harness, doctorToken, `/${reference}/results`, {
+        results: [{ analyte: 'Creatinine', value }],
+      });
+      expect(response.status, value).toBe(422);
+      expect(errorBody(response).fieldErrors?.['results.0'], value).toHaveLength(1);
+    }
+  });
+
   it('refuses the same analyte reported twice in one batch', async () => {
     // Two potassiums in one request is a reading nobody can resolve, and
     // the upsert would silently keep whichever came last.
@@ -430,6 +451,81 @@ describe('results may only be entered while the order is processing', () => {
     // Overwriting a released value another record may already cite is
     // the thing an addendum exists for.
     expect(errorBody(response).detail).toMatch(/addendum/i);
+  });
+});
+
+describe('results racing a status change', () => {
+  it('refuses a batch whose order was released after the status check, and changes nothing', async () => {
+    const reference = await processingOrder();
+    await enterResults(reference, normalPanel());
+
+    // `specsForTest` runs after the early status check and before the write.
+    const repository = harness.app.get(LabResultRepository);
+    const read = repository.specsForTest.bind(repository);
+    const gate = createGate();
+    vi.spyOn(repository, 'specsForTest').mockImplementationOnce(async (testId) => {
+      await gate.arrive();
+      return read(testId);
+    });
+
+    const late = Promise.resolve(
+      post(harness, doctorToken, `/${reference}/results`, {
+        results: [{ analyte: 'Potassium', value: '7.2' }],
+      }),
+    );
+    let response: Response;
+    try {
+      await waitUntil(() => (gate.arrivals() > 0 ? true : undefined), 'the entry to pass its check');
+      await post(harness, doctorToken, `/${reference}/transition`, { to: 'completed' }).expect(200);
+    } finally {
+      gate.open();
+      response = await late;
+    }
+
+    expect(response.status).toBe(409);
+    expect(errorBody(response).code).toBe('order_not_resultable');
+    expect(errorBody(response).detail).toMatch(/addendum/i);
+
+    const after = dataOf<LabOrderView>(await get(harness, doctorToken, `/${reference}`));
+    expect(after.results.find((result) => result.analyte === 'Potassium')?.value).toBe('4.2');
+    expect(after.hasCriticalResult).toBe(false);
+  });
+
+  it('waits for a cancellation holding the order row, then refuses', async () => {
+    const reference = await processingOrder();
+    let settled = false;
+    let entry: Promise<Response> | undefined;
+
+    await harness.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`
+          UPDATE lab_orders SET status = 'cancelled'::lab_status WHERE public_id = ${reference}`;
+        const [self] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+
+        entry = Promise.resolve(
+          post(harness, doctorToken, `/${reference}/results`, {
+            results: [{ analyte: 'Potassium', value: '4.2' }],
+          }),
+        ).finally(() => {
+          settled = true;
+        });
+
+        await waitUntil(async () => {
+          const rows = await harness.prisma.$queryRaw<{ waiting: number }[]>`
+            SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE ${Number(self?.pid)}::int = ANY(pg_blocking_pids(pid))`;
+          return settled || (rows[0]?.waiting ?? 0) > 0 ? true : undefined;
+        }, 'the entry to block on the cancellation');
+      },
+      { timeout: 20_000 },
+    );
+
+    const response = await entry;
+    expect(response?.status).toBe(409);
+    expect(errorBody(response as Response).code).toBe('order_not_resultable');
+
+    const after = dataOf<LabOrderView>(await get(harness, doctorToken, `/${reference}`));
+    expect(after.results).toEqual([]);
   });
 });
 
