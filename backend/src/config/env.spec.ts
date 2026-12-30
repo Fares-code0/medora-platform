@@ -125,6 +125,16 @@ describe('loadEnv (RM M3.1)', () => {
       expect(captureError().issues.map((issue) => issue.variable)).toEqual(['APP_ENV', 'REDIS_URL']);
     });
 
+    it('does not point at the example file, which would set APP_ENV=development', () => {
+      setEnv({ NODE_ENV: 'production', APP_ENV: undefined });
+      expect(captureError().message).not.toContain('.env.example');
+    });
+
+    it.each(['Production', 'PRODUCTION', ' production '])('refuses a missing APP_ENV with NODE_ENV=%j', (nodeEnv) => {
+      setEnv({ NODE_ENV: nodeEnv, APP_ENV: undefined });
+      expect(captureError().issues.map((issue) => issue.variable)).toEqual(['APP_ENV']);
+    });
+
     it.each(['', ' ', 'Production', 'prod'])('refuses APP_ENV=%j, with or without NODE_ENV=production', (value) => {
       for (const nodeEnv of ['production', undefined]) {
         setEnv({ NODE_ENV: nodeEnv, APP_ENV: value });
