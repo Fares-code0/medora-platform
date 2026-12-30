@@ -1,6 +1,9 @@
 import { act, fireEvent, waitFor } from '@testing-library/react-native';
 
+import { SessionProvider } from '@/features/auth/SessionProvider';
+import { createTokenStorage } from '@/features/auth/storage';
 import { PREFERENCE_KEYS, preferenceStore } from '@/storage/preference-store';
+import { createInMemorySecureStore } from '@/storage/secure-store';
 import { renderWithProviders } from '@/test/render';
 
 import type { ActiveSession } from './model/types';
@@ -36,6 +39,13 @@ const SESSIONS: ActiveSession[] = [
   },
 ];
 
+/** Turning two-factor off ends the session, so the screen needs one. */
+const inSession = (
+  <SessionProvider tokenStorage={createTokenStorage(createInMemorySecureStore())}>
+    <SecurityScreen />
+  </SessionProvider>
+);
+
 const installed: { mockRestore: () => void }[] = [];
 
 beforeEach(() => {
@@ -53,7 +63,7 @@ async function renderSecurity(
   options: { locale?: 'en' | 'ar' } = {},
 ) {
   installed.push(jest.spyOn(profileService, 'listSessions').mockImplementation(sessions));
-  const view = renderWithProviders(<SecurityScreen />, {
+  const view = renderWithProviders(inSession, {
     ...(options.locale === undefined ? {} : { locale: options.locale }),
   });
   await act(async () => undefined);
@@ -236,7 +246,7 @@ describe('signing another device out (P-06)', () => {
       .mockResolvedValueOnce(SESSIONS);
     installed.push(list);
 
-    const view = renderWithProviders(<SecurityScreen />);
+    const view = renderWithProviders(inSession);
     await act(async () => undefined);
     await waitFor(() => expect(view.getByText('Pixel 7')).toBeTruthy());
 
@@ -315,7 +325,7 @@ describe('signing out every other device (API §2.5)', () => {
       .mockResolvedValue(ONLY_THIS_PHONE);
     installed.push(list);
 
-    const view = renderWithProviders(<SecurityScreen />);
+    const view = renderWithProviders(inSession);
     await act(async () => undefined);
 
     fireEvent.press(await view.findByTestId('session-revoke-others'));

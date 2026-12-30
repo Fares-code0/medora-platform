@@ -116,7 +116,6 @@ const fixtureProfileService: ProfileService = {
           : field,
       ),
     };
-    return profile;
   },
   async listSessions() {
     return sessions;

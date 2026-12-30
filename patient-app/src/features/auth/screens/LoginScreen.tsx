@@ -14,6 +14,7 @@ import { useLocale, useT, type MessageKey } from '@/i18n';
 import { formatMinutes } from '@/i18n/duration';
 import type { AuthStackParamList } from '@/navigation/routes';
 import { useTheme } from '@/theme';
+import { isApiError } from '@/types/api';
 
 import { FormBanner } from '../components/FormBanner';
 import { DEMO_PATIENT_SESSION } from '../dev/demo-session';
@@ -32,7 +33,8 @@ type Props = NativeStackScreenProps<AuthStackParamList, 'Login'>;
  * Branches on the machine `code`, not the status (see
  * `useAuthErrorMessage`): `invalid_credentials` shows a credentials
  * error and leaves the session alone, `otp_required` routes to the
- * step-up, `email_unverified` says so.
+ * step-up, `email_unverified` says so and offers the screen that sends a
+ * new link: the first one may have expired, or never arrived.
  *
  * The reason `SessionProvider` carried out of the last session is
  * surfaced here as a banner. Bouncing a patient to a login form with no
@@ -64,6 +66,8 @@ export function LoginScreen({ navigation }: Props) {
   const { locale } = useLocale();
   const { login, state, adoptSession } = useSession();
   const [submitError, setSubmitError] = useState<string | null>(null);
+  /** The address a sign-in was refused for because it is not confirmed yet. */
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const { control, handleSubmit } = useForm<LoginForm>({
@@ -82,6 +86,7 @@ export function LoginScreen({ navigation }: Props) {
 
   const onSubmit = handleSubmit(async (values) => {
     setSubmitError(null);
+    setUnverifiedEmail(null);
     setSubmitting(true);
     try {
       const outcome = await login({
@@ -96,6 +101,9 @@ export function LoginScreen({ navigation }: Props) {
       // nothing to navigate to here.
     } catch (error) {
       setSubmitError(authError(error));
+      if (isApiError(error) && error.code === 'email_unverified') {
+        setUnverifiedEmail(values.email.trim());
+      }
     } finally {
       setSubmitting(false);
     }
@@ -114,6 +122,15 @@ export function LoginScreen({ navigation }: Props) {
       ) : null}
 
       {submitError === null ? null : <FormBanner testID="login-error" message={submitError} />}
+      {unverifiedEmail === null ? null : (
+        <Button
+          label={t('auth.verify.title')}
+          tone="secondary"
+          fullWidth
+          testID="login-confirm-email"
+          onPress={() => navigation.navigate('VerifyEmail', { email: unverifiedEmail })}
+        />
+      )}
 
       <View style={{ rowGap: theme.space[4] }}>
         <ControlledInput

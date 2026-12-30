@@ -203,8 +203,8 @@ and not written to persistent storage. In this app:
 
 - the **access token** lives in `ApiClient` in memory and nowhere else;
 - **PHI is never written to disk** — the query cache is memory-only, and
-  `clearPhiCache` sweeps it on logout, on session loss and after the background
-  timeout (T-08, T-11);
+  `clearPhiCache` / `resetPhiCache` sweep it on logout, on session loss and after
+  the background timeout (T-08, T-11);
 - the **only** things written to the Keychain/Keystore are the refresh token and
   a non-identifying session guard beside it (`storage/secure-store.ts`,
   `features/auth/session-guard.ts`).

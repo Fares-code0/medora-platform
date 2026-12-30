@@ -50,7 +50,7 @@ afterEach(() => {
 
 async function renderEdit(profile: PatientProfile) {
   const get = jest.spyOn(profileService, 'get').mockResolvedValue(profile);
-  const update = jest.spyOn(profileService, 'update').mockResolvedValue(profile);
+  const update = jest.spyOn(profileService, 'update').mockResolvedValue(undefined);
   installed.push(get, update);
 
   const view = renderWithProviders(<EditProfileScreen />);
@@ -234,14 +234,14 @@ describe('the keyboard fills and walks the form (S-05)', () => {
 
   /** A save whose result the test releases, so "in flight" is deterministic. */
   function deferredSave(view: { update: jest.SpyInstance }) {
-    let resolve!: (value: PatientProfile) => void;
+    let resolve!: () => void;
     view.update.mockImplementation(
       () =>
-        new Promise<PatientProfile>((r) => {
+        new Promise<void>((r) => {
           resolve = r;
         }),
     );
-    return { resolve: (value: PatientProfile) => resolve(value) };
+    return { resolve: () => resolve() };
   }
 
   it('moves focus to the next field on Next, and only to that field', async () => {
@@ -308,7 +308,7 @@ describe('the keyboard fills and walks the form (S-05)', () => {
 
     expect(view.update).toHaveBeenCalledTimes(1);
     await act(async () => {
-      save.resolve(PROFILE([EDITABLE_NAME, EDITABLE_PHONE]));
+      save.resolve();
     });
     expect(view.update).toHaveBeenCalledTimes(1);
   });
@@ -320,7 +320,7 @@ describe('the keyboard fills and walks the form (S-05)', () => {
     let reject!: (error: unknown) => void;
     view.update.mockImplementationOnce(
       () =>
-        new Promise<PatientProfile>((_resolve, r) => {
+        new Promise<void>((_resolve, r) => {
           reject = r;
         }),
     );
@@ -341,7 +341,7 @@ describe('the keyboard fills and walks the form (S-05)', () => {
       ),
     );
 
-    view.update.mockResolvedValueOnce(PROFILE([EDITABLE_NAME, EDITABLE_PHONE]));
+    view.update.mockResolvedValueOnce(undefined);
     await act(async () => {
       fireEvent.press(view.getByTestId('edit-profile-save'));
     });
@@ -390,7 +390,7 @@ describe('the keyboard fills and walks the form (S-05)', () => {
     expect(view.update).toHaveBeenCalledTimes(1);
 
     await act(async () => {
-      save.resolve(PROFILE([EDITABLE_NAME, EDITABLE_PHONE]));
+      save.resolve();
     });
     await waitFor(() =>
       expect(view.getByTestId('edit-profile-save').props.accessibilityState).toEqual(
