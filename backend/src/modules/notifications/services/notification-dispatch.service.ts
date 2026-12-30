@@ -455,6 +455,23 @@ export class NotificationDispatchService {
       return allowed;
     }
 
+    // #449: whoever can assign another doctor. The answer to the doctor uses
+    // the same rule: `AppointmentRepository.handoverDeskOf`.
+    if (audience === 'handover-desk') {
+      if (appointmentPublicId === null) return [];
+      const reception: string[] = [];
+      for (const userId of await this.recipients.receptionCandidatesFor(appointmentPublicId)) {
+        if (await this.permissions.can({ userId, roleCode: 'reception' }, 'appointments.reassign')) {
+          reception.push(userId);
+        }
+      }
+      const desk =
+        reception.length > 0
+          ? reception
+          : await this.recipients.hospitalAdministratorsFor(appointmentPublicId);
+      return desk.map((userId) => ({ userId, ...base }));
+    }
+
     // An event about a medical record (`medical_record.issue_reported`)
     // belongs to that record's hospital: only its Hospital Admin(s) and the
     // Platform Admins hear of it (OD-07, #56). An event with no hospital

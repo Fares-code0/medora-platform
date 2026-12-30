@@ -4625,7 +4625,7 @@
       "additionalProperties": false,
       "properties": {
         "matrix": {
-          "$ref": "#/components/schemas/Readonly_RecorddoctorlaboratorypharmacyadminreceptionreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre"
+          "$ref": "#/components/schemas/Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre"
         },
         "revision": {
           "type": "number"
@@ -9083,7 +9083,7 @@
       ],
       "type": "object"
     },
-    "Readonly_RecorddoctorlaboratorypharmacyadminreceptionreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre": {
+    "Readonly_RecorddoctorlaboratorypharmacyreceptionadminreadonlypatientsviewpatientsrevealIdentityrecordsviewrecordseditpre": {
       "additionalProperties": false,
       "properties": {
         "admin": {
@@ -10866,6 +10866,30 @@
         "action": {
           "type": "string"
         },
+        "clinicNotice": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "to": {
+                "enum": [
+                  "hospital-admin",
+                  "nobody",
+                  "reception"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "to"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
         "notified": {
           "type": "number"
         },
@@ -10903,6 +10927,7 @@
       },
       "required": [
         "action",
+        "clinicNotice",
         "notified",
         "resolved",
         "skipped",

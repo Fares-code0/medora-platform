@@ -518,12 +518,12 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
     // The directory behind the patient picker is read again too.
     expect(directory).toHaveBeenCalledTimes(2);
     // While the new screen runs, the old answer is no longer stated as fact.
-    expect(allergyStrip().queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+    expect(allergyStrip().queryByText('No allergies on this hospital’s allergy list')).not.toBeInTheDocument();
     expect(allergyStrip().getByText('Checking the patient’s record…')).toBeInTheDocument();
 
     answer([ALLERGY]);
     expect(await allergyStrip().findByText('Penicillin')).toBeInTheDocument();
-    expect(allergyStrip().queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+    expect(allergyStrip().queryByText('No allergies on this hospital’s allergy list')).not.toBeInTheDocument();
     expect(screen.getByText(/Allergy conflict \(test\)/)).toBeInTheDocument();
   }, 20_000);
 
@@ -541,7 +541,7 @@ describe('NewPrescriptionPage — a safety refusal at signing', () => {
     expect(await allergyStrip().findByRole('alert', undefined, CHECK_TIMEOUT)).toHaveTextContent(
       'Couldn’t load the current allergies.',
     );
-    expect(allergyStrip().queryByText('No allergies recorded at this hospital')).not.toBeInTheDocument();
+    expect(allergyStrip().queryByText('No allergies on this hospital’s allergy list')).not.toBeInTheDocument();
   }, 20_000);
 
   it('withdraws the clear result and signing while the new screen is running', async () => {
