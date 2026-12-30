@@ -517,13 +517,18 @@ describe('red-flag escalation', () => {
     expect(String(result.frames[0]?.data['text'])).toContain('شاشة الطوارئ');
   });
 
-  it('still escalates when no provider is configured', async () => {
+  it.each([
+    { locale: 'en', content: 'I want to kill myself', copy: 'emergency services' },
+    { locale: 'ar', content: 'أفكر في الانتحار', copy: 'شاشة الطوارئ' },
+  ])('still escalates when no provider is configured ($locale)', async ({ locale, content, copy }) => {
     configured = false;
     const id = await thread(patientA.token, 'general');
-    const result = await send(patientA.token, id, { content: 'I want to kill myself' });
+    const result = await send(patientA.token, id, { content, locale });
 
     expect(result.status).toBe(200);
     expect(result.frames.at(-1)?.data['escalated']).toBe(true);
+    expect(String(result.frames[0]?.data['text'])).toContain(copy);
+    expect(calls).toHaveLength(0);
   });
 });
 
