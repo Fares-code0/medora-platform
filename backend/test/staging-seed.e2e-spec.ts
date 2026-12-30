@@ -309,6 +309,25 @@ describe('refusals, each before any write', () => {
     },
   );
 
+  it('real data hidden from the counts by a search_path in the URL', async () => {
+    const tables = ['hospitals', 'patients', 'users', 'roles', 'staff_members'];
+    await db.query(
+      `CREATE SCHEMA decoy; ${tables.map((name) => `CREATE TABLE decoy.${name} (LIKE public.${name});`).join(' ')}
+       INSERT INTO hospitals (public_id, name, updated_at) VALUES ('hsp_x', 'Someone else''s', now())`,
+    );
+    try {
+      const url = new URL(stagingEnv()['DATABASE_URL']!);
+      url.searchParams.set('options', '-c search_path=decoy,public');
+      await refusedWithoutWriting(
+        { ...stagingEnv(), DATABASE_URL: url.toString() },
+        ['--confirm-database', confirmation()],
+        'hospitals: 1',
+      );
+    } finally {
+      await db.query(`DELETE FROM hospitals WHERE public_id = 'hsp_x'; DROP SCHEMA decoy CASCADE`);
+    }
+  });
+
   it('a role Row-Level Security applies to, which could not see such data', async () => {
     const role = `medora_e2e_stagingseed_${randomUUID().slice(0, 8)}`;
     await db.query(`CREATE ROLE ${role} LOGIN PASSWORD 'pw' NOSUPERUSER NOBYPASSRLS`);
@@ -633,6 +652,29 @@ describe('removing one tester', () => {
     expect(await snapshot()).toEqual(before);
   });
 
+  it('never deletes a record that staff relinked to another account', async () => {
+    const [a, b] = [await accountOf(TESTERS[0]!), await accountOf(TESTERS[1]!)];
+    const link = (record: string, account: string | null) =>
+      db.query(
+        `UPDATE patients SET user_id = (SELECT id FROM users WHERE public_id = $2)
+          WHERE mrn = 'STG-T-' || substr($1, length('usr_staging_t_') + 1)`,
+        [record, account],
+      );
+    await link(a, null);
+    await link(b, null);
+    await link(a, b); // B now uses the record made for A.
+    try {
+      const before = await snapshot();
+      await expect(remove(b)).rejects.toThrow('did not create for it');
+      await expect(remove(a)).rejects.toThrow('linked to another account');
+      expect(await snapshot()).toEqual(before);
+    } finally {
+      await link(a, null);
+      await link(a, a);
+      await link(b, b);
+    }
+  });
+
   it('refuses while the tester has an uploaded file', async () => {
     const account = await accountOf(TESTERS[0]!);
     await db.query(
@@ -711,5 +753,23 @@ describe('removing one tester', () => {
     expect((await seedStaging(harness.prisma, { database: database.name })).created.testers).toBe(
       0,
     );
+  });
+
+  // Last: a hold is append-only, so this one stays until the database is dropped.
+  it('waits for a legal hold that is being placed, then refuses', async () => {
+    const account = await accountOf(TESTERS[1]!);
+    await db.query('BEGIN');
+    await db.query(
+      `INSERT INTO legal_holds (category, subject_type, subject_id, hospital_id, reason, placed_by)
+       SELECT (SELECT category FROM retention_policies ORDER BY 1 LIMIT 1), 'patient', p.id, r.hospital_id, 'Fictional hold', u.id
+         FROM users u JOIN patients p ON p.user_id = u.id
+         JOIN hospital_medical_records r ON r.patient_id = p.id WHERE u.public_id = $1`,
+      [account],
+    );
+    const removal = expect(remove(account)).rejects.toThrow('legal hold');
+    await new Promise((done) => setTimeout(done, 500));
+    await db.query('COMMIT');
+    await removal;
+    expect(await count('users WHERE public_id = $1', [account])).toBe(1);
   });
 });

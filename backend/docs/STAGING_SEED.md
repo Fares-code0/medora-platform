@@ -87,7 +87,8 @@ markers qualify.
 
 - **It stays:** the audit ledger, which is append-only and is not bypassed, and the event outbox.
   Mail already sent, logs and backups are outside the database.
-- **It refuses, changing nothing,** when the tester or a hospital holding their
+- **It refuses, changing nothing,** when the account is linked to another record than its own, when its
+  record was relinked to another account, when the tester or a hospital holding their
   record is under a legal hold, or the tester uploaded a file (the content is
   in object storage) or has a row PostgreSQL will not release, such as an access grant. Use a full reset then.
 

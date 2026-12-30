@@ -148,6 +148,8 @@ function guarded<T>(
 ): Promise<T> {
   return prisma.$transaction(
     async (tx) => {
+      // The guard's raw counts must read the tables Prisma writes, whatever `search_path` the role or URL sets.
+      await tx.$executeRaw`SET LOCAL search_path TO public, pg_temp`;
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended('medora.seed.staging', 0))`;
       await assertSyntheticDatabase(tx, {
         database: options.database,
@@ -819,7 +821,8 @@ async function ensureTesters(
 /**
  * Deletes one tester account and its patient data, in one transaction and
  * under the same guards. Only an account and a record that both carry the
- * seed's markers qualify.
+ * seed's markers qualify, and only the record made for that account: staff can
+ * unlink and relink records, and another tester's must never be deleted.
  *
  * It bypasses no protection: a legal hold or an uploaded file refuses, and a
  * row PostgreSQL will not release (an access grant, an information request)
@@ -839,22 +842,26 @@ export function removeStagingTester(
     const user = options.account.startsWith(STAGING_TESTER_PREFIX)
       ? await tx.user.findUnique({
           where: { publicId: options.account },
-          select: { id: true, email: true, patient: { select: { id: true, mrn: true } } },
+          select: { id: true, email: true, patient: { select: { mrn: true } } },
         })
       : null;
     if (user === null) throw new StagingSeedRefused('No tester account of this seed has that id.');
-    if (user.patient !== null && !user.patient.mrn.startsWith(`${STAGING_MRN_PREFIX}T-`)) {
+    const mrn = `${STAGING_MRN_PREFIX}T-${options.account.slice(STAGING_TESTER_PREFIX.length)}`;
+    if (user.patient !== null && user.patient.mrn !== mrn) {
       throw new StagingSeedRefused(
-        'The account is linked to a patient record this seed did not create.',
+        'The account is linked to a patient record this seed did not create for it; nothing was deleted.',
       );
     }
-
-    // No linked record (staff unlinked it): the seed's own record still carries the account's handle.
-    const mrn = `${STAGING_MRN_PREFIX}T-${options.account.slice(STAGING_TESTER_PREFIX.length)}`;
-    const own =
-      user.patient ??
-      (await tx.patient.findUnique({ where: { mrn }, select: { id: true, mrn: true } }));
+    // Found by handle, not by link: staff may have unlinked it.
+    const own = await tx.patient.findUnique({ where: { mrn }, select: { id: true, userId: true } });
+    if (own !== null && own.userId !== null && own.userId !== user.id) {
+      throw new StagingSeedRefused(
+        "The tester's patient record is now linked to another account; nothing was deleted.",
+      );
+    }
     const patientId = own?.id;
+    // A hold being placed right now is waited for, and none can be placed until this ends.
+    await tx.$executeRaw`LOCK TABLE legal_holds IN SHARE MODE`;
     const subjects = patientId === undefined ? [user.id] : [user.id, patientId];
     const [blockers] = await tx.$queryRaw<{ holds: number; files: number }[]>`
       SELECT (SELECT count(*) FROM legal_holds WHERE released_at IS NULL AND (subject_id = ANY(${subjects}::uuid[])
