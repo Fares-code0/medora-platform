@@ -33,6 +33,12 @@ import { Inject, Injectable } from '@nestjs/common';
 
 import { AppException } from '../../../common/errors/app.exception';
 import type { AuthenticatedUser } from '../../../common/auth/authenticated-user';
+import {
+  type OptionalPageQuery,
+  pageRequestOf,
+  requireComplete,
+  UNPAGED_TAKE,
+} from '../../../common/http/optional-paging';
 import { AUDIT_DISPATCHER, type AuditDispatcher, MandatoryAuditWriter } from '../../../shared/audit';
 import { PatientScopeService, principalOf } from '../../../shared/authz';
 import {
@@ -177,9 +183,20 @@ export class PatientTabsService {
   async contacts(
     user: AuthenticatedUser,
     publicId: string,
-  ): Promise<readonly EmergencyContactView[]> {
+    query: OptionalPageQuery,
+  ): Promise<readonly EmergencyContactView[] | PaginatedTab<EmergencyContactView>> {
     const chart = await this.requireReachable(user, publicId, 'contacts');
-    return (await this.tabs.contacts(chart.patientId)).map(toContactView);
+    const page = pageRequestOf(query);
+    if (page === null) {
+      const rows = await this.tabs.contacts(chart.patientId, { skip: 0, take: UNPAGED_TAKE });
+      return requireComplete(rows).map(toContactView);
+    }
+
+    const [rows, totalItems] = await Promise.all([
+      this.tabs.contacts(chart.patientId, windowOf(page)),
+      this.tabs.countContacts(chart.patientId),
+    ]);
+    return paginate(rows.map(toContactView), page, totalItems);
   }
 
   async addContact(
@@ -523,9 +540,22 @@ export class PatientTabsService {
   }
 
   /** API §4.5 — studies, "grouped by category". */
-  async studies(user: AuthenticatedUser, publicId: string): Promise<readonly StudyGroupView[]> {
+  async studies(
+    user: AuthenticatedUser,
+    publicId: string,
+    query: OptionalPageQuery,
+  ): Promise<readonly StudyGroupView[] | PaginatedTab<PatientStudyView>> {
     const chart = await this.requireReachable(user, publicId, 'studies');
-    const rows = await this.tabs.studies(chart);
+    const page = pageRequestOf(query);
+    if (page !== null) {
+      const [items, totalItems] = await Promise.all([
+        this.tabs.studies(chart, windowOf(page)),
+        this.tabs.countStudies(chart),
+      ]);
+      return paginate(items.map(toStudyView), page, totalItems);
+    }
+
+    const rows = requireComplete(await this.tabs.studies(chart, { skip: 0, take: UNPAGED_TAKE }));
 
     return [...PatientTabsRepository.groupStudies(rows)].map(([category, studies]) => ({
       category,
@@ -608,6 +638,10 @@ export class PatientTabsService {
       metadata,
     });
   }
+}
+
+function windowOf(page: TabQuery): { skip: number; take: number } {
+  return { skip: (page.page - 1) * page.pageSize, take: page.pageSize };
 }
 
 function paginate<T>(

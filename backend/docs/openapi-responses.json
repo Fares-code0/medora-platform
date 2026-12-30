@@ -1997,6 +1997,36 @@
       ],
       "type": "object"
     },
+    "CriticalAlertsView": {
+      "additionalProperties": false,
+      "properties": {
+        "alerts": {
+          "items": {
+            "$ref": "#/components/schemas/CriticalAlertView"
+          },
+          "type": "array"
+        },
+        "generatedAt": {
+          "type": "string"
+        },
+        "nextCursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "totalItems": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "alerts",
+        "generatedAt",
+        "nextCursor",
+        "totalItems"
+      ],
+      "type": "object"
+    },
     "CriticalAlertView": {
       "additionalProperties": false,
       "properties": {
@@ -6273,12 +6303,74 @@
       ],
       "type": "object"
     },
+    "PaginatedRecordVersions": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/RecordVersionView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
     "PaginatedSearch": {
       "additionalProperties": false,
       "properties": {
         "items": {
           "items": {
             "$ref": "#/components/schemas/SearchHitView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
+    "PaginatedTab_EmergencyContactView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/EmergencyContactView"
           },
           "type": "array"
         },
@@ -6434,6 +6526,37 @@
         "items": {
           "items": {
             "$ref": "#/components/schemas/PatientNoteView"
+          },
+          "type": "array"
+        },
+        "page": {
+          "type": "number"
+        },
+        "pageSize": {
+          "type": "number"
+        },
+        "totalItems": {
+          "type": "number"
+        },
+        "totalPages": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "items",
+        "page",
+        "pageSize",
+        "totalItems",
+        "totalPages"
+      ],
+      "type": "object"
+    },
+    "PaginatedTab_PatientStudyView": {
+      "additionalProperties": false,
+      "properties": {
+        "items": {
+          "items": {
+            "$ref": "#/components/schemas/PatientStudyView"
           },
           "type": "array"
         },
@@ -14131,23 +14254,7 @@
     "DoctorDashboard_alerts": {
       "kind": "json",
       "schema": {
-        "additionalProperties": false,
-        "properties": {
-          "alerts": {
-            "items": {
-              "$ref": "#/components/schemas/CriticalAlertView"
-            },
-            "type": "array"
-          },
-          "generatedAt": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "alerts",
-          "generatedAt"
-        ],
-        "type": "object"
+        "$ref": "#/components/schemas/CriticalAlertsView"
       }
     },
     "DoctorDashboard_composite": {
@@ -16736,10 +16843,17 @@
     "PatientTabs_contacts": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/EmergencyContactView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/EmergencyContactView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedTab_EmergencyContactView"
+          }
+        ]
       }
     },
     "PatientTabs_documents": {
@@ -16800,10 +16914,17 @@
     "PatientTabs_studies": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/StudyGroupView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/StudyGroupView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedTab_PatientStudyView"
+          }
+        ]
       }
     },
     "PatientTabs_updateContact": {
@@ -17720,10 +17841,17 @@
     "Record_versions": {
       "kind": "json",
       "schema": {
-        "items": {
-          "$ref": "#/components/schemas/RecordVersionView"
-        },
-        "type": "array"
+        "anyOf": [
+          {
+            "items": {
+              "$ref": "#/components/schemas/RecordVersionView"
+            },
+            "type": "array"
+          },
+          {
+            "$ref": "#/components/schemas/PaginatedRecordVersions"
+          }
+        ]
       }
     },
     "Reports_createSaved": {

@@ -230,12 +230,20 @@ export class PatientTabsRepository {
     return result.count;
   }
 
-  contacts(patientId: string): Promise<readonly ContactRow[]> {
+  contacts(
+    patientId: string,
+    window: { readonly skip: number; readonly take: number },
+  ): Promise<readonly ContactRow[]> {
     return this.prisma.db.patientEmergencyContact.findMany({
       where: { patientId },
       select: CONTACT_SELECT,
-      orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }],
+      orderBy: [{ isPrimary: 'desc' }, { name: 'asc' }, { id: 'asc' }],
+      ...window,
     });
+  }
+
+  countContacts(patientId: string): Promise<number> {
+    return this.prisma.db.patientEmergencyContact.count({ where: { patientId } });
   }
 
   /**
@@ -667,12 +675,20 @@ export class PatientTabsRepository {
     });
   }
 
-  studies(scope: ChartScope): Promise<readonly StudyRow[]> {
+  studies(
+    scope: ChartScope,
+    window: { readonly skip: number; readonly take: number },
+  ): Promise<readonly StudyRow[]> {
     return this.prisma.db.patientStudy.findMany({
       where: owned(scope),
       select: STUDY_SELECT,
-      orderBy: [{ categoryLabel: 'asc' }, { performedOn: 'desc' }],
+      orderBy: [{ categoryLabel: 'asc' }, { performedOn: 'desc' }, { id: 'asc' }],
+      ...window,
     });
+  }
+
+  countStudies(scope: ChartScope): Promise<number> {
+    return this.prisma.db.patientStudy.count({ where: owned(scope) });
   }
 
   /**
